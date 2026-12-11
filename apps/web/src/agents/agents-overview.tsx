@@ -9,10 +9,8 @@ import type {
 import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { Badge } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -21,24 +19,24 @@ import {
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Tabs, TabsContent } from "@grasp-os/ui/components/tabs";
-import { Icon, PlusIcon, UserSparklesIcon } from "@grasp-os/ui/lib/icons";
+import { UserSparklesIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { modelName } from "../chat/composer.tsx";
 import { formatDollars } from "../format.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { pageText } from "../frame/page-text.ts";
-import { AgentCard, agentCardStyles } from "./agent-card.tsx";
+import { AgentCard, agentCardStyles, NewAgentCard } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
+import { AgentStart } from "./agent-start.tsx";
 import { AgentsOff } from "./agents-off.tsx";
-import { lookOf } from "./figure/look.ts";
+import { lookOf, motionOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
@@ -145,8 +143,10 @@ const failed = (wake: AgentWake | undefined): boolean =>
 
 /** What a card says of an agent beyond its name and job. */
 interface Facts {
-  /** Whom it answers, as the pill at the card's foot; none where core didn't say. */
+  /** Whom it answers, on the card's quiet line; none where core didn't say. */
   audience: string | undefined;
+  /** When it works on its own, beside whom it answers; none for one of the person's own. */
+  cadence: string | undefined;
   /** What grows inside the card: on its own, its model, this month. */
   details: AgentCardFact[];
   /** Its last run didn't start. */
@@ -186,6 +186,7 @@ const useFacts = (teams: StephenReach["teams"]) => {
     }
     return {
       audience,
+      cadence: own,
       details: [
         { key: t`On its own`, value: own },
         {
@@ -215,10 +216,12 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   return (
     <AgentCard
       audience={facts.audience}
+      {...(facts.cadence === undefined ? {} : { cadence: facts.cadence })}
       details={facts.details}
       headingLevel={2}
       job={job}
       look={look}
+      motion={motionOf(shown.id)}
       name={name}
       paused={paused}
       opens={{ page: shown.id }}
@@ -242,17 +245,30 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   );
 };
 
-/** A group of agents' cards. */
+/** New agent, as the grid's first card. */
+const MakeCard = () => {
+  const { t } = useLingui();
+  return (
+    <li data-slot="agent-new">
+      <NewAgentCard line={t`Give it a name and a job.`} title={t`New agent`} />
+    </li>
+  );
+};
+
+/** A group of agents' cards, New agent first where the person may make one here. */
 const AgentGrid = ({
   agents,
   facts,
   label,
+  makes,
 }: {
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
   label: string;
+  makes: boolean;
 }) => (
   <ul aria-label={label} {...stylex.props(agentCardStyles.grid)}>
+    {makes ? <MakeCard /> : null}
     {agents.map((agent) => (
       <li key={agent.id}>
         <AgentPortrait facts={facts(agent)} shown={agent} />
@@ -271,6 +287,8 @@ const AgentTabs = ({
   agents,
   facts,
   company,
+  makes,
+  makesOwn,
   tab,
   onTab,
 }: {
@@ -278,6 +296,10 @@ const AgentTabs = ({
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
   company: ReactNode;
+  /** New agent first under Organization. */
+  makes: boolean;
+  /** New agent first under My agents. */
+  makesOwn: boolean;
   tab: AgentsTab | undefined;
   onTab: (tab: AgentsTab) => void;
 }) => {
@@ -297,7 +319,8 @@ const AgentTabs = ({
         <AgentTabList />
       </div>
       <TabsContent value="mine">
-        {mine.length === 0 ? (
+        {mine.length === 0 && makesOwn ? <AgentStart scope="own" /> : null}
+        {mine.length === 0 && !makesOwn ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia illustration="nothing" />
@@ -306,14 +329,25 @@ const AgentTabs = ({
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
-        ) : (
-          <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
-        )}
+        ) : null}
+        {mine.length > 0 ? (
+          <AgentGrid
+            agents={mine}
+            facts={facts}
+            label={t`Your agents`}
+            makes={makesOwn}
+          />
+        ) : null}
       </TabsContent>
       <TabsContent value="organization">
         {/* Never empty: the company's first agent is always the organization's. */}
         <div {...stylex.props(styles.groups)}>
-          <AgentGrid agents={agents} facts={facts} label={t`Agents`} />
+          <AgentGrid
+            agents={agents}
+            facts={facts}
+            label={t`Agents`}
+            makes={makes}
+          />
           {company}
         </div>
       </TabsContent>
@@ -355,23 +389,13 @@ export const AgentsOverview = ({
   // One of the person's own says at its foot that it is theirs alone.
   const facts = (shown: Shown): Facts =>
     shown.managed === undefined
-      ? { audience: t`Just for me`, details: [], failed: false }
+      ? {
+          audience: t`Just for me`,
+          cadence: undefined,
+          details: [],
+          failed: false,
+        }
       : factsOf(shown.managed);
-  const newAgent =
-    makes || makesOwn ? (
-      <Button asChild size="sm">
-        <Link to="/agents/new">
-          <Icon icon={PlusIcon} />
-          {t`New agent`}
-        </Link>
-      </Button>
-    ) : undefined;
-  let emptyLine: string | undefined;
-  if (managed !== undefined) {
-    emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
-  } else if (makesOwn) {
-    emptyLine = t`Make an agent of your own. Only you see it.`;
-  }
   const none = agents.length === 0 && mine.length === 0;
   const company =
     offered === undefined ? null : (
@@ -381,20 +405,17 @@ export const AgentsOverview = ({
     <CalmPage>
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
-        <PageHeader actions={newAgent} title={t`Agents`} />
-        {none ? (
+        {/* Nothing at the header's end: New agent is the grid's first card. */}
+        <PageHeader title={t`Agents`} />
+        {none && (makes || makesOwn) ? (
+          <AgentStart scope={managed === undefined ? "own" : "company"} />
+        ) : null}
+        {none && !makes && !makesOwn ? (
           <Empty size="lg">
             <EmptyHeader>
               <EmptyMedia icon={UserSparklesIcon} />
               <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
-              )}
             </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
           </Empty>
         ) : null}
         {!none && managed !== undefined ? (
@@ -402,6 +423,8 @@ export const AgentsOverview = ({
             agents={agents}
             company={company}
             facts={facts}
+            makes={makes}
+            makesOwn={makesOwn}
             mine={mine}
             onTab={onTab}
             tab={tab}
@@ -414,7 +437,12 @@ export const AgentsOverview = ({
               size="sm"
               title={t`Yours`}
             />
-            <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
+            <AgentGrid
+              agents={mine}
+              facts={facts}
+              label={t`Your agents`}
+              makes={makesOwn}
+            />
           </section>
         ) : null}
         {/* Without tabs, what an admin keeps of the company stands under the cards. */}

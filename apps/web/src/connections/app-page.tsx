@@ -30,10 +30,7 @@ import {
 } from "./connection-list.tsx";
 import { useConnectionTools } from "./connection-tools.tsx";
 import { ConnectorHero, useAskAbout } from "./connector-hero.tsx";
-import {
-  ConnectorInformation,
-  useConnectorMeta,
-} from "./connector-information.tsx";
+import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import type { Integration } from "./integrations.ts";
 import {
@@ -49,7 +46,7 @@ import { useChange } from "./use-change.ts";
 // from, what it reaches and how it stands, and what can be done to it (Try
 // now starts a question in the chat, its name a mention token); three
 // questions to ask of it on a wash of its colour (connector-hero.tsx); what
-// it is for, the workflows that use it and its facts
+// it is for, the workflows that use it and a strip of its few facts
 // (connector-information.tsx). The sidebar and the crumbs lead back to
 // Connectors, so the column has no way back of its own. Its settings
 // (`?tab=settings`, from Settings in the head), under the way back to the
@@ -131,6 +128,16 @@ const settingsLink = (words: ReactNode) => (
     {words}
   </Link>
 );
+
+/** The link to its settings where they have something to show, as the head's does: offering it, its accounts or its tools. */
+const settingsLinkOf = (
+  integration: Integration,
+  offers: boolean,
+  tools: readonly unknown[] | undefined
+): typeof settingsLink | undefined =>
+  offers || integration.connections.length > 0 || tools !== undefined
+    ? settingsLink
+    : undefined;
 
 /** Over the settings view: the way back to the app's overview. */
 const BackToOverview = ({ name }: { name: string }) => {
@@ -261,9 +268,9 @@ export const IntegrationAppPage = ({
       ];
     })
   );
-  const changeTools = (
+  const changeTools = async (
     changes: readonly { id: string; choice: AppToolChoice }[]
-  ): void => {
+  ): Promise<void> => {
     if (changeable === undefined || busy) {
       return;
     }
@@ -284,7 +291,7 @@ export const IntegrationAppPage = ({
       );
       return;
     }
-    void change(
+    await change(
       async (session) => {
         await session.connections.changeTools({
           connectionId: changeable.id,
@@ -322,10 +329,10 @@ export const IntegrationAppPage = ({
     <FollowLinks>
       <AppPage
         about={
-          <ConnectorInformation
+          <ConnectorFacts
             brain={brain}
-            identity={identity}
             integration={integration}
+            settingsLink={settingsLinkOf(integration, offers, shown.tools)}
             tools={shown.tools}
           />
         }
@@ -356,9 +363,14 @@ export const IntegrationAppPage = ({
         onToolsChange={
           chosen === undefined ? changeTools : chosen.onToolsChange
         }
-        toolsHead={chosen?.head}
-        toolsNotes={chosen?.notes}
-        onBlock={chosen?.onBlock}
+        {...(chosen === undefined
+          ? {}
+          : {
+              toolsHead: chosen.head,
+              toolsNotes: chosen.notes,
+              toolsOf: chosen.of,
+              onBlock: chosen.onBlock,
+            })}
         {...actions}
         accountActions={(row) => rowActions.get(row.id ?? "")}
         accountNote={(row) => rowNotes.get(row.id ?? "")}

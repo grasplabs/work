@@ -230,25 +230,22 @@ describe("a connector made from a URL", slow, () => {
     };
 
     const listed = await toolOf("share_issue");
-    await admin.api.connections.blockConnectorTool({
+    await admin.api.connections.blockConnectorTools({
       connector: id,
-      tool: "share_issue",
-      blocked: true,
+      changes: [{ tool: "share_issue", blocked: true }],
     });
     const blocked = await toolOf("share_issue");
-    await admin.api.connections.blockConnectorTool({
+    await admin.api.connections.blockConnectorTools({
       connector: id,
-      tool: "share_issue",
-      blocked: false,
+      changes: [{ tool: "share_issue", blocked: false }],
     });
     const letThrough = await toolOf("share_issue");
     const refused = {
       read: await outcome(member.api.connections.connectorTools(id)),
       block: await outcome(
-        member.api.connections.blockConnectorTool({
+        member.api.connections.blockConnectorTools({
           connector: id,
-          tool: "share_issue",
-          blocked: true,
+          changes: [{ tool: "share_issue", blocked: true }],
         })
       ),
     };

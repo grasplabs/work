@@ -7,7 +7,7 @@ import {
   CodeBlockTitle,
 } from "@grasp-os/ui/components/code-block";
 
-// A value as JSON, as the Inbox and a decision's page show what a run
+// A value as JSON, as Home and a decision's page show what a run
 // passed or what a start begins with: all of it, wrapped, its lines
 // numbered, with its title (or the language's name) and a copy button
 // over it.

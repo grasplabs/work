@@ -1,0 +1,135 @@
+import {
+  Item,
+  ItemContent,
+  ItemMedia,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
+
+import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
+import { CompletionCheckmark } from "./completion-checkmark.tsx";
+import type { HomeItem } from "./home-items.ts";
+import { listStyles } from "./home-list-styles.ts";
+import { HomeSourceBadge } from "./home-source-badge.tsx";
+
+// Home's list of what waits on the person: a row each, in the cards'
+// order and with their titles, its source's mark on a tile (a check once
+// settled this visit) and what to do, nothing more. A row leads to its
+// card (`?item=`), which comes into view with a ring; the row of the card
+// looked at stands out, and a row shows its chevron only under the pointer
+// or with focus. Past the first few, the rest fold under Show all.
+
+/** Rows the list shows before Show all. */
+export const SHOWN_ROWS = 6;
+
+/** A row of the list. */
+export interface HomeRow {
+  item: HomeItem;
+  /** Settled this visit: ticked and struck, until Home is read anew. */
+  settled: boolean;
+}
+
+const HomeListRow = ({
+  row: { item, settled },
+  selected,
+  onPick,
+  step,
+}: {
+  row: HomeRow;
+  selected: boolean;
+  onPick: (id: string) => void;
+  step: number | undefined;
+}) => (
+  <li
+    {...stylex.props(
+      stylex.defaultMarker(),
+      step !== undefined && arrival.row(step)
+    )}
+  >
+    <Item active={selected} asChild showChevron={false} size="sm">
+      <Link
+        onClick={() => {
+          onPick(item.id);
+        }}
+        replace
+        search={{ item: item.id }}
+        to="/inbox"
+      >
+        <ItemMedia>
+          {settled ? (
+            <span {...stylex.props(listStyles.tick)}>
+              <CompletionCheckmark />
+            </span>
+          ) : (
+            <HomeSourceBadge source={item.source} />
+          )}
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>
+            <span
+              {...stylex.props(
+                listStyles.rowTitle,
+                selected && listStyles.rowChosen,
+                settled && listStyles.struck
+              )}
+            >
+              {item.title}
+            </span>
+          </ItemTitle>
+        </ItemContent>
+        <span aria-hidden="true" {...stylex.props(listStyles.rowChevron)}>
+          <Icon icon={ChevronRightIcon} />
+        </span>
+      </Link>
+    </Item>
+  </li>
+);
+
+/** The list of what waits; past `SHOWN_ROWS`, the rest unfold while `all`. */
+export const HomeList = ({
+  rows,
+  selected,
+  all,
+  onPick,
+  beat,
+}: {
+  rows: readonly HomeRow[];
+  /** The row whose card is looked at. */
+  selected: string | undefined;
+  all: boolean;
+  onPick: (id: string) => void;
+  /** Each row's beat in the page's arrival, while it arrives. */
+  beat: (step: number) => number | undefined;
+}) => {
+  const { t } = useLingui();
+  const row = (each: HomeRow, step?: number) => (
+    <HomeListRow
+      key={each.item.id}
+      onPick={onPick}
+      row={each}
+      selected={each.item.id === selected}
+      step={step}
+    />
+  );
+  const rest = rows.slice(SHOWN_ROWS);
+  return (
+    <ul
+      aria-label={t`What waits on you`}
+      {...stylex.props(listStyles.list, listStyles.listOutset)}
+    >
+      {rows
+        .slice(0, SHOWN_ROWS)
+        .map((each, index) => row(each, beat(2.4 + index * 0.5)))}
+      {rest.length === 0 ? null : (
+        <CollapsibleSection as="li" open={all}>
+          <ul {...stylex.props(listStyles.list)}>
+            {rest.map((each) => row(each))}
+          </ul>
+        </CollapsibleSection>
+      )}
+    </ul>
+  );
+};

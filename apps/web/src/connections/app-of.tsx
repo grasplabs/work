@@ -10,7 +10,7 @@ import { formatDate } from "../format.ts";
 import type { App, AppConnection } from "./app/model.ts";
 import { rollUp } from "./app/state.ts";
 import { fixOf } from "./fix.ts";
-import { aboutOf } from "./integration-facts.ts";
+import { sentenceOf } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { reliedOnLapsed, workflowsOf } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
@@ -168,7 +168,7 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
         />
       ),
       ...(integration.logo === null ? {} : { markSrc: integration.logo }),
-      description: aboutOf(integration) ?? "",
+      description: sentenceOf(integration),
       ...(tools === undefined
         ? {}
         : {

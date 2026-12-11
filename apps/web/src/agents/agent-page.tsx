@@ -258,15 +258,22 @@ const Access = ({
 
 /**
  * What the agent is told: its instruction file, edited as every
- * instruction file is (core's instruction-files.ts).
+ * instruction file is (core's instruction-files.ts), with Write with AI
+ * told its name and the apps it may use.
  */
 const AgentInstructions = ({
   agentId,
+  name,
+  apps,
   saved,
   unsaved,
   shown,
 }: {
   agentId: string;
+  /** Its name, for Write with AI. */
+  name: string;
+  /** The names of the apps it may use, for Write with AI. */
+  apps: readonly string[];
   /** Its file as it is now, null while never written; undefined where core didn't say. */
   saved: InstructionFileText | null | undefined;
   /** What was typed as it was made and couldn't be saved (unsaved-instructions.ts). */
@@ -293,6 +300,7 @@ const AgentInstructions = ({
   return (
     <InstructionFileEditor
       description={t`What it should know and how it should work. Grasp's own rules always hold over these.`}
+      draftWithAi={{ agentName: name, apps }}
       file={{ scope: "agent", agentId }}
       label={t`Instructions`}
       saved={saved}
@@ -751,6 +759,10 @@ export const AgentPage = ({
             <SectionCard aria-label={t`Instructions`}>
               <AgentInstructions
                 agentId={agent.id}
+                apps={(apps?.apps ?? []).flatMap((app) =>
+                  app.state === "on" ? [app.name] : []
+                )}
+                name={agent.name}
                 saved={instructions}
                 shown={shownTab === "instructions"}
                 unsaved={unsaved}

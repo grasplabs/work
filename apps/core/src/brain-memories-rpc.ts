@@ -3,9 +3,7 @@ import type {
   BrainContestedPage,
   BrainCorrected,
   BrainCorrection,
-  BrainEntityKind,
   BrainEntityListed,
-  BrainEntityPage,
   BrainEntityRef,
   BrainMemoriesApi,
   BrainMemoryAttribute,
@@ -14,14 +12,19 @@ import type {
   BrainMemoryPageNext,
   BrainMemoryPlace,
   BrainMemoryShown,
+  BrainRemembered,
+  BrainRemembering,
   BrainShare,
   BrainShared,
   BrainSharedPage,
   BrainShareAudiences,
+  BrainShelfEntity,
+  BrainShelfPage,
   BrainStoreCursor,
 } from "@grasp-os/shared/brain-memories";
 
 import {
+  addFor,
   confirmFor,
   correctFor,
   forgetFor,
@@ -31,22 +34,28 @@ import {
 import type { MemoryCaller } from "./brain-memories.ts";
 import {
   contestedAs,
-  entitiesAs,
   memoriesAs,
   ownEntityIdAs,
   sharedAs,
   shareAudiencesAs,
+  shelfAs,
 } from "./brain-next.ts";
-import type { StoredEntity, StoredMemory, StorePlace } from "./brain-next.ts";
+import type {
+  ShelfEntity,
+  StoredEntity,
+  StoredMemory,
+  StorePlace,
+} from "./brain-next.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // A person's memories over `/rpc` (`session.brainMemories`): the chat's
 // notice undoes one the agent saved for them (`forget`), and the Brain's
-// Memories page (GRA-1746) lists the entities they may see, what the
-// Brain remembers about one, history included, and the facts sources
-// disagree on, and takes their settling of one or correction, and their
+// Memories page (GRA-1746) lists the entities they may see as a shelf,
+// what the Brain remembers about one, history included, and the facts
+// sources disagree on, and takes their settling of one, correction, or
+// memory of their own (`remember`), and their
 // share of a memory of their own with a team or the company, the list of
 // what they shared, and its take-back (GRA-1815): the one way a memory
 // widens, the person's own act on what they were shown. Each call acts
@@ -140,6 +149,20 @@ export const entityOut = ({
   borrowed,
 });
 
+const shelvedOut = ({
+  you,
+  count,
+  preview,
+  contested,
+  ...entity
+}: ShelfEntity): BrainShelfEntity => ({
+  ...entityOut(entity),
+  you,
+  count,
+  preview,
+  contested,
+});
+
 export const memoryOut = (
   person: string,
   memory: StoredMemory
@@ -198,16 +221,20 @@ export class BrainMemoriesRpc
     );
   }
 
-  async entities(
-    kind: BrainEntityKind,
+  async shelf(
+    search?: string | null,
     next?: BrainMemoryPageNext | null
-  ): Promise<BrainEntityPage> {
+  ): Promise<BrainShelfPage> {
     return await withPerson(this.#check, async (person) => {
-      const page = await entitiesAs(this.#env, person.userId, {
-        kind,
+      const page = await shelfAs(this.#env, person.userId, {
+        // No search, null alike: the whole shelf.
+        ...(search === undefined || search === null ? {} : { search }),
         ...placeIn(next),
       });
-      return { entities: page.items.map(entityOut), next: placeOut(page.next) };
+      return {
+        entities: page.items.map(shelvedOut),
+        next: placeOut(page.next),
+      };
     });
   }
 
@@ -263,6 +290,15 @@ export class BrainMemoriesRpc
   async correct(correction: BrainCorrection): Promise<BrainCorrected> {
     return await this.#asCaller(async (caller) => {
       const saved = await correctFor(this.#env, caller, correction);
+      return saved === null
+        ? null
+        : { memory: saved.memory, entity: saved.entity };
+    });
+  }
+
+  async remember(remembering: BrainRemembering): Promise<BrainRemembered> {
+    return await this.#asCaller(async (caller) => {
+      const saved = await addFor(this.#env, caller, remembering);
       return saved === null
         ? null
         : { memory: saved.memory, entity: saved.entity };

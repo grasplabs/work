@@ -1,8 +1,8 @@
 // The small parts an app's panel, page and connect dialog share: its mark
 // and its colour, the words of what Grasp may do (Never, Read, Write, Mixed, each with an icon, so
-// colour is never the only mark) and the controls that set them (a group's three-way pill, a tool's
-// Select, the presets over every tool), how many tools read and change as one line over a two-tone
-// bar, a connection's state as a dot and a word, whether the app is offered, and the Manage menu.
+// colour is never the only mark), a group's tools set to one choice, how many tools read and change
+// as one line over a two-tone bar, a connection's state as a dot and a word, whether the app is
+// offered, and the Manage menu.
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -11,17 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { Switch } from "@grasp-os/ui/components/switch";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
 import {
   ChevronDownIcon,
   EllipsisIcon,
@@ -55,17 +45,15 @@ import type {
   AppTool,
   AppToolChoice,
 } from "./model.ts";
-import { choiceUnder, choicesFor, presetOf, toolTally } from "./tools.ts";
-import type { ToolGroup, ToolPreset } from "./tools.ts";
+import { choiceUnder, presetOf } from "./tools.ts";
+import type { ToolGroup } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 /** What Grasp may do with a group: one choice for all its tools, or Mixed where they differ. */
 export type GroupChoice = AppToolChoice | "mixed";
 
-const HOVER = media.hover;
-
 const styles = stylex.create({
-  // Whether it is offered: its title and state, the line of what that means, the switch at the end.
+  // Whether it is offered: its title, the line under it, the switch at the end.
   offer: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) auto",
@@ -75,15 +63,10 @@ const styles = stylex.create({
   },
   offerWords: { display: "grid", gap: space["1"], minWidth: 0 },
   offerTitle: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space["2"],
-    rowGap: space["1"],
     margin: 0,
     fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
     fontWeight: font.weightMedium,
     color: colors.foreground,
   },
@@ -94,135 +77,6 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
     textWrap: "pretty",
-  },
-  // A state as a small pill: pine on a pine tint while on, muted while off.
-  pill: {
-    display: "inline-flex",
-    alignItems: "center",
-    paddingBlock: "1px",
-    paddingInline: space["2"],
-    borderRadius: radius.full,
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
-    whiteSpace: "nowrap",
-    backgroundColor: colors.muted,
-    color: colors.mutedForeground,
-    boxShadow: {
-      default: "none",
-      [media.forcedColors]: "inset 0 0 0 1px CanvasText",
-    },
-  },
-  pillOn: {
-    backgroundColor: `color-mix(in oklch, ${colors.pine} 10%, ${colors.card})`,
-    color: colors.pine,
-  },
-  // A group's three-way pill, and Custom before it where its tools are set one by one.
-  groupPills: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
-  },
-  // The presets over every tool: the pills, then the sentence and its tally, then the bar.
-  presets: {
-    display: "grid",
-    gap: space["3"],
-    paddingBlock: space["3"],
-    paddingInline: space.tableCellInline,
-    borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
-  },
-  presetPills: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: space["2"],
-    minWidth: 0,
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-  },
-  preset: {
-    display: "inline-flex",
-    alignItems: "center",
-    minHeight: sizes.controlXs,
-    margin: 0,
-    paddingBlock: 0,
-    paddingInline: space["3"],
-    borderWidth: 0,
-    borderRadius: radius.full,
-    backgroundColor: {
-      default: colors.card,
-      [HOVER]: { default: colors.card, ":hover": colors.muted },
-    },
-    boxShadow: {
-      default: `inset 0 0 0 ${sizes.hairline} ${colors.border}`,
-      [media.forcedColors]: "inset 0 0 0 1px CanvasText",
-    },
-    color: colors.foreground,
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
-    whiteSpace: "nowrap",
-    cursor: "pointer",
-    transitionProperty: "background-color, color, box-shadow",
-    transitionDuration: {
-      default: duration.hover,
-      [media.reducedMotion]: "0s",
-    },
-    transitionTimingFunction: duration.ease,
-  },
-  presetOn: {
-    backgroundColor: {
-      default: colors.pine,
-      [HOVER]: { default: colors.pine, ":hover": colors.pine },
-    },
-    boxShadow: {
-      default: `inset 0 0 0 ${sizes.hairline} ${colors.pine}`,
-      [media.forcedColors]: "inset 0 0 0 3px CanvasText",
-    },
-    color: colors.primaryForegroundOnColor,
-  },
-  presetLine: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    columnGap: space["4"],
-    rowGap: space["1"],
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.foreground,
-  },
-  presetTally: {
-    color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap",
-  },
-  // The tools' balance: read solid in pine, asked hatched in amber, off the quiet track.
-  slimBar: {
-    display: "flex",
-    height: "4px",
-    overflow: "hidden",
-    borderRadius: radius.full,
-    backgroundColor: colors.progressTrack,
-    forcedColorAdjust: "none",
-  },
-  slimRead: {
-    backgroundColor: {
-      default: colors.pine,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  slimAsk: {
-    backgroundColor: colors.warning,
-    backgroundImage: {
-      default: `repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in oklch, ${colors.card} 45%, transparent) 2px 4px)`,
-      [media.forcedColors]:
-        "repeating-linear-gradient(135deg, CanvasText 0 2px, transparent 2px 4px)",
-    },
   },
   // A host's action, laid out as if it stood there itself.
   slot: { display: "contents" },
@@ -418,111 +272,6 @@ export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
   }));
 };
 
-const isChoice = (value: unknown): value is AppToolChoice =>
-  value === "never" || value === "read" || value === "write";
-
-/**
- * What Grasp may do with a group, as three segments on one soft track: Off, Read (reads only) and
- * Read & Ask (reads, and changes after asking), named by what it is for. A group that only reads
- * has no Read & Ask, one that only changes has Ask first in its place and no Read. A group whose
- * tools are set one by one has no segment pressed, and says Custom before them.
- */
-export const GroupPills = ({
-  group,
-  label,
-  words,
-  onChange,
-}: {
-  group: ToolGroup;
-  label: string;
-  words: AppIntegrationWords;
-  onChange: (choice: AppToolChoice) => void;
-}) => {
-  const value = groupChoice(group);
-  const reads = group.open.some((tool) => tool.kind === "read");
-  const writes = group.open.some((tool) => tool.kind !== "read");
-  return (
-    <span {...stylex.props(styles.groupPills)}>
-      {value === "mixed" ? (
-        <span {...stylex.props(styles.pill)}>{words.custom}</span>
-      ) : null}
-      <ToggleGroup
-        aria-label={words.choiceOf(label)}
-        onValueChange={(next) => {
-          const [choice] = next;
-          if (isChoice(choice)) {
-            onChange(choice);
-          }
-        }}
-        value={value === "mixed" ? [] : [value]}
-      >
-        <ToggleGroupItem value="never">{words.groupOff}</ToggleGroupItem>
-        {reads ? (
-          <ToggleGroupItem value="read">{words.groupRead}</ToggleGroupItem>
-        ) : null}
-        {writes ? (
-          <ToggleGroupItem value="write">
-            {reads ? words.groupReadAsk : words.groupAsk}
-          </ToggleGroupItem>
-        ) : null}
-      </ToggleGroup>
-    </span>
-  );
-};
-
-/** A quiet Select of what Grasp may do with one tool: a tool that changes something always asks. */
-export const ToolSelect = ({
-  tool,
-  words,
-  onChange,
-}: {
-  tool: AppTool;
-  words: AppIntegrationWords;
-  onChange: (choice: AppToolChoice) => void;
-}) => {
-  const note = {
-    never: words.neverNote,
-    read: words.toolReadNote,
-    write: words.toolWriteNote,
-  };
-  const choices = choicesFor(tool);
-  // A choice it can't take now (a Read kept of a tool that now changes
-  // something): where it stands, shown, never picked, as Mixed is.
-  const stale = choices.includes(tool.choice) ? [] : [tool.choice];
-  return (
-    <Select
-      value={tool.choice}
-      items={[
-        ...choices.map((choice) => ({
-          value: choice,
-          label: wordOf(choice, words),
-          description: note[choice],
-        })),
-        ...stale.map((choice) => ({
-          value: choice,
-          label: wordOf(choice, words),
-          description: words.staleNote,
-          disabled: true,
-        })),
-      ]}
-      onValueChange={(next) => {
-        if (isChoice(next)) {
-          onChange(next);
-        }
-      }}
-    >
-      <SelectTrigger
-        aria-label={words.choiceOf(tool.name)}
-        size="sm"
-        variant="ghost"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent />
-    </Select>
-  );
-};
-
 /** How many tools read and how many change: one line, then a thin bar of the two, reading solid and changing hatched. */
 export const Balance = ({
   tools,
@@ -659,10 +408,10 @@ export const Clamped = ({
 };
 
 /**
- * Whether the app is offered in the organization, as a setting of its own: its title (which names
- * the switch), its state as a pill beside it, the line of what that state means, and the switch at
- * its end. `membersConnect` says whether members connect accounts of their own, else they use the
- * connections an admin shares.
+ * Whether the app is offered in the organization, as a setting of its own: Team access (which
+ * names the switch), one quiet line of what it is for, and the switch at its end. `membersConnect`
+ * says whether members connect accounts of their own, else they use the connections an admin
+ * shares.
  */
 export const OfferSetting = ({
   app,
@@ -679,20 +428,13 @@ export const OfferSetting = ({
 }) => {
   const id = useId();
   return (
-    <div {...stylex.props(styles.offer)}>
+    <div data-slot="app-offer" {...stylex.props(styles.offer)}>
       <div {...stylex.props(styles.offerWords)}>
-        <p {...stylex.props(styles.offerTitle)}>
-          <span id={`${id}-title`}>
-            {words.offerTitle(app, membersConnect)}
-          </span>
-          <span {...stylex.props(styles.pill, offered && styles.pillOn)}>
-            {offered ? words.offeredState : words.hiddenState}
-          </span>
+        <p id={`${id}-title`} {...stylex.props(styles.offerTitle)}>
+          {words.teamAccess}
         </p>
         <p id={`${id}-line`} {...stylex.props(styles.offerLine)}>
-          {offered
-            ? words.offeredOn(app, membersConnect)
-            : words.offeredOff(app)}
+          {words.teamAccessLine(app, membersConnect)}
         </p>
       </div>
       <Switch
@@ -701,104 +443,6 @@ export const OfferSetting = ({
         checked={offered}
         onCheckedChange={onChange}
       />
-    </div>
-  );
-};
-
-/**
- * The presets over every tool Grasp may use, at the top of "What Grasp may do": Turn all off
- * (where a connection may allow none), Read only and Read + Ask to change, each setting every tool
- * that can be chosen in one change, the one the tools stand at now pressed; then what they add up
- * to in a chat, in one sentence, with how many read, ask and are off; then the same as a thin bar.
- */
-export const ToolPresets = ({
-  app,
-  tools,
-  allowsNone,
-  words,
-  onChange,
-}: {
-  app: string;
-  tools: readonly AppTool[];
-  /** A connection may allow no tool at all: Turn all off is offered. */
-  allowsNone: boolean;
-  words: AppIntegrationWords;
-  onChange: (changes: readonly { id: string; choice: AppToolChoice }[]) => void;
-}) => {
-  const tally = toolTally(tools);
-  const open = tools.filter((tool) => tool.unavailable === undefined);
-  const changesTo = (preset: ToolPreset) =>
-    open.flatMap((tool) => {
-      const choice = choiceUnder(preset, tool);
-      return choice === tool.choice ? [] : [{ id: tool.id, choice }];
-    });
-  const presets: { preset: ToolPreset; label: string }[] = [
-    ...(allowsNone ? [{ preset: "off" as const, label: words.allOff }] : []),
-    ...(tally.openReads > 0
-      ? [{ preset: "read" as const, label: words.readOnly(tally.openReads) }]
-      : []),
-    ...(tally.openWrites > 0
-      ? [
-          {
-            preset: "all" as const,
-            label:
-              tally.openReads > 0
-                ? words.readAndAsk(open.length)
-                : words.askOnly(tally.openWrites),
-          },
-        ]
-      : []),
-  ];
-  let sentence = words.readsAndAsks;
-  if (tally.reads === 0 && tally.asks === 0) {
-    sentence = words.nothingAllowed(app);
-  } else if (tally.asks === 0) {
-    sentence = words.readsOnly;
-  }
-  return (
-    <div data-slot="app-presets" {...stylex.props(styles.presets)}>
-      <fieldset
-        aria-label={words.presets}
-        {...stylex.props(styles.presetPills)}
-      >
-        {presets.map(({ preset, label }) => {
-          const changes = changesTo(preset);
-          const on = changes.length === 0;
-          return (
-            <button
-              aria-pressed={on}
-              key={preset}
-              onClick={() => {
-                if (!on) {
-                  onChange(changes);
-                }
-              }}
-              type="button"
-              {...stylex.props(styles.preset, on && styles.presetOn, focusRing)}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </fieldset>
-      <p {...stylex.props(styles.presetLine)}>
-        <span>{sentence}</span>
-        <span {...stylex.props(styles.presetTally)}>
-          {words.tally(tally.reads, tally.asks, tally.off)}
-        </span>
-      </p>
-      {/* The line above says the counts; the bar shows their share. */}
-      <div aria-hidden="true" {...stylex.props(styles.slimBar)}>
-        {tally.reads > 0 ? (
-          <span {...stylex.props(styles.slimRead, styles.grow(tally.reads))} />
-        ) : null}
-        {tally.asks > 0 ? (
-          <span {...stylex.props(styles.slimAsk, styles.grow(tally.asks))} />
-        ) : null}
-        {tally.off > 0 ? (
-          <span {...stylex.props(styles.grow(tally.off))} />
-        ) : null}
-      </div>
     </div>
   );
 };

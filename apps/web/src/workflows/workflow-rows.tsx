@@ -1,17 +1,9 @@
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
-import type { RunActivity, RunActivityDay } from "@grasp-os/shared/workflows";
+import type { RunActivity } from "@grasp-os/shared/workflows";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import {
-  ChartArea,
-  ChartContainer,
-  ChartTooltip,
-  ChartValue,
-  ChartXAxis,
-} from "@grasp-os/ui/components/chart";
-import type { ChartConfig } from "@grasp-os/ui/components/chart";
 import {
   Empty,
   EmptyContent,
@@ -20,7 +12,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Item,
   ItemContent,
@@ -32,6 +23,7 @@ import {
 import { Section, SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Text } from "@grasp-os/ui/components/text";
 import {
+  ChevronRightIcon,
   ClockIcon,
   Icon,
   LinkIcon,
@@ -42,19 +34,23 @@ import {
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
+  duration,
   font,
   media,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { ScopeTabs } from "../brain/scope-tabs.tsx";
 import type { ScopeTab } from "../brain/scope-tabs.tsx";
@@ -65,19 +61,26 @@ import type {
   RowTrigger,
   WorkflowState,
 } from "./overview.ts";
+import { RunsDitherChart, useDayPick } from "./runs-dither-chart.tsx";
+import { slotAt } from "./runs-dither-layout.ts";
+import { useChartDays, WeekReadout } from "./runs-week.tsx";
 import { triggerBlockText } from "./trigger-block.ts";
+import { whenOf } from "./when-words.ts";
 
 // The Workflows page (C1 Gallery Paper + 7-day rhythm, Ruben's pick of
 // 8 December), composed from Damsko's own parts: a Card that holds the
-// week's runs (a kicker, a serif figure and one quiet line that follow
-// the pointer, beside a smooth area of the days that bleeds off the
-// card's end, its peak said, its failures flagged, its days named), then
-// the workflows in three Sections (needs you, live, paused and drafts),
-// each a plain heading over a Card of Items that open their workflow; the
-// filters over them carry each phase's dot of standing. A row's mark is its trigger's icon in the Item's square; what
-// it asks of the reader is a status Badge at its end, inside the link and
-// never a control of its own. Where core sent no activity the week's card
-// is left out, never drawn from made-up numbers.
+// week's runs (one line that says them, "53 runs in the last 7 days",
+// with All runs at its end, the dots of how they ended under it, then a
+// dithered column a day across the card, its failures a crimson cap, its
+// busiest day counted, its days named; the whole card opens every run),
+// then the workflows in three Sections (needs you, live, paused
+// and drafts), each a plain heading over a Card of Items that open their
+// workflow; the filters over them carry each phase's dot of standing. A
+// row's mark is its trigger's icon in the Item's square; what it asks of
+// the reader is a status Badge at its end, inside the link and never a
+// control of its own. Where core sent no activity the week's card is left
+// out, never drawn from made-up numbers, and the way to every run stands
+// alone.
 
 /** What starts a workflow, where no time or address says it. */
 const startWords: Readonly<Record<TriggerKind, MessageDescriptor>> = {
@@ -94,48 +97,6 @@ const startWords: Readonly<Record<TriggerKind, MessageDescriptor>> = {
     message: "On each webhook call",
     context: "what starts a workflow",
   }),
-};
-
-const dayMs = 86_400_000;
-
-/** The start of `day` by the reader's calendar, in milliseconds. */
-const midnight = (day: Date): number =>
-  new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
-
-/** How many days `date` is from today, by the reader's calendar: -1 yesterday, 1 tomorrow. */
-const daysFromToday = (date: Date): number =>
-  Math.round((midnight(date) - midnight(new Date())) / dayMs);
-
-/**
- * When something happened or happens, as the overview says it: "Today
- * 11:20", "Yesterday 15:40" or "Tomorrow 08:00", else the day, its date
- * and the time ("Mon 30 Nov, 07:00").
- */
-const whenOf = (at: string, i18n: I18n): string => {
-  const date = new Date(at);
-  const time = new Intl.DateTimeFormat(i18n.locale, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
-  const days = daysFromToday(date);
-  if (days === 0) {
-    return i18n._(msg`Today ${time}`);
-  }
-  if (days === -1) {
-    return i18n._(msg`Yesterday ${time}`);
-  }
-  if (days === 1) {
-    return i18n._(msg`Tomorrow ${time}`);
-  }
-  return new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year:
-      date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
 };
 
 /** What starts a trigger's run: its next time, the address it reads, or its kind. */
@@ -213,210 +174,132 @@ const iconOf = (row: OverviewRow, state: WorkflowState): IconData => {
 
 // ---- The week's runs -----------------------------------------------------------------------
 
-/** A day of core's window (`YYYY-MM-DD`, UTC) as a date to write: its noon, so no zone moves it. */
-const dateOfDay = (day: string): Date => new Date(`${day}T12:00:00Z`);
-
-/** Every run started that day, however it ended. */
-const runsOn = (day: RunActivityDay): number =>
-  day.completed + day.failed + day.waiting + day.other;
-
-// The chart's own inset at its end (Damsko's chartInset.right): the drawing reaches this far past
-// the card's edge, which clips it, so its level end runs on to the edge itself.
-const CHART_END_INSET = "8px";
-
 const rhythm = stylex.create({
-  // The card clips the chart that bleeds off its end, in the card's own corner.
-  clip: {
+  // The head, then the chart across the card's whole width. The whole card opens the runs, so
+  // under the pointer it tints, as a linked card does.
+  card: {
+    position: "relative",
     display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr) minmax(0, 1fr)",
-      [media.maxSm]: "minmax(0, 1fr)",
-    },
-    alignItems: "end",
-    overflow: "hidden",
-    borderRadius: "inherit",
-  },
-  // Three lines, a kicker, the figure and one quiet line, at the card's inset.
-  words: {
-    display: "grid",
-    alignContent: "center",
-    alignSelf: "stretch",
-    rowGap: space["1"],
-    minWidth: 0,
+    gridTemplateColumns: "minmax(0, 1fr)",
+    rowGap: space["6"],
     padding: space["6"],
-    paddingBlockEnd: { default: space["6"], [media.maxSm]: space["2"] },
+    borderRadius: "inherit",
+    backgroundColor: {
+      default: null,
+      ":hover": { default: null, [media.hover]: colors.muted },
+    },
+    transitionProperty: "background-color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
   },
-  // The quiet line keeps its height on a day it has nothing to say, so the figure never jumps.
-  line: { minHeight: font.textSmLine },
-  // The days' area, from the card's middle to its end, out past the end by the chart's own inset
-  // so its level end meets the edge; the names of the days stand under it.
-  chart: {
-    minWidth: 0,
-    marginInlineEnd: `calc(-1 * ${CHART_END_INSET})`,
+  // What the week says, and All runs at the end of its first line.
+  head: {
+    display: "flex",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    columnGap: space["4"],
   },
+  // All runs: the link to every run, as tall as the head's first line so it stands level with
+  // it, its press stretched over the whole card, the chart too. Darker while the card is
+  // pointed at, as the card is all its press.
+  more: {
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "center",
+    columnGap: space["1"],
+    minHeight: font.headingLgLine,
+    borderRadius: radius.sm,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    whiteSpace: "nowrap",
+    textDecoration: "none",
+    color: {
+      default: colors.mutedForeground,
+      ":hover": {
+        default: colors.mutedForeground,
+        [media.hover]: colors.foreground,
+      },
+    },
+    transitionProperty: "color",
+    transitionDuration: duration.hover,
+    "::after": {
+      content: "''",
+      position: "absolute",
+      inset: 0,
+      zIndex: 1,
+    },
+  },
+  // Where core sent no week, the way to every run stands alone over the workflows.
+  alone: { justifySelf: "start" },
 });
 
-/** The days' area with the names of the days under it, a little taller than the words beside it. */
-const CHART_HEIGHT = 168;
-
-/** A share as a whole percent, rounded down so a week with any run by a person never says 100%. */
-const percentOf = (part: number, whole: number, locale: string): string =>
-  new Intl.NumberFormat(locale, {
-    style: "percent",
-    maximumFractionDigits: 0,
-  }).format(Math.floor((part / whole) * 100) / 100);
-
-/** How a day's runs ended, in one quiet line; nothing on a day with none. */
-const endedOn = (day: RunActivityDay): string =>
-  runsOn(day) === 0
-    ? ""
-    : [
-        plural(day.completed, { one: "# completed", other: "# completed" }),
-        day.failed > 0
-          ? plural(day.failed, { one: "# failed", other: "# failed" })
-          : null,
-        day.waiting > 0
-          ? plural(day.waiting, { one: "# waiting", other: "# waiting" })
-          : null,
-      ]
-        .filter((part) => part !== null)
-        .join(" · ");
+/** The way to every run, where core sent no week: the Runs page. */
+const RunsLink = ({ style }: { style: LayoutStyle }) => {
+  const { t } = useLingui();
+  return (
+    <Button asChild size="sm" style={style} variant="outline">
+      <Link to="/workflows/runs">{t`Runs`}</Link>
+    </Button>
+  );
+};
 
 /**
- * The week's runs: how many started and how they ended, beside a
- * smooth area of the runs started each day from core's activity
- * (`workflows.activity`). Its highest day is said over its point, a
- * day with failures carries a red dot on the line, and every day is
- * named under it. Under the pointer the words beside it say that day
- * (Apple Stocks' readout): its date, its runs and how they ended; as
- * the pointer leaves they say the week again.
+ * The week's runs: how many started and how they ended, over a dithered
+ * column a day across the card from core's activity (`workflows.activity`,
+ * runs-dither-chart.tsx): the runs that didn't fail in evergreen, the
+ * failures a crimson cap on top. The whole card opens every run (Workflows
+ * › Runs), by All runs at the end of its head. Pointing at a day's column,
+ * or focusing its button and pressing it, makes the head say that day
+ * (Apple Stocks' readout); as it lets go it says the week again.
  */
 const RunRhythm = ({ activity }: { activity: RunActivity }) => {
-  const { t, i18n } = useLingui();
-  const [active, setActive] = useState<number | null>(null);
+  const { t } = useLingui();
+  const pick = useDayPick();
+  const chartRef = useRef<HTMLFieldSetElement>(null);
   const days = activity.days.slice(-7);
-
-  const dayWords = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  const weekdayWords = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "short",
-    timeZone: "UTC",
-  });
-
-  const completed = days.reduce((sum, day) => sum + day.completed, 0);
-  const failed = days.reduce((sum, day) => sum + day.failed, 0);
-  const total = days.reduce((sum, day) => sum + runsOn(day), 0);
-  const withPerson = days.reduce((sum, day) => sum + day.withPerson, 0);
-
-  // A point a day, named by its date: every run it started (the area, so its peak is the figure the
-  // words say for that day), then how many completed, and its failures only where there were any,
-  // so they are said (and flagged on the line) only then.
-  const rows = days.map((day) => ({
-    date: dayWords.format(dateOfDay(day.day)),
-    runs: runsOn(day),
-    completed: day.completed,
-    ...(day.failed > 0 ? { failed: day.failed } : {}),
-  }));
-  // Under the area each day by its weekday alone: the date stays the point's name for the table.
-  const weekdays = new Map(
-    days.map((day) => [
-      dayWords.format(dateOfDay(day.day)),
-      weekdayWords.format(dateOfDay(day.day)),
-    ])
-  );
-  const config: ChartConfig = {
-    runs: {
-      label: t({ message: "Runs", context: "workflow runs started on a day" }),
-    },
-    completed: { label: t`Completed` },
-    ...(failed > 0 ? { failed: { label: t`Failed` } } : {}),
-  };
-
-  // The week: its runs completed, its failures where there were any, and how many of its runs
-  // asked no one for a decision.
-  const alone =
-    total > 0 ? percentOf(total - withPerson, total, i18n.locale) : "";
-  const summary = [
-    plural(completed, { one: "# completed", other: "# completed" }),
-    failed > 0 ? plural(failed, { one: "# failed", other: "# failed" }) : null,
-    total > 0
-      ? t({
-          message: `${alone} autonomous`,
-          context:
-            "the share of a week's runs that asked no one for a decision",
-        })
-      : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
-
-  // The day under the pointer, said beside the drawing in the week's place.
-  const pointed = active === null ? undefined : days[active];
-  const pointedRuns = pointed === undefined ? 0 : runsOn(pointed);
-  const kicker =
-    pointed === undefined
-      ? t`Last 7 days`
-      : dayWords.format(dateOfDay(pointed.day));
-  const runs = plural(pointed === undefined ? total : pointedRuns, {
-    one: "# run",
-    other: "# runs",
-  });
-  const figure =
-    pointed !== undefined && pointedRuns === 0
-      ? t({ message: "No runs", context: "a day on which no workflow ran" })
-      : runs;
-  const line = pointed === undefined ? summary : endedOn(pointed);
-
+  const chartDays = useChartDays(days);
+  // The day in hand, said in the week's place.
+  const held = pick.active === undefined ? undefined : days[pick.active];
   return (
     <Card asChild aria-label={t`Last 7 days`} padding="none">
       <section>
-        <div {...stylex.props(rhythm.clip)}>
-          <div {...stylex.props(rhythm.words)}>
-            <Text as="p" color="muted" size="xs">
-              {kicker}
-            </Text>
-            <Heading level={2} size="lg">
-              {figure}
-            </Heading>
-            <Text as="p" color="muted" size="sm" style={rhythm.line}>
-              {line}
-            </Text>
+        {/* All runs' press covers the chart, so the card finds the day under the pointer. */}
+        <div
+          onPointerLeave={() => {
+            pick.point();
+          }}
+          onPointerMove={(event) => {
+            const chart = chartRef.current;
+            if (chart === null) {
+              return;
+            }
+            const { left, top, width, height } = chart.getBoundingClientRect();
+            pick.point(
+              event.clientY < top || event.clientY >= top + height
+                ? undefined
+                : slotAt(event.clientX - left, width, days.length)
+            );
+          }}
+          {...stylex.props(rhythm.card)}
+        >
+          <div {...stylex.props(rhythm.head)}>
+            <WeekReadout days={days} held={held} />
+            <Link
+              to="/workflows/runs"
+              {...stylex.props(rhythm.more, focusRing)}
+            >
+              {t`All runs`}
+              <Icon icon={ChevronRightIcon} />
+            </Link>
           </div>
-          <ChartContainer
-            aria-label={t`Runs a day, the last 7 days`}
-            config={config}
-            data={rows}
-            height={CHART_HEIGHT}
-            onActiveChange={setActive}
-            style={rhythm.chart}
-            summary={summary}
-            xKey="date"
-            xLabel={t`Day`}
-          >
-            <ChartXAxis
-              highlight="active"
-              spread="columns"
-              valueFormatter={(value) =>
-                weekdays.get(String(value)) ?? String(value)
-              }
-            />
-            <ChartArea
-              curve="smooth"
-              dataKey="runs"
-              fade="start"
-              flagKey={failed > 0 ? "failed" : undefined}
-              pattern="dither-dots"
-              peak
-              reach="edges"
-            />
-            <ChartValue dataKey="completed" />
-            {failed > 0 ? <ChartValue dataKey="failed" /> : null}
-            <ChartTooltip panel={false} />
-          </ChartContainer>
+          <RunsDitherChart
+            days={chartDays}
+            label={t`Runs a day, the last 7 days`}
+            pick={pick}
+            ref={chartRef}
+          />
         </div>
       </section>
     </Card>
@@ -781,7 +664,9 @@ export const WorkflowRows = ({
 
   return (
     <div {...stylex.props(page.stack)}>
-      {activity === null || activity.days.length === 0 ? null : (
+      {activity === null || activity.days.length === 0 ? (
+        <RunsLink style={rhythm.alone} />
+      ) : (
         <RunRhythm activity={activity} />
       )}
       {groups.length > 1 ? (

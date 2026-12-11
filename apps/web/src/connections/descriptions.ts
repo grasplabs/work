@@ -29,31 +29,36 @@ const ownDescriptions: Readonly<
 > = {
   native: {
     microsoft: {
-      words: msg`Outlook mail and calendars, and files in OneDrive and SharePoint.`,
+      words: msg`Use Microsoft 365 in Grasp to triage Outlook email, prepare for calendar meetings, and find or summarize files in OneDrive and SharePoint.`,
       english:
-        "Outlook mail and calendars, and files in OneDrive and SharePoint.",
+        "Use Microsoft 365 in Grasp to triage Outlook email, prepare for calendar meetings, and find or summarize files in OneDrive and SharePoint.",
     },
     google: {
-      words: msg`Gmail, Google Calendar, and files in Google Drive.`,
-      english: "Gmail, Google Calendar, and files in Google Drive.",
+      words: msg`Use Google Workspace in Grasp to search and draft Gmail messages, check Google Calendar, and work with files in Google Drive.`,
+      english:
+        "Use Google Workspace in Grasp to search and draft Gmail messages, check Google Calendar, and work with files in Google Drive.",
     },
   },
   connector: {
     linear: {
-      words: msg`Find, create and update issues and projects in Linear.`,
-      english: "Find, create and update issues and projects in Linear.",
+      words: msg`Use Linear in Grasp to find, create, and update issues, cycles, and projects across your team.`,
+      english:
+        "Use Linear in Grasp to find, create, and update issues, cycles, and projects across your team.",
     },
     notion: {
-      words: msg`Search, read and write pages and databases in Notion.`,
-      english: "Search, read and write pages and databases in Notion.",
+      words: msg`Use Notion in Grasp to search, read, and update pages, wikis, and databases in your workspace.`,
+      english:
+        "Use Notion in Grasp to search, read, and update pages, wikis, and databases in your workspace.",
     },
     sentry: {
-      words: msg`Look into the errors your software reports to Sentry.`,
-      english: "Look into the errors your software reports to Sentry.",
+      words: msg`Use Sentry in Grasp to inspect errors, stack traces, and releases without leaving chat.`,
+      english:
+        "Use Sentry in Grasp to inspect errors, stack traces, and releases without leaving chat.",
     },
     canva: {
-      words: msg`Find, create and edit designs in Canva.`,
-      english: "Find, create and edit designs in Canva.",
+      words: msg`Use Canva in Grasp to find, review, and update your team's designs and assets.`,
+      english:
+        "Use Canva in Grasp to find, review, and update your team's designs and assets.",
     },
   },
 };

@@ -425,7 +425,8 @@ const styles = stylex.create({
 });
 
 // Height comes from the line plus padding, so a wrapped label makes the button taller and never
-// spills out. The corner is the one corner, capped at half the height. An icon size is a square.
+// spills out. The corner is the one corner, capped at half the height; icon-only sizes are round
+// circles (matching the sidebar's icon buttons), and follow the group's corners in a ButtonGroup.
 const sizeStyles = stylex.create({
   xs: {
     minHeight: sizes.controlXs,
@@ -466,24 +467,24 @@ const sizeStyles = stylex.create({
     width: sizes.controlXs,
     paddingBlock: `calc((${sizes.controlXs} - ${font.textSmLine}) / 2)`,
     paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlXs} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
   },
   "icon-sm": {
     minHeight: sizes.controlSm,
     width: sizes.controlSm,
     paddingBlock: `calc((${sizes.controlSm} - ${font.textSmLine}) / 2)`,
     paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
   },
   icon: {
     minHeight: sizes.controlDefault,
     width: sizes.controlDefault,
     paddingBlock: `calc((${sizes.controlDefault} - ${font.textSmLine}) / 2)`,
     paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
   },
   "icon-lg": {
     [iconVars.size]: sizes.iconDefault,
@@ -491,8 +492,8 @@ const sizeStyles = stylex.create({
     width: sizes.controlLg,
     paddingBlock: `calc((${sizes.controlLg} - ${font.textSmLine}) / 2)`,
     paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
   },
 });
 

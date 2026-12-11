@@ -408,8 +408,18 @@ export interface QuestionAbout {
  * started: what the person came to make. How making goes is in the
  * prompt's making section.
  */
-const makeNoteText = ({ kind }: ChatMake): string =>
-  `The person started this chat from "Make something", to make ${kind === "app" ? "an App: a page their team opens" : "a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
+const makeNoteText = ({ kind }: ChatMake): string => {
+  if (kind === "agent") {
+    return [
+      "The person started this chat from New agent to set up a new Grasp agent. Never call `proposePlan` here: build the agent directly with `listAgentSetupOptions`, `createAgent` and `updateAgentSetup`.",
+      "- First call `listAgentSetupOptions` so you see every real team, every offered and connected app, every taken agent name, the organization's time zone, and whether they can create company agents, personal agents, or schedules. Never truncate or invent teams or apps.",
+      "- Skip any question the person already answered. Only when key choices are still genuinely ambiguous (who can use it / which teams, which apps to attach, or whether it runs on a schedule vs only when asked), ask at most one concise round of `askQuestions` with real options from `listAgentSetupOptions`.",
+      "- Once the setup is clear, write rich, tailored Markdown instructions (`## Goal`, `## What to look at`, `## Steps`, `## Rules`, `## What to deliver` — never generic boilerplate), pick a fitting orb palette unless they asked for one, and call `createAgent`.",
+      "- After `createAgent` succeeds, reply in one or two calm sentences summarizing what you created and letting them know they can keep refining it right here (using `updateAgentSetup`).",
+    ].join("\n");
+  }
+  return `The person started this chat from "Make something", to make ${kind === "app" ? "an App: a page their team opens" : "a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
+};
 
 /** What the model reads beside Build it: what was made, and building it. */
 export const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
@@ -559,7 +569,9 @@ export interface PromptTurn {
  * person's press.
  */
 export const offersPlans = (context: TurnContext) =>
-  context.builds === true && context.channel === undefined;
+  context.builds === true &&
+  context.channel === undefined &&
+  context.make?.kind !== "agent";
 
 /**
  * The sections of the system prompt, in the order they come, each with

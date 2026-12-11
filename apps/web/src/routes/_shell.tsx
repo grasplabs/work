@@ -1,13 +1,8 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
-import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
-import {
-  GlobalChatProvider,
-  offeredModels,
-  useGlobalChat,
-} from "../chat/global-chat.tsx";
+import { GlobalChatProvider, offeredModels } from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
@@ -21,23 +16,14 @@ import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 // to the sign-in page, which sends them back here once they're in.
 
 /**
- * The frame, with Grasp's one chat (chat/global-chat.tsx): its idle bar over
- * the page, and the chat itself, docked beside the page or floating over it.
+ * The frame, with Grasp's one chat (chat/global-chat.tsx), docked beside
+ * the page or floating over it, opened from the page bar's button.
  */
 const ShellFrame = () => {
   const { core, identity } = Route.useRouteContext();
   const panels = useChatPanels();
-  // A page about the chat's subject fills the card (an App's workspace):
-  // on a phone, where its chat is a bar to open, it ends above the bar.
-  const { stage, subject } = useGlobalChat();
   return (
-    <AppFrame
-      core={core}
-      dock={<ChatBar />}
-      dockRoom={stage.bar && subject.about !== undefined}
-      identity={identity}
-      panels={panels}
-    >
+    <AppFrame core={core} identity={identity} panels={panels}>
       <Outlet />
     </AppFrame>
   );

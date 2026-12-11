@@ -10,11 +10,10 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
-import { Item, ItemContent, ItemGroup } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -75,6 +74,23 @@ const pageOf = async (
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: space["2"] },
   list: { display: "flex", flexDirection: "column", gap: space["1"] },
+  // The memories: a row each, a hairline under it, no box round them.
+  memories: {
+    display: "flex",
+    flexDirection: "column",
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  memory: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    paddingBlock: space["2"],
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+  },
   said: { display: "flex", flexDirection: "column", gap: space["1"] },
   row: {
     display: "flex",
@@ -105,7 +121,6 @@ const EntityLink = ({
           search={{
             store: about.entity.store,
             entity: about.entity.id,
-            kind: about.kind,
           }}
           to="/brain/memories"
         >
@@ -157,36 +172,37 @@ const LearnedList = ({
     <Text size="sm" weight="medium">
       {heading}
     </Text>
-    <ItemGroup aria-label={heading}>
+    <ul aria-label={heading} {...stylex.props(styles.memories)}>
       {memories.map(({ memory, rivals, moreRivals }) => (
-        <Item key={`${memory.store}:${memory.id}`} size="sm" variant="outline">
-          <ItemContent>
-            <Text as="span" size="sm">
-              {memory.statement}
+        <li
+          key={`${memory.store}:${memory.id}`}
+          {...stylex.props(styles.memory)}
+        >
+          <Text as="span" size="sm">
+            {memory.statement}
+          </Text>
+          <EntityLinks entities={entities} memory={memory} />
+          {withRivals
+            ? rivals.map((rival) => {
+                const said = rival.statement;
+                return (
+                  <span key={rival.id} {...stylex.props(styles.said)}>
+                    <Text as="span" size="xs" color="muted">
+                      <Trans>Contradicted by: {said}</Trans>
+                    </Text>
+                    <EntityLinks entities={entities} memory={rival} />
+                  </span>
+                );
+              })
+            : null}
+          {withRivals && moreRivals ? (
+            <Text as="span" size="xs" color="muted">
+              <Trans>More memories contradict it.</Trans>
             </Text>
-            <EntityLinks entities={entities} memory={memory} />
-            {withRivals
-              ? rivals.map((rival) => {
-                  const said = rival.statement;
-                  return (
-                    <span key={rival.id} {...stylex.props(styles.said)}>
-                      <Text as="span" size="xs" color="muted">
-                        <Trans>Contradicted by: {said}</Trans>
-                      </Text>
-                      <EntityLinks entities={entities} memory={rival} />
-                    </span>
-                  );
-                })
-              : null}
-            {withRivals && moreRivals ? (
-              <Text as="span" size="xs" color="muted">
-                <Trans>More memories contradict it.</Trans>
-              </Text>
-            ) : null}
-          </ItemContent>
-        </Item>
+          ) : null}
+        </li>
       ))}
-    </ItemGroup>
+    </ul>
   </div>
 );
 

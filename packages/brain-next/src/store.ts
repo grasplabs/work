@@ -228,6 +228,7 @@ import {
   retireMemory,
   writerErasedAfterSql,
 } from "./memories.ts";
+import { peoplePrefix } from "./objects.ts";
 import { ownEntityId, readProfile } from "./own-entity.ts";
 import {
   closedOf,
@@ -438,7 +439,7 @@ const encoder = new TextEncoder();
  */
 const prefixOf = async (kind: StoreKind): Promise<string> =>
   kind.kind === "person"
-    ? `people/${await hashOf(encoder.encode(kind.person))}/`
+    ? `${peoplePrefix}${await hashOf(encoder.encode(kind.person))}/`
     : "";
 
 /** Whether the store keeps a version of a source or a memory: anything at all. */
@@ -2650,6 +2651,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         ? {}
         : { identifier: asked.identifier }),
       ...(asked.name === undefined ? {} : { name: asked.name }),
+      ...(asked.search === undefined ? {} : { search: asked.search }),
       ...(asked.after === undefined ? {} : { after: asked.after }),
       limit: asked.limit,
     });

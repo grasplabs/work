@@ -1,911 +1,631 @@
-import type { Agent } from "@grasp-os/shared/agents";
-import {
-  instructionFileErrors,
-  instructionsMaxLength,
-  instructionsTooLong,
-} from "@grasp-os/shared/instruction-files";
+import type { ChatToolEvent } from "@grasp-os/shared/chat";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Card,
-  CardDescription,
-  CardMedia,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
+  ClockIcon,
+  LayoutGridIcon,
+  Icon,
+  UsersIcon,
+} from "@grasp-os/ui/lib/icons";
+import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
-  Drawer,
-  DrawerClose,
-  DrawerBody,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerContent,
-  DrawerTitle,
-} from "@grasp-os/ui/components/drawer";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
-import {
-  Questionnaire,
-  QuestionnaireActions,
-  QuestionnaireChoice,
-  QuestionnaireChoiceDescription,
-  QuestionnaireChoices,
-  QuestionnaireError,
-  QuestionnaireInput,
-  QuestionnaireItem,
-  QuestionnaireNext,
-  QuestionnairePrevious,
-  QuestionnaireProgress,
-  QuestionnaireSkip,
-  QuestionnaireSubmit,
-  QuestionnaireTitle,
-} from "@grasp-os/ui/components/questionnaire";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  shadow,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { pageText } from "../frame/page-text.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { briefOf, instructionsOf } from "./agent-brief.ts";
-import { AgentFailure } from "./agent-facts.tsx";
-import { agentTemplates } from "./agent-templates.ts";
-import { cronOf } from "./agent-wakes.tsx";
+import { activeChat, setActiveChat } from "../chat/active-chat.ts";
+import { focusChatBox } from "../chat/chat-panel.tsx";
+import { makeSlotOf } from "../chat/chat-subject.ts";
+import { useAskInChat, useChatMaking } from "../chat/global-chat.tsx";
+import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { usePaletteNames } from "./agent-look.tsx";
+import { agentTemplateOf } from "./agent-templates.ts";
+import type { AgentTemplate, TemplatePreview } from "./agent-templates.ts";
 import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
-import type { FigureShape as AgentFigureShape } from "./figure/body.ts";
-import { faceOf, lookFromName } from "./figure/look.ts";
-import { agentFigurePalettes } from "./figure/palettes.ts";
-import type { AgentFigureLook, AgentFigurePalette } from "./figure/palettes.ts";
-import { makeSetupAgent } from "./setup-agent.ts";
-import { saveFirstInstructions } from "./unsaved-instructions.ts";
+import type { FigureState } from "./figure/body.ts";
+import { agentFigurePalettes, paletteColours } from "./figure/look.ts";
+import type { AgentFigurePalette } from "./figure/look.ts";
 
-/** The shapes the shape question offers: the library's lit bodies a person can tell apart. */
-const offeredShapes = [
-  "orb",
-  "trio",
-  "pair",
-  "swarm",
-  "prism",
-  "crystal",
-  "planet",
-] as const satisfies readonly AgentFigureShape[];
+// New agent (routes/_shell.agents.new.tsx): the agent's card taking shape
+// on a calm studio ground, and Grasp's own chat docked beside it, in a slot
+// of its own (chat/chat-subject.ts `makeSlotOf`), which makes the agent
+// with core's agentSetup tools. Its first question starts the chat with
+// what to make (`ChatMake`); the chat's address joins the page's (`chat`),
+// so a reload keeps it.
+//
+// The card is the agent as it will stand on the Agents page: its eyeless
+// orb in its own light, a serif name, its role and three quiet facts. At
+// rest it is a teammate still to be made; a starting point rested on or
+// focused previews the agent it would be; while the chat works, the orb
+// thinks and the card says so. The colours under it are the person's to
+// pick: the orb and the studio's light follow at once, and the sentence a
+// starting point put in the chat's box asks for them. Once the chat has
+// made the agent (`agentSetup.create`), the person lands on its page.
 
-// A new agent: one of the company's, for its admins, or one of the person's own, for anyone
-// (core's agents.ts). Grasp asks what it should be, one question at a time,
-// on Damsko's Questionnaire, the way a chat asks: what it should do (a starting point or the
-// person's own words), what to call it, its shape and its colours, who may ask it, whether it
-// works on its own and what it should always know. Above the questions the agent itself takes
-// form as they are answered: its figure on its own night (figure/), changing shape and colour as
-// a choice is pointed at, and its name and job under it. The answers so far stand under it, each
-// a line. Once the last is answered, the whole agent waits in a Drawer, each answer with Change,
-// and Make agent makes it. Core makes one of the company's on, reaching nobody and with nothing it
-// may do (agent-builder.ts); the answers then set who may ask it and its schedule, and its page
-// opens. One of the person's own ("Just for me") is theirs to ask at once, and is never asked who
-// may ask it or when it works. Its instructions are saved as its instruction file once it is made;
-// should that fail, its page opens on Instructions with them as an unsaved draft
-// (unsaved-instructions.ts).
+/** The starting points the studio offers under the card, by key. */
+const starterKeys = ["invoices", "inbox", "report", "questions"] as const;
 
-/** The questions, in the order they are asked. */
-const steps = [
-  "job",
-  "name",
-  "shape",
-  "palette",
-  "audience",
-  "schedule",
-  "instructions",
-] as const;
-type Step = (typeof steps)[number];
+const starters: readonly AgentTemplate[] = starterKeys.flatMap((key) => {
+  const found = agentTemplateOf(key);
+  return found === undefined ? [] : [found];
+});
 
-/** How often it may work on its own, as the first question about it offers. */
-const schedules = ["asked", "weekdays", "daily", "mondays"] as const;
-type Schedule = (typeof schedules)[number];
+/** The orb's colours before anything is picked or previewed. */
+const restPalette: AgentFigurePalette = "ocean";
 
-/** The hour a schedule chosen here runs at, in the company's time zone. */
-const scheduledAt = "09:00";
+/** Narrower than this, the card stands its orb above its words. */
+const NARROW = "@container (width < 34rem)";
 
-/** The agent as the answers so far have it. */
-interface Draft {
-  /** The starting point chosen, by its key; undefined for the person's own words. */
-  template: string | undefined;
-  job: string;
-  name: string;
-  look: AgentFigureLook;
-  /** `me`: one of the person's own. */
-  audience: "everyone" | "nobody" | "me";
-  schedule: Schedule;
-  instructions: string;
-}
-
-const blank: Draft = {
-  template: undefined,
-  job: "",
-  name: "",
-  look: { shape: "orb", palette: "evergreen" },
-  audience: "nobody",
-  schedule: "asked",
-  instructions: "",
-};
-
-/** One answer a question offers. */
-interface Option {
-  value: string;
-  label: string;
-  description?: string;
-  recommended?: boolean;
-}
-
-/** What a question asks: a choice of options (with words of one's own unless `other` is false), or words alone. */
-interface Asked {
-  question: string;
-  kind: "single" | "text";
-  options?: Option[];
-  other?: boolean;
-  otherLabel?: string;
-  columns?: 1 | 2;
-  placeholder?: string;
-}
-
-/** A question's answer as the page holds it: what was picked, and words of one's own. */
-interface QuestionAnswer {
-  values: string[];
-  other: boolean;
-  words: string;
-}
+const fadeUp = stylex.keyframes({
+  from: { opacity: 0, transform: `translateY(${space["1"]})` },
+  to: { opacity: 1, transform: "none" },
+});
 
 const styles = stylex.create({
-  // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
-  // at its sides): no room for the chat's box, which this page hasn't.
-  page: {
-    gap: space["6"],
-    paddingTop: space["7"],
-    paddingBottom: space["8"],
-    paddingInline: space["6"],
+  // The studio: the workspace's soft ground, lit from above in the orb's
+  // own colours, faintly.
+  place: {
+    position: "relative",
+    isolation: "isolate",
+    display: "flex",
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: "auto",
+    backgroundColor: colors.muted,
+  },
+  middle: {
+    containerType: "inline-size",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    minHeight: "100%",
+    boxSizing: "border-box",
+    paddingBlock: space["10"],
+    paddingInline: { default: space["6"], [NARROW]: space["4"] },
   },
   column: {
-    display: "grid",
-    gap: space["5"],
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["6"],
     width: "100%",
-    maxWidth: "44rem",
-    marginInline: "auto",
+    maxWidth: "40rem",
   },
-  stage: {
+  // The card: an agent's portrait card, larger, its orb at its end.
+  card: {
     position: "relative",
-    display: "grid",
-    placeItems: "center",
-    aspectRatio: { default: "16 / 7", "@media (width < 40rem)": "4 / 3" },
     isolation: "isolate",
-  },
-  words: { display: "grid", gap: space["1"], marginBlockStart: space["3"] },
-  // The question as wide as the agent's card above it.
-  whole: { width: "100%", maxWidth: "none" },
-  // The old question card's height for its answers, room inside for a card's lift and ring.
-  capped: {
     display: "grid",
-    gap: space["2"],
-    maxHeight: "18rem",
-    overflowY: "auto",
-    scrollbarWidth: "none",
-    padding: space["1"],
-    margin: `calc(-1 * ${space["1"]})`,
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) auto",
+      [NARROW]: "minmax(0, 1fr)",
+    },
+    alignItems: "center",
+    columnGap: space["6"],
+    rowGap: space["4"],
+    width: "100%",
+    minHeight: "18rem",
+    boxSizing: "border-box",
+    padding: { default: space["8"], [NARROW]: space["6"] },
+    overflow: "clip",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: colors.background,
+    boxShadow: shadow.md,
   },
-  // Two columns stand as one on a phone: twice the rows, twice the room.
-  cappedTwo: {
-    maxHeight: { default: "36rem", "@media (width >= 40rem)": "18rem" },
+  words: {
+    position: "relative",
+    zIndex: 1,
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    minWidth: 0,
   },
-  fadeEnd: {
-    maskImage: `linear-gradient(to bottom, black calc(100% - ${space["6"]}), transparent)`,
-  },
-  fadeStart: {
-    maskImage: `linear-gradient(to top, black calc(100% - ${space["6"]}), transparent)`,
-  },
-  fadeBoth: {
-    maskImage: `linear-gradient(to bottom, transparent, black ${space["6"]}, black calc(100% - ${space["6"]}), transparent)`,
-  },
-  // Why Next waits, at the start of the actions' row, as a held Send says it.
-  reason: {
-    order: -1,
-    flexGrow: 1,
-    flexBasis: 0,
-    minWidth: "10rem",
+  kicker: {
     margin: 0,
+    fontFamily: font.sans,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
     color: colors.mutedForeground,
+  },
+  title: {
+    margin: 0,
+    fontFamily: font.serif,
+    fontSize: font.headingMd,
+    lineHeight: font.headingMdLine,
+    fontWeight: font.weightNormal,
+    letterSpacing: font.trackingTitle,
+    textWrap: "balance",
+    overflowWrap: "anywhere",
+    color: colors.foreground,
+  },
+  role: {
+    margin: 0,
+    maxWidth: "26rem",
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    letterSpacing: font.trackingUi,
+    textWrap: "pretty",
+    color: colors.mutedForeground,
+  },
+  // Words that change: each new one rises in, quickly; at once under
+  // reduced motion (motionVars).
+  fresh: {
+    animationName: fadeUp,
+    animationDuration: motionVars.ui,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "both",
+  },
+  facts: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["1"],
+    margin: 0,
+    marginBlockStart: space["2"],
+    padding: 0,
+    listStyle: "none",
+  },
+  // The orb, in its own halo, at the card's end; above the words where
+  // the card is narrow.
+  figure: {
+    position: "relative",
+    zIndex: 1,
+    display: "grid",
+    placeItems: "center",
+    justifySelf: "center",
+    order: { default: 0, [NARROW]: -1 },
+    transitionProperty: "filter",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  status: {
+    minHeight: font.textSmLine,
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    letterSpacing: font.trackingUi,
+    textAlign: "center",
+    color: colors.mutedForeground,
+  },
+  group: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+  },
+  // One palette: a small round window onto its orb.
+  swatch: {
+    display: "grid",
+    placeItems: "center",
+    width: "2.25rem",
+    height: "2.25rem",
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: colors.border,
+      ":hover": {
+        default: colors.border,
+        [media.hover]: colors.borderStrongColor,
+      },
+    },
+    borderRadius: radius.full,
+    backgroundColor: colors.background,
+    cursor: "pointer",
+    transitionProperty: "border-color, box-shadow",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  swatchPicked: {
+    borderColor: {
+      default: colors.foreground,
+      ":hover": colors.foreground,
+    },
+    boxShadow: `0 0 0 1px ${colors.foreground}`,
   },
 });
 
-/** The words each question, choice and answer is said in. */
-const useWording = () => {
-  const { t } = useLingui();
-  const shapeNames: Partial<Record<AgentFigureShape, string>> = {
-    orb: t`Orb`,
-    trio: t`Three circling`,
-    pair: t`Pair in orbit`,
-    swarm: t`Swarm`,
-    prism: t`Triangle`,
-    crystal: t`Crystal`,
-    planet: t`Planet`,
-  };
-  const paletteNames: Record<AgentFigurePalette, string> = {
-    evergreen: t`Evergreen`,
-    meadow: t`Meadow`,
-    ember: t`Ember`,
-    amber: t`Amber`,
-    ocean: t`Ocean`,
-    moon: t`Moon`,
-  };
-  const scheduleNames: Record<Schedule, string> = {
-    asked: t`Only when asked`,
-    weekdays: t`Every weekday at 9:00`,
-    daily: t`Every day at 9:00`,
-    mondays: t`Every Monday at 9:00`,
-  };
-  const audienceNames: Record<Draft["audience"], string> = {
-    everyone: t`Everyone in the company`,
-    nobody: t`Nobody yet`,
-    me: t`Just for me`,
-  };
-  const short: Record<Step, string> = {
-    job: t`What it does`,
-    name: t`Name`,
-    shape: t`Shape`,
-    palette: t`Colours`,
-    audience: t`Who may ask it`,
-    schedule: t`On its own`,
-    instructions: t`What it always knows`,
-  };
-  const answerOf = (step: Step, draft: Draft): string => {
-    const byStep: Record<Step, () => string> = {
-      job: () => draft.job,
-      name: () => draft.name,
-      shape: () => shapeNames[draft.look.shape] ?? "",
-      palette: () => paletteNames[draft.look.palette],
-      audience: () => audienceNames[draft.audience],
-      schedule: () => scheduleNames[draft.schedule],
-      instructions: () =>
-        draft.instructions === "" ? t`Nothing more` : draft.instructions,
-    };
-    return byStep[step]();
-  };
-  return {
-    shapeNames,
-    paletteNames,
-    scheduleNames,
-    audienceNames,
-    short,
-    answerOf,
-  };
-};
+/** The studio's light and the orb's glow, in the palette's own colours. */
+const lit = stylex.create({
+  studio: (tint: string) => ({
+    backgroundImage: `radial-gradient(60rem 32rem at 50% 30%, color-mix(in oklch, ${tint} 14%, transparent), transparent 70%)`,
+  }),
+  glow: (tint: string) => ({
+    filter: `drop-shadow(0 0 2rem color-mix(in oklch, ${tint} 45%, transparent))`,
+  }),
+});
 
-/** The agent taking form: its figure on its own night, and its name and job once said. */
-const Forming = ({ draft }: { draft: Draft }) => {
-  const { t } = useLingui();
-  return (
-    <Card>
-      <CardMedia>
-        <span {...stylex.props(styles.stage)}>
-          <AgentFigureAura ground="page" look={draft.look} />
-          <AgentFigure
-            follow
-            aria-label={draft.name === "" ? t`The new agent` : draft.name}
-            look={draft.look}
-            size="xl"
-            state="idle"
-          />
-        </span>
-      </CardMedia>
-      {draft.name === "" && draft.job === "" ? null : (
-        <span {...stylex.props(styles.words)}>
-          {draft.name === "" ? null : <CardTitle>{draft.name}</CardTitle>}
-          {draft.job === "" ? null : (
-            <CardDescription>{draft.job}</CardDescription>
-          )}
-        </span>
-      )}
-    </Card>
-  );
-};
-
-/** The cleanup of an effect that started nothing. */
-const keepNothing = () => {
-  // Nothing was watched.
-};
+/** The light a palette casts: one of its brighter steps. */
+const tintOf = (palette: AgentFigurePalette): string =>
+  paletteColours(palette)[3] ?? colors.foreground;
 
 /**
- * The answers, held to the old question card's height: a longer list
- * scrolls with no bar, the edge with more past it fading out, so a choice
- * is never cut off in silence.
+ * Keeps the chat's slot and the page's address as one: coming here, the
+ * slot holds the chat the address names, or none, so New agent starts
+ * afresh; once a question here starts a chat, the address names it.
  */
-const Capped = ({
-  twoColumns,
-  children,
-}: {
-  twoColumns: boolean;
-  children: ReactNode;
-}) => {
-  const box = useRef<HTMLDivElement>(null);
-  const [under, setUnder] = useState({ start: false, end: false });
-  useEffect(() => {
-    const element = box.current;
-    if (element === null) {
-      return keepNothing;
-    }
-    const mark = () => {
-      const room = element.scrollHeight - element.clientHeight;
-      const start = room > 1 && element.scrollTop > 1;
-      const end = room > 1 && element.scrollTop < room - 1;
-      setUnder((was) =>
-        was.start === start && was.end === end ? was : { start, end }
-      );
-    };
-    const watch = new ResizeObserver(mark);
-    watch.observe(element);
-    element.addEventListener("scroll", mark, { passive: true });
-    return () => {
-      watch.disconnect();
-      element.removeEventListener("scroll", mark);
-    };
-  }, []);
-  return (
-    <div
-      ref={box}
-      {...stylex.props(
-        styles.capped,
-        twoColumns && styles.cappedTwo,
-        under.end && !under.start && styles.fadeEnd,
-        under.start && !under.end && styles.fadeStart,
-        under.start && under.end && styles.fadeBoth
-      )}
-    >
-      {children}
-    </div>
-  );
-};
-
-/** One question as the Questionnaire's item: its options as choices, words of one's own, or both. */
-const AskedItem = ({
-  name,
-  asked,
-  answer,
-  keep,
-  taken,
-}: {
-  name: Step;
-  asked: Asked;
-  answer: QuestionAnswer;
-  keep: (next: QuestionAnswer) => void;
-  /** The name written is another agent's. */
-  taken: boolean;
-}) => {
-  const { t } = useLingui();
-  const words =
-    asked.kind === "text" || asked.other !== false ? (
-      <QuestionnaireInput
-        {...(asked.kind === "text" ? {} : { "aria-label": asked.otherLabel })}
-        onValueChange={(value) => {
-          keep({ values: [], other: asked.kind !== "text", words: value });
-        }}
-        placeholder={asked.placeholder ?? asked.otherLabel}
-        value={answer.other || asked.kind === "text" ? answer.words : ""}
-      />
-    ) : null;
-  return (
-    <QuestionnaireItem
-      invalid={taken}
-      name={name}
-      required={name !== "instructions"}
-    >
-      <QuestionnaireTitle>{asked.question}</QuestionnaireTitle>
-      <Capped twoColumns={asked.columns === 2}>
-        {asked.options === undefined ? null : (
-          <QuestionnaireChoices columns={asked.columns ?? 1}>
-            {asked.options.map((option) => (
-              <QuestionnaireChoice
-                checked={!answer.other && answer.values.includes(option.value)}
-                key={option.value}
-                onCheckedChange={(checked) => {
-                  if (checked) {
-                    keep({ values: [option.value], other: false, words: "" });
-                  }
-                }}
-                recommended={option.recommended === true}
-                value={option.value}
-              >
-                {option.label}
-                {option.description === undefined ? null : (
-                  <QuestionnaireChoiceDescription>
-                    {option.description}
-                  </QuestionnaireChoiceDescription>
-                )}
-              </QuestionnaireChoice>
-            ))}
-          </QuestionnaireChoices>
-        )}
-        {words}
-      </Capped>
-      <QuestionnaireError>
-        {taken ? t`Another agent has this name` : undefined}
-      </QuestionnaireError>
-    </QuestionnaireItem>
-  );
-};
-
-/** The new agent's page: the questions, the agent taking form, and the summary in a Drawer. */
-export const NewAgent = ({
-  personId,
-  taken,
-  company,
-  own,
-}: {
-  /** The person making it: a schedule chosen here works for them. */
-  personId: string;
-  /** The names other agents have: core keeps each name to one agent, in any case or accent. */
-  taken: readonly string[];
-  /** Whether they may make one for the company: its admins. */
-  company: boolean;
-  /** Whether the company lets people have agents of their own. */
-  own: boolean;
-}) => {
-  const { t, i18n } = useLingui();
-  const words = useWording();
+const useChatInAddress = (
+  /** The chat the address names. */
+  chat: string | undefined,
+  /** The chat the slot shows now. */
+  held: string | undefined
+): void => {
   const navigate = useNavigate();
-  const { failure, run } = useCoreAction();
-  const [draft, setDraft] = useState<Draft>({
-    ...blank,
-    // An admin's starts as the company's, as the guided setup's does.
-    audience: company ? "everyone" : "me",
-  });
-  const [at, setAt] = useState(0);
-  const [answers, setAnswers] = useState<Partial<Record<Step, QuestionAnswer>>>(
-    {}
-  );
-  const [reviewing, setReviewing] = useState(false);
-  // The agent once made, while its other saves are still to go through.
-  const [created, setCreated] = useState<Agent>();
-  // Only one of the company's is asked who may ask it and when it works.
-  const asked = steps.filter(
-    (each) =>
-      (each !== "audience" || company) &&
-      (each !== "schedule" || draft.audience !== "me")
-  );
-  const step: Step = asked[at] ?? "instructions";
-  const template = agentTemplates.find(({ key }) => key === draft.template);
-  const isTaken = (name: string): boolean =>
-    taken.some(
-      (other) =>
-        other.localeCompare(name.trim(), undefined, { sensitivity: "base" }) ===
-        0
-    );
-  /** The names the starting point suggests that no other agent has. */
-  const freeNames = (from: typeof template): string[] =>
-    (from?.names ?? [])
-      .map((name) => i18n._(name))
-      .filter((name) => !isTaken(name));
-
-  const keep = (next: QuestionAnswer, where: Step = step) => {
-    setAnswers({ ...answers, [where]: next });
-    // The figure answers a choice as it is pointed at, before Next.
-    const [value] = next.values;
-    const shape = offeredShapes.find((each) => each === value);
-    const palette = agentFigurePalettes.find((each) => each === value);
-    if (where === "shape" && shape !== undefined) {
-      setDraft({ ...draft, look: { ...draft.look, shape } });
-    }
-    if (where === "palette" && palette !== undefined) {
-      setDraft({ ...draft, look: { ...draft.look, palette } });
-    }
-  };
-
-  /** What a step's answer makes of the agent. */
-  const take = (given: QuestionAnswer, of: Step): Draft => {
-    const [value] = given.values;
-    const typed = given.words.trim();
-    const byStep: Record<Step, () => Draft> = {
-      job: () => {
-        const chosen = agentTemplates.find(({ key }) => key === value);
-        if (chosen === undefined || given.other) {
-          return { ...draft, template: undefined, job: typed };
-        }
-        // Another starting point brings its own name, unless this one's was kept.
-        const name =
-          chosen.key === draft.template && draft.name !== ""
-            ? draft.name
-            : (freeNames(chosen)[0] ?? "");
-        // A look of its own from the start, so two agents made in a row differ,
-        // until a shape or colours were chosen.
-        const chosenLook =
-          answers.shape !== undefined || answers.palette !== undefined;
-        return {
-          ...draft,
-          template: chosen.key,
-          job: i18n._(chosen.job),
-          name,
-          look: chosenLook ? draft.look : lookFromName(name),
-          instructions: instructionsOf(briefOf(chosen, i18n), i18n),
-        };
-      },
-      name: () => ({
-        ...draft,
-        name: given.other || value === undefined ? typed : value,
-      }),
-      audience: () => ({
-        ...draft,
-        audience: value === "everyone" || value === "me" ? value : "nobody",
-      }),
-      schedule: () => ({
-        ...draft,
-        schedule: schedules.find((each) => each === value) ?? "asked",
-      }),
-      instructions: () => ({ ...draft, instructions: given.words.trim() }),
-      // The look follows the choice as it is pointed at (keep).
-      shape: () => draft,
-      palette: () => draft,
-    };
-    return byStep[of]();
-  };
-
-  // Each question as the Questionnaire asks it.
-  const questionOf = (of: Step): Asked => {
-    const byStep: Record<Step, () => Asked> = {
-      job: () => ({
-        question: t`What should the agent do? Pick a starting point or say it in your own words.`,
-        kind: "single" as const,
-        options: agentTemplates.map(({ key, label, description }): Option => ({
-          value: key,
-          label: i18n._(label),
-          description: i18n._(description),
-        })),
-        otherLabel: t`Something else`,
-      }),
-      name: (): Asked => {
-        const free = freeNames(template);
-        if (free.length === 0) {
-          return {
-            question: t`What should we call it?`,
-            kind: "text" as const,
-            placeholder: t`Invoice chaser`,
-          };
-        }
-        return {
-          question: t`What should we call it?`,
-          kind: "single" as const,
-          options: free.map((name, index): Option => ({
-            value: name,
-            label: name,
-            recommended: index === 0,
-          })),
-          otherLabel: t`Another name`,
-        };
-      },
-      shape: () => ({
-        question: t`What shape should it take?`,
-        kind: "single" as const,
-        options: offeredShapes.map((shape): Option => ({
-          value: shape,
-          label: words.shapeNames[shape] ?? shape,
-        })),
-        other: false,
-        columns: 2 as const,
-      }),
-      palette: () => ({
-        question: t`Which colours should it have?`,
-        kind: "single" as const,
-        options: agentFigurePalettes.map((palette): Option => ({
-          value: palette,
-          label: words.paletteNames[palette],
-        })),
-        other: false,
-        columns: 2 as const,
-      }),
-      audience: () => ({
-        question: t`Who may ask it?`,
-        kind: "single" as const,
-        options: [
-          {
-            value: "everyone",
-            label: words.audienceNames.everyone,
-            description: t`Everyone in the company can ask it.`,
-            recommended: true,
-          },
-          {
-            value: "nobody",
-            label: words.audienceNames.nobody,
-            description: t`You choose people and teams on its page`,
-          },
-          ...(own
-            ? [
-                {
-                  value: "me",
-                  label: words.audienceNames.me,
-                  description: t`Only you see and ask it. It does at most what Grasp may do for you.`,
-                },
-              ]
-            : []),
-        ],
-        other: false,
-      }),
-      schedule: () => ({
-        question: t`Should it work on its own?`,
-        kind: "single" as const,
-        options: schedules.map((each): Option => ({
-          value: each,
-          label: words.scheduleNames[each],
-          ...(each === "asked" ? { recommended: true } : {}),
-          ...(each === "asked"
-            ? {}
-            : {
-                description: t`It reads, and what it wants to change waits for you`,
-              }),
-        })),
-        other: false,
-      }),
-      instructions: () => ({
-        question: t`Anything it should always know?`,
-        kind: "text" as const,
-        placeholder: t`What it should know and how it should work.`,
-      }),
-    };
-    return byStep[of]();
-  };
-
-  // Where the answer was never touched, the card starts from what the draft already holds.
-  const startingAnswer = (of: Step): QuestionAnswer => {
-    const byStep: Record<Step, () => QuestionAnswer> = {
-      job: () =>
-        draft.template === undefined
-          ? { values: [], other: draft.job !== "", words: draft.job }
-          : { values: [draft.template], other: false, words: "" },
-      name: () => {
-        const offered = freeNames(template);
-        if (offered.length === 0) {
-          return { values: [], other: false, words: draft.name };
-        }
-        return offered.includes(draft.name)
-          ? { values: [draft.name], other: false, words: "" }
-          : { values: [], other: draft.name !== "", words: draft.name };
-      },
-      shape: () => ({ values: [draft.look.shape], other: false, words: "" }),
-      palette: () => ({
-        values: [draft.look.palette],
-        other: false,
-        words: "",
-      }),
-      audience: () => ({ values: [draft.audience], other: false, words: "" }),
-      schedule: () => ({ values: [draft.schedule], other: false, words: "" }),
-      instructions: () => ({
-        values: [],
-        other: false,
-        words: draft.instructions,
-      }),
-    };
-    return byStep[of]();
-  };
-
-  // What the questions show, touched or not, is what Next takes.
-  const shownAt = (each: Step): QuestionAnswer =>
-    answers[each] ?? startingAnswer(each);
-  const shown = shownAt(step);
-  const named =
-    shown.other || shown.values.length === 0
-      ? shown.words
-      : (shown.values[0] ?? "");
-  const nameTaken = step === "name" && isTaken(named);
-  const asking = questionOf(step);
-  const given =
-    asking.kind === "text"
-      ? shown.words.trim() !== ""
-      : shown.values.length > 0 || (shown.other && shown.words.trim() !== "");
-  // Next waits for an answer, and says why while it does.
-  const ready = !nameTaken && (step === "instructions" || given);
-  /** On to `next` (a step after this one takes this one's answer), or back. */
-  const moveTo = (next: string) => {
-    const going = asked.find((each) => each === next);
-    const index = going === undefined ? -1 : asked.indexOf(going);
-    if (index === -1) {
+  const slot = makeSlotOf("agent");
+  const entered = useRef(false);
+  useEffect(() => {
+    if (!entered.current) {
+      entered.current = true;
+      if (activeChat(slot) !== chat) {
+        setActiveChat(chat, slot);
+      }
       return;
     }
-    if (index > at) {
-      // Not on while the answer can't be taken (a name another agent has).
-      if (!ready) {
-        return;
-      }
-      setDraft(take(shown, step));
+    // Read from the tab, not the render: never one it held before.
+    const now = activeChat(slot);
+    if (now !== undefined && now !== chat) {
+      void navigate({
+        to: "/agents/new",
+        search: (before: Record<string, unknown>) => ({ ...before, chat: now }),
+        replace: true,
+      });
     }
-    setAt(index);
-  };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `held` says when to look again
+  }, [navigate, slot, chat, held]);
+};
 
-  const make = async (): Promise<void> => {
-    const { instructions } = draft;
-    const mine = draft.audience === "me";
-    const made = await run(async (session) => {
-      // Refused before anything is made, as their save would be.
-      if (instructionsTooLong(instructions)) {
-        throw instructionFileErrors.create("instructions.too_large", {
-          maxLength: instructionsMaxLength,
-        });
-      }
-      const input = {
-        name: draft.name,
-        job: draft.job,
-        face: faceOf(draft.look),
-        model: null,
-        modelRole: null,
-      };
-      // Made anew from the answers as they are now, the one an earlier try
-      // made deleted first (setup-agent.ts).
-      const agent = await makeSetupAgent(
-        session.connections,
-        input,
-        mine,
-        created,
-        () => {
-          setCreated(undefined);
-        }
-      );
-      setCreated(agent);
-      const told =
-        instructions.trim() === "" ||
-        (await saveFirstInstructions(session, agent.id, instructions));
-      if (mine) {
-        return { agent, told };
-      }
-      if (draft.audience === "everyone") {
-        await session.connections.setAgentReach(agent.id, true, {
-          who: "everyone",
-        });
-      }
-      const cron =
-        draft.schedule === "asked"
-          ? undefined
-          : cronOf(draft.schedule, scheduledAt);
-      if (cron !== undefined) {
-        await session.connections.makeAgentWake(agent.id, {
-          cron,
-          personId,
-          opening: draft.job === "" ? draft.name : draft.job,
-        });
-      }
-      return { agent, told };
-    });
-    if (made === undefined) {
-      // The button says it failed; why stands in the Drawer, from core.
-      throw new Error("The agent wasn't made.");
-    }
-    let tab: "instructions" | "access" | undefined;
-    if (!made.told) {
-      // Its instructions didn't save: its page opens where they wait.
-      tab = "instructions";
-    } else if (draft.audience === "nobody") {
-      // Nobody may ask it yet: its page opens where that is chosen.
-      tab = "access";
-    }
-    await navigate({
-      to: "/agents/$agent",
-      params: { agent: made.agent.id },
-      search: tab === undefined ? {} : { tab },
-    });
+/** The agent the chat made since `after`, as its call of agentSetup says it. */
+const madeSince = (
+  tools: readonly ChatToolEvent[],
+  after: string
+): { id: string; name: string | undefined } | undefined => {
+  const made = tools.findLast(
+    (event) =>
+      event.method === "agentSetup.create" &&
+      event.outcome === "ok" &&
+      event.target?.type === "agent" &&
+      event.at >= after
+  );
+  if (made === undefined || made.target === null) {
+    return undefined;
+  }
+  const { name } = made.summary;
+  return {
+    id: made.target.id,
+    name: typeof name === "string" && name !== "" ? name : undefined,
   };
+};
 
-  const answered = asked.slice(0, reviewing ? asked.length : at);
+/** The card's three facts: whom it answers, its apps and when it works. */
+const Facts = ({ preview }: { preview: TemplatePreview | undefined }) => {
+  const { t, i18n } = useLingui();
+  const audience: Record<TemplatePreview["audience"], string> = {
+    team: t`For the team`,
+    me: t`Just for you`,
+  };
+  const facts = [
+    {
+      key: "audience",
+      icon: UsersIcon,
+      words: preview === undefined ? t`Audience` : audience[preview.audience],
+    },
+    {
+      key: "apps",
+      icon: LayoutGridIcon,
+      words: preview === undefined ? t`Apps` : i18n._(preview.apps),
+    },
+    {
+      key: "schedule",
+      icon: ClockIcon,
+      words: preview === undefined ? t`Schedule` : i18n._(preview.schedule),
+    },
+  ];
   return (
-    <div {...stylex.props(pageText.text, styles.page)}>
-      <PageHeader title={t`New agent`} />
-      <div {...stylex.props(styles.column)}>
-        <Forming draft={draft} />
-        {answered.length === 0 ? null : (
-          <KeyValueList
-            orientation="horizontal"
-            items={answered.map((each) => ({
-              id: each,
-              label: words.short[each],
-              value: words.answerOf(each, draft),
-            }))}
-          />
-        )}
-        {/* While the Drawer holds the whole agent, no question stands under it. */}
-        {reviewing ? null : (
-          <Questionnaire
-            item={step}
-            items={asked.map((each) => ({
-              name: each,
-              required: each !== "instructions",
-            }))}
-            onItemChange={moveTo}
-            onSubmit={(sent) => {
-              // The last question: its words, or nothing where it was skipped.
-              setDraft({
-                ...take(shown, step),
-                ...(sent[step] === undefined ? { instructions: "" } : {}),
-              });
-              setReviewing(true);
-            }}
-            style={styles.whole}
+    <ul aria-label={t`What it will have`} {...stylex.props(styles.facts)}>
+      {facts.map((fact) => (
+        <li key={fact.key}>
+          <Badge
+            icon={fact.icon}
+            size="sm"
+            variant={preview === undefined ? "outline" : "secondary"}
           >
-            <QuestionnaireProgress>{t`Question`}</QuestionnaireProgress>
-            {asked.map((each) => (
-              <AskedItem
-                answer={shownAt(each)}
-                asked={questionOf(each)}
-                key={each}
-                keep={(next) => {
-                  keep(next, each);
-                }}
-                name={each}
-                taken={each === "name" && each === step && nameTaken}
-              />
-            ))}
-            <QuestionnaireActions>
-              <QuestionnairePrevious variant="ghost">
-                {t`Back`}
-              </QuestionnairePrevious>
-              <QuestionnaireSkip />
-              <QuestionnaireNext />
-              <QuestionnaireSubmit>{t`Review`}</QuestionnaireSubmit>
-            </QuestionnaireActions>
-          </Questionnaire>
-        )}
-      </div>
-      <Drawer
-        onOpenChange={(open) => {
-          setReviewing(open);
-        }}
-        open={reviewing}
+            {fact.words}
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+/** The orb's colours to pick from, each a small window onto it. */
+const Palettes = ({
+  picked,
+  onPick,
+}: {
+  picked: AgentFigurePalette | undefined;
+  onPick: (palette: AgentFigurePalette) => void;
+}) => {
+  const { t } = useLingui();
+  const names = usePaletteNames();
+  return (
+    <fieldset {...stylex.props(styles.group)}>
+      <legend {...stylex.props(visuallyHidden)}>{t`Colours`}</legend>
+      {agentFigurePalettes.map((palette) => {
+        const chosen = picked === palette;
+        return (
+          <button
+            aria-label={names[palette]}
+            aria-pressed={chosen}
+            key={palette}
+            onClick={() => {
+              onPick(palette);
+            }}
+            type="button"
+            {...stylex.props(
+              styles.swatch,
+              chosen && styles.swatchPicked,
+              focusRing
+            )}
+          >
+            <AgentFigure look={{ shape: "orb", palette }} size="xs" />
+          </button>
+        );
+      })}
+    </fieldset>
+  );
+};
+
+/** New agent: the card taking shape, its colours, starting points, and Grasp's chat beside it. */
+export const NewAgentWorkspace = ({
+  template,
+  chat,
+}: {
+  /** The starting point whose sentence the chat's box starts with (agent-templates.ts). */
+  template: string | undefined;
+  /** The chat a question here started, kept over a reload. */
+  chat: string | undefined;
+}) => {
+  const { t, i18n } = useLingui();
+  const navigate = useNavigate();
+  const headingId = useId();
+  const paletteNames = usePaletteNames();
+  const name = t`New agent`;
+  const { composer, chatId, running, tools } = useChatMaking("agent", name);
+  useChatInAddress(chat, chatId);
+  const askInChat = useAskInChat();
+  const fromAddress = agentTemplateOf(template);
+  // The starting point picked (from the address, or pressed here), and
+  // the one rested on or focused now, which the card previews first.
+  const [chosen, setChosen] = useState(fromAddress);
+  const [hovered, setHovered] = useState<AgentTemplate>();
+  // The colours the person picked: never taken over by a preview.
+  const [picked, setPicked] = useState<AgentFigurePalette>();
+  // What this page last put in the chat's box, and the sentence it was
+  // made from, so new colours can ask again while the box still holds it.
+  const offered = useRef<{ sentence: string; text: string } | undefined>(
+    undefined
+  );
+  const preview = (hovered ?? chosen)?.preview;
+  const palette = picked ?? preview?.palette ?? restPalette;
+  const tint = tintOf(palette);
+  /** `sentence` in the chat's box, asking for `colours` too. */
+  /** `sentence`, asking for the orb in `colours` too. */
+  const withColours = (sentence: string, colours: AgentFigurePalette) => {
+    const colourName = paletteNames[colours];
+    return `${sentence} ${t`Give its orb the ${colourName} colours.`}`;
+  };
+  /** `sentence` in the chat's box, asking for `colours` too. */
+  const offer = (sentence: string, colours: AgentFigurePalette) => {
+    if (askInChat === undefined) {
+      return;
+    }
+    const text = withColours(sentence, colours);
+    offered.current = { sentence, text };
+    askInChat(text);
+  };
+  // The starting point's sentence the box starts with, in the colours
+  // the card shows.
+  const first =
+    fromAddress === undefined
+      ? undefined
+      : {
+          sentence: i18n._(fromAddress.prompt),
+          palette: fromAddress.preview.palette,
+        };
+  const firstText =
+    first === undefined
+      ? undefined
+      : withColours(first.sentence, first.palette);
+  const firstSentence = first?.sentence;
+  // The box starts with the starting point's sentence, in its colours, and
+  // the cursor in it, unless a chat is under way here.
+  const filled = useRef(false);
+  useEffect(() => {
+    if (
+      composer === undefined ||
+      chat !== undefined ||
+      chatId !== undefined ||
+      filled.current
+    ) {
+      return;
+    }
+    filled.current = true;
+    if (firstSentence !== undefined && firstText !== undefined) {
+      offered.current = { sentence: firstSentence, text: firstText };
+      composer.onText(firstText);
+    }
+    focusChatBox();
+  }, [composer, chat, chatId, firstSentence, firstText]);
+  // The agent the chat made, once it has: made after the person came, so
+  // coming back to this chat never takes them off again.
+  const since = useRef<string | null>(null);
+  const [made, setMade] = useState<{ id: string; name: string | undefined }>();
+  useEffect(() => {
+    const after = since.current ?? new Date().toISOString();
+    since.current = after;
+    const found = madeSince(tools, after);
+    if (found === undefined) {
+      return;
+    }
+    setMade(found);
+    void navigate({ to: "/agents/$agent", params: { agent: found.id } });
+  }, [navigate, tools]);
+  let kicker = t`New agent`;
+  let state: FigureState = "idle";
+  let status = "";
+  if (made !== undefined) {
+    kicker = t`Ready`;
+    state = "done";
+    status = t`Opening your agent…`;
+  } else if (running) {
+    kicker = t`Taking shape`;
+    state = "thinking";
+    status = t`Shaping your agent's role and playbook…`;
+  }
+  const title =
+    made?.name ??
+    (preview === undefined ? t`A new teammate` : i18n._(preview.name));
+  const role =
+    preview === undefined
+      ? t`Tell Grasp in the chat what it should do. Its name, role and card take shape here.`
+      : i18n._(preview.role);
+  const look = { shape: "orb", palette } as const;
+  return (
+    <ItemShell
+      bar={
+        <ItemBar
+          back={{ label: t`Agents`, to: "/agents" }}
+          name={name}
+          state={
+            <Badge size="sm" variant="secondary">
+              {t`Draft`}
+            </Badge>
+          }
+        />
+      }
+    >
+      <section
+        aria-labelledby={headingId}
+        {...stylex.props(styles.place, lit.studio(tint))}
       >
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>{draft.name}</DrawerTitle>
-            <DrawerDescription>{draft.job}</DrawerDescription>
-          </DrawerHeader>
-          <DrawerBody>
-            {/* Why it wasn't made, from core, above what to change. */}
-            <AgentFailure>{failure}</AgentFailure>
-            <ItemGroup separated aria-label={t`The new agent`}>
-              {asked.map((each, index) => (
-                <Item key={each} size="sm">
-                  <ItemContent>
-                    <ItemTitle>{words.short[each]}</ItemTitle>
-                    <ItemDescription>
-                      {words.answerOf(each, draft)}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button
-                      onClick={() => {
-                        setReviewing(false);
-                        setAt(index);
-                      }}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {t`Change`}
-                    </Button>
-                  </ItemActions>
-                </Item>
-              ))}
-            </ItemGroup>
-          </DrawerBody>
-          <DrawerFooter>
-            <DrawerClose>{t`Keep editing`}</DrawerClose>
-            <Button
-              errorText={t`Couldn't make it`}
-              loadingText={t`Making`}
-              onClick={make}
+        <div {...stylex.props(styles.middle)}>
+          <div {...stylex.props(styles.column)}>
+            <article
+              aria-labelledby={headingId}
+              data-slot="new-agent-card"
+              {...stylex.props(styles.card)}
             >
-              {t`Make agent`}
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
-    </div>
+              <AgentFigureAura
+                bright={running ? 1 : 0.7}
+                ground="page"
+                look={look}
+              />
+              <div {...stylex.props(styles.words)}>
+                <p
+                  key={`kicker-${kicker}`}
+                  {...stylex.props(styles.kicker, styles.fresh)}
+                >
+                  {kicker}
+                </p>
+                <h2
+                  id={headingId}
+                  key={`title-${title}`}
+                  {...stylex.props(styles.title, styles.fresh)}
+                >
+                  {title}
+                </h2>
+                <p
+                  key={`role-${role}`}
+                  {...stylex.props(styles.role, styles.fresh)}
+                >
+                  {role}
+                </p>
+                <Facts preview={preview} />
+              </div>
+              <div {...stylex.props(styles.figure, running && lit.glow(tint))}>
+                <AgentFigure look={look} size="xl" state={state} />
+              </div>
+            </article>
+            <Palettes
+              onPick={(each) => {
+                setPicked(each);
+                // The box still holds what this page put there: it asks
+                // for the new colours instead.
+                const before = offered.current;
+                if (before !== undefined && composer?.text === before.text) {
+                  offer(before.sentence, each);
+                }
+              }}
+              picked={picked}
+            />
+            <p aria-live="polite" {...stylex.props(styles.status)}>
+              {status}
+            </p>
+            {askInChat === undefined ? null : (
+              <fieldset {...stylex.props(styles.group)}>
+                <legend {...stylex.props(visuallyHidden)}>
+                  {t`Start from an idea`}
+                </legend>
+                {starters.map((each) => (
+                  <Button
+                    aria-pressed={chosen?.key === each.key}
+                    key={each.key}
+                    onBlur={() => {
+                      setHovered(undefined);
+                    }}
+                    onClick={() => {
+                      setChosen(each);
+                      offer(
+                        i18n._(each.prompt),
+                        picked ?? each.preview.palette
+                      );
+                      focusChatBox();
+                    }}
+                    onFocus={() => {
+                      setHovered(each);
+                    }}
+                    onPointerEnter={() => {
+                      setHovered(each);
+                    }}
+                    onPointerLeave={() => {
+                      setHovered(undefined);
+                    }}
+                    size="sm"
+                    variant={chosen?.key === each.key ? "secondary" : "outline"}
+                  >
+                    <Icon icon={each.icon} />
+                    {i18n._(each.label)}
+                  </Button>
+                ))}
+              </fieldset>
+            )}
+          </div>
+        </div>
+      </section>
+    </ItemShell>
   );
 };

@@ -140,6 +140,8 @@ const BELOW = media.maxLg;
 const ROW = size.sidebarMenuButtonHeight;
 const ICON = size.sidebarIcon;
 const ACTION = size.sidebarIconButton;
+// The room above a group label's words, so its action can stand on the middle of their line.
+const GROUP_LABEL_TOP = "0px";
 // A count's box: a line of the small words, and its edge above and below.
 const BADGE = `calc(${font.textXsLine} + 2 * ${size.hairline})`;
 // Folded to its icons, a row is a square the row's height, in the middle of the rail.
@@ -504,7 +506,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: "100%",
     margin: 0,
-    paddingBlockStart: 0,
+    paddingBlockStart: GROUP_LABEL_TOP,
     paddingBlockEnd: space["1"],
     paddingInline: size.sidebarRowInline,
     borderWidth: 0,
@@ -575,9 +577,22 @@ const styles = stylex.create({
     transitionProperty: "color, background-color, opacity",
     transitionDuration: duration.hover,
   },
+  // Centred on the label's line of words (and its hairline), not on a row's height.
   groupAction: {
-    insetBlockStart: `calc((${ROW} - ${ACTION}) / 2)`,
+    insetBlockStart: `calc(${GROUP_LABEL_TOP} + (${font.textXsLine} - ${ACTION}) / 2)`,
     insetInlineEnd: `calc(${space["2"]} + (${ROW} - ${ACTION}) / 2)`,
+  },
+  // Shown while the pointer is on its group's label (the sibling before it) or on it, or focus is
+  // on either; on a touch screen, always.
+  groupShowOnHover: {
+    opacity: {
+      default: 0,
+      [stylex.when.siblingBefore(":hover")]: 1,
+      [stylex.when.siblingBefore(":focus-visible")]: 1,
+      ":hover": 1,
+      ":focus-visible": 1,
+      [COARSE]: 1,
+    },
   },
   // A row's action: a space-1 from the row's end; quiet while its row is pointed at, darkening
   // just the three dots on direct hover, focus, or when its menu is open — with no box behind them.
@@ -2115,26 +2130,45 @@ export const SidebarGroupLabel = ({
     // As a SidebarCollapsible's trigger, the head script may have set whether it says it is open
     // before the page woke: that is not a fault.
     suppressHydrationWarning: true,
-    ...stylex.props(styles.groupLabel, focusRingInset, style),
+    // Marked, so its group's action can show while the label is pointed at (`showOnHover`).
+    ...stylex.props(
+      styles.groupLabel,
+      focusRingInset,
+      stylex.defaultMarker(),
+      style
+    ),
   });
 
 /** Every prop a SidebarGroupAction takes: these, and the rest of a <button>. */
 export interface SidebarGroupActionProps extends SlotPartProps, Own<"button"> {
   /** Its icon; name it by `aria-label`. With `asChild`, the element drawn. */
   children: ReactNode;
+  /**
+   * Shown only while the pointer is on its group's label or on it, or focus is on either; always
+   * on a touch screen. Placed after the label, its sibling.
+   * @default false
+   */
+  showOnHover?: boolean;
 }
 
 /** A small button at the end of a group's label ("Add a project"). */
 export const SidebarGroupAction = ({
   asChild,
   children,
+  showOnHover = false,
   style,
   ...rest
 }: SidebarGroupActionProps) =>
   drawn("button", asChild, children, asButton(asChild, rest), {
     "data-slot": "sidebar-group-action",
     "data-sidebar": "group-action",
-    ...stylex.props(styles.action, styles.groupAction, focusRingInset, style),
+    ...stylex.props(
+      styles.action,
+      styles.groupAction,
+      showOnHover && styles.groupShowOnHover,
+      focusRingInset,
+      style
+    ),
   });
 
 /** Every prop a SidebarGroupContent takes. */

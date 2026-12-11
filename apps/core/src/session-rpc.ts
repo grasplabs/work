@@ -1,3 +1,4 @@
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import { authErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
@@ -5,6 +6,7 @@ import { RpcPromise } from "capnweb";
 
 import type { BoardReportRpc } from "./board-report.ts";
 import { membersOnly, openToGuests } from "./guest-access.ts";
+import type { HomeBriefRpc } from "./home-brief-rpc.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -60,6 +62,7 @@ export const sessionAreaNames = [
   "apps",
   "brain",
   "brainSources",
+  "documentAi",
   "skills",
   "brainMemories",
   "opportunities",
@@ -88,6 +91,7 @@ export const sessionAreaNames = [
   "unknownOutcomes",
   "signals",
   "waiting",
+  "home",
   "boardReport",
 ] as const;
 
@@ -163,6 +167,10 @@ export const sessionAreas = (
     brainSources: once(ended, async () => {
       const { BrainSourcesRpc } = await import("./brain-sources-rpc.ts");
       return new BrainSourcesRpc(env, check);
+    }),
+    documentAi: once(ended, async () => {
+      const { DocumentAiRpc } = await import("./document-ai-rpc.ts");
+      return new DocumentAiRpc(env, check);
     }),
     skills: once(ended, async () => {
       const { SkillsRpc } = await import("./skills-rpc.ts");
@@ -309,7 +317,7 @@ export const sessionAreas = (
         areas.workflowResources(),
         areas.skills(),
       ]);
-      return new WaitingRpc(check, {
+      return new WaitingRpc(env, check, {
         held: async (person) => await heldInGrasp(env, person),
         pendingActions,
         unknownOutcomes,
@@ -322,6 +330,15 @@ export const sessionAreas = (
         bindings,
         skills,
       });
+    }),
+    // The person's Home brief, reading what they use through the
+    // connections above, with its checks.
+    home: once(ended, async (): Promise<HomeBriefRpc> => {
+      const [{ HomeBriefRpc }, connections] = await Promise.all([
+        import("./home-brief-rpc.ts"),
+        areas.connections(),
+      ]);
+      return new HomeBriefRpc(env, check, { connections });
     }),
     // The weekly report, read through the areas above, with their checks.
     boardReport: once(ended, async (): Promise<BoardReportRpc> => {
@@ -395,6 +412,7 @@ export class SessionRpc
   declare readonly apps: RpcPromise<SessionArea<"apps">>;
   declare readonly brain: RpcPromise<SessionArea<"brain">>;
   declare readonly brainSources: RpcPromise<SessionArea<"brainSources">>;
+  declare readonly documentAi: RpcPromise<SessionArea<"documentAi">>;
   declare readonly skills: RpcPromise<SessionArea<"skills">>;
   declare readonly brainMemories: RpcPromise<SessionArea<"brainMemories">>;
   declare readonly opportunities: RpcPromise<SessionArea<"opportunities">>;
@@ -429,6 +447,7 @@ export class SessionRpc
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
   declare readonly signals: RpcPromise<SessionArea<"signals">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
+  declare readonly home: RpcPromise<SessionArea<"home">>;
   declare readonly boardReport: RpcPromise<SessionArea<"boardReport">>;
 
   readonly #env: Env;
@@ -495,6 +514,22 @@ export class SessionRpc
     // The connection's reading of who they are holds their old name: the
     // next `whoami` reads them again.
     this.#check.forget?.();
+  }
+
+  async backdrop(): Promise<BackdropLook> {
+    return await withPerson(this.#check, async (person) => {
+      const { ownBackdrop } = await import("./own-backdrop.ts");
+      return await ownBackdrop(this.#env, person);
+    });
+  }
+
+  async setBackdrop(look: BackdropLook): Promise<void> {
+    // Anyone signed in, Grasp's staff too, for themselves: how their own
+    // page looks. Never a guest, whose connection reaches neither.
+    await withPerson(this.#check, async (person) => {
+      const { setOwnBackdrop } = await import("./own-backdrop.ts");
+      await setOwnBackdrop(this.#env, person, look);
+    });
   }
 
   async dictationSetUp(): Promise<boolean> {

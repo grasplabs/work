@@ -11,6 +11,7 @@ import type {
   SkillsOverview,
   SkillTeam,
 } from "@grasp-os/shared/skills";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -21,24 +22,28 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { Editor } from "@tiptap/react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { markdownOf } from "../frame/document-editor/markdown.ts";
 import { SkillsPage } from "./skills-page.tsx";
+import type { SkillOpen } from "./skills-page.tsx";
 
 // The skills page, against core's `skills` as the page reaches it over
-// RPC, faked: a spotlight of cards over All, each a miniature of its
-// skill's own instructions, never its YAML, for what waits for the person
-// first and then the skills in use; under it the tabs' rows, two to a line,
-// the first six and a line that shows the rest; a card or a row opens its
-// skill in a dialog, read as a document, with what the person may do:
-// their own skill to edit and share from its "…", to try in the chat and to
-// delete; a proposal to add or dismiss; a share to approve or decline and a
-// shared skill to retire, for an admin. New skill and Edit write a skill
-// as fields; and from an opportunity an admin drafts as a skill, the
-// composer opens with it.
+// RPC, faked: every skill of the tab shown as a card, each a miniature of
+// its skill's own instructions, never its YAML, what waits for the person
+// first and then the skills in use, a draft with its state as a pill; a
+// card opens its skill as the whole page, in the Artifact workspace, a
+// document, with what the person may do: their own skill to write in
+// place, to share and delete from its "…" and its details, and to try in
+// the chat; a proposal to add or dismiss; a share to approve or decline
+// and a shared skill to retire, for an admin. New skill writes one on the
+// page (its title, when Grasp uses it, its instructions in the document
+// editor); from an opportunity an admin drafts as a skill, the page opens
+// with it. Back, Skills and Escape close it onto the library.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -139,6 +144,31 @@ const proposalOf = (key: string, name: string): SkillProposal => ({
 });
 
 const sales: SkillTeam = { id: "t-1", name: "Sales" };
+
+/** The page, with what is open kept as the route keeps it in the address. */
+const Harness = ({
+  from,
+  onTryInChat,
+}: {
+  from: Opportunity | undefined;
+  onTryInChat: (text: string) => void;
+}) => {
+  const [opened, setOpened] = useState<SkillOpen | undefined>(
+    from === undefined ? undefined : { kind: "new" }
+  );
+  return (
+    <SkillsPage
+      onOpen={setOpened}
+      onTryInChat={onTryInChat}
+      opened={opened}
+      opportunity={
+        from === undefined
+          ? undefined
+          : Promise.resolve({ state: "ready", data: from })
+      }
+    />
+  );
+};
 
 /** Shows the page on a faked core, as an admin or not. */
 const shown = async ({
@@ -322,15 +352,11 @@ const shown = async ({
     getParentRoute: () => rootRoute,
     path: "/",
     component: () => (
-      <SkillsPage
+      <Harness
+        from={from}
         onTryInChat={(text) => {
           tried.push(text);
         }}
-        opportunity={
-          from === undefined
-            ? undefined
-            : Promise.resolve({ state: "ready", data: from })
-        }
       />
     ),
   });
@@ -345,7 +371,10 @@ const shown = async ({
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
+        {/* The App shell's, which the workspace's bar holds the sidebar's button of. */}
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
       </I18nProvider>
     );
     await router.load();
@@ -376,67 +405,36 @@ const buttons = (label: string, within: ParentNode = document): HTMLElement[] =>
     (each) => each.textContent === label
   );
 
-/** The open skill dialog, or null while none is. */
-const dialog = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[role="dialog"]');
+/** The skill open in the Artifact workspace, or null while none is. */
+const workspace = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="artifact-workspace"]');
 
-/** The open dialog's words. */
-const dialogText = (): string => dialog()?.textContent ?? "";
+/** The open workspace's words, its details among them while they are open. */
+const workspaceText = (): string => workspace()?.textContent ?? "";
 
-/** Presses the open dialog's button `label`. */
-const inDialog = async (label: string): Promise<void> => {
-  const found = dialog();
+/** Presses the open workspace's button `label`. */
+const inWorkspace = async (label: string): Promise<void> => {
+  const found = workspace();
   if (found === null) {
-    throw new Error("No dialog");
+    throw new Error("No workspace");
   }
   await press(buttons(label, found)[0]);
 };
 
-/** Closes the open dialog with the close button in its corner. */
-const closeDialog = async (): Promise<void> => {
+/** Closes the open workspace with its Back button. */
+const back = async (): Promise<void> => {
   await press(
-    dialog()?.querySelector<HTMLElement>('button[aria-label="Close"]') ??
-      undefined
+    workspace()?.querySelector<HTMLElement>(
+      'button[aria-label="Back to skills"]'
+    ) ?? undefined
   );
 };
 
-/** The card in the spotlight, or else the row on the shown tab, that opens `name`. */
-const card = (name: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>("[data-card-open]")].find(
-    (each) => each.textContent === name
-  ) ??
-  [...document.querySelectorAll<HTMLElement>("[data-skill-row]")].find(
-    (each) => each.querySelector("[data-row-title]")?.textContent === name
-  );
-
-/** The titles of the spotlight's cards, in order. */
-const cards = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>("[data-card-open]")].map(
-    (each) => each.textContent
-  );
-
-/** The titles of the rows on the shown tab, in order. */
-const rows = (): string[] =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      '[role="tabpanel"] [data-skill-row] [data-row-title]'
-    ),
-  ].map((each) => each.textContent);
-
-/** The row of `name` on the shown tab. */
-const row = (name: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>("[data-skill-row]")].find(
-    (each) => each.querySelector("[data-row-title]")?.textContent === name
-  );
-
-/** The open dialog's title: the skill's as people read it, and "Skill" after it. */
-const title = (): string | undefined =>
-  dialog()?.querySelector("h2")?.textContent;
-
-/** Opens the "…" of the skill read in the dialog. */
+/** Opens the "…" of the skill open in the workspace. */
 const more = async (): Promise<void> => {
   await press(
-    dialog()?.querySelector<HTMLElement>('[aria-label^="More, "]') ?? undefined
+    workspace()?.querySelector<HTMLElement>('[aria-label^="More, "]') ??
+      undefined
   );
 };
 
@@ -446,20 +444,67 @@ const menuItem = (label: string): HTMLElement | undefined =>
     (each) => each.textContent === label
   );
 
+/** Opens or closes the workspace's details, its inspector, from its "…". */
+const details = async (): Promise<void> => {
+  if (menuItem("Details") === undefined) {
+    await more();
+  }
+  await press(menuItem("Details"));
+};
+
+/** The details' words, while they are open. */
+const detailsText = (): string =>
+  workspace()?.querySelector('aside[aria-label="Details"]')?.textContent ?? "";
+
+/** The card on the shown tab that opens `name`. */
+const card = (name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("[data-card-open]")].find(
+    (each) => each.textContent === name
+  );
+
+/** The titles of the cards on the shown tab, in order. */
+const cards = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[role="tabpanel"] [data-card-open]'
+    ),
+  ].map((each) => each.textContent);
+
+/** The pill on the card of `name` that says where it stands; none for a skill in use. */
+const standing = (name: string): string | undefined =>
+  card(name)?.closest("article")?.querySelector("[data-slot=badge]")
+    ?.textContent;
+
+/** The open workspace's title: the skill's as people read it. */
+const title = (): string | null | undefined =>
+  workspace()?.getAttribute("aria-label");
+
+/** The items of the open menu. */
+const menuItems = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (each) => each.textContent
+  );
+
 /** The open alert dialog's answer whose text starts with `text`. */
 const answer = (text: string): HTMLElement | undefined =>
   [
     ...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button'),
   ].find((each) => each.textContent.startsWith(text));
 
-/** The open dialog's field labelled `label`. */
+/** The open workspace's field labelled, or named, `label`. */
 const field = (label: string): HTMLInputElement | HTMLTextAreaElement => {
   const named = [
-    ...document.querySelectorAll<HTMLLabelElement>('[role="dialog"] label'),
+    ...document.querySelectorAll<HTMLLabelElement>(
+      '[data-slot="artifact-workspace"] label'
+    ),
   ].find((each) => each.textContent.trim() === label);
-  const found = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-    `[id="${named?.htmlFor ?? ""}"]`
-  );
+  const found =
+    document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `[id="${named?.htmlFor ?? ""}"]`
+    ) ??
+    document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `[data-slot="artifact-workspace"] :is(input, textarea)[aria-label="${label}"]`
+    );
   if (found === null) {
     throw new Error(`No ${label} field`);
   }
@@ -480,6 +525,35 @@ const enter = async (label: string, value: string): Promise<void> => {
   });
   await settle();
 };
+
+/** The skill's instructions on the page: the document editor's own editor. */
+const instructions = (): Editor => {
+  const found: unknown = Reflect.get(
+    workspace()?.querySelector(
+      '[data-slot="document-editor-document"][aria-label="Instructions"]'
+    ) ?? {},
+    "editor"
+  );
+  if (!(found instanceof Editor)) {
+    throw new TypeError("No instructions");
+  }
+  return found;
+};
+
+/** Writes `markdown` as the instructions, as a person writing them would. */
+const write = async (markdown: string): Promise<void> => {
+  await act(async () => {
+    instructions().commands.setContent(markdown, { contentType: "markdown" });
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** The heading of the instructions shown, at `level`. */
+const instructionsHeading = (level: number): string | undefined =>
+  workspace()?.querySelector(
+    `[data-slot="document-editor-document"] h${String(level)}`
+  )?.textContent;
 
 /** Chooses the tab `label`. */
 const tab = async (label: string): Promise<void> => {
@@ -507,13 +581,12 @@ describe("the skills page", () => {
     document.body.replaceChildren();
   });
 
-  it("spotlights the skills in use as cards with a miniature of their own instructions, never their YAML", async () => {
+  it("shows every skill as a card with a miniature of its own instructions, never its YAML", async () => {
     const { calls } = await shown({ admin: false });
     const page = document.body.textContent;
     expect({
-      featured: page.includes("Featured"),
       cards: cards(),
-      rows: rows(),
+      pills: cards().map(standing),
       miniature: page.includes("Ask for the deadline"),
       heading: page.includes("Quoting a tender"),
       company: page.includes("File every receipt."),
@@ -521,9 +594,8 @@ describe("the skills page", () => {
       editor: document.querySelector("textarea"),
       reads: calls.filter((call) => call.startsWith("read ")).toSorted(),
     }).toStrictEqual({
-      featured: true,
       cards: ["File expenses", "Quote a tender", "Plan a trip"],
-      rows: [],
+      pills: [undefined, undefined, undefined],
       miniature: true,
       heading: true,
       company: true,
@@ -537,71 +609,130 @@ describe("the skills page", () => {
     });
   });
 
-  it("opens the person's own skill as a document: its tool's mark, its title, when Grasp uses it, its instructions as Markdown and one quiet line of facts", async () => {
+  it("opens the person's own skill as the whole page: its tool's mark and title in the tab, when Grasp uses it, its instructions as Markdown and what it needs", async () => {
     await shown({ admin: false });
     await press(card("Quote a tender"));
-    const text = dialogText();
-    const foot = [
-      ...(dialog()?.querySelectorAll('[data-slot="dialog-footer"] button') ??
-        []),
-    ].map((each) => each.textContent);
+    const text = workspaceText();
+    const bar = new Set(
+      [...(workspace()?.querySelectorAll<HTMLElement>("button") ?? [])].map(
+        (each) => each.textContent
+      )
+    );
     await more();
-    const offered = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].map((each) => each.textContent);
+    const offered = menuItems();
+    await details();
     expect({
       title: title(),
-      mark: dialog()
+      badge: workspace()?.querySelector('[data-slot="badge"]')?.textContent,
+      mark: workspace()
         ?.querySelector('[data-slot="brand-icon"]')
         ?.getAttribute("aria-hidden"),
-      heading: dialog()?.querySelector("h3")?.textContent,
-      bold: dialog()?.querySelector("strong")?.textContent,
-      description: text.includes("When a tender comes in"),
-      facts: text.includes("Yours · Version 2 · Needs Microsoft"),
+      named: field("Skill name").value,
+      heading: instructionsHeading(1),
+      bold: workspace()?.querySelector("article strong")?.textContent,
+      written: instructions().isEditable,
+      description: field("When Grasp uses this").value,
+      needs: text.includes("Needs Microsoft"),
       yaml: text.includes("---") || text.includes("requires:"),
-      foot,
+      actions: ["Try in chat", "Check writing", "Export", "Share"].every(
+        (label) => bar.has(label)
+      ),
+      quiet: ["Edit", "Preview", "Save"].filter((label) => bar.has(label)),
       offered,
+      details: ["Only you", "Version 2, in use"].map((words) =>
+        detailsText().includes(words)
+      ),
+      shelf: document
+        .querySelector("[data-card-open]")
+        ?.closest<HTMLElement>("[hidden]")?.hidden,
     }).toStrictEqual({
-      title: "Quote a tender Skill",
+      title: "Quote a tender",
+      badge: "v2",
       mark: "true",
+      named: "Quote a tender",
       heading: "Quoting a tender",
       bold: "deadline",
-      description: true,
-      facts: true,
+      written: true,
+      description: "When a tender comes in",
+      needs: true,
       yaml: false,
-      foot: ["Delete", "Try in chat"],
-      offered: ["Edit", "Share with the company"],
+      actions: true,
+      quiet: [],
+      offered: [
+        "Import .docx / .md…",
+        "Copy link",
+        "Share with the company",
+        "Delete skill",
+        "Details",
+      ],
+      details: [true, true],
+      shelf: true,
     });
   });
 
-  it("tries a skill in the chat: its name in the box, the chat open, the dialog closed", async () => {
+  it("closes the workspace onto the library with Back, Skills and Escape, its tab kept", async () => {
+    await shown({ admin: false });
+    await tab("Mine");
+    await press(card("Plan a trip"));
+    await back();
+    const afterBack = workspace();
+    await press(card("Plan a trip"));
+    await press(buttons("Skills", workspace() ?? document)[0]);
+    const afterClose = workspace();
+    await press(card("Plan a trip"));
+    await act(async () => {
+      workspace()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    expect({
+      afterBack,
+      afterClose,
+      afterEscape: workspace(),
+      tab: chosenTab()?.textContent,
+    }).toStrictEqual({
+      afterBack: null,
+      afterClose: null,
+      afterEscape: null,
+      tab: "Mine",
+    });
+  });
+
+  it("tries a skill in the chat: its name in the box, the skill left open beside it", async () => {
     const { tried } = await shown({ admin: false });
     await press(card("Plan a trip"));
-    await inDialog("Try in chat");
-    expect({ tried, open: dialog() === null }).toStrictEqual({
+    await inWorkspace("Try in chat");
+    expect({ tried, open: title() }).toStrictEqual({
       tried: ["Use the Plan a trip skill: "],
-      open: true,
+      open: "Plan a trip",
     });
   });
 
-  it("opens a company skill to read, and lets an admin retire it", async () => {
+  it("opens a company skill to read, without Edit, and lets an admin retire it from its details", async () => {
     const { calls } = await shown({ admin: true });
     await press(card("File expenses"));
-    const text = dialogText();
-    const edit = buttons("Edit").length;
-    await inDialog("Retire");
+    const text = workspaceText();
+    const views = workspace()?.querySelector('[aria-label="View"]') ?? null;
+    await details();
+    const inUse = detailsText().includes("Version 1");
+    await inWorkspace("Retire skill");
     await press(answer("Retire"));
     expect({
-      // A `##` under the dialog's own h2 and the Markdown's `#` at h3.
-      heading: dialog()?.querySelector("h4")?.textContent,
+      heading: instructionsHeading(2),
+      written: instructions().isEditable,
       read: text.includes("File every receipt."),
-      inUse: text.includes("Version 1"),
-      edit,
+      inUse,
+      views,
+      edit: buttons("Edit", workspace() ?? document).length,
       calls: changes(calls),
     }).toStrictEqual({
       heading: "Filing",
+      written: false,
       read: true,
       inUse: true,
+      views: null,
       edit: 0,
       calls: ["retire file-expenses"],
     });
@@ -610,27 +741,42 @@ describe("the skills page", () => {
   it("offers no Retire on a company skill to someone who isn't an admin", async () => {
     await shown({ admin: false });
     await press(card("File expenses"));
-    expect(buttons("Retire")).toStrictEqual([]);
+    await more();
+    const offered = menuItems();
+    await details();
+    expect({
+      offered,
+      retire: buttons("Retire skill", workspace() ?? document),
+    }).toStrictEqual({
+      offered: ["Copy link", "Details"],
+      retire: [],
+    });
   });
 
-  it("writes a new skill as fields, saved as a SKILL.md, and opens it to read", async () => {
+  it("writes a new skill on the page as a document, saved as a SKILL.md, and opens it as saved", async () => {
     const { calls, saved } = await shown({ admin: false });
     await press(buttons("New skill")[0]);
-    const before = buttons("Save")[0]?.hasAttribute("disabled");
-    await enter("Name", "Wöchentlicher Report ");
-    const typed = field("Name").value;
+    const opened = title();
+    const before = buttons("Create skill")[0]?.hasAttribute("disabled");
+    await enter("Skill name", "Wöchentlicher Report ");
+    const typed = field("Skill name").value;
+    const named = workspaceText().includes("Saved as wochentlicher-report");
     await enter("When Grasp uses this", "When the week: ends");
-    await enter("Instructions", "1. Collect\n2. Send");
-    await inDialog("Save");
+    await write("1. Collect\n2. Send");
+    await inWorkspace("Create skill");
     expect({
+      opened,
       before,
       typed,
+      named,
       calls: changes(calls),
       saved,
       reading: title(),
     }).toStrictEqual({
+      opened: "New skill",
       before: true,
-      typed: "wochentlicher-report-",
+      typed: "Wöchentlicher Report ",
+      named: true,
       calls: ["save name: wochentlicher-report"],
       saved: [
         [
@@ -644,32 +790,41 @@ describe("the skills page", () => {
           "",
         ].join("\n"),
       ],
-      reading: "Quote a tender Skill",
+      reading: "Quote a tender",
     });
   });
 
-  it("edits the person's own skill in the composer, keeping what the fields don't show", async () => {
+  it("cancels a new skill back onto the library", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(buttons("New skill")[0]);
+    await enter("Skill name", "a-skill");
+    await inWorkspace("Cancel");
+    expect({ open: workspace(), calls: changes(calls) }).toStrictEqual({
+      open: null,
+      calls: [],
+    });
+  });
+
+  it("writes the person's own skill in place, and saves it keeping what the page doesn't show", async () => {
     const { saved } = await shown({ admin: false });
     await press(card("Quote a tender"));
-    await more();
-    await press(menuItem("Edit"));
-    const composing = title();
     const fields = {
-      name: field("Name").value,
-      locked: field("Name").readOnly,
+      name: field("Skill name").value,
+      locked: field("Skill name").readOnly,
       description: field("When Grasp uses this").value,
-      body: field("Instructions").value,
+      body: markdownOf(instructions()),
     };
+    const unchanged = buttons("Save", workspace() ?? document).length;
     await enter("When Grasp uses this", "When a tender arrives");
-    await inDialog("Save");
-    expect({ composing, fields, saved }).toStrictEqual({
-      composing: "Edit skill",
+    await inWorkspace("Save");
+    expect({ fields, unchanged, saved }).toStrictEqual({
       fields: {
-        name: "quote-a-tender",
+        name: "Quote a tender",
         locked: true,
         description: "When a tender comes in",
         body: "# Quoting a tender\n\n- Ask for the **deadline**\n- Check the margin",
       },
+      unchanged: 0,
       saved: [
         [
           "---",
@@ -689,15 +844,31 @@ describe("the skills page", () => {
     });
   });
 
-  it("says why core refused a save, and keeps the composer", async () => {
+  it("discards what was written back to the skill as it is saved", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(card("Quote a tender"));
+    await enter("When Grasp uses this", "Something else");
+    await inWorkspace("Discard changes");
+    expect({
+      open: title(),
+      saved: field("When Grasp uses this").value,
+      calls: changes(calls),
+    }).toStrictEqual({
+      open: "Quote a tender",
+      saved: "When a tender comes in",
+      calls: [],
+    });
+  });
+
+  it("says why core refused a save, and keeps the editor", async () => {
     await shown({ admin: false, refusal: "That isn't a task or a skill." });
     await press(buttons("New skill")[0]);
-    await enter("Name", "a-skill");
+    await enter("Skill name", "a-skill");
     await enter("When Grasp uses this", "Always");
-    await inDialog("Save");
+    await inWorkspace("Create skill");
     expect({
-      said: dialogText().includes("That isn't a task or a skill."),
-      kept: field("Name").value,
+      said: workspaceText().includes("That isn't a task or a skill."),
+      kept: field("Skill name").value,
     }).toStrictEqual({ said: true, kept: "a-skill" });
   });
 
@@ -705,27 +876,35 @@ describe("the skills page", () => {
     const { calls } = await shown({ admin: false, teams: [sales] });
     await press(card("Quote a tender"));
     await more();
-    const offered = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].map((each) => each.textContent);
+    const offered = menuItems();
     await press(menuItem("Share with the company"));
     await more();
     const again = menuItem("Waiting for an admin")?.getAttribute(
       "aria-disabled"
     );
     await press(menuItem("Share with Sales"));
-    const text = dialogText();
+    await details();
+    const text = detailsText();
     expect({
       offered,
       again,
       calls: changes(calls),
       forCompany: text.includes("For everyone in the company"),
       forTeam: text.includes("For the team Sales"),
-      states: [...(dialog()?.querySelectorAll('[data-slot="badge"]') ?? [])]
-        .map((badge) => badge.textContent)
-        .filter((words) => words === "Waiting for an admin"),
+      states: [
+        ...(workspace()?.querySelectorAll(
+          'aside[aria-label="Details"] [data-slot="badge"]'
+        ) ?? []),
+      ].map((badge) => badge.textContent),
     }).toStrictEqual({
-      offered: ["Edit", "Share with the company", "Share with Sales"],
+      offered: [
+        "Import .docx / .md…",
+        "Copy link",
+        "Share with the company",
+        "Share with Sales",
+        "Delete skill",
+        "Details",
+      ],
       again: "true",
       calls: ["share quote-a-tender@2", "share quote-a-tender@2 with t-1"],
       forCompany: true,
@@ -756,8 +935,11 @@ describe("the skills page", () => {
       ],
     });
     await press(card("Quote a tender"));
+    await details();
     const states = [
-      ...(dialog()?.querySelectorAll('[data-slot="badge"]') ?? []),
+      ...(workspace()?.querySelectorAll(
+        'aside[aria-label="Details"] [data-slot="badge"]'
+      ) ?? []),
     ].map((badge) => badge.textContent);
     act(() => {
       root?.unmount();
@@ -768,26 +950,27 @@ describe("the skills page", () => {
       existing: [{ ...shareOf("plan-a-trip"), outdated: true }],
     });
     await press(card("Plan a trip"));
-    await more();
-    await press(menuItem("Share this version instead"));
+    await details();
+    await inWorkspace("Share this version instead");
     expect({ states, calls: changes(calls) }).toStrictEqual({
       states: ["Added to the company's skills.", "Declined"],
       calls: ["share plan-a-trip@1"],
     });
   });
 
-  it("deletes the person's skill once they confirm, and closes it", async () => {
+  it("deletes the person's skill from its details once they confirm, and closes it", async () => {
     const { calls } = await shown({ admin: false });
     await press(card("Plan a trip"));
-    await inDialog("Delete");
+    await details();
+    await inWorkspace("Delete skill");
     await press(answer("Delete for good"));
     expect({
       calls: changes(calls),
-      open: dialog() === null,
+      open: workspace(),
       listed: card("Plan a trip") !== undefined,
     }).toStrictEqual({
       calls: ["remove plan-a-trip"],
-      open: true,
+      open: null,
       listed: false,
     });
   });
@@ -800,64 +983,85 @@ describe("the skills page", () => {
         proposalOf("key-2", "monthly-report"),
       ],
     });
-    const page = document.body.textContent;
     const proposedTab = [
       ...document.querySelectorAll<HTMLElement>('[role="tab"]'),
     ].find((each) => each.textContent.startsWith("Proposed"))?.textContent;
-    const spotlit = cards();
+    const listed = cards();
+    const pill = standing("Weekly report");
     await press(card("Weekly report"));
-    const read = dialogText();
-    await inDialog("Add skill");
+    const badge = workspace()?.querySelector(
+      '[data-slot="badge"]'
+    )?.textContent;
+    const read = workspaceText();
+    await details();
+    const basis = detailsText();
+    await inWorkspace("Add skill");
     const added = title();
-    await closeDialog();
+    await back();
     await press(card("Monthly report"));
-    await inDialog("Dismiss");
+    await inWorkspace("Dismiss");
     expect({
-      shelf: page.includes("Needs your review, and featured"),
-      spotlit,
-      draft: page.includes("Draft · proposed"),
+      listed,
+      pill,
+      badge,
       proposedTab,
-      basis: read.includes(
+      basis: basis.includes(
         "From your last 2 runs of send-report, version 3, which all succeeded"
       ),
       text: read.includes("Ask which week."),
       added,
-      shelfAfter: document.body.textContent.includes("Needs your review"),
+      open: workspace(),
+      pillAfter: standing("Weekly report"),
       calls: changes(calls),
     }).toStrictEqual({
-      shelf: true,
-      spotlit: ["Weekly report", "Monthly report", "File expenses"],
-      draft: true,
+      listed: [
+        "Weekly report",
+        "Monthly report",
+        "File expenses",
+        "Quote a tender",
+        "Plan a trip",
+      ],
+      pill: "Proposed",
+      badge: "Proposed",
       proposedTab: "Proposed2",
       basis: true,
       text: true,
-      added: "Weekly report Skill",
-      shelfAfter: false,
+      added: "Weekly report",
+      open: null,
+      pillAfter: undefined,
       calls: ["accept key-1", "dismiss key-2"],
     });
   });
 
   it("shows an admin a share waiting with its exact text, what approving replaces and who asked, and approves it", async () => {
     const { calls } = await shown({ admin: true });
-    const page = document.body.textContent;
+    const pill = standing("Close the month");
     await press(card("Close the month"));
-    const text = dialogText();
-    await inDialog("Approve");
+    const badge = workspace()?.querySelector(
+      '[data-slot="badge"]'
+    )?.textContent;
+    await details();
+    const text = workspaceText();
+    await inWorkspace("Approve");
     expect({
-      shelf: page.includes("Needs your review, and featured"),
+      pill,
+      badge,
       steps: text.includes("Steps."),
       replaces: text.includes(
         "Approving it replaces Grasp's own skill close-the-month for everyone."
       ),
       asker: text.includes("Asked by Anna"),
       calls: changes(calls),
+      open: workspace(),
       gone: card("Close the month"),
     }).toStrictEqual({
-      shelf: true,
+      pill: "Pending",
+      badge: "Pending approval",
       steps: true,
       replaces: true,
       asker: true,
       calls: ["approve share-1"],
+      open: null,
       gone: undefined,
     });
   });
@@ -872,8 +1076,9 @@ describe("the skills page", () => {
       },
     });
     await press(card("Close the month"));
-    const text = dialogText();
-    await closeDialog();
+    await details();
+    const text = detailsText();
+    await back();
     await press(
       document.querySelector<HTMLElement>(
         '[aria-label="More, Close the month"]'
@@ -904,19 +1109,20 @@ describe("the skills page", () => {
       approveRefusal: "Out of reach.",
     });
     await press(card("Close the month"));
-    await inDialog("Approve");
+    await inWorkspace("Approve");
+    const text = workspaceText();
     expect({
-      said: document.body.textContent.includes("Out of reach."),
+      said: text.includes("Out of reach."),
+      gone: text.includes("This skill isn't in your library anymore."),
       calls: changes(calls),
-      gone: card("Close the month"),
     }).toStrictEqual({
       said: true,
+      gone: true,
       calls: ["approve share-1"],
-      gone: undefined,
     });
   });
 
-  it("opens the composer with the skill drafted for an opportunity, saved as the admin's own", async () => {
+  it("opens the editor with the skill drafted for an opportunity, saved as the admin's own", async () => {
     const { calls } = await shown({
       admin: true,
       from: {
@@ -938,14 +1144,14 @@ describe("the skills page", () => {
       },
     });
     const drafted = {
-      name: field("Name").value,
+      name: field("Skill name").value,
       description: field("When Grasp uses this").value,
-      body: field("Instructions").value,
+      body: markdownOf(instructions()),
     };
-    await inDialog("Save");
+    await inWorkspace("Create skill");
     expect({ drafted, calls: changes(calls) }).toStrictEqual({
       drafted: {
-        name: "beantwoorden-van-klantvragen-een-per-dag",
+        name: "Beantwoorden van klantvragen een per dag",
         description:
           "How we handle “Beantwoorden van klantvragen: één per dag”, step by step.",
         body: [
@@ -983,25 +1189,30 @@ describe("the skills page", () => {
       ],
     });
     await tab("Teams");
-    const listed = rows();
+    const listed = cards();
+    const pills = listed.map(standing);
     await press(card("Pitch a client"));
-    const text = dialogText();
-    await inDialog("Retire");
+    await details();
+    const text = workspaceText();
+    await inWorkspace("Retire skill");
     await press(answer("Retire"));
-    await closeDialog();
+    await back();
     await press(card("Check a contract"));
+    await details();
     expect({
       listed,
+      pills,
       note: text.includes("can't be opened here yet"),
       inUse: text.includes("Sales, version 3"),
       description: text.includes("Pitch"),
-      retiring: dialogText().includes(
+      retiring: detailsText().includes(
         "Legal, version 2; being taken out of use"
       ),
-      retireOffered: buttons("Retire").length,
+      retireOffered: buttons("Retire skill", workspace() ?? document).length,
       calls: calls.filter((call) => call !== "overview"),
     }).toStrictEqual({
       listed: ["Pitch a client", "Check a contract"],
+      pills: [undefined, "Retiring"],
       note: true,
       inUse: true,
       description: true,
@@ -1032,8 +1243,7 @@ describe("the skills page", () => {
       await Promise.resolve();
     });
     await settle();
-    const found = rows();
-    const spotlit = cards();
+    const found = cards();
     await act(async () => {
       const search = document.querySelector<HTMLInputElement>(
         '[aria-label="Search skills"]'
@@ -1051,11 +1261,10 @@ describe("the skills page", () => {
       none: document.body.textContent.includes(
         "No skill is called or described as “zebra”"
       ),
-      spotlit,
-    }).toStrictEqual({ found: ["Plan a trip"], none: true, spotlit: [] });
+    }).toStrictEqual({ found: ["Plan a trip"], none: true });
   });
 
-  it("lists a tab's skills as rows with their tool's mark, the first six and a line that shows the rest", async () => {
+  it("shows every skill of a tab as a card, however many it has", async () => {
     await shown({
       admin: false,
       more: [
@@ -1069,48 +1278,17 @@ describe("the skills page", () => {
       ].map((name) => ({ name, version: 1, description: `For ${name}` })),
     });
     await tab("Mine");
-    const first = rows();
-    const line = buttons("See File a claim, Greet a client, and 1 more");
-    const marks = {
-      hubspot:
-        row("Check hubspot deals")?.querySelector(
-          '[data-slot="brand-icon"]'
-        ) !== null,
-      microsoft:
-        row("Quote a tender")?.querySelector('[data-slot="brand-icon"]') !==
-        null,
-      document: row("Plan a trip")?.querySelector<HTMLElement>(
-        '[data-slot="icon-tile"]'
-      )?.dataset.variant,
-    };
-    const said = [
-      ...document.querySelectorAll<HTMLElement>('[role="tabpanel"] button'),
-    ]
-      .map((each) => each.textContent)
-      .filter((words) => words.startsWith("See "));
-    await press(line[0]);
-    expect({
-      first,
-      line: line.length,
-      marks,
-      said,
-      all: rows().length,
-      after: buttons("See File a claim, Greet a client, and 1 more").length,
-    }).toStrictEqual({
-      first: [
-        "Quote a tender",
-        "Plan a trip",
-        "Check hubspot deals",
-        "Answer a complaint",
-        "Close the books",
-        "Draft a brief",
-      ],
-      line: 1,
-      marks: { hubspot: true, microsoft: true, document: "tinted" },
-      said: ["See File a claim, Greet a client, and 1 more"],
-      all: 9,
-      after: 0,
-    });
+    expect(cards()).toStrictEqual([
+      "Quote a tender",
+      "Plan a trip",
+      "Check hubspot deals",
+      "Answer a complaint",
+      "Close the books",
+      "Draft a brief",
+      "File a claim",
+      "Greet a client",
+      "Hire a person",
+    ]);
   });
 
   it("moves along its scopes with the arrow keys, Home and End, the chosen one the row's one tab stop", async () => {

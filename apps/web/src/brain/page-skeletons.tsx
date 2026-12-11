@@ -25,7 +25,7 @@ import { styles as cardStyles } from "../apps/app-card/styles.ts";
 
 const styles = stylex.create({
   page: { display: "grid", gap: space["6"], minWidth: 0 },
-  // A waiting card's frame: the reference's sea ground (its app card's tone when no drawn ground
+  // A waiting card's stage: the reference's sea ground (its app card's tone when no drawn ground
   // is given), a glow from its top corner and the paper's grain over it. The card's own values,
   // as the App card keeps its own (apps/app-card/app-card.stylex.ts).
   sea: {
@@ -43,8 +43,8 @@ const styles = stylex.create({
   },
   windowWait: { position: "absolute", inset: 0, width: "100%", height: "100%" },
   headingWait: { width: "8rem", maxWidth: "100%", height: "1.5rem" },
-  metaLine: { width: "10rem", maxWidth: "100%" },
-  avatarWait: { flexShrink: 0, width: size.avatarXs, height: size.avatarXs },
+  metaLine: { width: "7rem", maxWidth: "100%" },
+  pillWait: { flexShrink: 0, width: "4.5rem" },
   // A one-line row, as the reference's row list draws one: 44px, the
   // panel's inset, a hairline over every row but the first.
   rows: { display: "grid", margin: 0, padding: 0, listStyle: "none" },
@@ -155,9 +155,9 @@ export const PageSkeletonList = ({
 
 /**
  * A page of cards before them (the reference's page-skeleton-cards, of its
- * App cards' `loading`): the header's placeholder, then each card's frame
- * on its ground with its window waiting, its title's line, one line of
- * description and its meta.
+ * App cards' `loading`): the header's placeholder, then each card's stage
+ * on its ground with its window waiting, and its plate: its title's line,
+ * one line of description, its status and its meta.
  */
 export const PageSkeletonCards = ({ cards = 6 }: { cards?: number }) => (
   <div data-slot="page-skeleton-cards" {...stylex.props(styles.page)}>
@@ -172,13 +172,13 @@ export const PageSkeletonCards = ({ cards = 6 }: { cards?: number }) => (
             key={index}
             {...stylex.props(cardStyles.card, cardMarker)}
           >
-            <div {...stylex.props(cardStyles.frame, styles.sea)}>
+            <div {...stylex.props(cardStyles.stage, styles.sea)}>
               <span aria-hidden="true" {...stylex.props(styles.grain)} />
               <div {...stylex.props(cardStyles.window)}>
                 <Skeleton style={styles.windowWait} variant="rectangular" />
               </div>
             </div>
-            <div aria-hidden="true" {...stylex.props(cardStyles.words)}>
+            <div aria-hidden="true" {...stylex.props(cardStyles.plate)}>
               <div {...stylex.props(cardStyles.titleRow)}>
                 <Skeleton style={styles.headingWait} />
               </div>
@@ -186,7 +186,7 @@ export const PageSkeletonCards = ({ cards = 6 }: { cards?: number }) => (
                 <Skeleton />
               </div>
               <p {...stylex.props(cardStyles.meta)}>
-                <Skeleton style={styles.avatarWait} variant="circular" />
+                <Skeleton style={styles.pillWait} />
                 <Skeleton style={styles.metaLine} />
               </p>
             </div>

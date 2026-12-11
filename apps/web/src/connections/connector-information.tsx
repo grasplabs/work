@@ -1,97 +1,121 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import { isAdmin } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
-import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  BrainIcon,
+  Icon,
+  LockIcon,
+  SlidersHorizontalIcon,
+  UsersIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size as sizes,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { formatDate, formatList } from "../format.ts";
+import { formatDayMonth, formatList } from "../format.ts";
 import type { AppTool } from "./app/model.ts";
-import { PageSection } from "./app/page.tsx";
-import { useAppIntegrationWords } from "./app/words.ts";
 import { groupLabel } from "./groups.ts";
 import { connectsPersonally } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 
-// What a connector's page says of it, as facts on two columns (Information): what it can do, what
-// it reaches, its kind, who connects it, what the Brain keeps of it, where it comes from and where
-// it signs people in, and to an admin whether it is offered. Then one quiet paragraph on how Grasp
-// uses it, in plain words.
+// What a connector's page says of it under what it is for: a quiet strip of the few facts that
+// earn their place, each a muted icon, a small label and one line. How Grasp may use it, who
+// connects it, what the Brain keeps of it and where it signs people in. What the head already says
+// (where it comes from, what it reaches) stays there, and what can be changed is in Settings.
 
 const styles = stylex.create({
-  list: {
+  // A crisp bordered grid with 1px internal hairlines: 2×2 for four facts, 3-across for three,
+  // 2-across for two, so there is never an orphan cell floating on a second row.
+  grid: {
     display: "grid",
+    gap: sizes.hairline,
+    margin: 0,
+    overflow: "hidden",
+    borderWidth: sizes.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: colors.border,
+    fontFamily: font.sans,
+  },
+  cols2: {
     gridTemplateColumns: {
-      default: "10rem minmax(0, 1fr)",
+      default: "repeat(2, minmax(0, 1fr))",
       [media.maxSm]: "minmax(0, 1fr)",
     },
-    columnGap: space["6"],
-    rowGap: { default: space["3"], [media.maxSm]: space["1"] },
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
   },
-  // A fact: its term and value stand in the list's own two columns.
-  row: { display: "contents" },
-  term: { margin: 0, color: colors.mutedForeground },
+  cols3: {
+    gridTemplateColumns: {
+      default: "repeat(3, minmax(0, 1fr))",
+      [media.maxSm]: "minmax(0, 1fr)",
+    },
+  },
+  fact: {
+    display: "grid",
+    alignContent: "start",
+    rowGap: space["2"],
+    minWidth: 0,
+    paddingBlock: space["4"],
+    paddingInline: space["5"],
+    backgroundColor: colors.card,
+  },
+  term: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: colors.mutedForeground,
+  },
+  icon: {
+    display: "inline-grid",
+    flexShrink: 0,
+    width: sizes.iconSm,
+    height: sizes.iconSm,
+  },
   value: {
+    display: "grid",
+    rowGap: space["1"],
     margin: 0,
     minWidth: 0,
-    color: colors.foreground,
-    overflowWrap: "anywhere",
-    marginBlockEnd: { default: 0, [media.maxSm]: space["2"] },
-  },
-  quiet: { color: colors.mutedForeground },
-  trust: {
-    margin: 0,
-    marginBlockStart: space["2"],
-    fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
+    color: colors.foreground,
+    overflowWrap: "anywhere",
     textWrap: "pretty",
   },
+  manage: {
+    justifySelf: "start",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: { default: colors.info, [media.forcedColors]: "LinkText" },
+    textDecorationLine: "underline",
+    textDecorationThickness: sizes.linkUnderlineWidth,
+    textUnderlineOffset: sizes.linkUnderlineOffset,
+    textDecorationColor: {
+      default: `color-mix(in oklch, ${colors.info} 55%, transparent)`,
+      ":hover": colors.info,
+      [media.forcedColors]: "LinkText",
+    },
+    transitionProperty: "text-decoration-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
 });
-
-/** What its tools can do, and how many read and change; before they are read, how many it has. */
-const Capabilities = ({
-  tools,
-  toolCount,
-}: {
-  tools: readonly AppTool[] | undefined;
-  toolCount: number | undefined;
-}) => {
-  const { t } = useLingui();
-  const words = useAppIntegrationWords();
-  if (tools === undefined || tools.length === 0) {
-    return toolCount === undefined
-      ? t`Shown once it is connected`
-      : words.tools(toolCount);
-  }
-  const reads = tools.filter(({ kind }) => kind === "read").length;
-  const writes = tools.length - reads;
-  let can = t({
-    message: "Reads and changes",
-    context: "what an app's tools can do",
-  });
-  if (writes === 0) {
-    can = t({ message: "Reads only", context: "what an app's tools can do" });
-  } else if (reads === 0) {
-    can = t({ message: "Changes only", context: "what an app's tools can do" });
-  }
-  return (
-    <>
-      {can}
-      <span {...stylex.props(styles.quiet)}>
-        {" · "}
-        {words.counts(reads, writes)}
-      </span>
-    </>
-  );
-};
 
 /** What the Brain keeps of its connections this person may read: how much, and when it last read. */
 const useBrainSync = () => {
@@ -112,13 +136,13 @@ const useBrainSync = () => {
     if (records === 0) {
       return t`Connected, nothing kept yet`;
     }
-    const date = formatDate(
+    const date = formatDayMonth(
       kept
         .map(({ lastReadAt }) => lastReadAt)
         .toSorted()
         .at(-1) ?? ""
     );
-    return t`${plural(records, { one: `# record, last read ${date}`, other: `# records, last read ${date}` })}`;
+    return t`${plural(records, { one: `# record · ${date}`, other: `# records · ${date}` })}`;
   };
 };
 
@@ -155,73 +179,96 @@ export const useConnectorMeta = () => {
   ];
 };
 
-/** The facts about a connector, and how Grasp uses it. */
-export const ConnectorInformation = ({
+/** The few facts about a connector worth a glance, in a strip under what it is for. */
+export const ConnectorFacts = ({
   integration,
-  identity,
   tools,
   brain,
+  settingsLink,
 }: {
   integration: Integration;
-  identity: Identity;
   /** Its tools, once read. */
   tools: readonly AppTool[] | undefined;
   /** What the Brain keeps of the shared connections this person may read; none until read, or if it can't be. */
   brain: readonly BrainConnectedSource[] | undefined;
+  /** A link to its settings, around the words given; none where this person has none to open. */
+  settingsLink: ((words: ReactNode) => ReactNode) | undefined;
 }) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const syncOf = useBrainSync();
-  const sourceOf = useSourceWord();
-  const app = integration.name;
-  const facts: { term: string; value: ReactNode }[] = [
+  const readsOnly =
+    tools !== undefined &&
+    tools.length > 0 &&
+    tools.every(({ kind }) => kind === "read");
+  const facts: { term: string; icon: IconData; value: ReactNode }[] = [
     {
-      term: t`Capabilities`,
-      value: <Capabilities tools={tools} toolCount={integration.toolCount} />,
+      term: t({
+        message: "Permissions",
+        context: "what Grasp may do with an app",
+      }),
+      icon: SlidersHorizontalIcon,
+      value: (
+        <>
+          <span>
+            {readsOnly
+              ? t`Reads only, and they run on their own`
+              : t`Reads run on their own · changes ask first`}
+          </span>
+          {settingsLink === undefined ? null : (
+            <span {...stylex.props(styles.manage)}>
+              {settingsLink(t`Manage in Settings`)}
+            </span>
+          )}
+        </>
+      ),
     },
-    ...(integration.products === undefined
-      ? []
-      : [{ term: t`Includes`, value: formatList(integration.products) }]),
-    { term: t`Category`, value: i18n._(groupLabel[integration.group]) },
     {
-      term: t({ message: "Scope", context: "who an app's connection is for" }),
+      term: t({ message: "Access", context: "who an app's connection is for" }),
+      icon: UsersIcon,
       value: connectsPersonally(integration)
-        ? t`For yourself, or for the whole company`
-        : t`For the whole company, connected by an admin`,
+        ? t`Personal or company-wide`
+        : t`Company-wide, connected by an admin`,
     },
     ...(brain === undefined
       ? []
-      : [{ term: t`Brain sync`, value: syncOf(integration, brain) }]),
-    { term: t`Source`, value: sourceOf(integration) },
+      : [
+          {
+            term: t`Brain sync`,
+            icon: BrainIcon,
+            value: syncOf(integration, brain),
+          },
+        ]),
     ...(integration.signInHost === undefined
       ? []
-      : [{ term: t`Sign-in at`, value: integration.signInHost }]),
-    ...(isAdmin(identity.role) && integration.listed
-      ? [
+      : [
           {
             term: t({
-              message: "Status",
-              context: "whether an app is offered",
+              message: "Sign-in",
+              context: "where an app signs people in",
             }),
-            value: integration.offered
-              ? t`Offered to everyone in your organization`
-              : t`Hidden from members`,
+            icon: LockIcon,
+            value: integration.signInHost,
           },
-        ]
-      : []),
+        ]),
   ];
   return (
-    <PageSection title={t`Information`}>
-      <dl {...stylex.props(styles.list)}>
-        {facts.map(({ term, value }) => (
-          <div key={term} {...stylex.props(styles.row)}>
-            <dt {...stylex.props(styles.term)}>{term}</dt>
-            <dd {...stylex.props(styles.value)}>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p {...stylex.props(styles.trust)}>
-        {t`Grasp uses ${app} only through the tools allowed under Settings, and only as far as the account connected may go. Tools set to Read run without asking; the person in the chat confirms every change. Disconnecting an account stops Grasp's use of it at once.`}
-      </p>
-    </PageSection>
+    <dl
+      {...stylex.props(
+        styles.grid,
+        facts.length === 3 ? styles.cols3 : styles.cols2
+      )}
+    >
+      {facts.map(({ term, icon, value }) => (
+        <div key={term} {...stylex.props(styles.fact)}>
+          <dt {...stylex.props(styles.term)}>
+            <span {...stylex.props(styles.icon)}>
+              <Icon icon={icon} />
+            </span>
+            {term}
+          </dt>
+          <dd {...stylex.props(styles.value)}>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 };

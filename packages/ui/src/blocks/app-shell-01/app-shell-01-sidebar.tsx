@@ -75,6 +75,7 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
@@ -145,6 +146,11 @@ const VEIL = `linear-gradient(light-dark(transparent, ${colors.accentActive}), l
 /** How far the person's menu stands off their row. */
 const MENU_GAP = 6;
 
+/** How far a group's action reaches back over its label's hairline, and a space-1 clear of it. */
+const ACTION_CLEAR = `calc((${size.sidebarMenuButtonHeight} - ${size.sidebarIconButton}) / 2 + ${size.sidebarIconButton} - ${size.sidebarRowInline} + ${space["1"]})`;
+/** The soft end the hairline fades over, before the room its action stands in. */
+const ACTION_FADE = space["5"];
+
 const styles = stylex.create({
   // ---- The rows ----
   labelWords: {
@@ -156,12 +162,45 @@ const styles = stylex.create({
   },
   // A hairline from a label's words to its end, the group's own rule.
   labelLine: {
+    position: "relative",
     flexGrow: 1,
     minWidth: space["3"],
     height: size.hairline,
     backgroundColor: { default: colors.sidebarBorder, [FORCED]: "CanvasText" },
   },
+  // Where the line runs to the label's end under its group's action, the line keeps its full
+  // length at rest; while the action shows (the label or the action pointed at or focused, or on
+  // a touch screen) its end fades into the sidebar's ground, clearing the action's room, in step
+  // with the action coming in.
+  labelLineFade: {
+    position: "absolute",
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    width: `calc(${ACTION_CLEAR} + ${ACTION_FADE})`,
+    backgroundImage: {
+      default: `linear-gradient(to right, transparent, ${colors.sidebar} ${ACTION_FADE})`,
+      ":dir(rtl)": `linear-gradient(to left, transparent, ${colors.sidebar} ${ACTION_FADE})`,
+      [FORCED]: {
+        default: `linear-gradient(to right, transparent, Canvas ${ACTION_FADE})`,
+        ":dir(rtl)": `linear-gradient(to left, transparent, Canvas ${ACTION_FADE})`,
+      },
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: 1,
+      [stylex.when.ancestor(":focus-visible")]: 1,
+      [stylex.when.ancestor(
+        ':has(+ [data-slot="sidebar-group-action"]:is(:hover, :focus-visible))'
+      )]: 1,
+      [COARSE]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.hover,
+  },
   labelCount: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
+  // At the end of a label with a count or a chevron after its line, the room its group's action
+  // stands in, so they stand before the action, never under it.
+  labelActionRoom: { flexShrink: 0, width: size.sidebarIconButton },
   // Open, it points down; folded, the way of reading.
   chevron: {
     display: "inline-flex",
@@ -193,26 +232,18 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  // A one-line name that pans: cut clean, not with an ellipsis, and softened where it runs on
-  // (`data-fade`, kept by usePan): at its end at rest, at both ends while it pans, at its start
-  // once its end is in view, so its last words read crisp beside the dots.
+  // A one-line name that pans: cut clean, not with an ellipsis, and softened continuously at both
+  // edges (`--pan-fade-start` and `--pan-fade-end`, kept by usePan) so the text glides naturally
+  // out of the fade zone without popping off when it reaches either end.
   pans: {
     whiteSpace: "nowrap",
     textOverflow: "clip",
     maskImage: {
       default: "none",
-      ':is([data-fade="end"])':
-        "linear-gradient(to right, black calc(100% - 18px), transparent)",
-      ':is([data-fade="end"]):dir(rtl)':
-        "linear-gradient(to left, black calc(100% - 18px), transparent)",
-      ':is([data-fade="both"])':
-        "linear-gradient(to right, transparent, black 14px, black calc(100% - 20px), transparent)",
-      ':is([data-fade="both"]):dir(rtl)':
-        "linear-gradient(to left, transparent, black 14px, black calc(100% - 20px), transparent)",
-      ':is([data-fade="start"])':
-        "linear-gradient(to right, transparent, black 14px, black)",
-      ':is([data-fade="start"]):dir(rtl)':
-        "linear-gradient(to left, transparent, black 14px, black)",
+      ':is([data-fade="end"], [data-fade="both"], [data-fade="start"])':
+        "linear-gradient(to right, transparent 0, black var(--pan-fade-start, 0px), black calc(100% - var(--pan-fade-end, 0px)), transparent 100%)",
+      ':is([data-fade="end"], [data-fade="both"], [data-fade="start"]):dir(rtl)':
+        "linear-gradient(to left, transparent 0, black var(--pan-fade-start, 0px), black calc(100% - var(--pan-fade-end, 0px)), transparent 100%)",
     },
   },
   // A row with a second line: as tall as its lines.
@@ -886,6 +917,16 @@ export interface AppShellNavMore {
   onClick?: () => void;
 }
 
+/** A small way of a group's own at its label's end ("New chat"): its icon, named by `label`. */
+export interface AppShellNavGroupAction {
+  /** Its name, said for its icon and shown in its tooltip. */
+  label: string;
+  icon: IconData;
+  href?: string;
+  render?: ReactElement<Record<string, unknown>>;
+  onClick?: () => void;
+}
+
 /** A run of rows, under a small label or none. */
 export interface AppShellNavGroup {
   /** What it is kept under, and its fold (`storageKey:id`): one of its own among the groups. */
@@ -901,6 +942,11 @@ export interface AppShellNavGroup {
   count?: number;
   /** A last, quiet row: the way to all of them. */
   more?: AppShellNavMore;
+  /**
+   * At its label's end, outside its fold: a way of its own ("New chat"), shown while the label or
+   * it is pointed at or holds focus; on a touch screen, always. Only with a `label`.
+   */
+  action?: AppShellNavGroupAction;
   /** A landmark of its own, so a screen reader can jump to it ("Organizations"). */
   landmark?: string;
 }
@@ -1068,7 +1114,8 @@ const dotShows = (row: AppShellNavRow): boolean =>
 
 /**
  * The one mark at a row's end, and what a screen reader hears of it: its status, which the caller
- * gives while it is what to tell, else its Working mark, else its unread dot.
+ * gives while it is what to tell, else its Working mark, else its unread dot, else a quiet pin on a
+ * pinned row (said by nothing: the row's place at the top of its list says it).
  */
 const endMarkOf = (
   row: AppShellNavRow,
@@ -1241,8 +1288,9 @@ interface TipShown {
 
 /**
  * The row's tooltip: at the row's end, on a pointer's rest or on focus, never on a phone. Its whole
- * name while it is cut (unless a panning row already reveals itself under the pointer), and its
- * status while it has one; it opens only with one of the two to say.
+ * name while it is cut, and its status while it has one; it opens only with one of the two to say.
+ * A name that pans (usePan) shows itself whole under the pointer, so for it only focus opens the
+ * tooltip, unless motion is reduced or there is a status to say.
  * What it says is measured as it opens. Should the row's name or status change while it is open, or
  * the sidebar turn into a phone's sheet, it closes, and the next rest or focus measures afresh:
  * nothing it said goes stale, and nothing opens it again by itself. A row never opened holds none:
@@ -1250,13 +1298,13 @@ interface TipShown {
  */
 const RowTip = ({
   label,
-  pans,
   status,
+  pans,
   draw,
 }: {
   label: string;
-  pans: boolean;
   status: string | undefined;
+  pans: boolean;
   draw: (trigger: Record<string, unknown>) => ReactElement;
 }) => {
   const { isMobile } = useSidebar();
@@ -1277,6 +1325,8 @@ const RowTip = ({
           setTip((now) => (now === undefined ? now : { ...now, open: false }));
           return;
         }
+        // A name that pans shows itself whole under the pointer: only focus, or reduced motion,
+        // has the tooltip say it.
         const panned = pans && details.reason === "trigger-hover" && !reduced();
         const nameCut = !panned && isCut(node.current);
         if (!nameCut && status === undefined) {
@@ -1410,10 +1460,27 @@ const fadeAt = (along: number, max: number): Fade => {
   return along >= max - EDGE ? "start" : "both";
 };
 
-/** Marks how far the name stands along (`data-fade`), and says how far it can go. */
+/** Maximum fade widths (px) at the start and end edges of a panning row name. */
+const FADE_START_PX = 14;
+const FADE_END_REST_PX = 18;
+const FADE_END_PAN_PX = 20;
+
+/** Marks how far the name stands along (`data-fade` + smooth edge fade vars), and says how far it can go. */
 const markFade = (name: HTMLElement): number => {
   const max = name.scrollWidth - name.clientWidth;
-  name.dataset.fade = fadeAt(Math.abs(name.scrollLeft), max);
+  const along = Math.abs(name.scrollLeft);
+  const fade = fadeAt(along, max);
+  name.dataset.fade = fade;
+  if (fade === "none") {
+    name.style.removeProperty("--pan-fade-start");
+    name.style.removeProperty("--pan-fade-end");
+  } else {
+    const startPx = Math.min(FADE_START_PX, Math.max(0, along));
+    const endCap = along <= EDGE ? FADE_END_REST_PX : FADE_END_PAN_PX;
+    const endPx = Math.min(endCap, Math.max(0, max - along));
+    name.style.setProperty("--pan-fade-start", `${String(startPx)}px`);
+    name.style.setProperty("--pan-fade-end", `${String(endPx)}px`);
+  }
   return max;
 };
 
@@ -1805,9 +1872,42 @@ const Rows = ({
     </SidebarMenu>
   );
 
+/** A group's own way at its label's end, after the label, so pointing at the label shows it. */
+const GroupAction = ({ action }: { action: AppShellNavGroupAction }) => {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const onClick = () => {
+    action.onClick?.();
+    // On a phone the sidebar is a sheet over the page: going anywhere from it closes it.
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  };
+  const icon = <Icon icon={action.icon} />;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {leads(action) ? (
+          <SidebarGroupAction aria-label={action.label} asChild showOnHover>
+            {linkOf(action, { onClick, children: icon })}
+          </SidebarGroupAction>
+        ) : (
+          <SidebarGroupAction
+            aria-label={action.label}
+            onClick={onClick}
+            showOnHover
+          >
+            {icon}
+          </SidebarGroupAction>
+        )}
+      </TooltipTrigger>
+      <TooltipContent>{action.label}</TooltipContent>
+    </Tooltip>
+  );
+};
+
 const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
   const labelId = useId();
-  const { label } = group;
+  const { label, action } = group;
   if (label === undefined) {
     return (
       <SidebarGroup>
@@ -1815,19 +1915,35 @@ const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
       </SidebarGroup>
     );
   }
+  // The line runs to the label's end when nothing stands after it: there it fades under the
+  // action rather than giving it room.
+  const lineToEnd = group.count === undefined && group.collapsible !== true;
   const words = (
     <>
       <span {...stylex.props(styles.labelWords)}>{label}</span>
-      <span aria-hidden="true" {...stylex.props(styles.labelLine)} />
+      <span aria-hidden="true" {...stylex.props(styles.labelLine)}>
+        {action === undefined || !lineToEnd ? null : (
+          <span {...stylex.props(styles.labelLineFade)} />
+        )}
+      </span>
       {group.count === undefined ? null : (
         <span {...stylex.props(styles.labelCount)}>{group.count}</span>
       )}
     </>
   );
+  const actionRoom =
+    action === undefined || lineToEnd ? null : (
+      <span aria-hidden="true" {...stylex.props(styles.labelActionRoom)} />
+    );
+  const way = action === undefined ? null : <GroupAction action={action} />;
   if (group.collapsible !== true) {
     return (
       <SidebarGroup>
-        <SidebarGroupLabel id={labelId}>{words}</SidebarGroupLabel>
+        <SidebarGroupLabel id={labelId}>
+          {words}
+          {actionRoom}
+        </SidebarGroupLabel>
+        {way}
         <Rows group={group} labelledBy={labelId} />
       </SidebarGroup>
     );
@@ -1842,9 +1958,12 @@ const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
               <span aria-hidden="true" {...stylex.props(styles.chevron)}>
                 <Icon icon={ChevronRightIcon} />
               </span>
+              {actionRoom}
             </button>
           </SidebarGroupLabel>
         </CollapsibleTrigger>
+        {/* Beside the fold's trigger, not in it: pressing it never folds the group. */}
+        {way}
         {/* The panel alone, without the room above and below a panel's words: the rows follow their label at the rows' own gap. */}
         <CollapsibleContent asChild>
           <div>

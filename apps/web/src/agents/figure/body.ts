@@ -10,10 +10,11 @@ import {
 } from "./eye.ts";
 import type { EyeLife } from "./eye.ts";
 import { laterParts } from "./figures.ts";
-import type { Drawn, Hit, Sphere } from "./solid.ts";
+import type { Drawn, Hit, OrbMotion, Sphere } from "./solid.ts";
 import { TAU, clamp, missed, noise, sphereHit } from "./solid.ts";
 
-export { hash } from "./solid.ts";
+export { hash, orbMotions } from "./solid.ts";
+export type { OrbMotion } from "./solid.ts";
 
 /** The poses a figure takes here. */
 export const figureStates = [
@@ -215,6 +216,8 @@ export interface Body {
   alive: boolean;
   /** How far his surface has turned, an angle: faster as he attends, thinks and speaks, still asleep. */
   spin: number;
+  /** How an alive orb's surface moves as it turns: Stephen's `silk`, or another agent's own. */
+  motion: OrbMotion;
   /** How loud the voice he follows is now, 0 to 1, eased; `voiceGoal` is what it is told. */
   voice: number;
   voiceGoal: number;
@@ -254,7 +257,8 @@ export const bodyOf = (
   shape: FigureShape,
   seed = 1,
   eye = false,
-  alive = false
+  alive = false,
+  motion: OrbMotion = "silk"
 ): Body => ({
   now: { ...poses[state] },
   stage: { ...poses[state] },
@@ -273,6 +277,7 @@ export const bodyOf = (
   orbit: 0.75,
   alive,
   spin: seed * 0.9,
+  motion,
   voice: 0,
   voiceGoal: 0,
   morph: TAU_MORPH,
@@ -483,7 +488,7 @@ const orbParts = (body: Body, size: number): Part[] => {
     // Alive, his size stays: the thought goes round him, in front and behind.
     r: 0.74 * size * (body.eye ? 1 - THOUGHT_ROOM * body.thinking : 1),
     silk: true,
-    ...(body.alive ? { spin: body.spin } : {}),
+    ...(body.alive ? { spin: body.spin, motion: body.motion } : {}),
   };
   return (body.eye || body.alive) && body.thinking > 0.03
     ? [orb, thoughtOf(body)]
@@ -1094,15 +1099,19 @@ export const paintBody = (
   paintScene(body, partsOf(body), lean, n, out, from, to);
 };
 
-/** A pose's still: the picture with reduced motion and the server's. */
+/**
+ * A pose's still: the picture with reduced motion and the server's. Given a `motion`, an alive
+ * orb's surface, stood still where it starts.
+ */
 export const paintStill = (
   state: FigureState,
   shape: FigureShape,
   n: number,
   out: Uint8Array,
-  eye = false
+  eye = false,
+  motion?: OrbMotion
 ): void => {
-  const body = bodyOf(state, shape, 1, eye);
+  const body = bodyOf(state, shape, 1, eye, motion !== undefined, motion);
   // A still picture never blinks or looks about: open (or shut, asleep), looking out.
   body.blinks = false;
   paintBody(body, { x: 0, y: 0 }, n, out);

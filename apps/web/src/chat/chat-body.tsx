@@ -10,13 +10,14 @@ import {
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
+import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
@@ -25,6 +26,7 @@ import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
+import { glide } from "./glide.stylex.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import {
@@ -32,6 +34,7 @@ import {
   unavailableText,
 } from "./models-unavailable.tsx";
 import { shownPending, usePending } from "./pending-question.ts";
+import { reading } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
@@ -69,16 +72,38 @@ const styles = stylex.create({
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
-    paddingInline: size.appShellPageInline,
+    paddingInline: panelFoot.room,
     paddingBlockStart: space["2"],
-    paddingBlockEnd: size.appShellPageInline,
+    paddingBlockEnd: panelFoot.room,
   },
   // On a chat's page the column is already in from the card's sides: the
   // box in as far as the thread's rows are, so it is as wide as the thread.
-  footerInColumn: { paddingInline: space["4"] },
+  // The box Chat's start asked in glides here as the page opens
+  // (`glide.box`).
+  footerInColumn: { paddingInline: space["4"], viewTransitionName: glide.box },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
+});
+
+/**
+ * One reading column in the middle, down what holds the chat: its thread
+ * over its box, as a chat's own page (chat-page.tsx) and the chat full
+ * screen (chat-panel.tsx) both lay it out, so the two are the same width
+ * and the box's edges are the thread's words' (`ChatFooter`'s `inColumn`).
+ */
+export const chatColumn = stylex.create({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    width: "100%",
+    maxWidth: reading.width,
+    marginInline: "auto",
+    paddingBlockStart: space["2"],
+    paddingInline: space["4"],
+  },
 });
 
 // The conversation, with its Markdown and code highlighting, loads once a
@@ -278,8 +303,8 @@ export const ChatConversation = ({
   focusBox: () => void;
   /**
    * Whether it is in front of the person: on a chat's page, and in the
-   * dock while it is open, never while it is closed to its bar. Only then
-   * is it read (unread.ts).
+   * dock while it is open, never while it is closed. Only then is it read
+   * (unread.ts).
    */
   seen: boolean;
 }) => {

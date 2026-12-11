@@ -6,7 +6,6 @@ import {
   AppWindowIcon,
   BrainIcon,
   BuildingIcon,
-  ChartColumnIcon,
   FolderIcon,
   SparklesIcon,
   StickyNoteIcon,
@@ -25,6 +24,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
@@ -191,7 +191,6 @@ const SpacesTreeBlock = ({
 };
 
 const RESERVED_PATHS = new Set([
-  "/brain/activity",
   "/brain/memories",
   "/brain/opportunities",
   "/brain/skills",
@@ -212,12 +211,13 @@ const noteIdFromPath = (pathname: string): string | undefined => {
 const buildLibraryRows = (
   pathname: string,
   sourceCount: number,
+  stopped: number,
+  stoppedText: string | undefined,
   admin: boolean,
   labels: {
     sources: string;
     memories: string;
     skills: string;
-    activity: string;
     opportunities: string;
   }
 ): AppShellNavRow[] => {
@@ -225,7 +225,6 @@ const buildLibraryRows = (
     label: string,
     icon: IconData,
     to:
-      | "/brain/activity"
       | "/brain/memories"
       | "/brain/opportunities"
       | "/brain/skills"
@@ -240,10 +239,22 @@ const buildLibraryRows = (
     ...(badge !== undefined && badge > 0 ? { badge: String(badge) } : {}),
   });
   return [
-    row(labels.sources, FolderIcon, "/brain/sources", sourceCount),
+    {
+      ...row(
+        labels.sources,
+        FolderIcon,
+        "/brain/sources",
+        stopped > 0 ? undefined : sourceCount
+      ),
+      ...(stopped > 0
+        ? {
+            count: stopped,
+            ...(stoppedText === undefined ? {} : { countText: stoppedText }),
+          }
+        : {}),
+    },
     row(labels.memories, StickyNoteIcon, "/brain/memories"),
     row(labels.skills, ZapIcon, "/brain/skills"),
-    row(labels.activity, ChartColumnIcon, "/brain/activity"),
     ...(admin
       ? [row(labels.opportunities, SparklesIcon, "/brain/opportunities")]
       : []),
@@ -252,7 +263,7 @@ const buildLibraryRows = (
 
 /**
  * The Brain's single drilled-in sidebar: Library references (Sources, Memories,
- * Skills, Activity, Opportunities) on top, followed by company Spaces below
+ * Skills, Opportunities) on top, followed by company Spaces below
  * (collapsed by default except the Space containing the active page, with
  * permission-gated Organize for admins).
  */
@@ -271,7 +282,17 @@ export const useBrainSection = (
   if (read === undefined) {
     return undefined;
   }
-  const { workspace, brain } = read;
+  const { workspace, brain, syncs } = read;
+  const stopped = (syncs ?? []).filter(
+    ({ attention }) => attention !== null
+  ).length;
+  const stoppedText =
+    stopped > 0
+      ? t`${plural(stopped, {
+          one: "# connection needs attention",
+          other: "# connections need attention",
+        })}`
+      : undefined;
   const atlas = atlasOf(workspace, brain);
   const noteId = noteIdFromPath(pathname);
 
@@ -342,22 +363,31 @@ export const useBrainSection = (
     groups: [
       {
         id: "library",
-        rows: buildLibraryRows(pathname, sourceCount, admin, {
-          sources: t({
-            message: "Sources",
-            context: "the Brain's sources page",
-          }),
-          memories: t({
-            message: "Memories",
-            context: "the Brain's memories page",
-          }),
-          skills: t({ message: "Skills", context: "the Brain's skills page" }),
-          activity: t({ message: "Activity", context: "the brain's log" }),
-          opportunities: t({
-            message: "Opportunities",
-            context: "the Brain's opportunities page",
-          }),
-        }),
+        rows: buildLibraryRows(
+          pathname,
+          sourceCount,
+          stopped,
+          stoppedText,
+          admin,
+          {
+            sources: t({
+              message: "Sources",
+              context: "the Brain's sources page",
+            }),
+            memories: t({
+              message: "Memories",
+              context: "the Brain's memories page",
+            }),
+            skills: t({
+              message: "Skills",
+              context: "the Brain's skills page",
+            }),
+            opportunities: t({
+              message: "Opportunities",
+              context: "the Brain's opportunities page",
+            }),
+          }
+        ),
       },
       {
         id: "spaces",

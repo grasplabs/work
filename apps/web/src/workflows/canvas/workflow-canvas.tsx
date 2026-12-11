@@ -80,6 +80,7 @@ import type {
 } from "./canvas-layout.ts";
 import { StepMark, stepAppOf } from "./step-app.tsx";
 import type { StepApp, StepAppOf, StepCatalog } from "./step-app.tsx";
+import { stepTones } from "./step-tones.styles.ts";
 
 export { END_ID } from "./canvas-layout.ts";
 
@@ -107,8 +108,10 @@ export interface CanvasEditing {
 // starts it in pills; then each run of steps on a stage of its own, a
 // frame round a card of rows, one row a step (its kind's mark on a tile,
 // or the logo of the app it acts in, its name, and its kind and what it
-// acts on in a quiet line), an Ask AI step on a row of its own tint with
-// what it does under it. A step that branches closes its stage with its
+// acts on in a quiet line), an Ask AI step on a row a touch taller with
+// what it does under it. Rows stay plain: a kind shows only in its tile's
+// quiet tint (step-tones.styles.ts), and the flow, its ports and what is
+// open in Damsko's evergreen. A step that branches closes its stage with its
 // ways, a row each with a port on the stage's edge, and each way's line
 // goes on to the stages of its steps; curves join the ports to the stages
 // they go on to. On the dotted ground, the canvas's tools over its top left
@@ -138,9 +141,13 @@ export interface CanvasEditing {
 const REDUCED = media.reducedMotion;
 const FORCED = media.forcedColors;
 
-/** The flow's accent, for its lines and ports. */
+/** The flow's accent, for its lines and ports: a calm pine. */
 // Opaque: where lines share a trunk, they read as one.
-const FLOW = `color-mix(in oklab, ${colors.info} 85%, ${colors.muted})`;
+const FLOW = `color-mix(in oklab, ${colors.pine} 62%, ${colors.muted})`;
+
+/** What is open on the canvas: a ring of the deeper mint, and the faintest wash of it. */
+const CHOSEN = `color-mix(in oklab, ${colors.mintDeep} 55%, transparent)`;
+const CHOSEN_WASH = `color-mix(in oklab, ${colors.mintDeep} 6%, ${colors.card})`;
 
 const styles = stylex.create({
   canvas: {
@@ -202,12 +209,12 @@ const styles = stylex.create({
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: {
-      default: `color-mix(in oklab, ${colors.border} 92%, ${colors.foreground})`,
+      default: `color-mix(in oklab, ${colors.border} 80%, transparent)`,
       [FORCED]: "CanvasText",
     },
     borderRadius: radius.xl,
     cornerShape: radius.shape,
-    backgroundColor: `color-mix(in oklab, ${colors.muted} 95%, ${colors.foreground})`,
+    backgroundColor: `color-mix(in oklab, ${colors.muted} 96%, ${colors.foreground})`,
   },
   stageHead: {
     position: "absolute",
@@ -318,24 +325,20 @@ const styles = stylex.create({
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
-  // An Ask AI step: a soft tint of the accent, its own edge.
+  // An Ask AI step: room for what it does under its name, and the
+  // faintest edge of its tile's lavender; no wash of its own.
   cardAi: {
     paddingBlock: space["2"],
     justifyContent: "flex-start",
-    backgroundColor: {
-      default: `color-mix(in oklab, ${colors.infoSubtle} 70%, ${colors.card})`,
-      ":hover": colors.infoSubtle,
-    },
-    backgroundImage: `linear-gradient(135deg, color-mix(in oklab, ${colors.info} 9%, transparent), transparent 70%)`,
-    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${colors.info} 26%, ${colors.border})`,
+    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${colors.lavender} 12%, ${colors.border})`,
   },
-  // Opened: a quiet ring in the flow's tone.
+  // Opened: a quiet ring of evergreen, the faintest wash of it.
   cardChosen: {
     backgroundColor: {
-      default: `color-mix(in oklab, ${colors.info} 7%, ${colors.card})`,
-      ":hover": `color-mix(in oklab, ${colors.info} 10%, ${colors.card})`,
+      default: CHOSEN_WASH,
+      ":hover": `color-mix(in oklab, ${colors.mintDeep} 9%, ${colors.card})`,
     },
-    boxShadow: `inset 0 0 0 1.5px color-mix(in oklab, ${colors.info} 60%, transparent)`,
+    boxShadow: `inset 0 0 0 1.5px ${CHOSEN}`,
     borderWidth: { default: null, [FORCED]: 2 },
     borderColor: { default: null, [FORCED]: "Highlight" },
   },
@@ -358,6 +361,8 @@ const styles = stylex.create({
     backgroundSize: "3px 3.5px",
     opacity: { default: 0.45, [FORCED]: 1 },
   },
+  // A step's mark on its tile, tinted by its kind (stepTones), a hairline
+  // round it so a white one still stands off its row.
   tile: {
     display: "grid",
     placeItems: "center",
@@ -366,17 +371,10 @@ const styles = stylex.create({
     height: size.avatarSm,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: shadow.sm,
-    color: colors.mintDeep,
+    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${colors.foreground} 7%, transparent)`,
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: { default: null, [FORCED]: "solid" },
     borderColor: { default: null, [FORCED]: "CanvasText" },
-  },
-  tileAi: {
-    color: colors.info,
-    backgroundColor: colors.card,
-    boxShadow: `${shadow.sm}, inset 0 0 0 1px color-mix(in oklab, ${colors.info} 22%, transparent)`,
   },
   words: {
     display: "flex",
@@ -460,7 +458,7 @@ const styles = stylex.create({
     flexShrink: 1,
     minWidth: 0,
     maxWidth: "75%",
-    height: 26,
+    height: 24,
     paddingInlineStart: space["2"],
     paddingInlineEnd: space["1"],
     borderWidth: 1,
@@ -468,7 +466,6 @@ const styles = stylex.create({
     borderColor: { default: colors.border, [FORCED]: "CanvasText" },
     borderRadius: radius.full,
     backgroundColor: colors.card,
-    boxShadow: shadow.sm,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.foreground,
@@ -479,7 +476,7 @@ const styles = stylex.create({
     marginInlineStart: space["1"],
     textOverflow: "ellipsis",
   },
-  pillChevron: { display: "inline-flex", color: colors.mutedForeground },
+  pillChevron: { display: "inline-flex", color: colors.pine },
   // The way taken when no other is: a quiet word, no pill.
   fallback: {
     paddingInline: space["2"],
@@ -743,13 +740,13 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // A try's way when it fails: a warmer pill than the others.
+  // A try's way when it fails: a warmer edge than the others.
   pillCatch: {
     borderColor: {
-      default: `color-mix(in oklab, ${colors.warning} 45%, ${colors.border})`,
+      default: `color-mix(in oklab, ${colors.warning} 35%, ${colors.border})`,
       [FORCED]: "CanvasText",
     },
-    backgroundColor: `color-mix(in oklab, ${colors.warningSubtle} 60%, ${colors.card})`,
+    backgroundColor: `color-mix(in oklab, ${colors.warningSubtle} 40%, ${colors.card})`,
   },
   // Where it ends: a compact card past everything, level with the stages'
   // headers, in the same frame as a stage's panel.
@@ -791,10 +788,10 @@ const styles = stylex.create({
     },
   },
   endChosen: {
-    backgroundColor: `color-mix(in oklab, ${colors.info} 7%, ${colors.card})`,
-    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${colors.info} 60%, transparent), ${shadow.sm}`,
+    backgroundColor: CHOSEN_WASH,
+    boxShadow: `inset 0 0 0 1px ${CHOSEN}, ${shadow.sm}`,
     borderColor: {
-      default: `color-mix(in oklab, ${colors.info} 60%, transparent)`,
+      default: CHOSEN,
       [FORCED]: "Highlight",
     },
     borderWidth: { default: 1, [FORCED]: 2 },
@@ -833,8 +830,10 @@ const styles = stylex.create({
       ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
     },
   },
+  // Over what starts it, so a see-through wash.
   startChosen: {
-    boxShadow: `inset 0 0 0 1.5px color-mix(in oklab, ${colors.info} 60%, transparent)`,
+    backgroundColor: `color-mix(in oklab, ${colors.mintDeep} 6%, transparent)`,
+    boxShadow: `inset 0 0 0 1.5px ${CHOSEN}`,
     borderWidth: { default: null, [FORCED]: 2 },
     borderStyle: { default: null, [FORCED]: "solid" },
     borderColor: { default: null, [FORCED]: "Highlight" },
@@ -978,11 +977,18 @@ const humanized = (id: string): string => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+/** A step's name, from its ID and its title: the title, else the ID in words. */
+export const stepTitle = (
+  id: string,
+  title: string | null | undefined
+): string =>
+  title === null || title === undefined || title.trim() === ""
+    ? humanized(id)
+    : title;
+
 /** A step's name: its title, else its ID in words. */
 export const stepName = (task: DiagramTask): string =>
-  task.label === null || task.label.trim() === ""
-    ? humanized(task.id)
-    : task.label;
+  stepTitle(task.id, task.label);
 
 /** What a way of a step is called, on its row and as the list inside it. */
 export const useScopeWords = (): ((scope: DiagramScope) => string) => {
@@ -1023,20 +1029,34 @@ const useWayWords = (): ((
       : scopeOf(scope);
 };
 
+/** What a step's tile is tinted as (step-tones.styles.ts). */
+export type StepTone = keyof typeof stepTones;
+
+/** The tone of a step of `kind`: `app` where its tile shows an app's own mark. */
+export const toneOf = (kind: string, app: StepApp | undefined): StepTone => {
+  if (app?.logo !== undefined) {
+    return "app";
+  }
+  if (kind === "generate") {
+    return "ai";
+  }
+  return kind === "decide" ? "person" : "plain";
+};
+
 /**
- * A row's mark on a tile: the logo of the app it acts in, else its kind's
- * icon; what such a step does under the pointer.
+ * A row's mark on a tile of its kind's tone: the logo of the app it acts
+ * in, else its kind's icon; what such a step does under the pointer.
  */
 const Mark = ({
   icon,
   hint,
   app,
-  ai = false,
+  tone,
 }: {
   icon: IconData;
   hint?: string;
   app?: StepApp;
-  ai?: boolean;
+  tone: StepTone;
 }) => (
   // What such a step does shows under the pointer as the browser's own
   // hint; a screen reader hears it with the step (its description). The
@@ -1045,7 +1065,7 @@ const Mark = ({
   <span
     aria-hidden="true"
     title={hint}
-    {...stylex.props(styles.tile, ai && styles.tileAi)}
+    {...stylex.props(styles.tile, stepTones[tone])}
   >
     <StepMark app={app} icon={icon} tile="sm" />
   </span>
@@ -1220,7 +1240,12 @@ const StepCard = ({
               // The hand that will move the row: only for its builders.
               <span aria-hidden="true" {...stylex.props(styles.grip)} />
             )}
-            <Mark ai={ai} app={app} hint={hint} icon={kindIconOf(task.kind)} />
+            <Mark
+              app={app}
+              hint={hint}
+              icon={kindIconOf(task.kind)}
+              tone={toneOf(task.kind, app)}
+            />
             <span {...stylex.props(styles.words)}>
               <span {...stylex.props(styles.title)}>{stepName(task)}</span>
               <span {...stylex.props(styles.subtitle)}>
@@ -2382,7 +2407,7 @@ export const WorkflowCanvas = ({
               )}
               <div {...stylex.props(styles.start)}>
                 <span {...stylex.props(styles.head)}>
-                  <Mark icon={starts.icon} />
+                  <Mark icon={starts.icon} tone="start" />
                   <span {...stylex.props(styles.startTitle)}>
                     {starts.title}
                   </span>

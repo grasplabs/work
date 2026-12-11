@@ -1,13 +1,13 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AgentApp } from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { offeredApps } from "./agent-apps-offered.ts";
 import { changeableAgent, firstAgentId } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import type { Member } from "./auth/identity.ts";
 import { agentApps, agents } from "./db/core/schema.ts";
 
 // The apps an agent may use (GRA-1852): each a catalog entry the company
@@ -41,7 +41,7 @@ const rowsOf = async (env: Pick<Env, "DB">, agentId: string) =>
  */
 export const listAgentApps = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown
 ): Promise<AgentApp[]> => {
   const agent = await changeableAgent(env, identity, agentId);
@@ -58,7 +58,7 @@ export const listAgentApps = async (
  */
 export const setAgentApp = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   app: unknown,
   on: unknown

@@ -26,6 +26,36 @@
 }
 
 /*
+ * Settings › Storage's parts, one ink each, in light and dark: the dot
+ * matrix paints with them (settings/storage-paint.ts) and the legend's
+ * marks show them. Damsko's chart inks are one evergreen in steps, too
+ * close together to tell nine parts apart, so the page keeps its own: a
+ * hue apart each, at the lightness that reads on a card of either mode.
+ * The scan's light is the one the matrix sweeps with.
+ */
+:root {
+  --storage-brain-sources: light-dark(
+    oklch(0.58 0.13 158),
+    oklch(0.77 0.14 160)
+  );
+  --storage-brain-index: light-dark(oklch(0.6 0.1 196), oklch(0.79 0.1 194));
+  --storage-app-files: light-dark(oklch(0.57 0.13 250), oklch(0.76 0.11 248));
+  --storage-workflow-files: light-dark(
+    oklch(0.56 0.14 296),
+    oklch(0.76 0.12 296)
+  );
+  --storage-chat-files: light-dark(oklch(0.72 0.14 82), oklch(0.84 0.13 86));
+  --storage-caches: light-dark(oklch(0.66 0.15 56), oklch(0.77 0.14 58));
+  --storage-apps-releases: light-dark(oklch(0.6 0.15 28), oklch(0.73 0.14 26));
+  --storage-audit-archive: light-dark(
+    oklch(0.6 0.025 255),
+    oklch(0.75 0.025 255)
+  );
+  --storage-workspace-db: light-dark(oklch(0.64 0.08 128), oklch(0.8 0.08 128));
+  --storage-scan: light-dark(oklch(0.62 0.12 165), oklch(0.97 0.03 160));
+}
+
+/*
  * Paper is light: in print every colour of Damsko's takes its light side,
  * whatever the mode on screen, so a page printed from dark isn't light
  * text on white.
@@ -100,9 +130,9 @@
  * browser's own cross-fade of the window, as long as a panel or a dialog
  * opening (Damsko's ui time), on the ease of what is already on screen
  * changing (Damsko's ease-in-out), opacity alone: no part grows or glides
- * into place, and the window takes no press or scroll while it fades, so
- * it is kept short. The window fades whole, no
- * part of it named apart: what stands alike before and after (the frame,
+ * into place but the box Chat's start asks in (below), and the window
+ * takes no press or scroll while it fades, so it is kept short. The window
+ * fades whole, but for that box: what stands alike before and after (the frame,
  * the sidebar, the chat's bar) shows no change, what changes fades, and
  * whatever lies over the page (a dialog, the search, the onboarding's
  * picture) stays over it. A sidebar level that comes in moves as it
@@ -119,9 +149,35 @@
   animation-timing-function: var(--damsko-ease-in-out);
 }
 
+/*
+ * The one part named apart: the box Chat's start asks in (chat/glide.stylex.ts
+ * `box`). Asking opens the chat's page, whose box stands at its foot, so it
+ * glides from the middle down to it in the same time as the fade, on the
+ * ease of what arrives, rather than fade out in one place and in at
+ * another, two boxes on screen at once. Its words empty as it is sent, so
+ * the box that lands is the one it was. Kept its own height as it goes:
+ * stretched, its edge and its words would blur.
+ */
+::view-transition-group(chat-box) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease);
+}
+
+::view-transition-old(chat-box),
+::view-transition-new(chat-box) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease-in-out);
+  block-size: 100%;
+  object-fit: none;
+  object-position: center bottom;
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-new(root),
+  ::view-transition-group(chat-box),
+  ::view-transition-old(chat-box),
+  ::view-transition-new(chat-box) {
     animation: none;
   }
 }
@@ -132,12 +188,16 @@
  * on centered containers once they narrow close to the edge) so top-right
  * actions like "Runs" or "+ Make something" never collide with the toggle.
  */
-[data-chat-corner="true"] [data-slot="app-shell-page"] > [data-slot="page-header"],
+[data-chat-corner="true"]
+  [data-slot="app-shell-page"]
+  > [data-slot="page-header"],
 [data-chat-corner="true"]
   [data-slot="app-shell-page"]
   > :not([data-slot="container"])
   > [data-slot="page-header"] {
-  padding-inline-end: calc(var(--damsko-sidebar-icon-button) + var(--damsko-space-3));
+  padding-inline-end: calc(
+    var(--damsko-sidebar-icon-button) + var(--damsko-space-3)
+  );
 }
 
 @media (max-width: 72rem) {
@@ -145,6 +205,8 @@
     [data-slot="app-shell-page"]
     > [data-slot="container"]
     > [data-slot="page-header"] {
-    padding-inline-end: calc(var(--damsko-sidebar-icon-button) + var(--damsko-space-3));
+    padding-inline-end: calc(
+      var(--damsko-sidebar-icon-button) + var(--damsko-space-3)
+    );
   }
 }

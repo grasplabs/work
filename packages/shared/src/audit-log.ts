@@ -57,15 +57,31 @@ const typeRules: readonly {
   { action: "connection.call", sideEffect: true, type: "action" },
   { action: "connection.call", type: "read" },
   { action: "connection.connect", type: "config" },
+  // A disconnected account's access revoked at its provider by connect,
+  // kept for one connected again, or given up on; an admin looking at what
+  // is left to remove by hand; and a release removing the retired HTTP
+  // connections.
+  { action: "connection.revocations.viewed", type: "read" },
+  { action: "connection.revoked", type: "action" },
+  { action: "connection.revoke_superseded", type: "action" },
+  { action: "connection.revoke_abandoned", type: "action" },
+  { action: "connection.http_removed", type: "platform_update" },
+  // A person asking for an app the catalogue doesn't offer yet, and connect
+  // erasing an erased member's own connections.
+  { action: "connection.app_requested", type: "action" },
+  { action: "connection.person_erased", type: "action" },
   // An admin adding a connector by its MCP server's URL (GRA-1375).
   { action: "connector.added", type: "config" },
   // An admin entering the client their company registered for a built-in
   // that signs in with one (`registration: "client"`).
   { action: "connector.client_entered", type: "config" },
   // A connector's server changing a connection's tool list (counts of
-  // tools added, removed and changed), and an admin blocking one of its
-  // tools or letting it through again (GRA-2347).
+  // tools added, removed and changed), and an admin blocking some of a
+  // connector's or a suite's tools or letting them through again, at once
+  // (counts of each). The log keeps the one-tool events written before
+  // blocks were made at once (GRA-2347).
   { action: "connector.tools.changed", type: "config" },
+  { action: "connector.tool_blocks.changed", type: "config" },
   { action: "connector.tool.blocked", type: "config" },
   { action: "connector.tool.unblocked", type: "config" },
   // A client connector's version proposed, approved (and so live) or
@@ -165,6 +181,10 @@ const typeRules: readonly {
   // kept for a later wait expiring, or one not kept as it keeps all it
   // may (src/workflows/event-waits.ts).
   { action: "workflow.webhook", type: "action" },
+  // The same for a connection's events (core's src/workflows/
+  // connector-triggers.ts and event-waits.ts), and a page sending a
+  // workflow an event, or refused that.
+  { action: "workflow.event", type: "action" },
   // A held action dropped because nobody can confirm it any more, then a
   // person confirming or declining one (or being refused that).
   { action: "connection.action.dropped", type: "action" },
@@ -217,6 +237,16 @@ const typeRules: readonly {
   // or a cursor. Each named exactly.
   { action: "brain.entities.get", type: "read" },
   { action: "brain.entities.find", type: "read" },
+  // A release installing Grasp's own skills into the Brain: no read, the
+  // platform's update.
+  { action: "brain.skills.installed", type: "platform_update" },
+  // A person downloading the export of their own Brain.
+  { action: "brain.export.downloaded", type: "read" },
+  // An admin arranging the company's groups of teams (and the saves of the
+  // retired Settings › Brain), and asking Stephen to hear more people
+  // about a piece of work.
+  { action: "brain.team_groups", type: "config" },
+  { action: "brain.work.more_voices_asked", type: "action" },
   // A Grasp staff member reaching a namespace, method or route of the
   // client's deployment (core's staff-audit.ts): what they looked at or
   // did there, by its surface and identifiers, never its content.
@@ -319,6 +349,8 @@ const typeRules: readonly {
   // in to the deployment.
   { action: "context.restricted", type: "permission" },
   { action: "staff.session", type: "permission" },
+  // A person signing out one of their devices: who can get in.
+  { action: "session", type: "permission" },
   // A call of another App's function, by the calling App (`app.call`)
   // and by the called App (`app.called`), both read from older entries
   // only, since Apps no longer call each other: a read for one that only
@@ -393,6 +425,25 @@ const typeRules: readonly {
   // An admin changing the organization's name, time zone or logo
   // (organization.ts, organization-logo.ts).
   { action: "organization", type: "config" },
+  // An admin clearing the organization's caches (core's org-storage.ts).
+  { action: "org_settings.storage_caches.cleared", type: "config" },
+  // An admin changing an organization setting (core's org-settings.ts):
+  // billing, members' own agents, Grasp staff's access.
+  { action: "org_settings", type: "config" },
+  // The organization's AI: a provider's key added, replaced, removed or
+  // tested, the models chosen, and Grasp's AI or the organization's own
+  // key (core's and connect's ai-providers.ts).
+  { action: "ai_provider.tested", type: "action" },
+  { action: "ai_provider", type: "config" },
+  // A directory's groups matched to teams, and its departments linked
+  // (core's directory-groups.ts, directory-teams.ts); and the directory's
+  // people read (directory-people.ts).
+  { action: "directory.people_read", type: "read" },
+  { action: "directory", type: "config" },
+  // A builder's or admin's instruction files, saved.
+  { action: "instructions", type: "config" },
+  // An opportunity on the map dismissed, or brought back.
+  { action: "opportunity", type: "decision" },
   // A decision a run put to people: opened, asked, answered, timed out.
   { action: "workflow.decision", type: "decision" },
   // npm packages asked for an App or a workflow: the request, and another
@@ -449,6 +500,46 @@ const typeRules: readonly {
   { action: "workflow.state", type: "action" },
   // A schedule stopped after its run kept failing to start.
   { action: "workflow.schedule", type: "action" },
+  // An independent workflow's own settings (core's workflow-resources.ts,
+  // workflow-params.ts, workflow-pause.ts): made, named, described, who may
+  // ask for it, its parameters, paused or resumed, its name released, its
+  // contract published, and deleted, or refused one of those.
+  { action: "workflow.created", type: "config" },
+  { action: "workflow.create_refused", type: "config" },
+  { action: "workflow.title_set", type: "config" },
+  { action: "workflow.process_set", type: "config" },
+  { action: "workflow.askable_changed", type: "config" },
+  { action: "workflow.params", type: "config" },
+  { action: "workflow.paused", type: "config" },
+  { action: "workflow.resumed", type: "config" },
+  { action: "workflow.name", type: "config" },
+  { action: "workflow.name_release_refused", type: "config" },
+  { action: "workflow.contract", type: "config" },
+  { action: "workflow.deleted", type: "config" },
+  // What a workflow may reach: an admin approving or revoking its binding
+  // of a resource (core's workflow-bindings.ts), and an App's workflow
+  // bound to it or taken off (app-blueprints.ts, app-workflow-bindings.ts).
+  { action: "workflow.binding", type: "permission" },
+  { action: "workflow.app_binding", type: "config" },
+  // A sealed run's call checked against its version's review before it
+  // ran (core's workflows/sealed-run.ts).
+  { action: "workflow.call.checked", type: "permission" },
+  // A run's start held for a person's word, admitted, refused or withdrawn,
+  // and that person confirming or declining it (core's workflow-starts.ts,
+  // held-starts.ts).
+  { action: "workflow.start.confirmed", type: "decision" },
+  { action: "workflow.start.declined", type: "decision" },
+  { action: "workflow.start", type: "action" },
+  // A version built, a candidate run or an item's test started or ended, a
+  // run's file downloaded, and an event a run sent, refused or abandoned.
+  { action: "workflow.version", type: "action" },
+  { action: "workflow.candidate", type: "action" },
+  { action: "workflow.item_test", type: "action" },
+  { action: "workflow.file.downloaded", type: "read" },
+  { action: "workflow.send_event", type: "action" },
+  // An email trigger's message refused or dropped, after its reads and
+  // attachments above.
+  { action: "workflow.email", type: "action" },
   // The draft of an App or a workflow saved, restored or discarded, and a
   // version of one published (core's drafts.ts and
   // publish.ts), each naming its App or workflow as the target.
@@ -477,6 +568,23 @@ const typeRules: readonly {
   { action: "store.cascade_batch", type: "action" },
   { action: "store.cascade_finished", type: "action" },
   { action: "store.cascade_failed", type: "action" },
+  // A data store made or deleted by a builder, or its deletion refused
+  // (core's data-stores.ts, store-deletion.ts).
+  { action: "store.created", type: "config" },
+  { action: "store.deleted", type: "config" },
+  { action: "store.delete_refused", type: "config" },
+  // An App's file downloaded or previewed from its page, handed to a run,
+  // published or deleted (core's app-file-route.ts, app-start-files.ts,
+  // file-host.ts).
+  { action: "file.downloaded", type: "read" },
+  { action: "file.previewed", type: "read" },
+  { action: "file", type: "action" },
+  // Any other action of a connector, a connection or a workflow, as the
+  // trail's words for the family say it: a change to it. After every rule
+  // above that names one more closely.
+  { action: "connector", type: "config" },
+  { action: "connection", type: "config" },
+  { action: "workflow", type: "config" },
   // The log's own events, each named, so an `audit` action added later has
   // no type until it gets a rule: retention moving events out and purging
   // them, gaps (outbox rows the log can't take, moved aside), then reading

@@ -23,7 +23,7 @@ import { auditFilterOf, LogBar, LogRecords } from "../activity/audit-log.tsx";
 import type { LogSearch } from "../activity/log-search.ts";
 import { RetentionRows } from "./audit-archive.tsx";
 
-// Settings › Audit trail › the archive (searched from the events' Filters,
+// Settings › Audit trail › the archive (searched from the events' bar,
 // read a stretch at a time, and exported with the log) and Retention (in
 // the Integrity and archive dialog), against core's
 // audit API as the page reaches it over RPC (the boundary from the web
@@ -125,21 +125,20 @@ const shown = async (
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
   };
+  const filter = auditFilterOf(search);
   const first =
     search.archive === true
-      ? await session.audit.searchArchive(auditFilterOf(search))
+      ? await session.audit.searchArchive(filter)
       : undefined;
   const rootRoute = createRootRoute({
     component: () => (
       <>
-        <LogBar directory={directory} search={search} />
+        <LogBar directory={directory} filter={filter} search={search} />
         {first === undefined ? null : (
           <LogRecords
             directory={directory}
+            filter={filter}
             first={first}
-            onDetails={() => {
-              // Not under test.
-            }}
             search={search}
           />
         )}
@@ -223,38 +222,49 @@ describe("Settings › Audit trail › Archive and retention", () => {
     });
   });
 
-  it("downloads the audit trail with its archive, filtered as shown, as CSV or JSON", async () => {
+  it("downloads the audit trail with its archive, filtered as shown, as CSV or JSON, and says the archive is in it", async () => {
     const { session } = fakeAudit({ stretches: [], retention: kept });
     await shown(session, { archive: true, action: "test.b" });
     const opened: string[] = [];
+    const said: boolean[] = [];
     const assign = vi
       .spyOn(window.location, "assign")
       .mockImplementation((url: string | URL) => {
         opened.push(String(url));
       });
     try {
-      for (const format of ["CSV", "JSON"]) {
-        // oxlint-disable-next-line no-await-in-loop -- one menu at a time
+      for (const format of ["csv", "json"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
         await press("Export");
-        const item = [...document.querySelectorAll('[role="menuitem"]')].find(
-          (each) => each.textContent?.trim() === `${format}, with the archive`
+        said.push(
+          document
+            .querySelector('[role="dialog"]')
+            ?.textContent?.includes(
+              "The archived events that match are included."
+            ) === true
         );
+        const radio = [
+          ...document.querySelectorAll<HTMLElement>('[role="radio"]'),
+        ][format === "csv" ? 0 : 1];
         // oxlint-disable-next-line no-await-in-loop -- as above
         await act(async () => {
-          if (item instanceof HTMLElement) {
-            item.click();
-          }
+          radio?.click();
           await Promise.resolve();
         });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await press("Download");
       }
     } finally {
       assign.mockRestore();
     }
 
-    expect(opened).toStrictEqual([
-      "/api/audit/export?format=csv&archive=1&action=test.b",
-      "/api/audit/export?format=json&archive=1&action=test.b",
-    ]);
+    expect({ said, opened }).toStrictEqual({
+      said: [true, true],
+      opened: [
+        "/api/audit/export?format=csv&archive=1&action=test.b",
+        "/api/audit/export?format=json&archive=1&action=test.b",
+      ],
+    });
   });
 
   it("shows how long Grasp keeps events and run details", async () => {

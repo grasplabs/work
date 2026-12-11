@@ -29,9 +29,9 @@ import { Route as ShellAgentsAgentRouteImport } from './routes/_shell.agents.$ag
 import { Route as ShellAgentsNewRouteImport } from './routes/_shell.agents.new'
 import { Route as ShellAppsIndexRouteImport } from './routes/_shell.apps.index'
 import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
+import { Route as ShellAppsNewRouteImport } from './routes/_shell.apps.new'
 import { Route as ShellBrainIndexRouteImport } from './routes/_shell.brain.index'
 import { Route as ShellBrainNoteIdRouteImport } from './routes/_shell.brain.$noteId'
-import { Route as ShellBrainActivityRouteImport } from './routes/_shell.brain.activity'
 import { Route as ShellBrainMemoriesRouteImport } from './routes/_shell.brain.memories'
 import { Route as ShellBrainOpportunitiesRouteImport } from './routes/_shell.brain.opportunities'
 import { Route as ShellBrainSkillsRouteImport } from './routes/_shell.brain.skills'
@@ -50,6 +50,7 @@ import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settin
 import { Route as ShellSettingsOnboardingRouteImport } from './routes/_shell.settings.onboarding'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
+import { Route as ShellSettingsStorageRouteImport } from './routes/_shell.settings.storage'
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
 import { Route as ShellSettingsWebhooksRouteImport } from './routes/_shell.settings.webhooks'
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
@@ -164,6 +165,11 @@ const ShellAppsAppRoute = ShellAppsAppRouteImport.update({
   path: '/apps/$app',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellAppsNewRoute = ShellAppsNewRouteImport.update({
+  id: '/apps/new',
+  path: '/apps/new',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ShellBrainIndexRoute = ShellBrainIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -172,11 +178,6 @@ const ShellBrainIndexRoute = ShellBrainIndexRouteImport.update({
 const ShellBrainNoteIdRoute = ShellBrainNoteIdRouteImport.update({
   id: '/$noteId',
   path: '/$noteId',
-  getParentRoute: () => ShellBrainRoute,
-} as any)
-const ShellBrainActivityRoute = ShellBrainActivityRouteImport.update({
-  id: '/activity',
-  path: '/activity',
   getParentRoute: () => ShellBrainRoute,
 } as any)
 const ShellBrainMemoriesRoute = ShellBrainMemoriesRouteImport.update({
@@ -272,6 +273,11 @@ const ShellSettingsSecurityRoute = ShellSettingsSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsStorageRoute = ShellSettingsStorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellSettingsTeamsRoute = ShellSettingsTeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
@@ -363,8 +369,8 @@ export interface FileRoutesByFullPath {
   '/agents/$agent': typeof ShellAgentsAgentRoute
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
+  '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
-  '/brain/activity': typeof ShellBrainActivityRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
   '/brain/opportunities': typeof ShellBrainOpportunitiesRoute
   '/brain/skills': typeof ShellBrainSkillsRoute
@@ -381,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/storage': typeof ShellSettingsStorageRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/webhooks': typeof ShellSettingsWebhooksRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
@@ -417,8 +424,8 @@ export interface FileRoutesByTo {
   '/agents/$agent': typeof ShellAgentsAgentRoute
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
+  '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
-  '/brain/activity': typeof ShellBrainActivityRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
   '/brain/opportunities': typeof ShellBrainOpportunitiesRoute
   '/brain/skills': typeof ShellBrainSkillsRoute
@@ -435,6 +442,7 @@ export interface FileRoutesByTo {
   '/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/storage': typeof ShellSettingsStorageRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/webhooks': typeof ShellSettingsWebhooksRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
@@ -475,8 +483,8 @@ export interface FileRoutesById {
   '/_shell/agents/$agent': typeof ShellAgentsAgentRoute
   '/_shell/agents/new': typeof ShellAgentsNewRoute
   '/_shell/apps/$app': typeof ShellAppsAppRouteWithChildren
+  '/_shell/apps/new': typeof ShellAppsNewRoute
   '/_shell/brain/$noteId': typeof ShellBrainNoteIdRoute
-  '/_shell/brain/activity': typeof ShellBrainActivityRoute
   '/_shell/brain/memories': typeof ShellBrainMemoriesRoute
   '/_shell/brain/opportunities': typeof ShellBrainOpportunitiesRoute
   '/_shell/brain/skills': typeof ShellBrainSkillsRoute
@@ -493,6 +501,7 @@ export interface FileRoutesById {
   '/_shell/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
+  '/_shell/settings/storage': typeof ShellSettingsStorageRoute
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
   '/_shell/settings/webhooks': typeof ShellSettingsWebhooksRoute
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
@@ -533,8 +542,8 @@ export interface FileRouteTypes {
     | '/agents/$agent'
     | '/agents/new'
     | '/apps/$app'
+    | '/apps/new'
     | '/brain/$noteId'
-    | '/brain/activity'
     | '/brain/memories'
     | '/brain/opportunities'
     | '/brain/skills'
@@ -551,6 +560,7 @@ export interface FileRouteTypes {
     | '/settings/onboarding'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/storage'
     | '/settings/teams'
     | '/settings/webhooks'
     | '/settings/workspace'
@@ -587,8 +597,8 @@ export interface FileRouteTypes {
     | '/agents/$agent'
     | '/agents/new'
     | '/apps/$app'
+    | '/apps/new'
     | '/brain/$noteId'
-    | '/brain/activity'
     | '/brain/memories'
     | '/brain/opportunities'
     | '/brain/skills'
@@ -605,6 +615,7 @@ export interface FileRouteTypes {
     | '/settings/onboarding'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/storage'
     | '/settings/teams'
     | '/settings/webhooks'
     | '/settings/workspace'
@@ -644,8 +655,8 @@ export interface FileRouteTypes {
     | '/_shell/agents/$agent'
     | '/_shell/agents/new'
     | '/_shell/apps/$app'
+    | '/_shell/apps/new'
     | '/_shell/brain/$noteId'
-    | '/_shell/brain/activity'
     | '/_shell/brain/memories'
     | '/_shell/brain/opportunities'
     | '/_shell/brain/skills'
@@ -662,6 +673,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/onboarding'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
+    | '/_shell/settings/storage'
     | '/_shell/settings/teams'
     | '/_shell/settings/webhooks'
     | '/_shell/settings/workspace'
@@ -838,6 +850,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellAppsAppRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/apps/new': {
+      id: '/_shell/apps/new'
+      path: '/apps/new'
+      fullPath: '/apps/new'
+      preLoaderRoute: typeof ShellAppsNewRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/brain/': {
       id: '/_shell/brain/'
       path: '/'
@@ -850,13 +869,6 @@ declare module '@tanstack/react-router' {
       path: '/$noteId'
       fullPath: '/brain/$noteId'
       preLoaderRoute: typeof ShellBrainNoteIdRouteImport
-      parentRoute: typeof ShellBrainRoute
-    }
-    '/_shell/brain/activity': {
-      id: '/_shell/brain/activity'
-      path: '/activity'
-      fullPath: '/brain/activity'
-      preLoaderRoute: typeof ShellBrainActivityRouteImport
       parentRoute: typeof ShellBrainRoute
     }
     '/_shell/brain/memories': {
@@ -985,6 +997,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsSecurityRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/settings/storage': {
+      id: '/_shell/settings/storage'
+      path: '/storage'
+      fullPath: '/settings/storage'
+      preLoaderRoute: typeof ShellSettingsStorageRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     '/_shell/settings/teams': {
       id: '/_shell/settings/teams'
       path: '/teams'
@@ -1088,7 +1107,6 @@ declare module '@tanstack/react-router' {
 
 interface ShellBrainRouteChildren {
   ShellBrainNoteIdRoute: typeof ShellBrainNoteIdRoute
-  ShellBrainActivityRoute: typeof ShellBrainActivityRoute
   ShellBrainMemoriesRoute: typeof ShellBrainMemoriesRoute
   ShellBrainOpportunitiesRoute: typeof ShellBrainOpportunitiesRoute
   ShellBrainSkillsRoute: typeof ShellBrainSkillsRoute
@@ -1099,7 +1117,6 @@ interface ShellBrainRouteChildren {
 
 const ShellBrainRouteChildren: ShellBrainRouteChildren = {
   ShellBrainNoteIdRoute: ShellBrainNoteIdRoute,
-  ShellBrainActivityRoute: ShellBrainActivityRoute,
   ShellBrainMemoriesRoute: ShellBrainMemoriesRoute,
   ShellBrainOpportunitiesRoute: ShellBrainOpportunitiesRoute,
   ShellBrainSkillsRoute: ShellBrainSkillsRoute,
@@ -1123,6 +1140,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsOnboardingRoute: typeof ShellSettingsOnboardingRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
+  ShellSettingsStorageRoute: typeof ShellSettingsStorageRoute
   ShellSettingsTeamsRoute: typeof ShellSettingsTeamsRoute
   ShellSettingsWebhooksRoute: typeof ShellSettingsWebhooksRoute
   ShellSettingsWorkspaceRoute: typeof ShellSettingsWorkspaceRoute
@@ -1140,6 +1158,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsOnboardingRoute: ShellSettingsOnboardingRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
+  ShellSettingsStorageRoute: ShellSettingsStorageRoute,
   ShellSettingsTeamsRoute: ShellSettingsTeamsRoute,
   ShellSettingsWebhooksRoute: ShellSettingsWebhooksRoute,
   ShellSettingsWorkspaceRoute: ShellSettingsWorkspaceRoute,
@@ -1173,6 +1192,7 @@ interface ShellRouteChildren {
   ShellAgentsAgentRoute: typeof ShellAgentsAgentRoute
   ShellAgentsNewRoute: typeof ShellAgentsNewRoute
   ShellAppsAppRoute: typeof ShellAppsAppRouteWithChildren
+  ShellAppsNewRoute: typeof ShellAppsNewRoute
   ShellChatsChatIdRoute: typeof ShellChatsChatIdRoute
   ShellConnectorsIntegrationRoute: typeof ShellConnectorsIntegrationRoute
   ShellWorkflowsWorkflowRoute: typeof ShellWorkflowsWorkflowRoute
@@ -1196,6 +1216,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellAgentsAgentRoute: ShellAgentsAgentRoute,
   ShellAgentsNewRoute: ShellAgentsNewRoute,
   ShellAppsAppRoute: ShellAppsAppRouteWithChildren,
+  ShellAppsNewRoute: ShellAppsNewRoute,
   ShellChatsChatIdRoute: ShellChatsChatIdRoute,
   ShellConnectorsIntegrationRoute: ShellConnectorsIntegrationRoute,
   ShellWorkflowsWorkflowRoute: ShellWorkflowsWorkflowRoute,

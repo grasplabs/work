@@ -20,7 +20,6 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useId } from "react";
 
-import { AppCardGround, appCardGroundOf } from "../apps/app-card/ground.tsx";
 import { titleOf } from "../brain/opportunity-drafts.ts";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { formatDecimal, formatList } from "../format.ts";
@@ -28,27 +27,23 @@ import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { hoursOf } from "./brain-first.ts";
 import { starterIdeas } from "./examples.ts";
+import { MakeStartStage } from "./make-start-stage.tsx";
 
 // What the Apps and Workflows pages show a builder while they are empty:
 // one calm block centred in the page. Its top half leads on the left with
 // a title, one sentence and one clear button—either the largest routine
 // the Brain found for an admin (brain-first.ts) or the page's plain
-// start—beside a drawn ground on the right, carrying what is known of the
-// routine's size where one was found. Along the foot of the same block,
-// three starting ideas sit side by side; each opens Make something's chat
-// with its sentence in the box (`/?make=…&idea=…`, examples.ts), for the
-// person to change and send.
+// start—beside a picture on the right of what the page is for, shown being
+// done: Grasp's cursor building a small App, or wiring a small workflow and
+// running it, on a dithered night (make-start-stage.tsx), above what is
+// known of the routine's size where one was found. Along the foot of the same block,
+// three starting ideas sit side by side; each opens the chat that makes it
+// with its sentence in the box, for the person to change and send: an
+// App's on New app (`/apps/new?idea=…`, the chat docked beside it), a
+// workflow's on Make something (`/?make=workflow&idea=…`, examples.ts).
 
 /** Below this width the top halves and the three foot cells stack. */
 const STACKED = "@container (width < 46rem)";
-
-/** The default drawn ground for each page when no Brain routine is shown. */
-const plainGround: Readonly<
-  Record<ChatPlanKind, ReturnType<typeof appCardGroundOf>>
-> = {
-  app: { scene: "fuji", hue: undefined },
-  workflow: { scene: "wave", hue: "teal" },
-};
 
 const styles = stylex.create({
   // Centres the block vertically and horizontally inside the page's body.
@@ -143,13 +138,15 @@ const styles = stylex.create({
     gap: space[2],
     marginBlockStart: space[2],
   },
-  // The picture: the drawn ground fills it, with real figures at its foot when found.
+  // The picture: the stage fills it, with real figures at its foot when found.
   pane: {
     position: "relative",
     isolation: "isolate",
     overflow: "clip",
     display: "flex",
-    alignItems: "flex-end",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space[4],
     minHeight: { default: "18.5rem", [STACKED]: "11rem" },
     padding: { default: space[5], [STACKED]: space[4] },
     order: { default: 0, [STACKED]: -1 },
@@ -229,10 +226,27 @@ const styles = stylex.create({
     },
     transitionProperty: "background-color",
     transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
     outlineWidth: { default: 0, ":focus-visible": 2 },
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineColor: { default: "transparent", ":focus-visible": colors.ring },
     outlineOffset: "-2px",
+  },
+  // The idea's tile rises a pixel as the idea is pointed at or focused: a small lift, no more.
+  ideaTile: {
+    display: "inline-flex",
+    flexShrink: 0,
+    transform: {
+      default: "none",
+      [stylex.when.ancestor(":hover")]: "translateY(-1px)",
+      [stylex.when.ancestor(":focus-visible")]: "translateY(-1px)",
+    },
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: duration.ui,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: duration.ease,
   },
   ideaDivider: {
     borderInlineStartWidth: { default: 1, [STACKED]: 0 },
@@ -273,14 +287,18 @@ export const MakeLink = ({
   size?: "default" | "sm";
 }) => (
   <Button asChild size={size} variant={variant}>
-    <Link search={{ make: kind }} to="/">
-      {variant === "ghost" ? null : <Icon icon={PlusIcon} />}
-      {kind === "app" ? (
+    {kind === "app" ? (
+      // An App's own New app page, the chat that makes it docked beside.
+      <Link to="/apps/new">
+        {variant === "ghost" ? null : <Icon icon={PlusIcon} />}
         <Trans>Build new app</Trans>
-      ) : (
+      </Link>
+    ) : (
+      <Link search={{ make: kind }} to="/">
+        {variant === "ghost" ? null : <Icon icon={PlusIcon} />}
         <Trans>Describe a workflow</Trans>
-      )}
-    </Link>
+      </Link>
+    )}
   </Button>
 );
 
@@ -543,31 +561,56 @@ const StarterStrip = ({ kind }: { kind: ChatPlanKind }) => {
   const { t, i18n } = useLingui();
   return (
     <div aria-label={t`Starting ideas`} {...stylex.props(styles.ideas)}>
-      {starterIdeas[kind].slice(0, 3).map((idea, index) => (
-        <Link
-          key={idea.key}
-          search={{ make: kind, idea: idea.key }}
-          to="/"
-          {...stylex.props(styles.idea, index > 0 && styles.ideaDivider)}
-        >
-          <ProcessTile process={idea.process} />
-          <span {...stylex.props(styles.ideaWords)}>
-            <span {...stylex.props(styles.ideaTitle)}>
-              {i18n._(idea.title)}
+      {starterIdeas[kind].slice(0, 3).map((idea, index) => {
+        const look = stylex.props(
+          styles.idea,
+          index > 0 && styles.ideaDivider,
+          stylex.defaultMarker()
+        );
+        const words = (
+          <>
+            <span {...stylex.props(styles.ideaTile)}>
+              <ProcessTile process={idea.process} />
             </span>
-            <span {...stylex.props(styles.ideaDescription)}>
-              {i18n._(idea.description)}
+            <span {...stylex.props(styles.ideaWords)}>
+              <span {...stylex.props(styles.ideaTitle)}>
+                {i18n._(idea.title)}
+              </span>
+              <span {...stylex.props(styles.ideaDescription)}>
+                {i18n._(idea.description)}
+              </span>
             </span>
-          </span>
-        </Link>
-      ))}
+          </>
+        );
+        // An App's idea opens New app, the chat beside it; a workflow's,
+        // Make something's chat.
+        return kind === "app" ? (
+          <Link
+            key={idea.key}
+            search={{ idea: idea.key }}
+            to="/apps/new"
+            {...look}
+          >
+            {words}
+          </Link>
+        ) : (
+          <Link
+            key={idea.key}
+            search={{ make: kind, idea: idea.key }}
+            to="/"
+            {...look}
+          >
+            {words}
+          </Link>
+        );
+      })}
     </div>
   );
 };
 
 /**
  * The empty page's centred start for who builds `kind`: one unified block
- * with the lead on the left, the drawn ground on the right, and three
+ * with the lead on the left, the stage on the right, and three
  * starting ideas integrated along its foot.
  */
 export const MakeStart = ({
@@ -582,8 +625,6 @@ export const MakeStart = ({
 }) => {
   const id = useId();
   const [first] = findings;
-  const { scene, hue } =
-    first === undefined ? plainGround[kind] : appCardGroundOf(first.routine);
   return (
     <div {...stylex.props(styles.room)}>
       <section aria-labelledby={id} {...stylex.props(styles.card)}>
@@ -600,7 +641,7 @@ export const MakeStart = ({
             />
           )}
           <div {...stylex.props(styles.pane)}>
-            <AppCardGround hue={hue} scene={scene} />
+            <MakeStartStage kind={kind} />
             {first === undefined ? null : <Figures opportunity={first} />}
           </div>
         </div>

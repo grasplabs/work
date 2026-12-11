@@ -318,7 +318,7 @@ const visionFor = async (role: "admin" | "user"): Promise<void> => {
     path: "brain",
     loader: () => ({
       state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
+      data: { workspace, brain: buildBrain(workspace), syncs: [] },
     }),
     component: Outlet,
   });

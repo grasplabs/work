@@ -1,4 +1,3 @@
-import { Container } from "@grasp-os/ui/components/container";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
@@ -12,8 +11,8 @@ import {
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useOpenedAt } from "../current-page.ts";
+import { useNeedsTopClearance } from "../frame/calm-page.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { PageSkeletonCards, PageSkeletonList } from "./page-skeletons.tsx";
 
@@ -84,7 +83,6 @@ const LINES = [3, 2];
 /** The Brain's page the address names, as the layout lays it out. */
 type BrainPage =
   | "map"
-  | "activity"
   | "memory"
   | "opportunities"
   | "sources"
@@ -99,9 +97,6 @@ type BrainPage =
 const useBrainPage = (): BrainPage => {
   const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
-  if (at("/brain/activity")) {
-    return "activity";
-  }
   // Memories and Skills: each a list of records under its title.
   if (at("/brain/memories") || at("/brain/skills")) {
     return "memory";
@@ -149,11 +144,7 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
   }
   return (
     <div {...stylex.props(styles.pane)}>
-      <Container size="lg">
-        {page === "activity" ? (
-          // What came in, as rows.
-          <PageSkeletonList descriptionLines={1} rows={8} />
-        ) : null}
+      <div {...stylex.props(brainStyles.wideColumn)}>
         {page === "memory" || page === "opportunities" ? (
           // Its kinds of record as tabs under the title, its records as Items.
           <PageSkeletonList
@@ -185,7 +176,7 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
           // A part's notes as blocks, as the part's page has them.
           <PageSkeletonCards />
         ) : null}
-      </Container>
+      </div>
     </div>
   );
 };
@@ -195,14 +186,14 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
  * address names, calmly inset without a top bar.
  */
 export const BrainPending = () => {
-  const chatBar = useChatBarShown();
   const page = useBrainPage();
+  const cleared = useNeedsTopClearance();
   return (
     <div
       {...stylex.props(
         page === "map"
           ? brainStyles.canvasBody
-          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+          : [brainStyles.body, cleared && brainStyles.bodyCleared]
       )}
     >
       <div {...stylex.props(brainStyles.page)}>

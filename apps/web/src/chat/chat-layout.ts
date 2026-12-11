@@ -4,7 +4,7 @@ import type { PanelPlacement } from "../frame/panels/float-window.tsx";
 import type { PanelPosition } from "../frame/panels/floating.ts";
 
 // How Grasp's one chat is laid out beside a page (global-chat.tsx), as
-// the frame's panels take it (frame/panels): open or closed to its idle bar, docked
+// the frame's panels take it (frame/panels): open or closed, docked
 // beside the page or floating over it, where the person last moved the
 // window and how tall they made it, as wide as they made it (docked and
 // floating share it), and whether it covers the page, full screen. A chat
@@ -121,7 +121,7 @@ export const openChat = (placement?: ChatPlacement): void => {
   update({ open: true, placement: placement ?? current().placement });
 };
 
-/** Closes the chat to its idle bar; it opens again where it was, as large, but not full screen. */
+/** Closes the chat; it opens again where it was, as large, but not full screen. */
 export const closeChat = (): void => {
   update({ open: false, expanded: false });
 };

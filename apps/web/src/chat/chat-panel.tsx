@@ -1,6 +1,9 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
+import { Button } from "@grasp-os/ui/components/button";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { PencilIcon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -16,9 +19,16 @@ import type { ReactNode } from "react";
 import type { PanelPlacement } from "../frame/panels/float-window.tsx";
 import type { PanelPosition } from "../frame/panels/floating.ts";
 import { PanelBody, PanelHead, PanelTitle } from "../frame/panels/head.tsx";
+import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
+import { starterIdeas } from "../make/examples.ts";
 import { setActiveChat, startAfresh } from "./active-chat.ts";
 import { BrainQuestions } from "./brain-questions.tsx";
-import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
+import {
+  boxOf,
+  ChatConversation,
+  chatColumn,
+  ChatFooter,
+} from "./chat-body.tsx";
 import {
   chatWidth,
   closeChat,
@@ -32,8 +42,9 @@ import {
 import { chatLink } from "./chat-link.ts";
 import { useChatMenu, useRenameChat } from "./chat-more.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
+import { makeOf } from "./chat-subject.ts";
 import { useGlobalChat } from "./global-chat.tsx";
-import { reading } from "./reading.stylex.ts";
+import type { GlobalChat } from "./global-chat.tsx";
 
 // Grasp's chat open (global-chat.tsx), in the frame's panels
 // (frame/panels): docked beside the page or floating over it as a window,
@@ -68,14 +79,75 @@ const panelStyles = stylex.create({
     height: "100%",
     minHeight: 0,
   },
-  // Full screen, the conversation and the box in the middle, at one
-  // reading width.
-  column: {
-    width: "100%",
-    maxWidth: reading.width,
-    marginInline: "auto",
+  // Full screen, the column starts where a chat's page starts it, under
+  // its bar's room: the head's buttons stand in that room, with no bar.
+  barless: {
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["2"]})`,
   },
+  // The ideas to start an App from, stacked vertically and aligned right over
+  // the box, in from the panel's sides as far as the box is (chat-body.tsx `footer`).
+  ideas: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    gap: space["2"],
+    minWidth: 0,
+    margin: 0,
+    paddingBlockStart: 0,
+    paddingBlockEnd: space["2"],
+    paddingInline: panelFoot.room,
+    borderWidth: 0,
+  },
+  ideasInColumn: { paddingInline: space["4"] },
 });
+
+/** The ideas New app's chat offers to start from (make/examples.ts). */
+const appIdeas = starterIdeas.app.slice(0, 3);
+
+/**
+ * Over the box of New app's chat (chat-subject.ts `makeSlotOf`), before
+ * its first question: the ideas to start an App from, stacked vertically
+ * on the left; clicking one sends its prompt right away. Gone once the
+ * chat has started.
+ */
+const StarterIdeas = ({
+  chat,
+  inColumn = false,
+}: {
+  chat: GlobalChat;
+  inColumn?: boolean;
+}) => {
+  const { t, i18n } = useLingui();
+  if (chat.chatId !== undefined || makeOf(chat.slot)?.kind !== "app") {
+    return null;
+  }
+  return (
+    <fieldset
+      {...stylex.props(
+        panelStyles.ideas,
+        inColumn && panelStyles.ideasInColumn
+      )}
+    >
+      <legend {...stylex.props(visuallyHidden)}>{t`Start from an idea`}</legend>
+      {appIdeas.map((each) => {
+        const sentence = i18n._(each.idea);
+        return (
+          <Button
+            disabled={chat.composer.busy}
+            key={each.key}
+            onClick={() => {
+              void chat.ask(sentence);
+            }}
+            size="xs"
+            variant="outline"
+          >
+            {i18n._(each.title)}
+          </Button>
+        );
+      })}
+    </fieldset>
+  );
+};
 
 /** "New chat" as an item of the head's menu, once a chat is open. */
 const useFreshItem = (): DropdownMenuMoreItem[] => {
@@ -272,16 +344,18 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   }, [open]);
   return (
     <div ref={body} {...stylex.props(panelStyles.body)}>
-      {/* The conversation, named by its chat. */}
+      {/* The conversation, named by its chat; full screen, in the chat's
+          column, as on its own page, the thread over the box. */}
       <section
         aria-label={summary?.title ?? words.title}
-        {...stylex.props(panelStyles.body)}
+        {...stylex.props(
+          panelStyles.body,
+          expanded && chatColumn.column,
+          expanded && panelStyles.barless
+        )}
       >
-        <PanelBody fill>
-          {/* Full screen, the conversation in the middle at its reading width. */}
-          <div
-            {...stylex.props(panelStyles.whole, expanded && panelStyles.column)}
-          >
+        <PanelBody fill inset={!expanded}>
+          <div {...stylex.props(panelStyles.whole)}>
             <ChatConversation
               chat={chat}
               compact
@@ -296,11 +370,9 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
           </div>
         </PanelBody>
         <BrainGaps />
-        {/* Full screen, the box stands under the thread's reading column. */}
-        <div {...stylex.props(expanded && panelStyles.column)}>
-          {/* The panel stays while it is closed: nothing listens from it then. */}
-          <ChatFooter chat={chat} listening={open} />
-        </div>
+        <StarterIdeas chat={chat} inColumn={expanded} />
+        {/* The panel stays while it is closed: nothing listens from it then. */}
+        <ChatFooter chat={chat} inColumn={expanded} listening={open} />
       </section>
     </div>
   );
@@ -314,11 +386,25 @@ export const ChatPanel = () => {
   return (
     // A landmark of its own, as the chat beside a page always was: the
     // way to it for a screen reader, whatever its head says.
-    <section aria-label={t`Chat`} {...stylex.props(panelStyles.content)}>
+    <section
+      aria-label={t`Chat`}
+      data-slot="chat-panel"
+      {...stylex.props(panelStyles.content)}
+    >
       <PanelHeadOfChat expanded={expanded} />
       <Body expanded={expanded} open={stage.card} />
     </section>
   );
+};
+
+/**
+ * Puts the cursor in the open chat's box, as a page that filled it in for
+ * the person asks (New app); nothing while the chat isn't open.
+ */
+export const focusChatBox = (): void => {
+  boxOf(
+    document.querySelector<HTMLElement>('[data-slot="chat-panel"]')
+  )?.focus();
 };
 
 /** What the frame's panels need of Grasp's chat. */

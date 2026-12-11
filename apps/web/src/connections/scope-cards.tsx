@@ -1,4 +1,5 @@
 import type { ConnectionScope } from "@grasp-os/shared/connect";
+import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
@@ -14,10 +15,10 @@ import {
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId } from "react";
+import { useId, useState } from "react";
 
+import { brands, isBrand } from "./brands.ts";
 import type { Integration } from "./integrations.ts";
-import { ProviderMark } from "./provider-mark.tsx";
 
 // Who uses a connection an admin makes, as two cards side by side: just for
 // them, or for the company. Each card draws who reaches the app as a small
@@ -132,14 +133,22 @@ const styles = stylex.create({
     opacity: 0.65,
     [iconVars.size]: size.iconSm,
   },
-  // The app's own mark, cleanly raised without a heavy extra border.
+  // The app's own mark inside one crisp circle matching the person's circle beside it (no nested square tile).
   app: {
     display: "grid",
     placeItems: "center",
-    padding: "4px",
-    borderRadius: radius.base,
+    width: "26px",
+    height: "26px",
+    borderRadius: radius.circle,
     backgroundColor: colors.card,
     boxShadow: shadow.sm,
+    overflow: "hidden",
+    flexShrink: 0,
+  },
+  appLogo: {
+    width: "16px",
+    height: "16px",
+    objectFit: "contain",
   },
   head: {
     display: "grid",
@@ -193,6 +202,39 @@ const styles = stylex.create({
 const initialOf = (name: string): string => {
   const [first] = new Intl.Segmenter().segment(name.trim());
   return (first?.segment ?? "").toLocaleUpperCase();
+};
+
+/** The connector's bare mark inside the 26px circle badge (never a square tile inside a circle). */
+const CircleMark = ({
+  integration,
+}: {
+  integration: Pick<Integration, "id" | "logo" | "name">;
+}) => {
+  const [missing, setMissing] = useState(false);
+  if (integration.logo !== null && !missing) {
+    return (
+      <img
+        alt=""
+        decoding="async"
+        onError={() => {
+          setMissing(true);
+        }}
+        src={integration.logo}
+        {...stylex.props(styles.appLogo)}
+      />
+    );
+  }
+  return (
+    <BrandIcon
+      decorative
+      {...(isBrand(integration.id)
+        ? { logo: brands[integration.id].logo }
+        : {})}
+      name={integration.name}
+      size="xs"
+      tile={false}
+    />
+  );
 };
 
 /** One card: its picture, its name and circle, and one calm sentence. */
@@ -256,12 +298,7 @@ const ScopeCard = ({
           <Icon icon={ArrowRightIcon} />
         </span>
         <span {...stylex.props(styles.app)}>
-          <ProviderMark
-            id={integration.id}
-            logo={integration.logo}
-            name={integration.name}
-            size="sm"
-          />
+          <CircleMark integration={integration} />
         </span>
       </span>
       <span {...stylex.props(styles.head)}>

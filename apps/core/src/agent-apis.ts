@@ -10,6 +10,7 @@ import { connectionsApi } from "./agent-connections.ts";
 import { connectorBuildApi } from "./agent-connector-build.ts";
 import { auditToolCall, requireOpenRun, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
+import { agentSetupApi } from "./agent-setup.ts";
 import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
@@ -167,6 +168,7 @@ export const agentApis: readonly AgentApi[] = [
   workflowsApi,
   workflowBuildApi,
   connectorBuildApi,
+  agentSetupApi,
   skillsApi,
   brainAgentApi,
 ];

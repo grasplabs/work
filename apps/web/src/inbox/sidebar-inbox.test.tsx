@@ -18,15 +18,17 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { countOpenHomeItems } from "../home/home-items.ts";
 import { tabOn } from "../test-core.ts";
-import { useWaitingItems } from "./sidebar-inbox.tsx";
+import { useWaitingFeed } from "./sidebar-inbox.tsx";
 
-// What the sidebar's Home row counts, against core's feed of what waits,
-// faked as the page reaches it over RPC: counting marks no notification
-// read, as only the inbox does, and counts no notification already read;
-// nor blanks when the shell hears who is signed in again; and counts what
-// the role the frame shows decides, whatever role the connection last
-// heard.
+// The sidebar's Home count against core's feed of what waits, faked as the
+// page reaches it over RPC: what waits open, without what the person put
+// off or dismissed; reading it marks no notification read, as only Home
+// does, and lists nobody else's unknown outcomes; it doesn't blank when
+// the shell hears who is signed in again, as it does every half minute;
+// and it counts what the role the frame shows decides, whatever role the
+// connection last heard.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -67,6 +69,7 @@ const action: PendingAction = {
 const feedOf = (items: WaitingFeed["items"]): WaitingFeed => ({
   readAt: at,
   items,
+  itemStates: {},
   unread: [],
   unreadNotifications: items.filter((item) => item.kind === "openQuestion")
     .length,
@@ -161,10 +164,10 @@ const shown = async (
     unknownOutcomes: { listAll },
   });
   const Frame = () => {
-    const items = useWaitingItems(
-      useSyncExternalStore(onRedraw, () => drawnFor)
+    const read = useWaitingFeed(useSyncExternalStore(onRedraw, () => drawnFor));
+    return (
+      <output>{read === undefined ? "" : countOpenHomeItems(read)}</output>
     );
-    return <output>{items?.length}</output>;
   };
   const rootRoute = createRootRoute({ component: Frame });
   const router: AnyRouter = createRouter({
@@ -205,13 +208,20 @@ const shown = async (
 const counted = (): string =>
   document.querySelector("output")?.textContent ?? "";
 
-describe("what the sidebar counts as waiting", () => {
+describe("the sidebar's Home count", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+  });
+
+  it("counts what waits on the person", async () => {
+    await shown(feedOf([heldWrite, question]));
+    await vi.waitFor(() => {
+      expect(counted()).toBe("2");
+    });
   });
 
   it("marks no notification read by listing it", async () => {
@@ -222,23 +232,29 @@ describe("what the sidebar counts as waiting", () => {
     expect(markRead).not.toHaveBeenCalled();
   });
 
-  it("counts no notification the person already read", async () => {
-    // SAFETY: the question above, its notification marked read: the same kind.
-    const read = {
-      ...question,
-      id: "openQuestion:note-2",
-      notification: { ...question.notification, id: "note-2", read: true },
-    } as WaitingFeed["items"][number];
-    const { listAll } = await shown(feedOf([heldWrite, question, read]), admin);
+  it("counts nothing the person put off or dismissed, and reads nobody else's unknown outcomes", async () => {
+    const { listAll } = await shown(
+      {
+        ...feedOf([heldWrite, question]),
+        itemStates: {
+          [question.id]: {
+            status: "snoozed",
+            snoozeUntil: "2026-11-18T09:00:00.000Z",
+            updatedAt: at,
+          },
+        },
+      },
+      admin
+    );
     await vi.waitFor(() => {
-      expect(counted()).toBe("2");
+      expect(counted()).toBe("1");
     });
-    // Everyone's unknown outcomes are the inbox page's alone: core audits
-    // each read of them, and the sidebar reads every few minutes.
+    // Everyone's unknown outcomes are Home's alone: core audits each read
+    // of them, and the sidebar reads every few minutes.
     expect(listAll).not.toHaveBeenCalled();
   });
 
-  it("counts nothing when nothing waits", async () => {
+  it("counts none when nothing waits", async () => {
     await shown(feedOf([]));
     await vi.waitFor(() => {
       expect(counted()).toBe("0");
@@ -246,14 +262,14 @@ describe("what the sidebar counts as waiting", () => {
   });
 
   it("keeps the count shown, reading nothing more, when the shell hears again who is signed in", async () => {
-    const inbox = await shown(feedOf([heldWrite, question]));
+    const frame = await shown(feedOf([heldWrite, question]));
     await vi.waitFor(() => {
       expect(counted()).toBe("2");
     });
 
-    inbox.heard();
+    frame.heard();
 
-    expect({ counted: counted(), lists: inbox.lists() }).toStrictEqual({
+    expect({ counted: counted(), lists: frame.lists() }).toStrictEqual({
       counted: "2",
       lists: 1,
     });

@@ -35,7 +35,6 @@ import { useBrainThinking } from "../brain/thinking/brain-thinking.ts";
 import { ThinkingDive } from "../brain/thinking/dive.tsx";
 import { useChatLayout } from "../chat/chat-layout.ts";
 import type { ChatLayout } from "../chat/chat-layout.ts";
-import { useChatBarShown } from "../chat/global-chat.tsx";
 
 // The brain's own address: the brain as an atlas, as in the prototype
 // (`routes/brain/index.tsx`). The prototype's chat at its foot, which tells
@@ -46,10 +45,8 @@ import { useChatBarShown } from "../chat/global-chat.tsx";
 // over the atlas (brain/thinking/*), the legend stepping aside; "See it in
 // the brain" plays an answer's thinking again (`?think=`).
 
-/** What the full-bleed brain keeps clear, in pixels: top for the floating pill, bottom for the chat bar when docked at the foot. */
-const CLEAR_TOP = 52;
-const CLEAR_BOTTOM_BAR = 84;
-const CLEAR_BOTTOM_PLAIN = 16;
+/** What the full-bleed brain keeps clear, in pixels: top for the floating pill, bottom for breathing room. */
+const CLEAR = { top: 52, bottom: 16 };
 
 /** Nothing is lit by the chat: the brain fires what it holds. */
 const LIT: string[] = [];
@@ -222,11 +219,7 @@ const keyOnControl = (event: KeyboardEvent): boolean =>
 const AtlasMapView = () => {
   const { t } = useLingui();
   const chatLayout = useChatLayout();
-  const chatBar = useChatBarShown();
-  const clear = {
-    top: CLEAR_TOP,
-    bottom: chatBar ? CLEAR_BOTTOM_BAR : CLEAR_BOTTOM_PLAIN,
-  };
+  const clear = CLEAR;
   const { workspace: ws, brain: read } = useBrainData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/brain/" });
@@ -466,6 +459,7 @@ const BrainIndexPage = () => {
 
   return (
     <BrainOverview
+      admin={isAdmin(identity.role)}
       atlas={atlas}
       brain={brain}
       onOpenMap={() => {

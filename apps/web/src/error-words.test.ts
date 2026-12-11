@@ -217,6 +217,7 @@ const areaCodes: [string, string][] = [
   }),
   ...personCodes(brainMemoryErrors, {
     "brain.correction_reused": true,
+    "brain.memory_reused": true,
     "brain.audience_not_yours": true,
     "brain.share_reused": true,
     "brain.share_taken_back": true,
@@ -321,6 +322,8 @@ const settingsCodes: [string, string][] = [
     "member.connections_pending": true,
     "member.role_invalid": false,
     "member.name_invalid": true,
+    // The page sends only the backgrounds it offers.
+    "member.backdrop_invalid": false,
     "member.role_changed": true,
     "member.last_admin": true,
     "member.invite_email": true,

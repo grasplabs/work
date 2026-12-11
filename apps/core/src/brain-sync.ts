@@ -8,6 +8,7 @@ import type {
   BrainSyncConnection,
   BrainSyncPhase,
 } from "@grasp-os/shared/brain-report";
+import type { BrainSyncAttention } from "@grasp-os/shared/brain-sources";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import {
   brainConnectionsMax,
@@ -2179,6 +2180,116 @@ export const syncForStaff = async (
         one.feed.localeCompare(other.feed)
     ),
   };
+};
+
+/**
+ * What a person has to do about a sync that stopped on a failure, by its
+ * code: connect it again, or have it switched on for Grasp (Grasp
+ * support's: `sync.service_off`) or by the company's own settings at the
+ * service (`sync.org_blocked`). Undefined for a failure a later run
+ * reads past by itself (a throttle, a provider's hiccup, a restart).
+ */
+const attentionOf = (code: string | null): BrainSyncAttention | undefined => {
+  switch (code ?? "") {
+    case "sync.inactive":
+    case "sync.not_found": {
+      return "reconnect";
+    }
+    case "sync.service_off": {
+      return "service_off";
+    }
+    case "sync.org_blocked": {
+      return "org_blocked";
+    }
+    default: {
+      return undefined;
+    }
+  }
+};
+
+/** A connection's sync as one person may see it: by its ID, before it is named. */
+export interface SyncStatusRow {
+  connectionId: string;
+  own: boolean;
+  state: "listing" | "syncing";
+  attention: BrainSyncAttention | null;
+  items: number;
+  syncedAt: Date | null;
+}
+
+/**
+ * The native sync of each connection `personId` may see: their own
+ * (whose person they are) and the shared ones of `sharedIds` (those whose
+ * audience holds them now, brain-next.ts `readableConnectionsOf`), never
+ * anyone else's own, whatever `sharedIds` holds. Of each, as
+ * `syncForStaff` reads them, a connection at a time across its syncs:
+ * whether a listing is under way, the failure a person has to act on if
+ * its latest failure is one and no read since went through, how many
+ * items the Brain holds of it, and when a read of it last went through.
+ * Never the failure's own words. Two reads, whatever the number.
+ */
+export const syncStatusOf = async (
+  env: Pick<Env, "DB">,
+  personId: string,
+  sharedIds: readonly string[]
+): Promise<SyncStatusRow[]> => {
+  const db = drizzle(env.DB);
+  const s = brainSyncSources;
+  const place = sql`${s.place} <> ${placesListing}`;
+  const rows = await db
+    .select({
+      connectionId: s.connectionId,
+      own: sql<number>`max(${s.personId} IS NOT NULL)`,
+      listing: sql<number>`max(${place} AND ${s.listingOpen})`,
+      syncedAt: sql<number | null>`max(${s.lastSuccessAt})`,
+      // The latest failure no read since went through, of any of its
+      // syncs. The outer row's column is named in full: inside a select's
+      // fields drizzle writes a column bare, which the subquery would read
+      // as its own.
+      errorCode: sql<
+        string | null
+      >`(SELECT e.last_error FROM brain_sync_sources AS e WHERE e.connection_id = brain_sync_sources.connection_id AND e.dropped = 0 AND e.last_error_at IS NOT NULL AND (e.last_success_at IS NULL OR e.last_error_at > e.last_success_at) ORDER BY e.last_error_at DESC LIMIT 1)`,
+    })
+    .from(s)
+    .where(
+      and(
+        eq(s.dropped, false),
+        // Their own, or a shared one (no person's) they may see: one of
+        // `sharedIds` alone is never enough for someone else's own.
+        sql`(${s.personId} = ${personId} OR (${s.personId} IS NULL AND ${inList(s.connectionId, sharedIds)}))`
+      )
+    )
+    .groupBy(s.connectionId)
+    .all();
+  if (rows.length === 0) {
+    return [];
+  }
+  const held = await db
+    .select({
+      connectionId: brainSyncItems.connectionId,
+      items: sql<number>`count(*)`,
+    })
+    .from(brainSyncItems)
+    .where(
+      and(
+        inList(
+          brainSyncItems.connectionId,
+          rows.map(({ connectionId }) => connectionId)
+        ),
+        isNotNull(brainSyncItems.store)
+      )
+    )
+    .groupBy(brainSyncItems.connectionId)
+    .all();
+  const itemsOf = new Map(held.map((row) => [row.connectionId, row.items]));
+  return rows.map((row) => ({
+    connectionId: row.connectionId,
+    own: row.own === 1,
+    state: row.listing === 1 ? "listing" : "syncing",
+    attention: attentionOf(row.errorCode) ?? null,
+    items: itemsOf.get(row.connectionId) ?? 0,
+    syncedAt: row.syncedAt === null ? null : new Date(row.syncedAt),
+  }));
 };
 
 /**

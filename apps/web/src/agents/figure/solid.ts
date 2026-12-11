@@ -38,6 +38,25 @@ export const noise = (x: number, y: number): number => {
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 };
 
+/**
+ * How an alive orb's surface moves, each its own and all inside the orb's edge, which never
+ * changes: `silk` turns round it as Stephen's does, `meridian` rolls from pole to pole, `tide`
+ * draws slow bands across it on a slant, `ripple` sends rings out from its middle, `drift` lets
+ * two waves cross on a slant, `aurora` sways bands along its width, `swirl` turns arms round its
+ * middle, and `dune` moves ridges round it.
+ */
+export const orbMotions = [
+  "silk",
+  "meridian",
+  "tide",
+  "ripple",
+  "drift",
+  "aurora",
+  "swirl",
+  "dune",
+] as const;
+export type OrbMotion = (typeof orbMotions)[number];
+
 /** A lit sphere: centre, depth and radius. */
 export interface Sphere {
   kind: "sphere";
@@ -49,7 +68,98 @@ export interface Sphere {
   silk: boolean;
   /** How far its silk has turned round it, an angle; left out, the silk only drifts. */
   spin?: number;
+  /** How its silk moves as it turns (`spin`); left out, `silk`. */
+  motion?: OrbMotion;
 }
+
+/** A soft wave, 0 to 1, from an angle. */
+const wave = (angle: number) => 0.5 + 0.5 * Math.sin(angle);
+
+/** Silk, read across at `across`: Stephen's own, drifting as it turns. */
+const silkGrain = (across: number, dy: number, seconds: number): number => {
+  const warp = noise(across * 1.4 + 7, dy * 2.2 + seconds * 0.03);
+  return noise(
+    across * 1.3 + seconds * 0.06 + warp * 1.3 + 40,
+    dy * 4.2 + warp * 1.6 + 40
+  );
+};
+
+/** Where a cell is on a turning orb: its place, its longitude and latitude, and how far it turned. */
+interface Surface {
+  dx: number;
+  dy: number;
+  lon: number;
+  lat: number;
+  spin: number;
+  seconds: number;
+  /** A little noise, so a pattern reads as stuff, not lines. */
+  stuff: number;
+}
+
+const surface: Surface = {
+  dx: 0,
+  dy: 0,
+  lon: 0,
+  lat: 0,
+  spin: 0,
+  seconds: 0,
+  stuff: 0.5,
+};
+
+/** Each motion's grain on a turning orb's surface, 0 to 1. */
+const grains: Record<OrbMotion, (at: Surface) => number> = {
+  silk: ({ lon, dy, spin, seconds }) => silkGrain(lon + spin, dy, seconds),
+  meridian: ({ dx, dy, lat, spin }) => {
+    const down = lat * 1.4 + spin;
+    const warp = noise(dx * 1.8 + 3, down * 1.2 + dy);
+    return noise(dx * 3.6 + warp * 1.4 + 20, down * 1.4 + warp * 1.1 + 20);
+  },
+  tide: ({ lon, lat, spin, stuff }) =>
+    0.6 * wave((lon + lat) * 2.9 - spin * 2.2 + stuff * 2) + 0.4 * stuff,
+  ripple: ({ dx, dy, spin, stuff }) =>
+    0.65 * wave(Math.hypot(dx, dy) * 11 - spin * 3 + stuff * 1.6) +
+    0.35 * stuff,
+  drift: ({ lon, lat, spin, stuff }) =>
+    0.38 * wave(lon * 3 - lat * 2.2 + spin * 1.6) +
+    0.32 * wave(lon * 1.7 + lat * 3.1 - spin * 1.1 + 1.3) +
+    0.3 * stuff,
+  aurora: ({ lon, lat, spin, stuff }) =>
+    0.62 *
+      wave((lat + Math.sin(lon * 2 + spin * 1.4) * 0.45) * 7 + stuff * 1.2) +
+    0.38 * stuff,
+  swirl: ({ dx, dy, spin, stuff }) =>
+    0.6 * wave(Math.atan2(dy, dx) * 3 + Math.hypot(dx, dy) * 5 - spin * 2) +
+    0.4 * stuff,
+  dune: ({ lon, lat, spin }) =>
+    0.95 -
+    Math.abs(noise((lon + spin) * 1.5 + 60, lat * 3.2 + 60) * 2 - 1) * 0.9,
+};
+
+/**
+ * The grain of a turning orb's surface at (dx, dy), its own unit, `nz` toward you, turned `spin`,
+ * in its `motion`. Read by longitude and latitude, a pattern goes round the sphere, never across it.
+ */
+const movingGrain = (
+  motion: OrbMotion,
+  dx: number,
+  dy: number,
+  nz: number,
+  spin: number,
+  seconds: number
+): number => {
+  // One surface for every cell, filled in place: this runs for each cell of each frame.
+  surface.dx = dx;
+  surface.dy = dy;
+  surface.lon = Math.atan2(dx, nz);
+  surface.lat = Math.atan2(dy, Math.hypot(dx, nz));
+  surface.spin = spin;
+  surface.seconds = seconds;
+  surface.stuff = noise(
+    surface.lon * 1.6 + 11,
+    surface.lat * 2.4 + seconds * 0.04
+  );
+  return grains[motion](surface);
+};
 
 /**
  * Any other body: what a cell sees of it, worked out by its own drawing (below). Past `reach`
@@ -106,16 +216,10 @@ export const sphereHit = (
   let grain = 0.5;
   if (part.silk) {
     // Turning, its silk is read by longitude, so it goes round the sphere instead of sliding across it.
-    const across =
+    grain =
       part.spin === undefined
-        ? dx
-        : Math.atan2(dx, Math.sqrt(Math.max(0, 1 - Math.min(q, 0.999)))) +
-          part.spin;
-    const warp = noise(across * 1.4 + 7, dy * 2.2 + seconds * 0.03);
-    grain = noise(
-      across * 1.3 + seconds * 0.06 + warp * 1.3 + 40,
-      dy * 4.2 + warp * 1.6 + 40
-    );
+        ? silkGrain(dx, dy, seconds)
+        : movingGrain(part.motion ?? "silk", dx, dy, nz, part.spin, seconds);
   }
   return { edge, depth: part.z + nz * part.r, nx: dx, ny: dy, nz, grain };
 };

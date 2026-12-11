@@ -437,16 +437,18 @@ interface RadioItemPartProps {
   kind: MenuKind;
   children: ReactNode;
   value: string;
+  icon?: IconData;
   disabled?: boolean;
   closeOnSelect?: boolean;
   label?: string;
   style?: LayoutStyle;
 }
 
-/** One option of a radio group, with a dot while it is chosen. */
+/** One option of a radio group, an icon before its words, with a check while it is chosen. */
 export const MenuRadioItemPart = ({
   kind,
   children,
+  icon,
   label,
   style,
   ...rest
@@ -464,8 +466,19 @@ export const MenuRadioItemPart = ({
       )
     }
   >
-    <span {...stylex.props(menuStyles.text, menuStyles.inset)}>{children}</span>
-    <MenuItemIndicator {...stylex.props(menuStyles.dot)} />
+    {icon && (
+      <MenuItemIcon {...stylex.props(menuStyles.icon)}>
+        <Icon icon={icon} />
+      </MenuItemIcon>
+    )}
+    <span
+      {...stylex.props(menuStyles.text, icon === undefined && menuStyles.inset)}
+    >
+      {children}
+    </span>
+    <MenuItemIndicator {...stylex.props(menuStyles.check)}>
+      <Icon icon={CheckIcon} />
+    </MenuItemIndicator>
   </MenuRadioItem>
 );
 

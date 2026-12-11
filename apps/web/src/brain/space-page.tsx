@@ -28,24 +28,15 @@ import { formatDay } from "../format.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { TEAM_FOLDER } from "./brain-atlas.ts";
 import type { AtlasRegion } from "./brain-atlas.ts";
-import { BrainViewSwitch } from "./brain-overview.tsx";
+import { BrainViewSwitch } from "./brain-view-switch.tsx";
 import type { Brain, Note } from "./brain.ts";
 import { OrganizeSpacesDialog } from "./organize-spaces-dialog.tsx";
 
 const styles = stylex.create({
-  scroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: "auto",
-  },
   inner: {
     boxSizing: "border-box",
     width: "100%",
-    maxWidth: "56rem",
-    marginInline: "auto",
-    paddingBlockStart: space["7"],
-    paddingBlockEnd: space["24"],
-    paddingInline: { default: space["8"], [media.maxSm]: space["4"] },
+    paddingBlockEnd: space["16"],
     display: "flex",
     flexDirection: "column",
     gap: space["7"],
@@ -333,153 +324,149 @@ export const SpacePage = ({
   const showOrganize = canOrganize && region.group !== undefined;
 
   return (
-    <div {...stylex.props(styles.scroll)}>
-      <div {...stylex.props(styles.inner)}>
-        <div {...stylex.props(styles.headWrap)}>
-          <PageCrumbs crumbs={[{ label: t`Brain`, to: "/brain" }]} />
-          <header {...stylex.props(styles.head)}>
-            <div {...stylex.props(styles.headText)}>
-              <h1 {...stylex.props(styles.title)}>{region.name}</h1>
-              <p {...stylex.props(styles.subtitle)}>
-                {subtitleParts.join(" · ")}
-              </p>
-            </div>
-            <div {...stylex.props(styles.headActions)}>
-              {showOrganize ? (
-                <Button
-                  onClick={() => {
-                    setOrganizeOpen(true);
-                  }}
-                  size="sm"
-                  variant="ghost"
-                >
-                  <Icon icon={PencilIcon} />
-                  {t`Organize`}
-                </Button>
-              ) : null}
-              <BrainViewSwitch
-                browseLabel={t`Pages`}
-                mapLabel={t`Map`}
-                mode="browse"
-                onSelect={(next) => {
-                  if (next === "map") {
-                    onOpenMap();
-                  }
+    <div {...stylex.props(styles.inner)}>
+      <div {...stylex.props(styles.headWrap)}>
+        <PageCrumbs crumbs={[{ label: t`Brain`, to: "/brain" }]} />
+        <header {...stylex.props(styles.head)}>
+          <div {...stylex.props(styles.headText)}>
+            <h1 {...stylex.props(styles.title)}>{region.name}</h1>
+            <p {...stylex.props(styles.subtitle)}>
+              {subtitleParts.join(" · ")}
+            </p>
+          </div>
+          <div {...stylex.props(styles.headActions)}>
+            {showOrganize ? (
+              <Button
+                onClick={() => {
+                  setOrganizeOpen(true);
                 }}
-              />
-            </div>
-          </header>
-        </div>
+                size="sm"
+                variant="ghost"
+              >
+                <Icon icon={PencilIcon} />
+                {t`Organize`}
+              </Button>
+            ) : null}
+            <BrainViewSwitch
+              browseLabel={t`Pages`}
+              mapLabel={t`Map`}
+              mode="browse"
+              onSelect={(next) => {
+                if (next === "map") {
+                  onOpenMap();
+                }
+              }}
+            />
+          </div>
+        </header>
+      </div>
 
-        {teamNotes.length > 0 ? (
-          <section {...stylex.props(styles.section)}>
-            <h2 {...stylex.props(styles.sectionLabel)}>
-              {t`Teams in this space`}
-            </h2>
-            <div {...stylex.props(styles.chipRow)}>
-              {teamNotes.map((team) => {
-                const count = pageCountByTeam.get(team.id) ?? 0;
-                return (
-                  <Link
-                    key={team.id}
-                    params={{ noteId: team.id }}
-                    to="/brain/$noteId"
-                    {...stylex.props(styles.teamChip, focusRing)}
-                  >
-                    <span aria-hidden="true" {...stylex.props(styles.chipIcon)}>
-                      <Icon icon={UsersIcon} />
-                    </span>
-                    <span>{team.title}</span>
-                    {count > 0 ? (
-                      <span {...stylex.props(styles.chipCount)}>
-                        {plural(count, { one: "# page", other: "# pages" })}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
-
+      {teamNotes.length > 0 ? (
         <section {...stylex.props(styles.section)}>
           <h2 {...stylex.props(styles.sectionLabel)}>
-            {teamNotes.length > 0 ? t`Pages & playbooks` : t`Pages`}
+            {t`Teams in this space`}
           </h2>
-          {pages.length === 0 ? (
-            <p {...stylex.props(styles.empty)}>
-              {t`No pages in this space yet.`}
-            </p>
-          ) : (
-            <div {...stylex.props(styles.docList)}>
-              {pages.map((note) => {
-                const teamId =
-                  note.path[0] === TEAM_FOLDER ? note.path[1] : undefined;
-                const team =
-                  teamId === undefined ? undefined : teamById.get(teamId);
-                const updated = latestDateOf(note);
-                return (
-                  <Link
-                    key={note.id}
-                    params={{ noteId: note.id }}
-                    to="/brain/$noteId"
-                    {...stylex.props(styles.docRow, focusRing)}
-                  >
-                    <span aria-hidden="true" {...stylex.props(styles.docIcon)}>
-                      <Icon icon={FileDocIcon} />
-                    </span>
-                    <div {...stylex.props(styles.docText)}>
-                      <span {...stylex.props(styles.docTitle)}>
-                        {note.title}
-                      </span>
-                      {note.summary === "" ? null : (
-                        <span {...stylex.props(styles.docSummary)}>
-                          {note.summary}
-                        </span>
-                      )}
-                    </div>
-                    {team === undefined ? null : (
-                      <span {...stylex.props(styles.docTag)}>{team.title}</span>
-                    )}
-                    {updated === "" ? null : (
-                      <span {...stylex.props(styles.docDate)}>
-                        {formatDay(updated)}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {usedTools.length > 0 ? (
-          <section {...stylex.props(styles.section)}>
-            <h2 {...stylex.props(styles.sectionLabel)}>{t`Tools used here`}</h2>
-            <div {...stylex.props(styles.chipRow)}>
-              {usedTools.map((tool) => (
+          <div {...stylex.props(styles.chipRow)}>
+            {teamNotes.map((team) => {
+              const count = pageCountByTeam.get(team.id) ?? 0;
+              return (
                 <Link
-                  key={tool.id}
-                  params={{ noteId: tool.id }}
+                  key={team.id}
+                  params={{ noteId: team.id }}
                   to="/brain/$noteId"
-                  {...stylex.props(styles.toolPill, focusRing)}
+                  {...stylex.props(styles.teamChip, focusRing)}
                 >
-                  <AppLogo name={tool.name} size="xs" />
-                  <span>{tool.name}</span>
+                  <span aria-hidden="true" {...stylex.props(styles.chipIcon)}>
+                    <Icon icon={UsersIcon} />
+                  </span>
+                  <span>{team.title}</span>
+                  {count > 0 ? (
+                    <span {...stylex.props(styles.chipCount)}>
+                      {plural(count, { one: "# page", other: "# pages" })}
+                    </span>
+                  ) : null}
                 </Link>
-              ))}
-            </div>
-          </section>
-        ) : null}
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
-        {showOrganize ? (
-          <OrganizeSpacesDialog
-            onOpenChange={setOrganizeOpen}
-            open={organizeOpen}
-            workspace={workspace}
-          />
-        ) : null}
-      </div>
+      <section {...stylex.props(styles.section)}>
+        <h2 {...stylex.props(styles.sectionLabel)}>
+          {teamNotes.length > 0 ? t`Pages & playbooks` : t`Pages`}
+        </h2>
+        {pages.length === 0 ? (
+          <p {...stylex.props(styles.empty)}>
+            {t`No pages in this space yet.`}
+          </p>
+        ) : (
+          <div {...stylex.props(styles.docList)}>
+            {pages.map((note) => {
+              const teamId =
+                note.path[0] === TEAM_FOLDER ? note.path[1] : undefined;
+              const team =
+                teamId === undefined ? undefined : teamById.get(teamId);
+              const updated = latestDateOf(note);
+              return (
+                <Link
+                  key={note.id}
+                  params={{ noteId: note.id }}
+                  to="/brain/$noteId"
+                  {...stylex.props(styles.docRow, focusRing)}
+                >
+                  <span aria-hidden="true" {...stylex.props(styles.docIcon)}>
+                    <Icon icon={FileDocIcon} />
+                  </span>
+                  <div {...stylex.props(styles.docText)}>
+                    <span {...stylex.props(styles.docTitle)}>{note.title}</span>
+                    {note.summary === "" ? null : (
+                      <span {...stylex.props(styles.docSummary)}>
+                        {note.summary}
+                      </span>
+                    )}
+                  </div>
+                  {team === undefined ? null : (
+                    <span {...stylex.props(styles.docTag)}>{team.title}</span>
+                  )}
+                  {updated === "" ? null : (
+                    <span {...stylex.props(styles.docDate)}>
+                      {formatDay(updated)}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {usedTools.length > 0 ? (
+        <section {...stylex.props(styles.section)}>
+          <h2 {...stylex.props(styles.sectionLabel)}>{t`Tools used here`}</h2>
+          <div {...stylex.props(styles.chipRow)}>
+            {usedTools.map((tool) => (
+              <Link
+                key={tool.id}
+                params={{ noteId: tool.id }}
+                to="/brain/$noteId"
+                {...stylex.props(styles.toolPill, focusRing)}
+              >
+                <AppLogo name={tool.name} size="xs" />
+                <span>{tool.name}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {showOrganize ? (
+        <OrganizeSpacesDialog
+          onOpenChange={setOrganizeOpen}
+          open={organizeOpen}
+          workspace={workspace}
+        />
+      ) : null}
     </div>
   );
 };

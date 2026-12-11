@@ -85,6 +85,25 @@ const styles = stylex.create({
     textDecorationLine: { default: "none", [media.forcedColors]: "underline" },
   },
   panel: { minWidth: 0, outline: "none" },
+  // With what stands at the row's end (a search, an action): the scopes at its start, that at its
+  // end, on one line where there is room, the end under the scopes where there is not.
+  bar: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: space[4],
+    rowGap: space[3],
+    minWidth: 0,
+  },
+  end: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space[2],
+    minWidth: 0,
+    flexGrow: { default: 0, [media.maxSm]: 1 },
+  },
 });
 
 /** The scopes' row and the panel of the chosen one. */
@@ -94,6 +113,7 @@ export const ScopeTabs = <T extends string>({
   value,
   onChange,
   children,
+  end,
   style,
 }: {
   /** The row's name for a screen reader. */
@@ -103,6 +123,8 @@ export const ScopeTabs = <T extends string>({
   onChange: (value: T) => void;
   /** The chosen scope's panel. */
   children: ReactNode;
+  /** What stands at the row's end, outside the tabs: a search, an action. */
+  end?: ReactNode;
   /** Layout only: where the row sits. */
   style?: LayoutStyle;
 }) => {
@@ -131,40 +153,50 @@ export const ScopeTabs = <T extends string>({
       ?.querySelector<HTMLElement>(`[id="${tabId(chosen.value)}"]`)
       ?.focus();
   };
+  const tablist = (
+    <div
+      aria-label={label}
+      onKeyDown={move}
+      ref={list}
+      role="tablist"
+      // Focusable by script only: the chosen tab is the row's one tab stop.
+      tabIndex={-1}
+      {...stylex.props(styles.list, end === undefined && style)}
+    >
+      {tabs.map((each) => {
+        const selected = each.value === value;
+        return (
+          <button
+            aria-controls={selected ? panelId : undefined}
+            aria-selected={selected}
+            id={tabId(each.value)}
+            key={each.value}
+            onClick={() => {
+              onChange(each.value);
+            }}
+            role="tab"
+            tabIndex={selected ? 0 : -1}
+            type="button"
+            {...stylex.props(styles.tab, selected && styles.chosen)}
+          >
+            {each.leading}
+            {each.label}
+            {each.extra}
+          </button>
+        );
+      })}
+    </div>
+  );
   return (
     <>
-      <div
-        aria-label={label}
-        onKeyDown={move}
-        ref={list}
-        role="tablist"
-        // Focusable by script only: the chosen tab is the row's one tab stop.
-        tabIndex={-1}
-        {...stylex.props(styles.list, style)}
-      >
-        {tabs.map((each) => {
-          const selected = each.value === value;
-          return (
-            <button
-              aria-controls={selected ? panelId : undefined}
-              aria-selected={selected}
-              id={tabId(each.value)}
-              key={each.value}
-              onClick={() => {
-                onChange(each.value);
-              }}
-              role="tab"
-              tabIndex={selected ? 0 : -1}
-              type="button"
-              {...stylex.props(styles.tab, selected && styles.chosen)}
-            >
-              {each.leading}
-              {each.label}
-              {each.extra}
-            </button>
-          );
-        })}
-      </div>
+      {end === undefined ? (
+        tablist
+      ) : (
+        <div {...stylex.props(styles.bar, style)}>
+          {tablist}
+          <div {...stylex.props(styles.end)}>{end}</div>
+        </div>
+      )}
       <div
         aria-labelledby={tabId(value)}
         id={panelId}

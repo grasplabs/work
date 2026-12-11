@@ -8,13 +8,7 @@ import {
 } from "@grasp-os/ui/components/hover-card";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, MinusIcon } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  font,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -24,7 +18,7 @@ import type { ReactNode } from "react";
 
 import { AppLogo } from "../connections/app-logo.tsx";
 import { groupOf, kindLabel, statementWords } from "./brain.ts";
-import type { Group, Note, NoteKind } from "./brain.ts";
+import type { Note, NoteKind } from "./brain.ts";
 import { graph } from "./graph.stylex.ts";
 
 // Notes named on a page, and rows of them, as the prototype draws them
@@ -42,10 +36,6 @@ const hue = {
   gaps: graph.gaps,
   sources: graph.sources,
 } as const;
-
-/** A group's hue as a soft fill behind words, so a name shows what it is before it is read. */
-const soft = (colour: string, share: string): string =>
-  `color-mix(in oklch, ${colour} ${share}, transparent)`;
 
 /** The dot of each group: filled in its hue; gaps hollow, like unresolved links in Obsidian. */
 const dots = stylex.create({
@@ -69,26 +59,11 @@ const dots = stylex.create({
   app: { boxShadow: `inset 0 0 0 ${size.hairline} ${hue.tools}` },
 });
 
-/** The same hue as a soft fill, for a kind's label. */
-const tints = stylex.create({
-  company: { backgroundColor: colors.muted },
-  vision: { backgroundColor: soft(hue.vision, "15%") },
-  teams: { backgroundColor: soft(hue.teams, "15%") },
-  tools: { backgroundColor: soft(hue.tools, "15%") },
-  statements: { backgroundColor: soft(hue.statements, "20%") },
-  candidates: { backgroundColor: soft(hue.candidates, "15%") },
-  gaps: { backgroundColor: soft(hue.gaps, "15%") },
-  sources: { backgroundColor: soft(hue.sources, "30%") },
-});
-
 const dotOf = (kind: NoteKind) =>
   kind === "app" ? dots.app : dots[groupOf[kind]];
 
-/** The soft fill of `kind`'s group, for a label or a passage marked in it. */
-const tintOf = (kind: NoteKind): (typeof tints)[Group] => tints[groupOf[kind]];
-
 /** The colour dot of a note's kind. */
-const KindDot = ({ kind }: { kind: NoteKind }) => (
+export const KindDot = ({ kind }: { kind: NoteKind }) => (
   <span aria-hidden="true" {...stylex.props(dots.dot, dotOf(kind))} />
 );
 
@@ -99,19 +74,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
-  },
-  // A kind's name in its group's soft fill, its dot in front.
-  kind: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
-    paddingBlock: space["1"],
-    paddingInline: space["2"],
-    borderRadius: radius.sm,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
   },
   chip: {
     display: "inline-flex",
@@ -144,17 +106,6 @@ const styles = stylex.create({
     borderTopColor: colors.border,
   },
 });
-
-/** A note's kind as a label: its dot and its name in its group's soft fill. */
-export const KindTag = ({ kind }: { kind: NoteKind }) => {
-  const { i18n } = useLingui();
-  return (
-    <span {...stylex.props(styles.kind, tintOf(kind))}>
-      <KindDot kind={kind} />
-      {i18n._(kindLabel[kind])}
-    </span>
-  );
-};
 
 /** How many items a row of links shows before the rest folds behind a count. */
 const perRow = 3;

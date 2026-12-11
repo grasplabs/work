@@ -8,9 +8,10 @@ import { msg } from "@lingui/core/macro";
 // business process (`@grasp-os/shared/business-processes`): a workflow's
 // for Make something (make-ideas.tsx), and an App's and a workflow's for
 // the Apps and Workflows pages while they are empty (make-start.tsx).
-// Each is named by a key the address carries (`/?make=app&idea=…`), and
-// fills Make something's box with its sentence, for the person to change
-// and send: nothing is made from it alone.
+// Each is named by a key the address carries (an App's
+// `/apps/new?idea=…`, a workflow's `/?make=workflow&idea=…`), and fills
+// the box of the chat that makes it with its sentence, for the person to
+// change and send: nothing is made from it alone.
 
 /** An idea: a key, a few words to pick it by, a line about it, and what it fills the box with. */
 export interface StarterIdea {

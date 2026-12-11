@@ -357,15 +357,63 @@ const appOf = (tool: AppTool) => {
 };
 
 /**
- * The part of a suite a tool's id names before its first dot, the top of the API path it mirrors
- * ("users.messages.list" → "users", "drives.items.list" → "drives"), so its name is never made
- * plural. It reads as the tool's name writes it, where the name starts with it, else as the id
- * writes it, capitalised.
+ * The product of Microsoft 365 or Google Workspace a suite tool's id belongs to, by the API path
+ * it mirrors, never the path's top ("users", "me", "drives", "sites"), which names no product a
+ * person knows: each its key and its English name, the same in every language but Calendar,
+ * People and Sheets (words.ts `toolGroups`). The first rule that matches wins.
+ */
+const SUITE_SERVICES: readonly (readonly [RegExp, string, string])[] = [
+  // Microsoft 365, through Graph: Excel's workbooks sit in OneDrive's and SharePoint's files.
+  [/\.workbook\./u, "excel", "Excel"],
+  [
+    /^(?:me|users)\.(?:messages|mailfolders|sendmail|inferenceclassification)\b/u,
+    "outlook mail",
+    "Outlook Mail",
+  ],
+  [
+    /^(?:me|users)\.(?:events|calendars?|calendarview|calendargroups|findmeetingtimes)\b/u,
+    "calendar",
+    "Calendar",
+  ],
+  [/^(?:(?:me|users)\.)?todo\./u, "todo", "To Do"],
+  [/^(?:(?:me|users)\.)?onenote\./u, "onenote", "OneNote"],
+  [/^(?:(?:me|users)\.)?planner\./u, "planner", "Planner"],
+  [
+    /^(?:(?:me|users)\.(?:chats|onlinemeetings|joinedteams)|teams|chats|channels)\b/u,
+    "teams",
+    "Teams",
+  ],
+  [/^(?:sites|lists)\./u, "sharepoint", "SharePoint"],
+  [/^(?:(?:me|users)\.drive|drives)\b/u, "onedrive", "OneDrive"],
+  // Contacts, people and the directory's profiles: whatever else of a person.
+  [/^(?:me|users|people|contacts)\./u, "people", "People"],
+  // Google Workspace.
+  [/^gmail\./u, "gmail", "Gmail"],
+  [/^calendar\./u, "calendar", "Calendar"],
+  [/^(?:upload\.)?drive\./u, "drive", "Drive"],
+  [/^(?:spreadsheets|sheets)\./u, "sheets", "Sheets"],
+];
+
+/** The suite product a tool's id names, its key and English name; none for any other tool. */
+const suiteServiceOf = (tool: AppTool) => {
+  const id = tool.id.toLowerCase();
+  const found = SUITE_SERVICES.find(([pattern]) => pattern.test(id));
+  return found === undefined ? undefined : { key: found[1], name: found[2] };
+};
+
+/**
+ * The part of an app a tool's id names before its first dot, the top of the API path it mirrors
+ * ("issues.list" → "issues"), so its name is never made plural. It reads as the tool's name writes
+ * it, where the name starts with it, else as the id writes it, capitalised.
  */
 const partOf = (tool: AppTool) =>
   /^(?<area>[^.\s]+)\./u.exec(tool.id)?.groups?.area;
 
 const areaOf = (tool: AppTool) => {
+  const suite = suiteServiceOf(tool);
+  if (suite !== undefined) {
+    return suite.name;
+  }
   const area = partOf(tool);
   if (area === undefined) {
     return null;
@@ -438,12 +486,16 @@ const readGroup = (tool: AppTool) => {
 };
 
 /**
- * A group's key, the same in every language, for the host to name the group by: the suite part
- * before the id's dot ("todo"), else what the tool's name says it acts on, in lower case
- * ("contacts", "pull requests"); null where nothing names it (Other).
+ * A group's key, the same in every language, for the host to name the group by: a suite tool's
+ * product ("outlook mail", "onedrive", "todo"), else the part before the id's dot, else what the
+ * tool's name says it acts on, in lower case ("contacts", "pull requests"); null where nothing
+ * names it (Other).
  */
 export const groupKeyOf = (tool: AppTool) =>
-  partOf(tool)?.toLowerCase() ?? readGroup(tool)?.toLowerCase() ?? null;
+  suiteServiceOf(tool)?.key ??
+  partOf(tool)?.toLowerCase() ??
+  readGroup(tool)?.toLowerCase() ??
+  null;
 
 /** The host's name for a group, in the page's language, by its key; undefined where it has none. */
 export type ToolGroupNamer = (key: string) => string | undefined;
@@ -568,38 +620,198 @@ export const isAllowed = (tool: AppTool) =>
   tool.unavailable === undefined &&
   (tool.choice === "write" || (tool.choice === "read" && tool.kind === "read"));
 
+/** A description's verbs in the third person ("Lists"), as a name says them ("List"). */
+const IMPERATIVE = new Map([
+  ["lists", "List"],
+  ["reads", "Read"],
+  ["searches", "Search"],
+  ["adds", "Add"],
+  ["changes", "Change"],
+  ["creates", "Create"],
+  ["updates", "Update"],
+  ["deletes", "Delete"],
+  ["sends", "Send"],
+  ["gets", "Get"],
+  ["fetches", "Fetch"],
+  ["downloads", "Download"],
+  ["uploads", "Upload"],
+  ["moves", "Move"],
+  ["copies", "Copy"],
+  ["removes", "Remove"],
+  ["finds", "Find"],
+  ["returns", "Return"],
+  ["writes", "Write"],
+  ["appends", "Append"],
+  ["posts", "Post"],
+]);
+
+/** Where a description's first clause ends: its first stop, colon, bracket or comma. */
+const CLAUSE_END = /[.:(,]/gu;
+
+/** The fewest words a clause keeps, so "Lists a user's drives, …" never shrinks to "Lists a". */
+const CLAUSE_WORDS = 3;
+
 /**
- * Every tool counted: how many that can be chosen may read and may change (`openReads`,
- * `openWrites`), and how many Grasp reads with, uses after asking, and doesn't use now.
+ * A description's first clause as an action, verb first: up to its first stop, colon, bracket or
+ * comma that leaves at least three words, the verb as a name says it ("Lists rows." → "List rows").
  */
-export const toolTally = (tools: readonly AppTool[]) => {
-  const open = tools.filter((tool) => tool.unavailable === undefined);
-  const reads = open.filter(
-    (tool) => tool.kind === "read" && tool.choice === "read"
-  ).length;
-  // A Read kept of a tool that now changes something runs as a change, after asking.
-  const asks = open.filter(
-    (tool) =>
-      tool.choice === "write" ||
-      (tool.choice === "read" && tool.kind !== "read")
-  ).length;
-  return {
-    openReads: open.filter((tool) => choiceUnder("read", tool) === "read")
-      .length,
-    openWrites: open.filter((tool) => choiceUnder("all", tool) === "write")
-      .length,
-    reads,
-    asks,
-    off: tools.length - reads - asks,
-  };
+const actionOf = (description: string) => {
+  const text = description.trim();
+  let clause = text;
+  for (const end of text.matchAll(CLAUSE_END)) {
+    const before = text.slice(0, end.index).trim();
+    if (before.split(/\s+/u).length >= CLAUSE_WORDS) {
+      clause = before;
+      break;
+    }
+  }
+  clause = clause.replace(/[\s.:;,!?(–—-]+$/u, "");
+  const [verb = "", ...rest] = clause.split(" ");
+  const said = IMPERATIVE.get(verb.toLowerCase());
+  const phrase = said === undefined ? clause : [said, ...rest].join(" ");
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 };
 
-/** Whether a tool's name or description holds the words searched for. */
+/** The fewest words of a name read from an API path ("Drives items workbook tables …") to replace. */
+const PATH_NAME_WORDS = 4;
+
+/**
+ * A tool's name as the page shows it: its own name, or, for one whose name only spells out the API
+ * path it mirrors ("drives.items.workbook.tables.rows.itemAt.range.update" named "Drives items
+ * workbook tables rows item at range update"), the first clause of its description as an action
+ * ("Update the range of a table row").
+ */
+export const toolLabel = (tool: AppTool) => {
+  const area = partOf(tool);
+  const description = tool.description?.trim() ?? "";
+  if (area === undefined || description === "") {
+    return tool.name;
+  }
+  const words = tool.name.trim().split(/\s+/u);
+  const spelled = words.join("").toLowerCase();
+  if (
+    words.length < PATH_NAME_WORDS ||
+    !spelled.startsWith(area.toLowerCase())
+  ) {
+    return tool.name;
+  }
+  const action = actionOf(description);
+  return action === "" ? tool.name : action;
+};
+
+/** Whether a tool's label, name, id or description holds the words searched for. */
 export const matches = (tool: AppTool, query: string) => {
   const needle = query.trim().toLocaleLowerCase();
   return (
     needle === "" ||
-    tool.name.toLocaleLowerCase().includes(needle) ||
-    (tool.description ?? "").toLocaleLowerCase().includes(needle)
+    [toolLabel(tool), tool.name, tool.id, tool.description ?? ""].some((text) =>
+      text.toLocaleLowerCase().includes(needle)
+    )
   );
+};
+
+/** Words after which a label only says how, when or which: the label ends before them. */
+const HOW_WORDS =
+  /\s+(?:that|which|where|whose|while|when|since|between|with|such as|as their|newest|oldest|earliest|a page at a time)\b.*$/iu;
+
+/** "in one of the person's own Microsoft To Do lists": which of their lists, said at the end. */
+const ONE_OF = /\s+(?:in|of|to|from|on)\s+one of\b.*$/iu;
+
+/** Whose mailbox, calendar or drive, at the end: a connection only ever reaches its own. */
+const WHOSE_PLACE =
+  /\s+(?:in|of|from|to|on)\s+(?:the|a|an|their)\s+(?:[\p{L}-]+ account's\s+|person's\s+|user's\s+|mailbox's\s+)?(?:own\s+)?(?:primary\s+)?(?:mailbox|calendar|shared drive|drive|my drive|google drive|onedrive)$/iu;
+
+/** Whose, anywhere: "the person's own", "a mailbox's". */
+const WHOSE =
+  /\b(?:the|a|an|their)\s+(?:[\p{L}-]+ account's|person's|user's|mailbox's)\s+(?:own\s+)?/giu;
+
+/** Words a short label may end before, where it runs long. */
+const PREPOSITIONS = new Set([
+  "in",
+  "of",
+  "at",
+  "on",
+  "from",
+  "to",
+  "for",
+  "into",
+  "by",
+]);
+
+/** The most words a short label keeps. */
+const SHORT_WORDS = 6;
+
+/** A verb as an action says it: "Puts" and "Put" as Add, a third person as its stem ("Marks"). */
+const imperative = (word: string) => {
+  const lower = word.toLowerCase();
+  if (lower === "put" || lower === "puts") {
+    return "Add";
+  }
+  if (VERBS.has(lower)) {
+    return word;
+  }
+  const stem = [
+    lower.replace(/ies$/u, "y"),
+    lower.replace(/es$/u, ""),
+    lower.replace(/s$/u, ""),
+  ].find((form) => form !== lower && VERBS.has(form));
+  return stem ?? word;
+};
+
+/**
+ * A tool's label in two to six plain words, to scan a list by: `toolLabel` without what only says
+ * how, when, whose or which ("List the events of a calendar that fall between timeMin…" → "List
+ * events", "Puts an event in a person's own calendar" → "Add an event"). Its full description and
+ * id stay for whoever asks for them. Where nothing of two words is left, `toolLabel` itself.
+ */
+export const shortToolLabel = (tool: AppTool) => {
+  let label = toolLabel(tool);
+  // A short name that only spells its id ("Drive files list"): what it does, from its description.
+  const spelled = tool.name.replaceAll(/\s+/gu, "").toLowerCase();
+  const description = tool.description?.trim() ?? "";
+  if (
+    label === tool.name &&
+    description !== "" &&
+    partOf(tool) !== undefined &&
+    spelled === tool.id.replaceAll(".", "").toLowerCase()
+  ) {
+    label = actionOf(description) || tool.name;
+  }
+  let text = label.replaceAll(/\s*\([^)]*\)/gu, "").trim();
+  text = text.replace(HOW_WORDS, "").replace(ONE_OF, "");
+  // "… and removes others": a second action, left to the description.
+  const split = text.split(/\s+/u);
+  const and = split.findIndex(
+    (word, index) =>
+      index > 0 &&
+      word.toLowerCase() === "and" &&
+      split[index + 1] !== undefined &&
+      imperative(split[index + 1] ?? "") !== split[index + 1]
+  );
+  if (and > 0) {
+    text = split.slice(0, and).join(" ");
+  }
+  text = text.replace(WHOSE_PLACE, "").replaceAll(WHOSE, "");
+  const [verb = "", ...rest] = text.split(/\s+/u);
+  // The thing acted on, without "the"; "one" as an article.
+  if (rest[0]?.toLowerCase() === "the") {
+    rest.shift();
+  } else if (rest[0]?.toLowerCase() === "one" && rest[1] !== undefined) {
+    rest[0] = /^[aeiou]/iu.test(rest[1]) ? "an" : "a";
+  }
+  let words = [imperative(verb), ...rest].filter((word) => word !== "");
+  if (words.length > SHORT_WORDS) {
+    const cut = words.findLastIndex(
+      (word, index) =>
+        index >= 2 &&
+        index <= SHORT_WORDS &&
+        PREPOSITIONS.has(word.toLowerCase())
+    );
+    words = words.slice(0, cut === -1 ? SHORT_WORDS : cut);
+  }
+  const short = words.join(" ").replace(/[\s.:;,!?–—-]+$/u, "");
+  if (short.split(" ").length < 2) {
+    return label;
+  }
+  return short.charAt(0).toUpperCase() + short.slice(1);
 };

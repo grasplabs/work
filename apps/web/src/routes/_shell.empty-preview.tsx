@@ -8,10 +8,15 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { AgentStart } from "../agents/agent-start.tsx";
+import { ChatStart } from "../chat/chat-start.tsx";
+import type { HomeFacts } from "../chat/home-starters.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { MakeStart } from "../make/make-start.tsx";
 
+type Kind = ChatPlanKind | "agents" | "home";
 type Scenario = "full" | "seen" | "none";
+type AgentScope = "company" | "own";
 
 const styles = stylex.create({
   controls: {
@@ -24,6 +29,14 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space[1],
+  },
+  homeFrame: {
+    position: "relative",
+    minHeight: "36rem",
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+    borderRadius: "1rem",
   },
 });
 
@@ -100,27 +113,56 @@ const fixturesFor = (kind: ChatPlanKind, scenario: Scenario): Opportunity[] => {
   ];
 };
 
-const kindOf = (value: unknown): ChatPlanKind =>
-  value === "workflow" ? "workflow" : "app";
+const sampleHomeFacts: HomeFacts = {
+  brainNotes: 18,
+  brainTeams: 5,
+  topOpportunity: base("app", "chasing missing mortgage documents", {
+    hoursPerWeek: 14.5,
+    casesPerWeek: 32,
+    basis: "both",
+    setup: ["Microsoft 365"],
+  }),
+  hasMail: true,
+  canBuild: true,
+  appCount: 6,
+};
 
-const scenarioOf = (value: unknown): Scenario => {
-  if (value === "seen" || value === "none") {
+const kindOf = (value: unknown): Kind => {
+  if (value === "workflow" || value === "agents" || value === "home") {
     return value;
   }
-  return "full";
+  return "app";
+};
+
+const scenarioOf = (value: unknown): Scenario => {
+  if (value === "seen" || value === "full") {
+    return value;
+  }
+  return "none";
+};
+
+const titles: Record<Kind, string> = {
+  app: "Apps",
+  workflow: "Workflows",
+  agents: "Agents",
+  home: "Home",
 };
 
 const EmptyPreviewPage = () => {
   const initial = Route.useSearch();
-  const [kind, setKind] = useState<ChatPlanKind>(initial.kind);
+  const [kind, setKind] = useState<Kind>(initial.kind);
   const [scenario, setScenario] = useState<Scenario>(initial.s);
+  const [agentScope, setAgentScope] = useState<AgentScope>("company");
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
 
-  const findings = fixturesFor(kind, scenario).filter(
-    (item) => !dismissed.includes(item.routine)
-  );
+  const findings =
+    kind === "app" || kind === "workflow"
+      ? fixturesFor(kind, scenario).filter(
+          (item) => !dismissed.includes(item.routine)
+        )
+      : [];
 
-  const pickKind = (next: ChatPlanKind) => {
+  const pickKind = (next: Kind) => {
     setKind(next);
     setDismissed([]);
   };
@@ -154,55 +196,107 @@ const EmptyPreviewPage = () => {
               >
                 Workflows
               </Button>
-            </div>
-            <div {...stylex.props(styles.group)}>
               <Button
                 onClick={() => {
-                  pickScenario("full");
+                  pickKind("agents");
                 }}
                 size="sm"
-                variant={scenario === "full" ? "secondary" : "ghost"}
+                variant={kind === "agents" ? "default" : "outline"}
               >
-                Brain
+                Agents
               </Button>
               <Button
                 onClick={() => {
-                  pickScenario("seen");
+                  pickKind("home");
                 }}
                 size="sm"
-                variant={scenario === "seen" ? "secondary" : "ghost"}
+                variant={kind === "home" ? "default" : "outline"}
               >
-                Activity
-              </Button>
-              <Button
-                onClick={() => {
-                  pickScenario("none");
-                }}
-                size="sm"
-                variant={scenario === "none" ? "secondary" : "ghost"}
-              >
-                Plain
+                Home
               </Button>
             </div>
+            {kind === "app" || kind === "workflow" ? (
+              <div {...stylex.props(styles.group)}>
+                <Button
+                  onClick={() => {
+                    pickScenario("full");
+                  }}
+                  size="sm"
+                  variant={scenario === "full" ? "secondary" : "ghost"}
+                >
+                  Brain
+                </Button>
+                <Button
+                  onClick={() => {
+                    pickScenario("seen");
+                  }}
+                  size="sm"
+                  variant={scenario === "seen" ? "secondary" : "ghost"}
+                >
+                  Activity
+                </Button>
+                <Button
+                  onClick={() => {
+                    pickScenario("none");
+                  }}
+                  size="sm"
+                  variant={scenario === "none" ? "secondary" : "ghost"}
+                >
+                  Plain
+                </Button>
+              </div>
+            ) : null}
+            {kind === "agents" ? (
+              <div {...stylex.props(styles.group)}>
+                <Button
+                  onClick={() => {
+                    setAgentScope("company");
+                  }}
+                  size="sm"
+                  variant={agentScope === "company" ? "secondary" : "ghost"}
+                >
+                  Company
+                </Button>
+                <Button
+                  onClick={() => {
+                    setAgentScope("own");
+                  }}
+                  size="sm"
+                  variant={agentScope === "own" ? "secondary" : "ghost"}
+                >
+                  Personal
+                </Button>
+              </div>
+            ) : null}
           </div>
         }
-        title={kind === "app" ? "Apps" : "Workflows"}
+        title={titles[kind]}
       />
-      <MakeStart
-        findings={findings}
-        kind={kind}
-        onDismiss={(item) => {
-          setDismissed((prev) => [...prev, item.routine]);
-        }}
-      />
+      {kind === "app" || kind === "workflow" ? (
+        <MakeStart
+          findings={findings}
+          kind={kind}
+          onDismiss={(item) => {
+            setDismissed((prev) => [...prev, item.routine]);
+          }}
+        />
+      ) : null}
+      {kind === "agents" ? <AgentStart scope={agentScope} /> : null}
+      {kind === "home" ? (
+        <div {...stylex.props(styles.homeFrame)}>
+          <ChatStart
+            firstRunFacts={sampleHomeFacts}
+            ideas={undefined}
+            make={undefined}
+          />
+        </div>
+      ) : null}
     </CalmPage>
   );
 };
 
 export const Route = createFileRoute("/_shell/empty-preview")({
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { kind: ChatPlanKind; s: Scenario } => ({
+  validateSearch: (search: Record<string, unknown>) => ({
     kind: kindOf(search.kind),
     s: scenarioOf(search.s),
   }),

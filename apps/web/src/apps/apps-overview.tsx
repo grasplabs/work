@@ -1,10 +1,10 @@
 import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
+import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { Button } from "@grasp-os/ui/components/button";
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -29,12 +29,11 @@ import {
   ArchiveIcon,
   Icon,
   Maximize2Icon,
-  PlusIcon,
   SearchIcon,
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -42,40 +41,45 @@ import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
-import type { BrainFinding } from "../make/brain-first.ts";
 import { MakeStart } from "../make/make-start.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
-import { AppCard, AppCardGrid } from "./app-card/app-card.tsx";
+import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
-import { appCardGroundOf } from "./app-card/ground.tsx";
 import { buildsApp } from "./app-role.ts";
 import { ArchiveDialog, statusOf } from "./app-status.tsx";
 import type { Transition } from "./app-status.tsx";
 
 // The Apps page: every App the person can open, newest first, in three
 // tabs by how they reach it (`AppOverview.reach`): their own, shared with them,
-// and the company's. Each is an App card (app-card/), four to a row on a
-// desktop: its window on a ground of its own (kept by the App's ID), its
-// mark and name, what it is for and where it stands; the card opens the
-// App (/apps/$app), and its "…" opens it, opens it full page, leads to its
-// settings and, for its builders, archives or restores it. A search over
-// their names, and Build new app for who builds, which starts a chat to
-// make one (the normal chat page, `/?make=app`).
+// and the company's. Each is an App card (app-card/), an editorial gallery
+// print three to a row on a desktop: its window on a stage of its own
+// ground (kept by the App's ID), then its serif name, what it is for, where
+// it stands as a pill and the process it serves; the card opens the App
+// (/apps/$app), and its "…" opens it, opens it full page, leads to its
+// settings and, for its builders, archives or restores it. The tabs and a
+// search over the names share one baseline under the title, clear of the
+// chat's toggle at the pane's top end: nothing stands at the header's end.
+// For who builds, New app is the gallery's quiet first card (not among the
+// Apps shared with them, nor while searching), which opens New app
+// (`/apps/new`): the App's workspace with the chat that makes it beside.
 
 const styles = stylex.create({
-  // The tabs, with the search at the row's end.
+  // The tabs, with the search at the row's end, on one hairline across the
+  // row: the tabs' own, drawn in the same pixel.
   bar: {
     display: "flex",
     flexWrap: "wrap",
-    alignItems: "center",
+    alignItems: "flex-end",
     justifyContent: "space-between",
-    gap: space[4],
+    columnGap: space[4],
+    boxShadow: `inset 0 calc(-1 * ${size.hairline}) 0 ${colors.border}`,
   },
   // The room between the bar and the cards: with the tab panel's own 16px,
   // the page gap (24px), as the Apps page's skeleton lays it.
   barRoom: { marginBlockEnd: space[2] },
-  search: { width: "100%", maxWidth: "18rem" },
+  // The slim search stands on the baseline beside the tabs' words.
+  search: { width: "100%", maxWidth: "15rem", marginBlockEnd: space[2] },
 });
 
 /** Who looks at the Apps: what they may make and change follows from it. */
@@ -93,11 +97,22 @@ const OneApp = ({
   const [archiving, setArchiving] = useState(false);
   const { name } = app;
   const status = statusOf(app);
-  const { scene, hue } = appCardGroundOf(app.id);
-  const metaOf = {
-    live: t`Your team uses it`,
-    draft: t`Only you see this`,
-    archived: t({ message: "Archived", context: "an App put away" }),
+  const pill = {
+    live: (
+      <Badge size="sm" variant="success">
+        {t({ message: "Published", context: "an App's status" })}
+      </Badge>
+    ),
+    draft: (
+      <Badge size="sm">
+        {t({ message: "Draft", context: "an App's status" })}
+      </Badge>
+    ),
+    archived: (
+      <Badge size="sm" variant="secondary">
+        {t({ message: "Archived", context: "an App put away" })}
+      </Badge>
+    ),
   };
   // Archives or restores it, then reads the Apps again; why not, in a toast.
   const move = (transition: Transition): void => {
@@ -159,7 +174,8 @@ const OneApp = ({
         actions={actions}
         app={app.id}
         description={app.description}
-        hue={hue}
+        draft={status === "draft"}
+        status={pill[status]}
         mark={
           app.process === null ? (
             <IconTile icon={AppWindowIcon} size="sm" />
@@ -167,9 +183,7 @@ const OneApp = ({
             <ProcessTile process={app.process} />
           )
         }
-        meta={metaOf[status]}
         picture={picture}
-        scene={scene}
         title={name}
       />
       <ArchiveDialog
@@ -194,24 +208,16 @@ const newestFirst = (apps: readonly AppOverview[]): AppOverview[] =>
 /** The tabs, in order: the first with Apps in it is shown first. */
 const REACHES: readonly AppReach[] = ["mine", "shared", "company"];
 
-/** Build new app: a chat to make one, on the normal chat page. */
-const BuildNewApp = () => (
-  <Button asChild variant="default">
-    <Link search={{ make: "app" }} to="/">
-      <Icon icon={PlusIcon} />
-      <Trans>Build new app</Trans>
-    </Link>
-  </Button>
-);
-
 /** One tab's Apps, or why it has none. */
 const AppsTab = ({
   apps,
   asked,
+  builds,
   reach,
 }: {
   apps: readonly AppOverview[];
   asked: string;
+  builds: boolean;
   reach: AppReach;
 }) => {
   const { t } = useLingui();
@@ -220,8 +226,18 @@ const AppsTab = ({
     shared: t`No one has shared an App with you yet.`,
     company: t`Your company has no other Apps yet.`,
   };
+  // A new App is the person's own: not offered among those shared with them, nor while searching.
+  const offers = builds && asked === "" && reach !== "shared";
   return (
     <AppCardGrid
+      lead={
+        offers ? (
+          <NewAppCard
+            line={t`Describe it and Grasp builds it.`}
+            title={t`New app`}
+          />
+        ) : undefined
+      }
       empty={
         asked === "" ? (
           <Empty>
@@ -250,17 +266,19 @@ const AppsTab = ({
 };
 
 /**
- * The Apps page's body: `listed`, as core lists them for `viewer`; Build
- * new app for who builds.
+ * The Apps page's body: `listed`, as core lists them for `viewer`; New app
+ * for who builds.
  */
+const NO_FINDINGS: readonly Opportunity[] = [];
+
 export const AppsOverview = ({
   listed,
   viewer,
-  findings = [],
+  findings = NO_FINDINGS,
 }: {
   listed: readonly AppOverview[];
   viewer: Viewer;
-  findings?: readonly BrainFinding[];
+  findings?: readonly Opportunity[];
 }) => {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
@@ -283,12 +301,13 @@ export const AppsOverview = ({
     shared: t`Shared apps`,
     company: t`Company apps`,
   };
-  const build = <BuildNewApp />;
   return (
     <CalmPage>
+      {/* Nothing at the header's end: New app is the gallery's first card. */}
       <PageHeader
-        // One Build new app a page: with no Apps yet, the empty state's.
-        actions={builds && apps.length > 0 ? build : undefined}
+        description={
+          <Trans>Tools your company built with Grasp, ready to open.</Trans>
+        }
         title={<Trans>Apps</Trans>}
       />
       {apps.length === 0 && builds ? (
@@ -323,7 +342,7 @@ export const AppsOverview = ({
                 </TabsTrigger>
               ))}
             </TabsList>
-            <InputGroup style={styles.search}>
+            <InputGroup size="sm" style={styles.search}>
               <InputGroupAddon>
                 <Icon icon={SearchIcon} />
               </InputGroupAddon>
@@ -339,7 +358,12 @@ export const AppsOverview = ({
           </div>
           {REACHES.map((reach) => (
             <TabsContent key={reach} value={reach}>
-              <AppsTab apps={found(reach)} asked={asked} reach={reach} />
+              <AppsTab
+                apps={found(reach)}
+                asked={asked}
+                builds={builds}
+                reach={reach}
+              />
             </TabsContent>
           ))}
         </Tabs>

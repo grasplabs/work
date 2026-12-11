@@ -12,6 +12,7 @@ import type {
   BrainEntityListed,
   BrainMemoryPageNext,
   BrainMemoryShown,
+  BrainShelfEntity,
   BrainStoreCursor,
 } from "@grasp-os/shared/brain-memories";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
@@ -162,19 +163,34 @@ const remember = async (
     ...(reader === undefined ? {} : { reader }),
   });
 
-/** Every entity of `kind` `api`'s person may see, every page followed; and how many pages. */
-const allEntities = async (api: Api) => {
-  const entities: BrainEntityListed[] = [];
+/** Every entity on `api`'s person's shelf, every page followed, matching `search` when given; and how many pages. */
+const allEntities = async (api: Api, search: string | null = null) => {
+  const entities: BrainShelfEntity[] = [];
   let next: BrainMemoryPageNext | null = null;
   let pages = 0;
   do {
     // oxlint-disable-next-line no-await-in-loop -- each page after the last
-    const page = await api.brainMemories.entities("customer", next);
+    const page = await api.brainMemories.shelf(search, next);
     entities.push(...page.entities);
     ({ next } = page);
     pages += 1;
   } while (next !== null);
   return { entities, pages };
+};
+
+/** The whole shelf `api`'s person sees, searched for `search` when given. */
+const shelfOf = async (
+  api: Api,
+  search: string | null = null
+): Promise<BrainShelfEntity[]> => {
+  const { entities } = await allEntities(api, search);
+  return entities;
+};
+
+/** The entities found on the shelf of `api`'s person for `search`. */
+const searched = async (api: Api, search: string) => {
+  const found = await shelfOf(api, search);
+  return found.map(({ entity }) => entity);
 };
 
 /** Every memory about `entity` `api`'s person may read, every page followed; and how many pages. */
@@ -215,6 +231,17 @@ const byCodeUnits = (one: string | null, two: string | null): number => {
   return (one ?? "") < (two ?? "") ? -1 : 1;
 };
 
+/** Cards as a test compares them: their preview in a fixed order. */
+const cardsOf = (listed: readonly BrainShelfEntity[]) =>
+  listed.map(({ entity, name, you, count, preview, contested }) => ({
+    entity,
+    name,
+    you,
+    count,
+    preview: preview.toSorted(byCodeUnits),
+    contested,
+  }));
+
 /**
  * What the audit log holds of `userId`'s `action`s: each memory, outcome
  * and result, in no order (an outcome reaches the log through core's
@@ -241,17 +268,25 @@ const unordered = <T>(steps: readonly T[]): T[] =>
     byCodeUnits(JSON.stringify(one), JSON.stringify(two))
   );
 
-/** Entity `ref` as `api`'s person's customers list it (`allEntities`), or null. */
+/** An entity of the shelf as any listing names it, without its card. */
+const namedOnly = ({
+  you: _you,
+  count: _count,
+  preview: _preview,
+  contested: _contested,
+  ...listed
+}: BrainShelfEntity): BrainEntityListed => listed;
+
+/** Entity `ref` as `api`'s person's shelf names it (`allEntities`), or null. */
 const listedAs = async (
   api: Api,
   ref: { store: "own" | "shared"; id: string }
 ): Promise<BrainEntityListed | null> => {
   const { entities } = await allEntities(api);
-  return (
-    entities.find(
-      ({ entity }) => entity.store === ref.store && entity.id === ref.id
-    ) ?? null
+  const found = entities.find(
+    ({ entity }) => entity.store === ref.store && entity.id === ref.id
   );
+  return found === undefined ? null : namedOnly(found);
 };
 
 /** Every memory about `entity` `api`'s person may read (`allMemories`). */
@@ -311,6 +346,10 @@ describe("the Brain's memories, as a person reads them", () => {
           name: "Acme",
           unreadable: false,
           borrowed: false,
+          you: false,
+          count: 1,
+          preview: ["The customer is Renewing"],
+          contested: false,
         },
       ],
       read: {
@@ -417,15 +456,272 @@ describe("the Brain's memories, as a person reads them", () => {
         name: "Mine",
         unreadable: false,
         borrowed: false,
+        you: false,
+        count: 1,
+        preview: ["Mine"],
+        contested: false,
       },
       count: memoriesPerAddMax + 2,
       distinct: memoriesPerAddMax + 2,
       hidden: [],
-      pages: 2,
+      // A page of the shelf holds 24: the 101 shared ones take five, her
+      // own riding on the first.
+      pages: 5,
       ben: {
         names: names(annaSees.entities.slice(1)),
-        pages: 2,
+        pages: 5,
       },
+    });
+  });
+
+  it("cards each entity on the shelf, and searches it, from what the reader may read alone, the person themselves first", async () => {
+    const [anna, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const [sales, finance] = await Promise.all([
+      teamOf(anna.userId, ben.userId),
+      teamOf(anna.userId),
+    ]);
+    const one = await sourceOf(sales, "Globex is active");
+    const other = await sourceOf(finance, "Globex is paused");
+    const seen = await remember(
+      sales,
+      { kind: "customer", names: ["Globex"] },
+      [statusFrom(one.cited, "Active")]
+    );
+    const id = seen.entities.c ?? "";
+    // A rival only the finance team may read, which Ben's card never counts,
+    // shows or is contested by, nor his search finds.
+    await remember(
+      finance,
+      { kind: "customer", names: ["Globex"], id },
+      [statusFrom(other.cited, "Paused")],
+      { person: anna.userId, groups: [`team:${sales}`, `team:${finance}`] }
+    );
+    const themselves = await rememberAs(env, anna.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "person", own: true },
+      type: "preference",
+      statement: "Keep answers short",
+      quote: "Keep answers short",
+    });
+    const globex = { store: "shared" as const, id };
+    const you = { store: "own" as const, id: themselves.entity };
+    const [annaShelf, benShelf] = await Promise.all([
+      shelfOf(anna.api),
+      shelfOf(ben.api),
+    ]);
+
+    expect({
+      anna: cardsOf(annaShelf),
+      ben: cardsOf(benShelf),
+      annaPaused: await searched(anna.api, "paused"),
+      benPaused: await searched(ben.api, "paused"),
+      benByName: await searched(ben.api, "glob"),
+      // Searched, the person themselves is as any other: found by what
+      // their memories say.
+      annaShort: await searched(anna.api, "short"),
+    }).toStrictEqual({
+      anna: [
+        {
+          entity: you,
+          name: null,
+          you: true,
+          count: 1,
+          preview: ["Keep answers short"],
+          contested: false,
+        },
+        {
+          entity: globex,
+          name: "Globex",
+          you: false,
+          count: 2,
+          preview: ["The customer is Active", "The customer is Paused"],
+          contested: true,
+        },
+      ],
+      ben: [
+        {
+          entity: globex,
+          name: "Globex",
+          you: false,
+          count: 1,
+          preview: ["The customer is Active"],
+          contested: false,
+        },
+      ],
+      annaPaused: [globex],
+      benPaused: [],
+      benByName: [globex],
+      annaShort: [you],
+    });
+
+    // Settled by her, the fact no longer waits on her card: its sides stay.
+    const sides = await memoriesAbout(anna.api, globex);
+    const active = sides.find(
+      ({ statement }) => statement === "The customer is Active"
+    );
+    await expect(
+      anna.api.brainMemories.confirm({
+        store: "shared",
+        memory: active?.id ?? "",
+      })
+    ).resolves.toBe("done");
+    const settled = await shelfOf(anna.api);
+    expect(
+      settled.map(({ count, contested }) => ({ count, contested }))
+    ).toStrictEqual([
+      { count: 1, contested: false },
+      { count: 2, contested: false },
+    ]);
+  });
+
+  it("adds a memory in the person's own word about an entity they may see, theirs alone and audited once, and saves a forgotten one again as it was", async () => {
+    const [anna, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const sales = await teamOf(anna.userId, ben.userId);
+    const { cited } = await sourceOf(sales, "Initech is active");
+    const added = await remember(
+      sales,
+      { kind: "customer", names: ["Initech"] },
+      [statusFrom(cited, "Active")]
+    );
+    const initech = { store: "shared" as const, id: added.entities.c ?? "" };
+    const change = crypto.randomUUID();
+    const note = {
+      about: initech,
+      statement: "Initech wants invoices by post",
+      change,
+    };
+    const saved = await anna.api.brainMemories.remember(note);
+    const again = await anna.api.brainMemories.remember(note);
+    const own = { store: "own" as const, id: saved?.entity ?? "" };
+    const [kept, benShelf, benShared] = await Promise.all([
+      memoriesAbout(anna.api, own),
+      shelfOf(ben.api),
+      memoriesAbout(ben.api, initech),
+    ]);
+    expect({
+      again,
+      // Kept on her own entity that stands for the shared one, named by it
+      // live, never copying its name.
+      listed: await listedAs(anna.api, own),
+      kept: kept.map(({ statement, yours, type, attribute }) => ({
+        statement,
+        yours,
+        type,
+        attribute,
+      })),
+      // Nothing of it reaches Ben, nor the shared entity.
+      ben: benShelf.map(({ entity }) => entity),
+      shared: benShared.length,
+      nobody: await anna.api.brainMemories.remember({
+        about: { store: "shared", id: crypto.randomUUID() },
+        statement: "Nobody",
+        change: crypto.randomUUID(),
+      }),
+    }).toStrictEqual({
+      again: saved,
+      listed: {
+        entity: own,
+        kind: "customer",
+        name: "Initech",
+        unreadable: false,
+        borrowed: true,
+      },
+      kept: [
+        {
+          statement: "Initech wants invoices by post",
+          yours: true,
+          type: "fact",
+          attribute: null,
+        },
+      ],
+      ben: [initech],
+      shared: 1,
+      nobody: null,
+    });
+    await expect(
+      anna.api.brainMemories.remember({ ...note, statement: "Other words" })
+    ).rejects.toThrow(brainMemoryErrors.create("brain.memory_reused").message);
+    const events = await eventsOf({ type: "person", userId: anna.userId });
+    const audited = events
+      .filter(
+        ({ action, detail }) =>
+          action === "brain.memory.remembered" && detail?.change === change
+      )
+      .map(({ detail }) => String(detail?.outcome));
+    expect(audited.toSorted(byCodeUnits)).toStrictEqual(
+      [
+        "attempted",
+        "attempted",
+        "attempted",
+        "done",
+        "done",
+        "refused",
+      ].toSorted(byCodeUnits)
+    );
+
+    // Forgotten, then saved again as it was (the page's Undo): on the same
+    // entity while anything else of it is left, and on the person
+    // themselves even once nothing is.
+    const second = await anna.api.brainMemories.remember({
+      about: own,
+      statement: "Initech pays in 30 days",
+      change: crypto.randomUUID(),
+    });
+    const themselves = await rememberAs(env, anna.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "person", own: true },
+      type: "preference",
+      statement: "Keep answers short",
+      quote: "Keep answers short",
+    });
+    const you = { store: "own" as const, id: themselves.entity };
+    const forgetAll = await Promise.all(
+      [saved?.memory, themselves.memory].map(
+        async (memory) => await anna.api.brainMemories.forget(memory ?? "")
+      )
+    );
+    const saveAgain = async (
+      about: typeof own,
+      statement: string,
+      type: "fact" | "preference"
+    ) =>
+      await anna.api.brainMemories.remember({
+        about,
+        statement,
+        type,
+        change: crypto.randomUUID(),
+      });
+    const restored = [
+      await saveAgain(own, note.statement, "fact"),
+      await saveAgain(you, "Keep answers short", "preference"),
+    ];
+    const currentOf = async (entity: typeof own) => {
+      const memories = await memoriesAbout(anna.api, entity);
+      return memories
+        .filter(({ endedAt }) => endedAt === null)
+        .map(({ statement }) => statement)
+        .toSorted(byCodeUnits);
+    };
+    expect({
+      second: second?.entity,
+      forgetAll,
+      restored: restored.map((each) => each?.entity),
+      initech: await currentOf(own),
+      you: await currentOf(you),
+    }).toStrictEqual({
+      second: own.id,
+      forgetAll: ["done", "done"],
+      restored: [own.id, you.id],
+      initech: [note.statement, "Initech pays in 30 days"].toSorted(
+        byCodeUnits
+      ),
+      you: ["Keep answers short"],
     });
   });
 

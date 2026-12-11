@@ -101,10 +101,10 @@ const owner = (personId: string): SourceReaders => ({
 /** What `api`'s person lists: each source's id, first line, version and count. */
 const titlesOf = async (api: Api) => {
   const { sources } = await api.brainSources.list();
-  return sources.map(({ source, firstLine, personal, version, versions }) => ({
+  return sources.map(({ source, firstLine, scope, version, versions }) => ({
     id: source.id,
     firstLine,
-    personal,
+    scope,
     version,
     versions,
   }));
@@ -198,7 +198,9 @@ describe("the Brain's sources, as a person reads them", () => {
         {
           id: shared.id,
           firstLine: "Board minutes",
-          personal: false,
+          // Added with no upload of core's behind it: others read it,
+          // and core says no more than that.
+          scope: { kind: "shared" },
           version: 2,
           versions: 2,
         },
@@ -206,7 +208,7 @@ describe("the Brain's sources, as a person reads them", () => {
         {
           id: own.id,
           firstLine: "Salary review",
-          personal: true,
+          scope: { kind: "own" },
           version: 1,
           versions: 1,
         },
@@ -215,7 +217,7 @@ describe("the Brain's sources, as a person reads them", () => {
         {
           id: shared.id,
           firstLine: "Board minutes",
-          personal: false,
+          scope: { kind: "shared" },
           version: 2,
           versions: 1,
         },

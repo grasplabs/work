@@ -1,6 +1,7 @@
 import type { AiProvidersApi } from "./ai-providers.ts";
 import type { AppsApi } from "./apps.ts";
 import type { AuditApi } from "./audit-log.ts";
+import type { BackdropLook } from "./backdrop.ts";
 import type { BoardReportApi } from "./board-report.ts";
 import type { BrainMemoriesApi } from "./brain-memories.ts";
 import type { BrainSourcesApi } from "./brain-sources.ts";
@@ -17,8 +18,10 @@ import type { DataPolicyApi } from "./data-policy.ts";
 import type { DecisionsApi } from "./decisions.ts";
 import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
+import type { DocumentAiApi } from "./document-ai.ts";
 import type { DraftsApi, VersionsApi } from "./drafts.ts";
 import type { HeldStartsApi } from "./held-starts.ts";
+import type { HomeBriefApi } from "./home-brief.ts";
 import type { InstructionsApi } from "./instruction-files.ts";
 import type { MembersApi } from "./members.ts";
 import type { ModelsApi } from "./models.ts";
@@ -91,6 +94,18 @@ export interface SessionApi {
    */
   setName: (name: string) => Promise<void>;
   /**
+   * What stands behind the person's Chat's start, as they last chose it,
+   * on any browser; `defaultLook` until they choose.
+   */
+  backdrop: () => Promise<BackdropLook>;
+  /**
+   * Keeps `look` as the person's own background (`backdropLookSchema`),
+   * for every browser they sign in on; `member.backdrop_invalid` for one
+   * Grasp doesn't offer. Anyone signed in, Grasp staff too, for
+   * themselves; never a guest.
+   */
+  setBackdrop: (look: BackdropLook) => Promise<void>;
+  /**
    * Whether live transcription is set up for this deployment right now, so
    * a page offers dictation only where core would listen
    * (`GET /api/transcription`, @grasp-os/shared/voice): `false` where a
@@ -149,6 +164,12 @@ export interface SessionApi {
    */
   readonly brainSources: BrainSourcesApi;
   /**
+   * Writing help in a document: rewriting a passage, and checking what
+   * was written, on the organization's models, reading the Brain as the
+   * person alone.
+   */
+  readonly documentAi: DocumentAiApi;
+  /**
    * Skills: the person's own, which they write; asking to share one with
    * the company; and, for admins, deciding those asks and retiring the
    * company's skills.
@@ -185,6 +206,12 @@ export interface SessionApi {
    * verdicts it takes: what the inbox shows.
    */
   readonly waiting: WaitingApi;
+  /**
+   * The person's Home brief: what their assistant read for them today
+   * through their own connections, asked only when they ask for it, with
+   * what they want it to look for and leave out.
+   */
+  readonly home: HomeBriefApi;
   /**
    * Decisions workflow runs wait for, answered by the people they are
    * from, whatever their role.

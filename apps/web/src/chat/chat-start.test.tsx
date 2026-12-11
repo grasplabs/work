@@ -2,6 +2,8 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Blueprint } from "@grasp-os/shared/apps";
+import { defaultLook } from "@grasp-os/shared/backdrop";
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import type {
   ChatFile,
   ChatMake,
@@ -43,7 +45,6 @@ import { examplesFor } from "../make/examples.ts";
 import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
-import { chooseLook } from "./backdrop-look.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
 import { ChatStart } from "./chat-start.tsx";
@@ -132,6 +133,7 @@ const shown = async (
     creates = [],
     taking = Promise.resolve(true),
     otherBuildLive = false,
+    look = defaultLook,
   }: {
     from?: Opportunity;
     /** The idea whose sentence the box starts with. */
@@ -153,6 +155,8 @@ const shown = async (
      * which the page's next navigation loads anew for (newer-build.ts).
      */
     otherBuildLive?: boolean;
+    /** The look the person's account holds. */
+    look?: BackdropLook;
   } = {}
 ) => {
   const asked: string[] = [];
@@ -238,7 +242,10 @@ const shown = async (
       if (offline) {
         throw new CoreTimeoutError(timeoutMs);
       }
-      return await withSessionOn({ chats })(action, signal, repeat);
+      return await withSessionOn({
+        chats,
+        backdrop: async () => await Promise.resolve(look),
+      })(action, signal, repeat);
     },
     get reach() {
       return reached.reach;
@@ -436,13 +443,35 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   });
 };
 
-/** A maker or a model in the open control, by its value. */
-const option = (value: string): Element | null =>
-  document.querySelector(`[role="option"][id$="-option-${value}"]`);
+/** A model in the open menu, by its short name. */
+const modelItem = (name: string): Element | undefined =>
+  [...document.querySelectorAll('[role="menuitemradio"]')].find(
+    (each) => each.textContent === name
+  );
 
-/** How hard the chosen model thinks, in the open control, if it does. */
-const efforts = (): Element | null =>
-  document.querySelector('[role="group"][aria-label="How hard it thinks"]');
+/** The row that opens how hard the chosen model thinks, if it does. */
+const thinking = (): Element | null =>
+  document.querySelector('[role="menuitem"][aria-haspopup="menu"]');
+
+/** The levels in the open Thinking menu: each its name, then what it means. */
+const levelItems = (): Element[] =>
+  [...document.querySelectorAll('[role="menuitemradio"]')].filter((each) =>
+    ["Low", "Medium", "High", "Extra high", "Max"].some((level) =>
+      each.textContent?.startsWith(level)
+    )
+  );
+
+/** A level's name, without what it means after it. */
+const levelName = (item: Element): string | null | undefined =>
+  item.querySelector("span")?.firstChild?.textContent;
+
+/** What the box's one ink circle is now: Dictate, or Send (or Stop), by its name. */
+const ink = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="prompt-input-speech-button"], [data-slot="prompt-input-submit"]'
+    ),
+  ].map((each) => each.getAttribute("aria-label") ?? "");
 
 /** The files in the box, by their buttons that take each off. */
 const cards = (): string[] =>
@@ -1216,15 +1245,15 @@ describe("Chat's page from Make something", () => {
     };
     const first = await shown(undefined, undefined, offer);
     const atFirst = modelControl()?.getAttribute("aria-label");
+    const trigger = modelControl()?.textContent;
     await press(modelControl());
-    const levelsOfDefault = efforts();
-    await press(option("anthropic"));
-    await press(option("anthropic/claude"));
-    const closedOnPick = document.querySelector('[role="dialog"]') === null;
+    const levelsOfDefault = thinking();
+    await press(modelItem("Claude"));
+    const closedOnPick = modelItem("Claude") === undefined;
     await press(modelControl());
-    const levels = [...(efforts()?.querySelectorAll("button") ?? [])];
-    await press(levels.find((each) => each.textContent === "Max"));
-    await press(modelControl());
+    await press(thinking());
+    const levels = levelItems();
+    await press(levels.find((each) => levelName(each) === "Max"));
     const chosen = modelControl()?.getAttribute("aria-label");
     await asks("Think hard.");
     // Loaded anew: the choice is the person's in this browser.
@@ -1238,24 +1267,64 @@ describe("Chat's page from Make something", () => {
 
     expect({
       atFirst,
+      trigger,
       levelsOfDefault,
       closedOnPick,
-      levels: levels.map((each) => each.textContent),
+      levels: levels.map((each) => [levelName(each), each.textContent]),
       chosen,
       sent: first.askedWith,
       reloaded,
       sentAgain: again.askedWith,
     }).toStrictEqual({
-      // The default model doesn't think: the control names it alone.
-      atFirst: "Model: mistral-large. Change model",
+      // The default model doesn't think: the control names it alone, by
+      // its short name.
+      atFirst: "Model: Mistral Large. Change model",
+      trigger: "Mistral Large",
       levelsOfDefault: null,
       closedOnPick: true,
-      levels: ["Low", "Medium", "High", "Max"],
-      chosen: "Model: claude, thinking max. Change model or thinking",
+      // Each level says what it means after its name.
+      levels: [
+        ["Low", "LowQuickest"],
+        ["Medium", "MediumBalanced"],
+        ["High", "HighThinks it through"],
+        ["Max", "MaxMost thorough"],
+      ],
+      chosen: "Model: Claude, thinking max. Change model or thinking",
       sent: [{ model: "anthropic/claude", effort: "max" }],
-      reloaded: "Model: claude, thinking max. Change model or thinking",
+      reloaded: "Model: Claude, thinking max. Change model or thinking",
       sentAgain: [{ model: "anthropic/claude", effort: "max" }],
     });
+  });
+
+  it("has Dictate in Send's place while nothing is typed, Send once something is, and Dictate in the + menu too", async () => {
+    // A browser with a microphone to dictate with.
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: new EventTarget(),
+    });
+    try {
+      await shown();
+      const empty = ink();
+      await press(buttonNamed("Add"));
+      // Each item by its words, without the keys some show after them.
+      const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+        (each) => each.textContent?.replace(/\u2066.*\u2069$/u, "")
+      );
+      await write("Summarise the week");
+      const typed = ink();
+
+      expect({ empty, menu, typed }).toStrictEqual({
+        empty: ["Dictate"],
+        menu: [
+          "Add files or photos",
+          "Mention an App, workflow or person",
+          "Dictate",
+        ],
+        typed: ["Send"],
+      });
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
   });
 
   it("attaches the files picked for a question, takes one off, and sends the question with the other alone, the box then empty of files", async () => {
@@ -1279,12 +1348,19 @@ describe("Chat's page from Make something", () => {
       await Promise.resolve();
     });
     const picked = cards();
+    // Both in the tray over the box, on one list that scrolls sideways.
+    const tray = [
+      ...document.querySelectorAll(
+        '[data-slot="prompt-input-tray"] [data-slot="attachment-group"]'
+      ),
+    ].map((list) => list.querySelectorAll('[data-slot="attachment"]').length);
     await press(buttonNamed("Remove notes.txt"));
     const left = cards();
     await asks("What does the plan say?");
 
     expect({
       picked,
+      tray,
       left,
       attached,
       named,
@@ -1292,6 +1368,7 @@ describe("Chat's page from Make something", () => {
       after: cards(),
     }).toStrictEqual({
       picked: ["Remove plan.md", "Remove notes.txt"],
+      tray: [2],
       left: ["Remove plan.md"],
       attached: ["plan.md"],
       named: [["file-1"]],
@@ -1303,13 +1380,10 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("puts the scene the person chose in Appearance behind it, not the default sand", async () => {
-    chooseLook(identity.userId, {
-      backdrop: "cliffs",
-      pattern: "bayer",
-      tone: "aurora",
+  it("puts the scene the person's account holds behind it, not the default sand", async () => {
+    await shown(undefined, undefined, {
+      look: { backdrop: "cliffs", pattern: "bayer", tone: "aurora" },
     });
-    await shown();
 
     expect(
       [

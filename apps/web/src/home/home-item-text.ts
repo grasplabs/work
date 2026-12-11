@@ -1,0 +1,349 @@
+import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  DroppedEventsItem,
+  SkillShareItem,
+  StoppedEventsItem,
+} from "@grasp-os/shared/waiting";
+import { t } from "@lingui/core/macro";
+
+import { requestAsker, requestQuestion } from "../activity/pending.tsx";
+import { eventNameOf } from "../connections/event-names.ts";
+import {
+  connectionLabel,
+  integrationKey,
+} from "../connections/integrations.ts";
+import type { Directory } from "../directory.ts";
+import type { Target } from "../inbox/target-link.tsx";
+import type { HomeSubject } from "./home-items.ts";
+
+// What an item on Home is called: its title, a verb first where there is
+// something to do; what it is about, in a few words; and where it can be
+// opened. Read as Home draws, in the page's language. Pure.
+
+/** What Home calls an item, and where it opens. */
+export interface ItemText {
+  title: string;
+  context: string;
+  target: Target | undefined;
+}
+
+/** A held write's or lost call's connection, by the name people know it by. */
+const connectionOf = ({
+  connectionName,
+  connectionId,
+}: Pick<PendingAction, "connectionName" | "connectionId">): string =>
+  connectionName ?? connectionId;
+
+/** A held write's name: what it does, on which connection. */
+const heldName = (action: PendingAction): string => {
+  const title = action.description?.title ?? action.action;
+  const connection = connectionOf(action);
+  return t`${title} on ${connection}`;
+};
+
+/** What a stopped source's triggers heard: mail, a drive's files, or any connector's changes. */
+export type Heard = "mail" | "files" | "changes";
+
+export const heardOf = (event: string): Heard => {
+  if (event.endsWith(".mail.received")) {
+    return "mail";
+  }
+  return event.endsWith(".file.created") ? "files" : "changes";
+};
+
+/** The title of a stopped source: what it stopped hearing, at whose account when the feed named it. */
+const stoppedTitle = (heard: Heard, name: string | undefined): string => {
+  if (name === undefined) {
+    if (heard === "mail") {
+      return t`Your triggers stopped hearing new mail`;
+    }
+    return heard === "files"
+      ? t`Your triggers stopped hearing new files`
+      : t`Your triggers stopped hearing new changes`;
+  }
+  if (heard === "mail") {
+    return t`Your triggers stopped hearing new mail at ${name}`;
+  }
+  return heard === "files"
+    ? t`Your triggers stopped hearing new files at ${name}`
+    : t`Your triggers stopped hearing new changes at ${name}`;
+};
+
+/** What a stopped source is about, where no account names it. */
+const heardContext = (heard: Heard): string => {
+  if (heard === "mail") {
+    return t`Mail`;
+  }
+  return heard === "files" ? t`Files` : t`Connection`;
+};
+
+/** Why connect stopped hearing a source where nothing on the connection helps. */
+const notOnTheConnection: ReadonlySet<
+  StoppedEventsItem["notification"]["reason"]
+> = new Set(["service_off", "org_blocked", "source_failed", "rate_limited"]);
+
+/** The account of a source the person's triggers listen to, as a place to open. */
+const accountTarget = ({
+  account,
+}: StoppedEventsItem | DroppedEventsItem): Target | undefined =>
+  account === null
+    ? undefined
+    : {
+        kind: "integration",
+        integration: integrationKey(account.source, account.provider),
+      };
+
+/** Whom a share of a skill is for, as its title says it. */
+const shareTitle = ({ name, audience }: SkillShareItem["share"]): string => {
+  if (audience.kind === "company") {
+    return t`Share ${name} with the company?`;
+  }
+  const team = audience.team.name ?? audience.team.id;
+  return t`Share ${name} with ${team}?`;
+};
+
+/** The kinds Home draws as something to know. */
+type NoticeSubject = Extract<
+  HomeSubject,
+  {
+    kind:
+      | "stoppedSchedule"
+      | "workflowChanged"
+      | "packageNotice"
+      | "stoppedEvents"
+      | "droppedEvents"
+      | "appMessage";
+  }
+>;
+
+/** The kinds Home asks a yes or a word of here. */
+type AskSubject = Extract<
+  HomeSubject,
+  {
+    kind:
+      | "heldWrite"
+      | "heldStart"
+      | "unknownOutcome"
+      | "everyonesOutcome"
+      | "permissionRequest";
+  }
+>;
+
+/** What Home calls something to know. */
+const noticeText = (subject: NoticeSubject): ItemText => {
+  switch (subject.kind) {
+    case "stoppedSchedule":
+    case "workflowChanged": {
+      const { workflow, workflowName } = subject.notification;
+      return {
+        title:
+          subject.kind === "stoppedSchedule"
+            ? t`The schedule of ${workflowName} stopped`
+            : t`Your triggers start a new version of ${workflowName}`,
+        context: workflowName,
+        // Its Triggers, in its Settings, where its owner turns one on or off.
+        target: { kind: "independentWorkflow", workflow, section: "triggers" },
+      };
+    }
+    case "packageNotice": {
+      const { notification } = subject;
+      const name = notification.appName;
+      return {
+        title:
+          notification.type === "package_revoked"
+            ? t`Packages of ${name} were revoked as malware`
+            : t`A new advisory affects the packages of ${name}`,
+        context: name,
+        target: { kind: "app", app: notification.app },
+      };
+    }
+    case "stoppedEvents": {
+      const heard = heardOf(subject.notification.event);
+      const name = subject.account?.name ?? undefined;
+      return {
+        title: stoppedTitle(heard, name),
+        context: name ?? heardContext(heard),
+        // Opened where something there can help, never where it can't.
+        target: notOnTheConnection.has(subject.notification.reason)
+          ? undefined
+          : accountTarget(subject),
+      };
+    }
+    case "droppedEvents": {
+      const { notification } = subject;
+      const name = subject.account?.name ?? undefined;
+      // One of the release's own events in the page's language; any other
+      // in the connector's words; its type once they have none.
+      const event =
+        eventNameOf(notification.event, notification.description) ??
+        notification.event;
+      return {
+        title:
+          name === undefined
+            ? t`Your triggers missed events at a connection`
+            : t`Your triggers missed events at ${name}`,
+        context: name ?? event,
+        target: accountTarget(subject),
+      };
+    }
+    case "appMessage": {
+      const { app, appName, title } = subject.notification;
+      return { title, context: appName, target: { kind: "app", app } };
+    }
+    default: {
+      return subject satisfies never;
+    }
+  }
+};
+
+/** What Home calls something it asks a yes or a word of. */
+const askText = (subject: AskSubject, directory: Directory): ItemText => {
+  switch (subject.kind) {
+    case "heldWrite": {
+      const { action } = subject;
+      const name = heldName(action);
+      const { context } = action;
+      return {
+        title: t`Approve ${name}?`,
+        context: connectionOf(action),
+        // Never to its chat: one of the person's Home brief is shown
+        // nowhere, and the card holds everything to decide it by.
+        target:
+          context.type === "app"
+            ? { kind: "app", app: context.appId }
+            : undefined,
+      };
+    }
+    case "heldStart": {
+      const name = subject.start.workflowName;
+      return { title: t`Start ${name}?`, context: name, target: undefined };
+    }
+    case "unknownOutcome": {
+      const { outcome } = subject;
+      const title = outcome.description?.title ?? outcome.key.action;
+      const connection = outcome.connectionName ?? outcome.key.connectionId;
+      const who = t`${title} on ${connection}`;
+      return {
+        title: t`Did this happen? ${who}`,
+        context: connection,
+        target: undefined,
+      };
+    }
+    case "everyonesOutcome": {
+      const { listing, person } = subject;
+      const connection = listing.connectionName ?? listing.connectionId;
+      return {
+        title: listing.title ?? listing.action,
+        context: `${person} · ${connection}`,
+        target: undefined,
+      };
+    }
+    case "permissionRequest": {
+      const { request } = subject;
+      return {
+        title: requestQuestion(request, directory),
+        // Who asks: the row says it, as the request names it.
+        context: requestAsker(request, directory),
+        target:
+          request.subject.type === "app"
+            ? { kind: "app", app: request.subject.appId, place: "connections" }
+            : undefined,
+      };
+    }
+    default: {
+      return subject satisfies never;
+    }
+  }
+};
+
+/** Title and context for a Brain memory disagreement. */
+const conflictText = ({
+  fact,
+  you,
+}: Extract<HomeSubject, { kind: "conflict" }>): ItemText => {
+  const about = you ? t`You` : (fact.about.name ?? t`Memory`);
+  return {
+    title: t`Resolve disagreement about ${about}`,
+    context: t`Sources say different things`,
+    target: { kind: "memory", entity: fact.about.entity },
+  };
+};
+
+/** What Home calls the item, by its kind. */
+export const itemText = (
+  subject: HomeSubject,
+  directory: Directory
+): ItemText => {
+  switch (subject.kind) {
+    case "heldWrite":
+    case "heldStart":
+    case "unknownOutcome":
+    case "everyonesOutcome":
+    case "permissionRequest": {
+      return askText(subject, directory);
+    }
+    case "stoppedSchedule":
+    case "workflowChanged":
+    case "packageNotice":
+    case "stoppedEvents":
+    case "droppedEvents":
+    case "appMessage": {
+      return noticeText(subject);
+    }
+    case "bindingApproval": {
+      const { workflow } = subject.pending;
+      const { name } = workflow;
+      return {
+        title: t`Approve what ${name} reaches`,
+        context: name,
+        target: { kind: "independentWorkflow", workflow: workflow.id },
+      };
+    }
+    case "skillShare": {
+      return {
+        title: shareTitle(subject.share),
+        context: subject.share.name,
+        target: { kind: "skills" },
+      };
+    }
+    case "openQuestion": {
+      const { question, owner } = subject.notification;
+      return { title: question, context: owner, target: { kind: "brain" } };
+    }
+    case "signInAgain": {
+      const { connection, integration } = subject;
+      const app = connectionLabel(connection, integration);
+      return {
+        title: t`Sign in to ${app} again`,
+        context: app,
+        target: {
+          kind: "integration",
+          integration: integrationKey(integration.source, integration.id),
+        },
+      };
+    }
+    case "briefNotice": {
+      const { card } = subject;
+      return {
+        title: card.title,
+        context: card.source.name,
+        target: undefined,
+      };
+    }
+    case "decision": {
+      const { decision } = subject;
+      const { name } = decision.workflowResource;
+      return {
+        title: t`${name} waits for your answer`,
+        context: decision.description,
+        target: { kind: "decision", decision: decision.id },
+      };
+    }
+    case "conflict": {
+      return conflictText(subject);
+    }
+    default: {
+      return subject satisfies never;
+    }
+  }
+};

@@ -41,6 +41,7 @@ import type { PanelPlacement } from "./float-window.tsx";
 import type { PanelPosition } from "./floating.ts";
 import { FOCUSABLE, firstStop, placeOf } from "./focus-place.ts";
 import { useFocusReturn } from "./focus-return.ts";
+import { gutterMarker, panelFoot } from "./open-margin.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
 // A phone: the panels take the window under the bar's row, over the page.
@@ -61,6 +62,20 @@ export const PAGE_MIN = 360;
 /** The room the page's card takes beside the panels: its least and the margin at its start (the
  * token `shell-inset`, 6px; beside the panels it has none at its end). */
 const PAGE_ROOM = PAGE_MIN + 6;
+
+// The gutter's engraved seam: a shade on the page's side and a catch of light on the panels', so it
+// reads as cut into the window's ground in light and in dark; lit in the accent only while the
+// gutter is hovered, held or focused, when the grip shows on it.
+const SEAM_SHADE =
+  "light-dark(oklch(0.173 0.028 169.36 / 0.1), oklch(0 0 0 / 0.5))";
+const SEAM_CATCH = "light-dark(oklch(1 0 0 / 0.85), oklch(1 0 0 / 0.07))";
+const SEAM_LIT = `color-mix(in oklch, ${colors.mint} 70%, transparent)`;
+// The gutter hovered (by the library's word too, as it widens what catches a pointer), held or
+// focused: the seam and the grip light up.
+const HOT = ":is(:hover, :focus-visible, [data-hovering], [data-dragging])";
+// How far the seam and the grip stand from the window's top and foot: the cards' margin and their
+// corner, so the seam fades out where the cards begin to round.
+const SEAM_INSET = `calc(${size.sidebarCardGap} + 22px)`;
 
 /** How far an arrow key resizes the panels, in pixels; with Shift, five times as far. */
 const STEP = 24;
@@ -169,6 +184,48 @@ const styles = stylex.create({
     // corner token, which is 22px only where corner-shape draws a squircle.
     "--damsko-prompt-input-radius": "22px",
   },
+  // Docked beside the page at rest, the panels are no card: their words stand on the window's ground,
+  // the gutter's seam their only edge. The seam is the page's margin from the page's card (the
+  // gutter); the panels stand that margin again past it, so the seam sits in the middle of an open
+  // margin as wide as the window's margin is twice. The box at their foot stands as far from the seam
+  // as from the window's end and foot (`panelFoot`: its room plus this margin, on every side). Their
+  // ground and line come and go on the interface's time as they go full screen and come back.
+  docked: {
+    marginInlineStart: { default: size.sidebarCardGap, [NARROW]: 0 },
+    backgroundColor: "transparent",
+    boxShadow: "none",
+    [cardLine.width]: "0px",
+    [panelFoot.room]: {
+      default: space["2"],
+      [NARROW]: size.appShellPageInline,
+    },
+    transitionProperty: "opacity, translate, background-color, box-shadow",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // Before the script has measured, crowded by the CSS's guess: their own card, over the page.
+  dockedGuess: {
+    marginInlineStart: {
+      default: size.sidebarCardGap,
+      [CROWDED]: 0,
+      [NARROW]: 0,
+    },
+    backgroundColor: {
+      default: "transparent",
+      [CROWDED]: colors.sidebarCard,
+      [NARROW]: "transparent",
+    },
+    [cardLine.width]: {
+      default: "0px",
+      [CROWDED]: size.hairline,
+      [NARROW]: "0px",
+    },
+    [panelFoot.room]: {
+      default: space["2"],
+      [CROWDED]: size.appShellPageInline,
+      [NARROW]: size.appShellPageInline,
+    },
+  },
   headLine: {
     position: "absolute",
     insetBlockStart: `calc(${size.appShellBar} - ${size.hairline})`,
@@ -199,7 +256,10 @@ const styles = stylex.create({
   lifted: (shown: number) => ({
     position: { default: "absolute", [NARROW]: "absolute" },
     insetBlock: { default: size.sidebarCardGap, [NARROW]: 0 },
-    insetInlineStart: { default: `calc(100% - ${shown}px)`, [NARROW]: 0 },
+    insetInlineStart: {
+      default: `calc(100% - ${shown}px + ${size.sidebarCardGap})`,
+      [NARROW]: 0,
+    },
     insetInlineEnd: { default: size.sidebarCardGap, [NARROW]: 0 },
     zIndex: SHELL_LAYER,
     marginBlock: 0,
@@ -223,13 +283,13 @@ const styles = stylex.create({
   // when they come in. It rides with their moving start, so what is read first (the head, the start of
   // the words) is there from the first frame, and what does not fit yet is cut at their end (F82,
   // changed in batch 3: held at the end, the start showed some 200ms of empty card).
-  // Docking, the end is their width beside the page, less the margin at their end (`heldDocking`,
+  // Docking, the end is their width beside the page, less the margins at their two ends (`heldDocking`,
   // as `lifted` places them); going full screen, the column
   // less the cards' margins, and the reopen button's room while the sidebar is folded, as
   // `panelsCovering` and `panelsAfterReopen` place them (the column is the container `cqi` reads).
   heldDocking: (shown: number) => ({
     gridTemplateColumns: {
-      default: `calc(${shown}px - ${size.sidebarCardGap})`,
+      default: `calc(${shown}px - 2 * ${size.sidebarCardGap})`,
       [NARROW]: "minmax(0, 1fr)",
     },
     justifyContent: "start",
@@ -265,8 +325,9 @@ const styles = stylex.create({
     boxShadow: "none",
     [cardLine.width]: "0px",
   },
-  // The gutter between the two cards is the handle. Nothing marks it but the resize cursor, and the
-  // focus ring for the keyboard (the product's Panel handle). On a narrow shell, or while the
+  // The gutter between the page's card and the docked panels is the handle: its engraved seam and
+  // grip mark it, at its end edge, in the middle of the open margin (`docked`); the resize cursor and
+  // the focus ring for the keyboard (the product's Panel handle). On a narrow shell, or while the
   // panels cover the page, there is nothing to resize.
   handle: {
     position: "relative",
@@ -276,6 +337,55 @@ const styles = stylex.create({
     borderRadius: radius.full,
   },
   handleGone: { display: "none" },
+  // The seam: two pixels astride the gutter's end edge, fading out toward the cards' corners; the
+  // shade is its start border, so its colour eases into the accent and back.
+  seam: {
+    position: "absolute",
+    insetBlock: SEAM_INSET,
+    insetInlineStart: "calc(100% - 1px)",
+    boxSizing: "content-box",
+    width: "1px",
+    borderInlineStartWidth: "1px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: {
+      default: SEAM_SHADE,
+      [stylex.when.ancestor(HOT, gutterMarker)]: SEAM_LIT,
+    },
+    backgroundColor: SEAM_CATCH,
+    transitionProperty: "border-inline-start-color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+    maskImage:
+      "linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)",
+    pointerEvents: "none",
+  },
+  // The grip: a pill on the seam, out of sight at rest; it fades in, longer and in the accent, only
+  // while the gutter is hovered, held or focused.
+  grip: {
+    position: "absolute",
+    insetBlockStart: "50%",
+    insetInlineStart: `calc(100% - ${space["1"]} / 2)`,
+    width: space["1"],
+    height: {
+      default: "36px",
+      [stylex.when.ancestor(HOT, gutterMarker)]: "52px",
+    },
+    translate: "0 -50%",
+    borderRadius: radius.full,
+    backgroundColor: {
+      default: `color-mix(in oklch, ${colors.sidebar} 80%, ${colors.foreground})`,
+      [stylex.when.ancestor(HOT, gutterMarker)]: colors.mint,
+    },
+    boxShadow: {
+      default: `inset 0 1px 1.5px ${SEAM_SHADE}, 0 1px 0 ${SEAM_CATCH}`,
+      [stylex.when.ancestor(HOT, gutterMarker)]: `0 0 0 1px ${SEAM_CATCH}`,
+    },
+    opacity: { default: 0, [stylex.when.ancestor(HOT, gutterMarker)]: 1 },
+    transitionProperty: "opacity, height, background-color, box-shadow",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+    pointerEvents: "none",
+  },
   // Crowded, the panels lie over the page as their own card: the ground and lift stay, the page
   // under them has faded out. Narrow, they take the whole window as before.
   panelsCrowded: {
@@ -325,13 +435,18 @@ const styles = stylex.create({
     position: "absolute",
     display: { default: "none", [NARROW]: "block" },
   },
-  // A little more to catch than the gutter; a finger gets 44px.
+  // A little more to catch than the gutter, centred on the seam at its end edge, so it spans the open
+  // margin past it too; a finger gets 44px.
   reach: {
     position: "absolute",
     insetBlock: 0,
-    insetInline: {
+    insetInlineStart: {
       default: `calc(-1 * ${space["1"]})`,
-      [media.pointerCoarse]: `calc((${size.sidebarCardGap} - ${size.tapTarget}) / 2)`,
+      [media.pointerCoarse]: `calc(${size.sidebarCardGap} - ${size.tapTarget} / 2)`,
+    },
+    insetInlineEnd: {
+      default: `calc(-1 * (${size.sidebarCardGap} + ${space["1"]}))`,
+      [media.pointerCoarse]: `calc(-1 * ${size.tapTarget} / 2)`,
     },
   },
 });
@@ -715,6 +830,7 @@ const handleLook = ({
   still: boolean;
 }) =>
   stylex.props(
+    gutterMarker,
     styles.handle,
     !measured && styles.handleGuess,
     covered && cover === "docked" && styles.handleGone,
@@ -805,6 +921,15 @@ interface SideProps {
   float: ReturnType<typeof useFloat>;
 }
 
+/** Whether the panels stand beside the page, at rest or coming and going, as no card of their own:
+ * not over the page, not on their way to or from full screen or a window. */
+const dockedOf = (over: boolean, cover: Cover, floatMoving: boolean) =>
+  !over && cover === "docked" && !floatMoving;
+
+/** The docked panels' open margin (`docked`), with the CSS's guess before the column is measured. */
+const openLook = (docked: boolean, measured: boolean) =>
+  docked ? [styles.docked, !measured && styles.dockedGuess] : [];
+
 /** What stands in the panels' side: their card, held at its final width while the side moves. */
 const PanelsCard = ({
   panels,
@@ -824,6 +949,7 @@ const PanelsCard = ({
   const over = covered || crowded || float.on;
   // Full screen by the host's word (not for want of room): their place moves as one movement.
   const moving = !crowded && cover !== "docked";
+  const docked = dockedOf(over, cover, float.moving);
   return (
     <div {...stylex.props(styles.hold(shown), over && styles.holdFree)}>
       {given && (
@@ -836,6 +962,7 @@ const PanelsCard = ({
             styles.panels,
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
+            ...openLook(docked, measured),
             styles.panelsUnderRow,
             aside && styles.panelsAside,
             // The phone's leaving first, then the wide one: the phone's sets no opacity on a wide
@@ -849,7 +976,7 @@ const PanelsCard = ({
         >
           <PanelPlaceContext value={float.value}>{panels}</PanelPlaceContext>
           <CardLine />
-          {headLine && (
+          {headLine && !docked && (
             <span
               aria-hidden="true"
               data-slot="app-shell-panels-head-line"
@@ -1031,6 +1158,8 @@ export const Panels = ({
           {/* Its wider reach for a pointer only while there is something to resize: with no panels
               the gutter is the window's margin, and the reach stood 4px past the window (F80). */}
           {still && <span aria-hidden="true" {...stylex.props(styles.reach)} />}
+          <span aria-hidden="true" {...stylex.props(styles.seam)} />
+          <span aria-hidden="true" {...stylex.props(styles.grip)} />
         </ResizableHandlePrimitive>
         <ResizablePanelPrimitive
           ref={side}

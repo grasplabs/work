@@ -13,7 +13,7 @@ import {
 import type { PendingRequests } from "../activity/pending.tsx";
 import { formatTime, personName } from "../directory.ts";
 
-// What a permission request asks, in full, under an Inbox approval's
+// What a permission request asks, in full, under a Home card's
 // Details, or on a trigger's ask to start its workflow: who asks, for
 // what, on what, and since when.
 

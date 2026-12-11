@@ -14,13 +14,18 @@ import {
 } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
-import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
+import {
+  boxOf,
+  ChatConversation,
+  chatColumn,
+  ChatFooter,
+} from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
+import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
-import { reading } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // a borderless top row, renamed where it stands or from the chat's menu
@@ -78,18 +83,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // One reading column in the middle: the thread over the box.
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    width: "100%",
-    maxWidth: reading.width,
-    marginInline: "auto",
-    paddingBlockStart: space["2"],
-    paddingInline: space["4"],
-  },
 });
 
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
@@ -133,7 +126,11 @@ export const ChatPage = ({
   // As the person's list has it until the page's own read answers.
   const listed = useChatList().chats.find(({ id }) => id === chatId);
   // Renamed since, or named by its agent once a turn ended: the newer name.
-  const name = summary?.title ?? title ?? listed?.title ?? words.title;
+  const known = summary?.title ?? title ?? listed?.title;
+  // Opened by Chat's start as it started the chat: its title comes in
+  // (chat-title.tsx), never its first question shown and then swapped.
+  const { stage, seed } = useTitleStage(chatId, known);
+  const name = known ?? seed ?? words.title;
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const uiWords = useI18n();
@@ -153,18 +150,22 @@ export const ChatPage = ({
         {...stylex.props(styles.header, away && styles.headerWithTrigger)}
       >
         <div {...stylex.props(styles.title)}>
-          <InlineEdit
-            aria-label={uiWords.appShell.rename}
-            editing={renaming}
-            errorText={errorText}
-            maxLength={maxLength}
-            onEditingChange={setRenaming}
-            onSubmit={handleRename}
-            value={name}
-            variant="popup"
-          >
-            <span {...stylex.props(styles.titleText)}>{name}</span>
-          </InlineEdit>
+          {stage === "named" ? (
+            <InlineEdit
+              aria-label={uiWords.appShell.rename}
+              editing={renaming}
+              errorText={errorText}
+              maxLength={maxLength}
+              onEditingChange={setRenaming}
+              onSubmit={handleRename}
+              value={name}
+              variant="popup"
+            >
+              <span {...stylex.props(styles.titleText)}>{name}</span>
+            </InlineEdit>
+          ) : (
+            <ChatTitleComing name={name} stage={stage} />
+          )}
         </div>
         {summary === undefined ? null : (
           <div {...stylex.props(styles.actions)}>
@@ -179,7 +180,7 @@ export const ChatPage = ({
           </div>
         )}
       </header>
-      <section aria-label={name} {...stylex.props(styles.column)}>
+      <section aria-label={name} {...stylex.props(chatColumn.column)}>
         {ours ? (
           <>
             <ChatConversation

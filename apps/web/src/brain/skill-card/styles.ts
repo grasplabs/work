@@ -1,8 +1,8 @@
-// The skill card's look: a white card, a sage pocket in its matte, the miniature sheet tucked in
-// it and cropped by the pocket's foot, and the words under it. Every value is one of Damsko's
-// tokens or the card's own (skill-card.stylex.ts); every move is a motionVars time (0s with
-// reduced motion), and nothing moves under reduced motion. A move under the pointer is made only on
-// the card's open button (its press reaches over the card), never on the "…".
+// The skill card's look: a white card, a pocket in its matte on the card ground, the miniature
+// sheet tucked in it and cropped by the pocket's foot, and the words under it. Every value is one
+// of Damsko's tokens or the card's own (skill-card.stylex.ts); every move is a motionVars time (0s
+// with reduced motion), and nothing moves under reduced motion. A move under the pointer is made
+// only on the card's open button (its press reaches over the card), never on the "…".
 import {
   colors,
   duration,
@@ -59,16 +59,17 @@ export const styles = stylex.create({
     },
     outlineOffset: size.ringOffset,
   },
-  proposedCard: {
+  draftCard: {
     boxShadow: {
-      default: skillCard.proposedEdge,
+      default: skillCard.draftEdge,
       ":has([data-card-open]:hover)": {
-        default: skillCard.proposedEdge,
+        default: skillCard.draftEdge,
         [media.hover]: skillCard.lift,
       },
     },
   },
-  // The pocket in its matte: the sheet stands in it, cropped by its foot.
+  // The pocket in its matte, on the card ground (CardBackdrop): the sheet stands in it, cropped by
+  // its foot.
   pocket: {
     position: "relative",
     isolation: "isolate",
@@ -76,11 +77,6 @@ export const styles = stylex.create({
     aspectRatio: skillCard.ratio,
     width: "100%",
     borderRadius: skillCard.pocketCorner,
-    // Longhands, each its own layer: a shorthand holding a custom property of several layers and
-    // their sizes is dropped whole where any part of it fails, and left the pocket white.
-    backgroundColor: skillCard.pocketTint,
-    backgroundImage: skillCard.pocketDots,
-    backgroundSize: skillCard.pocketTile,
     // Its rim and the shade at its foot, over the sheet.
     "::after": {
       content: "''",
@@ -91,12 +87,6 @@ export const styles = stylex.create({
       pointerEvents: "none",
       boxShadow: skillCard.pocketRim,
     },
-  },
-  proposedPocket: {
-    backgroundColor: skillCard.proposedTint,
-    backgroundImage: skillCard.proposedHatch,
-    // The hatch repeats on its own; a tile would break its lines at each tile's edge.
-    backgroundSize: "auto",
   },
   // An earlier version's sheet: a 1px edge behind the top one, fanning up under the pointer.
   edge: {
@@ -178,23 +168,10 @@ export const styles = stylex.create({
     minHeight: 0,
     maskImage: `linear-gradient(${colors.foreground} 62%, transparent 98%)`,
   },
-  // A proposed skill's sheet: dashed tracing paper, not yet the skill's own.
-  tracing: {
-    backgroundColor: skillCard.tracing,
-    boxShadow: "none",
+  // A draft's sheet: still crisp white paper, its edge dashed in amber, not yet the skill's own.
+  draftSheet: {
     borderStyle: "dashed",
-    borderColor: skillCard.tracingLine,
-  },
-  // A draft's stamp: an empty circle in the sheet's corner.
-  stamp: {
-    position: "absolute",
-    insetBlockStart: space[2],
-    insetInlineEnd: space[2],
-    width: "18px",
-    height: "18px",
-    borderRadius: "50%",
-    boxShadow: `inset 0 0 0 1px ${skillCard.tracingLine}`,
-    backgroundImage: `radial-gradient(circle, transparent 55%, color-mix(in oklab, ${colors.mint} 50%, transparent) 56%)`,
+    borderColor: skillCard.draftLine,
   },
   label: {
     fontFamily: font.mono,
@@ -203,6 +180,9 @@ export const styles = stylex.create({
     letterSpacing: "0.06em",
     textTransform: "uppercase",
     color: colors.mutedForeground,
+  },
+  draftLabel: {
+    color: colors.warning,
   },
   miniHeading: {
     marginBlockStart: "3px",
@@ -246,13 +226,6 @@ export const styles = stylex.create({
       borderRadius: "50%",
       backgroundColor: colors.pine,
       opacity: 0.7,
-    },
-  },
-  hollowBullet: {
-    "::before": {
-      backgroundColor: "transparent",
-      boxShadow: `inset 0 0 0 0.7px ${colors.pine}`,
-      opacity: 1,
     },
   },
   prose: {
@@ -317,6 +290,11 @@ export const styles = stylex.create({
       borderRadius: skillCard.corner,
     },
   },
+  // A draft's state, or a skill retiring, as a pill beside the title; it never shrinks.
+  status: {
+    display: "inline-flex",
+    flexShrink: 0,
+  },
   // The "…" stands over the open button's reach, its own press, whole under the pointer or focus.
   more: {
     position: "relative",
@@ -363,8 +341,8 @@ export const styles = stylex.create({
       "@container (width >= 64rem)": "repeat(4, minmax(0, 1fr))",
     },
     "--skill-card-side": { default: "0", "@container (width >= 28rem)": "1" },
-    columnGap: space[5],
-    rowGap: space[6],
+    columnGap: space[4],
+    rowGap: space[5],
   },
   empty: {
     gridColumn: "1 / -1",

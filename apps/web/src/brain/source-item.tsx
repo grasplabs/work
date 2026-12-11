@@ -55,7 +55,8 @@ export interface Source {
   noteId?: string;
 }
 
-const kindIcons: Record<SourceKind, IconData> = {
+/** Each kind's mark. */
+export const kindIcons: Record<SourceKind, IconData> = {
   file: FileIcon,
   web: Globe2Icon,
   record: FileInvoiceIcon,

@@ -112,6 +112,12 @@ export const users = sqliteTable(
      * (members.ts `retryDisconnects`).
      */
     disconnectedAt: timestamp("disconnected_at"),
+    /**
+     * What stands behind their Chat's start, as they chose it in Settings ›
+     * Appearance (own-backdrop.ts), as one word, `backdrop:pattern:tone`
+     * (@grasp-os/shared/backdrop); null until they choose.
+     */
+    backdrop: text(),
   },
   // The removed people, newest first (person-erasure.ts), and those whose
   // disconnect the clock retries (members.ts), without reading everyone.
@@ -3508,6 +3514,137 @@ export const notifications = sqliteTable(
     uniqueIndex("notifications_gap_idx")
       .on(table.personId, table.gapId)
       .where(sql`gap_id IS NOT NULL`),
+  ]
+);
+
+/**
+ * What a person set aside of what waits on them (waiting-rpc.ts): an item
+ * of their feed, by its ID there, snoozed until a time or dismissed. Only
+ * theirs, never read for anyone else. A snooze that ran out, and any row
+ * last changed over 30 days ago, goes the next time they read or write
+ * here; at most `homeItemLimits.maxStoredStatesPerUser` are kept a person.
+ */
+export const homeItemState = sqliteTable(
+  "home_item_state",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    status: text("status", { enum: ["snoozed", "dismissed"] }).notNull(),
+    /** Until when a snoozed item stays aside; null for a dismissed one. */
+    snoozeUntil: timestamp("snooze_until"),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.itemId] }),
+    index("idx_home_item_state_user_status").on(
+      table.userId,
+      table.status,
+      table.snoozeUntil
+    ),
+    check(
+      "home_item_state_status_check",
+      sql`status IN ('snoozed', 'dismissed')`
+    ),
+  ]
+);
+
+/**
+ * What each person chose for their Home brief (home-brief-rpc.ts): the
+ * connections it may read (a JSON array of connection IDs; empty for all
+ * they reach), and what it should look for and leave out (each a JSON
+ * array of their own short rules). Only theirs, never read for anyone else.
+ */
+export const homePreferences = sqliteTable("home_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  enabledConnectionIds: text("enabled_connection_ids").notNull(),
+  focusRules: text("focus_rules").notNull(),
+  muteRules: text("mute_rules").notNull(),
+  updatedAt: timestamp("updated_at").notNull(),
+});
+
+/**
+ * Each person's latest Home brief run (home-brief-rpc.ts), one row a
+ * person: the company day it is of, whether it runs, is ready or failed,
+ * and the brief's summary. Claimed by compare-and-set on its status and
+ * start, so two refreshes never both run one; `last_refresh_at` is when a
+ * run last finished ready, which the refresh cooldown goes by.
+ */
+export const homeBriefRuns = sqliteTable(
+  "home_brief_runs",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The company's day (`YYYY-MM-DD` in its time zone) the run is of. */
+    dayKey: text("day_key").notNull(),
+    status: text("status", { enum: ["running", "ready", "failed"] }).notNull(),
+    summaryText: text("summary_text"),
+    startedAt: timestamp("started_at").notNull(),
+    finishedAt: timestamp("finished_at"),
+    lastRefreshAt: timestamp("last_refresh_at"),
+  },
+  () => [
+    check(
+      "home_brief_runs_status_check",
+      sql`status IN ('running', 'ready', 'failed')`
+    ),
+  ]
+);
+
+/**
+ * The notices a person's Home brief wrote for a company day
+ * (home-brief-writer.ts): informational only, as anything the brief's
+ * turn would change waits in connect as a held write. Theirs alone, with
+ * what they set aside of each and their feedback. Kept 30 days.
+ */
+export const homeBriefCards = sqliteTable(
+  "home_brief_cards",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dayKey: text("day_key").notNull(),
+    kind: text("kind", { enum: ["notice"] }).notNull(),
+    /** The connection it was read through, as the person reached it then. */
+    connectionId: text("connection_id"),
+    /** Its connection's catalog entry (`HomeItemSource.id`), as named then. */
+    sourceId: text("source_id").notNull(),
+    sourceName: text("source_name").notNull(),
+    sourceLogo: text("source_logo"),
+    sourceAccount: text("source_account"),
+    /** An http(s) link to what it is about, at its source. */
+    sourceUrl: text("source_url"),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    payloadJson: text("payload_json").notNull(),
+    status: text("status", { enum: ["open", "snoozed", "dismissed"] })
+      .notNull()
+      .default("open"),
+    snoozeUntil: timestamp("snooze_until"),
+    feedback: text("feedback", { enum: ["up", "down"] }),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_home_brief_cards_user_day").on(
+      table.userId,
+      table.dayKey,
+      table.status
+    ),
+    check("home_brief_cards_kind_check", sql`kind IN ('notice')`),
+    check(
+      "home_brief_cards_status_check",
+      sql`status IN ('open', 'snoozed', 'dismissed')`
+    ),
+    check(
+      "home_brief_cards_feedback_check",
+      sql`feedback IS NULL OR feedback IN ('up', 'down')`
+    ),
   ]
 );
 

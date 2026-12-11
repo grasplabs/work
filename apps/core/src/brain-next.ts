@@ -78,6 +78,7 @@ import type {
   MemoryChangeOutcome,
   MemoryId,
   MemoryType,
+  SourceList,
   NewEntity,
   ExportStatus,
   Finding,
@@ -2059,44 +2060,87 @@ export const readableConnectionsOf = async (
   );
 };
 
+/** The producers whose sources are keyed under a connection's ID, then "/". */
+const keyedByConnection: ReadonlySet<ProducerKind> = new Set<ProducerKind>([
+  "capture",
+  "sync",
+]);
+
+/**
+ * What a listing of sources is narrowed to: the producers among those the
+ * Sources page lists (`listedKinds`), one store (`own`: what is the
+ * reader's alone; `shared`: what others may read too), and what was read
+ * or synced through one connection (`keyedByConnection`). Each left out
+ * narrows nothing.
+ */
+const sourcesFilterSchema = z.strictObject({
+  producers: z
+    .array(z.enum(listedKinds))
+    .min(1)
+    .max(listedKinds.length)
+    .optional(),
+  scope: z.enum(["own", "shared"]).optional(),
+  connectionId: connectionIdSchema.optional(),
+});
+export type SourcesFilter = z.infer<typeof sourcesFilterSchema>;
+
+/** The key prefixes `filter` lists: one per producer, under its connection when it names one. */
+const prefixesOf = ({ producers, connectionId }: SourcesFilter): string[] => {
+  const kinds = [...new Set(producers ?? listedKinds)];
+  return connectionId === undefined
+    ? kinds.map((kind) => `${kind}:`)
+    : kinds
+        .filter((kind) => keyedByConnection.has(kind))
+        .map((kind) => `${kind}:${connectionId}/`);
+};
+
+/** A listing of no source. */
+const noneListed = (): SourceList => ({ sources: [], more: false });
+
 /**
  * A page of the sources the member `personId` may read, of every
  * producer's kind (never an instruction file), newest first by when their
- * current version was added, after `after` when given: what they may not
- * read takes no place in it. Of the shared store and their own, merged as
- * one store holding both would list them (`sourcesAcross`); the shared
- * one's alone while their own store fails (`ownOr`). Refused once they
- * are no longer a member.
+ * current version was added, after `after` when given, narrowed to
+ * `filter`: what they may not read takes no place in it. Of the shared
+ * store and their own, merged as one store holding both would list them
+ * (`sourcesAcross`); the shared one's alone while their own store fails
+ * (`ownOr`); one alone when `filter.scope` names it, which never reads
+ * the other. Refused once they are no longer a member.
  */
 export const listSourcesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  { after }: { after?: SourcesAfter } = {}
+  { after, filter = {} }: { after?: SourcesAfter; filter?: SourcesFilter } = {}
 ): Promise<SourcePage> => {
   const from =
     after === undefined ? undefined : checked(sourcesAfterSchema, after);
+  const narrowedTo = checked(sourcesFilterSchema, filter);
   const reader = await personReaderOf(env, personId);
+  const prefixes = prefixesOf(narrowedTo);
+  // A connection's ID among producers none of which is keyed by one: none.
+  if (prefixes.length === 0) {
+    return { sources: [], next: null };
+  }
   const request = {
     reader,
-    prefixes: listedKinds.map((kind) => `${kind}:`),
+    prefixes,
     ...(from === undefined
       ? {}
       : { after: { addedAt: from.addedAt, source: sourceKeyOf(from.source) } }),
   };
   const { sources, more } = sourcesAcross(
     await Promise.all([
-      brain(env).listSources(request),
-      ownOr(
-        async () =>
-          (await ownBrainOf(env, reader)?.listSources(request)) ?? {
-            sources: [],
-            more: false,
-          },
-        {
-          sources: [],
-          more: false,
-        }
-      ),
+      narrowedTo.scope === "own"
+        ? noneListed()
+        : brain(env).listSources(request),
+      narrowedTo.scope === "shared"
+        ? noneListed()
+        : ownOr(
+            async () =>
+              (await ownBrainOf(env, reader)?.listSources(request)) ??
+              noneListed(),
+            noneListed()
+          ),
     ])
   );
   const listed = sources.map(
@@ -5487,8 +5531,76 @@ const liveNamed = async (
     : { ...plain, name: shared.name, borrowed: true };
 };
 
-const entitiesWantedSchema = z.strictObject({
-  kind: z.enum(entityKinds),
+/**
+ * Most entities a page of the shelf holds (`shelfAs`): each is read whole
+ * for its card, so a page is a screen's worth, never a store's.
+ */
+const shelfPageSize = 24;
+
+/** Most statements a card of the shelf shows of its entity. */
+const shelfPreviewMemories = 3;
+
+/**
+ * An entity on the person's shelf (`shelfAs`), as `StoredEntity` names it,
+ * with its card: whether it is the person themselves (`ownEntityIdAs`),
+ * how many memories about it are current for them, the first few of those
+ * statements, in the store's order, and whether sources disagree on a
+ * fact of it that nobody settled yet as they may see it (`contested`: a
+ * confirmation settles it, its sides staying current). Read as they may
+ * read it, alone.
+ */
+export interface ShelfEntity extends StoredEntity {
+  you: boolean;
+  count: number;
+  preview: string[];
+  contested: boolean;
+}
+
+/**
+ * `entity`'s card, as `reader` may read it in `store`: its current
+ * memories they may read, every page read at the first page's moment, so
+ * nothing hidden from them is counted, shown or makes it contested.
+ */
+const shelvedOf = async (
+  store: Brain,
+  reader: PersonReader,
+  entity: StoredEntity,
+  you: boolean
+): Promise<ShelfEntity> => {
+  let count = 0;
+  // The one-value attributes sources disagree on, and those a person
+  // settled: a confirmation stands beside the sides, which stay current.
+  const disputed = new Set<string>();
+  const settled = new Set<string>();
+  const preview: string[] = [];
+  let after: MemoriesCursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page after the last
+    const page = await store.readMemories({
+      entity: entity.id,
+      reader,
+      ...(after === undefined ? {} : { after }),
+    });
+    for (const memory of page.memories) {
+      count += 1;
+      if (memory.contested && memory.attribute !== null) {
+        disputed.add(memory.attribute);
+        if (memory.confirmed !== null) {
+          settled.add(memory.attribute);
+        }
+      }
+      if (preview.length < shelfPreviewMemories) {
+        preview.push(memory.statement);
+      }
+    }
+    after = page.more ? page.next : undefined;
+  } while (after !== undefined);
+  const contested = [...disputed].some((attribute) => !settled.has(attribute));
+  return { ...entity, you, count, preview, contested };
+};
+
+const shelfWantedSchema = z.strictObject({
+  search: memoryText(valueMaxLength).optional(),
   from: z
     .strictObject({
       store: memoryStoreSchema,
@@ -5498,36 +5610,80 @@ const entitiesWantedSchema = z.strictObject({
 });
 
 /**
- * A page of the entities of `kind` the member `personId` may see, their
- * own store's first, then the shared one's, each in the order the store
- * finds them, from `from`. Refused once they are no longer a member.
+ * A page of the member `personId`'s shelf: the entities they may see, of
+ * every kind, matching `search` when given (the Brain's `findEntities`:
+ * their names, and what memories they may read say), their own store's
+ * first, then the shared one's, each in the order the store finds them,
+ * from `from`, each with its card (`ShelfEntity`). Unsearched, the person
+ * themselves leads the first page, once they said anything about
+ * themselves, and no later one. Refused once they are no longer a member.
  */
-export const entitiesAs = async (
+export const shelfAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   wanted:
-    | { kind: EntityKind; from?: StorePlace<EntitiesCursor> }
+    | { search?: string; from?: StorePlace<EntitiesCursor> }
     | Readonly<Record<string, unknown>>
-): Promise<AcrossStores<StoredEntity, EntitiesCursor>> => {
-  const { kind, from } = checked(entitiesWantedSchema, wanted);
+): Promise<AcrossStores<ShelfEntity, EntitiesCursor>> => {
+  const { search, from } = checked(shelfWantedSchema, wanted);
   // The person on their own Brain page: both stores (`"person"` reach).
   const reader = await personReaderOf(env, personId);
-  return await acrossStores(from, async (store, after) => {
-    const found = await storeNamed(env, reader, store).findEntities({
+  const own = ownBrain(env, reader.person);
+  const yours = await ownOr(async () => await own.ownEntity({ reader }), null);
+  const isYou = (store: MemoryStoreName, id: EntityId): boolean =>
+    store === "own" && id === yours;
+  // Unsearched, the person themselves stands first, alone of the listing.
+  const pinned = search === undefined && yours !== null;
+  const page = await acrossStores(from, async (name, after) => {
+    const store = storeNamed(env, reader, name);
+    const found = await store.findEntities({
       reader,
-      kind,
+      limit: shelfPageSize,
+      ...(search === undefined ? {} : { search }),
       ...(after === undefined ? {} : { after }),
     });
+    const listed = found.entities.filter(
+      ({ id }) => !(pinned && isYou(name, id))
+    );
     return {
       items: await Promise.all(
-        found.entities.map(
-          async (each) => await liveNamed(env, reader, store, each)
+        listed.map(
+          async (each) =>
+            await shelvedOf(
+              store,
+              reader,
+              await liveNamed(env, reader, name, each),
+              isYou(name, each.id)
+            )
         )
       ),
       more: found.more,
       next: found.next,
     };
   });
+  if (!pinned || from !== undefined || yours === null) {
+    return page;
+  }
+  const you = await ownOr(
+    async () => await own.readEntity({ entity: yours, reader }),
+    null
+  );
+  if (you === null) {
+    return page;
+  }
+  const shelved = await ownOr(
+    async () =>
+      await shelvedOf(
+        own,
+        reader,
+        { store: "own", ...you, unreadable: false, borrowed: false },
+        true
+      ),
+    null
+  );
+  return shelved === null
+    ? page
+    : { items: [shelved, ...page.items], next: page.next };
 };
 
 const entityRefSchema = z.strictObject({
@@ -5910,6 +6066,86 @@ export const correctAs = async (
     throw erasedAs(error);
   }
   return saved;
+};
+
+const addingSchema = z.strictObject({
+  about: entityRefSchema,
+  type: z.enum(memoryTypes).default("fact"),
+  attribute: z.enum(attributeNames).optional(),
+  value: memoryText(valueMaxLength).optional(),
+  statement: memoryText(statementMaxLength),
+  // Minted once by the page when the person starts writing it.
+  change: z.uuid(),
+});
+
+/** A memory the person adds on their Memories page, as `addAs` takes it. */
+export type Adding = z.input<typeof addingSchema>;
+
+/**
+ * The member `personId` adds a memory on their Memories page, in their
+ * own word (`statement`, its own quote), readable by them alone, in their
+ * own store (`rememberAs`): about `about` as they may see it now, in their
+ * own store by its id, or from the shared one, the entity of theirs that
+ * stands for it, found by its exact identifier alone (`sharedEntityRefOf`,
+ * as `correctAs` finds it), so no name of the shared entity is copied and
+ * nothing of it outlives their access. Of `type` (a fact unless given),
+ * under `attribute` with `value` when given (the Brain's rules refuse one
+ * the entity's kind lacks): what a forgotten memory of theirs said, saved
+ * again by the page's Undo. The person's own entity takes it whatever is
+ * left of it (a forget of its last memory hides it from every read). The
+ * same `change` again answers what it saved; with other content it is
+ * refused (`brain.memory_reused`). Null when the entity isn't one they may
+ * see, alike for one there isn't and one of theirs whose every memory they
+ * forgot. Refused once they are no longer a member.
+ */
+export const addAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  adding: Adding | Readonly<Record<string, unknown>>
+): Promise<RememberedMemory | null> => {
+  const { about, change, ...memory } = checked(addingSchema, adding);
+  const reader = await personReaderOf(env, personId);
+  const own = ownBrain(env, reader.person);
+  let entity: Entity | null;
+  let yours: EntityId | null;
+  try {
+    [entity, yours] = await Promise.all([
+      storeNamed(env, reader, about.store).readEntity({
+        entity: about.id,
+        reader,
+      }),
+      about.store === "own" ? own.ownEntity({ reader }) : null,
+    ]);
+  } catch (error) {
+    throw erasedAs(error);
+  }
+  let aboutThem: Remembered["about"] | undefined;
+  if (yours !== null && yours === about.id) {
+    // The person themselves, also once every memory about them was
+    // forgotten, which no read sees: their own entity is never lost.
+    aboutThem = { kind: "person", own: true };
+  } else if (entity !== null) {
+    aboutThem =
+      about.store === "own"
+        ? { id: entity.id, kind: entity.kind }
+        : { kind: entity.kind, identifiers: [sharedEntityRefOf(entity.id)] };
+  }
+  if (aboutThem === undefined) {
+    return null;
+  }
+  try {
+    return await rememberAs(env, personId, {
+      change: `add:${change}`,
+      about: aboutThem,
+      ...memory,
+      quote: memory.statement,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === changeReused) {
+      throw brainMemoryErrors.create("brain.memory_reused");
+    }
+    throw error;
+  }
 };
 
 // Sharing a memory (GRA-1815, threat model on the issue): a person

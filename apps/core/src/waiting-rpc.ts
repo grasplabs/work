@@ -13,23 +13,36 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
+  dismissItemSchema,
+  homeItemIdSchema,
+  homeItemLimits,
+  reopenItemSchema,
+  snoozeItemSchema,
   waitingErrors,
   waitingParts,
   waitingVerdictSchema,
 } from "@grasp-os/shared/waiting";
 import type {
+  HomeItemSource,
+  HomeItemStateEntry,
   StoppedEventsItem,
   WaitingApi,
   WaitingFeed,
   WaitingItem,
+  WaitingKind,
   WaitingPart,
   WaitingSettled,
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
+import { waitUntil } from "cloudflare:workers";
+import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
 import type { ConnectionsRpc } from "./connections.ts";
+import { homeItemState } from "./db/core/schema.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -55,6 +68,13 @@ import type { WorkflowResourcesRpc } from "./workflow-resources-rpc.ts";
 // who answers for its App; a share of a skill on the organization's
 // admins. Not audited: reading it shows a person what
 // they may already see, as the parts do.
+//
+// The one thing it keeps is what each person set aside of their own feed
+// (`home_item_state`): an item snoozed until a time, or a notice
+// dismissed, by the item's ID. Only theirs, by the session's person, and
+// it settles nothing: what the item is about still waits until settled
+// through its own call. Not audited either: it changes nothing anyone but
+// that person sees.
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
@@ -65,7 +85,7 @@ export interface WaitingSources {
   permissions: PermissionsRpc;
   apps: AppsRpc;
   notifications: NotificationsRpc;
-  connections: ConnectionsRpc;
+  connections: Pick<ConnectionsRpc, "list" | "catalog">;
   decisions: DecisionsRpc;
   heldStarts: HeldStartsRpc;
   /** Independent workflows' bindings that wait on an admin (`workflowResources.pendingBindings`). */
@@ -450,22 +470,228 @@ const ordered = (items: WaitingItem[], readAt: string): WaitingItem[] =>
       a.id.localeCompare(b.id)
   );
 
+/**
+ * The person's connections and the catalog, each asked of connect at most
+ * once for one read of the feed, however many parts need them.
+ */
+const askedOnce = (
+  connections: WaitingSources["connections"]
+): WaitingSources["connections"] => {
+  let listed: ReturnType<typeof connections.list> | undefined;
+  let catalog: ReturnType<typeof connections.catalog> | undefined;
+  return {
+    list: async () => await (listed ??= connections.list()),
+    catalog: async () => await (catalog ??= connections.catalog()),
+  };
+};
+
+/** The connection a connector's item is about; undefined for any other item. */
+const connectionOf = (item: WaitingItem): string | undefined => {
+  switch (item.kind) {
+    case "heldWrite": {
+      return item.action.connectionId;
+    }
+    case "unknownOutcome": {
+      return item.outcome.key.connectionId;
+    }
+    case "signInAgain": {
+      return item.connection.id;
+    }
+    case "stoppedEvents":
+    case "droppedEvents": {
+      return item.notification.connection;
+    }
+    case "heldStart":
+    case "permissionRequest":
+    case "openQuestion":
+    case "stoppedSchedule":
+    case "workflowChanged":
+    case "packageNotice":
+    case "appMessage":
+    case "bindingApproval":
+    case "decision":
+    case "skillShare": {
+      return undefined;
+    }
+    default: {
+      return item satisfies never;
+    }
+  }
+};
+
+/**
+ * `items`, each connector's with the connection it is about as the person
+ * may see it (`source`), read only when one is among them. Where the
+ * connections can't be read, the items go without: their part says so.
+ */
+const withSources = async (
+  items: WaitingItem[],
+  connections: WaitingSources["connections"]
+): Promise<WaitingItem[]> => {
+  if (items.every((item) => connectionOf(item) === undefined)) {
+    return items;
+  }
+  try {
+    const [listed, catalog] = await Promise.all([
+      connections.list(),
+      connections.catalog(),
+    ]);
+    const entries = new Map(
+      catalog.entries.map((entry) => [`${entry.source}:${entry.id}`, entry])
+    );
+    const sources = new Map(
+      listed.map((connection): [string, HomeItemSource] => {
+        const entry = entries.get(
+          `${connection.source}:${connection.provider}`
+        );
+        return [
+          connection.id,
+          {
+            id: connection.provider,
+            name: entry?.name ?? connection.name,
+            logo: entry?.logo ?? null,
+            account: connection.accountName,
+          },
+        ];
+      })
+    );
+    return items.map((item) => {
+      const connection = connectionOf(item);
+      const source =
+        connection === undefined ? undefined : sources.get(connection);
+      return source === undefined ? item : { ...item, source };
+    });
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      log.error("waiting.sources_failed", errorFields(error));
+    }
+    return items;
+  }
+};
+
+/** How long a row of what a person set aside is kept after it last changed. */
+const keptStateMs = 30 * 24 * 3_600_000;
+
+/** A row of `home_item_state` that no longer counts: a snooze that ran out, or one too old. */
+const stale = (now: number) =>
+  or(
+    and(
+      eq(homeItemState.status, "snoozed"),
+      or(
+        isNull(homeItemState.snoozeUntil),
+        lte(homeItemState.snoozeUntil, new Date(now))
+      )
+    ),
+    lt(homeItemState.updatedAt, new Date(now - keptStateMs))
+  );
+
+/** Deletes `userId`'s rows that no longer count. */
+const pruned = (db: DrizzleD1Database, userId: string, now: number) =>
+  db
+    .delete(homeItemState)
+    .where(and(eq(homeItemState.userId, userId), stale(now)));
+
+/** As {@link pruned}, logging a failure rather than throwing it. */
+const pruneQuietly = async (
+  db: DrizzleD1Database,
+  userId: string,
+  now: number
+): Promise<void> => {
+  try {
+    await pruned(db, userId, now);
+  } catch (error) {
+    log.warn("home.item_states_prune_failed", errorFields(error));
+  }
+};
+
+/** What `userId` set aside, as of `now`, by item ID; prunes what ran out without waiting for it. */
+const itemStatesOf = async (
+  db: DrizzleD1Database,
+  userId: string,
+  now: number
+): Promise<WaitingFeed["itemStates"]> => {
+  const rows = await db
+    .select({
+      itemId: homeItemState.itemId,
+      status: homeItemState.status,
+      snoozeUntil: homeItemState.snoozeUntil,
+      updatedAt: homeItemState.updatedAt,
+    })
+    .from(homeItemState)
+    .where(eq(homeItemState.userId, userId))
+    .limit(homeItemLimits.maxStoredStatesPerUser);
+  const states: WaitingFeed["itemStates"] = {};
+  let anyStale = false;
+  for (const { itemId, status, snoozeUntil, updatedAt } of rows) {
+    if (updatedAt.getTime() < now - keptStateMs) {
+      anyStale = true;
+    } else if (status === "dismissed") {
+      states[itemId] = { status, updatedAt: updatedAt.toISOString() };
+    } else if (snoozeUntil === null || snoozeUntil.getTime() <= now) {
+      anyStale = true;
+    } else {
+      states[itemId] = {
+        status,
+        snoozeUntil: snoozeUntil.toISOString(),
+        updatedAt: updatedAt.toISOString(),
+      };
+    }
+  }
+  if (anyStale) {
+    // After the answer, best effort: the next read or write prunes again
+    // what this misses.
+    waitUntil(pruneQuietly(db, userId, now));
+  }
+  return states;
+};
+
+/** Every kind of item, to name one in a log by its ID alone. */
+const kinds: Record<WaitingKind, true> = {
+  heldWrite: true,
+  heldStart: true,
+  unknownOutcome: true,
+  permissionRequest: true,
+  openQuestion: true,
+  stoppedSchedule: true,
+  workflowChanged: true,
+  packageNotice: true,
+  stoppedEvents: true,
+  droppedEvents: true,
+  appMessage: true,
+  bindingApproval: true,
+  signInAgain: true,
+  decision: true,
+  skillShare: true,
+};
+
+/** The kind an item's ID names, for a log: never the rest of the ID. */
+const kindOf = (itemId: string): string => {
+  const kind = itemId.slice(0, itemId.indexOf(":"));
+  return Object.hasOwn(kinds, kind) ? kind : "unknown";
+};
+
 /** Everything that waits on `person`, each part read on its own. */
 const feedOf = async (
-  sources: WaitingSources,
+  db: DrizzleD1Database,
+  given: WaitingSources,
   person: Identity
 ): Promise<WaitingFeed> => {
+  const sources = { ...given, connections: askedOnce(given.connections) };
   const reader: Reader = {
     person,
     forMe: { type: "person", userId: person.userId },
     admin: isAdmin(person.role),
   };
-  const read = await Promise.all(
-    waitingParts.map(
-      async (part) =>
-        await readPart(part, async () => await parts[part](sources, reader))
-    )
-  );
+  const now = Date.now();
+  const [read, itemStates] = await Promise.all([
+    Promise.all(
+      waitingParts.map(
+        async (part) =>
+          await readPart(part, async () => await parts[part](sources, reader))
+      )
+    ),
+    itemStatesOf(db, person.userId, now),
+  ]);
   const readAt = new Date().toISOString();
   const items: WaitingItem[] = [];
   const unread: WaitingFeed["unread"] = [];
@@ -480,19 +706,35 @@ const feedOf = async (
   }
   return {
     readAt,
-    items: ordered(items, readAt),
+    items: ordered(await withSources(items, sources.connections), readAt),
+    itemStates,
     unread,
     unreadNotifications: notifications?.unreadNotifications ?? 0,
   };
 };
 
+/** The item an input to set one aside names, or `waiting.invalid_item`. */
+const itemIdOf = (input: unknown): string => {
+  const parsed = homeItemIdSchema.safeParse(
+    typeof input === "object" && input !== null && "itemId" in input
+      ? input.itemId
+      : undefined
+  );
+  if (!parsed.success) {
+    throw waitingErrors.create("waiting.invalid_item");
+  }
+  return parsed.data;
+};
+
 /** What the person may do about what waits on them. */
 export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
+  readonly #db: DrizzleD1Database;
   readonly #check: SessionCheck;
   readonly #sources: WaitingSources;
 
-  constructor(check: SessionCheck, sources: WaitingSources) {
+  constructor(env: Env, check: SessionCheck, sources: WaitingSources) {
     super();
+    this.#db = drizzle(env.DB);
     this.#check = check;
     this.#sources = sources;
   }
@@ -500,8 +742,123 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   async list(): Promise<WaitingFeed> {
     return await withPerson(
       this.#check,
-      async (person) => await feedOf(this.#sources, person)
+      async (person) => await feedOf(this.#db, this.#sources, person)
     );
+  }
+
+  async snooze(
+    input: z.input<typeof snoozeItemSchema>
+  ): Promise<HomeItemStateEntry> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const itemId = itemIdOf(input);
+      const parsed = snoozeItemSchema.safeParse(input);
+      const now = Date.now();
+      const until = parsed.success
+        ? Date.parse(parsed.data.snoozeUntil)
+        : Number.NaN;
+      if (
+        Number.isNaN(until) ||
+        until < now + homeItemLimits.minSnoozeMs ||
+        until > now + homeItemLimits.maxSnoozeMs
+      ) {
+        throw waitingErrors.create("waiting.invalid_snooze");
+      }
+      await this.#set(userId, itemId, now, until);
+      log.info("home.item_snoozed", { userId, itemKind: kindOf(itemId) });
+      return {
+        status: "snoozed",
+        snoozeUntil: new Date(until).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+      };
+    });
+  }
+
+  async dismiss(
+    input: z.input<typeof dismissItemSchema>
+  ): Promise<HomeItemStateEntry> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const itemId = itemIdOf(input);
+      // Its kind one of the notices (`dismissibleWaitingKinds`), and the
+      // one its ID names.
+      const parsed = dismissItemSchema.safeParse(input);
+      if (!parsed.success || !itemId.startsWith(`${parsed.data.kind}:`)) {
+        throw waitingErrors.create("waiting.not_dismissible");
+      }
+      const { kind } = parsed.data;
+      const now = Date.now();
+      await this.#set(userId, itemId, now, null);
+      // Every dismissible kind is a notification: read once dismissed, so
+      // the count of unread ones agrees. Best effort, as it is dismissed
+      // already: one gone since is read enough.
+      try {
+        await this.#sources.notifications.markRead(
+          [itemId.slice(kind.length + 1)],
+          new Date(now).toISOString()
+        );
+      } catch (error) {
+        if (!isExpectedError(error)) {
+          log.error("home.item_dismissed_unread", errorFields(error));
+        }
+      }
+      log.info("home.item_dismissed", { userId, itemKind: kind });
+      return { status: "dismissed", updatedAt: new Date(now).toISOString() };
+    });
+  }
+
+  async reopen(input: z.input<typeof reopenItemSchema>): Promise<void> {
+    await withPerson(this.#check, async ({ userId }) => {
+      const parsed = reopenItemSchema.safeParse(input);
+      if (!parsed.success) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      const { itemId } = parsed.data;
+      await this.#db
+        .delete(homeItemState)
+        .where(
+          and(
+            eq(homeItemState.userId, userId),
+            eq(homeItemState.itemId, itemId)
+          )
+        );
+      log.info("home.item_reopened", { userId, itemKind: kindOf(itemId) });
+    });
+  }
+
+  /**
+   * Sets `itemId` aside for `userId` (snoozed until `until`, or dismissed
+   * for null), once what ran out is pruned, and only while they keep
+   * fewer than the most of other items: the check is part of the write.
+   */
+  async #set(
+    userId: string,
+    itemId: string,
+    now: number,
+    until: number | null
+  ): Promise<void> {
+    const db = this.#db;
+    const status = until === null ? "dismissed" : "snoozed";
+    const [, written] = await db.batch([
+      pruned(db, userId, now),
+      db
+        .insert(homeItemState)
+        .select(
+          sql`SELECT ${userId}, ${itemId}, ${status}, ${until}, ${now} WHERE (
+            SELECT count(*) FROM ${homeItemState}
+            WHERE ${homeItemState.userId} = ${userId} AND ${homeItemState.itemId} <> ${itemId}
+          ) < ${homeItemLimits.maxStoredStatesPerUser}`
+        )
+        .onConflictDoUpdate({
+          target: [homeItemState.userId, homeItemState.itemId],
+          set: {
+            status,
+            snoozeUntil: until === null ? null : new Date(until),
+            updatedAt: new Date(now),
+          },
+        }),
+    ]);
+    if (written.meta.changes === 0) {
+      throw waitingErrors.create("waiting.state_limit_reached");
+    }
   }
 
   async settle(verdict: WaitingVerdict): Promise<WaitingSettled> {

@@ -1933,26 +1933,16 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("keeps Grasp's chat open beside it, about the App, with no way to close it", async () => {
+  it("offers a way to close Grasp's chat beside the App", async () => {
     await opened(fakeApps().apps, builder, "chat-kept-open");
-    await settled();
-    const shown = askable();
-    // Its shortcut, which closes it elsewhere.
-    await act(async () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true })
-      );
-      await Promise.resolve();
-    });
     await settled();
 
     expect({
-      shown,
-      after: askable(),
+      shown: askable(),
       close: [...document.querySelectorAll("button")].some(
         (each) => nameOf(each) === "Close"
       ),
-    }).toStrictEqual({ shown: true, after: true, close: false });
+    }).toStrictEqual({ shown: true, close: true });
   });
 
   it("asks about the App: each question carries it, named on the band above the box", async () => {

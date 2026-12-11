@@ -37,7 +37,7 @@ import {
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -174,13 +174,11 @@ const styles = stylex.create({
     padding: space[6],
     backgroundColor: colors.muted,
   },
-  // The first build, filling the preview's place; on a phone, its line
-  // clear of the chat's box at the page's foot (frame/app-frame.tsx).
+  // The first build, filling the preview's place.
   building: {
     display: "flex",
     flexGrow: 1,
     minHeight: 0,
-    paddingBlockEnd: { default: 0, [media.maxSm]: space[8] },
   },
   // Where App building stands: the whole room, its own grid inside (a
   // layout only places it, never sets how it lays itself out).
@@ -266,7 +264,7 @@ const MoreMenu = ({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button aria-label={t`More`} variant="ghost" size="icon">
+        <Button aria-label={t`More`} variant="ghost" size="icon-xs">
           <Icon icon={EllipsisIcon} />
         </Button>
       </DropdownMenuTrigger>

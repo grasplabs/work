@@ -1,4 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
@@ -9,6 +10,7 @@ import {
   CubeIcon,
   HouseIcon,
   MessageSquareIcon,
+  PlusIcon,
   RepeatIcon,
   SettingsIcon,
   UserSparklesIcon,
@@ -26,9 +28,12 @@ import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
-import { showsDay, useDayOpen } from "../inbox/day/day-lives.ts";
-import type { InboxItem } from "../inbox/items.ts";
-import { useWaitingItems } from "../inbox/sidebar-inbox.tsx";
+import { useHomeBrief } from "../home/home-brief-read.ts";
+import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
+import {
+  useWaitingConflicts,
+  useWaitingFeed,
+} from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { useWorkflowSection } from "../workflows/workflow-section.tsx";
@@ -36,6 +41,7 @@ import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
+import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
@@ -64,7 +70,7 @@ const useGroups = ({
   chats,
 }: {
   waiting: number | undefined;
-  waitingItems: readonly InboxItem[] | undefined;
+  waitingItems: readonly WaitingItem[] | undefined;
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
@@ -163,6 +169,13 @@ const useGroups = ({
             label: t`Chats`,
             rows: chats.rows,
             more: chats.more,
+            action: {
+              label: t`New chat`,
+              icon: PlusIcon,
+              // A way to a new chat, never said to be the page: Chat's
+              // own row says so.
+              render: <UnmarkedLink to="/" />,
+            },
           },
         ];
   return [sections, workspace, ...recent];
@@ -220,10 +233,16 @@ export const AppSidebar = ({
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
-  // What waits on the person: the Home row's count.
-  const waitingItems = useWaitingItems(identity);
-  const dayOpen = useDayOpen();
-  const waiting = showsDay(identity) ? dayOpen : waitingItems?.length;
+  // What waits on the person, their brief's notices, and Brain disagreements: the Home row's count.
+  const waitingFeed = useWaitingFeed(identity);
+  const brief = useHomeBrief();
+  const conflicts = useWaitingConflicts(identity);
+  const waitingItems =
+    waitingFeed === undefined ? undefined : openWaitingItems(waitingFeed);
+  const waiting =
+    waitingFeed === undefined
+      ? undefined
+      : countOpenHomeItems(waitingFeed, brief, conflicts);
   const chats = useRecentChats();
   const groups = useGroups({
     waiting,

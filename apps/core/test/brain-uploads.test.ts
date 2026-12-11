@@ -1,5 +1,6 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
 import { brainExportsPath } from "@grasp-os/shared/brain-exports";
+import { brainUploadFilePath } from "@grasp-os/shared/brain-sources";
 import type {
   BrainSharedUploadsAfter,
   BrainSourceRef,
@@ -35,6 +36,7 @@ import {
 } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
+import { finishedByTheClock } from "./brain-next-own-store.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { mockIdp } from "./idp.ts";
@@ -463,7 +465,7 @@ describe("uploading a file straight into the Brain", () => {
         const { sources } = await uploader.api.brainSources.list();
         return sources.flatMap((each) =>
           each.source.id === source.id
-            ? [`${each.source.id} ${each.personal}`]
+            ? [`${each.source.id} ${each.scope.kind === "own"}`]
             : []
         );
       };
@@ -499,7 +501,7 @@ describe("uploading a file straight into the Brain", () => {
   );
 
   it(
-    "refuses a file with no text, such as a scan without a text layer, and keeps nothing of it",
+    "keeps a PDF with no text, such as a drawing or a scan, as a visual document found by its name",
     slow,
     async () => {
       const uploader = await signedInApi(idp, "user");
@@ -507,23 +509,20 @@ describe("uploading a file straight into the Brain", () => {
         "https://assets/uploads/scan.pdf"
       );
       const scan = new Uint8Array(await response.arrayBuffer());
+      const name = `Floor plan ${word()}.pdf`;
+
+      const { source } = await uploader.api.brainSources.upload(
+        { name, bytes: scan },
+        me,
+        crypto.randomUUID()
+      );
 
       expect({
-        refused: await outcome(
-          async () =>
-            await uploader.api.brainSources.upload(
-              { name: "Scan.pdf", bytes: scan },
-              me,
-              crypto.randomUUID()
-            )
-        ),
-        kept: await drizzle(env.DB)
-          .select()
-          .from(brainUploads)
-          .where(eq(brainUploads.uploadedBy, uploader.userId)),
+        text: await readAs(uploader, source),
+        found: await found(uploader, name.slice(0, -".pdf".length)),
       }).toStrictEqual({
-        refused: { refused: "upload.no_text" },
-        kept: [],
+        text: `${name}\n\n(Visual document: application/pdf)`,
+        found: [source.id],
       });
     }
   );
@@ -727,6 +726,71 @@ describe("uploading a file straight into the Brain", () => {
           deletes: null,
         },
         byOther: { refused: "brain.upload_not_allowed" },
+      });
+    }
+  );
+
+  it(
+    "lets an admin add a version to an upload shared with everyone, as themself, never to another's upload for only them",
+    slow,
+    async () => {
+      const [uploader, other, admin] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+      ]);
+      const edited = word();
+      const { source } = await uploader.api.brainSources.upload(
+        fileOf(`Guideline ${word()}`, "Guideline.vtt"),
+        everyone,
+        crypto.randomUUID()
+      );
+      const own = await uploader.api.brainSources.upload(
+        fileOf(`Diary ${word()}`),
+        me,
+        crypto.randomUUID()
+      );
+      const adminSees = await admin.api.brainSources.uploadOf(source.id);
+      const next = await admin.api.brainSources.uploadVersion(
+        source.id,
+        fileOf(`Guideline ${edited}`, "Guideline.vtt"),
+        crypto.randomUUID()
+      );
+      const events = await eventsOf(source.id);
+      const added = events.filter(
+        ({ action }) => action === "brain.upload.added"
+      );
+
+      expect({
+        adminSees: adminSees?.mayAddVersion,
+        next,
+        found: await found(other, edited),
+        addedBy: added.map(({ actor }) =>
+          actor.type === "person" ? actor.userId : actor.type
+        ),
+        byOther: await outcome(
+          async () =>
+            await other.api.brainSources.uploadVersion(
+              source.id,
+              fileOf("Overwritten"),
+              crypto.randomUUID()
+            )
+        ),
+        adminOnOwn: await outcome(
+          async () =>
+            await admin.api.brainSources.uploadVersion(
+              own.source.id,
+              fileOf("Overwritten"),
+              crypto.randomUUID()
+            )
+        ),
+      }).toStrictEqual({
+        adminSees: true,
+        next: { source, version: 2 },
+        found: [source.id],
+        addedBy: [uploader.userId, admin.userId],
+        byOther: { refused: "brain.upload_not_allowed" },
+        adminOnOwn: { refused: "brain.upload_not_found" },
       });
     }
   );
@@ -2414,6 +2478,469 @@ describe("uploading a file straight into the Brain", () => {
         refusedAs: "restoring",
         retried: { source: { producer: "upload", id: uploadId }, version: 1 },
         actions: ["brain.upload.refused", "brain.upload.added"],
+      });
+    }
+  );
+});
+
+/** A real PNG, 8 by 8 pixels, from Pillow (chat-files.test.ts). */
+const realPng = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAGUlEQVR42mNkYGhQYGDARCwMCgxYweCUAABobwJednxjlwAAAABJRU5ErkJggg=="
+  ),
+  (char) => char.codePointAt(0) ?? 0
+);
+
+/** The keys `FILES` holds for the upload `uploadId`'s files. */
+const keptFiles = async (uploadId: string): Promise<string[]> => {
+  const { objects } = await env.FILES.list({
+    prefix: `brain-uploads/${uploadId}/`,
+  });
+  return objects.map(({ key }) => key);
+};
+
+/** What `cookie` reads at `path`: its status, the headers that matter, and its bytes. */
+const served = async (path: string, cookie?: string) => {
+  const response = await routed(
+    path,
+    cookie === undefined ? {} : { headers: { cookie } }
+  );
+  const { status, headers } = response;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const ok = status === 200;
+  return {
+    status,
+    type: ok ? headers.get("content-type") : undefined,
+    disposition: ok ? headers.get("content-disposition") : undefined,
+    cache: ok ? headers.get("cache-control") : undefined,
+    nosniff: headers.get("x-content-type-options"),
+    policy: headers.get("content-security-policy"),
+    bytes: ok ? [...bytes] : undefined,
+  };
+};
+
+/** The status `person` (nobody when none) is answered at `path`. */
+const statusAt = async (
+  path: string,
+  person?: { session: string }
+): Promise<number> => {
+  const { status } = await served(path, person?.session);
+  return status;
+};
+
+// The file each version came from, kept as it came (brain-uploads.ts
+// `keepFile`) and served at its own address (brain-upload-file-route.ts),
+// from its threat model: only someone who may read the upload now gets its
+// bytes, everyone else an answer alike to an upload that never was (the
+// uploader's own upload is theirs alone, admins' neither); it is served
+// only as the type its bytes were found to be, with a policy that runs
+// nothing, and kept by no browser; and it goes with the upload's erasure
+// and with its uploader's.
+describe("the file an upload came from", () => {
+  it(
+    "keeps each version's file as it came, tells its reader of it, and serves its bytes only as its type, never kept",
+    slow,
+    async () => {
+      const uploader = await signedInApi(idp, "user");
+      const first = fileOf(`Handbook ${word()}`, "Handbook.vtt");
+      const second = fileOf(`Handbook ${word()} edited`, "Handbook (2).vtt");
+      const { source } = await uploader.api.brainSources.upload(
+        first,
+        me,
+        crypto.randomUUID()
+      );
+      await uploader.api.brainSources.uploadVersion(
+        source.id,
+        second,
+        crypto.randomUUID()
+      );
+      const read = await uploader.api.brainSources.read(source, 1);
+      const readSecond = await uploader.api.brainSources.read(source, 2);
+      const path = brainUploadFilePath(source.id, 1);
+      const saved = await served(`${path}?download=1`, uploader.session);
+      const secondServed = await served(
+        brainUploadFilePath(source.id, 2),
+        uploader.session
+      );
+
+      expect({
+        kept: await keptFiles(source.id),
+        originalFile: read?.originalFile,
+        secondName: readSecond?.originalFile?.fileName,
+        shown: await served(path, uploader.session),
+        saved: saved.disposition,
+        second: secondServed.bytes,
+        noSuchVersion: await statusAt(
+          brainUploadFilePath(source.id, 3),
+          uploader
+        ),
+      }).toStrictEqual({
+        kept: [`brain-uploads/${source.id}/1`, `brain-uploads/${source.id}/2`],
+        originalFile: {
+          url: `/api/brain/uploads/${source.id}/versions/1/file`,
+          fileName: "Handbook.vtt",
+          mediaType: "text/vtt",
+          bytes: first.bytes.byteLength,
+        },
+        secondName: "Handbook (2).vtt",
+        shown: {
+          status: 200,
+          type: "text/vtt; charset=utf-8",
+          disposition:
+            "attachment; filename=\"Handbook.vtt\"; filename*=UTF-8''Handbook.vtt",
+          cache: "private, no-store",
+          nosniff: "nosniff",
+          policy: "default-src 'none'; sandbox",
+          bytes: [...first.bytes],
+        },
+        saved:
+          "attachment; filename=\"Handbook.vtt\"; filename*=UTF-8''Handbook.vtt",
+        second: [...second.bytes],
+        noSuchVersion: 404,
+      });
+    }
+  );
+
+  it(
+    "keeps a picture, checked by its header, as a visual document shown in place, and refuses one that isn't what its name says",
+    slow,
+    async () => {
+      const uploader = await signedInApi(idp, "user");
+      const name = `Site photo ${word()}.png`;
+      const { source } = await uploader.api.brainSources.upload(
+        { name, bytes: realPng },
+        me,
+        crypto.randomUUID()
+      );
+      const read = await uploader.api.brainSources.read(source, 1);
+      const asset = await env.ASSETS.fetch("https://assets/uploads/scan.pdf");
+      const pdf = new Uint8Array(await asset.arrayBuffer());
+      const drawing = await uploader.api.brainSources.upload(
+        { name: "Plan ü.pdf", bytes: pdf },
+        me,
+        crypto.randomUUID()
+      );
+      const shownPdf = await served(
+        brainUploadFilePath(drawing.source.id, 1),
+        uploader.session
+      );
+
+      expect({
+        text: read?.text,
+        mediaType: read?.originalFile?.mediaType,
+        shown: await served(
+          brainUploadFilePath(source.id, 1),
+          uploader.session
+        ),
+        pdf: { type: shownPdf.type, disposition: shownPdf.disposition },
+        svg: await outcome(
+          async () =>
+            await uploader.api.brainSources.upload(
+              {
+                name: "Logo.png",
+                bytes: new TextEncoder().encode(
+                  "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+                ),
+              },
+              me,
+              crypto.randomUUID()
+            )
+        ),
+        jpegNamedPng: await outcome(
+          async () =>
+            await uploader.api.brainSources.upload(
+              { name: "Photo.jpg", bytes: realPng },
+              me,
+              crypto.randomUUID()
+            )
+        ),
+      }).toStrictEqual({
+        text: `${name}\n\n(Visual document: image/png)`,
+        mediaType: "image/png",
+        shown: {
+          status: 200,
+          type: "image/png",
+          disposition: `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+          cache: "private, no-store",
+          nosniff: "nosniff",
+          policy: "default-src 'none'; sandbox",
+          bytes: [...realPng],
+        },
+        pdf: {
+          type: "application/pdf",
+          disposition:
+            "inline; filename=\"Plan _.pdf\"; filename*=UTF-8''Plan%20%C3%BC.pdf",
+        },
+        svg: { refused: "upload.unsupported" },
+        jpegNamedPng: { refused: "upload.unsupported" },
+      });
+    }
+  );
+
+  it(
+    "saves a web page rather than showing it, so nothing in it runs or reads Grasp's origin",
+    slow,
+    async () => {
+      const uploader = await signedInApi(idp, "user");
+      const page = new TextEncoder().encode(
+        `<html><body><p>Policy ${word()}</p><script>fetch("/rpc")</script></body></html>`
+      );
+      const { source } = await uploader.api.brainSources.upload(
+        { name: "Policy.html", bytes: page },
+        me,
+        crypto.randomUUID()
+      );
+      const shown = await served(
+        brainUploadFilePath(source.id, 1),
+        uploader.session
+      );
+
+      expect({
+        type: shown.type,
+        disposition: shown.disposition,
+        policy: shown.policy,
+      }).toStrictEqual({
+        type: "text/html; charset=utf-8",
+        disposition:
+          "attachment; filename=\"Policy.html\"; filename*=UTF-8''Policy.html",
+        policy: "default-src 'none'; sandbox",
+      });
+    }
+  );
+
+  it(
+    "serves it to nobody who may not read the upload now, alike: not signed in, an admin or anyone else for one theirs alone, outside its team, or once removed",
+    slow,
+    async () => {
+      const [uploader, mate, other, admin] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+      ]);
+      const teamId = await teamOf(uploader, mate);
+      const own = await uploader.api.brainSources.upload(
+        fileOf(`Diary ${word()}`),
+        me,
+        crypto.randomUUID()
+      );
+      const team = await uploader.api.brainSources.upload(
+        fileOf(`Team plan ${word()}`),
+        teamReaders(teamId),
+        crypto.randomUUID()
+      );
+      const shared = await uploader.api.brainSources.upload(
+        fileOf(`Company note ${word()}`),
+        everyone,
+        crypto.randomUUID()
+      );
+      const ownPath = brainUploadFilePath(own.source.id, 1);
+      const teamPath = brainUploadFilePath(team.source.id, 1);
+      const sharedPath = brainUploadFilePath(shared.source.id, 1);
+      const before = {
+        uploaderOwn: await statusAt(ownPath, uploader),
+        mateTeam: await statusAt(teamPath, mate),
+        otherShared: await statusAt(sharedPath, other),
+      };
+      const refused = {
+        signedOut: await statusAt(ownPath),
+        otherOwn: await statusAt(ownPath, other),
+        adminOwn: await statusAt(ownPath, admin),
+        otherTeam: await statusAt(teamPath, other),
+        notAnUpload: await statusAt(
+          brainUploadFilePath(crypto.randomUUID(), 1),
+          uploader
+        ),
+        notAnId: await statusAt(brainUploadFilePath("../../x", 1), uploader),
+        readOfOwnByAdmin: await admin.api.brainSources.read(own.source, 1),
+      };
+      // Removed by its uploader: its file is kept with its history, and
+      // served to nobody, its uploader neither.
+      await uploader.api.brainSources.deleteUpload(shared.source.id);
+      await leave(teamId, mate);
+
+      expect({
+        before,
+        refused,
+        after: {
+          uploaderRemoved: await statusAt(sharedPath, uploader),
+          otherRemoved: await statusAt(sharedPath, other),
+          adminRemoved: await statusAt(sharedPath, admin),
+          mateLeft: await statusAt(teamPath, mate),
+        },
+        keptWhileRemoved: await keptFiles(shared.source.id),
+      }).toStrictEqual({
+        before: { uploaderOwn: 200, mateTeam: 200, otherShared: 200 },
+        refused: {
+          signedOut: 401,
+          otherOwn: 404,
+          adminOwn: 404,
+          otherTeam: 404,
+          notAnUpload: 404,
+          notAnId: 404,
+          readOfOwnByAdmin: null,
+        },
+        after: {
+          uploaderRemoved: 404,
+          otherRemoved: 404,
+          adminRemoved: 404,
+          mateLeft: 404,
+        },
+        keptWhileRemoved: [`brain-uploads/${shared.source.id}/1`],
+      });
+    }
+  );
+
+  it(
+    "deletes every version's file with the upload's erasure, its uploader's and an admin's of one removed",
+    slow,
+    async () => {
+      const [uploader, admin] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+      ]);
+      const own = await uploader.api.brainSources.upload(
+        fileOf(`Diary ${word()}`),
+        me,
+        crypto.randomUUID()
+      );
+      await uploader.api.brainSources.uploadVersion(
+        own.source.id,
+        fileOf(`Diary ${word()}`),
+        crypto.randomUUID()
+      );
+      const shared = await uploader.api.brainSources.upload(
+        fileOf(`Company note ${word()}`),
+        everyone,
+        crypto.randomUUID()
+      );
+      await uploader.api.brainSources.deleteUpload(shared.source.id);
+      const ownBefore = await keptFiles(own.source.id);
+      const sharedBefore = await keptFiles(shared.source.id);
+      const before = { own: ownBefore.length, shared: sharedBefore.length };
+
+      await uploader.api.brainSources.deleteUpload(own.source.id);
+      await admin.api.brainSources.deleteUpload(shared.source.id);
+
+      expect({
+        before,
+        after: {
+          own: await keptFiles(own.source.id),
+          shared: await keptFiles(shared.source.id),
+        },
+        served: await statusAt(brainUploadFilePath(own.source.id, 1), uploader),
+      }).toStrictEqual({
+        before: { own: 2, shared: 1 },
+        after: { own: [], shared: [] },
+        served: 404,
+      });
+    }
+  );
+
+  it(
+    "deletes a file an add keeps after the upload's erasure ran, between the Brain's answer and its put",
+    slow,
+    async () => {
+      const uploader = await signedInApi(idp, "user");
+      const identity = await uploader.api.whoami();
+      const { source } = await uploader.api.brainSources.upload(
+        fileOf(`Diary ${word()}`),
+        me,
+        crypto.randomUUID()
+      );
+      // The whole erasure runs after the Brain took the new version, and
+      // before its file is put: its own deletes find nothing to delete.
+      const bucket = env.FILES;
+      let erased = false;
+      const racing = new Proxy(env, {
+        get: (target, name, receiver): unknown =>
+          name === "FILES"
+            ? {
+                get: async (key: string) => await bucket.get(key),
+                head: async (key: string) => await bucket.head(key),
+                list: async (options: R2ListOptions) =>
+                  await bucket.list(options),
+                delete: async (keys: string | string[]) => {
+                  await bucket.delete(keys);
+                },
+                put: async (
+                  ...args: Parameters<R2Bucket["put"]>
+                ): Promise<R2Object | null> => {
+                  if (!erased) {
+                    erased = true;
+                    await uploader.api.brainSources.deleteUpload(source.id);
+                  }
+                  return await bucket.put(...args);
+                },
+              }
+            : Reflect.get(target, name, receiver),
+      });
+      await outcome(
+        async () =>
+          await uploadVersionToBrain(
+            racing,
+            identity,
+            source.id,
+            fileOf(`Diary ${word()}`),
+            crypto.randomUUID()
+          )
+      );
+
+      expect({
+        erased,
+        rows: await rowsWith(source.id),
+        kept: await keptFiles(source.id),
+      }).toStrictEqual({ erased: true, rows: [], kept: [] });
+    }
+  );
+
+  it(
+    "deletes the files of their uploads for themselves alone with their erasure, and keeps the files of what they shared",
+    slow,
+    async () => {
+      const [admin, person, mate] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const teamId = await teamOf(person, mate);
+      const own = await person.api.brainSources.upload(
+        fileOf(`Diary ${word()}`),
+        me,
+        crypto.randomUUID()
+      );
+      const team = await person.api.brainSources.upload(
+        fileOf(`Team plan ${word()}`),
+        teamReaders(teamId),
+        crypto.randomUUID()
+      );
+      const before = {
+        own: await keptFiles(own.source.id),
+        team: await keptFiles(team.source.id),
+      };
+      await admin.api.members.remove(person.userId);
+
+      await admin.api.members.erase(person.userId, String(person.person.name));
+      // Their own store is deleted whole, which takes the clock's next pass.
+      await finishedByTheClock(person.userId);
+
+      expect({
+        before,
+        after: {
+          own: await keptFiles(own.source.id),
+          team: await keptFiles(team.source.id),
+        },
+        mateServed: await statusAt(
+          brainUploadFilePath(team.source.id, 1),
+          mate
+        ),
+      }).toStrictEqual({
+        before: {
+          own: [`brain-uploads/${own.source.id}/1`],
+          team: [`brain-uploads/${team.source.id}/1`],
+        },
+        after: { own: [], team: [`brain-uploads/${team.source.id}/1`] },
+        mateServed: 200,
       });
     }
   );

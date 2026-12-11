@@ -5,24 +5,38 @@ import type {
   PlaceAudience,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
-import { Checkbox } from "@grasp-os/ui/components/checkbox";
-import { Field, FieldContent, FieldLabel } from "@grasp-os/ui/components/field";
+import { Button } from "@grasp-os/ui/components/button";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupClear,
+  InputGroupInput,
+} from "@grasp-os/ui/components/input-group";
 import {
   Select,
   SelectContent,
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { Text } from "@grasp-os/ui/components/text";
+import { Toggle } from "@grasp-os/ui/components/toggle";
+import { CheckIcon, Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 // Who a setting of Settings › Stephen reaches (stephen-settings.tsx,
-// stephen-card.tsx): as the layer above, everyone, some teams, or nobody.
-// A layer only ever narrows the one above it; core holds it to that.
+// stephen-card.tsx), or an agent (agent-page.tsx): as the layer above,
+// everyone, some teams, or nobody. A layer only ever narrows the one above
+// it; core holds it to that. Some teams are picked as pills that wrap, each
+// pressed on or off, a quiet search over them once there are many, and how
+// many are picked under them.
+
+/** Past this many teams, a search stands over the pills. */
+const searchFrom = 6;
 
 /**
  * Who a control may choose: as the layer above, everyone, some teams, or
@@ -62,12 +76,22 @@ const styles = stylex.create({
     flexBasis: "content",
   },
   fill: { width: "100%" },
+  // The teams' pills, wrapping onto as many lines as they need.
   teams: {
     display: "flex",
-    flexDirection: "column",
+    flexWrap: "wrap",
+    gap: space["2"],
     margin: 0,
     padding: 0,
     listStyle: "none",
+  },
+  // How many are picked, and Clear beside it.
+  summary: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
   },
 });
 
@@ -103,6 +127,7 @@ export const AudienceControl = ({
 }) => {
   const { t, i18n } = useLingui();
   const [who, setWho] = useState<Who>(value.who);
+  const [query, setQuery] = useState("");
   const save = async (chosen: Chosen): Promise<void> => {
     await onSave(
       chosen.who === "teams" && chosen.teams.length === 0
@@ -110,6 +135,12 @@ export const AudienceControl = ({
         : chosen
     );
   };
+  const picked = value.teams.length;
+  const sought = query.trim().toLocaleLowerCase();
+  const shown =
+    teams.length > searchFrom && sought !== ""
+      ? teams.filter(({ name }) => name.toLocaleLowerCase().includes(sought))
+      : teams;
   const items = offers.map((one) => ({
     value: one,
     label: one === "same" ? (same ?? "") : i18n._(whoLabels[one]),
@@ -137,28 +168,79 @@ export const AudienceControl = ({
         <SelectContent />
       </Select>
       {who === "teams" ? (
-        <ul aria-label={t`Teams for ${label}`} {...stylex.props(styles.teams)}>
-          {teams.map(({ teamId, name }) => (
-            <li key={teamId}>
-              <Field orientation="horizontal">
-                <Checkbox
-                  checked={value.teams.includes(teamId)}
-                  disabled={!editable}
-                  onCheckedChange={(checked) => {
-                    const rest = value.teams.filter((one) => one !== teamId);
-                    void save({
-                      who: "teams",
-                      teams: checked === true ? [...rest, teamId] : rest,
-                    });
+        <>
+          {teams.length > searchFrom ? (
+            <InputGroup size="sm">
+              <InputGroupAddon>
+                <Icon icon={SearchIcon} />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label={t`Search teams for ${label}`}
+                onValueChange={(typed) => {
+                  setQuery(typed);
+                }}
+                placeholder={t`Search teams`}
+                type="search"
+                value={query}
+              />
+              <InputGroupClear aria-label={t`Clear search`} />
+            </InputGroup>
+          ) : null}
+          <ul
+            aria-label={t`Teams for ${label}`}
+            {...stylex.props(styles.teams)}
+          >
+            {shown.map(({ teamId, name }) => {
+              const on = value.teams.includes(teamId);
+              return (
+                <li key={teamId}>
+                  <Toggle
+                    disabled={!editable}
+                    onPressedChange={(pressed) => {
+                      const rest = value.teams.filter((one) => one !== teamId);
+                      void save({
+                        who: "teams",
+                        teams: pressed ? [...rest, teamId] : rest,
+                      });
+                    }}
+                    pressed={on}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {on ? <Icon icon={CheckIcon} /> : null}
+                    {name}
+                  </Toggle>
+                </li>
+              );
+            })}
+          </ul>
+          {shown.length === 0 ? (
+            <Text color="muted" size="sm">
+              {t`No team is called that.`}
+            </Text>
+          ) : null}
+          {picked > 0 ? (
+            <div {...stylex.props(styles.summary)}>
+              <Text color="muted" size="sm">
+                {plural(picked, {
+                  one: "# team selected",
+                  other: "# teams selected",
+                })}
+              </Text>
+              {picked >= 2 && editable ? (
+                <Button
+                  onClick={() => {
+                    void save({ who: "teams", teams: [] });
                   }}
-                />
-                <FieldContent>
-                  <FieldLabel>{name}</FieldLabel>
-                </FieldContent>
-              </Field>
-            </li>
-          ))}
-        </ul>
+                  size="xs"
+                  variant="ghost"
+                >
+                  {t`Clear`}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

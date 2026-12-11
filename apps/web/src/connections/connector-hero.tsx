@@ -6,7 +6,6 @@ import {
   font,
   media,
   radius,
-  shadow,
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -21,8 +20,8 @@ import { brands, isBrand } from "./brands.ts";
 import { promptsOf } from "./connector-prompts.ts";
 import type { Integration } from "./integrations.ts";
 
-// The light at the top of a connector's page: three questions to ask of it, each a pill on a wash of
-// the connector's own colour, as if sunlight came through frosted glass, the connector's mark and
+// The light at the top of a connector's page: three questions to ask of it, each a pane of frosted
+// glass on a wash of the connector's own colour that shines through it, the connector's mark and
 // name a chip at its start. A press starts the question in Grasp's chat, after the connector's name
 // as a mention token, as the chip was, to finish and send; where the chat isn't on the page
 // the questions stand as words. The colour is the one its served logo shows (useMarkTint); for the
@@ -42,7 +41,12 @@ const brandTints: Readonly<Record<string, string>> = {
 /** The quiet grey useMarkTint gives a mark with no colour of its own: a wash of it would be flat. */
 const neutral: string = colors.mutedForeground;
 
-const lift = `calc(-1 * ${sizes.hairline})`;
+/** The glass at rest and under the pointer: the card's colour, thinner in dark, where the wash is deeper. */
+const glassRest = `light-dark(color-mix(in oklch, ${colors.card} 68%, transparent), color-mix(in oklch, ${colors.card} 58%, transparent))`;
+const glassLit = `light-dark(color-mix(in oklch, ${colors.card} 82%, transparent), color-mix(in oklch, ${colors.card} 72%, transparent))`;
+
+/** How far a question lifts under the pointer: one crisp pixel. */
+const lift = "-1px";
 
 const styles = stylex.create({
   hero: {
@@ -53,7 +57,7 @@ const styles = stylex.create({
     justifyItems: "center",
     paddingBlock: { default: space["8"], [media.maxSm]: space["6"] },
     paddingInline: { default: space["6"], [media.maxSm]: space["4"] },
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     cornerShape: radius.shape,
     forcedColorAdjust: "none",
   },
@@ -79,7 +83,9 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  // A question: frosted card on the light, its words in ink, the arrow in its own soft circle.
+  // A question: a pane of frosted glass on the light, crisp at its corners (twice the small
+  // radius, about 12px), thin enough that the wash shines through it, a sheen across its top and a
+  // bright edge where the light catches it; its words in ink, the arrow in its own soft circle.
   pill: {
     display: "flex",
     alignItems: "center",
@@ -91,25 +97,29 @@ const styles = stylex.create({
     paddingInlineEnd: space["3"],
     borderWidth: sizes.hairline,
     borderStyle: "solid",
-    borderColor: `color-mix(in oklch, ${colors.border} 70%, transparent)`,
-    borderRadius: radius.xl,
+    borderColor: "light-dark(rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.14))",
+    borderRadius: `calc(${radius.sm} * 2)`,
     cornerShape: radius.shape,
-    backgroundColor: `color-mix(in oklch, ${colors.card} 86%, transparent)`,
-    backdropFilter: "blur(14px)",
-    boxShadow: shadow.sm,
+    backgroundColor: glassRest,
+    backgroundImage:
+      "linear-gradient(to bottom, light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.06)), transparent 55%)",
+    backdropFilter: "blur(18px) saturate(1.4)",
+    boxShadow:
+      "inset 0 1px 0 light-dark(rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.14)), 0 1px 2px light-dark(rgb(15 23 42 / 0.06), rgb(0 0 0 / 0.3)), 0 6px 16px -8px light-dark(rgb(15 23 42 / 0.14), rgb(0 0 0 / 0.45))",
     color: colors.foreground,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     textAlign: "start",
   },
+  // Under the pointer the glass brightens and lifts a pixel.
   pressable: {
     cursor: "pointer",
     backgroundColor: {
-      default: `color-mix(in oklch, ${colors.card} 86%, transparent)`,
+      default: glassRest,
       ":hover": {
-        default: `color-mix(in oklch, ${colors.card} 86%, transparent)`,
-        [media.hover]: `color-mix(in oklch, ${colors.card} 96%, transparent)`,
+        default: glassRest,
+        [media.hover]: glassLit,
       },
     },
     transform: {

@@ -5,7 +5,7 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
@@ -75,6 +75,7 @@ import {
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
+import type { HomeBriefFinish } from "./home-brief-writer.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -115,7 +116,7 @@ const newChatIdSchema = z
  * goes on as any other chat, never told it makes something else.
  */
 const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): ChatMake | null => {
-  const kind = chatPlanKinds.find((each) => each === makeKind);
+  const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
 };
 
@@ -252,11 +253,20 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 
 /**
  * The one rule for which of `personId`'s chats Grasp's own surfaces show
- * (GRA-1919), never one being deleted (`notDeleting`). A conversation in
- * a chat app has its own object (channel-conversation.ts) and no row here.
+ * (GRA-1919), never one being deleted (`notDeleting`), nor the one core
+ * asks their Home brief in (`purpose`, home-brief-writer.ts): no list,
+ * search, address or Brain capture of theirs has it. A conversation in a
+ * chat app has its own object (channel-conversation.ts) and no row here.
  */
 const shownInGrasp = (personId: string) =>
-  and(eq(chats.personId, personId), notDeleting);
+  and(eq(chats.personId, personId), eq(chats.purpose, "chat"), notDeleting);
+
+/**
+ * The title of the chat core asks a person's Home brief in: never a
+ * question's seed, so it is never named after one (chat-session.ts
+ * `#nameChat`), and shown nowhere.
+ */
+const homeBriefTitle = "Home brief";
 
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends CoreObject {
@@ -529,6 +539,76 @@ export class Workspace extends CoreObject {
     this.#deliverAudit();
     this.#listChanged(id);
     return chat;
+  }
+
+  /**
+   * The chat core asks `personId`'s Home brief in (home-brief-writer.ts),
+   * made the first time: theirs, answered by the platform's assistant
+   * acting for them, as any chat of theirs, so its object holds it and
+   * every call its turn makes is checked as one of their own chat's
+   * (work-contexts.ts `requireWorkContext`); but shown on none of their
+   * surfaces (`shownInGrasp`). One a person, never one being deleted.
+   * Synchronous, on this object's own storage alone, so two asks at once
+   * make it once. Not audited as made: core makes it, and each call its
+   * turn makes is audited as the agent's.
+   */
+  ensureHomeBriefChat(personId: string): ChatId {
+    if (this.ctx.id.name !== personalWorkspaceId(personId) || this.#erasing) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    return this.ctx.storage.transactionSync(() => {
+      const held = this.#db
+        .select({ id: chats.id })
+        .from(chats)
+        .where(
+          and(
+            eq(chats.personId, personId),
+            eq(chats.purpose, "home_brief"),
+            notDeleting
+          )
+        )
+        .get();
+      if (held !== undefined) {
+        return held.id;
+      }
+      const now = new Date();
+      return this.#db
+        .insert(chats)
+        .values({
+          id: chatIdSchema.parse(crypto.randomUUID()),
+          title: homeBriefTitle,
+          createdAt: now,
+          lastAt: now,
+          personId,
+          purpose: "home_brief",
+          readUpTo: 0,
+        })
+        .returning({ id: chats.id })
+        .get().id;
+    });
+  }
+
+  /**
+   * Asks `personId`'s Home brief chat (`ensureHomeBriefChat`) `question`
+   * (`ChatSession.brief`), and resolves once pi has it; refused as a
+   * question that can't start is. Its turn goes on with nobody waiting,
+   * and hands its answer to `finish` (home-brief-writer.ts) as it ends.
+   */
+  async askHomeBrief(
+    personId: string,
+    question: Question,
+    finish: HomeBriefFinish
+  ): Promise<void> {
+    const chatId = this.ensureHomeBriefChat(personId);
+    const chat = this.#ownChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).brief(
+        personId,
+        listedOf(chat),
+        question,
+        finish
+      );
+    });
   }
 
   /**
@@ -1377,6 +1457,27 @@ export class Workspace extends CoreObject {
       return false;
     }
     const shown = JSON.stringify(this.#summaryOf(chat));
+    // The Home brief's chat is searched by nobody (`shownInGrasp`): what
+    // it said is never indexed.
+    if (chat.purpose !== "chat") {
+      this.ctx.storage.transactionSync(() => {
+        if (now !== null && now.lastMessageId > (chat.lastMessageId ?? 0)) {
+          this.#db
+            .update(chats)
+            .set({
+              lastMessageId: now.lastMessageId,
+              lastAnswerId: now.lastAnswerId,
+              lastAt: new Date(Math.max(now.lastAt, chat.lastAt.getTime())),
+            })
+            .where(eq(chats.id, chat.id))
+            .run();
+        }
+        if (told !== undefined) {
+          this.#keepTurnTold(chat.id, told);
+        }
+      });
+      return true;
+    }
     // What was said goes in the search index, each message once, by its
     // ID in the chat's own object: not once the person's storage holds
     // its most, nor while what was said before it waits to be indexed

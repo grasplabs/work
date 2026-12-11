@@ -88,6 +88,9 @@ export const ChatPanelsBeside = ({
         // is the panels' own to say (crowded), and a crowded chat may
         // still float.
         covered={panels.covered}
+        // Full screen the chat has no bar (chat-panel.tsx), so no line
+        // under one either.
+        headLine={!panels.covered}
         keep={keep}
         max={panels.maxWidth}
         min={panels.minWidth}

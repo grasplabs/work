@@ -62,7 +62,7 @@ export type { AtlasControls, AtlasView } from "./atlas-engine.ts";
 interface AtlasClear {
   /** Along its top, and as much along its sides. */
   top: number;
-  /** Along its bottom, for the chat's bar. */
+  /** Along its bottom. */
   bottom: number;
   /** At the right, for the chat when it is open as a drawer. */
   right: number;

@@ -326,6 +326,14 @@ catalog:
   "@pierre/highlights": 0.6.0
   # DiffViewer's diffs (packages/ui): jsdiff.
   diff: 9.0.0
+  # Document export (.docx) and Word import (.docx -> HTML) in web document editor.
+  docx: 9.16.2
+  mammoth: 1.13.1
+  # Artifact workspace native file viewers (PDF, XLSX, DOCX, PPTX).
+  pdfjs-dist: 6.5.438
+  exceljs: 4.4.0
+  docx-preview: 0.4.1
+  pptx-preview: 1.0.7
   remark-gfm: 4.0.1
   # The kit's message scroller and questionnaire, upstream's unstyled parts.
   "@shadcn/react": 0.3.1
@@ -336,6 +344,17 @@ catalog:
   # Markdown completed as it streams; no raw HTML.
   streamdown: 2.8.1
   tailwindcss: 4.3.3
+  # Shared Tiptap v3 rich Markdown document editor (apps/web/src/frame/document-editor).
+  "@tiptap/core": 3.33.0
+  "@tiptap/extension-details": 3.33.0
+  "@tiptap/extension-highlight": 3.33.0
+  "@tiptap/extension-list": 3.33.0
+  "@tiptap/extension-table": 3.33.0
+  "@tiptap/extensions": 3.33.0
+  "@tiptap/markdown": 3.33.0
+  "@tiptap/pm": 3.33.0
+  "@tiptap/react": 3.33.0
+  "@tiptap/starter-kit": 3.33.0
   tw-animate-css: 1.4.0
 
 catalogs:

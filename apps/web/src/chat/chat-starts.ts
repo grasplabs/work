@@ -67,3 +67,29 @@ export const whenTried = (
     listeners.delete(listener);
   };
 };
+
+/**
+ * The chats whose page Chat's start opened as it started them, by the
+ * seed each was named with (`ChatStart.title`): that page shows the title
+ * coming (chat-title.tsx) until core's own name replaces the seed. Only
+ * that page, once: a chat opened again later, or started elsewhere,
+ * shows its name as it stands.
+ */
+const naming = new Map<string, string>();
+
+/** Chat Chat's start is starting, `chatId`, opens its page now: its title is still to come. */
+export const openedStarting = (chatId: string): void => {
+  const start = starts.get(chatId);
+  if (start !== undefined) {
+    naming.set(chatId, start.title);
+  }
+};
+
+/** The seed chat `chatId`'s page waits to see replaced, while its title is still to come. */
+export const namingSeedOf = (chatId: string): string | undefined =>
+  naming.get(chatId);
+
+/** Chat `chatId`'s page has shown its title coming: never again. */
+export const namingShown = (chatId: string): void => {
+  naming.delete(chatId);
+};

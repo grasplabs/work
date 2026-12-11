@@ -3,7 +3,6 @@ import { agentWakeInputSchema } from "@grasp-os/shared/agents";
 import type { AgentWake } from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
 import { requireAdmin } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -11,6 +10,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { companyAgent } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
+import type { Member } from "./auth/identity.ts";
 import { agentWakes } from "./db/core/schema.ts";
 import { readOrganization } from "./organization.ts";
 
@@ -129,7 +129,7 @@ const requireWake = async (env: Env, wakeId: unknown): Promise<WakeRow> => {
  */
 export const makeAgentWake = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   input: unknown,
   now = new Date()
@@ -229,7 +229,7 @@ export const makeAgentWake = async (
  */
 export const setAgentWakePaused = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   wakeId: unknown,
   paused: unknown,
   now = new Date()
@@ -269,7 +269,7 @@ export const setAgentWakePaused = async (
 /** Deletes the wake-up `wakeId`; its chat stays its person's. Throws `agent.wake_unknown`. */
 export const deleteAgentWake = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   wakeId: unknown
 ): Promise<void> => {
   requireAdmin(identity);

@@ -1,4 +1,4 @@
-import type { AuditDetailValue } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
   auditErrors,
@@ -217,6 +217,8 @@ const csvColumns = [
   "action",
   "actor_type",
   "actor_id",
+  "on_behalf_of",
+  "via",
   "target_type",
   "target_id",
   "source",
@@ -231,8 +233,26 @@ const csvColumns = [
 const csvRow = (cells: readonly Parameters<typeof csvCell>[0][]): string =>
   `${cells.map((cell) => csvCell(cell)).join(",")}\r\n`;
 
-const csvRecord = ({ event, ...record }: AuditRecord): string =>
-  csvRow([
+/**
+ * Whom the actor acted for (an agent's person) and through what (a chat
+ * platform, or Grasp's admin for staff), as the CSV's own columns: who is
+ * accountable for an agent's act, without reading the event's JSON.
+ */
+const actorContext = (
+  actor: AuditActor | undefined
+): { onBehalfOf?: string; via?: string } => {
+  if (actor === undefined) {
+    return {};
+  }
+  return {
+    ...(actor.type === "agent" ? { onBehalfOf: actor.onBehalfOf } : {}),
+    ...("via" in actor && actor.via !== undefined ? { via: actor.via } : {}),
+  };
+};
+
+const csvRecord = ({ event, ...record }: AuditRecord): string => {
+  const { onBehalfOf, via } = actorContext(event?.actor);
+  return csvRow([
     record.seq,
     record.receivedAt,
     event?.at,
@@ -241,6 +261,8 @@ const csvRecord = ({ event, ...record }: AuditRecord): string =>
     event?.actor.type,
     // The most specific: a workflow run's, rather than its App's.
     event ? actorIdsOf(event.actor).at(-1) : undefined,
+    onBehalfOf,
+    via,
     event?.target?.type,
     event?.target?.id,
     event?.source,
@@ -251,6 +273,7 @@ const csvRecord = ({ event, ...record }: AuditRecord): string =>
     record.hash,
     record.eventJson,
   ]);
+};
 
 /** A record as JSON: its event only as the stored bytes, `eventJson`. */
 const jsonRecord = ({ event: _parsed, ...record }: AuditRecord): string =>

@@ -1,8 +1,9 @@
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatches } from "@tanstack/react-router";
 
+import { useArtifactOpen } from "../brain/artifact-open.ts";
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
 import type { BrainData } from "../brain/brain-data.ts";
@@ -14,11 +15,12 @@ import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
-import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
+import { useNeedsTopClearance } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
+import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // The Brain, as the prototype lays it out (`routes/brain.tsx`): its
@@ -95,13 +97,18 @@ const crumbsTo = (
 };
 
 const noteBarStyles = stylex.create({
+  // The crumbs and the note's actions in one row, over the page in its own column.
   row: {
-    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["4"],
+  },
+  // A Brain page's column (note-page.tsx): its measure, with its gutter's room before it on a
+  // wider window.
+  pageColumn: {
+    boxSizing: "border-box",
     width: "100%",
     maxWidth: {
       default: `calc(44rem + ${space["16"]})`,
@@ -118,11 +125,53 @@ const noteBarStyles = stylex.create({
   },
 });
 
+/** Whether `/brain/`'s search asks for the full-bleed 3D map rather than the overview or a space. */
+const isBrainMapSearch = (search: unknown): boolean =>
+  typeof search === "object" &&
+  search !== null &&
+  (("view" in search && search.view === "map") ||
+    ("think" in search && search.think !== undefined) ||
+    ("note" in search && search.note !== undefined));
+
+/** Whether the Brain's 3D map fills the card edge to edge. */
+const useBrainMapShown = (): boolean =>
+  useMatches({
+    select: (matches): boolean => {
+      const leaf = matches.at(-1);
+      return leaf?.fullPath === "/brain/" && isBrainMapSearch(leaf.search);
+    },
+    structuralSharing: true,
+  });
+
+/** Whether a memory is open in the full-bleed Artifact workspace on Memories. */
+const useMemoryOpen = (): boolean =>
+  useMatches({
+    select: (matches): boolean => {
+      const leaf = matches.at(-1);
+      if (leaf?.fullPath !== "/brain/memories") {
+        return false;
+      }
+      const { search } = leaf;
+      return (
+        typeof search === "object" &&
+        search !== null &&
+        "store" in search &&
+        search.store !== undefined &&
+        "entity" in search &&
+        search.entity !== undefined
+      );
+    },
+    structuralSharing: true,
+  });
+
 const BrainLayout = () => {
   const { t } = useLingui();
-  const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
+  const isMap = useBrainMapShown();
+  const artifactOpen = useArtifactOpen();
+  const memoryOpen = useMemoryOpen();
+  const cleared = useNeedsTopClearance();
   const noteId =
     shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
   const brainLabel = t`Brain`;
@@ -135,28 +184,33 @@ const BrainLayout = () => {
     noteId === undefined
       ? undefined
       : brain.notes.find((candidate) => candidate.id === noteId);
-  const isMap = shown.route === "/brain/";
   const noteCrumbs = note
     ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
     : undefined;
   return (
     <div
       {...stylex.props(
-        isMap
+        isMap || artifactOpen || memoryOpen
           ? brainStyles.canvasBody
-          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+          : [brainStyles.body, cleared && brainStyles.bodyCleared]
       )}
     >
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
       <div {...stylex.props(brainStyles.page)}>
         {note === undefined ? null : (
-          <div {...stylex.props(noteBarStyles.row)}>
-            <PageCrumbs crumbs={noteCrumbs ?? []} />
-            {onArticle(note) ? null : (
-              <div {...stylex.props(noteBarStyles.actions)}>
-                <NoteActions note={note} workspace={workspace} />
-              </div>
+          // Over the note, in the same column as its page: a team's or a subject's, or a Brain page's.
+          <div
+            {...stylex.props(
+              noteBarStyles.row,
+              onArticle(note)
+                ? brainStyles.noteColumn
+                : noteBarStyles.pageColumn
             )}
+          >
+            <PageCrumbs crumbs={noteCrumbs ?? []} />
+            <div {...stylex.props(noteBarStyles.actions)}>
+              <NoteActions note={note} workspace={workspace} />
+            </div>
           </div>
         )}
         <Outlet />
@@ -171,13 +225,24 @@ export const Route = createFileRoute("/_shell/brain")({
     abortController,
     context: { core },
   }): Promise<Loaded<BrainData>> => {
-    const read = await readBrain(core, abortController.signal);
+    const [read, syncs] = await Promise.all([
+      readBrain(core, abortController.signal),
+      loadFromCore(
+        core,
+        async (session) => await session.brainSources.syncStatus(),
+        abortController.signal
+      ),
+    ]);
     if (read.state !== "ready") {
       return read;
     }
     return {
       state: "ready",
-      data: { workspace: read.data, brain: buildBrain(read.data) },
+      data: {
+        workspace: read.data,
+        brain: buildBrain(read.data),
+        syncs: syncs.state === "ready" ? syncs.data : null,
+      },
     };
   },
   // Never read again while it stays (`stay`): not going from note to note

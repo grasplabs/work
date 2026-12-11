@@ -285,8 +285,8 @@ describe("the Connectors overview", () => {
     ]);
     expect(rowsOf(host, "Apps").map((row) => heard(row))).toStrictEqual([
       // A suite says what it is for in the page's own words.
-      "Microsoft 365Needs youOutlook mail and calendars, and files in OneDrive and SharePoint.",
-      "Google WorkspaceNeeds sign-inGmail, Google Calendar, and files in Google Drive.",
+      "Microsoft 365Needs youUse Microsoft 365 in Grasp to triage Outlook email, prepare for calendar meetings, and find or summarize files in OneDrive and SharePoint.",
+      "Google WorkspaceNeeds sign-inUse Google Workspace in Grasp to search and draft Gmail messages, check Google Calendar, and work with files in Google Drive.",
       "Acme CRMAcme CRM, in a sentence.",
       "LedgerLedger, in a sentence.",
     ]);
@@ -327,7 +327,7 @@ describe("the Connectors overview", () => {
       books: heard(rowOf(host, "Apps", "Books") ?? host),
     }).toStrictEqual({
       google:
-        "Google WorkspaceWaiting for an adminGmail, Google Calendar, and files in Google Drive.",
+        "Google WorkspaceWaiting for an adminUse Google Workspace in Grasp to search and draft Gmail messages, check Google Calendar, and work with files in Google Drive.",
       books: "BooksConnect againBooks, in a sentence.",
     });
   });

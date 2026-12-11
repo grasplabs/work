@@ -390,7 +390,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_gap_states": { company: "who answered a gap, by ID" },
   "core.brain_uploads": {
     company:
-      "who uploaded which file into the Brain for a team or everyone, by ID and the file's name; their uploads for themselves alone, by ID with no name, go with brain_sources once the Brain erased them; a file's text is the Brain's",
+      "who uploaded which file into the Brain for a team or everyone, by ID and the file's name; their uploads for themselves alone, by ID with no name, go with brain_sources once the Brain erased them, the files they came from (in FILES under brain-uploads/<id>/) first; a file's text is the Brain's",
   },
   "core.verifications": {
     kept: "a sign-in's state for its minutes, by a random identifier; a guest's codes sent, by their ID; a guest's outstanding code, by their address, deleted with their removal and erasure",

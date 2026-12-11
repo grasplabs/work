@@ -1,6 +1,7 @@
+import { auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import { describe, expect, it } from "vite-plus/test";
 
-import { actionWords, detailWords } from "./audit-words.ts";
+import { actionWordList, actionWords, detailWords } from "./audit-words.ts";
 
 /** What `action` reads as, in English. */
 const said = (action: string): string | undefined =>
@@ -85,5 +86,32 @@ describe("an audit entry's words", () => {
       attempts: "Dropped an event after delivering it kept failing",
       refused: "Dropped an event no workflow could take",
     });
+  });
+
+  it("say in words what the trail showed as raw codes or its family's words: connector tools, a workflow's settings, a data store", () => {
+    expect({
+      blocked: said("connector.tool.blocked"),
+      unblocked: said("connector.tool.unblocked"),
+      created: said("workflow.created"),
+      held: said("workflow.start.held"),
+      reset: said("store.reset"),
+      draft: said("draft.saved"),
+      appCreated: said("app.created"),
+    }).toStrictEqual({
+      blocked: "Blocked a connector's tool",
+      unblocked: "Let a connector's blocked tool through again",
+      created: "Created a workflow",
+      held: "Held a run's start for someone to confirm",
+      reset: "Reset an App's data",
+      draft: "Saved a draft",
+      appCreated: "Created an App",
+    });
+  });
+
+  it("name nothing the trail can't file under a type, so no event it has words for shows without one", () => {
+    const untyped = actionWordList
+      .map(({ action }) => action)
+      .filter((action) => auditEventTypeOf({ action, detail: {} }) === null);
+    expect(untyped).toStrictEqual([]);
   });
 });

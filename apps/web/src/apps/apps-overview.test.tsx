@@ -424,7 +424,7 @@ describe(AppsOverview, () => {
         },
         { name: "Old desk", href: `/apps/${old.app.id}`, status: "Archived" },
       ],
-      makeLink: "/?make=app",
+      makeLink: "/apps/new",
     });
   });
 
@@ -673,7 +673,7 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("offers Build new app to who builds alone, also before there is any App, with ideas that each open Make something with it", async () => {
+  it("offers Build new app to who builds alone, also before there is any App, with ideas that each open New app with it", async () => {
     await shown([], "builder");
     const builder = {
       makeLinks: links("Build new app"),
@@ -694,12 +694,12 @@ describe(AppsOverview, () => {
 
     expect({ builder, user }).toStrictEqual({
       builder: {
-        makeLinks: ["/?make=app"],
+        makeLinks: ["/apps/new"],
         heading: "Build your first App",
         ideas: [
-          "/?make=app&idea=invoice-approvals",
-          "/?make=app&idea=quote-tracker",
-          "/?make=app&idea=new-hires",
+          "/apps/new?idea=invoice-approvals",
+          "/apps/new?idea=quote-tracker",
+          "/apps/new?idea=new-hires",
         ],
       },
       user: { makeLinks: [], said: true, ideas: [] },
@@ -734,12 +734,12 @@ describe(AppsOverview, () => {
       sentence: "Takes your team about 21 hours a week — draft an App for it.",
       figures: ["cases a week50", "hours a week by hand21"],
       draft: ["/?make=app&opportunity=answering+client+requests"],
-      makeLinks: ["/?make=app"],
+      makeLinks: ["/apps/new"],
       headerAction: null,
       ideas: [
-        "/?make=app&idea=invoice-approvals",
-        "/?make=app&idea=quote-tracker",
-        "/?make=app&idea=new-hires",
+        "/apps/new?idea=invoice-approvals",
+        "/apps/new?idea=quote-tracker",
+        "/apps/new?idea=new-hires",
       ],
     });
   });

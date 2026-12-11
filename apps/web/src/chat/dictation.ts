@@ -35,8 +35,8 @@ import type { DictationMic } from "./dictation-mic.ts";
 // the app at a time. Its mute is its own and ends with it. Where it stops
 // on its own, what was heard goes in, and a line under the box says why:
 // both are kept with the box's text (the draft its page keeps, `note`), so
-// a box that goes away mid-word leaves them for the box that comes, in the
-// chat's panel or its bar. Only Cancel keeps nothing.
+// a box that goes away mid-word leaves them for the box that comes back
+// with the same draft. Only Cancel keeps nothing.
 
 /** Why dictating stopped, as the line under the box says it. */
 export type Problem =
@@ -360,8 +360,8 @@ const after = (text: string, said: string): string =>
 /**
  * Dictation for the box: the speech button's props, none where nobody
  * can dictate (a guest's chat, outside the shell; a browser with no
- * microphone; core not set up for it; the box `off`, such as the idle bar
- * while the chat is open), and the line that says why it stopped
+ * microphone; core not set up for it; the box `off`, such as the chat's
+ * panel while it is closed), and the line that says why it stopped
  * (`problem`), until `clearProblem`. `text` is what is typed; `onText`
  * takes it back with the dictated words after it, also as the box goes.
  * `note` keeps why it stopped where the text is kept; the box's own

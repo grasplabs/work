@@ -6,32 +6,28 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@grasp-os/ui/components/tabs";
-import { Text } from "@grasp-os/ui/components/text";
 import {
-  BrainIcon,
+  CircleIcon,
   ClockIcon,
   FolderIcon,
+  HistoryIcon,
   Icon,
   LinkIcon,
+  ListChecksIcon,
   StickyNoteIcon,
+  TextAlignStartIcon,
+  TextIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  font,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -43,21 +39,25 @@ import {
   useRouteContext,
   useRouter,
 } from "@tanstack/react-router";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { kernOf } from "../brain/article-kern.ts";
 import type { StatementRow } from "../brain/article-kern.ts";
-import { BackButton } from "../brain/back-button.tsx";
-import { BannerHeader } from "../brain/brain-article/kern.tsx";
+import { NoteHeader } from "../brain/brain-article/kern.tsx";
 import { MentionLinks } from "../brain/brain-article/mention-links.tsx";
 import { NoteArticle } from "../brain/brain-article/note-article.tsx";
-import type { SideTab } from "../brain/brain-article/note-article.tsx";
+import type { ArticleView } from "../brain/brain-article/note-article.tsx";
 import { StatementsByKind } from "../brain/brain-article/statements-by-kind.tsx";
+import {
+  Surface,
+  SurfaceList,
+  SurfaceRow,
+} from "../brain/brain-article/surface.tsx";
 import { TeamWork } from "../brain/brain-article/team-work.tsx";
-import { Capped, KindTag, NoteChip } from "../brain/brain-chips.tsx";
+import { Capped, NoteChip } from "../brain/brain-chips.tsx";
 import { useBrainData } from "../brain/brain-data.ts";
 import { useCompanyText } from "../brain/brain-home.tsx";
-import { noteFileName, noteMarkdown } from "../brain/brain-markdown.ts";
 import { BrainNotFound } from "../brain/brain-not-found.tsx";
 import { SourceContentsTable } from "../brain/brain-source-contents.tsx";
 import {
@@ -76,12 +76,12 @@ import {
   onArticle,
   openQuestionsOf,
 } from "../brain/note-page.tsx";
-import type { PageFact } from "../brain/page-properties.tsx";
+import { AskButton } from "../brain/page-properties.tsx";
+import type { PageFact, PageOpenQuestion } from "../brain/page-properties.tsx";
 import { placeOf } from "../brain/transcript.ts";
 import { labelOf } from "../brain/witness.ts";
 import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
 import { AppLogo } from "../connections/app-logo.tsx";
-import { ExportMenu } from "../export/export-menu.tsx";
 import { formatDay, formatList, formatMonth } from "../format.ts";
 import { useCore } from "../use-core.ts";
 
@@ -97,17 +97,12 @@ const styles = stylex.create({
     paddingBlock: 2,
     overflowWrap: "break-word",
   },
+  // An interview's write-up, in its card.
   article: {
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
-    paddingTop: space["6"],
-    borderTopWidth: size.hairline,
-    borderTopStyle: "solid",
-    borderTopColor: colors.border,
-    fontSize: font.textSm,
     lineHeight: 1.75,
-    color: colors.bodyForeground,
   },
   paragraph: { margin: 0 },
   // The page scrolls on its own, clear of the chat's box at the card's foot.
@@ -119,11 +114,11 @@ const styles = stylex.create({
     paddingBlockEnd: space["24"],
   },
   // What the note holds beyond its text, in the page's reading column (page-brain's own measure,
-  // its gutter's room before it on a wider window).
+  // its gutter's room before it on a wider window), its cards one under the other.
   rest: {
     display: "flex",
     flexDirection: "column",
-    gap: space["8"],
+    gap: space["3"],
     boxSizing: "border-box",
     width: "100%",
     maxWidth: {
@@ -189,43 +184,67 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   earlier: { paddingBottom: space["2"] },
+  // The details: each name in a fixed column at the start, its names beside it; on a phone, the name
+  // over its names.
   details: {
     display: "flex",
     flexDirection: "column",
+    gap: { default: space["3"], [media.maxSm]: space["4"] },
+    margin: 0,
   },
   detail: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["2"],
-    paddingBlock: space["4"],
-    borderTopWidth: size.hairline,
-    borderTopStyle: "solid",
-    borderTopColor: colors.border,
-    ":first-child": { paddingTop: 0, borderTopWidth: 0 },
-  },
-  toolbar: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
+    display: "grid",
+    gridTemplateColumns: {
+      default: `calc(2.5 * ${space["16"]}) minmax(0, 1fr)`,
+      [media.maxSm]: "minmax(0, 1fr)",
+    },
+    alignItems: "baseline",
     columnGap: space["4"],
-    rowGap: space["2"],
+    rowGap: space["1"],
   },
-  toolbarSide: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
+  detailName: {
+    margin: 0,
+    minWidth: 0,
+    color: colors.mutedForeground,
+    overflowWrap: "break-word",
   },
-  workTabs: {
+  detailValue: {
+    margin: 0,
+    minWidth: 0,
+    color: colors.foreground,
+    overflowWrap: "break-word",
+  },
+  // Show all lines its words up with the names over it.
+  seeAll: {
+    alignSelf: "flex-start",
+    marginInlineStart: `calc(-1 * ${space["2"]})`,
+  },
+  // What is still open: an empty ring, its words, and who can answer at the end.
+  ring: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+  },
+  openWords: { flexGrow: 1, minWidth: 0, overflowWrap: "break-word" },
+  owner: {
+    flexShrink: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+    whiteSpace: "nowrap",
+  },
+  // A piece of work's tabs over its page, and what Grasp knows about it, in the page's own column.
+  workColumn: {
     boxSizing: "border-box",
     width: "100%",
-    maxWidth: `calc(16 * ${space["16"]})`,
+    maxWidth: {
+      default: `calc(44rem + ${space["16"]})`,
+      [media.maxSm]: "44rem",
+    },
     marginInline: "auto",
-    paddingInline: space["6"],
-    paddingTop: space["4"],
+    paddingInlineStart: { default: space["16"], [media.maxSm]: 0 },
   },
-  knowledge: { paddingInline: space["6"] },
+  workTabs: { paddingTop: space["4"] },
 });
 
 /** A name in a property: a chip for a note, or plain words. */
@@ -262,7 +281,7 @@ const Mentioned = ({
   </>
 );
 
-/** An interview's summary: its article, with the notes it names as chips. */
+/** An interview's summary: its article, with the notes it names as chips, in a card of its own. */
 const Article = ({
   paragraphs,
   nameable,
@@ -272,17 +291,20 @@ const Article = ({
   nameable: Note[];
   byId: Map<string, Note>;
 }) => {
-  if (paragraphs === undefined) {
+  const { t } = useLingui();
+  if (paragraphs === undefined || paragraphs.length === 0) {
     return null;
   }
   return (
-    <section {...stylex.props(styles.article)}>
-      {paragraphs.map((paragraph) => (
-        <p key={paragraph} {...stylex.props(styles.paragraph)}>
-          <Mentioned byId={byId} nameable={nameable} text={paragraph} />
-        </p>
-      ))}
-    </section>
+    <Surface icon={TextIcon} title={t`Summary`}>
+      <div {...stylex.props(styles.article)}>
+        {paragraphs.map((paragraph) => (
+          <p key={paragraph} {...stylex.props(styles.paragraph)}>
+            <Mentioned byId={byId} nameable={nameable} text={paragraph} />
+          </p>
+        ))}
+      </div>
+    </Surface>
   );
 };
 
@@ -332,7 +354,14 @@ const TimelineEvent = ({ entry }: { entry: NoteEvent }) => {
  * the statements a moment brought are counted here and listed on the page. A long timeline folds
  * the events before its latest by month.
  */
-const Timeline = ({ note }: { note: Note }) => {
+const Timeline = ({
+  note,
+  withOpen = true,
+}: {
+  note: Note;
+  /** Ends on what has not happened yet; not where the page lists it on its own. */
+  withOpen?: boolean;
+}) => {
   const { t } = useLingui();
   const { earlier, recent } = splitTimeline(note.timeline);
   const folded = earlier.reduce((sum, month) => sum + month.events.length, 0);
@@ -371,7 +400,7 @@ const Timeline = ({ note }: { note: Note }) => {
       {recent.map((entry, index) => (
         <TimelineEvent entry={entry} key={`${entry.date}-${index}`} />
       ))}
-      {note.open.map((item) => (
+      {(withOpen ? note.open : []).map((item) => (
         <div key={item} {...stylex.props(styles.event)}>
           <span {...stylex.props(styles.day)}>
             {t({ message: "Open", context: "on a timeline: not happened yet" })}
@@ -384,34 +413,6 @@ const Timeline = ({ note }: { note: Note }) => {
     </div>
   );
 };
-
-/** A folded section at the foot of the page. */
-const Fold = ({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  /** How many it holds, beside its title; none for a fold that counts nothing. */
-  count?: number;
-  children: ReactNode;
-}) => (
-  <Collapsible fitContent>
-    <CollapsibleTrigger>
-      {count === undefined || count === 0 ? (
-        title
-      ) : (
-        <>
-          {title}{" "}
-          <Text as="span" color="subtle" size="sm">
-            {count}
-          </Text>
-        </>
-      )}
-    </CollapsibleTrigger>
-    <CollapsibleContent>{children}</CollapsibleContent>
-  </Collapsible>
-);
 
 /** Which of the three groups a row of the details stands in: what the note is, its work, or where it comes from and what is open. */
 type DetailGroup = "about" | "work" | "context";
@@ -629,30 +630,62 @@ const RowNames = ({
   </Capped>
 );
 
+/** How many rows of the details show before the rest fold behind Show all. */
+const SHOWN_DETAILS = 5;
+
 /**
- * A team's or a subject's details, at the side of its article: each row under its own heading
- * with its names below it, the whole width of the side.
+ * A team's or a subject's details, the first card of its page: each row's name in a column of its
+ * own and its names beside it. Questions it waits on stand as questions of their own (`asking`),
+ * so their row goes when there are any. A long list shows its first rows until Show all.
  */
-const DetailRows = ({
+const DetailsCard = ({
   note,
   byId,
   workspace,
+  asking,
 }: {
   note: Note;
   byId: Map<string, Note>;
   workspace: Workspace;
-}) => (
-  <div {...stylex.props(styles.details)}>
-    {useDetailRows(note, byId, workspace).map((row) => (
-      <section key={row.label} {...stylex.props(styles.detail)}>
-        <Heading level={3} size="2xs">
-          {row.label}
-        </Heading>
-        <RowNames byId={byId} row={row} />
-      </section>
-    ))}
-  </div>
-);
+  asking: boolean;
+}) => {
+  const { t } = useLingui();
+  const [all, setAll] = useState(false);
+  const questionsLabel = t`Open questions`;
+  const rows = useDetailRows(note, byId, workspace).filter(
+    (row) => !(asking && row.label === questionsLabel)
+  );
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <Surface icon={TextAlignStartIcon} title={t`Details`}>
+      <dl {...stylex.props(styles.details)}>
+        {(all ? rows : rows.slice(0, SHOWN_DETAILS)).map((row) => (
+          <div key={row.label} {...stylex.props(styles.detail)}>
+            <dt {...stylex.props(styles.detailName)}>{row.label}</dt>
+            <dd {...stylex.props(styles.detailValue)}>
+              <RowNames byId={byId} row={row} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {rows.length > SHOWN_DETAILS ? (
+        <Button
+          aria-expanded={all}
+          onClick={() => {
+            setAll(!all);
+          }}
+          size="xs"
+          style={styles.seeAll}
+          variant="ghost"
+        >
+          {all ? t`Show less` : t`Show all`}
+        </Button>
+      ) : null}
+    </Surface>
+  );
+};
 
 /** A row's icon: the note's work, where it comes from, or what it links to. */
 const rowIcon = (row: DetailRow, sourcesLabel: string): IconData => {
@@ -699,62 +732,96 @@ const useNoteFacts = ({
   ];
 };
 
-/** The questions the brain still waits on about this note, each with the role that can answer. */
-/** Exports the note, as Markdown or a PDF, with its full history. */
-const ExportButton = ({ note }: { note: Note }) => (
-  <ExportMenu
-    file={{
-      name: noteFileName(note),
-      title: note.title,
-      markdown: () =>
-        noteMarkdown(note, {
-          baseUrl: window.location.origin,
-          exportedOn: new Date().toISOString().slice(0, 10),
-        }),
-    }}
-  />
-);
-
-/** A team's or a subject's article: back, its kind, and its actions. */
-const NoteToolbar = ({ note }: { note: Note }) => {
-  const { t } = useLingui();
-  return (
-    // The row wraps when there is no room for both sides, so nothing runs off the page.
-    <div {...stylex.props(styles.toolbar)}>
-      <div {...stylex.props(styles.toolbarSide)}>
-        <BackButton />
-        <KindTag kind={note.kind} />
-      </div>
-      <div {...stylex.props(styles.toolbarSide)}>
-        {/* Back to where this note sits in the brain. */}
-        <Button asChild size="sm" variant="outline">
-          <Link search={{ note: note.id }} to="/brain">
-            <Icon icon={BrainIcon} />
-            {t`Show in the brain`}
-          </Link>
-        </Button>
-        <ExportButton note={note} />
-      </div>
-    </div>
+/**
+ * The questions the brain still waits on about this note, each with the role that can answer and,
+ * for the company's admins, Ask (core decides who may), as on Activity.
+ */
+const useOpenQuestions = (
+  note: Note,
+  workspace: Workspace
+): PageOpenQuestion[] => {
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const core = useCore();
+  const router = useRouter();
+  return openQuestionsOf(
+    note,
+    workspace,
+    isAdmin(identity.role)
+      ? async (gap) => {
+          await core.withSession(async (session) => {
+            await session.brain.askAboutGap(gap.id);
+          });
+          await router.invalidate({ sync: true });
+        }
+      : undefined
   );
 };
 
-/** What a tool is, on its banner: its logo. None for any other note, whose banner then shows its part's drawing. */
-const stickerOf = (note: Note): ReactNode =>
+/** An empty ring before what is still open. */
+const Ring = () => (
+  <span aria-hidden="true" {...stylex.props(styles.ring)}>
+    <Icon icon={CircleIcon} />
+  </span>
+);
+
+/**
+ * What is still open about the note, as a checklist in a white card: the questions it waits on,
+ * each with who can answer and Ask, then what has not happened yet.
+ */
+const StillOpen = ({
+  questions,
+  open,
+}: {
+  questions: readonly PageOpenQuestion[];
+  open: readonly string[];
+}) => {
+  const { t } = useLingui();
+  const count = questions.length + open.length;
+  if (count === 0) {
+    return null;
+  }
+  return (
+    <Surface count={count} icon={ListChecksIcon} title={t`Still open`}>
+      <SurfaceList>
+        {questions.map((question) => (
+          <SurfaceRow key={question.id}>
+            <Ring />
+            <span {...stylex.props(styles.openWords)}>{question.question}</span>
+            <span {...stylex.props(styles.owner)}>{question.who}</span>
+            <AskButton open={question} />
+          </SurfaceRow>
+        ))}
+        {open.map((item) => (
+          <SurfaceRow key={item}>
+            <Ring />
+            <span {...stylex.props(styles.openWords)}>{item}</span>
+          </SurfaceRow>
+        ))}
+      </SurfaceList>
+    </Surface>
+  );
+};
+
+/** What a tool is, before its title: its logo. None for any other note. */
+const logoOf = (note: Note): ReactNode =>
   note.kind === "tool" || note.kind === "app" ? (
-    <AppLogo name={note.title} size="lg" />
+    <AppLogo logo={note.logoSrc} name={note.title} />
   ) : undefined;
 
-/** The statements that name the note without being linked to it, folded at the page's foot. */
+/** The statements that name the note without being linked to it, each opening where it was said. */
 const Mentions = ({ note }: { note: Note }) => {
   const { t } = useLingui();
   if (note.mentions.length === 0) {
     return null;
   }
   return (
-    <Fold count={note.mentions.length} title={t`Named, not linked`}>
+    <Surface
+      count={note.mentions.length}
+      icon={LinkIcon}
+      title={t`Named, not linked`}
+    >
       <MentionLinks mentions={note.mentions} />
-    </Fold>
+    </Surface>
   );
 };
 
@@ -808,8 +875,8 @@ interface NoteParts {
 
 /**
  * A note as a Brain page (the library's page-brain, Ruben's pick D): its title, its facts and open
- * questions behind Properties, Grasp's text, then what else a source holds, and its timeline and
- * the statements that name it folded at its foot. The company's page, the brain's home, is its
+ * questions behind Properties, Grasp's text, then what else a source holds, its timeline and the
+ * statements that name it, each a card at its foot. The company's page, the brain's home, is its
  * text alone.
  */
 const BrainPageNote = (parts: NoteParts) => {
@@ -818,22 +885,7 @@ const BrainPageNote = (parts: NoteParts) => {
   const { note, workspace, byId, statements } = parts;
   const company = note.kind === "company";
   const companyText = useCompanyText(brain);
-  const { identity } = useRouteContext({ from: "/_shell" });
-  const core = useCore();
-  const router = useRouter();
-  // The company's admins ask a question's owner from its row, as on Activity; core decides who may.
-  const questions = openQuestionsOf(
-    note,
-    workspace,
-    isAdmin(identity.role)
-      ? async (gap) => {
-          await core.withSession(async (session) => {
-            await session.brain.askAboutGap(gap.id);
-          });
-          await router.invalidate({ sync: true });
-        }
-      : undefined
-  );
+  const questions = useOpenQuestions(note, workspace);
   const facts = useNoteFacts({
     note,
     byId,
@@ -859,9 +911,14 @@ const BrainPageNote = (parts: NoteParts) => {
         <div {...stylex.props(styles.rest)}>
           <SourceBody {...parts} />
           {events > 0 || note.open.length > 0 ? (
-            <Fold count={events} title={t`Timeline`}>
+            <Surface
+              // A timeline of only what is still open counts nothing that happened.
+              count={events > 0 ? events : undefined}
+              icon={HistoryIcon}
+              title={t`Timeline`}
+            >
               <Timeline note={note} />
-            </Fold>
+            </Surface>
           ) : null}
           <Mentions note={note} />
         </div>
@@ -871,10 +928,11 @@ const BrainPageNote = (parts: NoteParts) => {
 };
 
 /**
- * A team's or a subject's page, as it was before page D, until Ruben picks between D and the
- * library's parked BrainSubject for them: the banner of its part, the title and summary, its
- * write-up, a team's work or what was said, one kind at a time; at the side its details and its
- * timeline.
+ * A team's or a subject's page, one calm column (note-article.tsx), until Ruben picks between D
+ * and the library's parked BrainSubject for them: its title and a strip of its facts, then its
+ * Overview as cards: its details, its write-up, what is still open, a team's work or what was
+ * said one kind at a time, and the statements that name it. Its Timeline is a tab of its own
+ * where it has one, and a piece of work's Knowledge another (`?knowledge` opens it).
  */
 const ArticleNote = ({
   note,
@@ -886,65 +944,93 @@ const ArticleNote = ({
 }: NoteParts) => {
   const { t } = useLingui();
   const { brain } = useBrainData();
+  const { knowledge } = Route.useSearch();
+  const navigate = useNavigate({ from: "/brain/$noteId" });
+  const questions = useOpenQuestions(note, workspace);
+  const kern = kernOf(note.id, statements);
   const events = note.timeline.length;
-  // A page with no properties or links of its own lists what it holds on its timeline.
-  const details = note.points.length > 0 || note.linked.length > 0;
-  const timeline = events > 0 || note.open.length > 0;
-  const tabs: SideTab[] = [
-    ...(details
-      ? [
-          {
-            value: "details",
-            label: t`Details`,
-            content: (
-              <DetailRows byId={byId} note={note} workspace={workspace} />
-            ),
-          },
-        ]
-      : []),
-    ...(timeline
+  const work = note.kind === "candidate";
+  const views: ArticleView[] = [
+    {
+      value: "overview",
+      label: t`Overview`,
+      content: (
+        <>
+          <DetailsCard
+            asking={questions.length > 0}
+            byId={byId}
+            note={note}
+            workspace={workspace}
+          />
+          <Article
+            byId={byId}
+            nameable={nameableFrom(note, byId)}
+            paragraphs={note.article}
+          />
+          <StillOpen open={note.open} questions={questions} />
+          {note.kind === "team" ? (
+            // A team's page is its work, never its people's words: those live on the work's pages.
+            <TeamWork brain={brain} team={note} ws={workspace} />
+          ) : null}
+          {note.kind !== "team" && statements.length > 0 ? (
+            <StatementsByKind
+              activeId={activeId}
+              kern={kern}
+              onRemove={onRemove}
+              rows={statements}
+            />
+          ) : null}
+          <Mentions note={note} />
+        </>
+      ),
+    },
+    // What is still open stands in the overview, so the timeline is what happened.
+    ...(events > 0
       ? [
           {
             value: "timeline",
             label: t`Timeline`,
-            // A timeline of only what is still open counts nothing that happened.
-            ...(events > 0 ? { count: events } : {}),
-            content: <Timeline note={note} />,
+            count: events,
+            content: (
+              <Surface>
+                <Timeline note={note} withOpen={false} />
+              </Surface>
+            ),
+          },
+        ]
+      : []),
+    ...(work
+      ? [
+          {
+            value: "knowledge",
+            label: t({
+              message: "Knowledge",
+              context: "tab: what Grasp knows about a piece of work",
+            }),
+            content: <WorkKnowledgeTab work={note.id} />,
           },
         ]
       : []),
   ];
   return (
     <NoteArticle
-      footer={note.mentions.length > 0 ? <Mentions note={note} /> : undefined}
-      header={
-        <BannerHeader
-          kern={kernOf(note.id, statements)}
-          note={note}
-          sticker={stickerOf(note)}
-        />
-      }
-      tabs={tabs}
-      toolbar={<NoteToolbar note={note} />}
-    >
-      <Article
-        byId={byId}
-        nameable={nameableFrom(note, byId)}
-        paragraphs={note.article}
-      />
-      {note.kind === "team" ? (
-        // A team's page is its work, never its people's words: those live on the work's pages.
-        <TeamWork brain={brain} team={note} ws={workspace} />
-      ) : null}
-      {note.kind !== "team" && statements.length > 0 ? (
-        <StatementsByKind
-          activeId={activeId}
-          kern={kernOf(note.id, statements)}
-          onRemove={onRemove}
-          rows={statements}
-        />
-      ) : null}
-    </NoteArticle>
+      header={<NoteHeader kern={kern} logo={logoOf(note)} note={note} />}
+      label={note.title}
+      {...(work
+        ? {
+            view: knowledge === true ? "knowledge" : undefined,
+            onView: (value: string) => {
+              if ((value === "knowledge") !== (knowledge === true)) {
+                void navigate({
+                  search: value === "knowledge" ? { knowledge: true } : {},
+                  hash: (previous) => previous ?? "",
+                });
+              }
+            },
+          }
+        : {})}
+      views={views}
+    />
   );
 };
 
@@ -1009,9 +1095,9 @@ const NoteContent = ({
 };
 
 /**
- * A piece of work's page: its note, and what Grasp knows about it in its
- * own sentences (`?knowledge` opens that tab, as the brain's navigation
- * does).
+ * A piece of work's Brain page: its note, and what Grasp knows about it in its own sentences
+ * (`?knowledge` opens that tab, as the brain's navigation does), in the page's own column. A piece
+ * of work with an article has both as tabs of its own page.
  */
 const WorkTabs = ({ note, children }: { note: Note; children: ReactNode }) => {
   const { t } = useLingui();
@@ -1027,7 +1113,7 @@ const WorkTabs = ({ note, children }: { note: Note; children: ReactNode }) => {
       }}
       value={knowledge === true ? "knowledge" : "note"}
     >
-      <div {...stylex.props(styles.workTabs)}>
+      <div {...stylex.props(styles.workColumn, styles.workTabs)}>
         <TabsList variant="line">
           <TabsTrigger value="note">
             {t({
@@ -1045,7 +1131,7 @@ const WorkTabs = ({ note, children }: { note: Note; children: ReactNode }) => {
       </div>
       <TabsContent value="note">{children}</TabsContent>
       <TabsContent value="knowledge">
-        <div {...stylex.props(styles.knowledge)}>
+        <div {...stylex.props(styles.workColumn)}>
           <WorkKnowledgeTab work={note.id} />
         </div>
       </TabsContent>
@@ -1054,11 +1140,9 @@ const WorkTabs = ({ note, children }: { note: Note; children: ReactNode }) => {
 };
 
 /**
- * One note, read like a page, the same for every kind (`brain/brain-article/`): the banner of
- * its part with who or what it is, the title and summary, and what was said, one kind at a
- * time. At the side its details (properties and links as one list, nothing said twice) and its
- * timeline. The company's note is the exception: it is the brain's home. Everything in it starts
- * afresh for another note.
+ * One note, read like a page, the same for every kind: a team or a subject as one calm column of
+ * cards (`brain/brain-article/`), every other note as a Brain page. The company's note is the
+ * exception: it is the brain's home. Everything in it starts afresh for another note.
  */
 const NotePage = () => {
   const { t } = useLingui();
@@ -1080,8 +1164,8 @@ const NotePage = () => {
       workspace={workspace}
     />
   );
-  // A piece of work has what Grasp knows about it beside its note.
-  return note.kind === "candidate" ? (
+  // A piece of work has what Grasp knows about it beside its note: on an article, as a tab of its own.
+  return note.kind === "candidate" && !onArticle(note) ? (
     <WorkTabs note={note}>{content}</WorkTabs>
   ) : (
     content

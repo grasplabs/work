@@ -10,17 +10,20 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { CardBackdrop } from "../../frame/card-backdrop.tsx";
 import type { SkillMiniature } from "./parse-skill-doc.ts";
 import { skillCardMarker } from "./skill-card.stylex.ts";
 import { styles } from "./styles.ts";
 
-// A skill in the skills library (skills-page.tsx), as a piece of paper: one white card holding a
-// sage pocket in a thin matte, and in it a miniature sheet of the skill's own instructions, legible
-// and cropped by the pocket's foot, that glides up out of it under the pointer. Each earlier
-// version is a 1px sheet's edge behind it, two at most, that fan up with it. A proposed skill is a
-// draft at a glance: its pocket hatched mint, its sheet dashed tracing paper with hollow bullets
-// and an empty stamp. Under the pocket only its title and a description of two lines: where it
-// belongs is the section's to say, and everything else is the reader's (skill-doc-dialog.tsx).
+// A skill in the skills library (skills-page.tsx), as a piece of paper: one card holding a pocket
+// in a thin matte, on the calm ground every card in Grasp stands on (frame/card-backdrop.tsx), and
+// in it a miniature sheet of the skill's own instructions, legible and cropped by the pocket's
+// foot, that glides up out of it under the pointer. Each earlier version is a 1px sheet's edge
+// behind it, two at most, that fan up with it. A skill in use stands on an Evergreen ground; a
+// draft (a proposal, a share that waits, a skill not added yet) on the warm draft ground, with its
+// state as a pill beside its title, so the two part at a glance. Under the pocket only its title,
+// that pill, and a description of two lines: everything else is the reader's
+// (skill-doc-dialog.tsx).
 //
 // The card is one press (the title's button reaches over it) and one tab stop, with the "…" a
 // second; the button's focus rings the card.
@@ -34,14 +37,14 @@ const Sheet = ({
   heading,
   miniature,
   fallback,
-  proposed,
+  draft,
 }: {
   label: string;
   heading: string;
   miniature: SkillMiniature | undefined;
   /** What it shows while its instructions aren't read: when to use it. */
   fallback: string | null | undefined;
-  proposed: boolean;
+  draft: boolean;
 }) => {
   const lines =
     miniature === undefined || miniature.lines.length === 0
@@ -52,11 +55,12 @@ const Sheet = ({
   return (
     <div
       aria-hidden="true"
-      {...stylex.props(styles.sheet, proposed && styles.tracing)}
+      {...stylex.props(styles.sheet, draft && styles.draftSheet)}
     >
-      {proposed ? <span {...stylex.props(styles.stamp)} /> : null}
       <div {...stylex.props(styles.sheetContent)}>
-        <span {...stylex.props(styles.label)}>{label}</span>
+        <span {...stylex.props(styles.label, draft && styles.draftLabel)}>
+          {label}
+        </span>
         <span {...stylex.props(styles.miniHeading)}>
           {miniature?.heading ?? heading}
         </span>
@@ -68,8 +72,7 @@ const Sheet = ({
               key={index}
               {...stylex.props(
                 styles.line,
-                line.kind === "bullet" ? styles.bullet : styles.prose,
-                line.kind === "bullet" && proposed && styles.hollowBullet
+                line.kind === "bullet" ? styles.bullet : styles.prose
               )}
             >
               {line.text}
@@ -83,22 +86,28 @@ const Sheet = ({
 
 /** A skill in the library: its miniature sheet in its pocket, its title and when to use it. */
 export const SkillCard = ({
+  seed,
   title,
   description,
   version,
-  proposed = false,
+  draft = false,
+  status,
   miniature,
   onOpen,
   actions,
 }: {
+  /** The skill's stable key in the library: the same skill always wears the same ground. */
+  seed: string;
   /** The skill's name as people read it: the card's title, and the button that opens it. */
   title: string;
   /** When Grasp uses it, in its writer's words: clamped to two lines. */
   description?: string | null;
   /** The version in use, which its stacked edges count; null while none is. */
   version: number | null;
-  /** A skill proposed to the person: drawn as a draft. */
-  proposed?: boolean;
+  /** Not in use yet (proposed, waiting for a decision, or not added): on the warm draft ground. */
+  draft?: boolean;
+  /** Where it stands, as a pill beside the title: a draft's state, or a skill that is retiring. */
+  status?: ReactNode;
   /** Its instructions' heading and first lines, once read; until then its description stands in. */
   miniature?: SkillMiniature | undefined;
   /** Opens the skill to read. */
@@ -110,20 +119,22 @@ export const SkillCard = ({
   const id = useId();
   const described =
     description !== undefined && description !== null && description !== "";
+  const describedBy =
+    [
+      ...(status === undefined ? [] : [`${id}-status`]),
+      ...(described ? [`${id}-description`] : []),
+    ].join(" ") || undefined;
   const earlier = version === null ? 0 : Math.min(Math.max(version - 1, 0), 2);
   const inUse = version ?? 0;
-  const label = proposed
-    ? t({ message: "Draft · proposed", context: "a skill's miniature sheet" })
+  const label = draft
+    ? t({ message: "Draft", context: "a skill's miniature sheet" })
     : t({ message: `Skill · v${inUse}`, context: "a skill's miniature sheet" });
   return (
     <article
-      {...stylex.props(
-        styles.card,
-        skillCardMarker,
-        proposed && styles.proposedCard
-      )}
+      {...stylex.props(styles.card, skillCardMarker, draft && styles.draftCard)}
     >
-      <div {...stylex.props(styles.pocket, proposed && styles.proposedPocket)}>
+      <div {...stylex.props(styles.pocket)}>
+        <CardBackdrop seed={seed} tone={draft ? "draft" : "evergreen"} />
         {earlier >= 2 ? (
           <span
             aria-hidden="true"
@@ -137,11 +148,11 @@ export const SkillCard = ({
           />
         ) : null}
         <Sheet
+          draft={draft}
           fallback={description}
           heading={title}
           label={label}
           miniature={miniature}
-          proposed={proposed}
         />
       </div>
       <div {...stylex.props(styles.words)}>
@@ -151,7 +162,7 @@ export const SkillCard = ({
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  aria-describedby={described ? `${id}-description` : undefined}
+                  aria-describedby={describedBy}
                   data-card-open=""
                   onClick={onOpen}
                   type="button"
@@ -163,6 +174,11 @@ export const SkillCard = ({
               <TooltipContent>{title}</TooltipContent>
             </Tooltip>
           </h3>
+          {status === undefined ? null : (
+            <span id={`${id}-status`} {...stylex.props(styles.status)}>
+              {status}
+            </span>
+          )}
           {actions.length === 0 ? null : (
             <span {...stylex.props(styles.more)}>
               <DropdownMenuMore

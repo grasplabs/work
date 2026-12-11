@@ -6,7 +6,6 @@ import {
   CardMedia,
   CardTitle,
 } from "@grasp-os/ui/components/card";
-import { Container } from "@grasp-os/ui/components/container";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Icon } from "@grasp-os/ui/lib/icons";
@@ -33,6 +32,7 @@ import {
   shownCount,
 } from "../brain/brain-sections.ts";
 import type { BrainSection } from "../brain/brain-sections.ts";
+import { brainStyles } from "../brain/brain-styles.ts";
 import { folderTree, groupLabel } from "../brain/brain.ts";
 import type { Note } from "../brain/brain.ts";
 import { GoalsEditor } from "../brain/goals-editor.tsx";
@@ -127,7 +127,7 @@ const SectionPage = () => {
 
   return (
     <div {...stylex.props(styles.scroll)}>
-      <Container size="lg">
+      <div {...stylex.props(brainStyles.wideColumn)}>
         <PageHeader
           badge={<Badge icon={section.icon}>{shownCount(folder)}</Badge>}
           breadcrumb={<BackButton />}
@@ -166,7 +166,7 @@ const SectionPage = () => {
             </div>
           </section>
         ))}
-      </Container>
+      </div>
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kernOf } from "./article-kern.ts";
+import { kernOf, summaryFacts } from "./article-kern.ts";
 import type { StatementRow } from "./article-kern.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
@@ -80,5 +80,28 @@ describe(kernOf, () => {
         ({ kind }) => kind === "rule"
       )
     ).toBeTruthy();
+  });
+});
+
+describe(summaryFacts, () => {
+  it("stands a summary of a few short sentences as its facts, each without its full stop", () => {
+    expect({
+      en: summaryFacts("9 people. Not interviewed yet.", "en"),
+      nl: summaryFacts("9 mensen. Nog niet geïnterviewd.", "nl"),
+    }).toStrictEqual({
+      en: ["9 people", "Not interviewed yet"],
+      nl: ["9 mensen", "Nog niet geïnterviewd"],
+    });
+  });
+
+  it("keeps a summary that says more as a sentence to read", () => {
+    expect({
+      long: summaryFacts(
+        "Invoices come in by email and are matched to orders by hand every morning.",
+        "en"
+      ),
+      many: summaryFacts("One. Two. Three. Four.", "en"),
+      empty: summaryFacts("", "en"),
+    }).toStrictEqual({ long: undefined, many: undefined, empty: undefined });
   });
 });

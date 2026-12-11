@@ -9,7 +9,17 @@ import { msg, plural, t } from "@lingui/core/macro";
 // core files actions into types (`@grasp-os/shared/audit-log`), so an
 // action core adds later reads as its family until it gets its own words.
 
-const words: readonly { action: string; text: MessageDescriptor }[] = [
+/** One action, or a family of them, and what it did in words. */
+export interface ActionWords {
+  action: string;
+  text: MessageDescriptor;
+}
+
+/**
+ * Every action and family the trail has words for: what each entry did,
+ * and what the trail's event filter offers to find.
+ */
+export const actionWordList: readonly ActionWords[] = [
   { action: "connection.call", text: msg`Used a connected tool` },
   {
     action: "connection.call.unknown_listed",
@@ -196,6 +206,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   {
     action: "org_settings.staff_access",
     text: msg`Changed whether Grasp staff may sign in`,
+  },
+  {
+    action: "org_settings.storage_caches.cleared",
+    text: msg`Cleared the organization's caches`,
   },
   { action: "app.data.read", text: msg`Read records of a sensitive table` },
   { action: "app.call", text: msg`Called another App` },
@@ -627,6 +641,531 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "store.deleted", text: msg`Deleted a data store` },
   { action: "version.published", text: msg`Published a version` },
   { action: "version.rolled_back", text: msg`Went back to an earlier version` },
+  { action: "version", text: msg`Changed a version` },
+  // Connectors: an admin's own, a built-in's sign-in client, and the tools
+  // a connector's server offers.
+  {
+    action: "connector.added",
+    text: msg`Added a connector by its server's address`,
+  },
+  {
+    action: "connector.client_entered",
+    text: msg`Entered the company's own sign-in client for a connector`,
+  },
+  {
+    action: "connector.moved",
+    text: msg`Moved a built-in connector to another server`,
+  },
+  {
+    action: "connector.tools.changed",
+    text: msg`A connector's server changed its tools`,
+  },
+  { action: "connector.tool.blocked", text: msg`Blocked a connector's tool` },
+  {
+    action: "connector.tool.unblocked",
+    text: msg`Let a connector's blocked tool through again`,
+  },
+  {
+    action: "connector.version.proposed",
+    text: msg`Proposed a version of the company's own connector`,
+  },
+  {
+    action: "connector.version.approved",
+    text: msg`Approved a version of the company's own connector`,
+  },
+  {
+    action: "connector.version.withdrawn",
+    text: msg`Withdrew a version of the company's own connector`,
+  },
+  { action: "connector", text: msg`Changed a connector` },
+  {
+    action: "client_connector.created",
+    text: msg`Created the company's own connector`,
+  },
+  {
+    action: "client_connector.deleted",
+    text: msg`Deleted the company's own connector`,
+  },
+  {
+    action: "client_connector",
+    text: msg`Changed the company's own connector`,
+  },
+  // Connections: what their tools may do, where Stephen reads, and held
+  // actions decided.
+  {
+    action: "connection.tool.chosen",
+    text: msg`Chose what a connection's tool may do in chats`,
+  },
+  {
+    action: "connection.tools.added",
+    text: msg`Allowed more tools of a connected app`,
+  },
+  {
+    action: "connection.tools.removed",
+    text: msg`Took tools away from a connected app`,
+  },
+  {
+    action: "connection.tools",
+    text: msg`Changed which tools a connected app allows`,
+  },
+  {
+    action: "connection.class.changed",
+    text: msg`Turned a kind of tool on or off, or changed for whom`,
+  },
+  {
+    action: "connection.app_class.changed",
+    text: msg`Narrowed a kind of tool for one app`,
+  },
+  {
+    action: "connection.mailbox.pointed",
+    text: msg`Pointed Stephen at a shared mailbox`,
+  },
+  {
+    action: "connection.app.pointed",
+    text: msg`Pointed Stephen at a company app`,
+  },
+  {
+    action: "connection.account_changed",
+    text: msg`A connection's account changed at its provider`,
+  },
+  {
+    action: "connection.sync_places",
+    text: msg`Chose which places of a shared connection sync into the Brain`,
+  },
+  {
+    action: "connection.app_requested",
+    text: msg`Asked for an app that isn't offered yet`,
+  },
+  {
+    action: "connection.person_erased",
+    text: msg`Erased an erased member's own connections`,
+  },
+  { action: "connection.action.confirmed", text: msg`Confirmed a held action` },
+  { action: "connection.action.declined", text: msg`Declined a held action` },
+  {
+    action: "connection.action.expired",
+    text: msg`A held action expired before anyone confirmed it`,
+  },
+  {
+    action: "connection.action.decline_refused",
+    text: msg`Was refused declining a held action`,
+  },
+  {
+    action: "connection.call.resolved",
+    text: msg`Said what became of a call of unknown outcome`,
+  },
+  {
+    action: "connection.call.resolve_refused",
+    text: msg`Was refused saying what became of a call of unknown outcome`,
+  },
+  {
+    action: "connection.call.provenance",
+    text: msg`Recorded what a connected tool's call read from`,
+  },
+  // Skills shared with the company, and retired.
+  {
+    action: "skill.share.requested",
+    text: msg`Asked to share a skill with the company`,
+  },
+  {
+    action: "skill.share.approved",
+    text: msg`Approved sharing a skill with the company`,
+  },
+  {
+    action: "skill.share.declined",
+    text: msg`Declined sharing a skill with the company`,
+  },
+  {
+    action: "skill.share.added",
+    text: msg`Added a shared skill to the company's skills`,
+  },
+  {
+    action: "skill.share.superseded",
+    text: msg`A later decision replaced a skill's share`,
+  },
+  { action: "skill.share", text: msg`Decided on sharing a skill` },
+  { action: "skill.retired", text: msg`Retired a company skill` },
+  {
+    action: "skill.retire_done",
+    text: msg`Finished retiring a company skill`,
+  },
+  {
+    action: "skill.retire_superseded",
+    text: msg`A later decision replaced a skill's retirement`,
+  },
+  { action: "knowledge.skill", text: msg`Chose a skill for a task` },
+  // Drafts of Apps and workflows.
+  { action: "draft.saved", text: msg`Saved a draft` },
+  { action: "draft.restored", text: msg`Restored a draft` },
+  { action: "draft.discarded", text: msg`Discarded a draft` },
+  { action: "draft", text: msg`Changed a draft` },
+  // An App's data stores, and what a version's schema did to its records.
+  { action: "store.reset", text: msg`Reset an App's data` },
+  {
+    action: "store.delete_refused",
+    text: msg`Was refused deleting a data store`,
+  },
+  {
+    action: "store.cascade_started",
+    text: msg`Started deleting the records a deletion reached`,
+  },
+  {
+    action: "store.cascade_batch",
+    text: msg`Deleted a batch of the records a deletion reached`,
+  },
+  {
+    action: "store.cascade_finished",
+    text: msg`Finished deleting the records a deletion reached`,
+  },
+  {
+    action: "store.cascade_failed",
+    text: msg`Set aside deleting the records a deletion reached, as it kept failing`,
+  },
+  // The Brain: memories, what it is handed, and its questions.
+  {
+    action: "brain.memory.remembered",
+    text: msg`Saved a memory in the Brain`,
+  },
+  {
+    action: "brain.memory.forgotten",
+    text: msg`Retired a memory in the Brain`,
+  },
+  { action: "brain.memory.erased", text: msg`Erased memories from the Brain` },
+  { action: "brain.memory", text: msg`Changed a memory in the Brain` },
+  {
+    action: "brain.source.handed_over",
+    text: msg`Handed something over to the Brain`,
+  },
+  {
+    action: "brain.source.handover_refused",
+    text: msg`The Brain refused something handed over to it`,
+  },
+  { action: "brain.source", text: msg`Changed what the Brain is given` },
+  { action: "brain.records", text: msg`Changed the Brain's records` },
+  {
+    action: "brain.capture.kept",
+    text: msg`Kept what an agent read through a connection in the Brain`,
+  },
+  {
+    action: "brain.capture.skipped",
+    text: msg`Didn't keep what an agent read through a connection, and recorded why`,
+  },
+  {
+    action: "brain.capture.failed",
+    text: msg`Keeping what an agent read through a connection failed`,
+  },
+  {
+    action: "brain.capture",
+    text: msg`Changed what the Brain kept from a connection`,
+  },
+  {
+    action: "brain.sync",
+    text: msg`Synced a connected system into the Brain`,
+  },
+  {
+    action: "brain.gap.answered",
+    text: msg`Answered one of the Brain's questions`,
+  },
+  {
+    action: "brain.gap.closed",
+    text: msg`Closed one of the Brain's questions`,
+  },
+  { action: "brain.gap", text: msg`Changed one of the Brain's questions` },
+  {
+    action: "brain.entity_match",
+    text: msg`Decided whether two records are the same thing`,
+  },
+  {
+    action: "brain.export.downloaded",
+    text: msg`Downloaded the export of their own Brain`,
+  },
+  {
+    action: "admin.brain.action.asked",
+    text: msg`Asked for an action on the Brain's report`,
+  },
+  {
+    action: "admin.brain.action.answered",
+    text: msg`Carried out an action asked on the Brain's report, or failed to`,
+  },
+  { action: "admin.brain.action", text: msg`Acted on the Brain's report` },
+  // Apps: made, changed, released, and what their code and data did.
+  { action: "app.created", text: msg`Created an App` },
+  { action: "app.committed", text: msg`Saved changes to an App` },
+  { action: "app.updated", text: msg`Changed an App's settings` },
+  { action: "app.removed", text: msg`Removed an App` },
+  { action: "app.restored", text: msg`Restored an App` },
+  { action: "app.preview.reset", text: msg`Reset an App's preview` },
+  { action: "app.member.removed", text: msg`Removed a member from an App` },
+  {
+    action: "app.integration.added",
+    text: msg`Added an integration to an App`,
+  },
+  {
+    action: "app.integration.removed",
+    text: msg`Removed an integration from an App`,
+  },
+  { action: "app.link_opened", text: msg`Opened a link from an App's page` },
+  { action: "app.link_set", text: msg`Set a link of an App's own` },
+  { action: "app.blueprint.marked", text: msg`Saved an App as a blueprint` },
+  {
+    action: "app.blueprint.unmarked",
+    text: msg`Stopped offering an App as a blueprint`,
+  },
+  { action: "app.blueprint.updated", text: msg`Updated an App's blueprint` },
+  { action: "app.release.sealed", text: msg`Sealed a release of an App` },
+  { action: "app.release.held", text: msg`Held a release of an App` },
+  {
+    action: "app.release.hold_released",
+    text: msg`Let a held release of an App go out`,
+  },
+  { action: "app.release.revoked", text: msg`Revoked a release of an App` },
+  {
+    action: "app.release.deleted",
+    text: msg`Deleted an old release of an App`,
+  },
+  { action: "app.version.built", text: msg`Built a version of an App` },
+  {
+    action: "app.version.publish_failed",
+    text: msg`Publishing a version of an App failed`,
+  },
+  {
+    action: "app.version.unfinished",
+    text: msg`Published a version of an App only in part`,
+  },
+  {
+    action: "app.definition.exported",
+    text: msg`Exported an App's definition`,
+  },
+  { action: "app.data.exported", text: msg`Exported a table of an App` },
+  {
+    action: "app.data.imported",
+    text: msg`Imported rows into a table of an App`,
+  },
+  {
+    action: "app.data.filled",
+    text: msg`Filled in a field on an App's records`,
+  },
+  {
+    action: "app.data.renamed",
+    text: msg`Renamed a table or field of an App's data`,
+  },
+  {
+    action: "app.data.kept",
+    text: msg`Kept a table or field a new version of an App left out`,
+  },
+  {
+    action: "app.data.migrated",
+    text: msg`Rewrote an App's records with its version's migration`,
+  },
+  { action: "app.data.erased", text: msg`Erased an App's data` },
+  {
+    action: "app.use.refused",
+    text: msg`Refused an App's code something its manifest doesn't allow`,
+  },
+  {
+    action: "app.people.read",
+    text: msg`An App read the organization's people`,
+  },
+  {
+    action: "app.people.refused",
+    text: msg`Refused an App reading the organization's people`,
+  },
+  {
+    action: "app.notification.sent",
+    text: msg`Sent a notification from an App`,
+  },
+  {
+    action: "app.notification.refused",
+    text: msg`Refused a notification from an App`,
+  },
+  {
+    action: "app.notification.abandoned",
+    text: msg`Gave up sending a notification from an App`,
+  },
+  {
+    action: "app.notify_intent.unreadable",
+    text: msg`Couldn't read a notification an App asked to send`,
+  },
+  {
+    action: "app.resource_binding.approved",
+    text: msg`Let an App reach a resource`,
+  },
+  {
+    action: "app.resource_binding.revoked",
+    text: msg`Took back an App's reach of a resource`,
+  },
+  // No longer recorded (the portable host was removed), but past records stay.
+  { action: "app.token.issued", text: msg`Issued a token to an App` },
+  { action: "app.portable.called", text: msg`Called an App outside Grasp` },
+  // Chats, members and teams.
+  { action: "chat.renamed", text: msg`Renamed a chat` },
+  { action: "chat.archived", text: msg`Archived a chat` },
+  { action: "chat.unarchived", text: msg`Brought back an archived chat` },
+  { action: "chat.deleted", text: msg`Deleted a chat` },
+  { action: "chat.answer_rated", text: msg`Rated an answer` },
+  {
+    action: "chat.channel_turn_noted",
+    text: msg`Noted a question asked in a chat app, to keep in its person's own Brain`,
+  },
+  { action: "member.name.updated", text: msg`Changed their name` },
+  {
+    action: "member.sessions.revoked",
+    text: msg`Signed a member out of every device`,
+  },
+  { action: "team.updated", text: msg`Changed a team's details` },
+  { action: "model.fallback", text: msg`Used a fallback model` },
+  { action: "permission.denied", text: msg`Was refused a permission` },
+  // Independent workflows: their settings, what they may reach, and their
+  // runs' starts, events and files.
+  { action: "workflow.created", text: msg`Created a workflow` },
+  {
+    action: "workflow.create_refused",
+    text: msg`Was refused creating a workflow`,
+  },
+  { action: "workflow.title_set", text: msg`Renamed a workflow` },
+  { action: "workflow.process_set", text: msg`Changed a workflow's process` },
+  {
+    action: "workflow.askable_changed",
+    text: msg`Changed who may ask for a workflow`,
+  },
+  { action: "workflow.params.set", text: msg`Changed a workflow's parameters` },
+  { action: "workflow.paused", text: msg`Paused a workflow` },
+  { action: "workflow.resumed", text: msg`Resumed a workflow` },
+  { action: "workflow.name.released", text: msg`Released a workflow's name` },
+  {
+    action: "workflow.name_release_refused",
+    text: msg`Was refused releasing a workflow's name`,
+  },
+  {
+    action: "workflow.contract.published",
+    text: msg`Published a workflow's contract`,
+  },
+  { action: "workflow.deleted", text: msg`Deleted a workflow` },
+  {
+    action: "workflow.binding.approved",
+    text: msg`Approved what a workflow may reach`,
+  },
+  {
+    action: "workflow.binding.revoked",
+    text: msg`Revoked what a workflow may reach`,
+  },
+  {
+    action: "workflow.app_binding.bound",
+    text: msg`Bound a workflow to an App`,
+  },
+  {
+    action: "workflow.app_binding.removed",
+    text: msg`Took a workflow off an App`,
+  },
+  {
+    action: "workflow.call.checked",
+    text: msg`Checked a run's call against its review`,
+  },
+  {
+    action: "workflow.call.refused",
+    text: msg`Refused a run's call its review doesn't show`,
+  },
+  {
+    action: "workflow.start.held",
+    text: msg`Held a run's start for someone to confirm`,
+  },
+  {
+    action: "workflow.start.confirmed",
+    text: msg`Confirmed a run's held start`,
+  },
+  { action: "workflow.start.declined", text: msg`Declined a run's held start` },
+  {
+    action: "workflow.start.withdrawn",
+    text: msg`Withdrew a run's held start`,
+  },
+  { action: "workflow.start.admitted", text: msg`Started a run` },
+  { action: "workflow.start.refused", text: msg`Refused to start a run` },
+  {
+    action: "workflow.version.built",
+    text: msg`Built a version of a workflow`,
+  },
+  {
+    action: "workflow.candidate.started",
+    text: msg`Started a test run of a workflow`,
+  },
+  {
+    action: "workflow.candidate.terminated",
+    text: msg`Stopped a test run of a workflow`,
+  },
+  {
+    action: "workflow.item_test.started",
+    text: msg`Started testing a workflow on one item`,
+  },
+  { action: "workflow.file.downloaded", text: msg`Downloaded a run's file` },
+  { action: "workflow.event.sent", text: msg`Sent a workflow an event` },
+  {
+    action: "workflow.event.refused",
+    text: msg`Refused an event for a workflow`,
+  },
+  {
+    action: "workflow.event.dropped",
+    text: msg`Dropped an event for a workflow`,
+  },
+  {
+    action: "workflow.send_event.refused",
+    text: msg`Refused an event a run sent`,
+  },
+  {
+    action: "workflow.send_event.abandoned",
+    text: msg`Gave up sending an event a run sent`,
+  },
+  {
+    action: "workflow.email.refused",
+    text: msg`Didn't start a workflow from an email`,
+  },
+  {
+    action: "workflow.email.dropped",
+    text: msg`Dropped an email for a workflow`,
+  },
+  {
+    action: "workflow.people.read",
+    text: msg`Read the organization's people for a workflow's start form`,
+  },
+  {
+    action: "workflow.state.written",
+    text: msg`Wrote what a workflow keeps between its runs`,
+  },
+  {
+    action: "workflow.state.reset",
+    text: msg`Reset what a workflow keeps between its runs`,
+  },
+  // The organization's settings, the onboarding, files, the directory and
+  // packages.
+  {
+    action: "org_settings.billing",
+    text: msg`Changed the organization's billing settings`,
+  },
+  {
+    action: "org_settings.own_agents",
+    text: msg`Changed whether members may make their own agents`,
+  },
+  { action: "org_settings", text: msg`Changed an organization setting` },
+  { action: "organization", text: msg`Changed the organization` },
+  { action: "onboarding", text: msg`Changed the onboarding` },
+  { action: "event_source", text: msg`Changed a webhook source` },
+  { action: "file.published", text: msg`Published a file` },
+  { action: "file.deleted", text: msg`Deleted a file` },
+  {
+    action: "directory.department_linked",
+    text: msg`Linked a directory department to a team`,
+  },
+  { action: "directory.people_read", text: msg`Read the directory's people` },
+  {
+    action: "dependency.withdrawn",
+    text: msg`Withdrew packages nothing uses any more`,
+  },
+  {
+    action: "dependency.retired",
+    text: msg`Retired an approval of packages a later one replaced`,
+  },
+  // No longer recorded (published templates were removed), but past records stay.
+  { action: "resource.template.read", text: msg`Read a published template` },
+  { action: "resource.template", text: msg`Published a template` },
 ];
 
 /** `detail[key]`, where it is a whole number above 0. */
@@ -695,6 +1234,6 @@ export const detailWords = ({
  * page then shows as core recorded it.
  */
 export const actionWords = (action: string): MessageDescriptor | undefined =>
-  words
+  actionWordList
     .filter((entry) => actionHasPrefix(action, entry.action))
     .toSorted((one, other) => other.action.length - one.action.length)[0]?.text;

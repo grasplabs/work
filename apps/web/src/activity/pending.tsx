@@ -29,8 +29,8 @@ import {
 import type { ConnectionPlace } from "../workflows/trigger-description.ts";
 
 // Pending approvals: the permissions Apps and agents asked for, which an
-// admin grants or rejects in the Inbox (`inbox/item-detail.tsx`). Core
-// checks the role on every call; the Inbox reads them only for those core
+// admin grants or rejects on Home (`home/home-action-body.tsx`). Core
+// checks the role on every call; Home reads them only for those core
 // lets decide (the organization's admins).
 
 /** The requests an admin decides, oldest first, with the names to show. */

@@ -1,6 +1,6 @@
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
-import { FileDocIcon } from "@grasp-os/ui/lib/icons";
+import { FileDocIcon, Icon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 
@@ -20,7 +20,8 @@ import {
   ZendeskLogo,
 } from "../../connections/brand-logos.ts";
 
-// A skill's mark, at the head of its row in the library and of its dialog: the tool it works in,
+// A skill's mark, at the head of its row in the library and, small, in its
+// workspace's tab (`SkillMark`): the tool it works in,
 // when it says so, as that tool draws itself on a white tile (BrandIcon); otherwise a quiet sheet
 // on a mint tile (IconTile), a document like any other. The tool is the first connection the
 // skill `requires`, by the connector's id, or else the first tool its name or description names,
@@ -128,5 +129,29 @@ export const SkillTile = ({
   ) : (
     // The skill's title stands beside it: the mark is decoration.
     <BrandIcon decorative logo={brand.logo} name={brand.name} style={style} />
+  );
+};
+
+/** A skill's mark at a word's size, in its workspace's tab: the tool it works in, or a quiet sheet. */
+export const SkillMark = ({
+  name,
+  description,
+  connections,
+}: {
+  name: string;
+  description?: string | null | undefined;
+  connections?: readonly string[] | undefined;
+}) => {
+  const brand = skillBrandOf({ name, description, connections });
+  return brand === undefined ? (
+    <Icon icon={FileDocIcon} />
+  ) : (
+    <BrandIcon
+      decorative
+      logo={brand.logo}
+      name={brand.name}
+      size="xs"
+      tile={false}
+    />
   );
 };

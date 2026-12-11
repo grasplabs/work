@@ -4,6 +4,7 @@ import { auditedIdOf } from "./audit-outbox.ts";
 import { audited } from "./brain-audited.ts";
 import type { MemoryCaller } from "./brain-audited.ts";
 import {
+  addAs,
   confirmAs,
   correctAs,
   forgetAs,
@@ -12,6 +13,7 @@ import {
   unpublishAs,
 } from "./brain-next.ts";
 import type {
+  Adding,
   Correction,
   Remembered,
   RememberedMemory,
@@ -23,8 +25,8 @@ import type {
 // A person's memories for a caller acting for them (GRA-1743, threat model
 // on the issue): their own chat saving what they said (agent-remember.ts)
 // and their undo (brain-memories-rpc.ts), and on the Brain's Memories page
-// (GRA-1746) their settling of a fact sources disagree on and their
-// correction of a memory. What is saved is the person's
+// (GRA-1746) their settling of a fact sources disagree on, their
+// correction of a memory, and a memory they add there. What is saved is the person's
 // own word, readable by them alone (brain-next.ts says why), unless they
 // share it with a team of theirs or the company themselves (GRA-1815):
 // a new memory in the shared store, theirs staying as it is. Core sets
@@ -82,6 +84,37 @@ export const rememberFor = async (
     async () => await rememberAs(env, caller.person, remembered),
     ({ memory, entity }) => ({ memory, entity })
   );
+
+/**
+ * `caller`'s person adds a memory on their Memories page about an entity
+ * they may see, in their own word, readable by them alone (`addAs`); the
+ * same again for a retry of it. Null for an entity they may not see.
+ * Audited as `brain.memory.remembered`, as a save in their chat is: the
+ * entity and the change, then the memory saved, or `nothing`.
+ */
+export const addFor = async (
+  env: Env,
+  caller: MemoryCaller,
+  adding: Adding | Readonly<Record<string, unknown>>
+): Promise<RememberedMemory | null> => {
+  const about = fieldOf(adding, "about");
+  const store = fieldOf(about, "store");
+  return await audited(
+    env,
+    caller,
+    "brain.memory.remembered",
+    {
+      store: store === "own" || store === "shared" ? store : null,
+      entity: auditedIdOf(fieldOf(about, "id")),
+      change: auditedIdOf(fieldOf(adding, "change")),
+    },
+    async () => await addAs(env, caller.person, adding),
+    (saved): Detail =>
+      saved === null
+        ? { result: "nothing" }
+        : { result: "done", memory: saved.memory, entity: saved.entity }
+  );
+};
 
 /**
  * Retires one of `caller`'s person's own memories (`forgetAs`): `done`,

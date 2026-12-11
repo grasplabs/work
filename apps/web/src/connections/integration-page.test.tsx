@@ -108,6 +108,8 @@ const linear: OfferedCatalog["entries"][number] = {
 /** What core was asked of a connector's tools: each block it made, and how often they were read. */
 const toolAsks: {
   blocks: { connector: string; tool: string; blocked: boolean }[];
+  /** How many changes of blocks core was asked to make: each press one. */
+  calls: number;
   reads: number;
   /** What a read of the tools waits for before it answers: nothing unless a test holds it. */
   held: Promise<unknown>;
@@ -119,6 +121,7 @@ const toolAsks: {
   unreachable: boolean;
 } = {
   blocks: [],
+  calls: 0,
   reads: 0,
   held: Promise.resolve(),
   blocking: Promise.resolve(),
@@ -407,16 +410,21 @@ const coreOf = (
         await toolAsks.held;
         return linearTools();
       },
-      blockConnectorTool: async (request: {
+      blockConnectorTools: async (request: {
         connector: string;
-        tool: string;
-        blocked: boolean;
+        changes: { tool: string; blocked: boolean }[];
       }): Promise<void> => {
         await toolAsks.blocking;
         if (toolAsks.refusal !== undefined) {
           throw toolAsks.refusal;
         }
-        toolAsks.blocks.push(request);
+        toolAsks.calls += 1;
+        toolAsks.blocks.push(
+          ...request.changes.map((change) => ({
+            connector: request.connector,
+            ...change,
+          }))
+        );
       },
       connectionToolChoices: async (
         connectionId: string
@@ -627,6 +635,7 @@ const unmounted = (): void => {
   document.body.innerHTML = "";
   brainKept.sources = [];
   toolAsks.blocks = [];
+  toolAsks.calls = 0;
   toolAsks.reads = 0;
   toolAsks.held = Promise.resolve();
   toolAsks.blocking = Promise.resolve();
@@ -656,19 +665,24 @@ const wordsOf = (element: Element): string => {
   return copy.textContent.trim();
 };
 
-/** The card of what Grasp may do, by its heading, under the page's Settings. */
+/** The section of what Grasp may do, by its heading, under the page's Settings. */
 const card = (): Element | undefined =>
   [...document.querySelectorAll("section h3")]
     .find((heading) => heading.textContent === "What Grasp may do")
     ?.closest("section") ?? undefined;
 
-/** The card's title row: its title, and what its head names or picks. */
-const cardHead = (): string | undefined =>
-  card()?.querySelector('[data-slot="section-header"]')?.textContent;
+/** The section's title, and what its head names or picks at its end. */
+const cardHead = (): string | undefined => {
+  const head = card()?.querySelector('[data-slot="permissions-head"]');
+  if (head === null || head === undefined) {
+    return undefined;
+  }
+  return `${head.querySelector("h3")?.textContent ?? ""}${head.children[1]?.textContent ?? ""}`;
+};
 
-/** The card's notices above its groups. */
+/** The section's notices under its heading. */
 const notes = (): string[] =>
-  [...(card()?.querySelectorAll('[data-slot="row-alert"]') ?? [])].map((each) =>
+  [...(card()?.querySelectorAll('[data-slot="alert"]') ?? [])].map((each) =>
     wordsOf(each)
   );
 
@@ -688,36 +702,29 @@ const optionsOf = async (label: string): Promise<string[]> => {
   );
 };
 
-/**
- * What the control named `label` stands at, as a reader hears it: a Select's value, or a group's
- * pressed segment (Custom where none is, its tools set one by one).
- */
+/** What the control named `label` stands at, as a reader hears it: a service's mode, a Select's value. */
 const standing = (label: string): string => {
   const found = control(label);
-  if (found === null) {
-    return "no choice shown";
-  }
-  if (found.getAttribute("role") !== "group") {
-    return wordsOf(found);
-  }
-  const pressed = found.querySelector('[aria-pressed="true"]');
-  return pressed === null ? "Custom" : wordsOf(pressed);
+  return found === null ? "no choice shown" : wordsOf(found);
 };
 
-/** Picks `choice` in the Select named `label`, or presses a group's segment of it, as a person does. */
+/**
+ * Picks `choice` from the control named `label`, as a person does: a
+ * service's mode from its menu, or an option of a Select.
+ */
 const pick = async (label: string, choice: string): Promise<void> => {
-  const select = control(label);
-  if (select?.getAttribute("role") === "group") {
+  const found = control(label);
+  await press(found);
+  if (found?.getAttribute("aria-haspopup") === "menu") {
     await press(
-      [...select.querySelectorAll("button")].find(
+      [...document.querySelectorAll('[role="menuitemradio"]')].find(
         (each) => wordsOf(each) === choice
       )
     );
     return;
   }
-  await press(select);
   const list = document.querySelector(
-    `[id="${select?.getAttribute("aria-controls") ?? ""}"]`
+    `[id="${found?.getAttribute("aria-controls") ?? ""}"]`
   );
   await press(
     [...(list ?? document).querySelectorAll('[role="option"]')].find((each) =>
@@ -726,30 +733,36 @@ const pick = async (label: string, choice: string): Promise<void> => {
   );
 };
 
-/** Opens the card's group `name` in place, to its tools. */
-const openGroup = async (name: string): Promise<void> => {
-  await press(
-    [...document.querySelectorAll("button[aria-expanded]")].find((each) =>
-      wordsOf(each).startsWith(name)
-    )
-  );
-};
-
-/** The card's group lines, each as a reader hears it, while none is open. */
-const groupLines = (): string[] =>
-  [...document.querySelectorAll('[data-slot="app-group"]')].map((each) =>
+/** The section's services, each as a reader hears it: its name, its state and its mode. */
+const serviceLines = (): string[] =>
+  [...document.querySelectorAll('[data-slot="app-service"]')].map((each) =>
     wordsOf(each)
   );
 
-/** The card's tool lines, each as a reader hears it. */
-const toolLines = (): string[] =>
-  [...document.querySelectorAll('[data-slot="app-tool"]')].map((each) =>
-    wordsOf(each)
-  );
+/** The Issues service's line. */
+const issuesLine = (): string =>
+  serviceLines().find((each) => each.startsWith("Issues")) ?? "";
 
 /**
- * Each switch in the card's block view, by the tool it names: whether it
- * blocks it, and whether it is saving, failed to save or can't be pressed.
+ * The tools under Fine-tune, each as a reader hears it: its name, its
+ * switch on or off, or why it is locked.
+ */
+const toolLines = (): string[] =>
+  [...document.querySelectorAll('[data-slot="app-tool"]')].map((each) => {
+    const toggle = each.querySelector('[role="switch"]');
+    const lock = each.querySelector("button[aria-label]");
+    let end = "";
+    if (toggle !== null) {
+      end = toggle.getAttribute("aria-checked") === "true" ? " (on)" : " (off)";
+    } else if (lock !== null) {
+      end = ` [${lock.getAttribute("aria-label") ?? ""}]`;
+    }
+    return `${wordsOf(each)}${end}`;
+  });
+
+/**
+ * Each switch in the section's block view, by the tool it names: whether
+ * it blocks it, and whether it is saving, failed to save or can't be pressed.
  */
 const switches = (): Record<string, string> =>
   Object.fromEntries(
@@ -766,13 +779,13 @@ const switches = (): Record<string, string> =>
     )
   );
 
-/** The block view of Linear's Issues as it stands: its switches, and the words beside them. */
+/** The block view of Linear's tools as it stands: its switches, and each service's line. */
 const blockView = (): {
   switches: Record<string, string>;
-  lines: string[];
+  services: string[];
 } => ({
   switches: switches(),
-  lines: toolLines(),
+  services: serviceLines(),
 });
 
 /** A Linear connection of Ada's or the company's, as `change` says. */
@@ -788,9 +801,8 @@ const sharedLinear = linearConnection({
   accountName: "acme",
 });
 
-const issuesChoiceShown = () => standing("What Grasp may do: Issues");
-
-const issuesWords = () => standing("What Grasp may do: Issues");
+/** What Grasp may do with Linear's Issues, as its menu says it. */
+const issues = () => standing("What Grasp may do: Issues");
 
 /** A catalog entry of `group`, HubSpot's otherwise. */
 const entryOf = (
@@ -1198,7 +1210,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       allows: choiceAsks.allows,
       // Read again from core: allowed now, and nothing left to allow.
       after: notes(),
-      issues: standing("What Grasp may do: Issues"),
+      issues: issues(),
     }).toStrictEqual({
       // The account row above names the one connection: no line repeats it.
       head: "What Grasp may do",
@@ -1210,8 +1222,8 @@ describe("the Connectors pages, back from a sign-in", () => {
       after: [
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
       ],
-      // The tool whose kind is off is left out of its group's choice.
-      issues: "Read",
+      // The tool whose kind is off is left out of its service's mode.
+      issues: "Reads only",
     });
   });
 
@@ -1225,33 +1237,30 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect(cardHead()).toBe("What Grasp may doada@example.com · Only you");
   });
 
-  it("sets a group's tools in one change, and a read of a person's own connection to Read or Never alone", async () => {
+  it("sets a service's tools in one change, a read of a person's own connection to Read alone, and one tool from its switch", async () => {
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
       [ownLinear],
       person({ role: "user" })
     );
-    await pick("What Grasp may do: Issues", "Read & Ask");
-    await openGroup("Issues");
-    const readChoices = await optionsOf("What Grasp may do: List issues");
+    await pick("What Grasp may do: Issues", "Reads & asks");
+    await press(control("Allow List issues"));
 
-    expect({ sets: choiceAsks.sets, readChoices }).toStrictEqual({
+    expect(choiceAsks.sets).toStrictEqual([
       // Its reads as Read, its changes as Write; the tool whose kind is off
       // isn't sent.
-      sets: [
-        {
-          connectionId: "c-linear",
-          choices: [
-            { tool: "create_issue", choice: "write" },
-            { tool: "list_issues", choice: "read" },
-          ],
-        },
-      ],
-      readChoices: [
-        "NeverGrasp doesn't use these",
-        "ReadRuns without asking, except when a chat would visit a web address",
-      ],
-    });
+      {
+        connectionId: "c-linear",
+        choices: [
+          { tool: "create_issue", choice: "write" },
+          { tool: "list_issues", choice: "read" },
+        ],
+      },
+      {
+        connectionId: "c-linear",
+        choices: [{ tool: "list_issues", choice: "never" }],
+      },
+    ]);
   });
 
   it("makes a choice picked while another saves once that one is made and read again, losing neither", async () => {
@@ -1260,21 +1269,20 @@ describe("the Connectors pages, back from a sign-in", () => {
       [ownLinear],
       person({ role: "user" })
     );
-    await openGroup("Issues");
     const save = Promise.withResolvers<null>();
     const read = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
     choiceAsks.held = read.promise;
     const sent = () => choiceAsks.sets.map(({ choices }) => choices);
-    await pick("What Grasp may do: List issues", "Read");
-    await pick("What Grasp may do: Create issue", "Write");
-    const saving = { sent: sent(), issues: issuesWords() };
+    await press(control("Allow List issues"));
+    await press(control("Allow Create issue"));
+    const saving = { sent: sent(), issues: issues() };
     await act(async () => {
       save.resolve(null);
       await save.promise;
     });
     await settled();
-    const reading = { sent: sent(), issues: issuesWords() };
+    const reading = { sent: sent(), issues: issues() };
     await act(async () => {
       read.resolve(null);
       await read.promise;
@@ -1284,20 +1292,21 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       saving,
       reading,
-      after: { sent: sent(), issues: issuesWords() },
+      after: { sent: sent(), issues: issues() },
     }).toStrictEqual({
-      // The second waits for the first to be made and read again.
-      saving: { sent: [], issues: "Off" },
+      // Both shown at once; the second sent once the first is made and
+      // read again.
+      saving: { sent: [], issues: "Reads & asks" },
       reading: {
         sent: [[{ tool: "list_issues", choice: "read" }]],
-        issues: "Off",
+        issues: "Reads & asks",
       },
       after: {
         sent: [
           [{ tool: "list_issues", choice: "read" }],
           [{ tool: "create_issue", choice: "write" }],
         ],
-        issues: "Read & Ask",
+        issues: "Reads & asks",
       },
     });
   });
@@ -1309,9 +1318,9 @@ describe("the Connectors pages, back from a sign-in", () => {
     ]);
     const save = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    await pick("What Grasp may do: Issues", "Read & Ask");
+    await pick("What Grasp may do: Issues", "Reads & asks");
     await pick("Connection shown", "acme · For the company");
-    const picked = issuesChoiceShown();
+    const picked = issues();
     await act(async () => {
       save.resolve(null);
       await save.promise;
@@ -1321,7 +1330,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       picked,
       // The first connection's read, after its change, lands now.
-      after: issuesChoiceShown(),
+      after: issues(),
       sets: choiceAsks.sets.map(({ connectionId }) => connectionId),
     }).toStrictEqual({
       picked: "Off",
@@ -1338,7 +1347,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     const save = Promise.withResolvers<null>();
     const early = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    await pick("What Grasp may do: Issues", "Read & Ask");
+    await pick("What Grasp may do: Issues", "Reads & asks");
     await pick("Connection shown", "acme · For the company");
     // Back to the first while its change saves: a read of it asked now
     // would answer what core had before the change, and slowly.
@@ -1357,10 +1366,10 @@ describe("the Connectors pages, back from a sign-in", () => {
     await settled();
 
     expect({
-      issues: issuesWords(),
+      issues: issues(),
       sets: choiceAsks.sets.length,
     }).toStrictEqual({
-      issues: "Read & Ask",
+      issues: "Reads & asks",
       sets: 1,
     });
   });
@@ -1369,7 +1378,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [ownLinear]);
     const save = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    await pick("What Grasp may do: Issues", "Read & Ask");
+    await pick("What Grasp may do: Issues", "Reads & asks");
     await goTo?.("/connectors/");
     await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
     const back = card() === undefined ? "no card" : "card";
@@ -1381,9 +1390,9 @@ describe("the Connectors pages, back from a sign-in", () => {
 
     expect({
       back,
-      issues: issuesWords(),
+      issues: issues(),
       sets: choiceAsks.sets.length,
-    }).toStrictEqual({ back: "card", issues: "Read & Ask", sets: 1 });
+    }).toStrictEqual({ back: "card", issues: "Reads & asks", sets: 1 });
   });
 
   it("keeps a connection's Allow still while its own change is on its way, whatever another connection's change does", async () => {
@@ -1400,7 +1409,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     const allowing = still();
     await pick("Connection shown", "acme · For the company");
     choiceAsks.saving = shared.promise;
-    await pick("What Grasp may do: Issues", "Read & Ask");
+    await pick("What Grasp may do: Issues", "Reads & asks");
     await pick("Connection shown", "ada@example.com · Only you");
     const both = still();
     // The shared connection's change is made and read again first.
@@ -1432,15 +1441,13 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a blocked tool and one whose kind of access is off with no choice, says why for a group with nothing to choose, and tells only an admin where to turn the kind on", async () => {
+  it("shows a blocked tool and one whose kind of access is off with no choice, says why for a service with nothing to choose, and tells only an admin where to turn the kind on", async () => {
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
       [ownLinear],
       person({ role: "user" })
     );
-    const groups = groupLines();
-    await openGroup("Issues");
-    await openGroup("Other");
+    const services = serviceLines();
     const lines = toolLines();
     unmounted();
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [
@@ -1448,19 +1455,16 @@ describe("the Connectors pages, back from a sign-in", () => {
     ]);
 
     expect({
-      groups,
+      services,
       lines,
       admin: notes().at(-1),
     }).toStrictEqual({
-      groups: [
-        "Issues2 read · 1 changeOffReadRead & Ask",
-        "Other1 read · 0 changeBlocked for your company",
-      ],
+      services: ["IssuesOffOff", "OtherBlocked for your company"],
       lines: [
-        "Asks firstCreate issueCreates an issue in a team.Never",
-        "ReadList issuesLists the issues of a team.Never",
-        "ReadGet issueReads one issue.Not available yet",
-        "ReadList teamsLists the teams.Blocked for your company",
+        "List issues (off)",
+        "Get issue [Not available yet]",
+        "Create issue (off)",
+        "List teams [Blocked for your company]",
       ],
       admin:
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.",
@@ -1474,12 +1478,12 @@ describe("the Connectors pages, back from a sign-in", () => {
       [ownLinear],
       person({ role: "user" })
     );
-    await openGroup("Issues");
 
     expect(toolLines()).toStrictEqual([
-      "ReadGet issueReads one issue.Not available yet",
-      "ReadList issuesLists the issues of a team.Never",
-      "Asks firstCreate issueCreates an issue in a team.Never",
+      "Get issue [Not available yet]",
+      "List issues (off)",
+      "Create issue (off)",
+      "List teams [Blocked for your company]",
     ]);
   });
 
@@ -1570,23 +1574,20 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a Read kept of a tool that now changes something as Read, never a blank choice, and says what to do", async () => {
+  it("shows a Read kept of a tool that now changes something as allowed, and says what to do", async () => {
     choiceAsks.choices.set("create_issue", "read");
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
       [ownLinear],
       person({ role: "user" })
     );
-    await openGroup("Issues");
 
     expect({
-      line: toolLines()[0],
-      shows: wordsOf(
-        control("What Grasp may do: Create issue") ?? document.body
-      ),
+      line: toolLines().find((each) => each.startsWith("Create issue")),
+      issues: issues(),
     }).toStrictEqual({
-      line: "Asks firstCreate issueCreates an issue in a team.Set to Read, but it now changes something: choose Write or Never.Read",
-      shows: "Read",
+      line: "Create issueSet to Read, but it now changes something: choose Write or Never. (on)",
+      issues: "Reads & asks · 1 off",
     });
   });
 
@@ -1619,16 +1620,14 @@ describe("the Connectors pages, back from a sign-in", () => {
     }).toStrictEqual({ nobody: true, team: false });
   });
 
-  it("gives an admin a block view set apart in the card's head, a switch on for each tool it blocks over every connection, its state in words, read again from core", async () => {
+  it("gives an admin a block view set apart in the card's head, a switch on for each tool it allows and off for each it blocks over every connection, read again from core", async () => {
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [
       sharedLinear,
     ]);
     const picker = await optionsOf("Connection shown");
     await pick("Connection shown", "Block tools");
-    await openGroup("Issues");
-    await openGroup("Other");
     const before = { switches: switches(), lines: toolLines() };
-    await press(control("Block Create issue"));
+    await press(control("Allow Create issue"));
 
     expect({
       picker,
@@ -1642,51 +1641,123 @@ describe("the Connectors pages, back from a sign-in", () => {
       ],
       before: {
         switches: {
-          "Block Create issue": "off",
-          "Block List issues": "off",
-          "Block Delete team": "on",
+          "Allow Create issue": "on",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
         },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
-          "Asks firstDelete teamBlocked",
-        ],
+        lines: ["List issues (on)", "Create issue (on)", "Delete team (off)"],
       },
       blocks: [{ connector: linear.id, tool: "create_issue", blocked: true }],
       after: {
         switches: {
-          "Block Create issue": "on",
-          "Block List issues": "off",
-          "Block Delete team": "on",
+          "Allow Create issue": "off",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
         },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
-          "Asks firstDelete teamBlocked",
-        ],
+        lines: ["List issues (on)", "Create issue (off)", "Delete team (off)"],
       },
     });
   });
 
-  it("keeps an admin with no connection on the block view, its groups as they were opened, while its tools are read again after a switch", async () => {
-    await shown(`/connectors/connector:${linear.id}?tab=settings`, []);
-    await openGroup("Issues");
-    await press(control("Block List issues"));
+  it("heads each service's tools that read and those that change apart under Fine-tune, each with what it does, and shows each tool's id beside its name once developer IDs are on", async () => {
+    await shown(
+      `/connectors/connector:${linear.id}?tab=settings`,
+      [ownLinear],
+      person({ role: "user" })
+    );
+    const panel = document.querySelector('[data-slot="fine-tune"]');
+    // Each list of tools as its head names it.
+    const heads = [...(panel?.querySelectorAll("ul") ?? [])].map((list) =>
+      wordsOf(list.previousElementSibling ?? list)
+    );
+    const plain = toolLines();
+    await press(button("Developer IDs"));
 
-    expect(switches()).toStrictEqual({
-      "Block Create issue": "off",
-      "Block List issues": "on",
+    expect({ heads, plain, technical: toolLines() }).toStrictEqual({
+      heads: [
+        "Readsrun on their own",
+        "Changesask in chat first",
+        "Readsrun on their own",
+      ],
+      plain: [
+        "List issues (off)",
+        "Get issue [Not available yet]",
+        "Create issue (off)",
+        "List teams [Blocked for your company]",
+      ],
+      technical: [
+        "List issueslist_issues (off)",
+        "Get issueget_issue [Not available yet]",
+        "Create issuecreate_issue (off)",
+        "List teamslist_teams [Blocked for your company]",
+      ],
     });
   });
 
-  it("turns a block's switch and the word beside it once core has the block, and not before: still with its spinner while it saves, turned while the tools are read again, and pressed again after", async () => {
+  it("blocks every tool a service's mode turns off in one change, names what is set apart, and lets them through again", async () => {
     await shown(`/connectors/connector:${linear.id}?tab=settings`, []);
-    await openGroup("Issues");
+    const allowed = issuesLine();
+    await press(control("Allow List issues"));
+    const some = issuesLine();
+    await pick("What Grasp may do: Issues", "Off");
+    const all = { line: issuesLine(), switches: switches() };
+    await pick("What Grasp may do: Issues", "Reads & asks");
+
+    expect({
+      allowed,
+      some,
+      all,
+      again: { line: issuesLine(), switches: switches() },
+      blocks: toolAsks.blocks.map(({ tool, blocked }) => ({ tool, blocked })),
+      calls: toolAsks.calls,
+    }).toStrictEqual({
+      allowed: "IssuesReads on its own, asks before changesReads & asks",
+      some: "IssuesReads & asks · except List issuesReads & asks · 1 off",
+      all: {
+        line: "IssuesOffOff",
+        switches: {
+          "Allow Create issue": "off",
+          "Allow List issues": "off",
+          "Allow Delete team": "off",
+        },
+      },
+      again: {
+        line: "IssuesReads on its own, asks before changesReads & asks",
+        switches: {
+          "Allow Create issue": "on",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
+        },
+      },
+      blocks: [
+        { tool: "list_issues", blocked: true },
+        { tool: "create_issue", blocked: true },
+        { tool: "create_issue", blocked: false },
+        { tool: "list_issues", blocked: false },
+      ],
+      // One for each press: the switch, Off, and Reads & asks.
+      calls: 3,
+    });
+  });
+
+  it("keeps an admin with no connection on the block view while its tools are read again after a switch", async () => {
+    await shown(`/connectors/connector:${linear.id}?tab=settings`, []);
+    await press(control("Allow List issues"));
+
+    expect(switches()).toStrictEqual({
+      "Allow Create issue": "on",
+      "Allow List issues": "off",
+      "Allow Delete team": "off",
+    });
+  });
+
+  it("turns a block's switch and its service's words at once, keeps them while core saves and the tools are read again, and lets it be pressed again meanwhile", async () => {
+    await shown(`/connectors/connector:${linear.id}?tab=settings`, []);
     const block = Promise.withResolvers<null>();
     const read = Promise.withResolvers<null>();
     toolAsks.blocking = block.promise;
     toolAsks.held = read.promise;
-    await press(control("Block List issues"));
+    await press(control("Allow List issues"));
     const saving = blockView();
     await act(async () => {
       block.resolve(null);
@@ -1700,57 +1771,48 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
     await settled();
     const afterRead = blockView();
-    await press(control("Block List issues"));
+    await press(control("Allow List issues"));
 
+    const blocked = {
+      switches: {
+        "Allow Create issue": "on",
+        "Allow List issues": "off",
+        "Allow Delete team": "off",
+      },
+      services: [
+        "IssuesReads & asks · except List issuesReads & asks · 1 off",
+        "OtherOffOff",
+      ],
+    };
     expect({
       saving,
       reading,
       read: afterRead,
       again: blockView(),
     }).toStrictEqual({
-      saving: {
-        switches: {
-          "Block Create issue": "off",
-          "Block List issues": "off, saving",
-        },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
-        ],
-      },
-      reading: {
-        switches: { "Block Create issue": "off", "Block List issues": "on" },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Blocked",
-        ],
-      },
-      read: {
-        switches: { "Block Create issue": "off", "Block List issues": "on" },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Blocked",
-        ],
-      },
+      saving: blocked,
+      reading: blocked,
+      read: blocked,
       again: {
-        switches: { "Block Create issue": "off", "Block List issues": "off" },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
+        switches: {
+          "Allow Create issue": "on",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
+        },
+        services: [
+          "IssuesReads on its own, asks before changesReads & asks",
+          "OtherOffOff",
         ],
       },
     });
   });
 
-  it("leaves a block core refuses unturned, its word with it, says the switch failed, and blocks on the next press", async () => {
+  it("turns a block core refuses back, its service's words with it, and blocks on the next press", async () => {
     await shown(`/connectors/connector:${linear.id}?tab=settings`, []);
-    await openGroup("Issues");
     toolAsks.refusal = new Error("This tool can't be blocked right now.");
-    // Its tools read again only once looked at: what shows meanwhile is the
-    // view's own, not core's answer.
     const read = Promise.withResolvers<null>();
     toolAsks.held = read.promise;
-    await press(control("Block List issues"));
+    await press(control("Allow List issues"));
     const refused = blockView();
     await act(async () => {
       read.resolve(null);
@@ -1759,65 +1821,77 @@ describe("the Connectors pages, back from a sign-in", () => {
     await settled();
     const refusedRead = blockView();
     toolAsks.refusal = undefined;
-    await press(control("Block List issues"));
+    await press(control("Allow List issues"));
 
+    const blocked = {
+      switches: {
+        "Allow Create issue": "on",
+        "Allow List issues": "off",
+        "Allow Delete team": "off",
+      },
+      services: [
+        "IssuesReads & asks · except List issuesReads & asks · 1 off",
+        "OtherOffOff",
+      ],
+    };
     expect({ refused, refusedRead, again: blockView() }).toStrictEqual({
+      // Turned back as soon as core refused it.
       refused: {
         switches: {
-          "Block Create issue": "off",
-          "Block List issues": "off, failed",
+          "Allow Create issue": "on",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
         },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
+        services: [
+          "IssuesReads on its own, asks before changesReads & asks",
+          "OtherOffOff",
         ],
       },
       refusedRead: {
         switches: {
-          "Block Create issue": "off",
-          "Block List issues": "off, failed",
+          "Allow Create issue": "on",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
         },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
+        services: [
+          "IssuesReads on its own, asks before changesReads & asks",
+          "OtherOffOff",
         ],
       },
-      again: {
-        switches: { "Block Create issue": "off", "Block List issues": "on" },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Blocked",
-        ],
-      },
+      again: blocked,
     });
   });
 
-  it("leaves a block that never reached core unturned, its word with it, every switch free to press, and blocks once core is back", async () => {
+  it("turns a block that never reached core back, its service's words with it, every switch free to press, and blocks once core is back", async () => {
     await shown(`/connectors/connector:${linear.id}?tab=settings`, []);
-    await openGroup("Issues");
     toolAsks.unreachable = true;
-    await press(control("Block List issues"));
+    await press(control("Allow List issues"));
     const unsent = { ...blockView(), blocks: [...toolAsks.blocks] };
     toolAsks.unreachable = false;
-    await press(control("Block List issues"));
+    await press(control("Allow List issues"));
 
     expect({ unsent, again: blockView() }).toStrictEqual({
       unsent: {
         switches: {
-          "Block Create issue": "off",
-          "Block List issues": "off, failed",
+          "Allow Create issue": "on",
+          "Allow List issues": "on",
+          "Allow Delete team": "off",
         },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Not blocked",
+        services: [
+          "IssuesReads on its own, asks before changesReads & asks",
+          "OtherOffOff",
         ],
         blocks: [],
       },
       again: {
-        switches: { "Block Create issue": "off", "Block List issues": "on" },
-        lines: [
-          "Asks firstCreate issueCreates an issue in a team.Not blocked",
-          "ReadList issuesLists the issues of a team.Blocked",
+        switches: {
+          "Allow Create issue": "on",
+          "Allow List issues": "off",
+          "Allow Delete team": "off",
+        },
+        services: [
+          "IssuesReads & asks · except List issuesReads & asks · 1 off",
+          "OtherOffOff",
         ],
       },
     });
@@ -1881,7 +1955,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     ).toBeTruthy();
   });
 
-  it("says among a connector's facts what it reaches, what the Brain keeps of it and where it comes from, and three questions to ask of it", async () => {
+  it("says among a connector's facts how Grasp may use it, who connects it and what the Brain keeps of it, and three questions to ask of it", async () => {
     brainKept.sources = [
       {
         connectionId: "c-support@example.com",
@@ -1921,13 +1995,10 @@ describe("the Connectors pages, back from a sign-in", () => {
     }).toStrictEqual({
       head: "Built-in·Outlook, OneDrive, and SharePoint·Connected",
       facts: {
-        Capabilities: "Reads and changes · 3 read · 1 change",
-        Includes: "Outlook, OneDrive, and SharePoint",
-        Category: "Other",
-        Scope: "For yourself, or for the whole company",
-        "Brain sync": "1,240 records, last read Apr 2, 2026",
-        Source: "Built-in",
-        Status: "Offered to everyone in your organization",
+        Permissions:
+          "Reads run on their own · changes ask firstManage in Settings",
+        Access: "Personal or company-wide",
+        "Brain sync": "1,240 records · Apr 2",
       },
       questions: [
         "Microsoft 365Go through my Outlook inbox",
