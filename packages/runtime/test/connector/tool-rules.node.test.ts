@@ -266,6 +266,22 @@ describe("a write's arguments", () => {
         { body: { title: "Q3" } }
       ),
       undeclared: passesAccess(write, { properties: { Visibility: "x" } }),
+      declaredElsewhere: passesAccess(
+        writeTaking(taking({ visibility: text, fields: { type: "object" } })),
+        { fields: { Visibility: "Internal" } }
+      ),
+      declaredHere: passesAccess(
+        writeTaking(taking({ visibility: text, fields: { type: "object" } })),
+        { visibility: "public" }
+      ),
+      underAnyOf: passesAccess(
+        writeTaking(
+          taking({
+            body: { anyOf: [{ type: "null" }, taking({ shared: text })] },
+          })
+        ),
+        { body: { shared: "true" } }
+      ),
       declaredRole: passesAccess(
         writeTaking(
           taking({
@@ -286,6 +302,9 @@ describe("a write's arguments", () => {
       inItems: true,
       declaredWithout: false,
       undeclared: false,
+      declaredElsewhere: false,
+      declaredHere: true,
+      underAnyOf: true,
       declaredRole: false,
       read: false,
       without: false,
@@ -346,6 +365,34 @@ describe("a call's dispatch", () => {
       [write, { method: "drive.files.makePublic" }],
       [write, { method: "stripe.invoices.create" }],
       [write, { action: "get_and_update_settings" }],
+      // A namespace named for reading, and a read with an unambiguous verb.
+      [write, { method: "list.webhooks.create" }],
+      [write, { method: "sharepoint.list.update_access" }],
+      [write, { method: "clickup.list.create_webhook" }],
+      [write, { method: "algolia.search.update_settings" }],
+      [write, { action: "get_make_public" }],
+      // Verbs a name is refused for by its topic.
+      [write, { action: "configure_webhook" }],
+      [write, { action: "configure_roles" }],
+      [write, { action: "finalize_invoice" }],
+      // A request line, its path percent-encoded too.
+      [write, { action: "POST /v1/payments" }],
+      [write, { command: "DELETE /v1/users/1" }],
+      [write, { action: "POST /v1/%70ayments" }],
+      [write, { tool: "/v1/%70ayments/create" }],
+      // An HTTP write with its path, a verb with what it acts on.
+      [write, { method: "POST", path: "/v1/payments" }],
+      [write, { method: "put", endpoint: "/files/1/permissions" }],
+      [write, { action: "create", resource: "webhook" }],
+      [write, { operation: "update", entity: "settings" }],
+      // A vendor's long method id.
+      [
+        write,
+        {
+          method:
+            "com.example.platform.administration.v2.organisations.members.roles.assign",
+        },
+      ],
       // A filter beside a word for mail is a mail filter.
       [write, { action: "create_mail_filter" }],
       [write, { method: "gmail.filters.create" }],
@@ -408,8 +455,20 @@ describe("a call's dispatch", () => {
       // A read led by its verb, a change word naming what it reads.
       [write, { action: "get_update_history" }],
       [write, { method: "admin.roles.list" }],
+      [write, { action: "get_public_link" }],
+      [write, { action: "get_invoice_copy" }],
+      [write, { action: "get_config_change" }],
+      // A read's request line, an HTTP write elsewhere, a read verb with
+      // what it reads, and a mailbox beside a verb.
+      [write, { action: "GET /me/drive/sharedWithMe" }],
+      [write, { action: "POST /v1/items" }],
+      [write, { action: "POST /reports/100%" }],
+      [write, { method: "GET", path: "/v1/payments" }],
+      [write, { method: "POST", path: "/v1/items" }],
+      [write, { action: "get", resource: "payments" }],
+      [write, { action: "send", resource: "invoices@acme.test" }],
       [write, { action: "Share the deck with the team" }],
-      [write, { action: "share".repeat(13) }],
+      [write, { action: "share".repeat(52) }],
       [write, { action: "rename", name: "Q3" }],
       [write, { method: "chat.postMessage" }],
       [write, { title: "Share the deck and delete the draft" }],
@@ -418,6 +477,30 @@ describe("a call's dispatch", () => {
       [write, { values: [{ Operation: "transfer" }] }],
       [write, { payment: { method: "transfer" } }],
       [write, { request: { op: "transfer" } }],
+      // Declared, but where it is data: how a payment or a parcel goes,
+      // and a key declared at another place than it is passed.
+      [
+        writeTaking(
+          taking({
+            amount: text,
+            payment: taking({
+              method: { type: "string", enum: ["card", "transfer"] },
+            }),
+            shipping_details: taking({ method: text }),
+          })
+        ),
+        {
+          amount: "120",
+          payment: { method: "transfer" },
+          shipping_details: { method: "pay_on_delivery" },
+        },
+      ],
+      [
+        writeTaking(
+          taking({ request: taking({ op: text }), notes: { type: "object" } })
+        ),
+        { notes: { op: "share" } },
+      ],
       [declaredRead, { action: "share" }],
       // Not walked: an object within an object in a dispatch's value, and
       // a list deeper than two.
@@ -450,6 +533,11 @@ describe("a dispatch's value and a tool of that name", () => {
       "invoice",
       "admin.roles.assign",
       "drive.files.makePublic",
+      "configure_webhook",
+      "finalize_invoice",
+      "list_payments",
+      "get_permissions",
+      "apply_message_filter",
     ];
     expect(
       Object.fromEntries(
@@ -482,6 +570,13 @@ describe("a dispatch's value and a tool of that name", () => {
       // A dispatch's verb counts anywhere; a name's in its first two words.
       "admin.roles.assign": { dispatch: true, tool: true },
       "drive.files.makePublic": { dispatch: true, tool: false },
+      configure_webhook: { dispatch: true, tool: true },
+      finalize_invoice: { dispatch: true, tool: true },
+      // Payments and permissions have no read's exemption, and a filter
+      // beside a message is a mail filter, both ways.
+      list_payments: { dispatch: true, tool: true },
+      get_permissions: { dispatch: true, tool: true },
+      apply_message_filter: { dispatch: true, tool: true },
     });
   });
 });

@@ -80,18 +80,34 @@ import { parameterSegment } from "./protocol.ts";
 //      stays. The value is read as sent, so an enum written only in the
 //      description hides nothing. It binds a tool whose name reads too,
 //      as a name says nothing of its dispatch, but not a declared read,
-//      which egress holds to GET and HEAD.
-//   Not caught, by design: a move whose team or workspace target is an id
-//   it takes (`board_move` taking `team_id`), as many servers take such an
-//   id as context on every call; JSON inside a string; numeric opcodes; a
+//      which egress holds to GET and HEAD. A request line is read by its
+//      method and a write's path (`POST /v1/payments`), and so is an HTTP
+//      write method with a sibling `path`, `endpoint` or `route`; a verb
+//      that changes is read with a sibling `resource` or `entity`
+//      (`action: "create", resource: "webhook"`, `pairsNever`).
+//   This rule is a backstop behind an admin's choice for each tool and
+//   the person's confirmation of each write, so it errs neither way on
+//   purpose. Not caught, by design: a move whose team or workspace target
+//   is an id it takes (`board_move` taking `team_id`), as many servers
+//   take such an id as context on every call; JSON inside a string, a
+//   GraphQL mutation's body and an SQL string; numeric opcodes; a
 //   dispatch under `type`, `kind` or `name`; a dispatch key in an object
 //   within an object in a dispatch's value (`operations: [{ request: {
 //   op } }]`), or a list in one deeper than two; a nested key the schema
-//   doesn't declare, which is the caller's data (a column named
-//   `Visibility` or `Action`); a property joined into one lowercase word
-//   (`workspaceaccess`); and a `role` alone, too often a job title or the
-//   author of a chat message. A write whose access key is missed runs as
-//   its tool's choice says.
+//   doesn't declare at that place, which is the caller's data (a column
+//   named `Visibility` or `Action`), and `method` under `payment`,
+//   `shipping`, `delivery` or `billing`; a key past `$ref`s and
+//   combinators nested deeper than a listed schema may be; a path's
+//   percent-encoding outside ASCII or not well formed, read as written; a
+//   property joined into one lowercase word (`workspaceaccess`); and a
+//   `role` alone, too often a job title or the author of a chat message.
+//   A write whose access key is missed runs as its tool's choice says.
+//   Refused, by design: a read of payments, sharing or permissions, by
+//   name or as a dispatch (`list_payments`, `get_sharing_settings`,
+//   `get_permissions`, `clear_permissions_cache`), as those words have no
+//   read's exemption; and `apply_message_filter`, read as a mail filter.
+//   A read's key outside plain ASCII isn't refused, as a vendor may name
+//   its own properties so.
 //
 // The rules bind a tool's name and schema, not what its server does: a
 // hostile server can implement `get_weather` as a write. Its token reaches
@@ -950,30 +966,70 @@ export const isNeverTool = (name: string): boolean =>
 const joiningWords: ReadonlySet<string> = new Set(["and", "or", "then"]);
 
 /**
+ * The change words that are verbs wherever they stand, never the noun a
+ * read names (`update`, `change`, `copy` and `link` are: `get_update_history`,
+ * `get_config_change`, `get_invoice_copy`, `get_public_link`).
+ */
+const unambiguousVerbs: ReadonlySet<string> = new Set([
+  "activate",
+  "add",
+  "allow",
+  "apply",
+  "approve",
+  "assign",
+  "clear",
+  "configure",
+  "create",
+  "deactivate",
+  "disable",
+  "edit",
+  "enable",
+  "finalize",
+  "insert",
+  "make",
+  "modify",
+  "reassign",
+  "register",
+  "rename",
+  "reset",
+  "set",
+  "toggle",
+  "unassign",
+  "upsert",
+]);
+
+/**
  * The verbs that change in a dispatch's value: the change words but those
- * that join (`get_and_clear`, `sort_and_filter`), and `clear` and `reset`,
- * which a name is refused for alone (`nameOnlyStarts`).
+ * that join (`get_and_clear`, `sort_and_filter`), and the unambiguous
+ * ones, `clear` and `reset` among them, which a name is refused for alone
+ * (`nameOnlyStarts`), and `configure` and `finalize`, which a name is
+ * refused for by its topic (`configure_webhook`, `finalize_invoice`).
  */
 const dispatchVerbs: ReadonlySet<string> = new Set([
   ...[...changeWords].filter((word) => !joiningWords.has(word)),
-  "clear",
-  "reset",
+  ...unambiguousVerbs,
 ]);
 
 /**
  * Where a dispatch's value has a verb that changes (`dispatchVerbs`), or
  * -1: any of its words, as a value may lead with a namespace of more than
  * one (`admin.roles.assign`, `drive.files.makePublic`,
- * `stripe.invoices.create`). Not in a pure read, led by a verb that reads
- * that no joining word follows (`get_update_history`): there a change
- * word names what is read. A read joined to a change is one
- * (`get_and_update_settings`).
+ * `stripe.invoices.create`), a namespace named for reading too
+ * (`list.webhooks.create`, `sharepoint.list.update_access`,
+ * `algolia.search.update_settings`). Not in a pure read: its first word a
+ * verb that reads, no joining word after it, and no unambiguous verb
+ * (`get_update_history`, `get_public_link`): there a change word names
+ * what is read. A read joined to a change is one
+ * (`get_and_update_settings`), and so is one with an unambiguous verb
+ * (`get_make_public`).
  */
 const dispatchChangeAt = (words: readonly string[]): number => {
-  const read = words.slice(0, 2).findIndex((word) => readVerbs.has(word));
+  const rest = words.slice(1);
   if (
-    read !== -1 &&
-    !words.slice(read + 1).some((word) => joiningWords.has(word))
+    readVerbs.has(words[0] ?? "") &&
+    !rest.some(
+      (word) => joiningWords.has(word) || isOneOf(unambiguousVerbs, word)
+    )
   ) {
     return -1;
   }
@@ -1428,11 +1484,9 @@ const namesOwner = ([property]: Property): boolean =>
  * Every property `schema` declares, at any depth and under any keyword
  * (`$defs` and tuples too), with its schema: the entries of every
  * `properties` object in it, and of every `patternProperties`, whose
- * pattern names its properties (`^recipient`). Reading too many makes a
- * tool count as reaching others, and a call's nested key count where it
- * is named (`isNeverCall`, `passesAccess`): a dispatch refused, a write
- * held for its person. An `additionalProperties` map's keys are values
- * the caller picks, as any value is, and aren't read.
+ * pattern names its properties (`^recipient`). Reading too many only ever
+ * makes a tool count as reaching others. An `additionalProperties` map's
+ * keys are values the caller picks, as any value is, and aren't read.
  * Walked with a stack of its own; a server's schema was checked for depth
  * and size when its list was read.
  */
@@ -1705,19 +1759,63 @@ const isDispatchKey = (key: string): boolean =>
   readingsOf(key).some((words) => dispatchKeys.has(words.join(" ")));
 
 /**
- * The longest a tool's name can be (connect's served-schemas.ts): a
- * longer value is text, not a dispatch.
+ * The longest a dispatch's value is read: longer than any tool's name or
+ * a vendor's method id (`gmail.users.settings.filters.create`), a path
+ * too. Prose is no dispatch by its white space already.
  */
-const maxActionLength = 64;
+const maxActionLength = 256;
 
-/** Whether `value`, one string of a dispatch's, names a never-act. */
+/**
+ * `path` with its percent-encoded ASCII decoded (`/v1/%70ayments`), once,
+ * as a server decodes a path before routing it. An encoding that isn't
+ * one (`/reports/100%`), or one of a byte outside ASCII, is left as it
+ * is: no never-word needs it, and refusing it would refuse a path a
+ * server takes as written.
+ */
+const decodedPath = (path: string): string =>
+  path.replaceAll(/%(?<hex>[0-7][\dA-Fa-f])/gu, (_, hex: string) =>
+    String.fromCodePoint(Number.parseInt(hex, 16))
+  );
+
+/** The HTTP methods that change something, as a dispatch's value. */
+const writeMethods: ReadonlySet<string> = new Set([
+  "DELETE",
+  "PATCH",
+  "POST",
+  "PUT",
+]);
+
+/**
+ * An HTTP request line as a dispatch's value (`POST /v1/payments`): a
+ * method as HTTP spells it, in capitals, then one path.
+ */
+const requestLine =
+  /^(?<method>DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT) +(?<path>\/\S*)$/u;
+
+/**
+ * Whether `value`, one string of a dispatch's, names a never-act: a name
+ * (`isNeverAct`), a path's percent-encoding decoded (`decodedPath`), or a
+ * request line by its method, and a write's by its path too, read as a
+ * route's (`isNeverPath`: `POST /v1/payments`). A read's path isn't: a
+ * GET reads whatever its path names (`GET /me/drive/sharedWithMe`), as a
+ * declared read held to GET does.
+ */
 const isNeverValue = (value: Json): boolean => {
   const trimmed = typeof value === "string" ? value.trim() : "";
+  if (trimmed === "" || trimmed.length > maxActionLength) {
+    return false;
+  }
+  const line = requestLine.exec(trimmed)?.groups;
+  if (line !== undefined) {
+    const method = line.method ?? "";
+    return (
+      isNeverAct(method) ||
+      (writeMethods.has(method) && isNeverPath(decodedPath(line.path ?? "")))
+    );
+  }
   return (
-    trimmed !== "" &&
-    trimmed.length <= maxActionLength &&
     !/\s/u.test(trimmed) &&
-    isNeverAct(trimmed)
+    isNeverAct(trimmed.startsWith("/") ? decodedPath(trimmed) : trimmed)
   );
 };
 
@@ -1737,138 +1835,6 @@ const dispatchesNever = (value: Json): boolean =>
       (each) =>
         isNeverValue(each) || (isJsonArray(each) && each.some(isNeverValue))
     ));
-
-/** A tool as a call of it is checked (`isNeverCall`, `passesAccess`). */
-export interface CalledTool {
-  /** It only reads, by its class or declaration, whatever was chosen. */
-  reads: boolean;
-  /** A declared read, which egress holds to GET and HEAD. */
-  heldToReads: boolean;
-  /** Its input's schema, as listed or declared now. */
-  inputSchema: Json;
-}
-
-/**
- * The property names `schema` declares anywhere (`allProperties`), as
- * their words run together (`joinedOf`): `visibleTo` and `visible_to` are
- * one name.
- */
-const declaredOf = (schema: Json): Set<string> =>
-  new Set(
-    allProperties(schema)
-      .map(([property]) => joinedOf(property))
-      // A pattern of symbols alone (`^.*$`) names no property by its
-      // words: kept, it would make every key outside plain ASCII, whose
-      // joined form is empty too, a declared one.
-      .filter((joined) => joined !== "")
-  );
-
-/**
- * The deepest a call's input is read for what it passes (`isNeverCall`,
- * `passesAccess`), as JSON's own parsers bound it (RFC 8259 §9): a call
- * nesting deeper is refused, as its depth may hide a key.
- */
-const maxCallDepth = 128;
-
-/**
- * Whether a call of `tool` with `input` does what Grasp never does by
- * what it passes, refused whatever was chosen:
- * - for a write, a key that can't be read (outside plain ASCII) at the
- *   input's top, or where the tool's schema declares its name: it may be
- *   a dispatch's;
- * - for any call but a declared read, a dispatch key's value that is a
- *   never-act (`dispatchesNever`): a name that reads says nothing of its
- *   dispatch. A dispatch key counts at the input's top, where the schema
- *   declares its name, or in an object right in a dispatch's value
- *   (`operations: [{ op: "share" }]`); a caller's column named `Action`
- *   under `fields`, or an undeclared `payment: { method }`, doesn't.
- * - an input nesting deeper than `maxCallDepth`, which isn't read.
- * Walked with a stack of its own, each value once: the input was checked
- * for size where it came in.
- */
-export const isNeverCall = (
-  { reads, heldToReads, inputSchema }: CalledTool,
-  input: Json
-): boolean => {
-  const declared = declaredOf(inputSchema);
-  // Each value, whether it is the input itself, whether it is right in a
-  // dispatch's value, and how deep it is.
-  const pending: [Json, boolean, boolean, number][] = [[input, true, false, 0]];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [at, top, inDispatch, depth] = next;
-    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
-      return true;
-    }
-    if (isJsonArray(at)) {
-      for (const each of at) {
-        pending.push([each, false, inDispatch, depth + 1]);
-      }
-    } else if (isRecord(at)) {
-      for (const [key, value] of Object.entries(at)) {
-        if (value === undefined) {
-          continue;
-        }
-        const named = top || declared.has(joinedOf(key));
-        const dispatch =
-          !heldToReads && (named || inDispatch) && isDispatchKey(key);
-        if (
-          (!reads && named && !plainName.test(key)) ||
-          (dispatch && dispatchesNever(value))
-        ) {
-          return true;
-        }
-        pending.push([value, false, dispatch, depth + 1]);
-      }
-    }
-  }
-  return false;
-};
-
-/**
- * Whether a call of `tool`, a write, passes who may reach something
- * (`setsAccess`): a key at the input's top, or at any depth where the
- * tool's schema declares its name, in any case or with any separators
- * (`visibleTo` for `visible_to`). A nested key the schema doesn't declare
- * is the caller's data (a database's column named `Visibility`). Such a
- * call waits for its person to confirm it, whatever was chosen for its
- * tool: neither refused, as a call without the key may do worse by its
- * vendor's default (`create_repository` without `private`), nor run
- * unseen. A read only filters by it. A write nesting deeper than
- * `maxCallDepth` isn't read, and counts as passing it.
- */
-export const passesAccess = (
-  { reads, inputSchema }: CalledTool,
-  input: Json
-): boolean => {
-  if (reads) {
-    return false;
-  }
-  const declared = declaredOf(inputSchema);
-  // Each value, whether it is the input itself, and how deep it is.
-  const pending: [Json, boolean, number][] = [[input, true, 0]];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [at, top, depth] = next;
-    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
-      return true;
-    }
-    if (isJsonArray(at)) {
-      for (const each of at) {
-        pending.push([each, false, depth + 1]);
-      }
-    } else if (isRecord(at)) {
-      for (const [key, value] of Object.entries(at)) {
-        if (value === undefined) {
-          continue;
-        }
-        if ((top || declared.has(joinedOf(key))) && setsAccess(key)) {
-          return true;
-        }
-        pending.push([value, false, depth + 1]);
-      }
-    }
-  }
-  return false;
-};
 
 /**
  * What a schema's `$ref` names within `root`, the input's schema: a
@@ -1898,6 +1864,337 @@ const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
     }
   }
   return at;
+};
+
+/** A JSON object, as `isRecord` finds one. */
+type JsonRecord = Readonly<Record<string, Json | undefined>>;
+
+/** A tool as a call of it is checked (`isNeverCall`, `passesAccess`). */
+export interface CalledTool {
+  /** It only reads, by its class or declaration, whatever was chosen. */
+  reads: boolean;
+  /** A declared read, which egress holds to GET and HEAD. */
+  heldToReads: boolean;
+  /** Its input's schema, as listed or declared now. */
+  inputSchema: Json;
+}
+
+/**
+ * The deepest a call's input is read for what it passes (`isNeverCall`,
+ * `passesAccess`), as JSON's own parsers bound it (RFC 8259 §9): a call
+ * nesting deeper is refused, as its depth may hide a key.
+ */
+const maxCallDepth = 128;
+
+/**
+ * How far a call's schema is followed through `$ref`, `anyOf`, `oneOf`
+ * and `allOf` at one level of its input: as deep as a listed schema may
+ * nest (connect's served-schemas.ts). A key past it is undeclared.
+ */
+const maxSchemaNesting = 32;
+
+/**
+ * The schemas that `nodes` stand for at one level of a call's input:
+ * each, and what it names by `$ref` within `root` (`referenced`), `anyOf`,
+ * `oneOf` and `allOf`, each once, as deep as `maxSchemaNesting`.
+ */
+const schemasOf = (root: Json, nodes: readonly Json[]): JsonRecord[] => {
+  const found: JsonRecord[] = [];
+  const seen = new Set<Json>();
+  const pending: [Json | undefined, number][] = nodes.map((node) => [node, 0]);
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [node, depth] = next;
+    if (!isRecord(node) || seen.has(node) || depth > maxSchemaNesting) {
+      continue;
+    }
+    seen.add(node);
+    found.push(node);
+    pending.push([referenced(root, node.$ref), depth + 1]);
+    for (const list of [node.anyOf, node.oneOf, node.allOf]) {
+      if (isJsonArray(list)) {
+        for (const each of list) {
+          pending.push([each, depth + 1]);
+        }
+      }
+    }
+  }
+  return found;
+};
+
+/** The schemas `list`, a keyword's value, holds: one, or a list of them. */
+const schemaList = (list: Json | undefined): readonly Json[] => {
+  if (isJsonArray(list)) {
+    return list;
+  }
+  return list === undefined ? [] : [list];
+};
+
+/**
+ * How key `key` of an object whose schemas are `schemas` is declared:
+ * whether a property names it, as the words run together (`visibleTo`
+ * for `visible_to`), or a pattern's words do (`^recipient`); and the
+ * schemas of its value. Those are the properties that name it; for a key
+ * no property names, every `patternProperties` schema, as a vendor's
+ * pattern isn't run. A key neither declares is the caller's data, as an
+ * `additionalProperties` map's keys are, and nothing under it is
+ * declared (`fields: { Visibility }` beside a declared `visibility`).
+ */
+const declaredIn = (
+  schemas: readonly JsonRecord[],
+  key: string
+): { declared: boolean; inner: Json[] } => {
+  const joined = joinedOf(key);
+  const named: Json[] = [];
+  const patterns: Json[] = [];
+  let declared = false;
+  for (const schema of schemas) {
+    const { properties, patternProperties } = schema;
+    for (const [property, inner] of isRecord(properties)
+      ? Object.entries(properties)
+      : []) {
+      if (
+        inner !== undefined &&
+        joined !== "" &&
+        joinedOf(property) === joined
+      ) {
+        declared = true;
+        named.push(inner);
+      }
+    }
+    for (const [pattern, inner] of isRecord(patternProperties)
+      ? Object.entries(patternProperties)
+      : []) {
+      declared ||= joined !== "" && joinedOf(pattern) === joined;
+      if (inner !== undefined) {
+        patterns.push(inner);
+      }
+    }
+  }
+  return { declared, inner: named.length > 0 ? named : patterns };
+};
+
+/** The schemas of the items of a list whose schemas are `schemas`. */
+const itemsIn = (schemas: readonly JsonRecord[]): Json[] =>
+  schemas.flatMap((schema) => [
+    ...schemaList(schema.items),
+    ...schemaList(schema.prefixItems),
+  ]);
+
+/**
+ * Words of a parent key under which `method` is the caller's data, how
+ * something is paid or sent (`payment: { method: "transfer" }`,
+ * `shipping_details: { method }`), not what the call does.
+ */
+const dataParentWords: ReadonlySet<string> = new Set([
+  "billing",
+  "delivery",
+  "payment",
+  "payments",
+  "shipping",
+]);
+
+/** Whether `key`, under `parent`, is a dispatch key (`isDispatchKey`). */
+const dispatchesUnder = (parent: string, key: string): boolean =>
+  isDispatchKey(key) &&
+  !(
+    ["method", "methods"].includes(joinedOf(key)) &&
+    allWordsOf(parent).some((word) => dataParentWords.has(word))
+  );
+
+/** Sibling keys of an HTTP method's dispatch that hold its path. */
+const routeKeys: ReadonlySet<string> = new Set(["endpoint", "path", "route"]);
+
+/** Sibling keys of a verb's dispatch that name what it acts on. */
+const entityKeys: ReadonlySet<string> = new Set(["entity", "resource"]);
+
+/** A value that is one identifier, not an address or a path. */
+const identifier = /^[A-Za-z][A-Za-z0-9_.-]*$/u;
+
+/**
+ * Whether an object, `at`, whose dispatch keys hold `dispatched`, names
+ * a never-act together with a sibling: an HTTP write method with its
+ * `path`, `endpoint` or `route`, read as a route's path is (`isNeverPath`:
+ * `method: "POST", path: "/v1/payments"`); a single verb that changes
+ * with its `resource` or `entity`, an identifier, read as one value
+ * (`action: "create", resource: "webhook"`). Not a read verb with what it
+ * reads (`action: "get", resource: "payments"`).
+ */
+const pairsNever = (at: JsonRecord, dispatched: readonly string[]): boolean => {
+  const siblings = (keys: ReadonlySet<string>): string[] =>
+    Object.entries(at).flatMap(([key, value]) =>
+      keys.has(joinedOf(key)) && typeof value === "string" ? [value] : []
+    );
+  const verbs = dispatched.map((value) => value.trim());
+  return (
+    (verbs.some((verb) => writeMethods.has(verb.toUpperCase())) &&
+      siblings(routeKeys).some((path) => isNeverPath(decodedPath(path)))) ||
+    verbs.some(
+      (verb) =>
+        /^[A-Za-z]+$/u.test(verb) &&
+        isOneOf(dispatchVerbs, verb.toLowerCase()) &&
+        siblings(entityKeys).some(
+          (entity) =>
+            identifier.test(entity) && isNeverValue(`${verb}_${entity}`)
+        )
+    )
+  );
+};
+
+/** One value of `isNeverCall`'s walk, and where it stands. */
+interface Walked {
+  value: Json;
+  /** Its schemas, as declared where it stands: none if undeclared. */
+  schemas: Json[];
+  /** It is the input itself. */
+  top: boolean;
+  /** It is right in a dispatch's value (`operations: [{ op }]`). */
+  inDispatch: boolean;
+  /** The key it stands under, or a list's. */
+  parent: string;
+  depth: number;
+}
+
+/**
+ * Whether the object `at`, walked as `next` with its schemas `schemas`,
+ * names a never-act (`isNeverCall`) by one key or with a sibling
+ * (`pairsNever`); its values go on `pending`.
+ */
+const objectNever = (
+  { reads, heldToReads }: CalledTool,
+  at: JsonRecord,
+  { top, inDispatch, parent, depth }: Walked,
+  schemas: readonly JsonRecord[],
+  pending: Walked[]
+): boolean => {
+  const dispatched: string[] = [];
+  for (const [key, value] of Object.entries(at)) {
+    if (value === undefined) {
+      continue;
+    }
+    const { declared, inner } = declaredIn(schemas, key);
+    const named = top || declared;
+    const dispatch =
+      !heldToReads && (named || inDispatch) && dispatchesUnder(parent, key);
+    if (
+      (!reads && named && !plainName.test(key)) ||
+      (dispatch && dispatchesNever(value))
+    ) {
+      return true;
+    }
+    if (dispatch && typeof value === "string") {
+      dispatched.push(value);
+    }
+    pending.push({
+      value,
+      schemas: inner,
+      top: false,
+      inDispatch: dispatch,
+      parent: key,
+      depth: depth + 1,
+    });
+  }
+  return pairsNever(at, dispatched);
+};
+
+/**
+ * Whether a call of `tool` with `input` does what Grasp never does by
+ * what it passes, refused whatever was chosen:
+ * - for a write, a key that can't be read (outside plain ASCII) at the
+ *   input's top, or where the tool's schema declares its name: it may be
+ *   a dispatch's;
+ * - for any call but a declared read, a dispatch key's value that is a
+ *   never-act (`dispatchesNever`), alone or with a sibling (`pairsNever`):
+ *   a name that reads says nothing of its dispatch. A dispatch key counts
+ *   at the input's top, where the schema declares it at that place
+ *   (`declaredIn`), or in an object right in a dispatch's value
+ *   (`operations: [{ op: "share" }]`); a caller's column named `Action`
+ *   under `fields`, an undeclared `request: { op }`, and `method` under
+ *   `payment` (`dispatchesUnder`), don't.
+ * - an input nesting deeper than `maxCallDepth`, which isn't read.
+ * Walked with a stack of its own, each value once: the input was checked
+ * for size where it came in.
+ */
+export const isNeverCall = (tool: CalledTool, input: Json): boolean => {
+  const pending: Walked[] = [
+    {
+      value: input,
+      schemas: [tool.inputSchema],
+      top: true,
+      inDispatch: false,
+      parent: "",
+      depth: 0,
+    },
+  ];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { value: at, depth } = next;
+    const schemas = schemasOf(tool.inputSchema, next.schemas);
+    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
+      return true;
+    }
+    if (isJsonArray(at)) {
+      for (const each of at) {
+        pending.push({
+          ...next,
+          value: each,
+          schemas: itemsIn(schemas),
+          top: false,
+          depth: depth + 1,
+        });
+      }
+    } else if (isRecord(at) && objectNever(tool, at, next, schemas, pending)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Whether a call of `tool`, a write, passes who may reach something
+ * (`setsAccess`): a key at the input's top, or at any depth where the
+ * tool's schema declares it at that place (`declaredIn`), in any case or
+ * with any separators (`visibleTo` for `visible_to`). A nested key the
+ * schema doesn't declare there is the caller's data (a database's column
+ * named `Visibility`). Such a call waits for its person to confirm it,
+ * whatever was chosen for its tool: neither refused, as a call without
+ * the key may do worse by its vendor's default (`create_repository`
+ * without `private`), nor run unseen. A read only filters by it. A write
+ * nesting deeper than `maxCallDepth` isn't read, and counts as passing it.
+ */
+export const passesAccess = (
+  { reads, inputSchema }: CalledTool,
+  input: Json
+): boolean => {
+  if (reads) {
+    return false;
+  }
+  // Each value, its schemas, whether it is the input itself, and how deep.
+  const pending: [Json, Json[], boolean, number][] = [
+    [input, [inputSchema], true, 0],
+  ];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [at, nodes, top, depth] = next;
+    const schemas = schemasOf(inputSchema, nodes);
+    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
+      return true;
+    }
+    if (isJsonArray(at)) {
+      for (const each of at) {
+        pending.push([each, itemsIn(schemas), false, depth + 1]);
+      }
+    } else if (isRecord(at)) {
+      for (const [key, value] of Object.entries(at)) {
+        if (value === undefined) {
+          continue;
+        }
+        const { declared, inner } = declaredIn(schemas, key);
+        if ((top || declared) && setsAccess(key)) {
+          return true;
+        }
+        pending.push([value, inner, false, depth + 1]);
+      }
+    }
+  }
+  return false;
 };
 
 /**
