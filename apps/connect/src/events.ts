@@ -27,6 +27,7 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -2057,11 +2058,15 @@ const waitedOutLimit = async (
 /**
  * A failed read of the daily relist (`began`, at `now`): the source is
  * due again after the poll interval, or as long as the vendor asked
- * (`retryAfterMs`) if longer, its failures, wait, told mark and
- * quiet polls untouched, as they are its changes' (declared-syncs.ts
- * `syncPositionOf`), and the failure is counted against the relist alone
- * (declared-syncs.ts `countRelistFailure`). Only while the read holds its
- * lease (`leased`): one that outlived it counts nothing.
+ * (`retryAfterMs`) if longer, or after `maxWaitMs` for a failure no
+ * change to the connection fixes (`noConnectionFixes`: a service not
+ * switched on for Grasp, or the company's own settings refusing it, its
+ * token too: `sourceErrorOf`), as its changes wait (`failedWait`); its
+ * failures, wait, told mark and quiet polls untouched, as they are its
+ * changes' (declared-syncs.ts `syncPositionOf`), and the failure is
+ * counted against the relist alone (declared-syncs.ts
+ * `countRelistFailure`). Only while the read holds its lease (`leased`):
+ * one that outlived it counts nothing.
  */
 const failRelistRead = async (
   env: Env,
@@ -2075,12 +2080,16 @@ const failRelistRead = async (
     type: source.type,
     ...errorFields(error),
   });
-  const retryAfterMs =
-    error instanceof SourceError ? (error.retryAfterMs ?? 0) : 0;
+  const sourceError = sourceErrorOf(error);
+  const wait = Math.max(
+    pollIntervalMs,
+    sourceError?.retryAfterMs ?? 0,
+    sourceError?.noConnectionFixes === true ? maxWaitMs : 0
+  );
   const held = await drizzle(env.DB)
     .update(eventSources)
     .set({
-      pollAt: new Date(Date.now() + Math.max(pollIntervalMs, retryAfterMs)),
+      pollAt: new Date(Date.now() + wait),
       updatedAt: new Date(),
     })
     .where(leased)
@@ -2315,25 +2324,37 @@ const markIfRefusedForRights = async (
 };
 
 /**
- * Moves the other sources of `source`'s connection due in its lane out
- * by the hour the block makes `source` wait (`failedWait`), in one
- * statement, their cursors and failures untouched: none asks the provider
- * for a renewal again before then. Not one a read holds (not due), nor a
- * sync's source with a page core hasn't taken (`pageWaitingSql`), which
- * its commit makes due. A failure is logged: each source then meets the
- * block in its own turn.
+ * Moves the connection's other sources, in every lane (its sign-in is
+ * theirs too), out to the hour the block makes `source` wait
+ * (`failedWait`), in one statement, their cursors and failures untouched:
+ * those due now, and those due later within that hour. Never a due time
+ * earlier, and not one that may be a read's lease, due within a lease and
+ * a poll interval from now (`readLeaseMs`, `pollIntervalMs`), nor a sync's
+ * source with a page core hasn't taken (`pageWaitingSql`), which its
+ * commit makes due: each of those may meet the block, and ask the provider
+ * for a renewal, once more. A failure is logged: each source then meets
+ * the block in its own turn.
  */
 const waitedOutBlock = async (env: Env, source: EventSource): Promise<void> => {
   const now = Date.now();
+  const until = now + maxWaitMs;
   await drizzle(env.DB)
     .update(eventSources)
-    .set({ pollAt: new Date(now + maxWaitMs) })
+    .set({ pollAt: new Date(until) })
     .where(
       and(
         eq(eventSources.connectionId, source.connectionId),
-        eq(eventSources.consumer, source.consumer),
         ne(eventSources.id, source.id),
-        lte(eventSources.pollAt, new Date(now)),
+        or(
+          lte(eventSources.pollAt, new Date(now)),
+          and(
+            gt(
+              eventSources.pollAt,
+              new Date(now + readLeaseMs + pollIntervalMs)
+            ),
+            lt(eventSources.pollAt, new Date(until))
+          )
+        ),
         not(pageWaitingSql())
       )
     )
@@ -2377,9 +2398,11 @@ const activeNow = ({ id, status }: Connection, { stopped }: Refusals) =>
  * sources due in this sync wait with it, unread (`Refusals.stopped`).
  * The block of the connection's company's own settings on its token
  * (`connection.org_blocked`) fails the source as its own (an hour's wait,
- * `failRead`), and its connection's other sources due wait as long with
- * it, unread (`waitedOutBlock`), as the connection stays active: one
- * renewal asked of the provider an hour, not one a source a minute.
+ * `failRead`), and its connection's other sources, in every lane, wait
+ * until then with it, unread (`waitedOutBlock`), as the connection stays
+ * active: the provider is asked for a renewal once in that hour, and once
+ * more for each source due within the next few minutes, not once a
+ * source a minute.
  */
 const waitedForConnection = async (
   env: Env,
