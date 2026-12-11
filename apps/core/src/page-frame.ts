@@ -115,9 +115,9 @@ import {
 //   served only with core's MAC over its App, scope, address and bytes
 //   (`stagedMac`), so nothing is served under a directory but what was
 //   staged for it; a published build's only at a name carrying core's MAC
-//   over its App, scope, SHA-256 and the generation of the release's
-//   artifact holding it, and only while a release of the App in force
-//   holds that artifact (`releasedModuleResponse`).
+//   over its App, scope, SHA-256, address and the generation of the
+//   release's artifact holding it, and only while a release of the App
+//   in force holds that artifact (`releasedModuleResponse`).
 // - Code put under the kit's directory: core serves there only this
 //   release's kit files, from its static assets, which only a deploy
 //   writes, and files of an older release's kit it archived from a build
@@ -220,9 +220,9 @@ export interface FrameCode {
 /**
  * A build as a release seals it (app-releases.ts): each App module by the
  * SHA-256 of its bytes, which the release keeps as an artifact of its
- * own, as it keeps each kit file the build loads; and the package files
- * its modules import statically (`staticPackageImports`), which its
- * document asks for as it opens.
+ * own, as it keeps each kit file the build loads; and what its page
+ * loads as it starts (`openingAddresses`), which its document asks for
+ * as it opens.
  */
 export interface SealedPages extends Omit<FrameCode, "modules" | "kitCode"> {
   modules: Record<string, string>;
@@ -436,10 +436,10 @@ const frameManifestSchema = z
         .refine(({ mac, type }) => (mac === undefined) !== (type === undefined))
     ),
     /**
-     * The files of `packages` its App modules import statically, by
-     * address: the packages' entries its pages load as they start, which
-     * its document asks for beside the App's own (`staticPackageImports`).
-     * Never one only an `import()` reaches, nor what those entries import.
+     * What its page loads as it starts, by address, which its document
+     * asks for as it opens (`openingAddresses`): App modules of `app`, and
+     * entries of `packages`. Never one only an `import()` reaches, nor
+     * what a package's entry imports.
      */
     preload: z.array(z.string().regex(hashPattern)),
     /** The approved graph its packages are of: what a revocation of it stops. */
@@ -457,7 +457,11 @@ const frameManifestSchema = z
       Object.values(app).every((hash) => Object.hasOwn(integrity, hash)) &&
       lazyKit.every((file) => Object.values(kit).includes(file)) &&
       !sharesAnAddress(app, packages) &&
-      preload.every((address) => packages[address]?.mac !== undefined)
+      preload.every(
+        (address) =>
+          Object.values(app).includes(address) ||
+          packages[address]?.mac !== undefined
+      )
   );
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
@@ -485,18 +489,28 @@ const packageAssetPurpose = "grasp-os page package asset";
 /** What the MAC key of a published build's App module's name is for (`releasedModuleName`), as `manifestPurpose`. */
 const releasedModulePurpose = "grasp-os page released module";
 
+/** A published build's App module, as its name names it (`releasedModuleName`). */
+interface ReleasedModule {
+  /** The SHA-256 of its bytes, which the release keeps them under. */
+  sha256: string;
+  /** The generation of the release's artifact holding them. */
+  generation: string;
+  /** Its address in the build, which its importers import it by. */
+  address: string;
+}
+
 /**
  * What the MAC of a published build's App module's name covers
  * (`releasedModuleName`): whose App, the build's scope, its bytes'
- * SHA-256, and the generation of the release's artifact holding them,
- * made without reading a byte. Under a key of its own
+ * SHA-256, the generation of the release's artifact holding them, and
+ * its address, made without reading a byte. Under a key of its own
  * (`releasedModulePurpose`), never a staged module's or a package file's.
  */
 const releasedModuleSubject = (
   app: string,
   scope: string,
-  { sha256, generation }: { sha256: string; generation: string }
-): Json => [app, scope, sha256, generation];
+  { sha256, generation, address }: ReleasedModule
+): Json => [app, scope, sha256, generation, address];
 
 /** Core's MAC under `purpose` over `subject` (canonical JSON), base64url. */
 const stagedMac = async (
@@ -1486,36 +1500,52 @@ const stagePackageAssets = async (
 };
 
 /**
- * The addresses of `packages`' modules that `modules`, a build's App
- * modules, import statically (`import … from "./<address>.js"`, and
- * `export … from`), in the order they are first named: the entries of
- * its packages its pages load as they start. One only an `import()` names
- * stays lazy, as do the files an entry imports in turn, which only it
- * names. Read with the lexer the App's modules were addressed with
- * (@grasp-os/shared's module-addresses.ts).
+ * What `code`'s page loads as it starts, by address, in the order first
+ * reached: its entry's App module, and each App module and package entry
+ * (of `packages`, its modules alone) one of those imports statically
+ * (`import … from "./<address>.js"`, and `export … from`). A module only
+ * an `import()` names stays lazy, as does what only it imports, and so do
+ * the files a package's entry imports in turn, which only it names. Read
+ * with the lexer the App's modules were addressed with (@grasp-os/shared's
+ * module-addresses.ts).
  */
-export const staticPackageImports = (
-  modules: Readonly<Record<string, string>>,
+export const openingAddresses = (
+  {
+    entry,
+    modules,
+    addresses,
+  }: Pick<FrameCode, "entry" | "modules" | "addresses">,
   packages: Readonly<Record<string, { type?: string }>>
 ): string[] => {
-  const found = new Set<string>();
-  for (const code of Object.values(modules)) {
-    const [imports] = parseImports(code);
+  const codeAt = new Map(
+    Object.entries(addresses).map(([name, address]) => [
+      address,
+      modules[name] ?? "",
+    ])
+  );
+  const opens = (address: string): boolean =>
+    codeAt.has(address) ||
+    (Object.hasOwn(packages, address) && packages[address]?.type === undefined);
+  const first = addresses[entry];
+  const reached = new Set<string>(first === undefined ? [] : [first]);
+  // Each address as it is reached: a Set's loop takes in what is added to
+  // it as it goes. A package's entry has no code here, so nothing further.
+  for (const address of reached) {
+    const [imports] = parseImports(codeAt.get(address) ?? "");
     for (const { specifier, type } of imports) {
-      const address = /^\.\/(?<address>[0-9a-f]{64})\.js$/u.exec(
+      const imported = /^\.\/(?<address>[0-9a-f]{64})\.js$/u.exec(
         specifier ?? ""
       )?.groups?.address;
       if (
         (type === "static" || type === "reexport-star") &&
-        address !== undefined &&
-        Object.hasOwn(packages, address) &&
-        packages[address]?.type === undefined
+        imported !== undefined &&
+        opens(imported)
       ) {
-        found.add(address);
+        reached.add(imported);
       }
     }
   }
-  return [...found];
+  return [...reached];
 };
 
 /**
@@ -1575,7 +1605,7 @@ const stageAll = async (
       )
     ),
     packages,
-    preload: staticPackageImports(code.modules, packages),
+    preload: openingAddresses(code, packages),
     ...(code.packageGraph === undefined
       ? {}
       : { packageGraph: code.packageGraph }),
@@ -2167,22 +2197,23 @@ const packageFileResponse = async (
 };
 
 /**
- * `/_app/<scope>/<sha256>.<generation>.<mac>.js`: one of a published
- * build's App modules, as its frame's import map points the module's
- * address at it (`releasedModuleName`): its SHA-256, the generation of the
- * release's artifact holding it, and core's MAC over both, the App and
- * the scope. On the published address alone, where every package file's
- * name has four parts (`packageFilePath`).
+ * `/_app/<scope>/<sha256>.<generation>.<address>.<mac>.js`: one of a
+ * published build's App modules, as its frame's import map points the
+ * module's address at it (`releasedModuleName`): its SHA-256, the
+ * generation of the release's artifact holding it (`sdk_artifacts`, 32
+ * hex digits), its address, and core's MAC over those, the App and the
+ * scope. Never a package file's name (`packageFilePath`), whose second
+ * part is a graph's 64.
  */
 const releasedModulePath = new RegExp(
-  `^${pageModulePath}/(?<scope>[0-9a-f]{64})/(?<sha256>[0-9a-f]{64})\\.(?<generation>[0-9a-f-]{1,64})\\.(?<mac>[\\w-]{43})\\.js$`,
+  `^${pageModulePath}/(?<scope>[0-9a-f]{64})/(?<sha256>[0-9a-f]{64})\\.(?<generation>[0-9a-f]{32})\\.(?<address>[0-9a-f]{64})\\.(?<mac>[\\w-]{43})\\.js$`,
   "u"
 );
 
 /**
  * The published build's App module at `url` (`releasedModulePath`) of App
  * `app`, or null when the path isn't one's: only under core's MAC naming
- * it for that App, scope, SHA-256 and generation
+ * it for that App, scope, SHA-256, generation and address
  * (`releasedModuleSubject`), else a 404; and only while a release of the
  * App in force holds it at that generation (`outOfForce`), its release's
  * graphs standing for it. Then streamed from the release's artifact
@@ -2196,12 +2227,13 @@ const releasedModuleResponse = async (
   url: URL,
   gate: ModuleGate
 ): Promise<Response | null> => {
-  const { scope, sha256, generation, mac } =
+  const { scope, sha256, generation, address, mac } =
     releasedModulePath.exec(url.pathname)?.groups ?? {};
   if (
     scope === undefined ||
     sha256 === undefined ||
     generation === undefined ||
+    address === undefined ||
     mac === undefined
   ) {
     return null;
@@ -2211,7 +2243,7 @@ const releasedModuleResponse = async (
     !(await isStagedMac(
       env,
       releasedModulePurpose,
-      releasedModuleSubject(app, scope, { sha256, generation }),
+      releasedModuleSubject(app, scope, { sha256, generation, address }),
       mac
     ))
   ) {
@@ -2757,7 +2789,7 @@ interface FramePlan {
   lazyKit: string[];
   modules: FrameModule[];
   packages: NamedPackageFiles;
-  /** The packages' entries its App modules import statically (`staticPackageImports`). */
+  /** What its page loads as it starts, by address (`openingAddresses`): what its document preloads. */
   preload: string[];
   packageGraph?: string;
   /** A preview's build: only its policy takes the draft's updates. */
@@ -2783,6 +2815,7 @@ const frameResponse = async (
   // Each imported at its address, which the import map points at the
   // name it is served under where the two differ (a published build's).
   const app = plan.modules.map(({ address, served, integrity }) => ({
+    file: address,
     imported: `${appDirectory}${address}.js`,
     address: `${appDirectory}${served}.js`,
     integrity,
@@ -2810,24 +2843,30 @@ const frameResponse = async (
             },
           ]
   );
-  // Asked for as the document opens beside the App's modules: the
-  // packages' entries those import statically, at the address the import
-  // map points them at, which the browser loads them from. The rest stay
-  // unasked until imported.
+  // Asked for as the document opens: what its page loads as it starts,
+  // its App modules and the packages' entries they import statically, at
+  // the address the import map points each at, which the browser loads it
+  // from. The rest (a lazy route's chunk, what only it imports) stay
+  // unasked until imported. Each once, by the address it is loaded from:
+  // two of the packages' files of the same bytes are served at one
+  // (`packageFileName`).
   const preloaded = new Set(plan.preload);
-  const entries = packages
-    .filter(({ file }) => preloaded.has(file))
-    .map(({ address, integrity: hash }) => ({ address, integrity: hash }));
-  const own = app.map(({ address, integrity: hash }) => ({
-    address,
-    integrity: hash,
-  }));
+  const opened = [
+    ...new Map(
+      [...app, ...packages]
+        .filter(({ file }) => preloaded.has(file))
+        .map(({ address, integrity: hash }) => [
+          address,
+          { address, integrity: hash },
+        ])
+    ).values(),
+  ];
   // Keyed by the address a module resolves to, as the browser matches it:
   // the App's modules import each other relative to their own, and its
   // packages' files too, mapped, which the browser checks against their
   // SHA-256.
   const integrity: Record<string, string> = Object.fromEntries(
-    [...kit.files, ...own, ...packages].map(({ address, integrity: hash }) => [
+    [...kit.files, ...app, ...packages].map(({ address, integrity: hash }) => [
       address,
       hash,
     ])
@@ -2848,9 +2887,7 @@ const frameResponse = async (
   // open), or else from the bootstrap once it entered: a module asked for
   // without it would fail, and the document keep the failure.
   const kitOpening = kit.files.filter(({ preload }) => preload);
-  const opening = document.entered
-    ? [...kitOpening, ...own, ...entries]
-    : kitOpening;
+  const opening = document.entered ? [...kitOpening, ...opened] : kitOpening;
   const preloads = preloadLinks(opening);
   const page = scriptJson({
     artifact: document.artifact,
@@ -2864,7 +2901,7 @@ const frameResponse = async (
     ...(document.binding === undefined ? {} : { binding: document.binding }),
     mark: document.mark,
     ...(document.build === undefined ? {} : { build: document.build }),
-    preload: document.entered ? [] : [...own, ...entries],
+    preload: document.entered ? [] : opened,
     // A file the page made itself, which Grasp's page saves for it: held
     // to an App's file's size and name (frame/bootstrap.ts).
     madeFiles: { bytes: fileLimits.bytes, nameLength: fileLimits.nameLength },
@@ -2984,18 +3021,21 @@ export interface PublishedPages {
 /**
  * The name a published build's App module is served under in `scope`
  * (`releasedModulePath`): its SHA-256, the generation of its release's
- * artifact of it, and core's MAC over both, the App and the scope
- * (`releasedModuleSubject`). The import map points its address at it.
+ * artifact of it, its address, and core's MAC over those, the App and the
+ * scope (`releasedModuleSubject`). The import map points its address at
+ * it: two modules of the same bytes have names of their own, so each is
+ * a module of its own, as in a preview.
  */
 const releasedModuleName = async (
   env: Env,
   app: string,
   scope: string,
-  released: { sha256: string; generation: string }
+  released: ReleasedModule
 ): Promise<string> =>
   [
     released.sha256,
     released.generation,
+    released.address,
     await stagedMac(
       env,
       releasedModulePurpose,
@@ -3027,12 +3067,14 @@ const publishedPlan = async (
     }),
     Promise.all(
       Object.entries(code.modules).map(async ([name, sha256]) => {
+        const address = code.addresses[name] ?? "";
         const released = {
           sha256,
           generation: await published.generation(sha256),
+          address,
         };
         return {
-          address: code.addresses[name] ?? "",
+          address,
           served: await releasedModuleName(env, app, scope, released),
           integrity: fileIntegrity(sha256),
         };

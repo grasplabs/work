@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { esbuildInNode } from "./esbuild-node.ts";
 import { bundlePages } from "./page-bundle.ts";
-import type { PageModules } from "./page-bundle.ts";
+import type { PageBundle, PageModules } from "./page-bundle.ts";
 
 // A published App's pages as the bundler seals them, from the modules the
 // compiler makes of each file. What can go wrong, first: a page that runs
@@ -45,8 +45,6 @@ const compiled = async (): Promise<PageModules> => {
       `export const routes = [${helpers.map((at) => `part${at}()`).join(", ")}];`,
       `export const lazy = () => import("app~pages~report.js");`,
       `export const element = () => createElement("p", null, format(routes.length));`,
-      // Never used: tree-shaken away.
-      `export const unused = () => "unused";`,
       `export default routes;`,
     ].join("\n"),
     ...Object.fromEntries(
@@ -71,6 +69,15 @@ const importsOf = (code: string): { name: string; dynamic: boolean }[] =>
       ? [{ name: specifier, dynamic: type === "dynamic" }]
       : []
   );
+
+/** `pages` bundled, as `bundlePages` bundles pages it doesn't fail. */
+const bundled = async (pages: PageModules): Promise<PageModules> => {
+  const bundle: PageBundle = await bundlePages(pages, esbuildInNode);
+  if (!bundle.ok) {
+    throw new Error(`The pages failed: ${bundle.refusals.join("; ")}`);
+  }
+  return bundle;
+};
 
 const dirs: string[] = [];
 
@@ -137,20 +144,20 @@ describe("bundling an App's published pages", () => {
 
   it("collapses many modules into an entry and a lazy route's chunk", async () => {
     const pages = await compiled();
-    const bundled = await bundlePages(pages, esbuildInNode);
+    const bundle = await bundled(pages);
     const chunks = new Set(
-      Object.values(bundled.addresses).map((address) => `./${address}.js`)
+      Object.values(bundle.addresses).map((address) => `./${address}.js`)
     );
     // The lazy route stays an `import()` of a chunk of its own.
-    const lazy = importsOf(bundled.modules[pages.entry] ?? "").filter(
+    const lazy = importsOf(bundle.modules[pages.entry] ?? "").filter(
       ({ dynamic }) => dynamic
     );
-    const all = Object.values(bundled.modules).join("\n");
+    const all = Object.values(bundle.modules).join("\n");
     expect({
       before: Object.keys(pages.modules).length,
-      few: Object.keys(bundled.modules).length <= 3,
-      entry: bundled.entry,
-      addressed: Object.keys(bundled.addresses).toSorted(),
+      few: Object.keys(bundle.modules).length <= 3,
+      entry: bundle.entry,
+      addressed: Object.keys(bundle.addresses).toSorted(),
       lazy: lazy.map(({ name }) => chunks.has(name)),
       // Tree-shaken and minified: what nothing uses is gone.
       dropped: all.includes("dropped3"),
@@ -159,7 +166,7 @@ describe("bundling an App's published pages", () => {
       before: 15,
       few: true,
       entry: pages.entry,
-      addressed: Object.keys(bundled.modules).toSorted(),
+      addressed: Object.keys(bundle.modules).toSorted(),
       lazy: [true],
       dropped: false,
       smaller: true,
@@ -168,19 +175,18 @@ describe("bundling an App's published pages", () => {
 
   it("runs as the unbundled pages run", async () => {
     const pages = await compiled();
-    const bundled = await bundlePages(pages, esbuildInNode);
-    const [before, after] = [await run(pages), await run(bundled)];
+    const [before, after] = [await run(pages), await run(await bundled(pages))];
     expect(after).toStrictEqual(before);
     expect(after.element).toBe("<p>[12]</p>");
     expect(after.report).toBe("[part report]");
   });
 
   it("leaves the kit's imports and the packages' files as they are", async () => {
-    const bundled = await bundlePages(await compiled(), esbuildInNode);
+    const bundle = await bundled(await compiled());
     const own = new Set(
-      Object.values(bundled.addresses).map((address) => `./${address}.js`)
+      Object.values(bundle.addresses).map((address) => `./${address}.js`)
     );
-    const outside = Object.values(bundled.modules)
+    const outside = Object.values(bundle.modules)
       .flatMap((code) => importsOf(code))
       .map(({ name }) => name)
       .filter((name) => !own.has(name));
@@ -207,13 +213,38 @@ describe("bundling an App's published pages", () => {
         [pages.entry]: `import secret from "../../../etc/passwd";\nimport other from "./${"b".repeat(64)}.js";\nexport default [secret, other];\n`,
       },
     };
-    const bundled = await bundlePages(hostile, esbuildInNode);
-    const imported = importsOf(bundled.modules[pages.entry] ?? "").map(
+    const bundle = await bundled(hostile);
+    const imported = importsOf(bundle.modules[pages.entry] ?? "").map(
       ({ name }) => name
     );
     expect(imported).toStrictEqual([
       "../../../etc/passwd",
       `./${"b".repeat(64)}.js`,
     ]);
+  });
+
+  it("answers pages it can't bundle with esbuild's messages, naming their modules by their flat names, never their addresses", async () => {
+    const pages = await compiled();
+    const shared = pages.addresses["app~lib~shared.js"] ?? "";
+    const broken: PageModules = {
+      ...pages,
+      modules: {
+        ...pages.modules,
+        [pages.entry]: `import { missing } from "./${shared}.js";\nexport default missing;\n`,
+      },
+    };
+    const bundle = await bundlePages(broken, esbuildInNode);
+    const refusals = bundle.ok ? [] : bundle.refusals;
+
+    expect({
+      ok: bundle.ok,
+      named: refusals.some(
+        (refusal) =>
+          refusal.includes(pages.entry) &&
+          refusal.includes("app~lib~shared.js") &&
+          refusal.includes("missing")
+      ),
+      addressed: refusals.some((refusal) => /[0-9a-f]{64}/u.test(refusal)),
+    }).toStrictEqual({ ok: false, named: true, addressed: false });
   });
 });

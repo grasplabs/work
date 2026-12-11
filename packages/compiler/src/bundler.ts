@@ -20,7 +20,7 @@ import type { ConnectorBuild } from "./connector.ts";
 import { startedEsbuild } from "./esbuild.ts";
 import esbuildWasm from "./esbuild.wasm";
 import { bundlePages } from "./page-bundle.ts";
-import type { PageModules } from "./page-bundle.ts";
+import type { PageBundle, PageModules } from "./page-bundle.ts";
 
 export default class Bundler extends WorkerEntrypoint {
   /**
@@ -43,7 +43,7 @@ export default class Bundler extends WorkerEntrypoint {
   }
 
   /** Bundles an App's pages for a release (page-bundle.ts). */
-  async pages(pages: PageModules): Promise<PageModules> {
+  async pages(pages: PageModules): Promise<PageBundle> {
     assertNoBindings(this.env, this.ctx.props, "The bundler");
     return await bundlePages(pages, await startedEsbuild(esbuildWasm));
   }

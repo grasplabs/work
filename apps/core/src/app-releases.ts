@@ -106,7 +106,7 @@ import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import {
   sealedChunkPath,
   sealedPagesPath,
-  staticPackageImports,
+  openingAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
 import {
@@ -627,7 +627,8 @@ const verifiedRelease = async (
   const texts = new Map<string, string>();
   for (const entry of manifest.artifacts) {
     // Its packages' files are never read here: an isolate's start reads
-    // its server code's (server-packages.ts), a frame stages its pages'.
+    // its server code's (server-packages.ts), a published frame serves its
+    // pages' from the release's own (page-frame.ts).
     if (
       packagePattern.test(entry.path) ||
       (!pages && (isPagesPath(entry.path) || entry.path === testsPath))
@@ -1575,7 +1576,7 @@ const pagesArtifacts = async (pages: BuiltPage): Promise<Artifact[]> => {
     modules: Object.fromEntries(
       chunks.map(([name, { entry }]) => [name, entry.sha256])
     ),
-    preload: staticPackageImports(modules, own.packages),
+    preload: openingAddresses({ ...own, modules }, own.packages),
   };
   const kit = await Promise.all(
     Object.entries(kitCode).map(async ([file, text]) => {

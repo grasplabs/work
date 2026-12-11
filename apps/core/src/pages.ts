@@ -1400,12 +1400,16 @@ export const framedPages = async (
   };
 };
 
-/** What the bundler answers for a release's pages (@grasp-os/compiler's page-bundle.ts). */
-const bundledSchema = z.strictObject({
-  modules: z.record(z.string(), z.string()),
-  addresses: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
-  entry: z.string(),
-});
+/** What the bundler answers for a release's pages (@grasp-os/compiler's page-bundle.ts `PageBundle`). */
+const bundledSchema = z.discriminatedUnion("ok", [
+  z.strictObject({
+    ok: z.literal(true),
+    modules: z.record(z.string(), z.string()),
+    addresses: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
+    entry: z.string(),
+  }),
+  z.strictObject({ ok: z.literal(false), refusals: z.array(z.string()) }),
+]);
 
 /**
  * `built`, App `app`'s pages built for a release (at `version`), bundled
@@ -1416,7 +1420,9 @@ const bundledSchema = z.strictObject({
  * per file, so a write loads only what it changed. Bundled in the
  * bundler's isolate, where the runner bounds it as it bounds a compile: a
  * stop at its own bounds fails the build (`page.build_failed`), any
- * other is `page.build_slow`, to try again.
+ * other is `page.build_slow`, to try again. Pages esbuild fails fail the
+ * build too, with its messages, which name the pages' modules by their
+ * flat names.
  */
 const bundledPages = async (
   env: Env,
@@ -1456,6 +1462,19 @@ const bundledPages = async (
     );
   }
   const bundled = bundledSchema.parse(answer);
+  if (!bundled.ok) {
+    throw pageErrors.create(
+      "page.build_failed",
+      buildFailed(version, {
+        ok: false,
+        diagnostics: bundled.refusals.map((message) => ({
+          rule: "compile",
+          severity: "error",
+          message: `The pages couldn't be bundled: ${message}`,
+        })),
+      })
+    );
+  }
   if (bundled.entry !== built.entry) {
     throw new Error("The bundler answered pages of another entry.");
   }
@@ -1478,7 +1497,8 @@ const bundledPages = async (
  * App's version in place of its draft, app-preview.ts). They build
  * together, one single page app from their route tree, with what it
  * loads and nothing else: the App's and the kit's modules the routes
- * reach, a release's bundled (`bundledPages`). Files with no page build
+ * reach, a release's bundled within the same wait (`bundledPages`).
+ * Files with no page build
  * nothing (the compiler would refuse them): `page.not_found`.
  */
 export const versionPages = async (
@@ -1495,23 +1515,19 @@ export const versionPages = async (
   if (!Object.keys(files).some((path) => isPageFile(path))) {
     throw pageErrors.create("page.not_found");
   }
-  const built = await withinBuildWait(
-    env,
-    async () => await buildPages(env, files, app, { profile, ...options })
-  );
+  const built = await withinBuildWait(env, async () => {
+    const page = await buildPages(env, files, app, { profile, ...options });
+    return profile === "production" && page.ok
+      ? await bundledPages(env, app, version, page)
+      : page;
+  });
   if (built === "late" || (!built.ok && "stopped" in built)) {
     throw pageErrors.create("page.build_slow");
   }
   if (!built.ok) {
     throw pageErrors.create("page.build_failed", buildFailed(version, built));
   }
-  return await framedPages(
-    env,
-    profile === "production"
-      ? await bundledPages(env, app, version, built)
-      : built,
-    profile
-  );
+  return await framedPages(env, built, profile);
 };
 
 /**

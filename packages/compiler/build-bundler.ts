@@ -1,6 +1,6 @@
 /**
  * The bundler as a release has it (build.ts builds it into
- * each), and, run on its own, only the builder:
+ * each), and, run on its own, only the bundler:
  *
  *   node build-bundler.ts <dir>
  *
@@ -94,7 +94,7 @@ export const buildBundler = async (): Promise<string> => {
   return chunk.code;
 };
 
-/** esbuild's WebAssembly, which the builder's esbuild runs, as the package ships it. */
+/** esbuild's WebAssembly, which the bundler's esbuild runs, as the package ships it. */
 export const esbuildWasm = (): Buffer =>
   readFileSync(require.resolve("esbuild-wasm/esbuild.wasm"));
 

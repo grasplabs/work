@@ -1520,9 +1520,11 @@ const kitAnswer = async (
 // `moduleChecksMax`, the oldest let go first: a busy isolate reads again,
 // never keeps more. A read of who asks, and a file found gone letting go
 // of its build's manifest, each count as one of the person's requests of
-// the App's pages (`AppHost.admitRequest`): an asker refused, whose
-// refusal is never kept, or one asking for files that aren't there, is
-// stopped there, while a frame's loads, its asker kept, count nothing.
+// the App's pages (`AppHost.admitRequest`), as does a read of where a
+// published build's asset stands, which its address names with no MAC:
+// an asker refused, whose refusal is never kept, or one asking for files
+// that aren't there, is stopped there, while a frame's loads, its asker
+// and their standing kept, count nothing.
 
 /** How long a module GET's check that passed stands in this isolate. */
 export const moduleCheckMs = 10_000;
@@ -1579,10 +1581,12 @@ const moduleGate = (
     if (callerKnown && standingKnown) {
       return "served";
     }
-    if (
-      !callerKnown &&
-      !(await appHost(env, app).admitRequest(caller.userId))
-    ) {
+    // A published build's asset is named by its SHA-256 alone, with no MAC
+    // of core's: anyone may name any, so a read of where one stands counts
+    // too, however well its asker is known.
+    const admitting =
+      !callerKnown || (from?.asset !== undefined && !standingKnown);
+    if (admitting && !(await appHost(env, app).admitRequest(caller.userId))) {
       return "limited";
     }
     const db = drizzle(env.DB);

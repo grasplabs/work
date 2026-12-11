@@ -7,11 +7,12 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { packageAssetAddress } from "@grasp-os/shared/packages";
 import type { PackageAssetType } from "@grasp-os/shared/packages";
+import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import { moduleCheckMs } from "../src/app-hosts.ts";
@@ -458,6 +459,78 @@ export const Route = createFileRoute("/")({ component: Desk });
         ([name, code]) => name !== chunk && code.includes("import(")
       ),
     }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
+  });
+
+  it("asks for a published page's chunk only an import() reaches, and a package only that chunk imports, as the page imports them: each in its import map and integrity, neither preloaded", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
+    const later = packageNamed("later");
+    await publish({
+      name: later,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+      },
+      files: {
+        "index.js": 'export const later = "loaded only when asked for";',
+      },
+    });
+    await approvedFor(builder, app, later, "Load the rest later.");
+    await release(
+      builder,
+      app,
+      withFiles(files, {
+        "src/later.ts": `import { later } from ${JSON.stringify(later)};
+
+export const shown = later;
+`,
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+
+const loadLater = async (): Promise<string> =>
+  (await import("../later.ts")).shown;
+
+const Desk = () => {
+  const [shown, setShown] = useState("");
+  const show = async () => {
+    setShown(await loadLater());
+  };
+  return (
+    <button type="button" onClick={() => void show()}>
+      {shown}
+    </button>
+  );
+};
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      })
+    );
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    /** Where the frame loads the module at `address` from, and whether it is asked for as it opens. */
+    const asked = (address: string) => {
+      const at = frame?.packageMap[address] ?? address;
+      return {
+        mapped: Object.hasOwn(frame?.integrity ?? {}, at),
+        preloaded: Object.hasOwn(frame?.preloads ?? {}, at),
+      };
+    };
+    const names = appModulesOf(frame ?? { modules: {} });
+
+    expect({
+      entry: asked(frame?.addresses[frame.entry] ?? ""),
+      lazy: names
+        .filter((name) => name !== frame?.entry)
+        .map((name) => asked(frame?.addresses[name] ?? "")),
+      packages: Object.keys(frame?.packages ?? {}).map((at) => asked(at)),
+    }).toStrictEqual({
+      entry: { mapped: true, preloaded: true },
+      lazy: [{ mapped: true, preloaded: false }],
+      packages: [{ mapped: true, preloaded: false }],
+    });
   });
 
   it("seals a package's stylesheet and the image it points at with its release, as its modules are, and serves both from the release's own to its published frame, the stylesheet imported before the page's CSS", async () => {
@@ -994,7 +1067,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
     const [address = ""] = modules;
     const at = frame?.packageMap[address] ?? address;
-    const [sha256 = "", generation = "", mac = ""] =
+    const [sha256 = "", generation = "", named = "", mac = ""] =
       at.split("/").at(-1)?.split(".") ?? [];
     /** What the frame's ask for `asked` is answered now. */
     const status = async (asked: string): Promise<number> => {
@@ -1012,6 +1085,8 @@ export const Route = createFileRoute("/")({ component: Desk });
       generation: await status(
         at.replace(`.${generation}.`, `.${"0".repeat(32)}.`)
       ),
+      // Another module's address for the same bytes.
+      moved: await status(at.replace(`.${named}.`, `.${"0".repeat(64)}.`)),
       query: await status(`${at}?again`),
     };
     await revokeRelease(
@@ -1030,9 +1105,79 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({
       sha256: 64,
       before: modules.map(() => 200),
-      forged: { address: 404, mac: 404, generation: 404, query: 404 },
+      forged: {
+        address: 404,
+        mac: 404,
+        generation: 404,
+        moved: 404,
+        query: 404,
+      },
       revoked: 404,
     });
+  });
+
+  it("refuses a published frame's package files and own modules alike, in plain words, once its release is out of force for a package graph of its other code, its pages' own graph still in force", async () => {
+    const { builder, app } = await releasedWithParts(1);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [packageFile = ""] = Object.keys(frame?.packages ?? {});
+    const [ownModule = ""] = appModulesOf(frame ?? { modules: {} }).map(
+      (name) => {
+        const address = frame?.addresses[name] ?? "";
+        return frame?.packageMap[address] ?? address;
+      }
+    );
+    // The release records another graph too, as its server code's or its
+    // tests' is, which no approval in force names: revoked as malware.
+    await env.DB.prepare(
+      "UPDATE sdk_release_manifests SET package_graphs = json_insert(package_graphs, '$[#]', ?) WHERE app_id = ?"
+    )
+      .bind("f".repeat(64), app)
+      .run();
+    // Where its files stood as the frame loaded, kept no longer.
+    pastModuleChecks();
+    /** What the frame's ask for `asked` is answered now. */
+    const status = async (asked: string): Promise<number> => {
+      const response = await fromFrame(asked, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+
+    expect({
+      packageFile: await status(packageFile),
+      ownModule: await status(ownModule),
+    }).toStrictEqual({ packageFile: 403, ownModule: 403 });
+  });
+
+  it("stops an asker its frame let in who asks for package files no release keeps, by names anyone may make up, as asking more than it may", async () => {
+    const { builder, app } = await published(own("probed"));
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    // Its asker's check kept as the frame loaded, from here on: the clock
+    // stopped within the moment it stands.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { pathname } = new URL(frame?.page.entry ?? "https://none");
+    const [scope = ""] = pathname.split("/").slice(2);
+    const statuses: number[] = [];
+    for (let ask = 0; ask <= platformLimits.browserRequestBurst; ask += 1) {
+      // A stylesheet's name, its SHA-256 made up: no MAC of core's in it.
+      const named = new URL(
+        `/_app/${scope}/${ask.toString(16).padStart(64, "0")}.css`,
+        frame?.page.entry
+      ).href;
+      // oxlint-disable-next-line no-await-in-loop -- one ask after another
+      const response = await fromFrame(named, frame?.cookie ?? "");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await response.body?.cancel();
+      statuses.push(response.status);
+    }
+
+    expect({
+      first: statuses[0],
+      last: statuses.at(-1),
+      answers: [...new Set(statuses)],
+    }).toStrictEqual({ first: 404, last: 429, answers: [404, 429] });
   });
 
   it("refuses a published module whose bytes were changed in storage, served as no-store, and keeps its artifact", async () => {
@@ -1100,6 +1245,38 @@ export const Route = createFileRoute("/")({ component: Desk });
     ]);
   });
 
+  it("names each of a published build's modules apart, two of the same bytes too, so each loads as a module of its own, as in its preview", async () => {
+    const same = "export const state = { count: 0 };\n";
+    const { builder, app, id } = await published(own("twins"));
+    const { code } = await sealedPagesOf(id);
+    await rewritePages(id, {
+      ...code,
+      modules: { ...code.modules, "app~one": same, "app~two": same },
+      addresses: {
+        ...code.addresses,
+        "app~one": "3".repeat(64),
+        "app~two": "4".repeat(64),
+      },
+    });
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const served = ["app~one", "app~two"].map((name) => {
+      const address = frame?.addresses[name] ?? "";
+      return frame?.packageMap[address] ?? address;
+    });
+    const statuses = await Promise.all(
+      served.map(async (at) => {
+        const response = await fromFrame(at, frame?.cookie ?? "");
+        await response.body?.cancel();
+        return response.status;
+      })
+    );
+
+    expect({ apart: new Set(served).size, statuses }).toStrictEqual({
+      apart: 2,
+      statuses: [200, 200],
+    });
+  });
+
   it("bundles a published page into a few chunks, its preview one module for each file", async () => {
     const parts = Object.fromEntries(
       Array.from({ length: 8 }, (_, index) => [
@@ -1138,6 +1315,45 @@ export const Route = createFileRoute("/")({ component: Desk });
       preview: true,
       sealed: true,
       page: { routeTree: "object" },
+    });
+  });
+
+  it("fails pages that build but don't bundle as a build that failed, in words that name the App's modules, never where they were kept", async () => {
+    const broken = withFiles(files, {
+      "src/later.ts": "export const later = 1;\n",
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+// @ts-expect-error -- an export no module has, which only bundling reads
+import { missing } from "../later.ts";
+
+const Desk = () => <p>{String(missing)}</p>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+    });
+    const { app } = await published();
+    let failed: unknown = null;
+    try {
+      await versionPages(env, broken.files, 2, app, "production", {
+        typesRequired: true,
+      });
+    } catch (error) {
+      failed = error;
+    }
+    const field = (key: string): unknown =>
+      typeof failed === "object" && failed !== null
+        ? Reflect.get(failed, key)
+        : undefined;
+    // What whoever sealed it is told: the code, and the diagnostics.
+    const said = JSON.stringify(field("details") ?? null);
+
+    expect({
+      code: field("code"),
+      named: said.includes("missing") && said.includes("later"),
+      addressed: /[0-9a-f]{64}/u.test(said),
+    }).toStrictEqual({
+      code: "page.build_failed",
+      named: true,
+      addressed: false,
     });
   });
 

@@ -170,35 +170,45 @@ const heldInForceSql = (app: string, sha256: string, also: SQL): SQL =>
 
 /**
  * That the page build App `app`'s releases keep at `pages` is out of force
- * for a package graph, as SQL: no release of the App in force seals it,
- * and one revoked for a graph it records does (`releaseRevocationSql`).
+ * for a package graph, as SQL: a release of the App revoked for a graph it
+ * records seals it (`releaseRevocationSql`), and none in force does. Each
+ * release's revocation is read before its manifest's artifacts are, so an
+ * App none of whose releases was revoked for a graph reads no manifest.
  */
 const pagesRevokedSql = (app: string, pages: string): SQL => {
-  const sealing = sql`${sdkReleaseManifests} AS sealed
-    WHERE sealed.app_id = ${app}
-      AND ${namesArtifact(
-        sql.raw("sealed.manifest"),
-        sql`json_extract(named.value, '$.path') = ${pages}`
-      )}`;
-  return sql`(NOT EXISTS (SELECT 1 FROM ${sealing}
-      AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL)
-    AND EXISTS (SELECT 1 FROM ${sealing}
-      AND ${releaseRevocationSql(sql.raw("sealed"))} = 'dependency'))`;
+  const sealsPages = namesArtifact(
+    sql.raw("sealed.manifest"),
+    sql`json_extract(named.value, '$.path') = ${pages}`
+  );
+  return sql`(EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
+      WHERE sealed.app_id = ${app}
+        AND ${releaseRevocationSql(sql.raw("sealed"))} = 'dependency'
+        AND ${sealsPages})
+    AND NOT EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
+      WHERE sealed.app_id = ${app}
+        AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL
+        AND ${sealsPages}))`;
 };
 
-/** Whether the file `from` names is out of force for a package graph (`servedStandingRead`), as SQL. */
+/**
+ * Whether the file `from` names is out of force for a package graph
+ * (`servedStandingRead`), as SQL: once its graph is in force for nobody,
+ * and a published build's file, its packages' too, once its page build is.
+ */
 const revokedSql = (
   app: string,
   { graph, released, asset }: ServedFrom
 ): SQL<number> => {
-  if (graph !== undefined) {
-    return sql<number>`${graphRevokedSql(sql`${graph}`)}`;
-  }
-  // A published build's file: out of force with the release of its pages.
   const pages = released?.pages ?? asset?.pages;
+  if (graph === undefined) {
+    return pages === undefined
+      ? sql<number>`0`
+      : sql<number>`${pagesRevokedSql(app, pages)}`;
+  }
+  const graphRevoked = graphRevokedSql(sql`${graph}`);
   return pages === undefined
-    ? sql<number>`0`
-    : sql<number>`${pagesRevokedSql(app, pages)}`;
+    ? sql<number>`${graphRevoked}`
+    : sql<number>`(${graphRevoked} OR ${pagesRevokedSql(app, pages)})`;
 };
 
 /** Whether a release of App `app` in force holds the file `from` names (`servedStandingRead`), as SQL. */
