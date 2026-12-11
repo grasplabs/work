@@ -277,6 +277,10 @@ describe("sharing a memory of a person's own", () => {
           name,
           unreadable: false,
           borrowed: false,
+          you: false,
+          count: 1,
+          preview: [shown.statement],
+          contested: false,
         },
       ],
       bens: [
