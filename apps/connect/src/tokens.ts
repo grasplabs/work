@@ -1420,9 +1420,10 @@ export const connectorCredentialFor = async (
 /**
  * Marks connection `row` of an API key for its person to connect again,
  * keeping the key sealed as it is (`credentialRefused`): only while it is
- * active and still holds that key (`unchanged`), in one write with its
- * event. Connecting again with a key gives it the new one in place
- * (oauth.ts `reconnect`), its permissions and tool choices standing.
+ * active and still holds that key (`unchanged`, and the key as sealed), in
+ * one write with its event. Connecting again with a key gives it the new
+ * one in place (oauth.ts `reconnect`), its permissions and tool choices
+ * standing.
  * Whether this call marked it.
  */
 const markKeyRefused = async (
@@ -1430,7 +1431,10 @@ const markKeyRefused = async (
   provider: string,
   row: TokenRow
 ): Promise<boolean> => {
-  const stillHeld = sql`${connections.id} = ${row.connectionId} AND ${connections.status} = 'active' AND EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${unchanged(row)})`;
+  // Its sealed key too, not only its generation: a key given in place
+  // (oauth.ts `replaceKey`) is another sealed value whatever generation
+  // it was written at.
+  const stillHeld = sql`${connections.id} = ${row.connectionId} AND ${connections.status} = 'active' AND EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${unchanged(row)} AND ${connectionTokens.sealed} = ${row.sealed})`;
   return await recordEventIf(
     env,
     {
@@ -1474,7 +1478,10 @@ const waitsForReconnect = async (
  * - An API key: its server alone says whether it takes its own key, so
  *   its refusal of the key the connection holds now marks it, keeping the
  *   key (`markKeyRefused`). A key replaced since isn't the one refused,
- *   and nothing is marked.
+ *   and nothing is marked. A refusal that may not be the key's own (a
+ *   tool's call, whose server may pass on a 401 of a service behind it)
+ *   marks it only once `confirm` says the server refuses the key itself
+ *   too.
  * - An OAuth grant: a server's 401 alone never marks it, as an access
  *   token may be revoked while its grant stands. It gets one refresh at
  *   the provider that issued it, unless one was made since the token
@@ -1490,7 +1497,8 @@ const waitsForReconnect = async (
 export const credentialRefused = async (
   env: Env,
   connectionId: string,
-  refused: string
+  refused: string,
+  confirm?: () => Promise<boolean>
 ): Promise<boolean> => {
   let active: Active;
   try {
@@ -1504,6 +1512,7 @@ export const credentialRefused = async (
     return (
       "apiKey" in tokens &&
       tokens.apiKey === refused &&
+      (confirm === undefined || (await confirm())) &&
       ((await markKeyRefused(env, provider.id, row)) ||
         (await waitsForReconnect(env.DB, connectionId)))
     );

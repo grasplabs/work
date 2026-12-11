@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { auditEvents, callAs, outcome, someone } from "./connect.ts";
+import { auditEvents, callAs, callAsIs, outcome, someone } from "./connect.ts";
 import {
   addLinear,
   admin,
@@ -25,6 +25,34 @@ import { retryable } from "./tool-calls.ts";
 
 mcpInternet();
 const { events } = auditEvents();
+
+/**
+ * Answers the next request of `method` to Linear's server with `answer`,
+ * those before it as the server does.
+ */
+const onNext = (
+  method: string,
+  answer: (request: Request) => Response | Promise<Response>
+): void => {
+  linear.next = async (request) => {
+    const asked = request.headers.get("mcp-method") === method;
+    if (!asked) {
+      onNext(method, answer);
+    }
+    return asked ? await answer(request) : undefined;
+  };
+};
+
+/** How many `save_issue` calls reached Linear's server. */
+const saves = (): number =>
+  linear.calls.filter(({ name }) => name === "save_issue").length;
+
+/** A server's answer that asks every caller to wait 30 seconds. */
+const limitedFor30 = (): Response =>
+  new Response("Too many requests", {
+    status: 429,
+    headers: { "retry-after": "30" },
+  });
 
 describe("a connector made from Linear's MCP server URL", () => {
   it("registers, signs in, reads, and holds a write until its person confirms", async () => {
@@ -125,21 +153,19 @@ describe("a connector made from Linear's MCP server URL", () => {
       await retryable(
         callAs(agent, { connectionId, action: "list_issues", input: {} })
       );
+    const stale = async () =>
+      await env.DB.prepare(
+        "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"
+      )
+        .bind(connectionId)
+        .run();
     await read();
-    linear.next = () =>
-      new Response("Too many requests", {
-        status: 429,
-        headers: { "retry-after": "30" },
-      });
+    linear.next = limitedFor30;
     const limited = await read();
     const callsBefore = linear.calls.length;
     const paused = await read();
     // Its tool list, gone stale meanwhile, can't be read again until then.
-    await env.DB.prepare(
-      "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"
-    )
-      .bind(connectionId)
-      .run();
+    await stale();
     const contract = await retryable(
       exports.default.connectorContract({
         contract: `connector.${connector}@1`,
@@ -148,12 +174,41 @@ describe("a connector made from Linear's MCP server URL", () => {
     );
     const sentWhilePaused = linear.calls.length - callsBefore;
     vi.setSystemTime(Date.now() + 30_000);
+    const after = await read();
+    // A read whose list went stale, its server turning away the list's
+    // read, waits out that pause as one whose call it turned away.
+    await stale();
+    onNext("tools/list", limitedFor30);
+    const listLimited = await read();
+    vi.setSystemTime(Date.now() + 30_000);
+    // A write its person confirmed that meets a 429 may have run all the
+    // same, should its server pass on a service's 429 after its tool
+    // began: of unknown outcome, its key spent, a repeat sends nothing.
+    const write = {
+      connectionId,
+      action: "save_issue",
+      input: { title: "Fix the rate limit", team: "Engineering" },
+    };
+    await callAs(agent, write);
+    const [listed] = await exports.default.listPendingActions(anna, "grasp");
+    onNext("tools/call", limitedFor30);
+    const confirmed = await outcome(confirmHeld(anna, agent, write, listed));
+    vi.setSystemTime(Date.now() + 30_000);
+    const savesBefore = saves();
+    const repeated = await outcome(
+      callAsIs(agent, { ...write, idempotencyKey: listed?.idempotencyKey })
+    );
+
     expect({
       limited,
       paused,
       contract,
       sentWhilePaused,
-      after: await read(),
+      after,
+      listLimited,
+      confirmed,
+      repeated,
+      sentAgain: saves() - savesBefore,
     }).toStrictEqual({
       // The read that met the 429 waits out the same pause.
       limited: { code: "connect.rate_limited", retryAfterSeconds: 30 },
@@ -161,6 +216,10 @@ describe("a connector made from Linear's MCP server URL", () => {
       contract: { code: "connect.server_unavailable", retryAfterSeconds: 30 },
       sentWhilePaused: 0,
       after: { code: "ok" },
+      listLimited: { code: "connect.rate_limited", retryAfterSeconds: 30 },
+      confirmed: "connect.outcome_unknown",
+      repeated: "connect.outcome_unknown",
+      sentAgain: 0,
     });
   });
 
@@ -338,6 +397,20 @@ describe("a connection whose server stops taking its credential", () => {
     });
     const forbidden = await read();
     const afterForbidden = await held(connectionId);
+    // A tool's call answered 401 while the key works (a service behind
+    // the server refusing its own credential, passed on): the key is asked
+    // about once more, by a list of its tools, which takes it, and nothing
+    // is marked.
+    const asked: string[] = [];
+    servers.set(origin, async (request) => {
+      const { method } = await rpcOf(request);
+      asked.push(method);
+      return method === "tools/call"
+        ? new Response(null, { status: 401 })
+        : await serve(request);
+    });
+    const passedOn = await read();
+    const afterPassedOn = await held(connectionId);
     servers.set(origin, serve);
     // The vendor rotates the key: the one held is refused from now on.
     keys.clear();
@@ -362,6 +435,9 @@ describe("a connection whose server stops taking its credential", () => {
       before,
       forbidden,
       afterForbidden,
+      passedOn,
+      afterPassedOn,
+      asked,
       refused,
       again,
       marked,
@@ -376,6 +452,9 @@ describe("a connection whose server stops taking its credential", () => {
       before: "ok",
       forbidden: "connect.server_unavailable",
       afterForbidden: { status: "active", tokens: 1 },
+      passedOn: "connect.server_unavailable",
+      afterPassedOn: { status: "active", tokens: 1 },
+      asked: ["tools/call", "tools/list"],
       refused: "connect.connection_inactive",
       again: "connect.connection_inactive",
       marked: { status: "needs_reauth", tokens: 1 },
@@ -429,6 +508,116 @@ describe("a connection whose server stops taking its credential", () => {
       grantGone: "connect.connection_inactive",
       // As any grant gone: its tokens are no use, and go.
       marked: { status: "needs_reauth", tokens: 0 },
+    });
+  });
+
+  it("keeps a credential given while its server's refusal of the one before was on its way", async () => {
+    // Every write in the same millisecond, as a key given in place may be.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const origin = "https://mcp.rotated.example";
+    const keys = new Set(["first-key"]);
+    const url = keyServer(origin, keys);
+    const serve = servers.get(origin);
+    if (serve === undefined) {
+      throw new Error("Expected the key server");
+    }
+    const bob = someone();
+    const { id: provider } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Rotated notes",
+        url,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
+    const connectWith = async (key: string) =>
+      await exports.default.connectWithKey({
+        person: bob,
+        provider,
+        scope: "personal",
+        key,
+      });
+    const { connectionId: keyed } = await connectWith("first-key");
+    const readKeyed = async () =>
+      await outcome(
+        callAs(chatAgent(bob), {
+          connectionId: keyed,
+          action: "list_notes",
+          input: {},
+        })
+      );
+    await readKeyed();
+    // The vendor rotates the key, and refuses a call with the old one.
+    // As connect asks it whether the old key is refused, Bob gives the
+    // new one.
+    keys.clear();
+    keys.add("second-key");
+    servers.set(origin, async (request) => {
+      if (request.headers.get("x-api-key") === "first-key") {
+        const { method } = await rpcOf(request);
+        if (method === "tools/list") {
+          await connectWith("second-key");
+        }
+      }
+      return await serve(request);
+    });
+    const keyInFlight = await readKeyed();
+    servers.set(origin, serve);
+
+    // A token refused on its way back after its connection lost its grant
+    // and was connected again meanwhile: nothing is refreshed or marked.
+    const connector = await addLinear();
+    const anna = someone();
+    const tokened = await connectLinear(connector, anna);
+    const readTokened = async () =>
+      await outcome(
+        callAs(chatAgent(anna), {
+          connectionId: tokened,
+          action: "list_issues",
+          input: {},
+        })
+      );
+    await readTokened();
+    let tokensAtReconnect = 0;
+    onNext("tools/call", async () => {
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+        ).bind(tokened),
+        env.DB.prepare(
+          "DELETE FROM connection_tokens WHERE connection_id = ?"
+        ).bind(tokened),
+      ]);
+      await connectLinear(connector, anna);
+      tokensAtReconnect = tokenRequests();
+      return new Response(null, { status: 401 });
+    });
+    const tokenInFlight = await readTokened();
+    const refreshes = tokenRequests() - tokensAtReconnect;
+    const recorded = await events();
+
+    expect({
+      keyInFlight,
+      keyed: await held(keyed),
+      keyedAfter: await readKeyed(),
+      tokenInFlight,
+      refreshes,
+      tokened: await held(tokened),
+      tokenedAfter: await readTokened(),
+      marked: recorded.filter(
+        ({ action, target }) =>
+          action === "connection.needs_reauth" &&
+          (target?.id === keyed || target?.id === tokened)
+      ),
+    }).toStrictEqual({
+      // The server's refusal of the old credential, answered as ever.
+      keyInFlight: "connect.server_unavailable",
+      keyed: { status: "active", tokens: 1 },
+      keyedAfter: "ok",
+      tokenInFlight: "connect.server_unavailable",
+      refreshes: 0,
+      tokened: { status: "active", tokens: 1 },
+      tokenedAfter: "ok",
+      marked: [],
     });
   });
 });
