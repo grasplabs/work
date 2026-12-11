@@ -41,6 +41,10 @@ import { cacheKeyOf } from "../src/build-cache.ts";
 import { dependencyRequests } from "../src/db/core/schema.ts";
 import { boundParametersMax } from "../src/db/d1.ts";
 import { appPackageModules } from "../src/packages/build.ts";
+import {
+  builderBackoffMs,
+  builderRateLimitBackoffMs,
+} from "../src/packages/builder-backoff.ts";
 import { builtByBuilder } from "../src/packages/builder.ts";
 import type {
   BuilderFilesEnv,
@@ -51,7 +55,6 @@ import {
   PackageFileGoneError,
   packageFileKey,
 } from "../src/packages/files.ts";
-import { builderHoldMs, builderLimitHoldMs } from "../src/packages/not-now.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -1731,7 +1734,7 @@ const buildsTwice = async (
     }
   });
   await setBuilder({ versionStatus: null, build: null, madeBy: null });
-  vi.setSystemTime(Date.now() + builderHoldMs);
+  vi.setSystemTime(Date.now() + builderBackoffMs);
   const [{ request }] = apps;
   const key = await cacheKeyOf(
     "package-modules",
@@ -1894,7 +1897,7 @@ describe("the package builder", () => {
         await builds(first.app, Object.keys(first.request.lock.direct))
       );
     });
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ build: null });
     const back = await buildsDuring(async () => {
       said.push(
@@ -1922,7 +1925,7 @@ describe("the package builder", () => {
       build: { status: 503, body: { unavailable: true } },
     });
     const down = await builds(app, entries);
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ build: null, hold: true });
     const first = builds(app, entries);
     await builderAsked({ held: 1 });
@@ -1976,13 +1979,13 @@ describe("the package builder", () => {
       await build(down);
       await build(down);
     });
-    vi.setSystemTime(Date.now() + builderLimitHoldMs);
+    vi.setSystemTime(Date.now() + builderRateLimitBackoffMs);
     await setBuilder({ build: null });
     const seconds = await buildsDuring(async () => {
       await build(limited);
       await build(down);
     });
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     const minute = await buildsDuring(async () => {
       await build(down);
     });
@@ -2016,7 +2019,7 @@ describe("the package builder", () => {
     const entries = Object.keys(request.lock.direct);
     await setBuilder({ versionStatus: 503 });
     const down = await builds(app, entries);
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ versionStatus: null, holdVersions: true });
     const first = builds(app, entries);
     await builderAsked({ heldVersions: 1 });
@@ -2064,7 +2067,7 @@ describe("the package builder", () => {
       said.push(await builds(app, Object.keys(request.lock.direct)));
     }
     const { versions: held } = await builderAsked();
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ versionStatus: null });
     said.push(await builds(app, Object.keys(request.lock.direct)));
     const { versions: after } = await builderAsked();

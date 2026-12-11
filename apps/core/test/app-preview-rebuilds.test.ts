@@ -17,12 +17,12 @@ import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { packageTypesKept } from "../src/packages/build.ts";
+import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import {
   packageFileKey,
   packageFilesKeepMs,
   packageFilesVouchMs,
 } from "../src/packages/files.ts";
-import { builderHoldMs } from "../src/packages/not-now.ts";
 import { frameKey } from "../src/page-frame.ts";
 import { PreviewResults } from "../src/preview-results.ts";
 import { withFiles } from "./app-definitions.ts";
@@ -565,7 +565,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
      */
     const changed = async (marker: string, build: BuilderControls["build"]) => {
       await setBuilder({ build });
-      vi.setSystemTime(Date.now() + builderHoldMs);
+      vi.setSystemTime(Date.now() + builderBackoffMs);
       const revision = await writeDraft(builder, app, {
         "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
       });
@@ -680,7 +680,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const back = await reloads(good, 2);
       const beforeRetry = await asked(0);
       // A minute on, the same explicit ask asks again.
-      vi.setSystemTime(Date.now() + builderHoldMs);
+      vi.setSystemTime(Date.now() + builderBackoffMs);
       const retried = await previewOf(app).checked(revision, true);
       const retryAsks = await asked(beforeRetry);
       const shown = await apps.preview.open(app);
@@ -793,7 +793,7 @@ export const Route = createFileRoute("/")({
     }
     const down = await buildsOf(more, start);
     const shownDown = await apps.preview.open(app);
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ build: null });
     // The turn's own check, no explicit ask.
     const back = await previewOf(app).checked(revision);
@@ -975,7 +975,7 @@ export const Route = createFileRoute("/")({
     await previewOf(app).checked(changed, true);
     const held = await builderAsked({ entry: chart });
     // A minute on, the builder back: the background making asks by itself.
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ typesAnswer: null });
     await previewOf(app).prepareTypes(request.graphHash);
     const asked = await builderAsked({ entry: chart });

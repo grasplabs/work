@@ -27,7 +27,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // is kept beside it, app-gate.ts), whichever release built it, until a
 // newer one replaces it; no age takes it (page-frame.ts `heldMark`). The
 // builds it replaced, and those staged that it never was, are noted to
-// delete (`letGo`): what of them no other build names, once no frame handed
+// delete (`scheduleDelete`): what of them no other build names, once no frame handed
 // one can still load it (app-preview.ts): after each pass, and at the
 // object's alarm, set for the soonest note (`nextDue`) whenever the notes
 // change (`noted`), so a build replaced by the App's last change goes too,
@@ -40,7 +40,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 10;
+const previewResultFormat = 10;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -55,11 +55,11 @@ const resultKey = "built";
  */
 const keptFromKey = "built-from";
 
-/** Where the object keeps the builds it let go of (`LetGo`). */
-const letGoKey = "let-go";
+/** Where the object keeps the builds it let go of (`PendingDelete`). */
+const pendingDeletesKey = "let-go";
 
 /** A build let go of: its frame's artifact, what it staged in its scope, and from when they may go. */
-interface LetGo {
+interface PendingDelete {
   readonly artifact: string;
   /** Its App modules, by address, and its package files' marks, by name (page-frame.ts `packageAssetNames`). */
   readonly modules: readonly string[];
@@ -173,7 +173,7 @@ export class PreviewResults<Said> {
 
   /**
    * The build kept, in whichever format: what frames may still load, so
-   * what is let go of and spared (`#replace`, `named`, `letGo`, `due`).
+   * what is let go of and spared (`#replace`, `named`, `scheduleDelete`, `dueDeletes`).
    */
   #stored(): StoredResult | undefined {
     return this.#storage.get<StoredResult>(resultKey);
@@ -199,7 +199,7 @@ export class PreviewResults<Said> {
 
   /**
    * Keeps `result` as the last build that built, the one before let go of
-   * (`letGo`), unless the App was removed, or what decides it changed
+   * (`scheduleDelete`), unless the App was removed, or what decides it changed
    * since its build began at `generation` (`drop`): then it is of what no
    * longer holds. With it, the draft it was built from, `from`, or none:
    * both written in one transaction, so neither stands without the other.
@@ -227,7 +227,7 @@ export class PreviewResults<Said> {
   /**
    * The draft the build kept was built from (`keep`), kept while that
    * build loads files of the App's packages: its frame is trusted only so
-   * long (page-frame.ts `frameStaged`), past which it is built and staged
+   * long (page-frame.ts `isFrameStaged`), past which it is built and staged
    * again from it, as it was, whatever the draft is now
    * (app-preview.ts `#keepVersion`).
    */
@@ -255,7 +255,7 @@ export class PreviewResults<Said> {
     ) {
       // Logged, never thrown: the build it came with is kept all the same.
       try {
-        this.#letGo(
+        this.#addPendingDelete(
           before.artifact,
           modulesOf(before),
           Date.now() + previewAccessMs,
@@ -278,18 +278,18 @@ export class PreviewResults<Said> {
    * server code (`seal`). Throws as the storage does: a build about to be
    * staged is then never staged (app-preview.ts `#staging`).
    */
-  letGo(
+  scheduleDelete(
     artifact: string,
     modules: readonly string[],
     until: number,
     seal?: string
   ): void {
-    this.#letGo(artifact, modules, until, seal);
+    this.#addPendingDelete(artifact, modules, until, seal);
     this.#noted();
   }
 
-  /** `letGo`, in a transaction of its caller's (`keep`): what changed is told once it is stored. */
-  #letGo(
+  /** `scheduleDelete`, in a transaction of its caller's (`keep`): what changed is told once it is stored. */
+  #addPendingDelete(
     artifact: string,
     modules: readonly string[],
     until: number,
@@ -297,8 +297,8 @@ export class PreviewResults<Said> {
   ): void {
     const kept = this.#stored();
     const used = new Set(kept === undefined ? [] : modulesOf(kept));
-    this.#storage.put(letGoKey, [
-      ...this.#letGone(),
+    this.#storage.put(pendingDeletesKey, [
+      ...this.#pendingDeletes(),
       {
         artifact,
         modules: modules.filter((address) => !used.has(address)),
@@ -308,13 +308,13 @@ export class PreviewResults<Said> {
     ]);
   }
 
-  #letGone(): LetGo[] {
-    return this.#storage.get<LetGo[]>(letGoKey) ?? [];
+  #pendingDeletes(): PendingDelete[] {
+    return this.#storage.get<PendingDelete[]>(pendingDeletesKey) ?? [];
   }
 
-  /** When the first build let go of may go (`due`), null for none. */
+  /** When the first build let go of may go (`dueDeletes`), null for none. */
   nextDue(): number | null {
-    const noted = this.#letGone();
+    const noted = this.#pendingDeletes();
     return noted.length === 0
       ? null
       : Math.min(...noted.map(({ until }) => until));
@@ -325,18 +325,21 @@ export class PreviewResults<Said> {
    * build names: the kept one, in whichever format, or one let go of that
    * may not go yet.
    */
-  due(
-    now: number
-  ):
-    | { gone: LetGo[]; artifacts: string[]; modules: string[]; seals: string[] }
+  dueDeletes(now: number):
+    | {
+        gone: PendingDelete[];
+        artifacts: string[];
+        modules: string[];
+        seals: string[];
+      }
     | undefined {
-    const noted = this.#letGone();
+    const noted = this.#pendingDeletes();
     const gone = noted.filter(({ until }) => until <= now);
     if (gone.length === 0) {
       return undefined;
     }
     const kept = this.#stored();
-    const staying: LetGo[] = [
+    const staying: PendingDelete[] = [
       ...(kept === undefined
         ? []
         : [
@@ -369,13 +372,13 @@ export class PreviewResults<Said> {
   }
 
   /** Forgets the notes `gone`, deleted. */
-  deleted(gone: readonly LetGo[]): void {
+  markDeleted(gone: readonly PendingDelete[]): void {
     const keys = new Set(
       gone.map(({ artifact, until }) => `${artifact} ${until}`)
     );
     this.#storage.put(
-      letGoKey,
-      this.#letGone().filter(
+      pendingDeletesKey,
+      this.#pendingDeletes().filter(
         ({ artifact, until }) => !keys.has(`${artifact} ${until}`)
       )
     );
@@ -384,7 +387,7 @@ export class PreviewResults<Said> {
 
   /** Every frame the object names, kept or let go of: what the App's removal deletes. */
   named(): string[] {
-    return [this.#stored(), ...this.#letGone()].flatMap((build) =>
+    return [this.#stored(), ...this.#pendingDeletes()].flatMap((build) =>
       build === undefined ? [] : [build.artifact]
     );
   }
@@ -427,7 +430,7 @@ export class PreviewResults<Said> {
   }
 
   /** Lets go of the build kept: it bundles what is no longer approved. */
-  letGoKept(): void {
+  clearKept(): void {
     this.#replace();
     this.#noted();
   }
@@ -498,7 +501,7 @@ export class PreviewResults<Said> {
       } finally {
         this.#running = undefined;
         // What is left to let go of, past the pass: the alarm set while it
-        // ran only stood by (app-preview.ts `#letGoDue`).
+        // ran only stood by (app-preview.ts `#nextDeleteAt`).
         this.#noted();
         // Asks no build answered: the App removed, or a build that threw.
         for (const answer of [...asked, ...this.#asking.splice(0)]) {

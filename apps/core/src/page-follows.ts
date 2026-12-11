@@ -17,7 +17,7 @@ import type { UpstreamWatch } from "./upstream.ts";
 // the connection closes.
 
 /** One follow of an object for a page (`PageFollows.follow`). */
-export interface PageFollow<T> extends Pick<
+interface PageFollow<T> extends Pick<
   UpstreamWatch<T>,
   "open" | "parse" | "maxQueued" | "logged"
 > {
@@ -26,9 +26,9 @@ export interface PageFollow<T> extends Pick<
   /** How a push, or a callback that isn't one, is refused. */
   refusals: Refusals;
   /** What the page is handed of a frame: the frame itself, unless given. */
-  shown?: (value: T) => Promise<unknown>;
+  toPage?: (value: T) => Promise<unknown>;
   /** The page took `value`: where a socket opened again starts. */
-  taken?: (value: T) => void;
+  delivered?: (value: T) => void;
 }
 
 /** A connection's follows of objects, for its page. */
@@ -38,15 +38,15 @@ export class PageFollows {
   /** Aborted once the connection closes. */
   readonly #closed: AbortSignal;
   /** The most follows the connection holds at once. */
-  readonly #most: number;
+  readonly #maxFollows: number;
 
   /**
    * `closed`: aborted once the connection closes, which lets go of every
-   * follow of it. `most`: how many it holds at once.
+   * follow of it. `maxFollows`: how many it holds at once.
    */
-  constructor(closed: AbortSignal, most: number) {
+  constructor(closed: AbortSignal, maxFollows: number) {
     this.#closed = closed;
-    this.#most = most;
+    this.#maxFollows = maxFollows;
     closed.addEventListener("abort", () => {
       for (const watch of this.#watches) {
         watch[Symbol.dispose]();
@@ -67,12 +67,12 @@ export class PageFollows {
    */
   async follow<T>(
     onUpdate: unknown,
-    { stillOpen, refusals, shown, taken, ...watch }: PageFollow<T>
+    { stillOpen, refusals, toPage, delivered, ...watch }: PageFollow<T>
   ): Promise<Subscription> {
     if (!isStub(onUpdate)) {
       throw refusals.invalid();
     }
-    if (this.#watches.size >= this.#most) {
+    if (this.#watches.size >= this.#maxFollows) {
       throw agentErrors.create("agent.too_many_watches");
     }
     let following: Disposable | undefined;
@@ -93,8 +93,8 @@ export class PageFollows {
       following = await followObject({
         ...watch,
         deliver: async (value) => {
-          await page(shown === undefined ? value : await shown(value));
-          taken?.(value);
+          await page(toPage === undefined ? value : await toPage(value));
+          delivered?.(value);
         },
         ended: (code) => {
           ended.by = code === watchEnds.displaced ? "displaced" : null;

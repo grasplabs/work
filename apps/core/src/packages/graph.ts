@@ -29,7 +29,7 @@ import type {
   MetadataSource,
   ParedRelease,
 } from "./metadata.ts";
-import { createRangeMatcher, pickVersion, pickable } from "./pick.ts";
+import { createRangeMatcher, isPickable, pickVersion } from "./pick.ts";
 import type { RangeMatcher } from "./pick.ts";
 
 // Bounded single-pass breadth-first dependency resolver: the graph only grows,
@@ -558,7 +558,7 @@ const unifyCopies = (
       const ranges = [...new Set(edges.map((e) => e.range))];
       const tag = taggedOf(name);
       const winner = named.find((c) =>
-        ranges.every((range) => pickable(c.version, range, tag, matcher))
+        ranges.every((range) => isPickable(c.version, range, tag, matcher))
       );
       if (winner === undefined) {
         continue;
@@ -571,7 +571,8 @@ const unifyCopies = (
           resolved: winner.version,
           edges: edges.filter(
             (e) =>
-              e.from !== undefined && !pickable(previous, e.range, tag, matcher)
+              e.from !== undefined &&
+              !isPickable(previous, e.range, tag, matcher)
           ),
         });
       }

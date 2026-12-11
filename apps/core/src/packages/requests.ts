@@ -39,7 +39,7 @@ import {
 } from "../durable-objects.ts";
 import { isChannelWorkspace } from "../personal-workspace.ts";
 import {
-  latest,
+  latestRequest,
   ofSubject,
   refuseMalware,
   requestEntry,
@@ -49,7 +49,7 @@ import { knownMalwareIn } from "./malware.ts";
 import type { MalwareFound } from "./malware.ts";
 import {
   buildsNowSql,
-  builtSubject,
+  subjectForBuilder,
   subjectName,
   subjectOfInput,
 } from "./subjects.ts";
@@ -64,7 +64,7 @@ import {
 //   refuses any identity an agent acts under (`actor`, `via`). Deciding is
 //   only on a person's own `/rpc` session, with the session's identity.
 // - Someone who doesn't build the App deciding: the decider
-//   must build the request's own subject (`builtSubject`), never one they
+//   must build the request's own subject (`subjectForBuilder`), never one they
 //   name.
 // - An approval replayed for another graph: the decision names the graph
 //   hash its person reviewed, and the one update that takes it lands only
@@ -210,7 +210,7 @@ const tellChats = async (
  * Adds the chat `by` asks from to those of `waiting`, the same request
  * already waiting, and shows it its card: every chat that asked is told.
  */
-const alsoAskedFrom = async (
+const addRequestingChat = async (
   env: Env,
   by: Acting,
   waiting: Row
@@ -263,8 +263,8 @@ export const propose = async (
   for (let tries = 0; ; tries += 1) {
     // oxlint-disable-next-line no-await-in-loop -- again only after a race
     const [approved, waiting] = await Promise.all([
-      latest(env, subject, "approved", graphHash),
-      latest(env, subject, "pending"),
+      latestRequest(env, subject, "approved", graphHash),
+      latestRequest(env, subject, "pending"),
     ]);
     if (approved) {
       // oxlint-disable-next-line no-await-in-loop -- answers, ending the loop
@@ -272,7 +272,7 @@ export const propose = async (
     }
     if (waiting?.graphHash === graphHash) {
       // oxlint-disable-next-line no-await-in-loop -- answers, ending the loop
-      return await toRequest(env, await alsoAskedFrom(env, by, waiting));
+      return await toRequest(env, await addRequestingChat(env, by, waiting));
     }
     const row: Row = {
       id: crypto.randomUUID(),
@@ -297,7 +297,7 @@ export const propose = async (
       malwareAttemptedAt: null,
       advisories: null,
     };
-    const asked = [
+    const insertRequest = [
       db.insert(dependencyRequests).values(row),
       outboxed(
         db,
@@ -324,9 +324,9 @@ export const propose = async (
               db,
               requestEntry(actor, "superseded", waiting, { by: row.id })
             ),
-            ...asked,
+            ...insertRequest,
           ])
-        : auditedBatch(env, db, asked));
+        : auditedBatch(env, db, insertRequest));
     } catch (error) {
       // Another request for the subject landed first: go by how things
       // stand now, once.
@@ -350,11 +350,11 @@ export const dependencyStatus = async (
   by: Acting,
   input: unknown
 ): Promise<DependencyStatus> => {
-  const { type, id } = await builtSubject(env, by, subjectOfInput(input));
+  const { type, id } = await subjectForBuilder(env, by, subjectOfInput(input));
   const subject: DependencySubject = { type, id };
   const [pending, approved] = await Promise.all([
-    latest(env, subject, "pending"),
-    latest(env, subject, "approved"),
+    latestRequest(env, subject, "pending"),
+    latestRequest(env, subject, "approved"),
   ]);
   return {
     pending: pending ? await toRequest(env, pending) : null,
@@ -434,7 +434,10 @@ const refuseKnownMalware = async (
  */
 const requireDecider = async (env: Env, by: Acting, row: Row) => {
   try {
-    await builtSubject(env, by, { type: row.subjectType, id: row.subjectId });
+    await subjectForBuilder(env, by, {
+      type: row.subjectType,
+      id: row.subjectId,
+    });
   } catch (error) {
     if (appErrors.codeOf(error) === "app.not_found") {
       throw notFound();
@@ -494,7 +497,7 @@ export const decideDependency = async (
     id: row.subjectId,
   };
   const replaced = approved
-    ? await latest(env, subject, "approved")
+    ? await latestRequest(env, subject, "approved")
     : undefined;
   const decidedAt = new Date();
   // What was known of it as it was approved: the clock tells its builders

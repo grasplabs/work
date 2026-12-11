@@ -103,7 +103,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
    * being made (its call admitted, its subscription opened) lets go of it
    * at once.
    */
-  #keep(held: Disposable): void {
+  #retain(held: Disposable): void {
     this.#held.add(held);
     if (this.#closed) {
       held[Symbol.dispose]();
@@ -111,7 +111,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
   }
 
   /** Refuses once the frame closed (`page.invalid`). */
-  #open(): void {
+  #assertOpen(): void {
     if (this.#closed) {
       throw pageErrors.create("page.invalid");
     }
@@ -119,10 +119,10 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
 
   /** The person behind the connection, still the cookie's, if it is open. */
   async #person(): Promise<Identity> {
-    this.#open();
+    this.#assertOpen();
     const by = await this.#connection.check();
     // Closed while the session was checked: nothing goes on.
-    this.#open();
+    this.#assertOpen();
     if (by.userId !== this.#connection.userId) {
       throw authErrors.create("auth.principal_changed");
     }
@@ -161,7 +161,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     if (state.ended) {
       await hold.release();
     } else {
-      this.#keep(hold);
+      this.#retain(hold);
     }
     return hold;
   }
@@ -179,7 +179,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
    * page that awaits it never shows what was there before.
    */
   async call(request: string): Promise<unknown> {
-    this.#open();
+    this.#assertOpen();
     const { env, app, run, check, userId, queries } = this.#connection;
     await countedRequest(env, { userId }, app);
     const [by, rows] = await Promise.all([
@@ -215,7 +215,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     request: string,
     onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ): Promise<Subscription> {
-    this.#open();
+    this.#assertOpen();
     const { env, app, run, queries, userId } = this.#connection;
     // Following is a request like any other, counted before anything is
     // read; what core then pushes is not counted (query-subscriptions.ts
@@ -386,20 +386,15 @@ export const frameProblemResponse = async (
     // Counted before anything was read (app-hosts.ts `admitOf`): a report
     // that says nothing valid, or more than is kept, costs the App's log
     // one number at most.
-    if (run?.kind === "draft") {
-      const told = pageErrors.parse(
-        "page.invalid",
-        problemSchema,
-        jsonOf((await boundedText(request.body, problemBytes)) ?? "")
-      );
-      await appPreview(env, app).report(told.at, told.path, told.problem);
-      return Response.json({});
-    }
-    const told = pageErrors.parse(
+    const report = pageErrors.parse(
       "page.invalid",
       problemSchema,
       jsonOf((await boundedText(request.body, problemBytes)) ?? "")
     );
+    if (run?.kind === "draft") {
+      await appPreview(env, app).report(report.at, report.path, report.problem);
+      return Response.json({});
+    }
     if (run === undefined) {
       throw pageErrors.create("page.invalid");
     }
@@ -410,8 +405,8 @@ export const frameProblemResponse = async (
     await appHost(env, app).logError({
       at: new Date().toISOString(),
       version: run.build.version,
-      path: told.path,
-      ...told.problem,
+      path: report.path,
+      ...report.problem,
     });
     return Response.json({});
   } catch (error) {

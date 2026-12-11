@@ -44,6 +44,7 @@ const snapshotSchema = z.object({
   removed: z.array(z.string()),
 });
 
+/** What `row` keeps of its review (`snapshotSchema`). */
 export const snapshotOf = (row: Pick<Row, "snapshot">) =>
   snapshotSchema.parse(JSON.parse(row.snapshot));
 
@@ -81,7 +82,7 @@ export const inForce = ["approved", "retired"] as const;
  * scanning it and nothing of it is served, audited by `actor`; a request
  * still waiting goes, as nobody can decide it now.
  */
-export const withdrawnWith = (
+export const withdrawApprovals = (
   db: DrizzleD1Database,
   actor: AuditActor,
   subject: DependencySubject,
@@ -124,7 +125,7 @@ export const withdrawnWith = (
  * deletes a release: the clock then scans only what can still run.
  * Audited by core.
  */
-export const unusedRetiredWithdrawn = (
+export const withdrawUnusedApprovals = (
   db: DrizzleD1Database,
   app: string,
   at: Date
@@ -157,7 +158,7 @@ export const unusedRetiredWithdrawn = (
   ] as const;
 
 /** The request of `subject` in `status`, newest decision first, if any. */
-export const latest = async (
+export const latestRequest = async (
   env: Pick<Env, "DB">,
   subject: DependencySubject,
   status: Row["status"],
@@ -210,19 +211,21 @@ export const malwareEntries = (
   }));
 
 /**
- * Audits `found`, known malware among the types-only packages of a lock
- * `subject` asked for, which the resolve leaves out (`malwareEntries`
- * `types`): they never run, so the request goes on without them, the
- * packages they typed typed loosely.
+ * Audits `found` as known malware for `subject` (`malwareEntries`). At
+ * `types`, known malware among the types-only packages of a lock
+ * `subject` asked for, which the resolve leaves out: they never run, so
+ * the request goes on without them, the packages they typed typed
+ * loosely.
  */
-export const auditTypesMalware = async (
+export const auditMalware = async (
   env: OutboxEnv & Pick<Env, "DB">,
   actor: AuditActor,
   subject: DependencySubject,
-  found: readonly [MalwareFound, ...MalwareFound[]]
+  found: readonly [MalwareFound, ...MalwareFound[]],
+  at: "resolve" | "approval" | "types"
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  const [first, ...rest] = malwareEntries(actor, subject, found, "types").map(
+  const [first, ...rest] = malwareEntries(actor, subject, found, at).map(
     (entry) => outboxed(db, entry)
   );
   if (first !== undefined) {
@@ -242,13 +245,7 @@ export const refuseMalware = async (
   found: readonly [MalwareFound, ...MalwareFound[]],
   at: "resolve" | "approval"
 ): Promise<never> => {
-  const db = drizzle(env.DB);
-  const [first, ...rest] = malwareEntries(actor, subject, found, at).map(
-    (entry) => outboxed(db, entry)
-  );
-  if (first !== undefined) {
-    await auditedBatch(env, db, [first, ...rest]);
-  }
+  await auditMalware(env, actor, subject, found, at);
   throw dependencyErrors.create("dependency.malware", {
     packages: found.map(
       (malware) => `${packageKey(malware.package)} (${malware.advisory})`
@@ -282,7 +279,7 @@ export const approvedLock = async (
   lock: GraspLock;
   scannedAt: Date | undefined;
 }> => {
-  const row = await latest(env, subject, "approved", graphHash);
+  const row = await latestRequest(env, subject, "approved", graphHash);
   if (row) {
     return {
       approval: row.id,
@@ -290,7 +287,7 @@ export const approvedLock = async (
       scannedAt: lastCleanScan(row),
     };
   }
-  const revoked = await latest(env, subject, "revoked", graphHash);
+  const revoked = await latestRequest(env, subject, "revoked", graphHash);
   throw dependencyErrors.create(
     revoked ? "dependency.revoked" : "dependency.approval_required"
   );
@@ -304,7 +301,7 @@ export const latestApprovedLock = async (
   env: Pick<Env, "DB">,
   subject: DependencySubject
 ): Promise<GraspLock | undefined> => {
-  const approved = await latest(env, subject, "approved");
+  const approved = await latestRequest(env, subject, "approved");
   return approved === undefined ? undefined : snapshotOf(approved).lock;
 };
 
@@ -313,6 +310,6 @@ export const latestApproval = async (
   env: Pick<Env, "DB">,
   subject: DependencySubject
 ): Promise<string | undefined> => {
-  const approved = await latest(env, subject, "approved");
+  const approved = await latestRequest(env, subject, "approved");
   return approved?.graphHash;
 };

@@ -150,7 +150,7 @@ export class DraftFollowers {
   }
 
   /** Whether any page follows the draft now. */
-  followed(): boolean {
+  hasFollowers(): boolean {
     return watchersOf(this.#ctx, personWatcherSchema).length > 0;
   }
 

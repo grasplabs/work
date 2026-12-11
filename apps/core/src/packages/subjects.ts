@@ -37,7 +37,7 @@ export const subjectOfInput = (input: unknown): DependencySubject =>
  * it. For a `change`, asking for its packages, an archived App refuses
  * (`app.archived`).
  */
-export const builtSubject = async (
+export const subjectForBuilder = async (
   env: Env,
   by: Acting,
   subject: DependencySubject,
@@ -53,7 +53,7 @@ export const builtSubject = async (
  * That `by` builds `subject` as the statement runs, as SQL: an active
  * admin of the organization, or an active member whose role builds and
  * who owns it or with whom it is shared as a builder (as a person or a
- * team), as `builtSubject` decides it. What a decision's write
+ * team), as `subjectForBuilder` decides it. What a decision's write
  * requires, so a role taken away while it waited decides nothing.
  */
 export const buildsNowSql = (

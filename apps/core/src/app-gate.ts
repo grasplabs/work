@@ -184,11 +184,11 @@ const storedKey = (key: string): string => `${compilerVersion}/${key}`;
  * many a build found. The write that waited for the gate and a later
  * lookup of its verdict answer the same.
  */
-const maxKept = 500;
+const maxFindings = 500;
 
-/** `build` as a gate answers it: at most {@link maxKept} findings, what breaks the App first. */
-const keptBuild = (build: SavedBuild): SavedBuild => {
-  if (build.diagnostics.length <= maxKept) {
+/** `build` as a gate answers it: at most {@link maxFindings} findings, what breaks the App first. */
+const trimFindings = (build: SavedBuild): SavedBuild => {
+  if (build.diagnostics.length <= maxFindings) {
     return build;
   }
   const errors = build.diagnostics.filter(
@@ -200,7 +200,7 @@ const keptBuild = (build: SavedBuild): SavedBuild => {
       ...errors.filter(({ category }) => category !== "code"),
       ...errors.filter(({ category }) => category === "code"),
       ...build.diagnostics.filter(({ severity }) => severity === "warning"),
-    ].slice(0, maxKept),
+    ].slice(0, maxFindings),
   };
 };
 
@@ -720,7 +720,7 @@ const concluded = (builds: GateBuilds, registered: boolean): boolean =>
  * staged: its frame's artifact and its App modules' addresses
  * (preview-build.ts `stagedPreview`).
  */
-export type Staging = (artifact: string, modules: readonly string[]) => void;
+type Staging = (artifact: string, modules: readonly string[]) => void;
 
 /**
  * The gate of `draft`, App `app`'s draft at one revision (or the version
@@ -818,12 +818,12 @@ export const gate = async (
   const later = packageTypes?.missed() === true;
   const typed = (build: SavedBuild): SavedBuild =>
     later && build.status !== "none" && build.packages !== true
-      ? { ...keptBuild(build), typesLater: true }
-      : keptBuild(build);
+      ? { ...trimFindings(build), typesLater: true }
+      : trimFindings(build);
   const builds = {
     pages: typed(pages),
     server: typed(server),
-    lint: keptBuild(lint),
+    lint: trimFindings(lint),
   };
   // What its pages' calls run on: its server code as sealed, whatever the
   // verdict, none for an App with none. A refused build is kept only as

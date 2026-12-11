@@ -14,10 +14,10 @@ import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { findApp } from "./apps.ts";
-import type { Acting } from "./auth/identity.ts";
 import { sdkReleaseManifests, sdkReleasePins } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { placeHold, releaseHold, revokeRelease } from "./release-retention.ts";
+import type { Admin } from "./release-retention.ts";
 
 // An admin's controls over an App's sealed releases (spec 16.3), as
 // `apps.releases` serves them: reading which were revoked and which legal
@@ -35,10 +35,8 @@ import { placeHold, releaseHold, revokeRelease } from "./release-retention.ts";
 /** Most releases one page of `releases` holds. */
 const releasesPerPage = 100;
 
-type Admin = Identity & Pick<Acting, "actor">;
-
 /** App `app`, for `by`, an admin of the organization. */
-const adminsApp = async (env: Env, by: Identity, app: unknown) => {
+const appForAdmin = async (env: Env, by: Identity, app: unknown) => {
   requireAdmin(by);
   return await findApp(env, app);
 };
@@ -50,7 +48,7 @@ const releaseKeyFor = async (
   app: unknown,
   version: unknown
 ): Promise<{ app: AppId; version: number }> => {
-  const { id } = await adminsApp(env, by, app);
+  const { id } = await appForAdmin(env, by, app);
   return {
     app: id,
     version: appErrors.parse("app.invalid", appVersionSchema, version),
@@ -147,7 +145,7 @@ const releasesOf = async (
 };
 
 /** Release `key`, as it is now; `version.not_sealed` if it never was. */
-const releaseNow = async (
+const readRelease = async (
   env: Env,
   key: { app: AppId; version: number }
 ): Promise<AppRelease> => {
@@ -168,7 +166,7 @@ export const listReleases = async (
   app: unknown,
   before?: unknown
 ): Promise<AppRelease[]> => {
-  const { id } = await adminsApp(env, by, app);
+  const { id } = await appForAdmin(env, by, app);
   const until =
     before === undefined
       ? undefined
@@ -191,7 +189,7 @@ export const revokeAppRelease = async (
     input
   );
   await revokeRelease(env, by, key, reason);
-  return await releaseNow(env, key);
+  return await readRelease(env, key);
 };
 
 /** Places a legal hold on release `version` of App `app`, for `by`, an admin. */
@@ -209,7 +207,7 @@ export const holdAppRelease = async (
     input
   );
   await placeHold(env, by, key, hold, reason);
-  return await releaseNow(env, key);
+  return await readRelease(env, key);
 };
 
 /** Lifts legal hold `hold` from release `version` of App `app`, for `by`, an admin. */
@@ -223,5 +221,5 @@ export const liftAppReleaseHold = async (
   const key = await releaseKeyFor(env, by, app, version);
   const name = appErrors.parse("app.invalid", identifierSchema, hold);
   await releaseHold(env, by, key, name);
-  return await releaseNow(env, key);
+  return await readRelease(env, key);
 };

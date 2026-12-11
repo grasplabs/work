@@ -92,8 +92,8 @@ import type { DraftKind } from "./drafts.ts";
 import { pathCollisions } from "./path-collisions.ts";
 import {
   releaseInForceSql,
+  releaseRevocationRead,
   releaseRevocationSql,
-  releaseStandingRead,
   requireInForce,
   requireInForceIn,
 } from "./release-in-force.ts";
@@ -1364,7 +1364,7 @@ export const requireUnrevoked = async (
   app: AppId,
   version: number
 ): Promise<void> => {
-  const standing = await releaseStandingRead(drizzle(env.DB), app, version);
+  const standing = await releaseRevocationRead(drizzle(env.DB), app, version);
   if (standing.length > 0) {
     requireInForceIn(standing);
   }

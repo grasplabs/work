@@ -17,7 +17,7 @@
  * with what they reach, don't fit beside the smaller ones' has none of
  * its files read, and it is typed loosely, said as too large
  * (`tooLarge`), as a check past its memory with them is (core's pages.ts
- * `loosely`); every smaller package keeps its types.
+ * `withLoosePackages`); every smaller package keeps its types.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";

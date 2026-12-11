@@ -19,7 +19,7 @@ import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
 import {
   deletePreviewBuilds,
   frameKey,
-  frameStaged,
+  isFrameStaged,
   packageAssetNames,
   pageModuleResponse,
   previewFrame,
@@ -28,7 +28,7 @@ import {
 import type { ModuleGate } from "../src/page-frame.ts";
 import { refreshOf, stagedPreview } from "../src/preview-build.ts";
 import { PreviewResults } from "../src/preview-results.ts";
-import { servedStanding } from "../src/release-in-force.ts";
+import { readFileStatus } from "../src/release-in-force.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -111,7 +111,7 @@ const asked = async (
  */
 const inForce = ({ app }: { app: string; draft?: boolean }): ModuleGate => ({
   ask: async (from) =>
-    from === undefined ? "served" : await servedStanding(env, app, from),
+    from === undefined ? "served" : await readFileStatus(env, app, from),
   mayDrop: async () => await Promise.resolve(true),
 });
 
@@ -213,9 +213,9 @@ const withPackageAssets = async (app: string, by: string) => {
 const stylesheetFile = (sha256: string) =>
   ({ sha256, size: 1, type: "css" }) as const;
 
-/** Whether a preview's build of `artifact` counts as staged `since` from now (`frameStaged`). */
+/** Whether a preview's build of `artifact` counts as staged `since` from now (`isFrameStaged`). */
 const trusted = async (artifact: string, since: number): Promise<boolean> =>
-  await frameStaged(env, artifact, {
+  await isFrameStaged(env, artifact, {
     held: true,
     now: new Date(Date.now() + since),
   });
@@ -1074,8 +1074,12 @@ describe(
             },
             results.begin()
           );
-          results.letGo(letGo.artifact, noted.get(letGo.artifact) ?? [], 0);
-          return results.due(Date.now());
+          results.scheduleDelete(
+            letGo.artifact,
+            noted.get(letGo.artifact) ?? [],
+            0
+          );
+          return results.dueDeletes(Date.now());
         }
       );
       if (due !== undefined) {

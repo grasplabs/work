@@ -71,9 +71,6 @@ const functionOf = (request: unknown): string => {
   }
 };
 
-/** The refusals of a draft that a change of its code fixes (draft-runs.ts). */
-export { draftSealFailures } from "@grasp-os/shared/functions";
-
 /**
  * What a preview's call of a function of a draft of spec 8's layout
  * (draft-runs.ts) failed with, as a problem of the draft: one of its
@@ -129,17 +126,17 @@ export interface Reports {
 export class PreviewReports {
   #reports: (Reports & { revision: number }) | undefined;
 
-  /** When a viewer was last on the preview (`opened`). */
-  #open: number | undefined;
+  /** When a viewer was last on the preview (`markOpen`). */
+  #openedAt: number | undefined;
 
   /**
-   * The checks waiting for the preview to report (`reported`), each woken
+   * The checks waiting for the preview to report (`waitForReports`), each woken
    * as it does, and as its reports are dropped: each one reads again what
    * it waits for, and takes itself out once done.
    */
   readonly #waiting = new Set<() => void>();
 
-  /** Wakes every check waiting (`reported`). */
+  /** Wakes every check waiting (`waitForReports`). */
   #wake(): void {
     for (const wake of this.#waiting) {
       wake();
@@ -151,7 +148,7 @@ export class PreviewReports {
    * undefined for an earlier revision than the one kept, whose reports
    * are dropped; a later one starts afresh.
    */
-  #at(revision: number): Reports | undefined {
+  #reportsAt(revision: number): Reports | undefined {
     const kept = this.#reports;
     if (kept !== undefined && kept.revision > revision) {
       return undefined;
@@ -167,9 +164,9 @@ export class PreviewReports {
   }
 
   /** Notes that a viewer's page reported on the draft at `revision`. */
-  saw(revision: number): void {
-    this.opened();
-    const reports = this.#at(revision);
+  markSeen(revision: number): void {
+    this.markOpen();
+    const reports = this.#reportsAt(revision);
     if (reports !== undefined) {
       reports.seen = true;
       this.#wake();
@@ -182,8 +179,8 @@ export class PreviewReports {
    * slots (`maxWarnings`), so no number of them pushes out a problem.
    */
   report(revision: number, problem: PreviewProblem): void {
-    this.opened();
-    const reports = this.#at(revision);
+    this.markOpen();
+    const reports = this.#reportsAt(revision);
     if (reports === undefined) {
       return;
     }
@@ -203,7 +200,7 @@ export class PreviewReports {
    * `console` in its preview (release-runner.ts): the newest ones.
    */
   log(revision: number, logs: ServerLog[]): void {
-    const reports = this.#at(revision);
+    const reports = this.#reportsAt(revision);
     if (reports !== undefined) {
       reports.logs = [...reports.logs, ...logs].slice(-maxLogs);
     }
@@ -220,12 +217,12 @@ export class PreviewReports {
   /**
    * What the preview of the draft at `revision` reported, once it
    * reported on it at all (`seen`), or as it is after `waitMs`, or while
-   * nobody has the preview open (`opened`): at once, or as soon as it
+   * nobody has the preview open (`markOpen`): at once, or as soon as it
    * stops being open while it waits, or a newer revision's reports
    * started, as nothing reports on this one any more. Woken by each
    * report, never polled; its timer ends with its wait.
    */
-  async reported(revision: number, waitMs: number): Promise<Reports> {
+  async waitForReports(revision: number, waitMs: number): Promise<Reports> {
     const until = Date.now() + waitMs;
     for (;;) {
       const now = this.read(revision);
@@ -253,21 +250,21 @@ export class PreviewReports {
   }
 
   /** Notes that a viewer has the preview open: it loaded, called or reported. */
-  opened(): void {
-    this.#open = Date.now();
+  markOpen(): void {
+    this.#openedAt = Date.now();
   }
 
   /** Until when the preview counts as open (`openForMs`): never opened, never. */
   #openUntil(): number {
-    return this.#open === undefined
+    return this.#openedAt === undefined
       ? Number.NEGATIVE_INFINITY
-      : this.#open + openForMs;
+      : this.#openedAt + openForMs;
   }
 
   /** Forgets what the preview ran into, and that it was open. */
   drop(): void {
     this.#reports = undefined;
-    this.#open = undefined;
+    this.#openedAt = undefined;
     this.#wake();
   }
 }

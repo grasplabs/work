@@ -1117,7 +1117,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           );
         },
         parse: (frame) => chatUpdateSchema.parse(frame),
-        taken: (update) => {
+        delivered: (update) => {
           from = lastMessageOf(update) ?? from;
         },
         maxQueued: maxQueuedChat,

@@ -44,9 +44,9 @@ import { requireInForce } from "./release-in-force.ts";
 // - Someone without a role in the App, a version whose release was
 //   revoked, an App archived (nobody uses one): the session, the role and
 //   the App's status (`usableApp`), the current version's release and its
-//   revocation are read on every ask, inside `delivering` (pages-rpc.ts),
-//   which checks the build the page names still gets the App's data
-//   before and after. A check and its open each decide anew, so a
+//   revocation are read on every ask, inside `withDelivery`
+//   (page-delivery.ts), which checks the build the page names still gets
+//   the App's data before and after. A check and its open each decide anew, so a
 //   revocation while the person reads the confirmation opens nothing.
 // - A page opens what its App didn't declare: the origins are the
 //   current release's `permission.links` declaration's, never what the
@@ -58,13 +58,13 @@ import { requireInForce } from "./release-in-force.ts";
 //   check's answer); an open claiming a click is refused
 //   (`link.confirmation_required`).
 // - A flood: each ask counts against the person's requests of the App's
-//   pages (`admitted`) before anything else is read.
+//   pages (`countedRequest`, pages-rpc.ts) before anything else is read.
 // - The record holds what it shouldn't: each open is audited with its
 //   origin, resource, version and how it was asked, never its path or
 //   query, which may carry personal data.
 
 /** What an App's link resource lets open, as its current release says. */
-interface Decided {
+interface AllowedLink {
   readonly url: string;
   readonly origin: string;
   readonly version: number;
@@ -79,13 +79,13 @@ interface Decided {
  * Whether `person` may open `url` through App `app`'s links resource
  * `resource` now, as its current release declares it (see the header).
  */
-const decided = async (
+const resolveLink = async (
   env: Env,
   person: Identity,
   app: AppId,
   resource: string,
   url: string
-): Promise<Decided> => {
+): Promise<AllowedLink> => {
   const found = await usableApp(env, person, app, "user");
   if (found.currentVersion === null) {
     throw versionErrors.create("version.not_sealed");
@@ -117,7 +117,7 @@ const auditOpen = async (
   person: Identity,
   app: AppId,
   resource: string,
-  opened: Decided,
+  opened: AllowedLink,
   intent: LinkIntent
 ): Promise<void> => {
   const db = drizzle(env.DB);
@@ -148,21 +148,21 @@ export const pageLink = async (
   env: Env,
   person: Identity,
   app: AppId,
-  asked: { resource: unknown; url: unknown; intent?: unknown }
+  request: { resource: unknown; url: unknown; intent?: unknown }
 ): Promise<LinkDecision> => {
   const link = frameLinkSchema.safeParse({
-    resource: asked.resource,
-    url: asked.url,
+    resource: request.resource,
+    url: request.url,
   });
   const intent =
-    asked.intent === undefined
+    request.intent === undefined
       ? undefined
-      : linkIntentSchema.safeParse(asked.intent).data;
-  if (!link.success || (asked.intent !== undefined && intent === undefined)) {
+      : linkIntentSchema.safeParse(request.intent).data;
+  if (!link.success || (request.intent !== undefined && intent === undefined)) {
     throw linkErrors.create("link.invalid");
   }
   const { resource, url } = link.data;
-  const allowed = await decided(env, person, app, resource, url);
+  const allowed = await resolveLink(env, person, app, resource, url);
   if (intent !== undefined) {
     if (allowed.confirm && intent === "activation") {
       throw linkErrors.create("link.confirmation_required");

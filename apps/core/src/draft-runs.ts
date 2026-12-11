@@ -46,7 +46,7 @@ import type { PageModules } from "./draft-references.ts";
 import {
   draftSealKey,
   draftSource,
-  keptRelease,
+  readSeal,
   releaseOfEntry,
   requireApprovedPackages,
   sealOfSource,
@@ -156,11 +156,31 @@ export interface DraftRun {
 }
 
 /**
+ * Keeps `value` under `key` in `cache` as the most recently used, the
+ * least recently used dropped past `max`.
+ */
+const remember = <V>(
+  cache: Map<string, V>,
+  max: number,
+  key: string,
+  value: V
+): void => {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > max) {
+    const [oldest] = cache.keys();
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+};
+
+/**
  * The most sealed drafts one isolate keeps: each holds its App's modules
  * and its own copy of the server SDK, a quarter of a megabyte for a small
  * App, and R2 holds every one besides.
  */
-const sealedMax = 16;
+const maxSealedDrafts = 16;
 
 /**
  * Drafts sealed and loaded in this isolate, by their key
@@ -171,14 +191,7 @@ const sealedDrafts = new Map<string, Release>();
 
 /** Keeps `release` under `key` as the most recently used. */
 const keepSealed = (key: string, release: Release): void => {
-  sealedDrafts.delete(key);
-  sealedDrafts.set(key, release);
-  if (sealedDrafts.size > sealedMax) {
-    const [oldest] = sealedDrafts.keys();
-    if (oldest !== undefined) {
-      sealedDrafts.delete(oldest);
-    }
-  }
+  remember(sealedDrafts, maxSealedDrafts, key, release);
 };
 
 /**
@@ -186,19 +199,19 @@ const keepSealed = (key: string, release: Release): void => {
  * sealed there (`AppPreview.seal`), asked again should the object restart
  * under the call (`callObject`). Throws as the seal does.
  */
-const fromPreview = async (env: Env, seal: DraftSeal): Promise<string> => {
+const sealInPreview = async (env: Env, seal: DraftSeal): Promise<string> => {
   const { app, ...draft } = seal;
   return await callObject(async () => await appPreview(env, app).seal(draft));
 };
 
 /**
  * How a seal no isolate or R2 holds is had: from the App's preview object
- * (`fromPreview`), or, inside that object, from its own seals.
+ * (`sealInPreview`), or, inside that object, from its own seals.
  */
 export type Sealer = (env: Env, seal: DraftSeal) => Promise<string>;
 
 /** `seal`'s release as `sealer` answers it. */
-const releaseFromPreview = async (
+const releaseFromSealer = async (
   env: Env,
   seal: DraftSeal,
   sealer: Sealer
@@ -214,13 +227,13 @@ const releaseFromPreview = async (
  * `source`, a draft of `app` as `version`, sealed and loaded back through
  * the same checks as a version's release (draft-seals.ts): from this
  * isolate, from R2, or from the App's preview object, which seals it once
- * for everyone (`fromPreview`). Only its code and tests are sealed
+ * for everyone (`sealInPreview`). Only its code and tests are sealed
  * (`appCodeAndTestFiles`, the very selection its build and check make),
  * so a write of a page seals nothing again; a seal that failed is never
  * kept here. Inside the App's preview object, from its own seals
  * (`sealer`) alone, which read R2: this isolate's memory is its callers'.
  */
-const sealed = async (
+const sealedRelease = async (
   env: Env,
   app: AppId,
   version: number,
@@ -233,14 +246,14 @@ const sealed = async (
     const key = await draftSealKey(env, seal);
     const inR2 = sealedDrafts.has(key)
       ? undefined
-      : await keptRelease(env, key, seal);
+      : await readSeal(env, key, seal);
     release =
       sealedDrafts.get(key) ??
       inR2?.release ??
-      (await releaseFromPreview(env, seal, fromPreview));
+      (await releaseFromSealer(env, seal, sealInPreview));
     keepSealed(key, release);
   } else {
-    release = await releaseFromPreview(env, seal, sealer);
+    release = await releaseFromSealer(env, seal, sealer);
   }
   await requireApprovedPackages(env, release);
   return release;
@@ -248,7 +261,7 @@ const sealed = async (
 
 /**
  * What `draft`, a draft of `app`, holds (`draftSource`) and the release it
- * seals to (`sealed`); null for a draft that holds nothing.
+ * seals to (`sealedRelease`); null for a draft that holds nothing.
  */
 const sealedDraft = async (
   env: Env,
@@ -261,12 +274,18 @@ const sealedDraft = async (
     ? null
     : {
         source,
-        release: await sealed(env, app, (draft.base ?? 0) + 1, source, sealer),
+        release: await sealedRelease(
+          env,
+          app,
+          (draft.base ?? 0) + 1,
+          source,
+          sealer
+        ),
       };
 };
 
 /**
- * The release `draft`, a draft of `app`, seals to (`sealed`), the very one
+ * The release `draft`, a draft of `app`, seals to (`sealedRelease`), the very one
  * its calls run on: what a review of the draft reads its manifest from
  * (app-review.ts), and the draft's gate its pages' references and its
  * server check's registration (app-gate.ts). Null for a draft that holds
@@ -296,7 +315,7 @@ export const releaseReferences = async (
  * The page modules (`PageModules`: the `@server/_generated/api`
  * references and the release's functions) the pages of `draft`, a draft
  * of `app` (now, or a kept version of it), build with: generated from the
- * release the draft seals to (`sealed`), the very one its calls run on.
+ * release the draft seals to (`sealedRelease`), the very one its calls run on.
  * Null when it generates none; throws as the seal does.
  */
 export const draftReferences = async (
@@ -314,7 +333,7 @@ export const draftReferences = async (
 
 /**
  * The release `run`, a build of App `app`'s preview, runs on: its sealed
- * server code as the build kept it (draft-seals.ts `keptRelease`), from
+ * server code as the build kept it (draft-seals.ts `readSeal`), from
  * this isolate or R2; undefined once it is gone.
  */
 export const releaseOfRun = async (
@@ -324,7 +343,7 @@ export const releaseOfRun = async (
 ): Promise<Release | undefined> => {
   const inR2 = sealedDrafts.has(run.seal)
     ? undefined
-    : await keptRelease(env, run.seal, { app, version: run.version });
+    : await readSeal(env, run.seal, { app, version: run.version });
   const release = sealedDrafts.get(run.seal) ?? inR2?.release;
   if (release !== undefined) {
     keepSealed(run.seal, release);
@@ -415,12 +434,12 @@ const gateFrom = (
 /**
  * The test store each preview call of this isolate ran on, by the App, the
  * seed and the draft's revision it was made for (`AppPreview.testStore`):
- * the most recently used last, at most `madeMax`.
+ * the most recently used last, at most `maxTestStoreIds`.
  */
-const madeStores = new Map<string, StoreId>();
+const testStoreIds = new Map<string, StoreId>();
 
 /** The most test stores one isolate remembers. */
-const madeMax = 256;
+const maxTestStoreIds = 256;
 
 /** Whether `release`'s App has a store: tables. */
 const needsStore = (release: Release): boolean =>
@@ -477,23 +496,17 @@ export const draftBuildRun = async (
  * tables, whose schema the store is brought to all the same.
  */
 const draftStore = async (env: Env, run: DraftRun): Promise<OpenStore> => {
-  const made = `${run.app}/${run.seed}/${run.revision}`;
-  let id = madeStores.get(made);
-  id ??= storeIdSchema.parse(
-    await appPreview(env, run.app).testStore({
-      seed: run.seed,
-      revision: run.revision,
-      schema: await testSchemaOf(run.release, run.ids),
-    })
-  );
-  madeStores.delete(made);
-  madeStores.set(made, id);
-  if (madeStores.size > madeMax) {
-    const [oldest] = madeStores.keys();
-    if (oldest !== undefined) {
-      madeStores.delete(oldest);
-    }
-  }
+  const key = `${run.app}/${run.seed}/${run.revision}`;
+  const id =
+    testStoreIds.get(key) ??
+    storeIdSchema.parse(
+      await appPreview(env, run.app).testStore({
+        seed: run.seed,
+        revision: run.revision,
+        schema: await testSchemaOf(run.release, run.ids),
+      })
+    );
+  remember(testStoreIds, maxTestStoreIds, key, id);
   return needsStore(run.release) ? throwawayStore(env, id) : noStore();
 };
 
@@ -504,29 +517,29 @@ const draftStore = async (env: Env, run: DraftRun): Promise<OpenStore> => {
  * (`migration.busy`). In the preview, it is the draft it no longer shows
  * (`app.preview_outdated`), which a page asks again.
  */
-const movedOn: ReadonlySet<string> = new Set([
+const outdatedCodes: ReadonlySet<string> = new Set([
   "migration.not_current",
   "migration.busy",
 ]);
 
-/** `result`, but a refusal the store moving on made (`movedOn`) as the preview's. */
-const outdatedAs = (
+/** `result`, but a refusal the store moving on made (`outdatedCodes`) as the preview's. */
+const withOutdatedResult = (
   result: FunctionResult,
   requestId: string
 ): FunctionResult =>
-  !result.ok && movedOn.has(result.error.code)
+  !result.ok && outdatedCodes.has(result.error.code)
     ? {
         ok: false,
         error: refusalOf(appErrors.create("app.preview_outdated"), requestId),
       }
     : result;
 
-/** What `read` answers, a refusal the store moving on made (`movedOn`) as the preview's. */
-const unlessMovedOn = async <T>(read: () => Promise<T>): Promise<T> => {
+/** What `read` answers, a refusal the store moving on made (`outdatedCodes`) as the preview's. */
+const withOutdatedRefusal = async <T>(read: () => Promise<T>): Promise<T> => {
   try {
     return await read();
   } catch (error) {
-    if (isExpectedError(error) && movedOn.has(error.code)) {
+    if (isExpectedError(error) && outdatedCodes.has(error.code)) {
       throw appErrors.create("app.preview_outdated");
     }
     throw error;
@@ -546,7 +559,7 @@ export const draftTestDataEmptied = async (
 ): Promise<TestDataEmptied | null> => {
   const run = await draftRunOf(env, by, app);
   await builderGate(env, by.userId, app)();
-  return await unlessMovedOn(async () => {
+  return await withOutdatedRefusal(async () => {
     await draftStore(env, run);
     return await appPreview(env, app).testDataEmptied();
   });
@@ -619,7 +632,7 @@ const invocationOf = (
  * the agent's check waits for the report (`AppPreview.reports`), and one
  * that can't be kept is no failure of the call.
  */
-const reported = (
+const reportCall = (
   env: Env,
   run: DraftRun,
   request: unknown,
@@ -778,7 +791,7 @@ export const callDraft = async (
   request: unknown,
   options: DraftCallOptions
 ): Promise<FunctionAnswer> => {
-  const { deadline, thrown: told } = options;
+  const { deadline, thrown: onThrown } = options;
   const requestId = crypto.randomUUID();
   let thrown: string | undefined;
   let commit: Commit | undefined;
@@ -814,7 +827,7 @@ export const callDraft = async (
       return answerOf({ ok: true, value }, run);
     }
     const store = await draftStore(env, run);
-    result = outdatedAs(
+    result = withOutdatedResult(
       await draftFunctionCall(env, by, run, store, call, {
         ...options,
         authorize,
@@ -835,10 +848,10 @@ export const callDraft = async (
   } catch (error) {
     result = { ok: false, error: refusalOf(error, requestId) };
   }
-  if (told === undefined) {
-    reported(env, run, request, result, thrown);
+  if (onThrown === undefined) {
+    reportCall(env, run, request, result, thrown);
   } else if (thrown !== undefined) {
-    told(thrown);
+    onThrown(thrown);
   }
   return answerOf(result, run, commit);
 };
@@ -930,11 +943,11 @@ export const invokeDraftAction = async (
         },
       }
     );
-    result = outdatedAs(result, requestId);
+    result = withOutdatedResult(result, requestId);
   } catch (error) {
     result = { ok: false, error: refusalOf(error, requestId) };
   }
-  reported(env, run, JSON.stringify(call), result, thrown);
+  reportCall(env, run, JSON.stringify(call), result, thrown);
   return { result, reached, effects };
 };
 
@@ -953,7 +966,7 @@ export const draftTestData = async (
 ): Promise<AppDataTable[] | AppDataPage> => {
   const run = await draftRunOf(env, by, app);
   const roles = await builderGate(env, by.userId, app)();
-  return await unlessMovedOn(
+  return await withOutdatedRefusal(
     async () =>
       await testDataOf(
         await draftStore(env, run),

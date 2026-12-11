@@ -110,7 +110,7 @@ const compiled = async (app: AppId, files: Record<string, string>) =>
     return built;
   });
 
-/** How many checks of its type check's parts ran while `build` ran (pages.ts `checkerRun`). */
+/** How many checks of its type check's parts ran while `build` ran (pages.ts `runTypeChecker`). */
 const checksOf = async (build: () => Promise<unknown>) => {
   const info = vi.spyOn(console, "info");
   try {

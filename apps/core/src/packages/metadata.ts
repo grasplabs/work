@@ -5,7 +5,7 @@ import {
 } from "@grasp-os/shared/packages";
 import type { NpmMetadata } from "@grasp-os/shared/packages";
 
-import { whenFree } from "./malware.ts";
+import { retryWhileBusy } from "./malware.ts";
 import { latestOf } from "./pick.ts";
 import type { RangeMatcher } from "./pick.ts";
 
@@ -53,7 +53,7 @@ export interface ParedRelease {
   readonly optionalPeers: readonly string[];
 }
 
-export interface PackageMeta {
+interface PackageMeta {
   readonly usable: readonly ParedRelease[];
   readonly tagged: ParedRelease | undefined;
 }
@@ -190,7 +190,9 @@ export const createMetadataReader = (
     }
     reads += 1;
     const task = (async (): Promise<UsableReleases> => {
-      const raw = await whenFree(async () => await connect.npmMetadata(name));
+      const raw = await retryWhileBusy(
+        async () => await connect.npmMetadata(name)
+      );
       return usableReleasesOf(raw, matureBefore);
     })();
     // Attach a handler so read-ahead rejections never fire unhandled before

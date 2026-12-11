@@ -39,8 +39,8 @@ import type { AdmittedCall, CallRows } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
-import { delivering, requireDelivery } from "./page-delivery.ts";
-import type { FrameRun, Standing } from "./page-delivery.ts";
+import { requireDelivery, withDelivery } from "./page-delivery.ts";
+import type { DeliveryState, FrameRun } from "./page-delivery.ts";
 import { requireInForce } from "./release-in-force.ts";
 import { routeMember } from "./staff-audit.ts";
 
@@ -84,7 +84,7 @@ import { routeMember } from "./staff-audit.ts";
 //   (rpc.ts, call-context.ts). Who they are now (a member and their role
 //   and teams, or a guest) is read with the call's admission, in its own
 //   batch (`callerNow`), and a keyed action's answer goes out only on a
-//   reading made for it (`stillTheirs`).
+//   reading made for it (`recheckCall`).
 // - Skipping the rate limits. Every call is counted against the person's
 //   requests of the App's pages, whether on the release or a draft, by the
 //   App's own object, which every connection of every person to the App
@@ -99,7 +99,7 @@ import { routeMember } from "./staff-audit.ts";
 //   role is read on every call, by the call itself, with everything else
 //   the call is admitted on, as one snapshot (call-admission.ts), never
 //   kept past the call; a release's build is checked before the call and
-//   read again before its answer (`delivering`), its roles again before
+//   read again before its answer (`withDelivery`), its roles again before
 //   each commit and each resource request (function-host.ts), and a
 //   draft's builder before each commit.
 //
@@ -156,9 +156,13 @@ export const statusOf = (code: string): number => {
   return 403;
 };
 
+/** Whether `value` is no more than a frame takes in one answer. */
+const fitsAnswer = (value: unknown): boolean =>
+  jsonBytes(value, pageLimits.answerBytes) <= pageLimits.answerBytes;
+
 /** `answer`, unless it is more than a frame takes in one call. */
 const withinFrame = (answer: FunctionAnswer): FunctionAnswer => {
-  if (jsonBytes(answer, pageLimits.answerBytes) > pageLimits.answerBytes) {
+  if (!fitsAnswer(answer)) {
     throw pageErrors.create("page.answer_too_large");
   }
   return answer;
@@ -326,15 +330,16 @@ const draftOf = async (
  * Refuses, as a call is refused, unless what `call` runs on gets the
  * App's data now: a release's build (`requireDelivery`); a draft reaches
  * none of the App's data, and its builder is checked by its run.
- * `standing` is what the call was admitted on, for its admission's check.
+ * `admittedState` is what the call was admitted on, for its admission's
+ * check.
  */
-const requireRuns = async (
+const requireCallDelivery = async (
   env: Env,
   person: Identity,
   { app: { id }, run }: Pick<PageCall, "app" | "run">,
   operation: "call" | "stream",
   stage: "admission" | "delivery" | "push",
-  standing?: Standing
+  admittedState?: DeliveryState
 ): Promise<void> => {
   if (run?.kind === "draft") {
     return;
@@ -345,7 +350,7 @@ const requireRuns = async (
     id,
     buildOf(run),
     { operation, stage },
-    standing
+    admittedState
   );
 };
 
@@ -380,7 +385,7 @@ const releasesOf = async (
  * The build's delivery reads the App's current release only, which a
  * publish moves on from the one an invocation ran.
  */
-const stillTheirs = async (
+const recheckCall = async (
   env: Env,
   call: PageCall,
   { access, versions }: { access: string; versions: readonly number[] },
@@ -395,7 +400,7 @@ const stillTheirs = async (
   if ((await accessOf(env, now, call.app.id)) !== access) {
     throw functionErrors.create("function.access_changed");
   }
-  await requireRuns(env, now, call, operation, stage);
+  await requireCallDelivery(env, now, call, operation, stage);
   for (const version of versions) {
     // oxlint-disable-next-line no-await-in-loop -- one or two, in turn
     await requireInForce(env, call.app.id, version);
@@ -467,7 +472,7 @@ const keyedAnswer = async (
     app: { id },
   } = admittedCall;
   // Nothing ran yet: a build refused is refused as any call is.
-  await requireRuns(
+  await requireCallDelivery(
     env,
     person,
     admittedCall,
@@ -522,7 +527,7 @@ const keyedAnswer = async (
   // what it did, so it goes back as an outcome withheld, with its key,
   // never as a failure that invites a resubmit under a fresh one.
   try {
-    await stillTheirs(
+    await recheckCall(
       env,
       admittedCall,
       { access, versions },
@@ -535,7 +540,7 @@ const keyedAnswer = async (
     }
     return { ...answer, result: { ok: false, error: withheld(error, key) } };
   }
-  if (jsonBytes(answer, pageLimits.answerBytes) <= pageLimits.answerBytes) {
+  if (fitsAnswer(answer)) {
     return answer;
   }
   // The action ran, and its receipt holds an answer larger than a page
@@ -596,7 +601,7 @@ const admittedPageCall = async (
   // The wait for the frame to show the commit is part of the call, so the
   // build's delivery read after it decides whether the answer goes out: a
   // release revoked while the page took its lists keeps the answer here.
-  const answer = await delivering(
+  const answer = await withDelivery(
     env,
     person,
     id,
@@ -617,7 +622,7 @@ const admittedPageCall = async (
   // A guest's answer goes out only while they still have the App, read
   // again now: one that gained a source while the call ran (GRA-2235,
   // app-access.ts) keeps what the call read here. A keyed action's answer
-  // is held to it by `stillTheirs` before it goes out; a stream's before
+  // is held to it by `recheckCall` before it goes out; a stream's before
   // its result and, for a guest, before each frame (`relay`).
   if (person.guest === true) {
     await functionRoles(env, person, id);
@@ -679,7 +684,7 @@ export const pageCall = async (
 const streamRecheckMs = 5000;
 
 /** What the relay of one stream needs besides its frames. */
-interface RelayOf {
+interface RelayOptions {
   readonly env: Env;
   readonly call: MemberCall;
   /** The access the request was admitted under (`accessOf`). */
@@ -701,15 +706,15 @@ interface RelayOf {
  */
 const relay = (
   frames: ReadableStream<Uint8Array>,
-  { env, call, access, versions, requestId, cancel }: RelayOf
+  { env, call, access, versions, requestId, cancel }: RelayOptions
 ): ReadableStream<Uint8Array> => {
   const reader = frames.pipeThrough(new TextDecoderStream()).getReader();
   const encoder = new TextEncoder();
   let buffered = "";
   let done = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const still = async (stage: "push" | "delivery"): Promise<void> => {
-    await stillTheirs(env, call, { access, versions }, "stream", stage);
+  const recheck = async (stage: "push" | "delivery"): Promise<void> => {
+    await recheckCall(env, call, { access, versions }, "stream", stage);
   };
   // Whether what the run does itself can close its output to this caller,
   // so each frame is checked before it goes: a guest's, once the App gains
@@ -779,7 +784,7 @@ const relay = (
         // Runs on a timer nobody awaits: it never throws.
         const check = async (): Promise<void> => {
           try {
-            await still("push");
+            await recheck("push");
           } catch (error) {
             try {
               await refuse?.(error);
@@ -815,7 +820,7 @@ const relay = (
         if (frame.type !== "result") {
           if (checkedEachFrame) {
             try {
-              await still("push");
+              await recheck("push");
             } catch (error) {
               await refuse?.(error);
               return;
@@ -825,16 +830,13 @@ const relay = (
           return;
         }
         try {
-          await still("delivery");
+          await recheck("delivery");
         } catch (error) {
           await refuse?.(error);
           return;
         }
         // As a plain call's answer: no more than a page takes in one.
-        const fits =
-          jsonBytes(frame.result, pageLimits.answerBytes) <=
-          pageLimits.answerBytes;
-        const out = fits
+        const out = fitsAnswer(frame.result)
           ? line
           : JSON.stringify({
               type: "result",
@@ -905,7 +907,7 @@ export const appStreamResponse = async (
       app: { id },
       body,
     } = admittedCall;
-    await requireRuns(
+    await requireCallDelivery(
       env,
       person,
       admittedCall,

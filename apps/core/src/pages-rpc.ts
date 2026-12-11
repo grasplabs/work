@@ -13,11 +13,9 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  jsonBytes,
   pageBuildSchema,
   rateLimited,
   pageErrors,
-  pageLimits,
 } from "@grasp-os/shared/pages";
 import type {
   OpenableApp,
@@ -40,9 +38,9 @@ import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
 import {
   deliveryOf,
-  delivering,
+  deliveryStateOf,
   requireDelivery,
-  standingOf,
+  withDelivery,
 } from "./page-delivery.ts";
 import type { FrameBuild } from "./page-delivery.ts";
 import { pageLink } from "./page-links.ts";
@@ -72,9 +70,9 @@ import {
 //
 // What a page may ask is bounded here and in the App's host, never only
 // on the page, which a person can change: each person's requests of an
-// App by rate (`admitted`), an answer by its size in bytes
-// (`withinAnswer`). Who is asking is always the session core checked; a
-// page names only its App, and has a role in it or is refused.
+// App by rate (`countedRequest`). Who is asking is always the session
+// core checked; a page names only its App, and has a role in it or is
+// refused.
 //
 // Anyone with a role in the App (app-access.ts) uses its pages: opens
 // them, calls its functions, reports problems, and starts, follows and
@@ -106,8 +104,8 @@ import {
 const maxVersionSubscriptions = 20;
 
 /**
- * Counts one request of the person's of App `app`'s pages (`admitted`),
- * for an App whose role core checks already, or checks beside it: a
+ * Counts one request of the person's of App `app`'s pages, for an App
+ * whose role core checks already (`admittedApp`), or checks beside it: a
  * page's call (`PageFrameRpc.call`), a call of a draft's preview.
  * `page.rate_limited` past what one person's pages of an App may ask.
  */
@@ -140,28 +138,10 @@ const admittedApp = async (
   return await usableApp(env, by, named.data);
 };
 
-/** `admittedApp`, for its ID. */
-export const admitted = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<AppId> => {
-  const { id } = await admittedApp(env, by, app);
-  return id;
-};
-
-/** `answer`, if it is no more than a page takes in one call. */
-export const withinAnswer = <Answer>(answer: Answer): Answer => {
-  if (jsonBytes(answer, pageLimits.answerBytes) > pageLimits.answerBytes) {
-    throw pageErrors.create("page.answer_too_large");
-  }
-  return answer;
-};
-
 /**
  * A running App's pages, built from its current version: only a build
  * that gets the App's data now (its release not revoked), once this
- * request of theirs is counted (`admitted`). One that doesn't is refused
+ * request of theirs is counted (`admittedApp`). One that doesn't is refused
  * before a frame can load its code; one that does is handed to the frame
  * at the App's own address, where its document and modules are read from
  * what its release sealed (page-frame.ts `publishedFrameResponse`), with
@@ -435,9 +415,9 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
   }
 
   /**
-   * `answer`, once this request of the person's is counted (`admitted`),
+   * `answer`, once this request of the person's is counted (`admittedApp`),
    * if `build` of App `app`, which the page's own bundle named, gets the
-   * App's data now (`delivering`): read before and after `answer`.
+   * App's data now (`withDelivery`): read before and after `answer`.
    */
   async #forBuild<Answer>(
     method: GuestRpc,
@@ -447,13 +427,13 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     answer: (by: Identity, id: AppId, named: FrameBuild) => Promise<Answer>
   ): Promise<Answer> {
     return await withPerson(this.#open(method), async (by) => {
-      const id = await admitted(this.#env, by, app);
+      const { id } = await admittedApp(this.#env, by, app);
       const named: FrameBuild = pageErrors.parse(
         "page.invalid",
         pageBuildSchema,
         build
       );
-      return await delivering(
+      return await withDelivery(
         this.#env,
         by,
         id,
@@ -475,7 +455,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
       }
       const { id } = await usableApp(this.#env, by, app);
       const named = pageErrors.parse("page.invalid", pageBuildSchema, build);
-      return deliveryOf(await standingOf(this.#env, id, named));
+      return deliveryOf(await deliveryStateOf(this.#env, id, named));
     });
   }
 
@@ -638,7 +618,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     return await withPerson(check, async (by) => {
       // Following is a request like any other: a page that follows and
       // lets go over and over is held to what a person may ask.
-      const id = await admitted(this.#env, by, app);
+      const { id } = await admittedApp(this.#env, by, app);
       if (!isStub(onVersion)) {
         throw pageErrors.create("page.invalid");
       }

@@ -24,7 +24,7 @@ import {
   permissions,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
-import { withdrawnWith } from "./packages/approvals.ts";
+import { withdrawApprovals } from "./packages/approvals.ts";
 import {
   stopsUnsettled,
   stopsUnsettledSql,
@@ -266,7 +266,7 @@ export const removeApp = async (
       detail: { name: found.name },
     }),
     ...endedWith(db, found.id, by.userId, now),
-    ...withdrawnWith(
+    ...withdrawApprovals(
       db,
       actorOf(by),
       { type: "app", id: found.id },

@@ -19,7 +19,7 @@ import { pageLimits } from "@grasp-os/shared/pages";
  * when it is to be split, after which (`split`, an index of them), or at
  * the place its read stopped short of its end (`"stopped"`).
  */
-export interface PageCut {
+interface PageCut {
   readonly keep: number;
   readonly split: number | "stopped" | undefined;
 }

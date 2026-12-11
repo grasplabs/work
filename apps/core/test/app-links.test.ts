@@ -119,7 +119,7 @@ const openedApp = async (
 
 /**
  * Core's database with the first read of App `app`'s page delivery held
- * once it is reached (page-delivery.ts `standingOf`): a link's ask
+ * once it is reached (page-delivery.ts `deliveryStateOf`): a link's ask
  * waits there, past its admission and before its decision, until
  * `release`.
  */

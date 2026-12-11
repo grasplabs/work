@@ -79,7 +79,7 @@ import type { Revocation } from "./release-in-force.ts";
 /**
  * One build of an App's page as core handed it out: its hash, and the
  * App's version it was opened from, whose revocation stops it
- * (`standingOf`). It says what core served, never which code answers:
+ * (`deliveryStateOf`). It says what core served, never which code answers:
  * every call of the frame's is answered by the App's current release
  * (app-functions.ts, `publicFunctionOf`), so a mark kept from an older
  * version reaches only the current code. The same hash can be a page of
@@ -115,7 +115,7 @@ export const runKey = (run: FrameRun | undefined): Json => {
 };
 
 /** What core holds for one build of an App's page, read in one statement. */
-export interface Standing {
+export interface DeliveryState {
   /** What the App's data is to code core didn't serve (data-policy.ts). */
   output: OutputClass;
   /** Whether core marked the caller's build: code it served. */
@@ -128,8 +128,8 @@ export interface Standing {
   revocation: Revocation | null;
 }
 
-/** What `standingRead` reads, in one row. */
-interface StandingRow {
+/** What `deliveryStateQuery` reads, in one row. */
+interface DeliveryStateRow {
   output: OutputClass | null;
   opened: Revocation | null;
   current: Revocation | null;
@@ -143,10 +143,10 @@ const revocationOf = (app: string, version: SQL): SQL<Revocation | null> =>
 
 /**
  * What core holds for `build` of `app`, as a statement to batch with
- * others, read back with `standingFrom`; with no build (code core didn't
- * serve), only the current version's release counts.
+ * others, read back with `deliveryStateFrom`; with no build (code core
+ * didn't serve), only the current version's release counts.
  */
-export const standingRead = (
+export const deliveryStateQuery = (
   db: DrizzleD1Database,
   app: string,
   build?: FrameBuild
@@ -159,11 +159,11 @@ export const standingRead = (
     })
     .from(sql`(SELECT 1)`);
 
-/** The standing of `build` (none: code core didn't serve), from what `standingRead` read. */
-export const standingFrom = (
-  [row]: readonly StandingRow[],
+/** The delivery state of `build` (none: code core didn't serve), from what `deliveryStateQuery` read. */
+export const deliveryStateFrom = (
+  [row]: readonly DeliveryStateRow[],
   build: FrameBuild | undefined
-): Standing => ({
+): DeliveryState => ({
   output: row?.output ?? "sensitive",
   served: build !== undefined,
   revocation: row?.opened ?? row?.current ?? null,
@@ -173,15 +173,18 @@ export const standingFrom = (
  * What core holds now for `build` of `app`; with no build (code core
  * didn't serve), only the current version's release counts.
  */
-export const standingOf = async (
+export const deliveryStateOf = async (
   env: Env,
   app: AppId,
   build?: FrameBuild
-): Promise<Standing> =>
-  standingFrom(await standingRead(drizzle(env.DB), app, build), build);
+): Promise<DeliveryState> =>
+  deliveryStateFrom(
+    await deliveryStateQuery(drizzle(env.DB), app, build),
+    build
+  );
 
 /**
- * Whether code with that standing gets its App's data: never once the
+ * Whether code in that state gets its App's data: never once the
  * release it runs, or the App's current one, is out of force (`revoked`
  * by an admin, `blocked` for a package graph revoked as malware);
  * otherwise always when core served it, and when it didn't, only once an
@@ -191,7 +194,7 @@ export const deliveryOf = ({
   output,
   served,
   revocation,
-}: Standing): PageDelivery => {
+}: DeliveryState): PageDelivery => {
   if (revocation === "version") {
     return "revoked";
   }
@@ -202,7 +205,7 @@ export const deliveryOf = ({
 };
 
 /** Where a page was refused: what it asked, and at which check. */
-export interface Refused {
+interface DeliveryCheck {
   /** `open`, `call`, `runs`, …: the call of `PagesApi`. */
   operation: string;
   /**
@@ -225,10 +228,10 @@ const recordRefusal = async (
   by: Pick<Identity, "userId" | "staff">,
   app: AppId,
   build: FrameBuild | undefined,
-  standing: Standing,
-  { operation, stage }: Refused
+  state: DeliveryState,
+  { operation, stage }: DeliveryCheck
 ): Promise<void> => {
-  const reason = deliveryOf(standing);
+  const reason = deliveryOf(state);
   const refusal = canonicalJson([
     by.userId,
     build?.artifact ?? null,
@@ -254,21 +257,21 @@ const recordRefusal = async (
 /**
  * Whether `build` of `app` gets the App's data now, for a push, and if
  * not, why (`revoked` or `unreviewed`): a refusal is recorded. `read` is
- * what core holds now (`standingOf`), when its caller shares one read
+ * what core holds now (`deliveryStateOf`), when its caller shares one read
  * among several checks of the same build.
  */
-export const deliveryAt = async (
+export const checkDelivery = async (
   env: Env,
   by: Pick<Identity, "userId" | "staff">,
   app: AppId,
   build: FrameBuild | undefined,
-  at: Refused,
-  read?: Promise<Standing>
+  at: DeliveryCheck,
+  read?: Promise<DeliveryState>
 ): Promise<PageDelivery> => {
-  const standing = await (read ?? standingOf(env, app, build));
-  const delivery = deliveryOf(standing);
+  const state = await (read ?? deliveryStateOf(env, app, build));
+  const delivery = deliveryOf(state);
   if (delivery !== "open") {
-    await recordRefusal(env, by, app, build, standing, at);
+    await recordRefusal(env, by, app, build, state, at);
   }
   return delivery;
 };
@@ -276,7 +279,7 @@ export const deliveryAt = async (
 /**
  * Refuses, with `page.revoked`, `dependency.revoked` or
  * `page.unreviewed`, unless `build` of `app` gets the App's data now. The refusal is recorded first.
- * `standing` is what core holds now, when the call's admission read it
+ * `state` is what core holds now, when the call's admission read it
  * in the same request (call-admission.ts): not read again.
  */
 export const requireDelivery = async (
@@ -284,15 +287,15 @@ export const requireDelivery = async (
   by: Pick<Identity, "userId" | "staff">,
   app: AppId,
   build: FrameBuild | undefined,
-  at: Refused,
-  standing?: Standing
+  at: DeliveryCheck,
+  state?: DeliveryState
 ): Promise<void> => {
-  const held = standing ?? (await standingOf(env, app, build));
-  const delivery = deliveryOf(held);
+  const current = state ?? (await deliveryStateOf(env, app, build));
+  const delivery = deliveryOf(current);
   if (delivery === "open") {
     return;
   }
-  await recordRefusal(env, by, app, build, held, at);
+  await recordRefusal(env, by, app, build, current, at);
   if (delivery === "blocked") {
     throw dependencyErrors.create("dependency.revoked");
   }
@@ -308,23 +311,23 @@ export const requireDelivery = async (
  * release revoked, or data made `sensitive` again, while it ran keeps
  * both here. An error counts: the
  * App's own message travels in it (`app.failed`), and can hold what it
- * read. What `run` already changed stays changed. `admitted` is the
- * standing the call was admitted on, when its admission read it in the
- * same request (call-admission.ts): the check before `run` is decided on
- * it; the one after always reads again.
+ * read. What `run` already changed stays changed. `admittedState` is
+ * the delivery state the call was admitted on, when its admission read
+ * it in the same request (call-admission.ts): the check before `run` is
+ * decided on it; the one after always reads again.
  */
-export const delivering = async <Answer>(
+export const withDelivery = async <Answer>(
   env: Env,
   by: Pick<Identity, "userId" | "staff">,
   app: AppId,
   build: FrameBuild | undefined,
   operation: string,
   run: () => Promise<Answer>,
-  admitted?: Standing
+  admittedState?: DeliveryState
 ): Promise<Answer> => {
-  const before: Refused = { operation, stage: "admission" };
-  const after: Refused = { operation, stage: "delivery" };
-  await requireDelivery(env, by, app, build, before, admitted);
+  const before: DeliveryCheck = { operation, stage: "admission" };
+  const after: DeliveryCheck = { operation, stage: "delivery" };
+  await requireDelivery(env, by, app, build, before, admittedState);
   let answer: Answer;
   try {
     answer = await run();

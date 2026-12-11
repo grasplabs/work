@@ -26,8 +26,8 @@ import {
   packageTypesKept,
   preparePackageTypes,
 } from "../src/packages/build.ts";
+import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import { packageFileKey, packageFilesPrefix } from "../src/packages/files.ts";
-import { builderHoldMs } from "../src/packages/not-now.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -2150,7 +2150,7 @@ export default appTest(schema, {
       await failure(async () => await seal(fixture)),
     ];
     const askedDown = (await builds()) - start;
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ build: null });
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
@@ -2376,7 +2376,7 @@ export default appTest(schema, {
     let whileUp: number;
     let after: unknown;
     try {
-      vi.setSystemTime(Date.now() + builderHoldMs);
+      vi.setSystemTime(Date.now() + builderBackoffMs);
       await setBuilder({ build: null });
       const up = await asked();
       await reported(3);

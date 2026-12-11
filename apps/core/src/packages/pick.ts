@@ -144,7 +144,7 @@ export const createRangeMatcher = (
 };
 
 /** Like `meets`, but `*`/`""` only accept a prerelease when it is `latest`. */
-export const pickable = (
+export const isPickable = (
   version: string,
   range: string,
   taggedVersion: string | undefined,

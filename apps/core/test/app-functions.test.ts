@@ -19,7 +19,7 @@ import {
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import { deliveryOf, standingOf } from "../src/page-delivery.ts";
+import { deliveryOf, deliveryStateOf } from "../src/page-delivery.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -854,7 +854,7 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
       before,
       afterRevoked: await fromPage(opened.get, { noteId }),
       oldBuild: deliveryOf(
-        await standingOf(env, notes.app, {
+        await deliveryStateOf(env, notes.app, {
           artifact: "a".repeat(64),
           version: 1,
         })

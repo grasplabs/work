@@ -297,13 +297,13 @@ import {
  * What core said of this document (page-frame.ts): of the App's address's
  * page that forgets, only that, and Grasp's origin to tell.
  */
-interface Forgetting {
+interface ForgetConfig {
   readonly forget: true;
   readonly host: string;
 }
 
 /** What core said of a frame's document (page-frame.ts `pageFrameResponse`). */
-interface Framing {
+interface FrameConfig {
   readonly forget?: undefined;
   /** Grasp's own origin, the only one this document talks to. */
   readonly host: string;
@@ -374,7 +374,7 @@ for (const link of document.querySelectorAll('link[rel="modulepreload"]')) {
 const { apply, construct } = Reflect;
 
 /** Whether this browser enforces Trusted Types: one that parsed this string doesn't. */
-const enforced = ((): boolean => {
+const trustedTypesEnforced = ((): boolean => {
   try {
     document.createElement("div").innerHTML = "<b></b>";
     return false;
@@ -452,7 +452,7 @@ const promiseThen = Promise.prototype.then;
  * could have replaced; and as neither callback answers anything, that
  * promise settles without reading a `then` of anything either. A promise
  * the browser resolved with an object read that object's `then` already
- * (`posted` takes none so).
+ * (`postJson` takes none so).
  */
 const onSettled = <Value>(
   promise: Promise<Value>,
@@ -574,7 +574,7 @@ const markupAllowed = (text: string): boolean => {
   }
   return true;
 };
-if (enforced) {
+if (trustedTypesEnforced) {
   trustedTypes.createPolicy("default", {
     __proto__: null,
     createHTML: (text) => (markupAllowed(text) ? text : null),
@@ -997,8 +997,8 @@ lock(Document.prototype, "execCommand", {
     showUI: unknown,
     argument: unknown
   ): boolean {
-    const asked = toText(command);
-    const lower = apply(toLower, asked, []);
+    const commandName = toText(command);
+    const lower = apply(toLower, commandName, []);
     if (lower === "inserthtml") {
       return refuse();
     }
@@ -1010,7 +1010,7 @@ lock(Document.prototype, "execCommand", {
     if ((lower === "copy" || lower === "cut") && !actingHere()) {
       return false;
     }
-    return apply(execCommand, this, [asked, showUI, argument]);
+    return apply(execCommand, this, [commandName, showUI, argument]);
   },
 });
 // The files the page made addresses of (`URL.createObjectURL`), by
@@ -1018,12 +1018,12 @@ lock(Document.prototype, "execCommand", {
 // keeps them: what a download link of the page's saves. A `blob:` address
 // in a link is one of these, or no file of the page's own.
 const made = new Map<string, Blob>();
-const madeAt: (this: Map<string, Blob>, address: string) => Blob | undefined =
+const mapGet: (this: Map<string, Blob>, address: string) => Blob | undefined =
   Map.prototype.get;
-const keep = Map.prototype.set;
-const drop = Map.prototype.delete;
+const mapSet = Map.prototype.set;
+const mapDelete = Map.prototype.delete;
 const sizeOf = getterOf(Blob.prototype, "size");
-// What core lets a file the page made be (`Framing.madeFiles`), once the
+// What core lets a file the page made be (`FrameConfig.madeFiles`), once the
 // page runs: none before.
 let madeLimits: MadeFileLimits = { bytes: 0, nameLength: 0 };
 const { trim, indexOf } = String.prototype;
@@ -1046,7 +1046,7 @@ lock(URL, "createObjectURL", {
     try {
       // A blob's, a file's among them; a media source's isn't saved.
       sizeOf(object);
-      apply(keep, made, [address, object]);
+      apply(mapSet, made, [address, object]);
     } catch {
       // A media source.
     }
@@ -1063,7 +1063,7 @@ lock(URL, "revokeObjectURL", {
     }
     const text = toText(address[0]);
     apply(revokeObjectURL, Addresses, [text]);
-    apply(drop, made, [madeKey(text)]);
+    apply(mapDelete, made, [madeKey(text)]);
   },
 });
 /**
@@ -1094,7 +1094,7 @@ const downloadOf = (
     const href = apply(getAttribute, link, ["href"]);
     const name = apply(getAttribute, link, ["download"]);
     const target = apply(getAttribute, link, ["target"]);
-    const file = href === null ? undefined : apply(madeAt, made, [href]);
+    const file = href === null ? undefined : apply(mapGet, made, [href]);
     if (
       file === undefined ||
       name === null ||
@@ -1137,9 +1137,9 @@ let waiting: {
   readonly event: Event | null;
 } | null = null;
 const saveChannel = new Channel();
-const saveLater = port1Of(saveChannel);
-const savedLater = port2Of(saveChannel);
-apply(listen, savedLater, [
+const saveSender = port1Of(saveChannel);
+const saveReceiver = port2Of(saveChannel);
+apply(listen, saveReceiver, [
   "message",
   () => {
     const next = waiting;
@@ -1156,7 +1156,7 @@ apply(listen, savedLater, [
     ]);
   },
 ]);
-apply(startPort, savedLater, []);
+apply(startPort, saveReceiver, []);
 /**
  * Hands `download` to Grasp's page, which saves it for the person's act,
  * unless the page cancels the click it came on (`event`, none for a click
@@ -1165,7 +1165,7 @@ apply(startPort, savedLater, []);
 const save = (download: Download, event: Event | null): void => {
   canSave = false;
   waiting = { download, event };
-  apply(post, saveLater, [null]);
+  apply(post, saveSender, [null]);
 };
 apply(listen, window, [
   "click",
@@ -1356,20 +1356,20 @@ lock(EventTarget.prototype, "dispatchEvent", {
 const clipboard = "Clipboard" in window ? Clipboard.prototype : undefined;
 if (clipboard !== undefined) {
   const { writeText, write } = clipboard;
-  const unasked = (): DOMException =>
+  const writeRefusal = (): DOMException =>
     new Refusal(
       "A page writes to the clipboard only on the person's click.",
       "NotAllowedError"
     );
   // oxlint-disable-next-line eslint/require-await -- async to answer a rejected promise, as the browser's refusal is, by no `Promise` the page could have replaced
-  const unread = async function unread(): Promise<never> {
+  const refuseRead = async function refuseRead(): Promise<never> {
     throw new Refusal(
       "A page doesn't read the clipboard; the person pastes into it.",
       "NotAllowedError"
     );
   };
-  lock(clipboard, "readText", { writable: false, value: unread });
-  lock(clipboard, "read", { writable: false, value: unread });
+  lock(clipboard, "readText", { writable: false, value: refuseRead });
+  lock(clipboard, "read", { writable: false, value: refuseRead });
   lock(clipboard, "writeText", {
     writable: false,
     value: async function value(
@@ -1377,7 +1377,7 @@ if (clipboard !== undefined) {
       ...text: [unknown?]
     ): Promise<void> {
       if (!actingHere()) {
-        throw unasked();
+        throw writeRefusal();
       }
       // Called with nothing, refused as the browser refuses it.
       await apply(
@@ -1394,7 +1394,7 @@ if (clipboard !== undefined) {
       ...items: [unknown?]
     ): Promise<void> {
       if (!actingHere()) {
-        throw unasked();
+        throw writeRefusal();
       }
       // Called with nothing, refused as the browser refuses it.
       await apply(loose(write), this, items.length === 0 ? [] : [items[0]]);
@@ -1431,21 +1431,24 @@ const load = new URLSearchParams(location.search).get("load");
 // What core said of this document, read once and taken out of it, with
 // the value its open handed this script alone (`binding`, which the
 // entry shows): no code of the page's finds it in the document after.
-const said = document.querySelector("#page");
-// SAFETY: core writes it (page-frame.ts), as `Forgetting` or `Framing` say.
+const pageScript = document.querySelector("#page");
+// SAFETY: core writes it (page-frame.ts), as `ForgetConfig` or
+// `FrameConfig` say.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-const told = JSON.parse(said?.textContent ?? "") as Forgetting | Framing;
+const pageConfig = JSON.parse(pageScript?.textContent ?? "") as
+  | ForgetConfig
+  | FrameConfig;
 // Drop its prototype so optional fields (`build`, `binding`, `forget`)
 // never fall through to `Object.prototype`.
-Object.setPrototypeOf(told, null);
-said?.remove();
+Object.setPrototypeOf(pageConfig, null);
+pageScript?.remove();
 // What this tab's last document of the address named its window, which
 // the next one reads: never the last person's.
 window.name = "";
 // Its spent code goes from its own address as well.
-const opened = new URL(location.href);
-opened.searchParams.delete("code");
-history.replaceState(null, "", opened.href);
+const ownAddress = new URL(location.href);
+ownAddress.searchParams.delete("code");
+history.replaceState(null, "", ownAddress.href);
 
 /** The browser's own getter of the window's `name`, taken now. */
 const windowGetterOf = <Name extends keyof Window & string>(
@@ -1487,7 +1490,7 @@ const removeEntry = directory?.removeEntry;
  * of every kind but cookies, which script can't reach here: app-hosts.ts)
  * and calls `forgot` once it has, each part whether or not the rest
  * could: an App's address before a session not its own runs there
- * (`entering`). By what this script took as it started, arrays read by
+ * (`enter`). By what this script took as it started, arrays read by
  * index, and promises followed by `onSettled`: every part's throw or
  * rejection settles cleanly without hanging the wait. What a browser's
  * promise resolves with (a list of databases or caches, the storage's
@@ -1670,7 +1673,7 @@ const isRuntime = (value: unknown): value is FrameRuntime =>
  * The frame's start, for the build `bundle` names: what Grasp's page
  * hands it (`start`), the entry with its key, and the page's run.
  */
-const run = (bundle: Framing): void => {
+const runFrame = (bundle: FrameConfig): void => {
   madeLimits = bundle.madeFiles;
   // What the entry uses, taken before any code of the page's runs: none of
   // it read through a prototype the page's code could fill, nor one
@@ -1681,8 +1684,8 @@ const run = (bundle: Framing): void => {
   // theirs with the answer, the seal in it), no iterator, `in` or field
   // that isn't the object's own, and objects with no prototype, which
   // `JSON.stringify` reads no `toJSON` or field of the page's from.
-  const Asking = XMLHttpRequest;
-  const openAsking = loose(XMLHttpRequest.prototype.open);
+  const Xhr = XMLHttpRequest;
+  const openXhr = loose(XMLHttpRequest.prototype.open);
   const { setRequestHeader, send } = XMLHttpRequest.prototype;
   const statusOf = getterOf(XMLHttpRequest.prototype, "status");
   const answerOf = getterOf(XMLHttpRequest.prototype, "responseText");
@@ -1731,24 +1734,24 @@ const run = (bundle: Framing): void => {
    * Posts `body` to `address`, then calls `answered` with what an answer
    * of success holds, or `refused` for any other answer, or none.
    */
-  const posted = (
+  const postJson = (
     address: string,
     body: object,
     answered: (answer: unknown) => void,
     refused: () => void
   ): void => {
-    const asking = new Asking();
-    apply(listen, asking, [
+    const xhr = new Xhr();
+    apply(listen, xhr, [
       "loadend",
       () => {
-        const status = statusOf(asking);
+        const status = statusOf(xhr);
         if (status < 200 || status > 299) {
           refused();
           return;
         }
         let answer: unknown = null;
         try {
-          answer = apply(parse, null, [answerOf(asking)]);
+          answer = apply(parse, null, [answerOf(xhr)]);
         } catch {
           refused();
           return;
@@ -1756,9 +1759,9 @@ const run = (bundle: Framing): void => {
         answered(answer);
       },
     ]);
-    apply(openAsking, asking, ["POST", address]);
-    apply(setRequestHeader, asking, ["content-type", "application/json"]);
-    apply(send, asking, [apply(stringify, null, [body])]);
+    apply(openXhr, xhr, ["POST", address]);
+    apply(setRequestHeader, xhr, ["content-type", "application/json"]);
+    apply(send, xhr, [apply(stringify, null, [body])]);
   };
   /** Adds `node` to the document's head, or nothing without one. */
   const toHead = (node: Node): void => {
@@ -1767,8 +1770,8 @@ const run = (bundle: Framing): void => {
       apply(appendChild, head, [node]);
     }
   };
-  /** The build's own modules, asked for at once (see `entering`). */
-  const preloaded = (): void => {
+  /** The build's own modules, asked for at once (see `enter`). */
+  const preloadModules = (): void => {
     const { preload } = bundle;
     for (let at = 0; at < preload.length; at += 1) {
       const module = preload[at];
@@ -1793,18 +1796,18 @@ const run = (bundle: Framing): void => {
   // the document's links ask for the kit's: only now, with the address's
   // cookie.
   // Then `entered`, or `refused` where core doesn't let it in.
-  const entering = (
+  const enter = (
     key: string,
     entered: () => void,
     refused: () => void
   ): void => {
     if (bundle.entered) {
       markTab(!tabMarked());
-      preloaded();
+      preloadModules();
       entered();
       return;
     }
-    posted(
+    postJson(
       pageEnterPath,
       { __proto__: null, key, binding: bundle.binding },
       (answer) => {
@@ -1815,11 +1818,11 @@ const run = (bundle: Framing): void => {
             : undefined;
         forgetStorage(() => {
           markTab(true);
-          posted(
+          postJson(
             pageEnteredPath,
             { __proto__: null, seal, binding: bundle.binding },
             () => {
-              preloaded();
+              preloadModules();
               entered();
             },
             refused
@@ -1841,18 +1844,18 @@ const run = (bundle: Framing): void => {
     // later (a browser may run input before that message).
     let taken = false;
     const taskChannel = new Channel();
-    const taskEnd = port1Of(taskChannel);
-    const taskEnded = port2Of(taskChannel);
-    apply(listen, taskEnded, [
+    const taskSender = port1Of(taskChannel);
+    const taskReceiver = port2Of(taskChannel);
+    apply(listen, taskReceiver, [
       "message",
       () => {
         taken = false;
       },
     ]);
-    apply(startPort, taskEnded, []);
+    apply(startPort, taskReceiver, []);
     const endTask = (): void => {
       taken = true;
-      apply(post, taskEnd, [null]);
+      apply(post, taskSender, [null]);
     };
     const pressed = (event: Event): void => {
       if (!event.isTrusted) {
@@ -1923,23 +1926,29 @@ const run = (bundle: Framing): void => {
   // A card picture's frame (a preview build with two ports) stands its
   // clock still so the picture is the same each time: best effort, `Intl`,
   // `performance` and `Temporal` keep the real time.
-  const standStill = (): void => {
-    const Clock = Date;
+  const freezeClock = (): void => {
+    const RealDate = Date;
     const at = pictureMoment;
-    const Still = function Still(this: unknown, ...args: unknown[]): unknown {
+    const FrozenDate = function FrozenDate(
+      this: unknown,
+      ...args: unknown[]
+    ): unknown {
       return new.target === undefined
-        ? apply(Clock.prototype.toString, new Clock(at), [])
-        : construct(Clock, args.length === 0 ? [at] : args, new.target);
+        ? apply(RealDate.prototype.toString, new RealDate(at), [])
+        : construct(RealDate, args.length === 0 ? [at] : args, new.target);
     };
-    Still.prototype = Clock.prototype;
-    Still.now = () => at;
-    Still.parse = Clock.parse;
-    Still.UTC = Clock.UTC;
-    lock(Clock.prototype, "constructor", { value: Still, writable: false });
-    lock(window, "Date", { value: Still, writable: false });
+    FrozenDate.prototype = RealDate.prototype;
+    FrozenDate.now = () => at;
+    FrozenDate.parse = RealDate.parse;
+    FrozenDate.UTC = RealDate.UTC;
+    lock(RealDate.prototype, "constructor", {
+      value: FrozenDate,
+      writable: false,
+    });
+    lock(window, "Date", { value: FrozenDate, writable: false });
   };
   /** Runs the page, once let in with `key`; the page hears at once if not. */
-  const begin = (
+  const startPage = (
     key: string,
     generation: unknown,
     ports: readonly MessagePort[],
@@ -1950,7 +1959,7 @@ const run = (bundle: Framing): void => {
     const bridgePort = ports[0];
     // A picture's port, or none: as left out (the runtime's default).
     const picturePort = pictured ? ports[1] : undefined;
-    entering(
+    enter(
       key,
       () => {
         // Only once let in: its packages' stylesheets, which it imports
@@ -2017,7 +2026,7 @@ const run = (bundle: Framing): void => {
     apply(stopNow, event, []);
     apply(unlisten, window, ["message", start, true]);
     if (pictured) {
-      standStill();
+      freezeClock();
     }
     // Nobody acts in a picture.
     const acts = ports[0];
@@ -2025,9 +2034,9 @@ const run = (bundle: Framing): void => {
       reportActs(acts);
       saves = acts;
     }
-    begin(key, ownField(data, "generation"), ports, pictured);
+    startPage(key, ownField(data, "generation"), ports, pictured);
   };
-  if (enforced) {
+  if (trustedTypesEnforced) {
     // In the capture phase, before any other listener of this window's.
     apply(listen, window, ["message", start, true]);
   }
@@ -2052,7 +2061,7 @@ const run = (bundle: Framing): void => {
     },
   ]);
   page.postMessage(
-    { type: pageFrameReady, load, supported: enforced },
+    { type: pageFrameReady, load, supported: trustedTypesEnforced },
     bundle.host
   );
 };
@@ -2060,10 +2069,10 @@ const run = (bundle: Framing): void => {
 // The App's address's page that forgets (app-hosts.ts): this script, all
 // its locks in place, forgets what the address kept, says so, and runs
 // nothing else.
-if (told.forget === true) {
+if (pageConfig.forget === true) {
   forgetStorage(() => {
-    page.postMessage(pageFrameForgotten, told.host);
+    page.postMessage(pageFrameForgotten, pageConfig.host);
   });
 } else {
-  run(told);
+  runFrame(pageConfig);
 }

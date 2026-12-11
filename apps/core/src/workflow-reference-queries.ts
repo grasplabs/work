@@ -161,7 +161,7 @@ export const isWorkflowQueryPath = (contractId: string): boolean =>
  * Whether `contractId` names a query a decision's change may change for
  * people other than its run's: the decision queries, and `run`, which a
  * reviewer reads only while one of its decisions asks them
- * (page-workflows.ts, `seenRun`).
+ * (page-workflows.ts, `visibleRun`).
  */
 export const isDecisionQueryPath = (contractId: string): boolean => {
   const name = queryOf(contractId)?.name;

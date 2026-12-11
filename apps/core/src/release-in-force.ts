@@ -21,7 +21,7 @@ import { inForce } from "./packages/approvals.ts";
 // for nobody any more: revoked as malware (packages/rescan.ts). An
 // admin's revocation is for good; a graph is in force again once it is
 // approved again. One SQL test decides it (`releaseRevocationSql`): read for one
-// release (`releaseStandingRead`, then `requireInForceIn`), or held in the
+// release (`releaseRevocationRead`, then `requireInForceIn`), or held in the
 // statement that acts on it (`releaseInForceSql`). A build of a draft or
 // a preview, which has no release, is decided by the same test of its
 // graphs (`bundlesRevoked`). No gate reads either fact on its own. Its
@@ -65,7 +65,7 @@ export const releaseRevocationSql = (row: SQL): SQL<Revocation | null> =>
  * sealed. `version` may be SQL, as an App's current version is read by
  * the batch itself. Decided by `requireInForceIn`.
  */
-export const releaseStandingRead = (
+export const releaseRevocationRead = (
   db: DrizzleD1Database,
   app: string,
   version: number | SQL
@@ -84,7 +84,7 @@ export const releaseStandingRead = (
     .limit(1);
 
 /**
- * The row of a release `releaseStandingRead` read (or a read that selects
+ * The row of a release `releaseRevocationRead` read (or a read that selects
  * `releaseRevocationSql` the same way), refused unless the release is in
  * force: `version.not_sealed` for a version never sealed,
  * `version.revoked` once an admin revoked it, `dependency.revoked` once a
@@ -111,7 +111,7 @@ export const requireInForce = async (
   app: string,
   version: number
 ): Promise<void> => {
-  requireInForceIn(await releaseStandingRead(drizzle(env.DB), app, version));
+  requireInForceIn(await releaseRevocationRead(drizzle(env.DB), app, version));
 };
 
 /**
@@ -125,8 +125,8 @@ export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
     WHERE in_force.app_id = ${app} AND in_force.version = ${version}
       AND ${releaseRevocationSql(sql.raw("in_force"))} IS NULL)`;
 
-/** Where a file a frame loads stands now (`servedStanding`). */
-export type Standing = "revoked" | "unheld" | "moved" | "served";
+/** Where a file a frame loads stands now (`readFileStatus`). */
+export type FileStatus = "revoked" | "unheld" | "moved" | "served";
 
 /**
  * What a frame's file is served as of (page-frame.ts): the package graph
@@ -176,26 +176,26 @@ const heldInForceSql = (app: string, sha256: string, also: SQL): SQL =>
  * App none of whose releases was revoked for a graph reads no manifest.
  */
 const pagesRevokedSql = (app: string, pages: string): SQL => {
-  const sealsPages = namesArtifact(
+  const manifestHasPages = namesArtifact(
     sql.raw("sealed.manifest"),
     sql`json_extract(named.value, '$.path') = ${pages}`
   );
   return sql`(EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
       WHERE sealed.app_id = ${app}
         AND ${releaseRevocationSql(sql.raw("sealed"))} = 'dependency'
-        AND ${sealsPages})
+        AND ${manifestHasPages})
     AND NOT EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
       WHERE sealed.app_id = ${app}
         AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL
-        AND ${sealsPages}))`;
+        AND ${manifestHasPages}))`;
 };
 
 /**
  * Whether the file `from` names is out of force for a package graph
- * (`servedStandingRead`), as SQL: once its graph is in force for nobody,
+ * (`fileStatusRead`), as SQL: once its graph is in force for nobody,
  * and a published build's file, its packages' too, once its page build is.
  */
-const revokedSql = (
+const fileRevokedSql = (
   app: string,
   { graph, released, asset }: ServedFrom
 ): SQL<number> => {
@@ -211,8 +211,11 @@ const revokedSql = (
     : sql<number>`(${graphRevoked} OR ${pagesRevokedSql(app, pages)})`;
 };
 
-/** Whether a release of App `app` in force holds the file `from` names (`servedStandingRead`), as SQL. */
-const heldSql = (app: string, { released, asset }: ServedFrom): SQL<number> => {
+/** Whether a release of App `app` in force holds the file `from` names (`fileStatusRead`), as SQL. */
+const fileHeldSql = (
+  app: string,
+  { released, asset }: ServedFrom
+): SQL<number> => {
   if (released !== undefined) {
     return sql<number>`${heldInForceSql(app, released.sha256, sql`1`)}`;
   }
@@ -245,11 +248,11 @@ const heldSql = (app: string, { released, asset }: ServedFrom): SQL<number> => {
  * and a later release sealed it again); for a published build's asset,
  * `unheld` unless such a release seals the very page build it is asked
  * for and keeps it at a path of its type, as its manifest names them;
- * else `served`. Decided by `standingOf`. A release's artifacts stay for
+ * else `served`. Decided by `fileStatusOf`. A release's artifacts stay for
  * good, revoked or not, so this, not their presence, ends what a revoked
  * release served.
  */
-export const servedStandingRead = (
+export const fileStatusRead = (
   db: DrizzleD1Database,
   app: string,
   from: ServedFrom
@@ -258,8 +261,8 @@ export const servedStandingRead = (
     .select({
       // Each named apart: a batch reads a row's columns by their names, and
       // a draft's file's two `1`s would be one.
-      revoked: revokedSql(app, from).as("revoked"),
-      held: heldSql(app, from).as("held"),
+      revoked: fileRevokedSql(app, from).as("revoked"),
+      held: fileHeldSql(app, from).as("held"),
       current: (from.released === undefined
         ? sql<number>`1`
         : sql<number>`EXISTS (SELECT 1 FROM ${sdkArtifacts} AS stored
@@ -269,12 +272,12 @@ export const servedStandingRead = (
     })
     .from(sql`(SELECT 1)`);
 
-/** Where a file stands, from what `servedStandingRead` read. */
-export const standingOf = ([row]: readonly {
+/** Where a file stands, from what `fileStatusRead` read. */
+export const fileStatusOf = ([row]: readonly {
   revoked: number;
   held: number;
   current: number;
-}[]): Standing => {
+}[]): FileStatus => {
   if (row?.revoked !== 0) {
     return "revoked";
   }
@@ -284,13 +287,13 @@ export const standingOf = ([row]: readonly {
   return row.current === 1 ? "served" : "moved";
 };
 
-/** Where a file of App `app` served as of `from` stands now (`servedStandingRead`), read alone. */
-export const servedStanding = async (
+/** Where a file of App `app` served as of `from` stands now (`fileStatusRead`), read alone. */
+export const readFileStatus = async (
   env: Pick<Env, "DB">,
   app: string,
   from: ServedFrom
-): Promise<Standing> =>
-  standingOf(await servedStandingRead(drizzle(env.DB), app, from));
+): Promise<FileStatus> =>
+  fileStatusOf(await fileStatusRead(drizzle(env.DB), app, from));
 
 /**
  * Whether any of `graphs`, the approved package graphs a build of a draft

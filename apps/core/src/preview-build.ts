@@ -172,7 +172,7 @@ export const stagedPreview = async (
  * forgotten too: the preview couldn't be built now, which is never the
  * App's own doing.
  */
-export const withPackageFilesAgain = async <T>(
+export const withPackageFileRetry = async <T>(
   env: Env,
   attempt: () => Promise<T>
 ): Promise<T> => {

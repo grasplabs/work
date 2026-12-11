@@ -54,7 +54,7 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
-import { delivering } from "./page-delivery.ts";
+import { withDelivery } from "./page-delivery.ts";
 import { requireInForce } from "./release-in-force.ts";
 import { routeMember } from "./staff-audit.ts";
 
@@ -87,7 +87,7 @@ import { routeMember } from "./staff-audit.ts";
 //   release: the address's cookie's session is read on every request
 //   (app-hosts.ts), the role checked, the release of the App's current
 //   version checked not revoked, and the request runs inside
-//   `delivering`, which checks the marked build still gets the App's
+//   `withDelivery`, which checks the marked build still gets the App's
 //   data before and after. A download decides
 //   again, before every chunk, whether the reader may read the file now
 //   (their roles, the records holding it, its tombstone) and the build
@@ -97,8 +97,8 @@ import { routeMember } from "./staff-audit.ts";
 //   resource's operation (`upload`, `read` or `delete`) in the sealed
 //   release's `permission.files` declaration, never in what the request says.
 // - A flood: each request but a chunk counts against the person's
-//   requests of the App's pages (`admitted`); each chunk against a
-//   chunk budget of its own (`AppHost.admitChunk`), charged before it is
+//   requests of the App's pages (`AppHost.admitRequest`); each chunk
+//   against a chunk budget of its own (`AppHost.admitChunk`), charged before it is
 //   read or anything is looked up, a refused or repeated one too. What is
 //   kept is bounded by the store's quotas (file-host.ts, `begin`).
 // - A chunk larger than it says, or other bytes than it says: the body is
@@ -315,7 +315,10 @@ const sha256Of = async (bytes: Uint8Array): Promise<string> =>
  * its size and hash, and bytes of its type (text all UTF-8, no NUL).
  * Read one chunk at a time, in order.
  */
-const verify = async (env: Env, upload: Publishable): Promise<boolean> => {
+const verifyUpload = async (
+  env: Env,
+  upload: Publishable
+): Promise<boolean> => {
   const digest = new crypto.DigestStream("SHA-256");
   const writer = digest.getWriter();
   const text = new TextCheck();
@@ -387,7 +390,7 @@ const contentTypeOf = (type: FileType): string =>
  * it, not revoked, declaring `resource` as files with `operation`; and
  * its store. Refused otherwise, as each check says.
  */
-const resolved = async (
+const filesAccess = async (
   env: Env,
   person: Identity,
   app: AppId,
@@ -470,7 +473,7 @@ export const requireSaveable = async (
     named.resource
   );
   const file = fileErrors.parse("file.invalid", fileIdSchema, named.file);
-  const { release, version, storeId, stub } = await resolved(
+  const { release, version, storeId, stub } = await filesAccess(
     env,
     person,
     app,
@@ -655,7 +658,7 @@ const receiveChunk = async (
 };
 
 /** Checks an upload whose chunks all arrived, and publishes it if it passes. */
-const finish = async (
+const finishUpload = async (
   { env, storeId, stub, principal, staff, resource }: Channel,
   file: string
 ): Promise<UploadState> => {
@@ -665,7 +668,7 @@ const finish = async (
   }
   let verified: boolean;
   try {
-    verified = await verify(env, upload);
+    verified = await verifyUpload(env, upload);
   } catch (error) {
     // The check couldn't say: the next finish checks again at once.
     try {
@@ -813,7 +816,7 @@ const contentResponse = async (
 };
 
 /** Answers `asked` on `channel`. */
-const answer = async (
+const channelResponse = async (
   channel: Channel,
   asked: FileRequest
 ): Promise<Response> => {
@@ -851,7 +854,7 @@ const answer = async (
     }
     case "finish": {
       return Response.json(
-        await within(async () => await finish(channel, asked.file))
+        await within(async () => await finishUpload(channel, asked.file))
       );
     }
     case "describe": {
@@ -943,11 +946,12 @@ export const appFileResponse = async (
     const within = async <Answer>(
       work: () => Promise<Answer>
     ): Promise<Answer> =>
-      await delivering(env, person, app, build, "file", work);
+      await withDelivery(env, person, app, build, "file", work);
     const { release, version, storeId, stub } = await within(
-      async () => await resolved(env, person, app, resource, operationOf(asked))
+      async () =>
+        await filesAccess(env, person, app, resource, operationOf(asked))
     );
-    return await answer(
+    return await channelResponse(
       {
         env,
         request,

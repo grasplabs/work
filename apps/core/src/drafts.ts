@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Acting } from "./auth/identity.ts";
 import type { StageFields } from "./build-stages.ts";
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
-import { targetTypes } from "./draft-store.ts";
+import { applyChanges, targetTypes } from "./draft-store.ts";
 import type { ChatWriter, DraftState } from "./draft-store.ts";
 import { appPreview } from "./durable-objects.ts";
 
@@ -158,14 +158,7 @@ export const filesOf = async (
     base === null
       ? new Map<string, string>()
       : await kind.versionFiles(env, id, base);
-  for (const [path, content] of Object.entries(changes)) {
-    if (content === null) {
-      files.delete(path);
-    } else {
-      files.set(path, content);
-    }
-  }
-  return files;
+  return applyChanges(files, Object.entries(changes));
 };
 
 /**
