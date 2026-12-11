@@ -3777,9 +3777,10 @@ describe(AppWorkspace, () => {
       },
       undefined,
       async () =>
-        await Promise.resolve(
-          draftOf("invoice-desk", ["schema.ts", "functions/invoices.ts"])
-        ),
+        await Promise.resolve({
+          ...draftOf("invoice-desk", ["schema.ts", "functions/invoices.ts"]),
+          base: null,
+        }),
       undefined,
       async () => await Promise.resolve(changesOf())
     );
@@ -3846,10 +3847,10 @@ describe(AppWorkspace, () => {
     markMade("invoice-desk");
     const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
-    let draft: Draft = draftOf("invoice-desk", [
-      "schema.ts",
-      "functions/invoices.ts",
-    ]);
+    let draft: Draft = {
+      ...draftOf("invoice-desk", ["schema.ts", "functions/invoices.ts"]),
+      base: null,
+    };
     let send: ((update: ChatUpdate) => void) | undefined;
     await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -3880,6 +3881,7 @@ describe(AppWorkspace, () => {
         "functions/invoices.ts",
         "src/routes/index.tsx",
       ]),
+      base: null,
       revision: 2,
     };
     await act(async () => {
@@ -3988,6 +3990,93 @@ describe(AppWorkspace, () => {
         },
       });
       await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      settingUp: says("Setting up"),
+      frame: document.querySelector("iframe") !== null,
+    }).toStrictEqual({ settingUp: false, frame: true });
+  });
+
+  it("still previews an unpublished blueprint App when its draft only changes schema or server files", async () => {
+    onTestFinished(() => {
+      forgetActiveChats();
+    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-blueprint-schema-only",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      // Blueprint Apps have currentVersion: null with draft.base === 1 (version 1 holds pages).
+      async () =>
+        await Promise.resolve({
+          ...draftOf("invoice-desk", ["schema.ts"]),
+          base: 1,
+        }),
+      undefined,
+      async () => await Promise.resolve(changesOf())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+
+    expect({
+      noPages: says("No pages yet"),
+      frame: document.querySelector("iframe") !== null,
+    }).toStrictEqual({ noPages: false, frame: true });
+  });
+
+  it("treats a decided step call as no longer waiting, leaving set-up once running stops", async () => {
+    onTestFinished(() => {
+      forgetActiveChats();
+    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-step-decided",
+      async (_chat, _after, received) => {
+        received({
+          messages: [],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+          waits: {
+            at: 1,
+            waiting: [
+              {
+                kind: "step",
+                item: {
+                  step: "step-1",
+                  calls: [{ id: "call-1", state: "done" }],
+                },
+              },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () =>
+        await Promise.resolve({
+          ...draftOf("invoice-desk", ["src/routes/index.tsx"]),
+          base: null,
+        }),
+      undefined,
+      async () => await Promise.resolve(changesOf())
+    );
+    await act(async () => {
+      await core.reached;
     });
     await settled();
 

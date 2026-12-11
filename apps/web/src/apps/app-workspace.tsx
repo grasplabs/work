@@ -536,9 +536,10 @@ const hasDraftPage = (draft: Draft): boolean => {
   );
 };
 
-/** Whether an unpublished App has no page files to preview yet. */
+/** Whether an unpublished App has no page files to preview yet (never for a blueprint draft whose base version holds pages). */
 const hasNoPage = (app: App, draft: Draft): boolean =>
-  app.currentVersion === null && (draft.revision === 0 || !hasDraftPage(draft));
+  app.currentVersion === null &&
+  (draft.revision === 0 || (draft.base === null && !hasDraftPage(draft)));
 
 /**
  * An App with no page yet: Grasp building it, or, before anything was

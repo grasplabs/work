@@ -19579,7 +19579,7 @@ msgstr "Diese App hat Fehler und kann daher nicht veröffentlicht werden. Bitten
 
 #: src/apps/app-workspace.tsx
 msgid "This App has no pages yet. Tell Grasp in the chat when you're ready to build them."
-msgstr "Diese App hat noch keine Seiten. Sag Grasp im Chat Bescheid, wenn sie gebaut werden sollen."
+msgstr "Diese App hat noch keine Seiten. Sagen Sie Grasp im Chat Bescheid, wenn die Seiten gebaut werden sollen."
 
 #: src/apps/app-page.tsx
 msgid "This App has nothing to open yet."
@@ -21712,7 +21712,7 @@ msgstr "Wartet auf Sie"
 #: src/apps/app-workspace.tsx
 #: src/frame/setting-up.tsx
 msgid "Waiting for your answer in the chat."
-msgstr "Wartet auf deine Antwort im Chat."
+msgstr "Wartet auf Ihre Antwort im Chat."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"

@@ -115,7 +115,7 @@ export const sourceCode: CodeFolder = {
 };
 
 /** Whether `path` is one of the App's pages: a file route under `src/routes/`. */
-export const isPageFile = (path: string): boolean => isAppPageFile(path);
+export const isPageFile = isAppPageFile;
 
 /** The root route, TanStack's `__root.tsx`: the layout every page renders in. */
 export const rootPage = `${pagesFolder}__root.tsx`;
