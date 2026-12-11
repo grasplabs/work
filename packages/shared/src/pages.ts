@@ -21,47 +21,6 @@ import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 // and role on every call; the frame asks Grasp's page only for what is
 // the page's alone (its bridge).
 
-/**
- * The WebRTC interfaces that open a peer connection: the one way out of a
- * page's frame its policy doesn't close (core's security-headers.ts).
- * The compiler refuses them in a page (no-peer-connections), and the
- * frame's bootstrap takes them away before the page's code runs (core's
- * page-frame.ts).
- */
-export const pagePeerInterfaces: readonly string[] = [
-  "RTCPeerConnection",
-  "webkitRTCPeerConnection",
-  "mozRTCPeerConnection",
-  "RTCDataChannel",
-  "RTCIceTransport",
-  "RTCDtlsTransport",
-  "RTCSctpTransport",
-];
-
-/**
- * Elements that hold a document of their own, and with it a realm with
- * its own WebRTC and network: refused in a page, as
- * `pagePeerInterfaces` are, by their local names.
- */
-export const pageNestedDocuments: readonly string[] = [
-  "iframe",
-  "frame",
-  "object",
-  "embed",
-  "fencedframe",
-  "portal",
-];
-
-/** The interfaces of `pageNestedDocuments`, as a browser names them. */
-export const pageNestedInterfaces: readonly string[] = [
-  "HTMLIFrameElement",
-  "HTMLFrameElement",
-  "HTMLObjectElement",
-  "HTMLEmbedElement",
-  "HTMLFencedFrameElement",
-  "HTMLPortalElement",
-];
-
 /** A page's code as core built it: the SHA-256, in hex, of what a frame is handed. */
 export const artifactSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -96,11 +55,14 @@ export {
   pageLiveProtocol,
   pageLimits,
   pageModulePath,
+  pageNestedDocuments,
+  pageNestedInterfaces,
   pageEnterPath,
   pageEnteredPath,
   pageOpenPath,
   pageProblemsPath,
   pageRenewPath,
+  pagePeerInterfaces,
   pageSandbox,
   pageSignedOutPath,
   streamCallActions,

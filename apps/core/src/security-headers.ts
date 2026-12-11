@@ -104,7 +104,7 @@ export const isDocsPath = (pathname: string): boolean =>
  *
  * - `sandbox` (`pageSandbox`) holds even when it is opened on its own,
  *   not framed: no popups, no top-level navigation. It follows no link
- *   either (page-frame.ts): WebKit connected to the host of a clicked
+ *   either (frame/bootstrap.ts): WebKit connected to the host of a clicked
  *   link to a new tab it then refused.
  * - Scripts only from those: no `'unsafe-inline'` (so no inline script
  *   or event handler the page writes into its page), no `data:` or
@@ -167,13 +167,13 @@ export const isDocsPath = (pathname: string): boolean =>
  * browsers that come to enforce it, changes nothing yet. Chromium and
  * WebKit send a TURN server of the page's choosing packets. So the
  * frame closes it itself, before any of the page's code runs
- * (page-frame.ts): its WebRTC interfaces are taken away, and the page
+ * (frame/bootstrap.ts): its WebRTC interfaces are taken away, and the page
  * can make no document of its own, the only place WebRTC (or a network
  * this policy doesn't govern) could come back from. That rests on this
  * policy: Trusted Types with one policy allowed, `default`, which the
  * bootstrap makes before any of the page's code runs, so the page can
  * make no other. Every sink of the HTML parser hands it the string, and
- * it refuses markup that names a nested document or a link (page-frame.ts
+ * it refuses markup that names a nested document or a link (frame/bootstrap.ts
  * says exactly what), so no markup becomes a nested document, and the
  * bootstrap closes the ways that don't parse markup. A browser that
  * doesn't enforce Trusted Types is told so, and runs no page. The pages'
@@ -221,7 +221,7 @@ export const pageFramePolicy = ({
     "frame-ancestors": ancestor ?? "'none'",
     // Every sink of the HTML parser takes a string only through the
     // bootstrap's `default` policy, and the page may make no other: it
-    // can't write markup into a nested document (page-frame.ts).
+    // can't write markup into a nested document (frame/bootstrap.ts).
     // `webrtc 'block'` is the standard's word on WebRTC, which no browser
     // we test enforces yet.
     "require-trusted-types-for": "'script'",

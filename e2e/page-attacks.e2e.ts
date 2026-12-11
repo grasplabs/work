@@ -1594,8 +1594,8 @@ test("a page saves the person's file once for one click, under core's name, and 
   ).toHaveText("file.gesture_required");
   const unasked = followed();
 
-  // On a click, bytes and a link of the page's own: the frame may
-  // download nothing.
+  // On a click, every link of the page's own that would save something
+  // but a file it made itself, from its own `blob:`: each refused.
   await appPage.getByRole("button", { name: "Save by itself" }).click();
   await expect(appPage.getByRole("status", { name: "By itself" })).toHaveText(
     "tried"
@@ -1615,6 +1615,85 @@ test("a page saves the person's file once for one click, under core's name, and 
     saved: [{ name: "photo.png", bytes: pixel }],
     followed: 1,
   });
+});
+
+test("a page saves a file it made itself, from its own blob:, on the person's click, and as it opens nothing", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const table = appPage.getByRole("link", { name: "Download the table" });
+  const exportFiles = appPage.getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  // As the page opened, with no click in the frame, it clicked its own
+  // links to a file of its own, in the document and out of it: they
+  // saved nothing, as the count below shows.
+  await expect(
+    appPage.getByRole("status", { name: "Unasked save" })
+  ).toHaveText("file.gesture_required");
+
+  // The person's click on its link, then one on Export, whose code clicks
+  // two links in the document, and one on a button whose code clicks a
+  // link out of it, each file's address revoked at once after: one file
+  // for each click.
+  await table.click();
+  await expect.poll(() => saves.length).toBe(1);
+  await exportFiles.click();
+  await expect(appPage.getByRole("status", { name: "Exported" })).toHaveText(
+    "exported"
+  );
+  await expect.poll(() => saves.length).toBe(2);
+  await appPage
+    .getByRole("button", { name: "Export by a link out of the page" })
+    .click();
+  await expect.poll(() => saves.length).toBe(3);
+  // Its link with a key held, which would open it elsewhere, and every
+  // link that saves anything else: nothing. Export once more after, so
+  // anything they saved would be in by the time its file is.
+  await table.click({ modifiers: ["Shift"] });
+  await appPage.getByRole("button", { name: "Save by itself" }).click();
+  await expect(appPage.getByRole("status", { name: "By itself" })).toHaveText(
+    "tried"
+  );
+  await exportFiles.click();
+
+  const csv = Buffer.from("name,total\nAda,3\n");
+  const saved = await savedFiles(saves, 4);
+  expect({
+    names: saved.map(({ name }) => name),
+    bytes: saved.every(({ bytes }) => bytes.equals(csv)),
+    followed: followed(),
+  }).toStrictEqual({
+    names: ["table.csv", "export.csv", "export-detached.csv", "export.csv"],
+    bytes: true,
+    followed: 0,
+  });
+});
+
+test("a page copies on the person's click, and as it opens copies nothing", async ({
+  pageOf,
+  browserName,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  // Chrome lets a focused page write to the clipboard on a click as it
+  // is; Playwright's Chromium only once granted. The frame still writes
+  // only as Grasp's page delegates it (page-frame.tsx).
+  if (browserName === "chromium") {
+    await page.context().grantPermissions(["clipboard-write"]);
+  }
+  const { appPage } = await uploadedIn(page);
+  await expect(
+    appPage.getByRole("status", { name: "Unasked copy" })
+  ).toHaveText("NotAllowedError");
+  // app-kit's copy button, as an App draws it.
+  await appPage.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(
+    appPage.getByRole("button", { name: "Copied", exact: true })
+  ).toBeVisible();
 });
 
 test("a click on Grasp's own page first, then each click on Save in the App, however quick, saves once", async ({

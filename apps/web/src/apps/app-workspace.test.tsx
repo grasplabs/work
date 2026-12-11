@@ -2032,7 +2032,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("previews the App's draft in a sandboxed frame", async () => {
+  it("previews the App's draft in a sandboxed frame, which may write to the clipboard and never read it", async () => {
     const core = new PreviewingCore();
     socketsTo(core);
     await opened(
@@ -2050,6 +2050,7 @@ describe(AppWorkspace, () => {
       frame: {
         title: frame?.getAttribute("title"),
         sandbox: frame?.getAttribute("sandbox"),
+        allow: frame?.getAttribute("allow"),
       },
       // What the frame asked core to build: the draft's preview, which core
       // builds from the App's latest version while the draft changes
@@ -2059,6 +2060,8 @@ describe(AppWorkspace, () => {
       frame: {
         title: "Your version of the App",
         sandbox: pageSandbox,
+        // It may write to the clipboard, never read it.
+        allow: "clipboard-write",
       },
       asked: [["invoice-desk"]],
     });

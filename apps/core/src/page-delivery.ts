@@ -33,7 +33,7 @@ import type { Revocation } from "./release-in-force.ts";
 // granted the App (permissions.ts). It can't send what it read anywhere
 // else: WebRTC, the one way out no directive closes, is taken from the
 // frame before the page runs, and the page can make no nested document to
-// find it, or a network, in (page-frame.ts, security-headers.ts). Nor can
+// find it, or a network, in (frame/bootstrap.ts, security-headers.ts). Nor can
 // it post it to another window: the page keeps no handle on a site that
 // opened it (its opener policy), and a message from any window but the
 // page or the frame itself never reaches a page, so another App's frame

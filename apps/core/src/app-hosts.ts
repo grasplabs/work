@@ -200,7 +200,7 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 // - A worker that would keep serving its own code after the App changed:
 //   no script is answered to a service worker's request.
 // - Script setting a cookie for the whole domain the Apps share: the
-//   frame's bootstrap locks `document.cookie` (page-frame.ts), and core
+//   frame's bootstrap locks `document.cookie` (frame/bootstrap.ts), and core
 //   writes only this host's.
 
 /** What a frame's one-time code opens, kept in the App's object (app.ts). */

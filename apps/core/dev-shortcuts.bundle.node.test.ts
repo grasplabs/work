@@ -125,6 +125,7 @@ describe("a local stack's code, bundled as core ships", () => {
     "#blueprints-digest",
     "#agent-docs",
     "#seal-code",
+    "#frame-bootstrap",
   ];
 
   const alias = Object.fromEntries(built.map((key) => [key, builtModule]));

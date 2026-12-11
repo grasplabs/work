@@ -31,7 +31,7 @@ import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { linkOpener, openOutside, refuseLinks } from "./page-links.ts";
 import type { LinkOpener } from "./page-links.ts";
-import { fileSaves } from "./page-saves.ts";
+import { fileSaves, madeFileSaves } from "./page-saves.ts";
 import type { FileSaves } from "./page-saves.ts";
 import { takeEarlyOpen } from "./preview-opens.ts";
 import type { PreviewOpening } from "./preview-opens.ts";
@@ -769,7 +769,10 @@ const runFrame = <Bundle extends FrameCode>(
         // asked after it (frame-acts.ts): read before the bridge is.
         const { port1, port2 } = new MessageChannel();
         const acts = frameActs(port1, window);
-        cleanups.push(acts.close);
+        // A file the App's page made itself, which the bootstrap hands
+        // on the same port for a click on its download link: saved for
+        // the person's act there, as the App's files are (page-saves.ts).
+        cleanups.push(acts.close, madeFileSaves(port1, acts.gesture));
         // A save or a link asked for by the person in this frame: their
         // act there, which is the proof (frame-acts.ts).
         const connected = source.connect(link, bundle, refused, cleanups, {

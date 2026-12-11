@@ -28,6 +28,47 @@ export const pageEnterPath = "/_grasp/enter";
 export const pageEnteredPath = "/_grasp/entered";
 
 /**
+ * The WebRTC interfaces that open a peer connection: the one way out of a
+ * page's frame its policy doesn't close (core's security-headers.ts).
+ * The compiler refuses them in a page (no-peer-connections), and the
+ * frame's bootstrap takes them away before the page's code runs (core's
+ * frame/bootstrap.ts).
+ */
+export const pagePeerInterfaces: readonly string[] = [
+  "RTCPeerConnection",
+  "webkitRTCPeerConnection",
+  "mozRTCPeerConnection",
+  "RTCDataChannel",
+  "RTCIceTransport",
+  "RTCDtlsTransport",
+  "RTCSctpTransport",
+];
+
+/**
+ * Elements that hold a document of their own, and with it a realm with
+ * its own WebRTC and network: refused in a page, as
+ * `pagePeerInterfaces` are, by their local names.
+ */
+export const pageNestedDocuments: readonly string[] = [
+  "iframe",
+  "frame",
+  "object",
+  "embed",
+  "fencedframe",
+  "portal",
+];
+
+/** The interfaces of `pageNestedDocuments`, as a browser names them. */
+export const pageNestedInterfaces: readonly string[] = [
+  "HTMLIFrameElement",
+  "HTMLFrameElement",
+  "HTMLObjectElement",
+  "HTMLEmbedElement",
+  "HTMLFencedFrameElement",
+  "HTMLPortalElement",
+];
+
+/**
  * The sandbox an App's page runs in, as its frame (the frontend's
  * page-frame.tsx) and its document's policy (core's security-headers.ts)
  * both give it: scripts, its own origin (the App's address, apart from
@@ -36,8 +77,9 @@ export const pageEnteredPath = "/_grasp/entered";
  * printing. No popups and no navigating the top: a page's window opens
  * nothing and sends Grasp's page nowhere. No downloads: the browser
  * saves nothing the page's code starts, whatever it builds or follows;
- * Grasp's page saves the App's files for it, on the person's click
- * (the frontend's page-saves.ts).
+ * Grasp's page saves for it, on the person's click: the App's files
+ * (the frontend's page-saves.ts), and a file the page made itself, which
+ * the frame's bootstrap hands it (core's frame/bootstrap.ts).
  */
 export const pageSandbox =
   "allow-scripts allow-same-origin allow-forms allow-modals";
@@ -342,7 +384,7 @@ export const pageFrameMessage = "grasp:page";
 
 /**
  * Where a card picture's frame stands its clock, so every picture shows
- * the same moment (core's page-frame.ts).
+ * the same moment (core's frame/bootstrap.ts).
  */
 export const pictureMoment = Date.UTC(2026, 2, 16, 9, 30);
 

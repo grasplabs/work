@@ -4,13 +4,14 @@ import { fileErrors } from "@grasp-os/shared/app-files";
 import { toast } from "@grasp-os/ui/components/toast";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { fileSaves } from "./page-saves.ts";
+import { fileSaves, madeFileSaves } from "./page-saves.ts";
 
 // A running App's saves, as the page makes them (page-saves.ts): only
 // for the person's click, from the address core answered, each through a
-// hidden frame of the page's own that lives as long as the App's frame.
-// Whether the browser then saves is e2e/page-attacks.e2e.ts's, in three
-// engines.
+// hidden frame of the page's own that lives as long as the App's frame;
+// and a file the App's page made itself, one a click, from an address of
+// the page's own. Whether the browser then saves is
+// e2e/page-attacks.e2e.ts's, in three engines.
 
 const file = "00000000-0000-4000-8000-000000000001";
 
@@ -324,5 +325,56 @@ describe("a running App's saves, as the page makes them", () => {
       told.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a file the App's page made itself, as the page saves it", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("saves one handed file for each of the person's clicks in the frame, under the page's name, and leaves everything else to the bridge", () => {
+    const saved: { name: string; file: unknown }[] = [];
+    const addresses = new Map<string, unknown>();
+    vi.spyOn(URL, "createObjectURL").mockImplementation((made) => {
+      const address = `blob:https://grasp.example/${addresses.size}`;
+      addresses.set(address, made);
+      return address;
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function clicked(this: HTMLAnchorElement) {
+        saved.push({ name: this.download, file: addresses.get(this.href) });
+      }
+    );
+    // The person's clicks in the frame: one, then none left.
+    const clicks = [true];
+    const port = new EventTarget();
+    const stop = madeFileSaves(port, () => clicks.shift() ?? false);
+    const passed: unknown[] = [];
+    port.addEventListener("message", (event) => {
+      passed.push(event instanceof MessageEvent ? event.data : undefined);
+    });
+    const hand = (data: unknown): void => {
+      port.dispatchEvent(new MessageEvent("message", { data }));
+    };
+    const table = new Blob(["name,total\nAda,3\n"], { type: "text/csv" });
+
+    hand({ save: table, name: "table.csv" });
+    // A second file on the same click, and text from the page's code.
+    hand({ save: table, name: "again.csv" });
+    hand("ask");
+    hand({ save: "MZ", name: "not-a-file.exe" });
+    stop();
+    clicks.push(true);
+    hand({ save: table, name: "stopped.csv" });
+
+    expect({ saved, passed }).toStrictEqual({
+      saved: [{ name: "table.csv", file: table }],
+      passed: [
+        "ask",
+        { save: "MZ", name: "not-a-file.exe" },
+        { save: table, name: "stopped.csv" },
+      ],
+    });
   });
 });
