@@ -7,6 +7,7 @@ import type { AppVersionPush } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import type { CoreApi } from "@grasp-os/shared/rpc";
+import { accountPickerPrompt } from "@grasp-os/shared/sign-in";
 import type { EndedSession } from "@grasp-os/shared/sign-in";
 import { newWebSocketRpcSession } from "capnweb";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
@@ -91,6 +92,8 @@ interface SignInOptions {
   origin?: string;
   /** The browser's user agent, as it sends it back from the IdP. */
   userAgent?: string;
+  /** Asks the IdP for its account picker, as the sign-in page does after a refused sign-in. */
+  pickAccount?: boolean;
 }
 
 /** Asks core to start signing in; returns the IdP URL and the browser's cookies. */
@@ -101,6 +104,7 @@ export const startSignIn = async (
     coreEnv = env,
     callbackURL = "/",
     origin = clientOrigin,
+    pickAccount = false,
   }: SignInOptions = {}
 ) => {
   const response = await routed(
@@ -116,6 +120,9 @@ export const startSignIn = async (
         providerId,
         callbackURL,
         errorCallbackURL: "/",
+        ...(pickAccount
+          ? { additionalParams: { prompt: accountPickerPrompt } }
+          : {}),
       }),
     },
     coreEnv

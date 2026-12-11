@@ -71,6 +71,8 @@ export const mockBroker = (idp: Idp) => {
   const routerSecrets = new Map<string, readonly string[]>();
   const map = { down: false };
   const outbound: URL[] = [];
+  /** Where the broker sent the browser at the IdP, each time. */
+  const atIdp: URL[] = [];
   const broker: SignInBroker = {
     stage: "production",
     routerSecretsOf: async (label) => {
@@ -129,6 +131,7 @@ export const mockBroker = (idp: Idp) => {
     routerSecrets.clear();
     map.down = false;
     outbound.length = 0;
+    atIdp.length = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(fetch);
   });
   afterEach(() => {
@@ -137,19 +140,21 @@ export const mockBroker = (idp: Idp) => {
 
   /**
    * The browser: from core's start at the broker (`authorizationUrl`), on
-   * to the IdP, where `atIdp` answers its request, back to the broker
+   * to the IdP, where `answeredAt` answers its request, back to the broker
    * with the flow's cookie, and on to the callback the broker sends it
    * to, which it returns.
    */
   const viaIdp = async (
     authorizationUrl: URL,
-    atIdp: (asked: URL) => URL
+    answeredAt: (asked: URL) => URL
   ): Promise<URL> => {
     const started = await answer(
       new Request(authorizationUrl, { redirect: "manual" })
     );
+    const asked = locationOf(started);
+    atIdp.push(asked);
     const back = await answer(
-      new Request(atIdp(locationOf(started)), {
+      new Request(answeredAt(asked), {
         redirect: "manual",
         headers: { cookie: cookiesOf(started) },
       })
@@ -161,6 +166,7 @@ export const mockBroker = (idp: Idp) => {
     routerSecrets,
     map,
     outbound,
+    atIdp,
     /** Through the broker, signing in at the IdP as `claims` (`viaIdp`). */
     throughBroker: async (authorizationUrl: URL, claims: Claims) =>
       await viaIdp(authorizationUrl, (asked) => idp.authorize(asked, claims)),

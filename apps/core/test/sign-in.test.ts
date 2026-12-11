@@ -522,6 +522,117 @@ describe("tenant and domain spoofing", () => {
   });
 });
 
+describe("signing in again after a refused sign-in", () => {
+  // How it could fail: the account picker the sign-in page asks for after
+  // a refusal (`prompt=select_account`) as a way to ask the IdP for
+  // anything else, a silent sign-in (`prompt=none`) above all; a first
+  // sign-in that gains a page at the IdP; a token with no email address
+  // told apart by words anyone could send, or a refusal that tells more
+  // than what the person's own token lacked.
+
+  it.each([
+    ["Entra", "microsoft", () => entraPerson(acmeTenant)],
+    ["Google", "google", () => googlePerson()],
+  ])(
+    "asks %s for its account picker on the sign-in after a refused one alone, and signs in through it",
+    async (_case, providerId, person) => {
+      const claims = person();
+      const first = await startSignIn(providerId);
+      const again = await startSignIn(providerId, { pickAccount: true });
+      const session = await signedIn(idp, providerId, claims, {
+        pickAccount: true,
+      });
+
+      expect([
+        first.authorizationUrl.searchParams.getAll("prompt"),
+        again.authorizationUrl.searchParams.getAll("prompt"),
+      ]).toStrictEqual([[], ["select_account"]]);
+      await expect(whoami(session)).resolves.toMatchObject({
+        email: claims.email,
+      });
+    }
+  );
+
+  it.each([
+    ["a silent sign-in", { prompt: "none" }],
+    ["a sign-in again at the IdP", { prompt: "login" }],
+    ["consent", { prompt: "consent" }],
+    ["the account picker and more", { prompt: "select_account login" }],
+    [
+      "another parameter beside the account picker",
+      { prompt: "select_account", domain_hint: "acme.test" },
+    ],
+    ["another parameter alone", { domain_hint: "acme.test" }],
+  ])(
+    "starts no sign-in that asks the IdP for %s",
+    async (_case, additionalParams) => {
+      const response = await routed("/api/auth/sign-in/sso", {
+        method: "POST",
+        headers: { origin: clientOrigin, "content-type": "application/json" },
+        body: JSON.stringify({
+          providerId: "microsoft",
+          callbackURL: "/",
+          additionalParams,
+        }),
+      });
+      const body = z
+        .looseObject({ url: z.string().optional() })
+        .parse(await response.json());
+
+      expect({ status: response.status, url: body.url }).toStrictEqual({
+        status: 400,
+        url: undefined,
+      });
+    }
+  );
+
+  it.each([
+    [
+      "Entra",
+      "microsoft",
+      () => entraPerson(acmeTenant, "acme.test", { email: undefined }),
+    ],
+    ["Google", "google", () => googlePerson({ email: undefined })],
+  ])(
+    "tells someone whose %s token has no email address so, with nobody signed in and nothing stored",
+    async (_case, providerId, person) => {
+      const claims = person();
+      const result = await signIn(idp, providerId, claims);
+      const account = await env.DB.prepare(
+        "SELECT count(*) AS count FROM accounts WHERE account_id = ?"
+      )
+        .bind(claims.sub)
+        .first<{ count: number }>();
+
+      expect({
+        location: result.location,
+        session: result.session,
+        accounts: account?.count,
+      }).toStrictEqual({
+        location: "/?error=email_missing",
+        session: undefined,
+        accounts: 0,
+      });
+    }
+  );
+
+  it("passes the IdP's own refusal on as its code, whatever words come with it", async () => {
+    const started = await startSignIn("microsoft");
+    const callback = new URL(
+      started.authorizationUrl.searchParams.get("redirect_uri") ?? ""
+    );
+    callback.searchParams.set("error", "invalid_provider");
+    callback.searchParams.set("error_description", "missing_user_info");
+    callback.searchParams.set(
+      "state",
+      started.authorizationUrl.searchParams.get("state") ?? ""
+    );
+    const response = await finishSignIn(callback, { cookie: started.cookie });
+
+    expect(response.headers.get("location")).toBe("/?error=invalid_provider");
+  });
+});
+
 describe("login CSRF, session fixation and replay", () => {
   it("won't finish a sign-in in a browser that didn't start it", async () => {
     // An attacker signs in as themselves and sends the victim the callback.

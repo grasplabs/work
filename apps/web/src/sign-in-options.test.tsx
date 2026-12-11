@@ -35,8 +35,8 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The buttons, Google's pressed; where the page went, and its taking down. */
-const pressed = () => {
+/** The buttons, Google's pressed, below the refusal `error` if any; where the page went, and its taking down. */
+const pressed = (error?: string) => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -44,7 +44,7 @@ const pressed = () => {
     root.render(
       <I18nProvider i18n={i18n}>
         <SignInOptions
-          error={undefined}
+          error={error}
           options={[{ providerId: "google", label: "Google", staff: false }]}
           returnTo={interviewPagePath}
         />
@@ -60,6 +60,22 @@ const pressed = () => {
       ?.click();
   });
   return { root, went };
+};
+
+/** What the page asks the IdP for at each start, beyond the sign-in itself, as core's answer is faked. */
+const askedOfIdp = () => {
+  const asked: unknown[] = [];
+  vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+    const body: unknown =
+      typeof init.body === "string" ? JSON.parse(init.body) : null;
+    asked.push(
+      typeof body === "object" && body !== null && "additionalParams" in body
+        ? body.additionalParams
+        : null
+    );
+    return await Promise.resolve(Response.json({ url: idp }));
+  });
+  return asked;
 };
 
 describe("the sign-in buttons", () => {
@@ -78,6 +94,22 @@ describe("the sign-in buttons", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  it("ask the IdP for its account picker after a refused sign-in alone", async () => {
+    const asked = askedOfIdp();
+    const first = pressed();
+    await settled();
+    act(() => {
+      first.root.unmount();
+    });
+    const again = pressed("guest_not_allowed");
+    await settled();
+    act(() => {
+      again.root.unmount();
+    });
+
+    expect(asked).toStrictEqual([null, { prompt: "select_account" }]);
   });
 
   it("stay put when the person has moved on before core answered", async () => {

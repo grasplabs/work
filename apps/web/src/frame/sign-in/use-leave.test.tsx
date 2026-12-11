@@ -27,7 +27,7 @@ const page = () => {
   const refused = vi.fn<() => void>();
   const leaving: Promise<void>[] = [];
   const Page = () => {
-    const { ask, leave } = useLeave("/");
+    const { ask, leave } = useLeave({ returnTo: "/" });
     return (
       <button
         onClick={() => {

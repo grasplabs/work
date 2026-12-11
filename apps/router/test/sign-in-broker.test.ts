@@ -429,6 +429,26 @@ describe("the sign-in broker", () => {
     ).toHaveLength(1);
   });
 
+  it.each([
+    ["Google", google],
+    ["Entra", entra],
+  ])(
+    "asks %s for its account picker when the deployment asks for it, and for nothing when it doesn't",
+    async (_case, upstream) => {
+      const asks: Record<string, string>[] = [{}, { prompt: "select_account" }];
+      const asked = await Promise.all(
+        asks.map(async (extra) => {
+          const { url } = await startAt("acme", { upstream, extra });
+          return locationOf(await send(url.href))?.searchParams.getAll(
+            "prompt"
+          );
+        })
+      );
+
+      expect(asked).toStrictEqual([[], ["select_account"]]);
+    }
+  );
+
   it("starts nothing for a client that sends a nonce, which its ID token couldn't bring back", async () => {
     const { url } = await startAt("acme", { extra: { nonce: "n0nce" } });
     const response = await send(url.href);
@@ -768,6 +788,31 @@ describe("the sign-in broker", () => {
       "two client ids",
       (params: URLSearchParams) => {
         params.append("client_id", "globex");
+      },
+    ],
+    [
+      "a silent sign-in",
+      (params: URLSearchParams) => {
+        params.set("prompt", "none");
+      },
+    ],
+    [
+      "a prompt other than the account picker",
+      (params: URLSearchParams) => {
+        params.set("prompt", "login");
+      },
+    ],
+    [
+      "the account picker and another prompt",
+      (params: URLSearchParams) => {
+        params.set("prompt", "select_account consent");
+      },
+    ],
+    [
+      "the account picker asked twice",
+      (params: URLSearchParams) => {
+        params.append("prompt", "select_account");
+        params.append("prompt", "select_account");
       },
     ],
   ])("starts nothing for %s", async (_case, change) => {

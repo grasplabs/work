@@ -11,6 +11,7 @@ import {
 import { ac, roleSchema, roles } from "@grasp-os/shared/roles";
 import type { Role, guestRole } from "@grasp-os/shared/roles";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
+import { accountPickerPrompt } from "@grasp-os/shared/sign-in";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
 import type { AuthContext } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -1253,6 +1254,52 @@ const methodRefusal = (method: string): SignInRefusal | undefined =>
 /** The code a sign-in is refused with while the gate is closed to all. */
 export const notOpenYet = "not_open_yet";
 
+/** Better Auth's route that starts a sign-in at an IdP. */
+const ssoStartPath = "/sign-in/sso";
+
+/**
+ * What a sign-in's start may add to the IdP's authorization request: the
+ * IdP's account picker (`accountPickerPrompt`) alone, or nothing.
+ */
+const startAddsSchema = z.object({
+  additionalParams: z
+    .strictObject({ prompt: z.literal(accountPickerPrompt) })
+    .optional(),
+});
+
+/**
+ * Refuses a sign-in's start (`ssoStartPath`) that asks the IdP for
+ * anything but its account picker, before the plugin builds the IdP's
+ * address. The sign-in page asks for the picker on the attempt after a
+ * refused one (apps/web core.ts `signInAddress`), so the person can choose
+ * another account than the one the IdP's own session would sign in again.
+ * How it could fail, and what holds it:
+ * - The request's `additionalParams` as an injection point: the plugin
+ *   copies them onto the IdP's address as they come, and the browser
+ *   writes them. Only `prompt=select_account` passes, as that one key
+ *   with that one value: no other prompt, no other parameter.
+ * - A silent sign-in forced from a page or link (`prompt=none`): refused
+ *   here, and by the sign-in broker for a Grasp-hosted deployment
+ *   (apps/router sign-in-broker.ts). A link can't start a sign-in at all:
+ *   the start is a JSON POST from the page's own origin (Better Auth's
+ *   origin check), and a crafted `?error=` on the sign-in page only adds
+ *   the picker, one step more at the IdP, never one fewer.
+ * - The IdP's or Grasp's checks skipped: the picker adds a page at the
+ *   IdP and changes nothing it checks; the token comes back to the same
+ *   callback, through the same state, PKCE and claim checks
+ *   (`validateUserInfo`), which this leaves as they are. The plugin itself
+ *   refuses `additionalParams` that would replace its state, PKCE,
+ *   nonce, scope or redirect URI.
+ */
+const refuseUnlessPickerAlone = (body: unknown): void => {
+  if (!startAddsSchema.safeParse(body).success) {
+    throw new APIError("BAD_REQUEST", {
+      message:
+        "A sign-in may ask the identity provider for its account picker alone.",
+    });
+  }
+};
+
 /** What signing in with a code sends: the address it is for. */
 const codeSignInSchema = z.looseObject({ email: z.string() });
 
@@ -1532,6 +1579,10 @@ const createAuth = (
     },
     hooks: {
       before: createAuthMiddleware(async (context) => {
+        if (context.path === ssoStartPath) {
+          refuseUnlessPickerAlone(context.body);
+          return;
+        }
         if (context.path === guestSignInPath) {
           await refuseUnlessGuest(
             env,
