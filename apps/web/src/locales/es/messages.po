@@ -135,6 +135,10 @@ msgstr "{added, plural, =0 {Ninguna línea añadida} one {# línea añadida} oth
 msgid "{added} added"
 msgstr "{added} añadidas"
 
+#: src/settings/storage-card.tsx
+msgid "{added} of added storage · {price} a month"
+msgstr "{added} de almacenamiento adicional · {price} al mes"
+
 #: src/activity/audit-log.tsx
 msgid "{agent} for {person}"
 msgstr "{agent} para {person}"
@@ -244,6 +248,10 @@ msgstr "{at} de {whole}"
 #: src/workflows/workflow-diagram.tsx
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# intento} other {# intentos}}"
+
+#: src/settings/storage-card.tsx
+msgid "{available} available · Included in your plan"
+msgstr "{available} disponibles · Incluido en tu plan"
 
 #. A field's value before a change, then after it.
 #: src/apps/app-data.tsx
@@ -722,6 +730,10 @@ msgstr "{field}, inicio"
 msgid "{files, plural, =0 {No files changed} one {# file changed} other {# files changed}}"
 msgstr "{files, plural, =0 {Ningún archivo cambiado} one {# archivo cambiado} other {# archivos cambiados}}"
 
+#: src/settings/storage-card.tsx
+msgid "{files, plural, one {{name} · {size} · # file · Largest {largest}} other {{name} · {size} · # files · Largest {largest}}}"
+msgstr "{files, plural, one {{name} · {size} · # archivo · El más grande {largest}} other {{name} · {size} · # archivos · El más grande {largest}}}"
+
 #: src/activity/audit-log.tsx
 msgid "{firstShown}–{lastShown}"
 msgstr "{firstShown}–{lastShown}"
@@ -974,6 +986,14 @@ msgstr "{model} elegido"
 msgid "{model} removed from favourites"
 msgstr "{model} quitado de favoritos"
 
+#: src/settings/storage-card.tsx
+msgid "{monthly} a month"
+msgstr "{monthly} al mes"
+
+#: src/settings/storage-card.tsx
+msgid "{monthly} a month for {added}"
+msgstr "{monthly} al mes por {added}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "{more, plural, one {{words}, and # more} other {{words}, and # more}}"
 msgstr "{more, plural, one {{words} y # más} other {{words} y # más}}"
@@ -995,10 +1015,18 @@ msgstr "{more, plural, one {Mostrar # ejecución más} other {Mostrar # ejecucio
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
 
+#: src/settings/storage-card.tsx
+msgid "{name} · {size}"
+msgstr "{name} · {size}"
+
 #: src/brain/brain-article/team-work.tsx
 msgctxt "the same pain: these teams told it too"
 msgid "{name} · also {teams}"
 msgstr "{name} · también {teams}"
+
+#: src/settings/storage-card.tsx
+msgid "{name} · Nothing stored yet"
+msgstr "{name} · Aún no hay nada guardado"
 
 #: src/brain/brain-article/team-work.tsx
 msgctxt "a handover: the work passes between this team and these"
@@ -1338,6 +1366,10 @@ msgstr "{place} de {count}"
 #: src/frame/ui-words.tsx
 msgid "{plus}, {minus}"
 msgstr "{plus}, {minus}"
+
+#: src/settings/storage-card.tsx
+msgid "{price} a month per {step}"
+msgstr "{price} al mes por cada {step}"
 
 #: src/apps/indexes-view.tsx
 msgid "{query} (on {routes})"
@@ -1816,6 +1848,10 @@ msgstr "**Tú:**"
 #: src/brain/memories-page.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
+
+#: src/settings/storage-card.tsx
+msgid "<0><1/></0> of {included} used"
+msgstr "<0><1/></0> de {included} en uso"
 
 #: src/interview/countdown.tsx
 msgid "1 minute left"
@@ -2577,6 +2613,10 @@ msgstr "Añadió un webhook a una aplicación"
 msgid "Added an AI provider's key"
 msgstr "Añadió la clave de un proveedor de IA"
 
+#: src/settings/storage-card.tsx
+msgid "Added automatically when usage goes over {included}"
+msgstr "Se añade automáticamente cuando el uso supera {included}"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Added by hand"
 msgstr "Añadida a mano"
@@ -2617,6 +2657,10 @@ msgstr "Añadida a las skills del equipo."
 #: src/apps/app-webhooks.tsx
 msgid "Adding"
 msgstr "Añadiendo"
+
+#: src/settings/storage-card.tsx
+msgid "Additional storage"
+msgstr "Almacenamiento adicional"
 
 #: src/apps/app-webhooks.tsx
 #: src/drafts/share-with-team.tsx
@@ -2833,6 +2877,10 @@ msgstr "Permitir decimales"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Permitirlo"
+
+#: src/settings/storage-card.tsx
+msgid "Allowance and overage"
+msgstr "Cuota y exceso"
 
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
@@ -3290,6 +3338,10 @@ msgstr "Aplicación"
 msgid "App {app}"
 msgstr "Aplicación {app}"
 
+#: src/settings/storage-parts.ts
+msgid "App files"
+msgstr "Archivos de apps"
+
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.connectors.$integration.tsx
@@ -3467,6 +3519,10 @@ msgstr "Aplicaciones que {name} puede usar"
 msgid "Apps and agents with a permission"
 msgstr "Aplicaciones y agentes con un permiso"
 
+#: src/settings/storage-parts.ts
+msgid "Apps and releases"
+msgstr "Apps y versiones"
+
 #: src/pages/frame-failure.tsx
 msgid "Apps aren't set up yet"
 msgstr "Las aplicaciones aún no están configuradas"
@@ -3565,6 +3621,10 @@ msgstr "como {binding}"
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
 msgstr "Como para Stephen"
+
+#: src/settings/storage-card.tsx
+msgid "As of the last scan"
+msgstr "Según el último análisis"
 
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
@@ -3853,6 +3913,10 @@ msgstr "Atenas"
 msgid "Attached a file to a chat"
 msgstr "Adjuntó un archivo a un chat"
 
+#: src/settings/storage-parts.ts
+msgid "Audit archive"
+msgstr "Archivo de auditoría"
+
 #: src/settings/sections.ts
 msgid "Audit trail"
 msgstr "Registro de auditoría"
@@ -4050,6 +4114,14 @@ msgstr "Vinculado a"
 msgid "Brain"
 msgstr "Cerebro"
 
+#: src/settings/storage-parts.ts
+msgid "Brain index"
+msgstr "Índice del Cerebro"
+
+#: src/settings/storage-parts.ts
+msgid "Brain sources"
+msgstr "Fuentes del Cerebro"
+
 #: src/frame/ui-words.tsx
 msgid "Breadcrumb"
 msgstr "Ruta de navegación"
@@ -4172,6 +4244,14 @@ msgstr "por la aplicación"
 msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Caché"
+
+#: src/settings/storage-parts.ts
+msgid "Caches"
+msgstr "Cachés"
+
+#: src/settings/storage-card.tsx
+msgid "Caches are using {caching}. Apps and voice rebuild them automatically when needed."
+msgstr "Las cachés ocupan {caching}. Las apps y la voz las vuelven a crear automáticamente cuando hace falta."
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -4615,6 +4695,10 @@ msgstr "App de chat"
 msgid "Chat apps"
 msgstr "Aplicaciones de chat"
 
+#: src/settings/storage-parts.ts
+msgid "Chat attachments"
+msgstr "Adjuntos de chats"
+
 #: src/settings/backdrop-settings.tsx
 msgid "Chat background"
 msgstr "Fondo del chat"
@@ -4855,6 +4939,10 @@ msgctxt "empty a table's filter"
 msgid "Clear"
 msgstr "Borrar"
 
+#: src/settings/storage-card.tsx
+msgid "Clear caches"
+msgstr "Borrar cachés"
+
 #: src/agents/setup/apps-picker.tsx
 #: src/brain/brain-list.tsx
 #: src/frame/ui-words.tsx
@@ -4878,8 +4966,21 @@ msgid "Clear the search"
 msgstr "Borrar la búsqueda"
 
 #: src/frame/ui-words.tsx
+#: src/settings/storage-card.tsx
 msgid "Cleared"
 msgstr "Borrado"
+
+#: src/activity/audit-words.ts
+msgid "Cleared the organization's caches"
+msgstr "Borró las cachés de la organización"
+
+#: src/settings/storage-card.tsx
+msgid "Clearing caches"
+msgstr "Borrando cachés"
+
+#: src/settings/storage-card.tsx
+msgid "Clearing caches…"
+msgstr "Borrando cachés…"
 
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
@@ -5051,6 +5152,10 @@ msgstr "Company Brain, solo lectura. Esto puede recuperar y consultar lo que tod
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Company instructions"
 msgstr "Instrucciones de la empresa"
+
+#: src/settings/storage-card.tsx
+msgid "Company storage"
+msgstr "Almacenamiento de la empresa"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -5821,6 +5926,10 @@ msgctxt "a step's state"
 msgid "current step"
 msgstr "paso actual"
 
+#: src/settings/storage-card.tsx
+msgid "Current storage overage"
+msgstr "Exceso de almacenamiento actual"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Customer"
@@ -5872,6 +5981,10 @@ msgstr "Modelo de datos"
 msgctxt "files of an App"
 msgid "Data model"
 msgstr "Modelo de datos"
+
+#: src/settings/storage-parts.ts
+msgid "Database"
+msgstr "Base de datos"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
@@ -7839,6 +7952,10 @@ msgstr "Archivos que escribieron sus ejecuciones"
 msgid "Files to send"
 msgstr "Archivos para enviar"
 
+#: src/settings/storage-card.tsx
+msgid "Files, the Brain and the database, in your own deployment"
+msgstr "Archivos, el Cerebro y la base de datos, en tu propia instancia"
+
 #: src/connections/connect-dialog.tsx
 msgid "Fill in {label}."
 msgstr "Rellena {label}."
@@ -8172,6 +8289,10 @@ msgstr "Encontró un nuevo aviso de seguridad sobre paquetes aprobados"
 #: src/brain/brain.ts
 msgid "Found in {source}"
 msgstr "Se encontró en {source}"
+
+#: src/settings/storage-card.tsx
+msgid "Freed {cleared} · {available} available"
+msgstr "{cleared} liberados · {available} disponibles"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -9559,6 +9680,10 @@ msgstr "Bandeja de entrada"
 #: src/agents/agent-templates.ts
 msgid "Inbox sorter"
 msgstr "Clasificador de bandeja"
+
+#: src/settings/storage-card.tsx
+msgid "Included storage"
+msgstr "Almacenamiento incluido"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Incoming email isn't set up for this organization, so no email reaches it."
@@ -12531,6 +12656,7 @@ msgid "Not checked yet"
 msgstr "Aún no comprobado"
 
 #: src/activity/audit-log.tsx
+#: src/settings/storage-card.tsx
 msgid "Not cleared"
 msgstr "No se ha borrado"
 
@@ -12710,6 +12836,10 @@ msgstr "No guardado"
 msgid "Not saved yet. Trying again."
 msgstr "Aún no guardado. Se intenta de nuevo."
 
+#: src/settings/storage-card.tsx
+msgid "Not scanned"
+msgstr "No analizado"
+
 #: src/settings/invitations.tsx
 msgid "Not sent"
 msgstr "No enviado"
@@ -12834,6 +12964,10 @@ msgstr "Nada cambió: ambos son iguales."
 msgid "Nothing changed."
 msgstr "Nada cambió."
 
+#: src/settings/storage-card.tsx
+msgid "Nothing else needs clearing right now."
+msgstr "Ahora mismo no hay nada más que borrar."
+
 #: src/onboarding/place-picker.tsx
 msgid "Nothing found"
 msgstr "No se encontró nada"
@@ -12905,6 +13039,10 @@ msgstr "No hay coincidencias. Escribe su nombre para pedirlo."
 #: src/agents/new-agent.tsx
 msgid "Nothing more"
 msgstr "Nada más"
+
+#: src/settings/storage-card.tsx
+msgid "Nothing needed clearing · {available} available"
+msgstr "No había nada que borrar · {available} disponibles"
 
 #: src/settings/interviews.tsx
 msgid "Nothing needs you right now."
@@ -15349,6 +15487,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Requisito"
 
+#: src/settings/storage-card.tsx
+msgid "Rescan"
+msgstr "Volver a analizar"
+
 #: src/apps/app-reset.tsx
 #: src/apps/reset-test-data.tsx
 #: src/workflows/kept-state.tsx
@@ -16075,6 +16217,14 @@ msgstr "Di qué debe cambiar"
 #: src/apps/apps-overview.tsx
 msgid "Say what you want to build, and Grasp builds it."
 msgstr "Di qué quieres construir y Grasp lo construye."
+
+#: src/settings/storage-card.tsx
+msgid "Scanning"
+msgstr "Analizando"
+
+#: src/settings/storage-card.tsx
+msgid "Scanning company storage…"
+msgstr "Analizando el almacenamiento de la empresa…"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-section.tsx
@@ -17151,6 +17301,10 @@ msgstr "Ahora mismo no se pueden cargar algunos conectores. Vuelve a intentarlo 
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Algunos eventos ahí no encajaban con lo que espera el conector de la conexión, así que Grasp los omitió y tus disparadores no iniciaron nada por ellos. Grasp sigue leyendo eventos nuevos, pero no volverá a por estos: revisa en la cuenta lo que se perdieron tus disparadores y gestiónalo a mano."
 
+#: src/settings/storage-card.tsx
+msgid "Some files weren't counted: a store holds more than one scan reads."
+msgstr "Algunos archivos no se han contado: un almacén contiene más de lo que lee un análisis."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termina de borrar sus datos por sí solo cuando eso acabe."
@@ -17815,6 +17969,12 @@ msgstr "Detenido."
 #: src/workflows/workflow-flow.tsx
 msgid "Stops with"
 msgstr "Termina con"
+
+#: src/routes/_shell.settings.billing.tsx
+#: src/routes/_shell.settings.storage.tsx
+#: src/settings/sections.ts
+msgid "Storage"
+msgstr "Almacenamiento"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Stored encrypted. Only the last four characters remain visible."
@@ -21524,6 +21684,10 @@ msgstr "Ver en el mapa"
 msgid "View only"
 msgstr "Solo consultar"
 
+#: src/routes/_shell.settings.billing.tsx
+msgid "View storage"
+msgstr "Ver almacenamiento"
+
 #: src/activity/audit-words.ts
 msgid "Viewed something as Grasp staff"
 msgstr "Vio algo como personal de Grasp"
@@ -22407,6 +22571,10 @@ msgstr "Lo que configuras aquí es lo que el asistente de Grasp puede hacer en c
 msgid "What you shared"
 msgstr "Lo que has compartido"
 
+#: src/routes/_shell.settings.billing.tsx
+msgid "What your files, the Brain and the database take up"
+msgstr "Lo que ocupan tus archivos, el Cerebro y la base de datos"
+
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
 msgstr "Con lo que empiezan tus propios chats con Grasp. Solo tú los lees."
@@ -22907,6 +23075,10 @@ msgstr "Flujo de trabajo {workflow}"
 msgctxt "inbox item kind: another version of a workflow the person's triggers start went live"
 msgid "Workflow changed"
 msgstr "Flujo de trabajo cambiado"
+
+#: src/settings/storage-parts.ts
+msgid "Workflow files"
+msgstr "Archivos de flujos de trabajo"
 
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx

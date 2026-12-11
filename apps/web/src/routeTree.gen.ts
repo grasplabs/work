@@ -49,6 +49,7 @@ import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settin
 import { Route as ShellSettingsOnboardingRouteImport } from './routes/_shell.settings.onboarding'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
+import { Route as ShellSettingsStorageRouteImport } from './routes/_shell.settings.storage'
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
 import { Route as ShellSettingsWebhooksRouteImport } from './routes/_shell.settings.webhooks'
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
@@ -266,6 +267,11 @@ const ShellSettingsSecurityRoute = ShellSettingsSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsStorageRoute = ShellSettingsStorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellSettingsTeamsRoute = ShellSettingsTeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
@@ -374,6 +380,7 @@ export interface FileRoutesByFullPath {
   '/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/storage': typeof ShellSettingsStorageRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/webhooks': typeof ShellSettingsWebhooksRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
@@ -427,6 +434,7 @@ export interface FileRoutesByTo {
   '/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/storage': typeof ShellSettingsStorageRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/webhooks': typeof ShellSettingsWebhooksRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
@@ -484,6 +492,7 @@ export interface FileRoutesById {
   '/_shell/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
+  '/_shell/settings/storage': typeof ShellSettingsStorageRoute
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
   '/_shell/settings/webhooks': typeof ShellSettingsWebhooksRoute
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
@@ -541,6 +550,7 @@ export interface FileRouteTypes {
     | '/settings/onboarding'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/storage'
     | '/settings/teams'
     | '/settings/webhooks'
     | '/settings/workspace'
@@ -594,6 +604,7 @@ export interface FileRouteTypes {
     | '/settings/onboarding'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/storage'
     | '/settings/teams'
     | '/settings/webhooks'
     | '/settings/workspace'
@@ -650,6 +661,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/onboarding'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
+    | '/_shell/settings/storage'
     | '/_shell/settings/teams'
     | '/_shell/settings/webhooks'
     | '/_shell/settings/workspace'
@@ -966,6 +978,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsSecurityRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/settings/storage': {
+      id: '/_shell/settings/storage'
+      path: '/storage'
+      fullPath: '/settings/storage'
+      preLoaderRoute: typeof ShellSettingsStorageRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     '/_shell/settings/teams': {
       id: '/_shell/settings/teams'
       path: '/teams'
@@ -1104,6 +1123,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsOnboardingRoute: typeof ShellSettingsOnboardingRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
+  ShellSettingsStorageRoute: typeof ShellSettingsStorageRoute
   ShellSettingsTeamsRoute: typeof ShellSettingsTeamsRoute
   ShellSettingsWebhooksRoute: typeof ShellSettingsWebhooksRoute
   ShellSettingsWorkspaceRoute: typeof ShellSettingsWorkspaceRoute
@@ -1121,6 +1141,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsOnboardingRoute: ShellSettingsOnboardingRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
+  ShellSettingsStorageRoute: ShellSettingsStorageRoute,
   ShellSettingsTeamsRoute: ShellSettingsTeamsRoute,
   ShellSettingsWebhooksRoute: ShellSettingsWebhooksRoute,
   ShellSettingsWorkspaceRoute: ShellSettingsWorkspaceRoute,

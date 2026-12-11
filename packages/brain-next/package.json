@@ -9,6 +9,7 @@
     "./across": "./src/across.ts",
     "./contract": "./src/contract.ts",
     "./exact": "./src/exact.ts",
+    "./objects": "./src/objects.ts",
     "./schema": "./src/db/schema.ts",
     "./skills": "./src/skills.ts",
     "./store": "./src/store.ts",

@@ -120,6 +120,9 @@ export type FilesCallOperation = FilesAction;
 
 const utf8 = new TextEncoder();
 
+/** Where every run's files' bytes are in R2: by run, then file. */
+export const runFilesPrefix = "run-files/";
+
 // A Word or Excel document is named with its extension, never another's.
 const keptFileSchema = z
   .strictObject({ name: runFileNameSchema, type: runFileTypeSchema })
@@ -413,7 +416,7 @@ const append = async (
     return await appendedAgain(env, caller, row, earlier, bytes, sha256);
   }
   requireWriter(row, caller);
-  const key = `run-files/${caller.runId}/${row.id}/${crypto.randomUUID()}`;
+  const key = `${runFilesPrefix}${caller.runId}/${row.id}/${crypto.randomUUID()}`;
   // Reserved against every limit in the statement that adds it, before
   // its bytes reach R2; the file's size follows in the same batch. The
   // lease again first: the reads above may have outlasted it.
@@ -1098,7 +1101,7 @@ export const copyIntoRun = async (
       // oxlint-disable-next-line no-await-in-loop -- ends the copy
       return await gone(fileErrors.create("file.not_found"));
     }
-    const key = `run-files/${target.runId}/${id}/${crypto.randomUUID()}`;
+    const key = `${runFilesPrefix}${target.runId}/${id}/${crypto.randomUUID()}`;
     // Recorded before its object is put, so the sweep finds every object
     // a dropped copy wrote.
     // oxlint-disable-next-line no-await-in-loop -- in order, as above

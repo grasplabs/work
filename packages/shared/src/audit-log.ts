@@ -393,6 +393,8 @@ const typeRules: readonly {
   // An admin changing the organization's name, time zone or logo
   // (organization.ts, organization-logo.ts).
   { action: "organization", type: "config" },
+  // An admin clearing the organization's caches (core's org-storage.ts).
+  { action: "org_settings.storage_caches.cleared", type: "config" },
   // A decision a run put to people: opened, asked, answered, timed out.
   { action: "workflow.decision", type: "decision" },
   // npm packages asked for an App or a workflow: the request, and another

@@ -170,6 +170,7 @@
     "./opportunity-deck": "./src/opportunity-deck.ts",
     "./opportunity-map": "./src/opportunity-map.ts",
     "./org-settings": "./src/org-settings.ts",
+    "./org-storage": "./src/org-storage.ts",
     "./organization": "./src/organization.ts",
     "./onboarding-campaign": "./src/onboarding-campaign.ts",
     "./onboarding-choices": "./src/onboarding-choices.ts",

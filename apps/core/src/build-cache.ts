@@ -47,6 +47,9 @@ import { derivedHmacKey } from "./derived-keys.ts";
 /** Where every entry is kept: swept by age (pages.ts `sweepBuilds`), but what is held. */
 export const buildCachePrefix = "build-cache/";
 
+/** Where the cache's sweep left off (pages.ts `sweepBuilds`): R2's cursor. */
+export const buildSweepKey = "build-cache-sweep.json";
+
 /**
  * A kept object's `held` metadata for one a build of an App's preview
  * names (app-preview.ts): its frame's manifest and modules

@@ -135,6 +135,10 @@ msgstr "{added, plural, =0 {No lines added} one {# line added} other {# lines ad
 msgid "{added} added"
 msgstr "{added} added"
 
+#: src/settings/storage-card.tsx
+msgid "{added} of added storage · {price} a month"
+msgstr "{added} of added storage · {price} a month"
+
 #: src/activity/audit-log.tsx
 msgid "{agent} for {person}"
 msgstr "{agent} for {person}"
@@ -244,6 +248,10 @@ msgstr "{at} of {whole}"
 #: src/workflows/workflow-diagram.tsx
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# attempt} other {# attempts}}"
+
+#: src/settings/storage-card.tsx
+msgid "{available} available · Included in your plan"
+msgstr "{available} available · Included in your plan"
 
 #. A field's value before a change, then after it.
 #: src/apps/app-data.tsx
@@ -722,6 +730,10 @@ msgstr "{field}, start"
 msgid "{files, plural, =0 {No files changed} one {# file changed} other {# files changed}}"
 msgstr "{files, plural, =0 {No files changed} one {# file changed} other {# files changed}}"
 
+#: src/settings/storage-card.tsx
+msgid "{files, plural, one {{name} · {size} · # file · Largest {largest}} other {{name} · {size} · # files · Largest {largest}}}"
+msgstr "{files, plural, one {{name} · {size} · # file · Largest {largest}} other {{name} · {size} · # files · Largest {largest}}}"
+
 #: src/activity/audit-log.tsx
 msgid "{firstShown}–{lastShown}"
 msgstr "{firstShown}–{lastShown}"
@@ -974,6 +986,14 @@ msgstr "{model} chosen"
 msgid "{model} removed from favourites"
 msgstr "{model} removed from favourites"
 
+#: src/settings/storage-card.tsx
+msgid "{monthly} a month"
+msgstr "{monthly} a month"
+
+#: src/settings/storage-card.tsx
+msgid "{monthly} a month for {added}"
+msgstr "{monthly} a month for {added}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "{more, plural, one {{words}, and # more} other {{words}, and # more}}"
 msgstr "{more, plural, one {{words}, and # more} other {{words}, and # more}}"
@@ -995,10 +1015,18 @@ msgstr "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
 
+#: src/settings/storage-card.tsx
+msgid "{name} · {size}"
+msgstr "{name} · {size}"
+
 #: src/brain/brain-article/team-work.tsx
 msgctxt "the same pain: these teams told it too"
 msgid "{name} · also {teams}"
 msgstr "{name} · also {teams}"
+
+#: src/settings/storage-card.tsx
+msgid "{name} · Nothing stored yet"
+msgstr "{name} · Nothing stored yet"
 
 #: src/brain/brain-article/team-work.tsx
 msgctxt "a handover: the work passes between this team and these"
@@ -1338,6 +1366,10 @@ msgstr "{place} of {count}"
 #: src/frame/ui-words.tsx
 msgid "{plus}, {minus}"
 msgstr "{plus}, {minus}"
+
+#: src/settings/storage-card.tsx
+msgid "{price} a month per {step}"
+msgstr "{price} a month per {step}"
 
 #: src/apps/indexes-view.tsx
 msgid "{query} (on {routes})"
@@ -1816,6 +1848,10 @@ msgstr "**You:**"
 #: src/brain/memories-page.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
+
+#: src/settings/storage-card.tsx
+msgid "<0><1/></0> of {included} used"
+msgstr "<0><1/></0> of {included} used"
 
 #: src/interview/countdown.tsx
 msgid "1 minute left"
@@ -2577,6 +2613,10 @@ msgstr "Added a webhook to an App"
 msgid "Added an AI provider's key"
 msgstr "Added an AI provider's key"
 
+#: src/settings/storage-card.tsx
+msgid "Added automatically when usage goes over {included}"
+msgstr "Added automatically when usage goes over {included}"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Added by hand"
 msgstr "Added by hand"
@@ -2617,6 +2657,10 @@ msgstr "Added to the team's skills."
 #: src/apps/app-webhooks.tsx
 msgid "Adding"
 msgstr "Adding"
+
+#: src/settings/storage-card.tsx
+msgid "Additional storage"
+msgstr "Additional storage"
 
 #: src/apps/app-webhooks.tsx
 #: src/drafts/share-with-team.tsx
@@ -2833,6 +2877,10 @@ msgstr "Allow decimals"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Allow it"
+
+#: src/settings/storage-card.tsx
+msgid "Allowance and overage"
+msgstr "Allowance and overage"
 
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
@@ -3290,6 +3338,10 @@ msgstr "App"
 msgid "App {app}"
 msgstr "App {app}"
 
+#: src/settings/storage-parts.ts
+msgid "App files"
+msgstr "App files"
+
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.connectors.$integration.tsx
@@ -3467,6 +3519,10 @@ msgstr "Apps {name} can use"
 msgid "Apps and agents with a permission"
 msgstr "Apps and agents with a permission"
 
+#: src/settings/storage-parts.ts
+msgid "Apps and releases"
+msgstr "Apps and releases"
+
 #: src/pages/frame-failure.tsx
 msgid "Apps aren't set up yet"
 msgstr "Apps aren't set up yet"
@@ -3565,6 +3621,10 @@ msgstr "as {binding}"
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
 msgstr "As for Stephen"
+
+#: src/settings/storage-card.tsx
+msgid "As of the last scan"
+msgstr "As of the last scan"
 
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
@@ -3853,6 +3913,10 @@ msgstr "Athens"
 msgid "Attached a file to a chat"
 msgstr "Attached a file to a chat"
 
+#: src/settings/storage-parts.ts
+msgid "Audit archive"
+msgstr "Audit archive"
+
 #: src/settings/sections.ts
 msgid "Audit trail"
 msgstr "Audit trail"
@@ -4050,6 +4114,14 @@ msgstr "Bound to"
 msgid "Brain"
 msgstr "Brain"
 
+#: src/settings/storage-parts.ts
+msgid "Brain index"
+msgstr "Brain index"
+
+#: src/settings/storage-parts.ts
+msgid "Brain sources"
+msgstr "Brain sources"
+
 #: src/frame/ui-words.tsx
 msgid "Breadcrumb"
 msgstr "Breadcrumb"
@@ -4172,6 +4244,14 @@ msgstr "by the App"
 msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
+
+#: src/settings/storage-parts.ts
+msgid "Caches"
+msgstr "Caches"
+
+#: src/settings/storage-card.tsx
+msgid "Caches are using {caching}. Apps and voice rebuild them automatically when needed."
+msgstr "Caches are using {caching}. Apps and voice rebuild them automatically when needed."
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -4615,6 +4695,10 @@ msgstr "Chat app"
 msgid "Chat apps"
 msgstr "Chat apps"
 
+#: src/settings/storage-parts.ts
+msgid "Chat attachments"
+msgstr "Chat attachments"
+
 #: src/settings/backdrop-settings.tsx
 msgid "Chat background"
 msgstr "Chat background"
@@ -4855,6 +4939,10 @@ msgctxt "empty a table's filter"
 msgid "Clear"
 msgstr "Clear"
 
+#: src/settings/storage-card.tsx
+msgid "Clear caches"
+msgstr "Clear caches"
+
 #: src/agents/setup/apps-picker.tsx
 #: src/brain/brain-list.tsx
 #: src/frame/ui-words.tsx
@@ -4878,8 +4966,21 @@ msgid "Clear the search"
 msgstr "Clear the search"
 
 #: src/frame/ui-words.tsx
+#: src/settings/storage-card.tsx
 msgid "Cleared"
 msgstr "Cleared"
+
+#: src/activity/audit-words.ts
+msgid "Cleared the organization's caches"
+msgstr "Cleared the organization's caches"
+
+#: src/settings/storage-card.tsx
+msgid "Clearing caches"
+msgstr "Clearing caches"
+
+#: src/settings/storage-card.tsx
+msgid "Clearing caches…"
+msgstr "Clearing caches…"
 
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
@@ -5051,6 +5152,10 @@ msgstr "Company Brain, read only. This can recall and look up what everyone in t
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Company instructions"
 msgstr "Company instructions"
+
+#: src/settings/storage-card.tsx
+msgid "Company storage"
+msgstr "Company storage"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -5821,6 +5926,10 @@ msgctxt "a step's state"
 msgid "current step"
 msgstr "current step"
 
+#: src/settings/storage-card.tsx
+msgid "Current storage overage"
+msgstr "Current storage overage"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Customer"
@@ -5872,6 +5981,10 @@ msgstr "Data model"
 msgctxt "files of an App"
 msgid "Data model"
 msgstr "Data model"
+
+#: src/settings/storage-parts.ts
+msgid "Database"
+msgstr "Database"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
@@ -7839,6 +7952,10 @@ msgstr "Files its runs wrote"
 msgid "Files to send"
 msgstr "Files to send"
 
+#: src/settings/storage-card.tsx
+msgid "Files, the Brain and the database, in your own deployment"
+msgstr "Files, the Brain and the database, in your own deployment"
+
 #: src/connections/connect-dialog.tsx
 msgid "Fill in {label}."
 msgstr "Fill in {label}."
@@ -8172,6 +8289,10 @@ msgstr "Found a new advisory against approved packages"
 #: src/brain/brain.ts
 msgid "Found in {source}"
 msgstr "Found in {source}"
+
+#: src/settings/storage-card.tsx
+msgid "Freed {cleared} · {available} available"
+msgstr "Freed {cleared} · {available} available"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -9559,6 +9680,10 @@ msgstr "Inbox"
 #: src/agents/agent-templates.ts
 msgid "Inbox sorter"
 msgstr "Inbox sorter"
+
+#: src/settings/storage-card.tsx
+msgid "Included storage"
+msgstr "Included storage"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Incoming email isn't set up for this organization, so no email reaches it."
@@ -12531,6 +12656,7 @@ msgid "Not checked yet"
 msgstr "Not checked yet"
 
 #: src/activity/audit-log.tsx
+#: src/settings/storage-card.tsx
 msgid "Not cleared"
 msgstr "Not cleared"
 
@@ -12710,6 +12836,10 @@ msgstr "Not saved"
 msgid "Not saved yet. Trying again."
 msgstr "Not saved yet. Trying again."
 
+#: src/settings/storage-card.tsx
+msgid "Not scanned"
+msgstr "Not scanned"
+
 #: src/settings/invitations.tsx
 msgid "Not sent"
 msgstr "Not sent"
@@ -12834,6 +12964,10 @@ msgstr "Nothing changed: both are the same."
 msgid "Nothing changed."
 msgstr "Nothing changed."
 
+#: src/settings/storage-card.tsx
+msgid "Nothing else needs clearing right now."
+msgstr "Nothing else needs clearing right now."
+
 #: src/onboarding/place-picker.tsx
 msgid "Nothing found"
 msgstr "Nothing found"
@@ -12905,6 +13039,10 @@ msgstr "Nothing matches. Type its name to ask for it."
 #: src/agents/new-agent.tsx
 msgid "Nothing more"
 msgstr "Nothing more"
+
+#: src/settings/storage-card.tsx
+msgid "Nothing needed clearing · {available} available"
+msgstr "Nothing needed clearing · {available} available"
 
 #: src/settings/interviews.tsx
 msgid "Nothing needs you right now."
@@ -15349,6 +15487,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Requirement"
 
+#: src/settings/storage-card.tsx
+msgid "Rescan"
+msgstr "Rescan"
+
 #: src/apps/app-reset.tsx
 #: src/apps/reset-test-data.tsx
 #: src/workflows/kept-state.tsx
@@ -16075,6 +16217,14 @@ msgstr "Say what should change"
 #: src/apps/apps-overview.tsx
 msgid "Say what you want to build, and Grasp builds it."
 msgstr "Say what you want to build, and Grasp builds it."
+
+#: src/settings/storage-card.tsx
+msgid "Scanning"
+msgstr "Scanning"
+
+#: src/settings/storage-card.tsx
+msgid "Scanning company storage…"
+msgstr "Scanning company storage…"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-section.tsx
@@ -17151,6 +17301,10 @@ msgstr "Some connectors can't be loaded right now. Try again in a few minutes."
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 
+#: src/settings/storage-card.tsx
+msgid "Some files weren't counted: a store holds more than one scan reads."
+msgstr "Some files weren't counted: a store holds more than one scan reads."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -17815,6 +17969,12 @@ msgstr "Stopped."
 #: src/workflows/workflow-flow.tsx
 msgid "Stops with"
 msgstr "Stops with"
+
+#: src/routes/_shell.settings.billing.tsx
+#: src/routes/_shell.settings.storage.tsx
+#: src/settings/sections.ts
+msgid "Storage"
+msgstr "Storage"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Stored encrypted. Only the last four characters remain visible."
@@ -21524,6 +21684,10 @@ msgstr "View in map"
 msgid "View only"
 msgstr "View only"
 
+#: src/routes/_shell.settings.billing.tsx
+msgid "View storage"
+msgstr "View storage"
+
 #: src/activity/audit-words.ts
 msgid "Viewed something as Grasp staff"
 msgstr "Viewed something as Grasp staff"
@@ -22407,6 +22571,10 @@ msgstr "What you set here is what Grasp's assistant may do in every chat and in 
 msgid "What you shared"
 msgstr "What you shared"
 
+#: src/routes/_shell.settings.billing.tsx
+msgid "What your files, the Brain and the database take up"
+msgstr "What your files, the Brain and the database take up"
+
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
 msgstr "What your own chats with Grasp start with. Only you read them."
@@ -22907,6 +23075,10 @@ msgstr "Workflow {workflow}"
 msgctxt "inbox item kind: another version of a workflow the person's triggers start went live"
 msgid "Workflow changed"
 msgstr "Workflow changed"
+
+#: src/settings/storage-parts.ts
+msgid "Workflow files"
+msgstr "Workflow files"
 
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx

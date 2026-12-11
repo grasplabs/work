@@ -14,11 +14,11 @@ import type { ChatRef } from "@grasp-os/shared/ids";
 // and a person's whole prefix with them (`erasePersonFiles`).
 
 /** The prefix every chat's files are under. */
-const prefix = "chat-files/";
+export const chatFilesPrefix = "chat-files/";
 
 /** The prefix of chat `chat`'s files. */
 const chatPrefix = ({ workspaceId, chatId }: ChatRef): string =>
-  `${prefix}${workspaceId}/${chatId}/`;
+  `${chatFilesPrefix}${workspaceId}/${chatId}/`;
 
 /** The key file `fileId` of chat `chat` is kept under. */
 export const chatFileKey = (chat: ChatRef, fileId: string): string =>
@@ -115,5 +115,5 @@ export const erasePersonFiles = async (
   env: Pick<Env, "FILES">,
   workspaceId: ChatRef["workspaceId"]
 ): Promise<void> => {
-  await eraseUnder(env, `${prefix}${workspaceId}/`);
+  await eraseUnder(env, `${chatFilesPrefix}${workspaceId}/`);
 };
