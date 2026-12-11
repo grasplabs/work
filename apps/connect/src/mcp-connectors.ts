@@ -1371,8 +1371,9 @@ export const requireConnector = async (env: Env, id: string): Promise<void> => {
  * list read last holds it, with its class by the rules on a shared
  * connection; each name an admin blocked, held or not; and whether a list
  * holds them (`lists`: no active connection, none read yet, or read),
- * read in the same batch. A list not read yet (its read at connecting
- * failed) is read after the answer (`later`), as a chat's ask reads it.
+ * read in the same batch. While none was read (each read at connecting
+ * failed), one of them is read after the answer (`later`), as a chat's
+ * ask reads it.
  */
 export const connectorTools = async (
   env: Env,
@@ -1415,12 +1416,14 @@ export const connectorTools = async (
       )
     )
     .as("newest");
-  const [rows, blockedRows, active] = await db.batch([
+  const [rows, blockedRows, [first]] = await db.batch([
     db.select().from(newest).where(eq(newest.rank, 1)),
     db
       .select({ name: connectorBlockedTools.name })
       .from(connectorBlockedTools)
       .where(eq(connectorBlockedTools.connectorId, connector)),
+    // One active connection: one whose list was read if any was, else a
+    // shared one before a person's own, as the one to read.
     db
       .select()
       .from(connections)
@@ -1430,17 +1433,20 @@ export const connectorTools = async (
           eq(connections.serverKind, "connector"),
           eq(connections.status, "active")
         )
-      ),
+      )
+      .orderBy(
+        sql`${connections.toolListReadAt} IS NULL`,
+        sql`${connections.scope} = 'shared' DESC`
+      )
+      .limit(1),
   ]);
-  const unread = active.filter(({ toolListReadAt }) => toolListReadAt === null);
-  for (const connection of unread) {
-    refreshLater(env, connection, later);
-  }
   let lists: ConnectorTools["lists"] = "read";
-  if (active.length === 0) {
+  if (first === undefined) {
     lists = "unconnected";
-  } else if (unread.length === active.length) {
+  } else if (first.toolListReadAt === null) {
     lists = "unread";
+    // Nothing read yet: one list is enough for the block view to show.
+    refreshLater(env, first, later);
   }
   const blocked = new Set(blockedRows.map(({ name }) => name));
   const listed = new Map(rows.map((row) => [row.name, row]));

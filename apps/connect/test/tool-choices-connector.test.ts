@@ -136,12 +136,17 @@ const listedLast = (name: string): LinearTool[] => [
 ];
 
 /**
- * Linear's server failing each request for its list (`all`), or only for
- * a page after the first (`later pages`), so a list is read in part at
- * most, until the returned function ends it; every other request it
- * answers as it does.
+ * Linear's server answering each request for its list with `answer`,
+ * given whether it asks for a page after the first and its own answer
+ * (`served`), until the returned function ends it; every other request
+ * it answers as it does.
  */
-const failingLists = (pages: "all" | "later pages"): (() => void) => {
+const answeringLists = (
+  answer: (
+    laterPage: boolean,
+    served: () => Promise<Response>
+  ) => Response | Promise<Response>
+): (() => void) => {
   const serve = vi.mocked(globalThis.fetch).getMockImplementation();
   const stop = (): void => {
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
@@ -165,15 +170,39 @@ const failingLists = (pages: "all" | "later pages"): (() => void) => {
             .json()
             .catch(() => {})
         : undefined;
-    const listing = isRecord(body) && body.method === "tools/list";
-    const laterPage =
-      listing && isRecord(body.params) && body.params.cursor !== undefined;
-    return listing && (pages === "all" || laterPage)
-      ? new Response(null, { status: 503 })
-      : await serve(request);
+    const served = async (): Promise<Response> => await serve(request);
+    return isRecord(body) && body.method === "tools/list"
+      ? await answer(
+          isRecord(body.params) && body.params.cursor !== undefined,
+          served
+        )
+      : await served();
   });
   return stop;
 };
+
+/**
+ * Linear's server failing each request for its list (`all`), or only for
+ * a page after the first (`later pages`), so a list is read in part at
+ * most, until the returned function ends it.
+ */
+const failingLists = (pages: "all" | "later pages"): (() => void) =>
+  answeringLists(async (laterPage, served) =>
+    pages === "all" || laterPage
+      ? new Response(null, { status: 503 })
+      : await served()
+  );
+
+/**
+ * Linear's server holding each request for its list until `released`
+ * settles, then answering it as it does, so a test sees what is said
+ * while a read is on its way.
+ */
+const holdingLists = (released: Promise<unknown>): (() => void) =>
+  answeringLists(async (_laterPage, served) => {
+    await released;
+    return await served();
+  });
 
 describe("a connector's tool choice", () => {
   it("of a shared connection is set by an admin alone", async () => {
@@ -291,6 +320,10 @@ describe("a connector's tools Grasp never runs", () => {
     const listsServed = failingLists("all");
     const connectionId = await connectLinear(connector, anna);
     listsServed();
+    // The read the page's ask starts waits until the test has seen the
+    // list unread, by the card and the block view alike.
+    const release = Promise.withResolvers<boolean>();
+    const listsHeld = holdingLists(release.promise);
     const ask = async () =>
       await exports.default.connectionToolChoices({
         person: anna,
@@ -301,11 +334,13 @@ describe("a connector's tools Grasp never runs", () => {
 
     const unread = await ask();
     const { lists: unreadLists } = await blockView();
+    release.resolve(true);
     await vi.waitFor(async () => {
       await expect(ask()).resolves.toMatchObject({ read: true });
     }, waitForRead);
     const read = await ask();
     const { lists: readLists } = await blockView();
+    listsHeld();
 
     expect({
       unread,

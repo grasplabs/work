@@ -229,18 +229,21 @@ const ListNote = ({
   );
 };
 
-/** Above the block view: what a block does, and why it may be empty (`ListNote`). */
+/**
+ * Above the block view: what a block does, and why it may be empty
+ * (`ListNote`), of the tools its server still offers: a name blocked that
+ * it no longer offers (no class) is shown, but isn't one of them.
+ */
 const BlockNotes = ({
   name,
   listed,
-  shown,
 }: {
   name: string;
   listed: ConnectorTools;
-  /** How many tools the block view shows. */
-  shown: number;
 }) => {
   const { t } = useLingui();
+  const never = listed.tools.filter((tool) => tool.class === "never").length;
+  const offered = listed.tools.filter((tool) => tool.class !== null).length;
   return (
     <>
       <RowAlert>
@@ -249,8 +252,8 @@ const BlockNotes = ({
       <ListNote
         lists={listed.lists}
         name={name}
-        never={listed.tools.filter((tool) => tool.class === "never").length}
-        shown={shown}
+        never={never}
+        shown={offered - never}
       />
     </>
   );
@@ -581,13 +584,7 @@ export const useConnectionTools = ({
       // Each switch holds still while its own block saves; the others stay
       // where a keyboard left them.
       editable: true,
-      notes: (
-        <BlockNotes
-          listed={blocks}
-          name={integration.name}
-          shown={blockTools.length}
-        />
-      ),
+      notes: <BlockNotes listed={blocks} name={integration.name} />,
       onBlock: async (tool, blocked) => {
         const done = await change(
           async (session) => {

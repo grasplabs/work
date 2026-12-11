@@ -727,6 +727,10 @@ const pick = async (label: string, choice: string): Promise<void> => {
   );
 };
 
+/** Why Grasp leaves a tool out, as the card says it after the count. */
+const why =
+  "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.";
+
 /** What the card says of Ada's own connection, with its list as connect answers it. */
 const notesWith = async (
   listed: Pick<typeof choiceAsks, "read" | "never" | "none">
@@ -1569,8 +1573,6 @@ describe("the Connectors pages, back from a sign-in", () => {
   });
 
   it("tells a list still to be read apart from one read with nothing Grasp runs, saying how many it never runs and why, or that it offers none", async () => {
-    const why =
-      "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.";
     // Below the count, what to allow first: only its first note is the list's.
     const some = await notesWith({ read: true, never: 2, none: false });
 
@@ -1589,26 +1591,39 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("tells an admin in the block view whether nobody connected it, its lists aren't read yet, it offers no tools or Grasp runs none of them", async () => {
+  it("tells an admin in the block view whether nobody connected it, its lists aren't read yet, it offers no tools or Grasp runs none of them, of the tools it still offers", async () => {
     const neverTools = ["delete_invoice", "send_payment"].map((name) => ({
       name,
       description: null,
       class: "never" as const,
       blocked: false,
     }));
+    // A name an admin blocked that its server no longer offers.
+    const gone = {
+      name: "archive_invoice",
+      description: null,
+      class: null,
+      blocked: true,
+    };
 
     expect({
       unconnected: await blockNotesWith("unconnected", [], []),
       unread: await blockNotesWith("unread", [], [sharedLinear]),
       empty: await blockNotesWith("read", [], [sharedLinear]),
+      emptyButGone: await blockNotesWith("read", [gone], [sharedLinear]),
       never: await blockNotesWith("read", neverTools, [sharedLinear]),
+      neverAndGone: await blockNotesWith(
+        "read",
+        [...neverTools, gone],
+        [sharedLinear]
+      ),
     }).toStrictEqual({
       unconnected: ["Its tools show here once someone connects it."],
       unread: ["Its tools show here once Grasp has loaded them."],
       empty: ["Linear offers no tools."],
-      never: [
-        "Grasp uses none of the 2 tools Linear offers. Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.",
-      ],
+      emptyButGone: ["Linear offers no tools."],
+      never: [`Grasp uses none of the 2 tools Linear offers. ${why}`],
+      neverAndGone: [`Grasp uses none of the 2 tools Linear offers. ${why}`],
     });
   });
 
