@@ -37,8 +37,13 @@ import {
   tokenRevocations,
 } from "./db/schema.ts";
 import { heldDeletions } from "./held-deletions.ts";
-import { clientFor, discoverSignIn, enteredClient } from "./mcp-discovery.ts";
-import type { GivenClient } from "./mcp-discovery.ts";
+import {
+  clientFor,
+  discoverSignIn,
+  enteredClient,
+  isPinned,
+} from "./mcp-discovery.ts";
+import type { GivenClient, PinnedSignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
 import { giveUpOwed } from "./owed-revokes.ts";
 import { appClient, appProvider, providerFor } from "./providers.ts";
@@ -66,9 +71,13 @@ import type { Vault } from "./vault.ts";
 // A built-in may sign in with Grasp's own app at its vendor
 // (`registration: "grasp"`): its client is the deployment's entry
 // `connector:<name>` in `APP_OAUTH_CLIENTS` (`graspClientOf`), read at
-// each sign-in and renewal. Its row keeps that client's ID alone, never
-// its secret, and its flows go through the OAuth relay, whose one address
-// is what Grasp registers with the vendor. Where the deployment has no
+// each sign-in and renewal, and used only at the vendor's sign-in its
+// manifest pins (`mcp.oauth`): its issuer and endpoints, learned from the
+// server, must be those exactly, when its row is written and each time
+// its client is bound to a request, so a server whose metadata names
+// another host never receives Grasp's secret. Its row keeps that client's
+// ID alone, never its secret, and its flows go through the OAuth relay,
+// whose one address is what Grasp registers with the vendor. Where the deployment has no
 // such entry (on-prem, or before the vendor approved Grasp's app), an
 // admin enters the company's client, as for `registration: "client"`,
 // and once a row holds the company's client it keeps it: only an admin
@@ -173,12 +182,14 @@ export const connectorRow = async (
     : undefined;
 
 /** What a move of `row`, or its client entered again, changes (`ConnectorServer`). */
-const serverOf = (row: ConnectorRow): ConnectorServer => ({
+export const serverOf = (row: ConnectorRow): ConnectorServer => ({
   id: row.id,
   url: row.url,
   auth: row.auth,
   header: row.header,
+  registration: row.registration,
   clientId: row.clientId,
+  secretKept: row.clientSecret !== null,
 });
 
 /** Whether connector row `row` holds `server`: no move or new client came between. */
@@ -189,7 +200,9 @@ export const sameServer = (
   row?.url === server.url &&
   row.auth === server.auth &&
   row.header === server.header &&
-  row.clientId === server.clientId;
+  row.registration === server.registration &&
+  row.clientId === server.clientId &&
+  (row.clientSecret !== null) === server.secretKept;
 
 /**
  * Whether the connector's row still holds `server`: what was read with a
@@ -204,7 +217,7 @@ export const stillServes = async (
 
 /** Connector row `server` as it was read, as SQL: none moved or replaced since. */
 const asIs = (server: ConnectorServer): SQL =>
-  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.clientId} IS ${server.clientId}`;
+  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.registration} IS ${server.registration} AND ${connectors.clientId} IS ${server.clientId} AND (${connectors.clientSecret} IS NOT NULL) = ${server.secretKept ? 1 : 0}`;
 
 /** That the connector's row still holds `server`, as SQL, for a write. */
 export const serverStands = (server: ConnectorServer): SQL =>
@@ -245,17 +258,29 @@ export interface EnteredClient {
  */
 const graspClientKey = (name: string): string => `connector:${name}`;
 
+/** Grasp's own app at a vendor, and the vendor's sign-in it is used at. */
+export interface GraspClient extends OAuthClientCredentials {
+  pinned: PinnedSignIn;
+}
+
 /**
  * Grasp's own app at the vendor of built-in `name`, as the deployment has
- * it now: none on-prem, or before the vendor approved it.
+ * it now, with the sign-in its manifest pins: none on-prem, or before the
+ * vendor approved it.
  */
 export const graspClientOf = (
   env: Env,
   name: string
-): OAuthClientCredentials | undefined =>
-  builtIn(name)?.mcp.registration === "grasp"
-    ? appClient(env, graspClientKey(name))
-    : undefined;
+): GraspClient | undefined => {
+  const mcp = builtIn(name)?.mcp;
+  const client =
+    mcp?.registration === "grasp"
+      ? appClient(env, graspClientKey(name))
+      : undefined;
+  return mcp?.oauth === undefined || client === undefined
+    ? undefined
+    : { ...client, pinned: mcp.oauth };
+};
 
 /**
  * What connector `id` keeps of the sign-in of its server at `server`:
@@ -346,7 +371,15 @@ const builtInTaking = (
 /** The parts of a connector's row that say which server and client it holds. */
 type HeldRow = Pick<
   ConnectorRow,
-  "url" | "auth" | "header" | "registration" | "clientId"
+  | "url"
+  | "auth"
+  | "header"
+  | "registration"
+  | "clientId"
+  | "issuer"
+  | "authorizationEndpoint"
+  | "tokenEndpoint"
+  | "revocationEndpoint"
 >;
 
 /** Whether `row` is for the server `mcp` names, signed in to as it says. */
@@ -364,19 +397,21 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
  * Whether `row` holds the server `mcp` names, signed in to as it says:
  * one that takes the company's client, with a client an admin entered;
  * one that signs in with Grasp's app, with that or with the company's,
- * which it keeps: Grasp's only while it is `grasp`, the deployment's now.
+ * which it keeps: Grasp's only while it is `grasp`, the deployment's now,
+ * at the sign-in the release pins.
  */
 export const holdsServer = (
   row: HeldRow,
   mcp: McpManifest,
-  grasp: OAuthClientCredentials | undefined
+  grasp: GraspClient | undefined
 ): boolean => {
   const { registration } = mcp;
   const companys = row.registration === "preregistered";
   const graspsNow =
     row.registration === "grasp" &&
     grasp !== undefined &&
-    row.clientId === grasp.id;
+    row.clientId === grasp.id &&
+    isPinned(row, grasp.pinned);
   return (
     atServer(row, mcp) &&
     (registration !== "client" || companys) &&
@@ -395,7 +430,7 @@ const givenClient = (
   { mcp }: BuiltIn,
   row: ConnectorRow | undefined,
   entered: EnteredBy | undefined,
-  grasp: OAuthClientCredentials | undefined
+  grasp: GraspClient | undefined
 ): GivenClient | undefined => {
   if (entered !== undefined) {
     return enteredClient(entered.client);
@@ -406,7 +441,7 @@ const givenClient = (
   if (grasp === undefined || row?.registration === "preregistered") {
     throw connectionErrors.create("connection.client_required");
   }
-  return { registration: "grasp", id: grasp.id };
+  return { registration: "grasp", id: grasp.id, pinned: grasp.pinned };
 };
 
 /**
@@ -421,7 +456,7 @@ const builtInState = async (
   row: ConnectorRow | undefined,
   origin: string | undefined,
   entered: EnteredBy | undefined,
-  grasp: OAuthClientCredentials | undefined
+  grasp: GraspClient | undefined
 ) => {
   const { name, mcp } = found;
   const { registration } = mcp;
@@ -782,8 +817,10 @@ const keyWorks = async (
  * The client connector row `row` signs in as at `issuer`, as `clientId`,
  * read for each request with the deployment's `Env` then. Grasp's app, with
  * its secret as the deployment has it then, and only while it is the app
- * the row holds, whose tokens its connections have: none once Grasp
- * removed or replaced it. Any other, the row's own, its secret opened
+ * the row holds, whose tokens its connections have, and the row's issuer
+ * and endpoints, which the request goes to, are those this release pins:
+ * none once Grasp removed or replaced it, or for a row written for
+ * another sign-in. Any other, the row's own, its secret opened
  * here: none for a confidential client whose secret can't be opened.
  */
 const rowClient = async (
@@ -795,7 +832,9 @@ const rowClient = async (
   if (row.registration === "grasp") {
     return (now) => {
       const grasp = graspClientOf(now, row.id);
-      return grasp?.id === clientId ? grasp : undefined;
+      return grasp?.id === clientId && isPinned(row, grasp.pinned)
+        ? { id: grasp.id, secret: grasp.secret }
+        : undefined;
     };
   }
   const vault = await vaultFor(env);

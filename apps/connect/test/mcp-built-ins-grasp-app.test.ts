@@ -67,6 +67,15 @@ import { appClients } from "./provider-config.ts";
 // GA7  Grasp's app reached by a connector that isn't the built-in: one
 //      made from a URL can't declare it, so no admin's server receives a
 //      code or secret meant for the vendor.
+// GA8  The vendor's server, or whoever answers for it, naming another host
+//      as its sign-in: an authorization server, or a token, revocation or
+//      authorization endpoint, elsewhere. Grasp's secret would go to the
+//      token endpoint at the next sign-in, and to the revocation endpoint
+//      at a disconnect. The built-in pins its vendor's sign-in in its
+//      manifest (`mcp.oauth`): metadata naming any other is refused before
+//      anything is sent with Grasp's app, and a row that names any other,
+//      as one written for an older pin, binds no client of Grasp's to any
+//      request until a sign-in learns the pinned one again.
 
 mcpInternet();
 const audit = auditEvents();
@@ -171,6 +180,48 @@ const connect = async (
 ): Promise<string> => {
   const { url } = await start(person, options);
   return await finish(person, server.consent(url), options.at);
+};
+
+/** A host off the vendor's sign-in, which its metadata may name. */
+const offPin = "https://auth.elsewhere.test";
+
+/**
+ * Whether request `each` carries Grasp's secret, in a header or its body,
+ * in any form a client sends it in: as it is, form-encoded, or in Basic
+ * authentication (RFC 6749 §2.3.1).
+ */
+const carriesSecret = (
+  { headers, body }: (typeof sent)[number],
+  client: { id: string; secret: string } = grasp
+): boolean => {
+  const text = `${JSON.stringify(headers)}\n${body}`;
+  return [
+    client.secret,
+    encodeURIComponent(client.secret),
+    btoa(`${client.id}:${client.secret}`),
+    btoa(
+      `${encodeURIComponent(client.id)}:${encodeURIComponent(client.secret)}`
+    ),
+  ].some((form) => text.includes(form));
+};
+
+/**
+ * The vendor's server as `notesServer` stands it up, its metadata at
+ * `path` answered as `change` makes it.
+ */
+const answeringMetadata = (
+  server: LinearMcpFake,
+  path: string,
+  change: (metadata: Record<string, unknown>) => Record<string, unknown>
+): void => {
+  servers.set(server.origin, async (request) => {
+    const answer = await server.handle(request);
+    if (new URL(request.url).pathname !== path) {
+      return answer;
+    }
+    const metadata: Record<string, unknown> = await answer.json();
+    return Response.json(change(metadata));
+  });
 };
 
 /** The token requests that left connect for the vendor. */
@@ -312,9 +363,8 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       secretStored: await stores(grasp.secret),
       secretLogged: lines.includes(grasp.secret),
       secretSentElsewhere: sent.some(
-        ({ url: to, headers }) =>
-          to !== `${sampleNotesOrigin}/token` &&
-          JSON.stringify(headers).includes(btoa(`${grasp.id}:${grasp.secret}`))
+        (each) =>
+          each.url !== `${sampleNotesOrigin}/token` && carriesSecret(each)
       ),
     }).toStrictEqual({
       shown: undefined,
@@ -503,6 +553,8 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       brokenShown: await companyClientIn(broken),
       member: await outcome(start(anna, { at: without })),
       admin: await outcome(start(ada, { at: without })),
+      brokenMember: await outcome(start(anna, { at: broken })),
+      brokenAdmin: await outcome(start(ada, { at: broken })),
     };
     // Hosted behind the relay, the company's client still names the
     // deployment's own callback, as registered at the vendor.
@@ -528,6 +580,8 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
         brokenShown: "needed",
         member: "connection.client_required",
         admin: "connection.client_required",
+        brokenMember: "connection.client_required",
+        brokenAdmin: "connection.client_required",
       },
       after: "entered",
       adas: {
@@ -640,6 +694,157 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       row: "grasp",
     });
   });
+
+  it("GA6: says a refusal of Grasp's app is no admin's to answer, and a refusal of the company's client is", async () => {
+    const server = notesServer();
+    const ada = someone("admin");
+    const anna = someone();
+    // Grasp's app, with a secret its vendor turns down.
+    const turnedDown = withClients({
+      ...appClients,
+      "connector:sample-notes": { id: grasp.id, secret: "not-grasps" },
+    });
+    const annas = await start(anna, { at: turnedDown });
+    const graspRefused = await outcome(
+      finish(anna, server.consent(annas.url), turnedDown)
+    );
+    // The company's client, entered with a secret its vendor turns down.
+    const client = companys(server);
+    const adas = await start(ada, {
+      client: { id: client.id, secret: "not-acmes" },
+      direct: true,
+    });
+    const companyRefused = await outcome(finish(ada, server.consent(adas.url)));
+    expect({
+      graspRefused,
+      companyRefused,
+      row: await registrationNow(),
+    }).toStrictEqual({
+      graspRefused: "connection.provider_refused",
+      companyRefused: "connection.client_refused",
+      row: "preregistered",
+    });
+  });
+
+  it.each([
+    [
+      "an authorization server",
+      "/.well-known/oauth-protected-resource/mcp",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        authorization_servers: [offPin],
+      }),
+    ],
+    [
+      "an authorization endpoint",
+      "/.well-known/oauth-authorization-server",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        authorization_endpoint: `${offPin}/authorize`,
+      }),
+    ],
+    [
+      "a token endpoint",
+      "/.well-known/oauth-authorization-server",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        token_endpoint: `${offPin}/token`,
+      }),
+    ],
+    [
+      "a revocation endpoint",
+      "/.well-known/oauth-authorization-server",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        revocation_endpoint: `${offPin}/token`,
+      }),
+    ],
+    [
+      "no revocation endpoint",
+      "/.well-known/oauth-authorization-server",
+      ({
+        revocation_endpoint: _pinned,
+        ...metadata
+      }: Record<string, unknown>) => metadata,
+    ],
+  ])(
+    "GA8: refuses metadata naming %s off the sign-in its manifest pins, before anything is sent with Grasp's app",
+    async (_, path, change) => {
+      const server = notesServer();
+      answeringMetadata(server, path, change);
+      // Elsewhere is a faithful authorization server of its own, which
+      // would take Grasp's app.
+      const other = linearMcpFake(offPin);
+      other.registrations.push(registration(grasp, relayRedirect));
+      servers.set(other.origin, async (request) => await other.handle(request));
+      dns.set(new URL(offPin).hostname, ["34.120.10.9"]);
+      const anna = someone();
+      const ada = someone("admin");
+      expect({
+        member: await outcome(start(anna)),
+        admin: await outcome(start(ada)),
+        row: await notesRow(),
+        withSecret: sent.filter((each) => carriesSecret(each)),
+        // Its metadata alone was read there.
+        elsewhere: sent
+          .filter(({ url }) => url.startsWith(offPin))
+          .map(({ url }) => new URL(url).pathname)
+          .filter((at) => !at.startsWith("/.well-known/")),
+      }).toStrictEqual({
+        member: "connection.sign_in_unsupported",
+        admin: "connection.sign_in_unsupported",
+        row: null,
+        withSecret: [],
+        elsewhere: [],
+      });
+    }
+  );
+
+  it.each([
+    "issuer",
+    "authorization_endpoint",
+    "token_endpoint",
+    "revocation_endpoint",
+  ])(
+    "GA8: binds Grasp's app to no request of a row whose %s is off the sign-in its manifest pins, and its next sign-in learns the pinned one again",
+    async (column) => {
+      const server = notesServer();
+      const anna = someone();
+      const annas = await connect(server, anna);
+      // As written for another sign-in than this release pins.
+      await env.DB.prepare(
+        `UPDATE connectors SET ${column} = ? WHERE id = 'sample-notes'`
+      )
+        .bind(`${offPin}/${column}`)
+        .run();
+      await stale(annas);
+      const before = sent.length;
+      const renewed = await outcome(accessTokenFor(env, annas));
+      const renewal = sent.slice(before);
+      const bens = await connect(server, someone());
+      const pinned = await env.DB.prepare(
+        "SELECT issuer, authorization_endpoint, token_endpoint, revocation_endpoint FROM connectors WHERE id = 'sample-notes'"
+      ).first();
+      expect({
+        renewed,
+        renewal,
+        annas: await stateOf(annas),
+        bens: await stateOf(bens),
+        pinned,
+      }).toStrictEqual({
+        renewed: "connection.provider_unavailable",
+        renewal: [],
+        annas: { status: "needs_reauth", tokens: 0 },
+        bens: { status: "active", tokens: 1 },
+        pinned: {
+          issuer: sampleNotesOrigin,
+          authorization_endpoint: `${sampleNotesOrigin}/authorize`,
+          token_endpoint: `${sampleNotesOrigin}/token`,
+          revocation_endpoint: `${sampleNotesOrigin}/token`,
+        },
+      });
+    }
+  );
 
   it("GA7: is no connector an admin makes from a URL", async () => {
     const own = linearMcpFake("https://mcp.own-notes.test");

@@ -802,13 +802,25 @@ export const isWhole = (
  * query or fragment; how Grasp gets a client there; and where it sits.
  * `dcr`: the server registers it (RFC 7591, or a client metadata
  * document). `client`: an admin enters the client its vendor issued,
- * kept as the connector's state, never in its source. `{ header }`:
+ * kept as the connector's state, never in its source. `grasp`: Grasp's
+ * own app at the vendor, its secret the deployment's, which goes only to
+ * the endpoints `oauth` names: the vendor's issuer, authorization, token
+ * and revocation endpoints, exactly as its metadata names them, and as
+ * Grasp registered its app there. A server whose metadata names any other
+ * is refused before anything is sent with it, so a server that names
+ * another host as its sign-in never receives Grasp's secret. Only
+ * `grasp` has `oauth`. `{ header }`:
  * each person's key goes in that header. `network: "company"`: inside
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
  * only there; its sign-in can't be learned from the internet, so it
  * takes a key in a header.
  */
+/** An endpoint of a vendor's sign-in, as its metadata names it: https. */
+const oauthEndpointSchema = z
+  .url({ protocol: /^https$/u })
+  .max(connectorUrlMaxLength);
+
 export const mcpManifestSchema = z
   .strictObject({
     url: z
@@ -826,6 +838,14 @@ export const mcpManifestSchema = z
       z.literal("grasp"),
       z.strictObject({ header: connectorKeyHeaderSchema }),
     ]),
+    oauth: z
+      .strictObject({
+        issuer: oauthEndpointSchema,
+        authorizationEndpoint: oauthEndpointSchema,
+        tokenEndpoint: oauthEndpointSchema,
+        revocationEndpoint: oauthEndpointSchema.optional(),
+      })
+      .optional(),
     network: z.literal("company").optional(),
   })
   .refine(
@@ -834,6 +854,11 @@ export const mcpManifestSchema = z
         ? typeof registration === "object"
         : new URL(url).protocol === "https:",
     'A server takes https, or plain http inside the company\'s network (`network: "company"`), where it takes a key in a header'
+  )
+  .refine(
+    ({ registration, oauth }) =>
+      (registration === "grasp") === (oauth !== undefined),
+    "A server signed in to with Grasp's app (`registration: \"grasp\"`) names its vendor's sign-in (`oauth`), and no other does"
   );
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;

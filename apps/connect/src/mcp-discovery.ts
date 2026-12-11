@@ -498,12 +498,44 @@ export interface Client {
 }
 
 /**
+ * The vendor's sign-in as a built-in that signs in with Grasp's app names
+ * it (`McpManifest["oauth"]`): the only issuer and endpoints Grasp's
+ * client is used at.
+ */
+export interface PinnedSignIn {
+  issuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  revocationEndpoint?: string | undefined;
+}
+
+/**
+ * Whether `signIn`, learned from a server or kept in its row, is exactly
+ * the one `pinned` names, revocation endpoint included: none where it
+ * names none.
+ */
+export const isPinned = (
+  signIn: {
+    issuer: string | null;
+    authorizationEndpoint: string | null;
+    tokenEndpoint: string | null;
+    revocationEndpoint: string | null | undefined;
+  },
+  pinned: PinnedSignIn
+): boolean =>
+  signIn.issuer === pinned.issuer &&
+  signIn.authorizationEndpoint === pinned.authorizationEndpoint &&
+  signIn.tokenEndpoint === pinned.tokenEndpoint &&
+  (signIn.revocationEndpoint ?? undefined) === pinned.revocationEndpoint;
+
+/**
  * A client connect was given rather than registered: one an admin
- * entered, its secret if it has one, or Grasp's own app, by its ID alone.
+ * entered, its secret if it has one, or Grasp's own app, by its ID alone,
+ * used only at the sign-in its built-in pins.
  */
 export type GivenClient =
   | { registration: "preregistered"; id: string; secret?: string | undefined }
-  | { registration: "grasp"; id: string };
+  | { registration: "grasp"; id: string; pinned: PinnedSignIn };
 
 /** The client an admin `entered`, if they entered one, as given. */
 export const enteredClient = (
@@ -611,6 +643,11 @@ export const clientFor = async (
   given: GivenClient | undefined
 ): Promise<Client> => {
   if (given !== undefined) {
+    // Grasp's app only at the vendor's own sign-in: a server naming
+    // another issuer or endpoint gets nothing, Grasp's secret least.
+    if (given.registration === "grasp" && !isPinned(signIn, given.pinned)) {
+      throw unsupported();
+    }
     const secret =
       given.registration === "preregistered" ? given.secret : undefined;
     const authentication =

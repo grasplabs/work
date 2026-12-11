@@ -14,5 +14,15 @@ export default defineConnector({
   name: "sample-notes",
   title: "Sample notes",
   catalog: { group: "Files and documents" },
-  mcp: { url: `${sampleNotesOrigin}/mcp`, registration: "grasp" },
+  mcp: {
+    url: `${sampleNotesOrigin}/mcp`,
+    registration: "grasp",
+    // As its server's metadata names them (linear-mcp-fake.ts).
+    oauth: {
+      issuer: sampleNotesOrigin,
+      authorizationEndpoint: `${sampleNotesOrigin}/authorize`,
+      tokenEndpoint: `${sampleNotesOrigin}/token`,
+      revocationEndpoint: `${sampleNotesOrigin}/token`,
+    },
+  },
 });

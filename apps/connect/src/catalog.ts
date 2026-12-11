@@ -540,7 +540,10 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       header: connectors.header,
       registration: connectors.registration,
       clientId: connectors.clientId,
+      issuer: connectors.issuer,
       authorizationEndpoint: connectors.authorizationEndpoint,
+      tokenEndpoint: connectors.tokenEndpoint,
+      revocationEndpoint: connectors.revocationEndpoint,
       manifest: connectorVersions.manifest,
     })
     .from(connectors)

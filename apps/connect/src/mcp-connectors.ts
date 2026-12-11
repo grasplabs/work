@@ -48,6 +48,7 @@ import {
   maxListedTools,
   networkAddressOf,
   sameServer,
+  serverOf,
   serverColumns,
   signInRow,
 } from "./connector-providers.ts";
@@ -463,7 +464,7 @@ const serverFor = async (
   if (
     row === undefined ||
     mcp === undefined ||
-    (admitted !== undefined && !sameServer(row, admitted))
+    (admitted !== undefined && !sameServer(row, serverOf(admitted)))
   ) {
     throw connectErrors.create("connect.server_unavailable");
   }
@@ -475,7 +476,7 @@ const serverFor = async (
   // and the credential read since be the new server's: it goes only to
   // the server the row still names.
   const still = await connectorRow(env.DB, connection.server);
-  if (!sameServer(still, row)) {
+  if (!sameServer(still, serverOf(row))) {
     throw connectErrors.create("connect.server_unavailable");
   }
   // Its credential goes only the way its manifest says the server is

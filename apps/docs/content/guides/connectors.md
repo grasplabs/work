@@ -624,8 +624,30 @@ export default defineConnector({
 
 - `"dcr"`: the server registers Grasp itself, on the first connection in a deployment.
 - `"client"`: for a server that registers no clients itself. Each company registers an app at the vendor, with the deployment's redirect URL, and its admin enters that app's client ID and secret as they connect it the first time; Grasp keeps them sealed, never in the connector's source, and everyone who connects it signs in through that client. Until then, only an admin can connect it. An admin can enter the client again from the connector's page, when the vendor turns it down or its secret is rotated there; everyone signed in through the old one then signs in again. Grasp drops their tokens without revoking them at the vendor, as the old client's secret may be what no longer works: access given through the old app stays valid there until that app or its secret is turned off at the vendor. A release that changes the server's `url` asks for the client again too.
-- `"grasp"`: for a server that registers no clients itself, where Grasp registered its own app at the vendor. Grasp registers one redirect URL for it, its OAuth relay's, which sends each sign-in back to the deployment that started it, so everyone connects at once and no admin enters anything. Grasp's client ID and secret are the deployment's environment, never its database: in `APP_OAUTH_CLIENTS`, under the key `connector:<name>` (`connector:tracker` for the connector above), read at every sign-in and renewal, so a secret Grasp replaces at the vendor is the one the next request sends, and nobody signs in again. Where the deployment has no such entry (an on-prem install, or a hosted one before the vendor approved Grasp's app), it signs in as `"client"` does: an admin enters the company's own client first. A connector that holds the company's client keeps it, even once Grasp's app is there: only an admin entering a client changes the one it signs in with, and everyone signed in through the old one then signs in again. Should Grasp replace its app with another, everyone signed in through the old one signs in again too.
+- `"grasp"`: for a server that registers no clients itself, where Grasp registered its own app at the vendor. It names the vendor's sign-in in `oauth`, each URL exactly as the vendor's metadata names it: `issuer`, `authorizationEndpoint`, `tokenEndpoint`, and `revocationEndpoint` where the vendor has one. Grasp's secret goes only there: where the server's metadata names any other issuer or endpoint, nobody can connect it, and nothing is sent with Grasp's app, until a release names the new ones. Grasp registers one redirect URL for it, its OAuth relay's, which sends each sign-in back to the deployment that started it, so everyone connects at once and no admin enters anything. Grasp's client ID and secret are the deployment's environment, never its database: in `APP_OAUTH_CLIENTS`, under the key `connector:<name>` (`connector:tracker` for the connector above), read at every sign-in and renewal, so a secret Grasp replaces at the vendor is the one the next request sends, and nobody signs in again. Where the deployment has no such entry (an on-prem install, or a hosted one before the vendor approved Grasp's app), it signs in as `"client"` does: an admin enters the company's own client first. A connector that holds the company's client keeps it, even once Grasp's app is there: only an admin entering a client changes the one it signs in with, and everyone signed in through the old one then signs in again. Should Grasp replace its app with another, everyone signed in through the old one signs in again too.
 - `{ header: "X-Api-Key" }`: each person types a key, which goes in that header.
+
+A server signed in to with Grasp's app names its vendor's sign-in beside it:
+
+```ts notes.ts
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "notes",
+  title: "Notes",
+  catalog: { group: "Files and documents" },
+  mcp: {
+    url: "https://mcp.notes.example/mcp",
+    registration: "grasp",
+    oauth: {
+      issuer: "https://auth.notes.example",
+      authorizationEndpoint: "https://auth.notes.example/authorize",
+      tokenEndpoint: "https://auth.notes.example/token",
+      revocationEndpoint: "https://auth.notes.example/revoke",
+    },
+  },
+});
+```
 
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
 
