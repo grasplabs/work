@@ -11,10 +11,7 @@ import {
 } from "../common/descriptor-change.ts";
 import { allowsNull } from "../common/schema-fields.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
-import { annotationKeywords } from "./contract-schema-check.ts";
 import { readContractSchema } from "./contract-schema.ts";
-import { contractFamilies } from "./manifest.ts";
-import type { ConnectorManifest, ContractAction } from "./manifest.ts";
 
 // Whether a connector contract still serves the bindings made to it: the
 // rule that decides when a contract's interface major rises. A binding
@@ -45,23 +42,23 @@ import type { ConnectorManifest, ContractAction } from "./manifest.ts";
 //   version is compared with the one before it alone, so an answer's
 //   declared fields only grow within a major (`undeclared`), and what
 //   served the bindings of what served others' serves them too (tested
-//   over every pair of versions the rule's table holds).
+//   over every three versions the rule's table holds).
 // - A compatible change read as a break, the annoying side: the major
 //   rises and its bindings stop until rebuilt. Kept rare by comparing
 //   what binds, not text: annotations (`description`, `title`, `default`,
-//   `examples`, `$schema`) are left out of the record, keys are compared
-//   canonically, a union's members match in any order, and a contract
-//   compared with itself has no break (tested on every native contract).
+//   `examples`, `$schema`) and the order of keys are never compared (a
+//   descriptor holds neither, and string rules are read by keyword), a
+//   union's members match in any order, and an action compared with
+//   itself has no break (tested on every native action a binding can read).
 // - Schemas that don't line up: a union reordered or its members changed,
 //   a property moved under another. Descriptors are compared
 //   structurally, so order doesn't matter there; string constraints are
 //   compared by place, and where places can't be matched while either
 //   side holds one, it is a break.
 // - Keywords outside the allow-list (`$ref`, `oneOf`, `not`, a format it
-//   doesn't check, and the rest): the reader refuses the schema, so the
-//   action is unbindable and is left out of the record. An action that
-//   becomes unreadable is gone, which breaks; one that becomes readable
-//   is new, which doesn't.
+//   doesn't check, and the rest): the reader refuses the schema, so no
+//   binding can be made to the action, and a side that can't be read is a
+//   break whichever way it is compared.
 // - Hostile schemas, from a client's own connector: no reference is
 //   followed (`$ref` is refused), the reader bounds depth (32) and
 //   compiles each pattern once, a schema is read from its canonical JSON
@@ -69,12 +66,8 @@ import type { ConnectorManifest, ContractAction } from "./manifest.ts";
 //   makes it unreadable, and every walk here is over the parsed copy,
 //   bounded by the same depth. Size is the caller's to bound, as it
 //   bounds a manifest.
-// - A record that changes when made again: `nextContractRecord` is a
-//   function of the record and the manifests alone, its keys in code-unit
-//   order, and making it again from the record it made, with the same
-//   manifests, changes nothing.
 
-/** One action of a contract, as a record keeps it: what a binding reads. */
+/** One action of a contract, as compared: what a binding reads of it. */
 export interface RecordedAction {
   /** The connector's tool, e.g. `drive.files.list`. */
   readonly tool: string;
@@ -86,9 +79,9 @@ export interface RecordedAction {
   readonly mail: Json;
   readonly answersFile: boolean;
   readonly takesFiles: boolean;
-  /** Its input's JSON Schema, without annotations. */
+  /** Its input's JSON Schema. */
   readonly input: Json;
-  /** Its output's JSON Schema, without annotations. */
+  /** Its output's JSON Schema. */
   readonly output: Json;
 }
 
@@ -97,13 +90,6 @@ export interface RecordedContract {
   readonly major: number;
   readonly actions: Readonly<Record<string, RecordedAction>>;
 }
-
-/**
- * Every contract a connector or a release has served, by its name without
- * the major (`<connector>.<family>`). One no longer served stays as it
- * was last served, so a family that comes back is compared with that.
- */
-export type ContractRecord = Readonly<Record<string, RecordedContract>>;
 
 /** Why a contract no longer serves its bindings at the same major. */
 export interface ContractBreak {
@@ -131,7 +117,7 @@ interface Found {
   readonly why: string;
 }
 
-/** A schema of an action, read: its descriptor, and its JSON without annotations. */
+/** A schema of an action, read: its descriptor, and its JSON. */
 interface ReadSide {
   readonly descriptor: ValueDescriptor;
   readonly schema: Json;
@@ -158,43 +144,6 @@ const isList = (value: Json | undefined): value is readonly Json[] =>
   Array.isArray(value);
 
 /**
- * `schema` without annotations, at every schema position: a property's
- * schema, an array's items, a map's values and a union's members. Data
- * (`const`, `enum`, `required`) is kept as it is, so a property named
- * like an annotation is never dropped.
- */
-const withoutAnnotations = (schema: Json): Json => {
-  if (!isRecord(schema)) {
-    return schema;
-  }
-  const plain: Record<string, Json> = {};
-  for (const [key, value] of Object.entries(schema)) {
-    if (value === undefined || annotationKeywords.has(key)) {
-      continue;
-    }
-    if (key === "properties" && isRecord(value)) {
-      const properties: Record<string, Json> = {};
-      for (const [name, property] of Object.entries(value)) {
-        if (property !== undefined) {
-          properties[name] = withoutAnnotations(property);
-        }
-      }
-      plain[key] = properties;
-    } else if (
-      (key === "items" || key === "additionalProperties") &&
-      isRecord(value)
-    ) {
-      plain[key] = withoutAnnotations(value);
-    } else if (key === "anyOf" && isList(value)) {
-      plain[key] = value.map(withoutAnnotations);
-    } else {
-      plain[key] = value;
-    }
-  }
-  return plain;
-};
-
-/**
  * `schema` read as a binding reads it, or undefined when it can't be: a
  * keyword outside the allow-list, a reference, a depth past the reader's,
  * or a value no JSON text holds (a cycle).
@@ -210,42 +159,7 @@ const readSide = (schema: Json): ReadSide | undefined => {
   if (read === undefined) {
     return undefined;
   }
-  // SAFETY: canonical JSON text parses to the JSON it was made of.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const parsed = JSON.parse(text) as Json;
-  return {
-    descriptor: read.schema.descriptor,
-    schema: withoutAnnotations(parsed),
-  };
-};
-
-/** The actions of one family a binding can read, as a record keeps them. */
-const recordedActions = (
-  actions: ReadonlyMap<string, ContractAction>
-): Record<string, RecordedAction> => {
-  const recorded: Record<string, RecordedAction> = {};
-  for (const [name, { tool, declared }] of [...actions].toSorted(([a], [b]) =>
-    byCodeUnits(a, b)
-  )) {
-    const input = readSide(declared.contract.input);
-    const output = readSide(declared.contract.output);
-    // One a binding can't read binds nothing: it isn't in the contract
-    // anyone could be bound to.
-    if (input !== undefined && output !== undefined) {
-      recorded[name] = {
-        tool,
-        readOnly: declared.readOnly,
-        reach: declared.reach,
-        resource: declared.resource,
-        mail: declared.mail ?? null,
-        answersFile: declared.answersFile === true,
-        takesFiles: declared.takesFiles === true,
-        input: input.schema,
-        output: output.schema,
-      };
-    }
-  }
-  return recorded;
+  return { descriptor: read.schema.descriptor, schema };
 };
 
 /** The words a broken side is described in. */
@@ -704,36 +618,3 @@ export const asksMore = (
     }
     return asks.map((why) => ({ action, why }));
   });
-
-/**
- * The record after `manifests` are served, from `previous`: each contract
- * they serve with the actions a binding can read, at its major: 1 for one
- * never served, the major it had while it serves every binding made to
- * it (`contractBreaks`), else one above. A contract no longer served, or
- * with no action a binding can read, stays as it was.
- */
-export const nextContractRecord = (
-  previous: ContractRecord,
-  manifests: readonly ConnectorManifest[]
-): ContractRecord => {
-  const next = new Map<string, RecordedContract>(Object.entries(previous));
-  for (const manifest of manifests) {
-    for (const [family, actions] of contractFamilies(manifest)) {
-      const recorded = recordedActions(actions);
-      if (Object.keys(recorded).length > 0) {
-        const was = next.get(family);
-        const served: RecordedContract = { major: 1, actions: recorded };
-        next.set(family, {
-          major:
-            was === undefined
-              ? 1
-              : was.major + (contractBreaks(was, served).length > 0 ? 1 : 0),
-          actions: recorded,
-        });
-      }
-    }
-  }
-  return Object.fromEntries(
-    [...next].toSorted(([a], [b]) => byCodeUnits(a, b))
-  );
-};

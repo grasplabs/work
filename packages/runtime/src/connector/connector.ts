@@ -152,15 +152,10 @@ export type {
   SyncParams,
   SyncPollResult,
 } from "./manifest.ts";
-export {
-  asksMore,
-  contractBreaks,
-  nextContractRecord,
-} from "./contract-change.ts";
+export { asksMore, contractBreaks } from "./contract-change.ts";
 export type {
   ContractAsk,
   ContractBreak,
-  ContractRecord,
   RecordedAction,
   RecordedContract,
 } from "./contract-change.ts";

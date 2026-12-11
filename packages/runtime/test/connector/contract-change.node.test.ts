@@ -5,17 +5,13 @@ import microsoft365 from "../../../connectors/microsoft-365/src/index.ts";
 import {
   asksMore,
   contractBreaks,
-  nextContractRecord,
 } from "../../src/connector/contract-change.ts";
 import type {
-  ContractRecord,
   RecordedAction,
   RecordedContract,
 } from "../../src/connector/contract-change.ts";
-import type {
-  ActionManifest,
-  ConnectorManifest,
-} from "../../src/connector/manifest.ts";
+import { readContractSchema } from "../../src/connector/contract-schema.ts";
+import type { ActionManifest } from "../../src/connector/manifest.ts";
 
 // Whether a connector contract still serves the bindings made to it at
 // the same major (contract-change.ts): pure, so unit tests. Each row of
@@ -60,6 +56,10 @@ const contract = (
   more: Partial<RecordedAction> = {},
   major = 1
 ): RecordedContract => ({ major, actions: { list: action(more) } });
+
+/** Whether a binding can read `schema`. */
+const readable = (schema: Schema): boolean =>
+  readContractSchema(JSON.stringify(schema)) !== undefined;
 
 /** The paths and reasons of what breaks from `before` to `after`. */
 const breaks = (before: RecordedContract, after: RecordedContract): string[] =>
@@ -284,6 +284,20 @@ const rows: readonly Row[] = [
     back: [],
   },
   {
+    name: "keys in another order",
+    a: contract({ input: object({ q: text() }, ["q"]) }),
+    b: contract({
+      input: {
+        required: ["q"],
+        properties: { q: { type: "string" } },
+        type: "object",
+        additionalProperties: false,
+      },
+    }),
+    forth: [],
+    back: [],
+  },
+  {
     name: "a property named like an annotation retyped",
     a: contract({ output: object({ description: text() }, ["description"]) }),
     b: contract({
@@ -420,6 +434,68 @@ describe(contractBreaks, () => {
     expect(breaks(contract(), contract({ output: cyclic }))).toStrictEqual([
       "list output: can't be read, so nothing of it can be proved",
     ]);
+    // A keyword outside the allow-list, and a depth past the reader's,
+    // even compared with itself.
+    let deep: Schema = text();
+    for (let level = 0; level < 40; level += 1) {
+      deep = object({ inner: deep });
+    }
+    for (const input of [{ oneOf: [text()] }, deep]) {
+      expect(breaks(contract({ input }), contract({ input }))).toStrictEqual([
+        "list input: can't be read, so nothing of it can be proved",
+      ]);
+    }
+  });
+
+  test("an answer's field left out, then answered as something else, breaks at the first step", () => {
+    // Each step alone may serve the step before it; only the first one
+    // shows that the last breaks the first version's bindings.
+    const first = contract({
+      output: object({ id: text(), name: text() }, ["id"]),
+    });
+    const between = contract({ output: object({ id: text() }, ["id"]) });
+    const last = contract({
+      output: object({ id: text(), name: { type: "number" } }, ["id"]),
+    });
+    expect(breaks(first, between)).toStrictEqual([
+      "list output.name: isn't promised any more",
+    ]);
+    expect(breaks(between, last)).toStrictEqual([]);
+    expect(breaks(first, last)).toStrictEqual([
+      "list output.name: may answer what it didn't",
+    ]);
+  });
+
+  test("every native action a binding can read serves itself and asks nothing more", () => {
+    for (const { manifest: native } of [googleWorkspace, microsoft365]) {
+      const actions = Object.entries(native.actions)
+        .filter(
+          ([, declared]) =>
+            readable(declared.contract.input) &&
+            readable(declared.contract.output)
+        )
+        .map(([tool, declared]): [string, RecordedAction] => [
+          tool,
+          action({
+            tool,
+            readOnly: declared.readOnly,
+            reach: declared.reach,
+            resource: declared.resource,
+            mail: declared.mail ?? null,
+            answersFile: declared.answersFile === true,
+            takesFiles: declared.takesFiles === true,
+            input: declared.contract.input,
+            output: declared.contract.output,
+          }),
+        ]);
+      expect(actions.length).toBeGreaterThan(0);
+      const all: RecordedContract = {
+        major: 1,
+        actions: Object.fromEntries(actions),
+      };
+      expect(contractBreaks(all, all)).toStrictEqual([]);
+      expect(asksMore(all, all)).toStrictEqual([]);
+    }
   });
 
   test("a contract never breaks itself", () => {
@@ -514,144 +590,5 @@ describe(asksMore, () => {
   }[])("$name", ({ a, b, forth, back }) => {
     expect(asks(a, b)).toStrictEqual(forth);
     expect(asks(b, a)).toStrictEqual(back);
-  });
-});
-
-/** A declared action of the manifests below: a read, taking `input`. */
-const declared = (
-  input: Schema,
-  more: Partial<ActionManifest> = {}
-): ActionManifest => ({
-  description: "Lists items.",
-  routes: [{ method: "GET", host: "api.example.test", path: "/items" }],
-  readOnly: true,
-  reach: "own",
-  recovery: "none",
-  resource: null,
-  input: [],
-  contract: {
-    input,
-    output: object({ id: text() }, ["id"]),
-  },
-  ...more,
-});
-
-/** A connector named `example` with `actions`. */
-const manifest = (
-  actions: Record<string, ActionManifest>
-): ConnectorManifest => ({
-  name: "example",
-  provider: "example",
-  scopes: [],
-  hosts: ["api.example.test"],
-  credentialHosts: ["api.example.test"],
-  actions,
-});
-
-describe(nextContractRecord, () => {
-  const served = manifest({
-    "items.list": declared(object({ q: text() })),
-    "people.find": declared(object({ name: text() }, ["name"])),
-  });
-
-  test("starts each contract at 1, keeping what a binding reads", () => {
-    const record = nextContractRecord({}, [served]);
-    expect(Object.keys(record)).toStrictEqual([
-      "example.items",
-      "example.people",
-    ]);
-    expect(record["example.items"]?.major).toBe(1);
-    expect(record["example.items"]?.actions.list?.tool).toBe("items.list");
-  });
-
-  test("keeps a major while it serves, and raises it on a break alone", () => {
-    const previous: ContractRecord = nextContractRecord({}, [served]);
-    const widened = nextContractRecord(previous, [
-      manifest({
-        "items.list": declared(object({ q: text(), page: text() })),
-        "people.find": declared(object({ name: text() }, ["name"]), {
-          // What it asks for, not its shape: an admin's, no major.
-          readOnly: false,
-          // How a call of unknown outcome is recovered, and the requests
-          // it sends: the connector's own.
-          recovery: "repeat",
-          routes: [
-            {
-              method: "POST",
-              host: "api.example.test",
-              path: "/people/search",
-            },
-          ],
-        }),
-      }),
-    ]);
-    expect(widened["example.items"]?.major).toBe(1);
-    expect(widened["example.people"]?.major).toBe(1);
-    const narrowed = nextContractRecord(widened, [
-      manifest({
-        "items.list": declared(object({ q: text() }, ["q"])),
-      }),
-    ]);
-    expect(narrowed["example.items"]?.major).toBe(2);
-    // No longer served: kept as it was last served.
-    expect(narrowed["example.people"]).toStrictEqual(widened["example.people"]);
-  });
-
-  test("reads an action a binding can't read as gone, and one it can again as new", () => {
-    const previous = nextContractRecord({}, [served]);
-    const unreadable = manifest({
-      "items.list": declared(object({ q: text() })),
-      "items.get": declared({ $ref: "#/definitions/item" }),
-      "people.find": declared({ oneOf: [text()] }),
-    });
-    const next = nextContractRecord(previous, [unreadable]);
-    // Its one action can't be bound: the contract stays as last served.
-    expect(next["example.people"]).toStrictEqual(previous["example.people"]);
-    expect(Object.keys(next["example.items"]?.actions ?? {})).toStrictEqual([
-      "list",
-    ]);
-    expect(next["example.items"]?.major).toBe(1);
-  });
-
-  test("refuses a schema nested past what is read", () => {
-    let deep: Schema = text();
-    for (let level = 0; level < 40; level += 1) {
-      deep = object({ inner: deep });
-    }
-    const record = nextContractRecord({}, [
-      manifest({ "items.list": declared(deep) }),
-    ]);
-    expect(record).toStrictEqual({});
-  });
-
-  test("makes the same record again from the record it made", () => {
-    for (const { manifest: native } of [googleWorkspace, microsoft365]) {
-      const record = nextContractRecord({}, [native]);
-      expect(Object.keys(record).length).toBeGreaterThan(0);
-      expect(nextContractRecord(record, [native])).toStrictEqual(record);
-      for (const each of Object.values(record)) {
-        expect(each.major).toBe(1);
-        expect(contractBreaks(each, each)).toStrictEqual([]);
-        expect(asksMore(each, each)).toStrictEqual([]);
-      }
-    }
-  });
-
-  test("keeps no annotation, and reads keys in any order alike", () => {
-    const plain = nextContractRecord({}, [
-      manifest({ "items.list": declared(object({ q: text() }, ["q"])) }),
-    ]);
-    const annotated = nextContractRecord({}, [
-      manifest({
-        "items.list": declared({
-          additionalProperties: false,
-          required: ["q"],
-          properties: { q: { description: "What to find.", type: "string" } },
-          type: "object",
-          title: "Search",
-        }),
-      }),
-    ]);
-    expect(JSON.stringify(annotated)).toBe(JSON.stringify(plain));
   });
 });
