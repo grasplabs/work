@@ -3060,7 +3060,7 @@ class SandboxPool {
    * Watches `host`, kept idle for App release `key`, until it is taken for
    * a call or gone: what its calls left running (a timer, a loop it
    * scheduled) that uses more CPU time than `releaseIdleCpuMs`, or more
-   * memory than a call may, or can't be read, lets it go at once, as no
+   * memory than a kept release or call may, or can't be read, lets it go at once, as no
    * call's bounds watch it then. A program's process runs core's own code
    * alone, and isn't watched so.
    */

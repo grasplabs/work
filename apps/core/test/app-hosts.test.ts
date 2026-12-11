@@ -413,7 +413,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
           )
         ),
       ],
-      allowlist: '(response-origin "https://*")',
+      allowlist: "(response-origin)",
       cached: "no-store",
     });
   });

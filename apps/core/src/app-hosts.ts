@@ -741,18 +741,9 @@ const openResponse = async (
     await dropFrameKey(env, key);
   }
   if (response.ok) {
-    // Chromium holds the document to its own origin and to `https:`
-    // (`"https://*"`, a URL pattern of any host and path on its default
-    // port), which the frame's policy narrows to the images and media its
-    // `img-src` and `media-src` allow: `connect-src 'self'` and
-    // `frame-src 'none'` still keep `fetch`, XHR, beacons, event streams
-    // and frames at home, and `style-src` and `font-src` stylesheets and
-    // fonts. Nothing over `http:`, `ws:` or `wss:` elsewhere, and no
-    // WebRTC, which the header allows only when it says `webrtc=allow`.
-    response.headers.set(
-      "connection-allowlist",
-      '(response-origin "https://*")'
-    );
+    // Chromium holds the document to its own origin: no request, no
+    // WebRTC, no navigation elsewhere.
+    response.headers.set("connection-allowlist", "(response-origin)");
     frameDocuments.add(response);
   }
   return response;
