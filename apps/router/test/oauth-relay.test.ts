@@ -1,3 +1,5 @@
+import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import { toBase64Url } from "@grasp-os/shared/encoding";
 import { authRelayHost } from "@grasp-os/shared/names";
 import { relayMaxAgeS, relayState } from "@grasp-os/shared/oauth-relay";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
@@ -56,6 +58,41 @@ const connectionState = async (
   { secret, at }: { secret?: string; at?: number } = {}
 ): Promise<string> =>
   await relayState(secret ?? (await secretOf(label)), { label, state }, at);
+
+/**
+ * A sign-in's state as client `label`'s core made it on a release from
+ * when the relay carried sign-ins too: the provider before its own state,
+ * and a MAC that covers the flow's kind and the provider.
+ */
+const formerSignInState = async (label: string): Promise<string> => {
+  const issued = Math.floor(Date.now() / 1000);
+  const key = await hkdfHmacKey(
+    await secretOf(label),
+    "grasp-os oauth relay key",
+    ["sign"]
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(
+      [
+        "grasp-oauth-relay-v1",
+        "sign-in",
+        label,
+        String(issued),
+        "microsoft",
+        "s7ate",
+      ].join("\n")
+    )
+  );
+  return [
+    label,
+    issued.toString(36),
+    toBase64Url(new Uint8Array(mac)),
+    "microsoft",
+    "s7ate",
+  ].join(".");
+};
 
 /** A limiter that lets everything through, so tests don't share a budget. */
 const unlimited: RateLimit = {
@@ -142,7 +179,7 @@ describe("the OAuth relay", () => {
     );
   });
 
-  it("refuses a state with any part changed", async () => {
+  it("refuses a state with any part changed, or one a core made for a sign-in when the relay carried those", async () => {
     const state = await connectionState("acme");
     const [label, issued, mac, own] = state.split(".");
     const other = await connectionState("acme", "other");
@@ -161,7 +198,7 @@ describe("the OAuth relay", () => {
       [label, issued, flipped(mac ?? "", 0), own],
     ].map((parts) => parts.join("."));
     const responses = await Promise.all(
-      changed.map(
+      [...changed, await formerSignInState("acme")].map(
         async (each) =>
           await get(
             `${relay}/callback/connections?${query({ code: "c", state: each })}`
@@ -171,7 +208,7 @@ describe("the OAuth relay", () => {
 
     expect(
       responses.map(({ status, headers }) => [status, headers.get("location")])
-    ).toStrictEqual(Array.from({ length: 5 }, () => [400, null]));
+    ).toStrictEqual(Array.from({ length: 6 }, () => [400, null]));
   });
 
   it("never sends one client's flow to another: relabelled, or signed with the other's key", async () => {

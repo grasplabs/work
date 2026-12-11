@@ -55,8 +55,8 @@ export interface DeploySecrets {
   /** `ADMIN_KEY`: each client's admin call secret is derived from it. */
   adminKey: string;
   /**
-   * The secrets shared by every client, by app (`core`, `connect`), then
-   * by name. Never a reserved name (`reservedSecretNames`).
+   * The secrets shared by every client, by app (`connect`; core has
+   * none), then by name. Never a reserved name (`reservedSecretNames`).
    */
   shared: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }

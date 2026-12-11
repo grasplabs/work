@@ -147,7 +147,7 @@ const macked = (flow: RelayedFlow): Uint8Array<ArrayBuffer> =>
   );
 
 /**
- * The state a client behind the relay sends its IdP in place of `state`:
+ * The state a client behind the relay sends the provider in place of `state`:
  * its label, when, the MAC with the key derived from `routerSecret` (its
  * `ROUTER_SECRET`), then its own state. Throws for a label the relay
  * would refuse.

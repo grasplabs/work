@@ -319,8 +319,21 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
   });
 
   it("offers nothing without its router secret, where an on-prem install offers each provider it has an app of its own and its secret for", () => {
+    // What an install of its own signs in with, all at hand: which way a
+    // deployment signs in is its config's alone.
+    const withOwnApps = hostedEnv("acme", {
+      ...withSignIn({
+        origin: hostedOrigin("acme"),
+        callbackOrigin: relayOrigin,
+      }),
+      ROUTER_SECRET: "",
+      GOOGLE_CLIENT_SECRET: "google-secret",
+      ENTRA_CLIENT_SECRET: "entra-secret",
+    });
+
     expect({
       hosted: offered(hostedEnv("acme", { ROUTER_SECRET: "" })),
+      hostedWithOwnApps: offered(withOwnApps),
       onPrem: offered(withSignIn({ origin: hostedOrigin("acme") })),
       // Its Google Workspace named, but no app of its own to sign in with.
       onPremWithoutApp: offered(
@@ -331,6 +344,7 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
       ),
     }).toStrictEqual({
       hosted: [],
+      hostedWithOwnApps: [],
       onPrem: ["microsoft", "google", "grasp-staff"],
       onPremWithoutApp: ["microsoft", "grasp-staff"],
     });
