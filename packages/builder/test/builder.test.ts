@@ -47,8 +47,8 @@ import {
   tooLargeToBuild,
 } from "../src/settings.ts";
 import type { BuilderLimits } from "../src/settings.ts";
-import { storeAt } from "../src/store.ts";
-import { packageTypes } from "../src/types.ts";
+import { createStore } from "../src/store.ts";
+import { collectTypes } from "../src/types.ts";
 import { cases } from "./cases.ts";
 import type { FixtureApp, FixturePackage } from "./cases.ts";
 
@@ -3262,7 +3262,7 @@ describe("the package builder", () => {
       );
       // The store alone, laying the lock out in its own folder, looked at
       // once it has.
-      await storeAt(dir, registryUrl, builderLimits, "build").laidOut(lock);
+      await createStore(dir, registryUrl, builderLimits, "build").install(lock);
       const paths = pathsUnder(path.dirname(dir));
 
       expect(
@@ -3379,7 +3379,7 @@ describe("the package builder", () => {
           },
         ])
       );
-      await storeAt(dir, registryUrl, builderLimits, "build").laidOut(lock);
+      await createStore(dir, registryUrl, builderLimits, "build").install(lock);
       const into = path.join(
         dir,
         "tree",
@@ -3422,7 +3422,7 @@ describe("the package builder", () => {
           fileEntry("node_modules/evil/index.js", "x"),
         ])
       );
-      await storeAt(dir, registryUrl, builderLimits, "build").laidOut(lock);
+      await createStore(dir, registryUrl, builderLimits, "build").install(lock);
       const into = path.join(
         dir,
         "tree",
@@ -4130,9 +4130,9 @@ describe("the package builder", () => {
       };
       const dir = mkdtempSync(path.join(work, "store-"));
       const lock = await lockOf(fixture);
-      const store = storeAt(dir, registryUrl, builderLimits, "types");
-      await store.fetchedAll(lock);
-      const { head, object } = await packageTypes(store, lock, {
+      const store = createStore(dir, registryUrl, builderLimits, "types");
+      await store.fetchAll(lock);
+      const { head, object } = await collectTypes(store, lock, {
         direct: {},
         packages: {},
       });
@@ -4190,9 +4190,9 @@ describe("the package builder", () => {
       };
       const dir = mkdtempSync(path.join(work, "store-"));
       const lock = await lockOf(fixture);
-      const store = storeAt(dir, registryUrl, builderLimits, "types");
-      await store.fetchedAll(lock);
-      const { head } = await packageTypes(store, lock, {
+      const store = createStore(dir, registryUrl, builderLimits, "types");
+      await store.fetchAll(lock);
+      const { head } = await collectTypes(store, lock, {
         direct: {},
         packages: {},
       });

@@ -8,7 +8,7 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import type { AppId } from "@grasp-os/shared/ids";
 import {
-  frameSocketClosed,
+  frameSocketCloseCodes,
   pageLiveProtocol,
 } from "@grasp-os/shared/page-limits";
 import {
@@ -273,7 +273,7 @@ const upgraded = (client: WebSocket): Response =>
  * A socket accepted only to be closed with `code` at once, `why` its
  * reason: a browser sees no status of a refused upgrade, only a close's
  * code and reason, which the runtime reads as the refusal it stands for
- * (`frameSocketRefusals`).
+ * (`frameSocketErrorCodes`).
  */
 const closedSocket = (code: number, why: CodedError): Response => {
   const { 0: client, 1: server } = new WebSocketPair();
@@ -305,22 +305,22 @@ export const frameLiveResponse = (
 ): Response => {
   if (caller === "signed-out") {
     return closedSocket(
-      frameSocketClosed.sessionEnded,
+      frameSocketCloseCodes.sessionEnded,
       authErrors.create("auth.unauthenticated")
     );
   }
   if (caller === "rate-limited") {
-    return closedSocket(frameSocketClosed.rateLimited, rateLimited());
+    return closedSocket(frameSocketCloseCodes.rateLimited, rateLimited());
   }
   if (caller === "refused") {
     return closedSocket(
-      frameSocketClosed.refused,
+      frameSocketCloseCodes.refused,
       requestErrors.create("request.forbidden")
     );
   }
   if (draft && caller.run === undefined) {
     return closedSocket(
-      frameSocketClosed.noBuild,
+      frameSocketCloseCodes.noBuild,
       appErrors.create("app.preview_outdated")
     );
   }

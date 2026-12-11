@@ -51,8 +51,11 @@ import type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
 import { classProblems, designSitesOf } from "./classes.ts";
 import type { DesignSites } from "./classes.ts";
 import { compileReact, refreshNames, stripTypes } from "./compile.ts";
-import { isError } from "./diagnostic.ts";
-import type { Diagnostic } from "./diagnostic.ts";
+import { CssCache } from "./css-cache.ts";
+import { errorDiagnostic, isError } from "./diagnostic.ts";
+import type { Diagnostic, Location } from "./diagnostic.ts";
+import { directivesIn, referencedPath, referenceError } from "./directives.ts";
+import type { DirectiveSite } from "./directives.ts";
 import {
   declarationValueImportError,
   importError,
@@ -102,7 +105,6 @@ import {
   pagesFolder,
   routeTreePath,
 } from "./inputs.ts";
-import { KeptCss } from "./kept-css.ts";
 import {
   appModuleName,
   bundledPackagesOf,
@@ -129,13 +131,10 @@ import type { BundledPackages } from "./kit.ts";
 import { startOxc } from "./oxc.ts";
 import type { Transformed } from "./oxc.ts";
 import oxcWasm from "./oxc.wasm";
-import { problem, pageRefusals, strayProblems } from "./refusals.ts";
-import type { Location } from "./refusals.ts";
+import { pagePathErrors, strayFileErrors } from "./path-checks.ts";
 import { routeTree } from "./route-tree.ts";
 import type { RouteTree } from "./route-tree.ts";
-import { callbackParameters, readsStandIns } from "./stand-ins.ts";
-import { directivesIn, referencedPath, referenceError } from "./steering.ts";
-import type { DirectiveSite } from "./steering.ts";
+import { callbackParameters, usesSymbolicModules } from "./symbolic-modules.ts";
 import { parsed } from "./syntax.ts";
 import { appCodeTarget, pageTarget, typeCheckRequest } from "./type-check.ts";
 
@@ -148,7 +147,7 @@ startOxc(oxcWasm);
  * modules, the route tree's and what it imports, directly or through
  * others; of the kit's, what those import, and the page runtime.
  */
-export interface PageClosure {
+interface PageClosure {
   modules: string[];
   kitModules: string[];
   /**
@@ -192,6 +191,18 @@ export type PageBuild =
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** An `imports` error in `file`, at `line` when known. */
+const importDiagnostic = (
+  file: string,
+  message: string,
+  line?: number
+): Diagnostic =>
+  errorDiagnostic(
+    "imports",
+    message,
+    line === undefined ? { file } : { file, line }
+  );
+
 /** A compile error's message, in words for whoever fixes the file. */
 const compileMessage = (message: string): string =>
   message.includes("Handle Import expressions")
@@ -212,7 +223,7 @@ const transformErrors = (
     unparsed.add(file);
   }
   return transformed.errors.map(({ message, help, line, column }) => ({
-    ...problem("compile", compileMessage(message), {
+    ...errorDiagnostic("compile", compileMessage(message), {
       file,
       ...(line === undefined ? {} : { line }),
       ...(column === undefined ? {} : { column }),
@@ -257,7 +268,7 @@ const referable = (typeFiles: ReadonlySet<string>): ReadonlySet<string> =>
 
 /**
  * What a page's or a declaration's triple-slash directives reach beyond
- * the App's files (steering.ts `referenceError`), each refused where it is.
+ * the App's files (directives.ts `referenceError`), each refused where it is.
  */
 const referenceErrors = (
   path: string,
@@ -268,7 +279,7 @@ const referenceErrors = (
     const message = referenceError(site.directive, path, files);
     return message === undefined
       ? []
-      : [problem("imports", message, directiveAt(path, site))];
+      : [errorDiagnostic("imports", message, directiveAt(path, site))];
   });
 
 /** The names among `set`, once each, in order. */
@@ -307,7 +318,7 @@ const lookedUp = (
  * An import of a package `file` makes that its module refused
  * (`PackageImportError`), where the source first imports a value of it.
  */
-const packageImportProblem = (
+const packageImportDiagnostic = (
   file: string,
   { message, specifier }: PackageImportError,
   imports: readonly ImportSite[]
@@ -315,11 +326,7 @@ const packageImportProblem = (
   const line = imports.find(
     (site) => site.specifier === specifier && site.typeOnly !== true
   )?.line;
-  return problem(
-    "imports",
-    message,
-    line === undefined ? { file } : { file, line }
-  );
+  return importDiagnostic(file, message, line);
 };
 
 /**
@@ -327,7 +334,7 @@ const packageImportProblem = (
  * with `refresh`, for a preview, instrumented for React Fast Refresh. A
  * file the parser refuses is added to `unparsed`, and one whose compiled
  * code imports what its source doesn't (a refused JSX runtime) to
- * `untyped` (`together`).
+ * `untyped` (`mergeDiagnostics`).
  */
 const compileFile = (
   path: string,
@@ -374,15 +381,7 @@ const compileFile = (
       : (declarationValueImportError(site, path, { files, declarations }) ??
         importError(site, path, files, kit, bundled));
     if (message !== undefined) {
-      errors.push(
-        problem(
-          "imports",
-          message,
-          site.line === undefined
-            ? { file: path }
-            : { file: path, line: site.line }
-        )
-      );
+      errors.push(importDiagnostic(path, message, site.line));
     }
   }
   if (errors.length > 0) {
@@ -419,12 +418,12 @@ const compileFile = (
     };
   } catch (error) {
     if (error instanceof PackageImportError) {
-      return { errors: [packageImportProblem(path, error, imports)], calls };
+      return { errors: [packageImportDiagnostic(path, error, imports)], calls };
     }
     // An import only the compiled code makes, refused: its JSX runtime.
     untyped.add(path);
     return {
-      errors: [problem("imports", messageOf(error), { file: path })],
+      errors: [importDiagnostic(path, messageOf(error))],
       calls,
     };
   }
@@ -453,13 +452,7 @@ const declarationImportErrors = (
       const message = pageTypeImportError(site, path, typeFiles, kit);
       return message === undefined
         ? []
-        : [
-            problem(
-              "imports",
-              message,
-              line === undefined ? { file: path } : { file: path, line }
-            ),
-          ];
+        : [importDiagnostic(path, message, line)];
     }),
   ];
 };
@@ -613,7 +606,7 @@ const addClassErrors = async (
 
 /**
  * The CSS of the isolate's latest builds (`buildCss`), by a digest of the
- * classes each was made for (kept-css.ts). Of one set of classes it is
+ * classes each was made for (css-cache.ts). Of one set of classes it is
  * the same whichever App's build asks, as the kit's stylesheet is the
  * release's. Tailwind's compiler itself is never kept for a later build:
  * its `build` adds the classes it is given to all it was given before and
@@ -621,12 +614,12 @@ const addClassErrors = async (
  * variables any of them used (tailwindcss 4, `compileAst`), so one
  * build's CSS would hold an earlier one's classes.
  */
-const builtCss = new KeptCss();
+const cssCache = new CssCache();
 
 /**
  * The CSS for the kit's theme and every class used by the App and by the
  * kit modules it loads (`kitModules`): Tailwind's, from a compiler of its
- * own, or kept from an earlier build of the same classes (`builtCss`).
+ * own, or cached from an earlier build of the same classes (`cssCache`).
  */
 const buildCss = async (
   candidates: string[],
@@ -637,9 +630,9 @@ const buildCss = async (
     ...candidates,
   ];
   const key = await sha256Hex(JSON.stringify(classes));
-  const kept = builtCss.get(key);
-  if (kept !== undefined) {
-    return kept;
+  const cached = cssCache.get(key);
+  if (cached !== undefined) {
+    return cached;
   }
   const tailwind = await compile(kit.stylesheets[kitStylesheet] ?? "", {
     // The kit's stylesheet only imports stylesheets that ship with the kit.
@@ -653,7 +646,7 @@ const buildCss = async (
     },
   });
   const css = tailwind.build(classes);
-  builtCss.keep(key, css);
+  cssCache.set(key, css);
   return css;
 };
 
@@ -828,7 +821,7 @@ const pagesCheck = (
   found,
   unparsed: [...unparsed],
   untyped: [...untyped],
-  lenient: readsStandIns(app) ? callbackParameters(app) : [],
+  lenient: usesSymbolicModules(app) ? callbackParameters(app) : [],
   carries: true,
 });
 
@@ -888,7 +881,7 @@ const buildPagesIncrementally = async (
   if (tooMuch.length > 0) {
     return done({ ok: false, diagnostics: tooMuch });
   }
-  const refused = pageRefusals(app);
+  const refused = pagePathErrors(app);
   if (refused.length > 0) {
     return done({ ok: false, diagnostics: refused });
   }
@@ -1011,7 +1004,7 @@ const buildPagesIncrementally = async (
   }
   // The type check runs whatever the compile found, so one build names
   // everything there is to fix; only what says a compile error again is
-  // left out (`together`). A frame alone has none (`frame`): its compile
+  // left out (`mergeDiagnostics`). A frame alone has none (`frame`): its compile
   // errors still fail it.
   const typeCheck = frame
     ? undefined
@@ -1053,7 +1046,7 @@ const buildPagesIncrementally = async (
 };
 
 /** Builds an App's pages with nothing reused (`buildPagesIncrementally`). */
-export const buildPages = async (
+const buildPages = async (
   files: Record<string, string>,
   {
     preview = false,
@@ -1086,15 +1079,7 @@ const compileCodeFile = (
       files,
       typeFiles
     );
-    return message === undefined
-      ? []
-      : [
-          problem(
-            "imports",
-            message,
-            line === undefined ? { file: path } : { file: path, line }
-          ),
-        ];
+    return message === undefined ? [] : [importDiagnostic(path, message, line)];
   });
   if (errors.length > 0) {
     return { errors };
@@ -1103,30 +1088,24 @@ const compileCodeFile = (
     return { code: rewriteCodeImports(compiled, kind, path, files) };
   } catch (error) {
     return {
-      errors: [problem("imports", messageOf(error), { file: path })],
+      errors: [importDiagnostic(path, messageOf(error))],
     };
   }
 };
 
-/** Code compiled file by file, as modules by flat name; or why it failed. */
-type CodeBuild =
-  | { ok: true; modules: Record<string, string> }
-  | { ok: false; diagnostics: Diagnostic[] };
-
 /**
- * App code compiled file by file, as modules by flat name, its types
- * naming by path only `typeFiles` (every file the build was given).
+ * Code compiled file by file, as modules by flat name, its types naming
+ * by path only the files the build was given.
  */
 const compileCode = (
   kind: CodeKind,
-  files: Record<string, string>,
-  typeFiles: ReadonlySet<string> = new Set(Object.keys(files))
-): CodeBuild => {
+  files: Record<string, string>
+): GeneratedWorkflowBuild => {
   const known = new Set(Object.keys(files));
   const modules: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   for (const [path, source] of Object.entries(files)) {
-    const result = compileCodeFile(kind, path, source, known, typeFiles);
+    const result = compileCodeFile(kind, path, source, known, known);
     if ("code" in result) {
       modules[appModuleName(path)] = result.code;
     } else {
@@ -1153,7 +1132,7 @@ export type GeneratedWorkflowBuild =
  * (`generatedWorkflowCode`). It is the host's own output, so a type error
  * is the generator's, and nothing is sealed that doesn't check.
  */
-export const buildGeneratedWorkflow = (
+const buildGeneratedWorkflow = (
   files: Record<string, string>
 ): Unchecked<GeneratedWorkflowBuild> => {
   const wrong = generatedWorkflowErrors(files);
@@ -1223,7 +1202,7 @@ const typeImportErrorAsResult = (
 
 /**
  * Compiles one file of an App's server code, or says why it can't be. A
- * file the parser refuses is added to `unparsed` (`together`).
+ * file the parser refuses is added to `unparsed` (`mergeDiagnostics`).
  */
 const compileAppCodeFile = (
   path: string,
@@ -1258,7 +1237,7 @@ const compileAppCodeFile = (
   // the DOM), and a suppression switches the check off. Server code holds
   // neither, migrations and tests included.
   const steering = directives.map((site) =>
-    problem(
+    errorDiagnostic(
       "imports",
       `${site.directive} is never in an App's server code: its type check is the platform's, as it is, for the whole App.`,
       directiveAt(path, site)
@@ -1270,12 +1249,12 @@ const compileAppCodeFile = (
     // erased: held only to what no App code may name.
     if (ambient) {
       return [
-        problem(
-          "imports",
+        importDiagnostic(
+          path,
           specifier === undefined
             ? "declare global is never in an App's server code: it would declare globals its isolate doesn't have, for every file."
             : `declare module "${specifier}" is never in an App's server code: it would declare, or shadow, a module the SDK doesn't give it.`,
-          line === undefined ? { file: path } : { file: path, line }
+          line
         ),
       ];
     }
@@ -1283,13 +1262,7 @@ const compileAppCodeFile = (
       ? typeImportErrorAsResult(path, specifier, typeFiles)
       : appCodeImport(path, specifier, files, bundled);
     return "error" in resolved
-      ? [
-          problem(
-            "imports",
-            resolved.error,
-            line === undefined ? { file: path } : { file: path, line }
-          ),
-        ]
+      ? [importDiagnostic(path, resolved.error, line)]
       : [];
   });
   if (steering.length > 0 || errors.length > 0) {
@@ -1302,8 +1275,8 @@ const compileAppCodeFile = (
     return {
       errors: [
         error instanceof PackageImportError
-          ? packageImportProblem(path, error, imports)
-          : problem("imports", messageOf(error), { file: path }),
+          ? packageImportDiagnostic(path, error, imports)
+          : importDiagnostic(path, messageOf(error)),
       ],
     };
   }
@@ -1346,6 +1319,26 @@ const withPackageFiles = (
   };
 };
 
+/**
+ * Adds to `code` the entry the host runs the App from, made from its file
+ * list: its config and schema with every server module's functions and
+ * every migration, built as the host's own code, never type-checked as
+ * the App's. With the App's approved packages, built by the package
+ * builder for its isolate, which has no network: each entry imported by
+ * its flat name (`packageModuleName`), pointed at its file once compiled.
+ */
+const addServerEntry = (
+  code: Record<string, string>,
+  files: Record<string, string>
+): { approved: BundledPackages | undefined; known: ReadonlySet<string> } => {
+  code[serverEntryPath] = serverEntrySource(Object.keys(code));
+  const approved = bundledPackagesOf(files[packageModulesFile]);
+  return {
+    approved,
+    known: new Set([...Object.keys(code), ...packageModuleNames(approved)]),
+  };
+};
+
 /** `buildAppCode` (below), adding each file the parser refuses to `unparsed`. */
 const buildAppCodeNoting = (
   files: Record<string, string>,
@@ -1358,7 +1351,7 @@ const buildAppCodeNoting = (
   }
   // Nothing under server/ is passed over: what isn't server code is
   // refused, by name.
-  const strays = strayProblems(code, serverCodeFolders, "server");
+  const strays = strayFileErrors(code, serverCodeFolders, "server");
   if (strays.length > 0) {
     return { ok: false, diagnostics: strays };
   }
@@ -1366,26 +1359,14 @@ const buildAppCodeNoting = (
     return {
       ok: false,
       diagnostics: [
-        problem(
+        errorDiagnostic(
           "server",
           "The App has no grasp.config.ts and server/schema.ts, which Grasp generates from its definition."
         ),
       ],
     };
   }
-  // The entry the host runs the App from, made from its file list: its
-  // config and schema with every server module's functions and
-  // every migration. Built as the
-  // host's own code, never type-checked as the App's.
-  code[serverEntryPath] = serverEntrySource(Object.keys(code));
-  // The App's approved packages, built by the package builder for its
-  // isolate, which has no network: each entry imported by its flat name
-  // (`packageModuleName`), pointed at its file once compiled.
-  const approved = bundledPackagesOf(files[packageModulesFile]);
-  const known = new Set([
-    ...Object.keys(code),
-    ...packageModuleNames(approved),
-  ]);
+  const { approved, known } = addServerEntry(code, files);
   const modules: Record<string, string> = {};
   const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
@@ -1402,7 +1383,7 @@ const buildAppCodeNoting = (
     const taken = named.get(name);
     if (taken !== undefined) {
       errors.push(
-        problem(
+        errorDiagnostic(
           "server",
           `${path} would load as the same module as ${taken}: rename one of them.`,
           { file: path }
@@ -1455,7 +1436,7 @@ const buildAppCodeNoting = (
  * it (`.grasp/`), each held to what its kind may import. Types are
  * stripped, not checked.
  */
-export const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
+const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
   buildAppCodeNoting(files, new Set());
 
 /**
@@ -1464,7 +1445,7 @@ export const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
  * values they import, and the `@server/_generated/api` references, are the release's own
  * modules, which core loads with them. Types are stripped, not checked.
  */
-export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
+const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   const code = appTestFiles(files);
   const tooMuch = limitErrors(code);
   if (tooMuch.length > 0) {
@@ -1477,7 +1458,7 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
     return {
       ok: false,
       diagnostics: strays.map((file) =>
-        problem("tests", strayTestFileMessage(file), { file })
+        errorDiagnostic("tests", strayTestFileMessage(file), { file })
       ),
     };
   }
@@ -1487,24 +1468,14 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
     return {
       ok: false,
       diagnostics: [
-        problem(
+        errorDiagnostic(
           "tests",
           `An App has at most ${maxAppTestSuites} test suites (tests/**.test.ts); this one has ${suites}. Put more tests in each suite.`
         ),
       ],
     };
   }
-  // The entry the host runs the App from, made from its file list: its
-  // config and schema with every server module's functions and
-  // every migration. Built as the
-  // host's own code, never type-checked as the App's.
-  code[serverEntryPath] = serverEntrySource(Object.keys(code));
-  // The App's approved packages, as its server code has them (`buildAppCode`).
-  const approved = bundledPackagesOf(files[packageModulesFile]);
-  const known = new Set([
-    ...Object.keys(code),
-    ...packageModuleNames(approved),
-  ]);
+  const { approved, known } = addServerEntry(code, files);
   const modules: Record<string, string> = {};
   const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
@@ -1544,7 +1515,7 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
  * a build alone, as the seal's first, symbolic inspection makes it,
  * doesn't, since its generated modules are stand-ins without types.
  */
-export const checkAppCode = (
+const checkAppCode = (
   files: Record<string, string>
 ): Unchecked<AppCodeBuild> => {
   const tooMuch = appCodeLimitErrors(appCodeFiles(files));
@@ -1552,7 +1523,7 @@ export const checkAppCode = (
     return { built: { ok: false, diagnostics: tooMuch } };
   }
   // The type check runs whatever the build found, so one check names
-  // everything there is to fix (`together`).
+  // everything there is to fix (`mergeDiagnostics`).
   const unparsed = new Set<string>();
   const built = buildAppCodeNoting(files, unparsed);
   // Its tests, checked in the same program: their `@server/_generated/api` is the
@@ -1587,7 +1558,7 @@ export const checkAppCode = (
       unparsed: [...unparsed],
       // A draft whose server code doesn't register is checked against the
       // stand-ins (core's save-builds.ts).
-      lenient: readsStandIns(checked) ? callbackParameters(checked) : [],
+      lenient: usesSymbolicModules(checked) ? callbackParameters(checked) : [],
     },
   };
 };

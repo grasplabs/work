@@ -42,7 +42,7 @@ const glueFiles = (): string[] =>
   ].toSorted();
 
 /** The SHA-256 of the glue: each file's path and its own SHA-256, a line each. */
-export const glueHash = (): string =>
+const glueHash = (): string =>
   sha256(
     glueFiles()
       .map(
@@ -52,7 +52,7 @@ export const glueHash = (): string =>
   );
 
 /** What names a build of oxc.wasm: pin.json's. */
-export interface OxcWasmBuild {
+interface OxcWasmBuild {
   /** The oxlint release (oxc's tag `oxlint_v<oxlint>`, which releases oxfmt too). */
   oxlint: string;
   /** The commit of oxc it is built from: the tag's, as tags can move. */

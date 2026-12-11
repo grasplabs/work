@@ -47,7 +47,7 @@ import type { BundledPackages } from "./kit.ts";
  * Part of every key: a change to what a record holds or means, or to how
  * its key is formed, misses every one.
  */
-export const incrementSchema = "i7";
+const incrementSchema = "i7";
 
 /**
  * A name a module's compile looks up in its build: a module it imports,
@@ -61,7 +61,7 @@ export type Lookup = readonly ["import" | "reference", string];
  * A name a module's compile looked up, and what it resolved to in its
  * build: every answer to it the compile may read (`resolutionsOf`).
  */
-export type Resolution = readonly [...Lookup, ...(string | boolean | null)[]];
+type Resolution = readonly [...Lookup, ...(string | boolean | null)[]];
 
 /** A module's transform, as a build keeps it. */
 export interface ModuleRecord {
@@ -386,7 +386,7 @@ export const lintKey = async (path: string, source: string): Promise<string> =>
   await keyOf(["lint", path, source]);
 
 /** Ultracite's lint of one file, as core keeps it. */
-export interface LintRecord {
+interface LintRecord {
   path: string;
   diagnostics: Diagnostic[];
 }

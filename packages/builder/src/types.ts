@@ -39,9 +39,9 @@ import type {
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
 
+import { parseJson } from "./json.ts";
 import { isDeclaration } from "./store.ts";
 import type { Store } from "./store.ts";
-import { jsonOf } from "./view.ts";
 
 const encoder = new TextEncoder();
 
@@ -100,7 +100,7 @@ const manifestOf = async (file: string): Promise<string> => {
     return "{}";
   }
   // Read as the resolver reads it (view.ts), a byte order mark before it.
-  const parsed = jsonOf(await readFile(file, "utf-8"));
+  const parsed = parseJson(await readFile(file, "utf-8"));
   return parsed === undefined ? "{}" : JSON.stringify(parsed);
 };
 
@@ -201,7 +201,7 @@ const fitting = (
  * The types of `lock` and its types-only part `types`: their head, and
  * their object as its files' bytes in turn (at most `checkTypesBytes`).
  */
-export const packageTypes = async (
+export const collectTypes = async (
   store: Store,
   lock: GraspLock,
   types: PackageTypesLock
@@ -211,7 +211,7 @@ export const packageTypes = async (
   // Each version the store holds: one a types-only part's couldn't be fetched counts as missing.
   const stored = new Set(
     Object.entries(packages).flatMap(([key, locked]) =>
-      store.holds(locked) ? [key] : []
+      store.has(locked) ? [key] : []
     )
   );
   // An alias of a package the kit types (`kitTyped`) is no root, as the

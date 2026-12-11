@@ -125,7 +125,7 @@ const directivesOf = (
  * What `source` names that TypeScript reads, and whether it is a global,
  * from its parsed tree and comments alone. A file that doesn't parse is a
  * global naming nothing: its compile fails the build, and diagnostic.ts
- * `together` drops its own diagnostics.
+ * `mergeDiagnostics` drops its own diagnostics.
  */
 const scanned = (path: string, source: string): Scan => {
   const tree = parsed(path, source);

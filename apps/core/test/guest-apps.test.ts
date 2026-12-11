@@ -1,5 +1,5 @@
 import type { Json } from "@grasp-os/shared/json";
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import { appFunctionPath } from "@grasp-os/shared/pages";
 import { guestRole } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -382,7 +382,7 @@ const openedFrame = async (who: Person, app: string): Promise<AppFrame> => {
 
 /** The name of each code core closes a frame's socket with. */
 const closedNames = new Map<number, string>(
-  Object.entries(frameSocketClosed).map(([name, code]) => [code, name])
+  Object.entries(frameSocketCloseCodes).map(([name, code]) => [code, name])
 );
 
 /** Each frame's socket to its App, opened at its first call, as its page keeps one. */
@@ -391,7 +391,7 @@ const sockets = new Map<AppFrame, ReturnType<typeof frameSocket>>();
 /**
  * Calls `path` of `app` with `args` as `who`'s page does, over its
  * frame's socket to the App: the function's result, or the code core
- * refused the call with, or closed the socket with (`frameSocketClosed`).
+ * refused the call with, or closed the socket with (`frameSocketCloseCodes`).
  */
 const call = async (
   { app, release }: Desk,

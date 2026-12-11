@@ -51,7 +51,7 @@ import type { Members } from "./json-members.ts";
 //   nearly all of it its versions' text: it is read as it arrives
 //   (json-members.ts), each version pared to what is passed on as it is
 //   read and the rest let go of, so what it holds is about what it keeps
-//   (`metadataKeptBytes`), never the answer whole. Every read shares one
+//   (`maxMetadataBytes`), never the answer whole. Every read shares one
 //   budget of this isolate's memory (`metadataBudgetBytes`), past which
 //   it is refused as busy.
 // - Credentials. None is sent: the public registry needs none, and a
@@ -494,14 +494,14 @@ const newestKeys = (
  * past it is left out. Next.js's longest is 10 KB, Storybook's 20, as
  * every version's README went to the package's own.
  */
-const versionCharacters = 512 * 1024;
+const maxVersionChars = 512 * 1024;
 
 /** What is taken of a package's metadata, each at most so many characters. */
 const packumentMembers: Members = {
   whole: new Map([["name", 1024]]),
   each: new Map([
     ["dist-tags", 256],
-    ["versions", versionCharacters],
+    ["versions", maxVersionChars],
     ["time", 64],
   ]),
 };
@@ -517,18 +517,18 @@ const maxMemberEntries = 100_000;
 /**
  * What reading one package's metadata takes of this isolate's budget
  * before it keeps anything: a piece of the answer as it arrives, as bytes
- * and as text, and the one version being taken (`versionCharacters`, two
+ * and as text, and the one version being taken (`maxVersionChars`, two
  * bytes a character at most), as text and parsed.
  */
 export const metadataReadBytes = 4 * 1024 * 1024;
 
 /**
- * The most one package's metadata keeps to pass on, as `keptBytes`
+ * The most one package's metadata keeps to pass on, as `versionBytes`
  * counts it: Next.js's 4,081 versions (32 MB sent) count about 14 MiB,
  * which V8 held in 7; TypeScript's 3,910 (16 MB) about 5, held in 3.
  * Past it, the package is too large.
  */
-export const metadataKeptBytes = 24 * 1024 * 1024;
+export const maxMetadataBytes = 24 * 1024 * 1024;
 
 /**
  * About what a version kept holds in this isolate, at least: its text at
@@ -536,11 +536,11 @@ export const metadataKeptBytes = 24 * 1024 * 1024;
  * of Next.js, TypeScript, Storybook and the AWS SDK, it counted 1.5 to 2
  * times what each held.
  */
-const keptBytes = (version: NpmVersion): number =>
+const versionBytes = (version: NpmVersion): number =>
   2 * JSON.stringify(version).length + 256;
 
-/** A publication time kept, its version's key and its time, as `keptBytes` counts. */
-const keptTimeBytes = (key: string, at: string): number =>
+/** A publication time kept, its version's key and its time, as `versionBytes` counts. */
+const timeEntryBytes = (key: string, at: string): number =>
   2 * (key.length + at.length) + 64;
 
 /**
@@ -550,7 +550,7 @@ const keptTimeBytes = (key: string, at: string): number =>
  * the answer, its text or what that would parse to. Versions are kept by
  * key as JSON.parse reads repeats, the last sent counting; one that can't
  * be read as npm's is counted and let go of, never held. With what it
- * kept, as `keptBytes` counted it (`kept`).
+ * kept, as `versionBytes` counted it (`kept`).
  */
 const parsedMetadata = async (
   name: string,
@@ -567,10 +567,10 @@ const parsedMetadata = async (
   let kept = 0;
   const keep = (bytes: number): void => {
     kept += bytes;
-    if (kept > metadataKeptBytes) {
+    if (kept > maxMetadataBytes) {
       log.warn("npm.too_large", { package: name });
       throw packageErrors.create("package.too_large", {
-        limit: metadataKeptBytes,
+        limit: maxMetadataBytes,
       });
     }
     reservation.grow(metadataReadBytes + kept);
@@ -601,7 +601,7 @@ const parsedMetadata = async (
       return;
     }
     versions.set(member, version);
-    keep(keptBytes(version));
+    keep(versionBytes(version));
   };
   const takeTime = (member: string, text: string | undefined): void => {
     const at =
@@ -613,7 +613,7 @@ const parsedMetadata = async (
       return;
     }
     times.set(member, at);
-    keep(keptTimeBytes(member, at));
+    keep(timeEntryBytes(member, at));
   };
   const taken = (
     top: string,
@@ -695,8 +695,8 @@ const parsedMetadata = async (
 
 /**
  * The cache metadata read here is kept in, for as long as the registry's
- * answer says a shared cache may keep it and at most `metadataKeepSeconds`
- * (`keepSecondsOf`), so a package asked for again (the next resolution of
+ * answer says a shared cache may keep it and at most `metadataCacheSeconds`
+ * (`cacheSecondsOf`), so a package asked for again (the next resolution of
  * the same App, a shared dependency of another) isn't read from the
  * registry again: this Worker's own cache, as a Worker of a namespace has
  * no `caches.default` and shares no cache with another. Where the runtime
@@ -710,7 +710,7 @@ export const metadataCacheName = "npm-metadata";
  * says of its own: a version published since is passed on at most this
  * much later, well within the three days core waits before it takes one.
  */
-const metadataKeepSeconds = 300;
+const metadataCacheSeconds = 300;
 
 /** A token (RFC 9110 §5.6.2), at the start of what is matched. */
 const tokenPattern = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+/u;
@@ -791,7 +791,7 @@ const cacheDirectivesOf = (
 };
 
 /** The most delta-seconds a cache counts (RFC 9111 §1.2.2): 2^31. */
-const deltaSecondsMost = 2_147_483_648;
+const maxDeltaSeconds = 2_147_483_648;
 
 /** Delta-seconds (RFC 9111 §1.2.2), or undefined for anything else. */
 const deltaSeconds = (text: string | null | undefined): number | undefined => {
@@ -802,18 +802,18 @@ const deltaSeconds = (text: string | null | undefined): number | undefined => {
   // number of digits makes it Infinity, nor what it is taken from NaN.
   const seconds = Number(text);
   return Number.isSafeInteger(seconds)
-    ? Math.min(seconds, deltaSecondsMost)
-    : deltaSecondsMost;
+    ? Math.min(seconds, maxDeltaSeconds)
+    : maxDeltaSeconds;
 };
 
 /**
  * How long `response`, the registry's answer, may be kept here, as a
  * shared cache (RFC 9111 §4.2): its `s-maxage`, or else its `max-age`,
- * less its `Age`, at most `metadataKeepSeconds`; none where it says it
+ * less its `Age`, at most `metadataCacheSeconds`; none where it says it
  * may not be (`no-store`, `no-cache`, `private`), says neither, or says
  * it, or its age, in no way the grammar reads.
  */
-const keepSecondsOf = (response: Response): number => {
+const cacheSecondsOf = (response: Response): number => {
   const field = response.headers.get("cache-control");
   const directives = field === null ? undefined : cacheDirectivesOf(field);
   if (
@@ -829,17 +829,17 @@ const keepSecondsOf = (response: Response): number => {
   const age = ageField === null ? 0 : deltaSeconds(ageField);
   return fresh === undefined || age === undefined
     ? 0
-    : Math.max(0, Math.min(fresh - age, metadataKeepSeconds));
+    : Math.max(0, Math.min(fresh - age, metadataCacheSeconds));
 };
 
 /**
- * The most kept metadata is, as `keptBytes` counts it (twice its text
+ * The most kept metadata is, as `versionBytes` counts it (twice its text
  * and a little): its text then is at most about 1 MiB, which the read's
  * own share of the budget, counted the same way, already holds as it is
  * written; a hit is read within a share of its own. Larger metadata
  * (Next.js's, TypeScript's) is read from the registry every time.
  */
-const cachedMetadataMostBytes = 2 * 1024 * 1024;
+const maxCachedMetadataBytes = 2 * 1024 * 1024;
 
 /**
  * What `name`'s metadata is kept under (`metadataCacheName`): a URL of
@@ -867,9 +867,11 @@ const metadataCache = async (): Promise<Cache | undefined> => {
  * `name`'s metadata as kept (`metadataCacheName`), read within a share of
  * the budget as the registry's answer is, and checked as connect passes
  * it on: none where none is kept, or what is can't be read as it (cut,
- * past `cachedMetadataMostBytes`, another shape, another package's).
+ * past `maxCachedMetadataBytes`, another shape, another package's).
  */
-const keptMetadata = async (name: string): Promise<NpmMetadata | undefined> => {
+const cachedMetadata = async (
+  name: string
+): Promise<NpmMetadata | undefined> => {
   const cache = await metadataCache();
   if (cache === undefined) {
     return undefined;
@@ -885,7 +887,7 @@ const keptMetadata = async (name: string): Promise<NpmMetadata | undefined> => {
     reservation = reserveMetadata(0, name);
     const text = await readTextCapped(
       kept,
-      cachedMetadataMostBytes,
+      maxCachedMetadataBytes,
       name,
       reservation
     );
@@ -911,16 +913,16 @@ const keptMetadata = async (name: string): Promise<NpmMetadata | undefined> => {
 
 /**
  * `metadata` kept for `seconds` (`metadataCacheName`), where it is at
- * most `cachedMetadataMostBytes` as `kept` counts it. Only ever metadata
+ * most `maxCachedMetadataBytes` as `kept` counts it. Only ever metadata
  * read whole and checked: never a refusal, a failure or an answer cut
  * short. A cache that fails keeps nothing, logged.
  */
-const keepMetadata = async (
+const cacheMetadata = async (
   metadata: NpmMetadata,
   kept: number,
   seconds: number
 ): Promise<void> => {
-  if (!(seconds > 0) || kept > cachedMetadataMostBytes) {
+  if (!(seconds > 0) || kept > maxCachedMetadataBytes) {
     return;
   }
   const cache = await metadataCache();
@@ -943,11 +945,11 @@ const keepMetadata = async (
 };
 
 /**
- * `name`'s metadata, as kept (`keptMetadata`), or else read and parsed
+ * `name`'s metadata, as kept (`cachedMetadata`), or else read and parsed
  * down to what is passed on, and kept.
  */
 const readMetadata = async (name: string): Promise<NpmMetadata> => {
-  const cached = await keptMetadata(name);
+  const cached = await cachedMetadata(name);
   if (cached !== undefined) {
     return cached;
   }
@@ -965,7 +967,7 @@ const readMetadata = async (name: string): Promise<NpmMetadata> => {
       reservation
     );
     // Within the read's share, which counts its text twice over.
-    await keepMetadata(metadata, kept, keepSecondsOf(response));
+    await cacheMetadata(metadata, kept, cacheSecondsOf(response));
     return metadata;
   } catch (error) {
     // Refused before its body was read (busy as its share is reserved,
@@ -1059,7 +1061,7 @@ interface OsvQuery {
  * OSV.dev's answer to one batch of `queries`: one result for each, in
  * order, read strictly, or `package.malware_unchecked`.
  */
-const askOsv = async (
+const queryOsv = async (
   queries: readonly OsvQuery[]
 ): Promise<z.infer<typeof osvAnswerSchema>["results"]> => {
   let response: Response;
@@ -1155,12 +1157,13 @@ export const npmMalwareReports = async (
       log.warn("osv.too_many_pages", {});
       throw packageErrors.create("package.malware_unchecked");
     }
-    const results: Awaited<ReturnType<typeof askOsv>> = [];
+    const results: Awaited<ReturnType<typeof queryOsv>> = [];
     for (let at = 0; at < pending.length; at += osvBatchQueries) {
       // Each batch after the last, and each page after the one before:
       // one answer held at a time.
       // oxlint-disable-next-line no-await-in-loop
-      results.push(...(await askOsv(pending.slice(at, at + osvBatchQueries))));
+      const batch = await queryOsv(pending.slice(at, at + osvBatchQueries));
+      results.push(...batch);
     }
     const next: OsvQuery[] = [];
     for (const [at, { name, version }] of pending.entries()) {

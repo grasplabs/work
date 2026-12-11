@@ -4,8 +4,8 @@ import { deadline, whenAborted, withinTime } from "@grasp-os/shared/deadline";
 import { isPlainObject } from "@grasp-os/shared/json";
 import {
   appFunctionPath,
-  frameSocketClosed,
-  frameSocketRefusals,
+  frameSocketCloseCodes,
+  frameSocketErrorCodes,
   pageBuildHeader,
   pageLivePath,
   pageLiveProtocol,
@@ -55,7 +55,7 @@ interface Closing {
 export interface FrameLink {
   /**
    * The socket's API, connected again once the last one closed; refused
-   * for good once core refused the frame for good (`frameSocketClosed`).
+   * for good once core refused the frame for good (`frameSocketCloseCodes`).
    */
   readonly live: () => Promise<Live>;
   /**
@@ -243,15 +243,15 @@ export const frameLink = (
     // each then finds what core refused it for (`failure`).
     socket.addEventListener("close", (event) => {
       ended ||=
-        event.code === frameSocketClosed.sessionEnded ||
-        event.code === frameSocketClosed.sessionExpired;
-      const code = frameSocketRefusals[event.code];
+        event.code === frameSocketCloseCodes.sessionEnded ||
+        event.code === frameSocketCloseCodes.sessionExpired;
+      const code = frameSocketErrorCodes[event.code];
       if (code !== undefined) {
         const why = refusal(code, event.reason);
         closing.why = why;
         // Past the person's requests, the next call connects again; any
         // other refusal stands for as long as the frame does.
-        if (event.code !== frameSocketClosed.rateLimited) {
+        if (event.code !== frameSocketCloseCodes.rateLimited) {
           refused = why;
         }
       }

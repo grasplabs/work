@@ -49,9 +49,9 @@ import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
 import { z } from "zod";
 
+import { parseJson } from "./json.ts";
 import { tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
-import { jsonOf } from "./view.ts";
 
 /**
  * Why a package can't be used: `refused`, the same every time;
@@ -72,7 +72,7 @@ export class StoreError extends Error {
 }
 
 /** A refusal of the store's, the same every time. */
-const refusal = (message: string): StoreError =>
+const refusedError = (message: string): StoreError =>
   new StoreError(message, "refused");
 
 /** What one build's store is held to (settings.ts). */
@@ -151,7 +151,7 @@ const bundlingSchema = z.object({
  * those that may be (`bundlable`); none where it isn't JSON of that shape.
  */
 const bundledBy = (text: string): ReadonlySet<string> => {
-  const parsed = bundlingSchema.safeParse(jsonOf(text));
+  const parsed = bundlingSchema.safeParse(parseJson(text));
   if (!parsed.success) {
     return new Set();
   }
@@ -224,7 +224,7 @@ export const isSystemError = (error: unknown): boolean => {
  * `work` on each of `items`, at most `atOnce` at a time; the first failure
  * thrown (the build's process answers with it and exits, the rest with it).
  */
-const eachAtMost = async <T>(
+const forEachConcurrently = async <T>(
   items: readonly T[],
   atOnce: number,
   work: (item: T) => Promise<void>
@@ -249,17 +249,17 @@ const eachAtMost = async <T>(
  * container chunked, without its `content-length`; a registry or mirror
  * reached directly states it in `content-length`.
  */
-const downloaded = async (
+const download = async (
   response: Response,
   file: string,
-  took: (bytes: number) => void
+  onChunk: (bytes: number) => void
 ): Promise<string | undefined> => {
   const hash = createHash("sha512");
   const handle = await open(file, "w");
   let received = 0;
   try {
     for await (const part of response.body ?? []) {
-      took(part.byteLength);
+      onChunk(part.byteLength);
       received += part.byteLength;
       hash.update(part);
       await handle.write(part);
@@ -278,14 +278,14 @@ const downloaded = async (
 };
 
 /** The store of one build, in `dir`, fetching from `packagesUrl`, held to `limits`, for `purpose`. */
-export const storeAt = (
+export const createStore = (
   dir: string,
   packagesUrl: string,
   limits: StoreLimits,
   purpose: StorePurpose
 ) => {
   /** Whether file `inner` of a version is unpacked for `purpose`. */
-  const wanted = (inner: string): boolean =>
+  const isWanted = (inner: string): boolean =>
     purpose === "build"
       ? !isDeclaration(inner)
       : isDeclaration(inner) || inner === "package.json";
@@ -296,7 +296,7 @@ export const storeAt = (
    * only a file of those (`bundledPath`); either only where the store's
    * purpose wants it (`wanted`, by its path in the package it is of).
    */
-  const placed = (
+  const targetPathOf = (
     name: string,
     bundled: ReadonlySet<string> | undefined
   ): string | undefined => {
@@ -310,7 +310,7 @@ export const storeAt = (
     } else if (!segments.includes("node_modules")) {
       own = segments.join("/");
     }
-    return own !== undefined && wanted(own) ? segments.join("/") : undefined;
+    return own !== undefined && isWanted(own) ? segments.join("/") : undefined;
   };
   const tree = path.join(dir, "tree");
   /**
@@ -319,16 +319,16 @@ export const storeAt = (
    * `downloadBytes` (each tarball removed once unpacked or refused, so
    * the disk holds no more than it at once); and what they unpacked.
    */
-  const held = { downloaded: 0, unpacked: 0, entries: 0 };
+  const totals = { downloaded: 0, unpacked: 0, entries: 0 };
   /** Counts `amount` more of `what` unpacked: past its limit, the packages are too large, for good. */
   const count = (
     what: "unpacked" | "entries",
     amount: number,
     limit: number
   ): void => {
-    held[what] += amount;
-    if (held[what] > limit) {
-      throw refusal(tooLargeToBuild);
+    totals[what] += amount;
+    if (totals[what] > limit) {
+      throw refusedError(tooLargeToBuild);
     }
   };
   /** The registry's base: a mirror's own path kept, as each version's path is joined to it. */
@@ -367,7 +367,7 @@ export const storeAt = (
     bundled?: ReadonlySet<string>
   ): Promise<boolean> => {
     let bundles = false;
-    const cannot = (): StoreError => refusal(`${who} can't be unpacked.`);
+    const cannot = (): StoreError => refusedError(`${who} can't be unpacked.`);
     // Node's own gunzip, fed to the tar decoder a chunk at a time as it
     // takes them: Node's web stream adapter for zlib (DecompressionStream)
     // can throw outside any caller on a long stream, stopping the process.
@@ -425,7 +425,7 @@ export const storeAt = (
         }
         const name = header.name.split("/").filter(Boolean).slice(1).join("/");
         bundles ||= segmentsWithin(name)?.[0] === "node_modules";
-        const inner = placed(name, bundled);
+        const inner = targetPathOf(name, bundled);
         if ((header.type ?? "file") !== "file" || inner === undefined) {
           // Read past, to its end: the decoder moves on only once it is.
           await body.pipeTo(new WritableStream());
@@ -460,7 +460,7 @@ export const storeAt = (
     return bundles;
   };
   /** Version `locked` fetched, checked and unpacked into its folder. */
-  const fetched = async (locked: LockedPackage): Promise<void> => {
+  const fetchPackage = async (locked: LockedPackage): Promise<void> => {
     const who = `${locked.name}@${locked.version}`;
     const notApproved = (): StoreError =>
       new StoreError(
@@ -529,16 +529,16 @@ export const storeAt = (
       let sha: string | undefined;
       let bytes = 0;
       try {
-        sha = await downloaded(response, tarball, (part) => {
+        sha = await download(response, tarball, (part) => {
           moved += part;
-          if (held.downloaded + part > limits.downloadBytes) {
+          if (totals.downloaded + part > limits.downloadBytes) {
             throw new StoreError(tooLargeToBuild, "refusedForNow");
           }
           bytes += part;
-          held.downloaded += part;
+          totals.downloaded += part;
         });
       } catch (error) {
-        held.downloaded -= bytes;
+        totals.downloaded -= bytes;
         // Past the build's bytes, or the disk's own (full: build.ts), else
         // the registry's.
         if (error instanceof StoreError) {
@@ -551,12 +551,12 @@ export const storeAt = (
       // Short of or past what it said: may pass, never a mismatch kept
       // for good.
       if (sha === undefined) {
-        held.downloaded -= bytes;
+        totals.downloaded -= bytes;
         downloads.wrongLength += 1;
         throw unavailable("wrong length");
       }
       if (sha !== sha512) {
-        held.downloaded -= bytes;
+        totals.downloaded -= bytes;
       }
       return { sha, bytes };
     };
@@ -601,17 +601,17 @@ export const storeAt = (
    * false when any optional version failed transiently (`refusedForNow`),
    * so the caller knows the answer is incomplete and must not be cached.
    */
-  const fetchedAll = async (
+  const fetchAll = async (
     lock: GraspLock,
     optional: ReadonlySet<string> = new Set()
   ): Promise<boolean> => {
     let complete = true;
-    await eachAtMost(
+    await forEachConcurrently(
       Object.values(lock.packages),
       limits.fetchesAtOnce,
       async (locked) => {
         try {
-          await fetched(locked);
+          await fetchPackage(locked);
         } catch (error) {
           const key = `${locked.name}@${locked.version}`;
           if (
@@ -636,7 +636,7 @@ export const storeAt = (
    * edge in the lock leads to (`lockedTarget`): where it is, and where it
    * leads; an alias's, under its own name, to its target's folder.
    */
-  const edge = (modules: string, name: string, locked: string) => {
+  const edgeLink = (modules: string, name: string, locked: string) => {
     const from = path.join(modules, name);
     const leads = lockedTarget(name, locked);
     const target = path.join(
@@ -651,14 +651,14 @@ export const storeAt = (
     downloads,
     filesOf,
     /** Whether version `locked` was fetched (a types-only one may not be). */
-    holds: (locked: LockedPackage): boolean => existsSync(filesOf(locked)),
-    fetchedAll,
+    has: (locked: LockedPackage): boolean => existsSync(filesOf(locked)),
+    fetchAll,
     /**
      * `lock` fetched and laid out (above): where the App's own packages
      * are, for its entries to resolve from.
      */
-    laidOut: async (lock: GraspLock): Promise<string> => {
-      await fetchedAll(lock);
+    install: async (lock: GraspLock): Promise<string> => {
+      await fetchAll(lock);
       const app = path.join(tree, "app");
       const links = [
         ...Object.values(lock.packages).flatMap((locked) => {
@@ -671,11 +671,11 @@ export const storeAt = (
             Object.entries(locked.dependencies)
               // A package depending on its own name reaches itself.
               .filter(([name]) => name !== locked.name)
-              .map(([name, version]) => edge(modules, name, version))
+              .map(([name, version]) => edgeLink(modules, name, version))
           );
         }),
         ...Object.entries(lock.direct).map(([name, version]) =>
-          edge(path.join(app, "node_modules"), name, version)
+          edgeLink(path.join(app, "node_modules"), name, version)
         ),
       ];
       // Every folder the links go in first (the App's own, and a scope's
@@ -700,4 +700,4 @@ export const storeAt = (
   };
 };
 
-export type Store = ReturnType<typeof storeAt>;
+export type Store = ReturnType<typeof createStore>;

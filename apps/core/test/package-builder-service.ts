@@ -10,7 +10,7 @@
  *   running at once never reach each other's.
  * - Core's `PACKAGE_BUILDER`: the real builder (packages/builder), one a
  *   runtime, its builds in a folder of its own outside the repo, answering its
- *   version and naming it as the gateway does (`versioned`). Each runtime
+ *   version and naming it as the gateway does (`withVersion`). Each runtime
  *   (a Vitest worker's Miniflare) has its own controls
  *   (`PACKAGE_BUILDER_CONTROL`, test/package-builder.ts): the version it
  *   answers, an answer in place of a build's, and how many builds and
@@ -29,7 +29,10 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { ownVersion, versioned } from "../../../packages/builder/src/serve.ts";
+import {
+  builderVersion,
+  withVersion,
+} from "../../../packages/builder/src/serve.ts";
 import { builderServer } from "../../../packages/builder/src/server.ts";
 import { builderLimits } from "../../../packages/builder/src/settings.ts";
 import { npmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
@@ -372,7 +375,7 @@ const builderOf = async (
 };
 
 /** The builder's version unless a test says otherwise. */
-const runVersion = ownVersion();
+const runVersion = builderVersion();
 
 const fresh = (): BuilderState => ({
   version: runVersion,
@@ -543,7 +546,7 @@ export const packageBuilderService = async (
       return instead;
     }
   }
-  const answer = await versioned(
+  const answer = await withVersion(
     await builderOf(runtime),
     state.madeBy ?? state.version
   )(request);

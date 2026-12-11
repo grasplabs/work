@@ -2,7 +2,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import { dereference, normalize, upgrade } from "@scalar/openapi-parser";
 
 import { specMaxBytes, specTooLarge } from "./connector-check.ts";
-import { shortened } from "./shortened.ts";
+import { truncate } from "./truncate.ts";
 
 // A spec's text as the document the generator reads (openapi.ts): parsed,
 // upgraded to OpenAPI 3.1 and dereferenced by Scalar's parser, which runs
@@ -152,8 +152,8 @@ const checker = (document: Node, upgraded: boolean) => {
   const checked = new Map<Role, WeakSet<object>>();
   const where = (path: Path): string =>
     upgraded
-      ? `${shortened(pointer(path))} (of the spec as upgraded to OpenAPI 3.1)`
-      : shortened(pointer(path));
+      ? `${truncate(pointer(path))} (of the spec as upgraded to OpenAPI 3.1)`
+      : truncate(pointer(path));
 
   /** Refuses the spec where `path` holds something other than `expected`. */
   const wrong = (path: Path, expected: string): never => {
@@ -175,13 +175,13 @@ const checker = (document: Node, upgraded: boolean) => {
     }
     if (!ref.startsWith("#")) {
       throw new SpecError(
-        `The spec's reference at ${where(path)} points outside the spec (${shortened(ref)}): a spec is read on its own, so everything it refers to must be in it.`
+        `The spec's reference at ${where(path)} points outside the spec (${truncate(ref)}): a spec is read on its own, so everything it refers to must be in it.`
       );
     }
     const found = target(document, ref);
     if (found === undefined) {
       throw new SpecError(
-        `The spec's reference at ${where(path)} points at ${shortened(ref)}, which isn't in the spec.`
+        `The spec's reference at ${where(path)} points at ${truncate(ref)}, which isn't in the spec.`
       );
     }
     return found;
@@ -190,7 +190,7 @@ const checker = (document: Node, upgraded: boolean) => {
   /** Refuses the reference at `path` as one that leads back to itself. */
   const loop = (path: Path, ref: unknown): never => {
     throw new SpecError(
-      `The spec's reference at ${where(path)} refers back to itself (${shortened(String(ref))}).`
+      `The spec's reference at ${where(path)} refers back to itself (${truncate(String(ref))}).`
     );
   };
 
@@ -210,7 +210,7 @@ const checker = (document: Node, upgraded: boolean) => {
       for (const key of Object.keys(reference)) {
         if (!besideReference.has(key)) {
           throw new SpecError(
-            `The spec's reference at ${where(current.path)} has ${JSON.stringify(shortened(key))} beside it: only a summary and a description may stand beside a reference.`
+            `The spec's reference at ${where(current.path)} has ${JSON.stringify(truncate(key))} beside it: only a summary and a description may stand beside a reference.`
           );
         }
       }
@@ -468,7 +468,7 @@ const checker = (document: Node, upgraded: boolean) => {
     const both = [...own].find((key) => theirs.has(key));
     if (both !== undefined) {
       throw new SpecError(
-        `The spec's path item at ${where(path)} has ${JSON.stringify(both)} of its own and from the item it refers to (${shortened(String(node.$ref))}): OpenAPI leaves which one counts undefined, so keep it in one of them.`
+        `The spec's path item at ${where(path)} has ${JSON.stringify(both)} of its own and from the item it refers to (${truncate(String(node.$ref))}): OpenAPI leaves which one counts undefined, so keep it in one of them.`
       );
     }
     return new Set([...own, ...theirs]);
@@ -566,7 +566,7 @@ const unreadable = (error: unknown, failed: string): SpecError => {
     .split("\n")[0]
     ?.trim()
     .replace(/:$/u, "");
-  const told = said === undefined ? undefined : shortened(said);
+  const told = said === undefined ? undefined : truncate(said);
   return new SpecError(
     `${failed}${told === undefined || told === "" ? "" : `: ${told}`}.`
   );

@@ -4,7 +4,7 @@
  * and in local dev and the end-to-end tests on a port (run as a program:
  * `PORT`, `PACKAGES_URL` npm's registry by default, `WORK_DIR` a fresh
  * folder by default). It answers which builder it is itself
- * (`versioned`), as the gateway does on Cloudflare
+ * (`withVersion`), as the gateway does on Cloudflare
  * (apps/gateway/src/builder.ts): `GET /version`, and each build's and
  * types' answer naming it (`versionHeader`). Core keeps what a builder
  * made under its version, so one code path serves every topology.
@@ -21,17 +21,15 @@ import { z } from "zod";
 
 import { createBuilderHttpServer } from "./main.ts";
 import { shimFolderName } from "./plugin.ts";
+import { versionHeader } from "./protocol.ts";
 import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
-import { readyWorkDir } from "./work-dir.ts";
-
-/** The header each build's and types' answer names its builder's version in. */
-export const versionHeader = "x-builder-version";
+import { prepareWorkDir } from "./work-dir.ts";
 
 const required = createRequire(import.meta.url);
 
 /** The modules a module's syntax names: what it imports or exports from, static or dynamic, as Rolldown parses it (comments and strings aside). */
-const importedBy = (file: string): string[] => {
+const importsOf = (file: string): string[] => {
   const named: string[] = [];
   const walk = (node: unknown): void => {
     if (typeof node !== "object" || node === null) {
@@ -88,7 +86,7 @@ export const sourcesOf = (
   );
   const seen = new Set(files);
   for (const file of files) {
-    for (const spec of importedBy(file)) {
+    for (const spec of importsOf(file)) {
       let reached: string | undefined;
       if (spec.startsWith("@grasp-os/shared/")) {
         reached = required.resolve(spec);
@@ -115,7 +113,7 @@ export const sourcesOf = (
 };
 
 /** This program's own sources (`sourcesOf` its folder). */
-export const ownSources = () => sourcesOf(import.meta.dirname);
+export const builderSources = () => sourcesOf(import.meta.dirname);
 
 /**
  * Package `name`'s package.json as this program finds it installed: in
@@ -157,12 +155,12 @@ const versionOf = (
 };
 
 /**
- * This builder's version: the hash of its sources (`ownSources`) and of
+ * This builder's version: the hash of its sources (`builderSources`) and of
  * the versions of what it builds with, so it changes when what it makes
  * may, and is the same every time it starts.
  */
-export const ownVersion = (): string =>
-  versionOf(ownSources(), [
+export const builderVersion = (): string =>
+  versionOf(builderSources(), [
     "rolldown",
     "modern-tar",
     "lightningcss",
@@ -174,7 +172,7 @@ export const ownVersion = (): string =>
  * `handle`, answering `GET /version` with `version` itself, and naming it
  * on each build's and types' answer.
  */
-export const versioned =
+export const withVersion =
   (handle: (request: Request) => Promise<Response>, version: string) =>
   async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
@@ -217,13 +215,13 @@ export const serveBuilder = ({
   setting?: string;
 }): ServedBuilder => {
   const builder = builderServer({
-    workDir: readyWorkDir(workDir, setting),
+    workDir: prepareWorkDir(workDir, setting),
     packagesUrl,
     limits: builderLimits,
   });
   return {
     server: createBuilderHttpServer(
-      versioned(builder, ownVersion()),
+      withVersion(builder, builderVersion()),
       builderLimits.requestBytes
     ),
     stop: builder.stop,

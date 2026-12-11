@@ -1,3 +1,4 @@
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { pageSources } from "./increments.ts";
 import type { CodeFolder } from "./inputs.ts";
@@ -10,35 +11,21 @@ import {
 } from "./inputs.ts";
 import { appModuleName } from "./kit.ts";
 
-// What refuses a build before anything compiles: checks of paths alone,
-// which the compiler runs first.
-
-/** Where in a file a diagnostic points. */
-export interface Location {
-  file?: string;
-  line?: number;
-  column?: number;
-}
-
-/** An error, which fails the build. */
-export const problem = (
-  rule: string,
-  message: string,
-  at: Location = {}
-): Diagnostic => ({ ...at, rule, severity: "error", message });
+// Checks of an App's file paths alone, which refuse a build before
+// anything compiles.
 
 /**
  * What `files` hold in `folders` that isn't their code, each refused by
  * name under `rule`: nothing there is ever silently left out of a build.
  */
-export const strayProblems = (
+export const strayFileErrors = (
   files: Readonly<Record<string, string>>,
   folders: readonly CodeFolder[],
   rule: string
 ): Diagnostic[] =>
   folders.flatMap((folder) =>
     strayFilesIn(files, folder).map((file) =>
-      problem(rule, strayFileMessage(file, folder), { file })
+      errorDiagnostic(rule, strayFileMessage(file, folder), { file })
     )
   );
 
@@ -52,9 +39,13 @@ const nameClashes = (paths: readonly string[]): Diagnostic[] => {
       byName.set(appModuleName(path), path);
     } else {
       clashes.push(
-        problem("file-names", `Rename it or ${other}; they can't both exist.`, {
-          file: path,
-        })
+        errorDiagnostic(
+          "file-names",
+          `Rename it or ${other}; they can't both exist.`,
+          {
+            file: path,
+          }
+        )
       );
     }
   }
@@ -66,10 +57,10 @@ const nameClashes = (paths: readonly string[]): Diagnostic[] => {
  * anything compiles, or nothing: a stray file in its front end, no
  * page, or two files that would share a module name, in that order.
  */
-export const pageRefusals = (
+export const pagePathErrors = (
   app: Readonly<Record<string, string>>
 ): Diagnostic[] => {
-  const strays = strayProblems(app, [sourceCode], "pages");
+  const strays = strayFileErrors(app, [sourceCode], "pages");
   if (strays.length > 0) {
     return strays;
   }
@@ -82,7 +73,7 @@ export const pageRefusals = (
   );
   if (virtual.length > 0) {
     return virtual.map((file) =>
-      problem(
+      errorDiagnostic(
         "pages",
         "An App's routes are its files: a virtual route config is never read.",
         { file }
@@ -92,7 +83,7 @@ export const pageRefusals = (
   const { known } = pageSources(app);
   if (!known.some((path) => isPageFile(path))) {
     return [
-      problem(
+      errorDiagnostic(
         "pages",
         `The App has no pages: add one as ${pagesFolder}index.tsx.`
       ),

@@ -21,7 +21,6 @@ import {
   schemaOf,
 } from "./openapi-schemas.ts";
 import type { Modifiable, Reading, Schema } from "./openapi-schemas.ts";
-import { shortened } from "./shortened.ts";
 import {
   isNamePart,
   isRouteMethod,
@@ -31,6 +30,7 @@ import {
   toolName,
 } from "./tool-names.ts";
 import type { HttpMethod, Segment } from "./tool-names.ts";
+import { truncate } from "./truncate.ts";
 
 /** The methods OpenAPI names an operation by, in its own order. */
 const specMethods = [
@@ -158,7 +158,7 @@ type Node = Readonly<Record<string, unknown>>;
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-const quoted = (value: string): string => JSON.stringify(shortened(value));
+const quoted = (value: string): string => JSON.stringify(truncate(value));
 
 const sha256 = async (input: string): Promise<string> => {
   const digest = await crypto.subtle.digest(

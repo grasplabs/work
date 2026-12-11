@@ -15,7 +15,7 @@ export const sdkConnector = "@grasp-os/sdk/connector";
  * zip): an entry of its own, so only a connector that imports it carries
  * their parsers.
  */
-export const sdkFormats = "@grasp-os/sdk/connector/formats";
+const sdkFormats = "@grasp-os/sdk/connector/formats";
 
 /** What a connector imports, besides its own files. */
 export const sdkEntries: readonly string[] = [sdkConnector, sdkFormats];

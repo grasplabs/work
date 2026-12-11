@@ -3,7 +3,7 @@ import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import { appFunctionPath, pageLimits } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
@@ -1039,9 +1039,9 @@ describe(
           build: otherPreview.own.build ?? null,
         }),
       }).toStrictEqual({
-        forged: frameSocketClosed.noBuild,
-        forgedDraft: frameSocketClosed.noBuild,
-        anotherApps: frameSocketClosed.noBuild,
+        forged: frameSocketCloseCodes.noBuild,
+        forgedDraft: frameSocketCloseCodes.noBuild,
+        anotherApps: frameSocketCloseCodes.noBuild,
       });
       await expect(titlesOf(served)).resolves.toStrictEqual({
         ok: true,

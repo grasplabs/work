@@ -72,7 +72,7 @@ export interface TypedExpression {
 }
 
 /** A problem in an expression: the subset's (`expression.*`) or TypeScript's (`TS2339`). */
-export interface ExpressionTypeError {
+interface ExpressionTypeError {
   code: string;
   message: string;
   /** 1-based, in the expression's source. */

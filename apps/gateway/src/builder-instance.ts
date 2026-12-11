@@ -47,7 +47,9 @@ const recordSchema = z
   .catchall(z.union([z.string(), z.number()]));
 
 /** `container` stopped at once; if that fails, the platform stops it once its object is inactive. */
-const destroyed = async (container: Container | undefined): Promise<void> => {
+const destroyContainer = async (
+  container: Container | undefined
+): Promise<void> => {
   try {
     await container?.destroy();
   } catch {
@@ -56,7 +58,7 @@ const destroyed = async (container: Container | undefined): Promise<void> => {
 };
 
 /** Whether the builder behind `port` answers its health check. */
-const serving = async (port: Fetcher): Promise<boolean> => {
+const isServing = async (port: Fetcher): Promise<boolean> => {
   try {
     const health = await port.fetch("http://container/health", {
       signal: AbortSignal.timeout(1000),
@@ -93,7 +95,7 @@ export class BuilderInstance extends DurableObject {
       // unless its asker went first.
       const port = container.getTcpPort(builderPort);
       // oxlint-disable-next-line no-await-in-loop -- until it serves
-      for (let tries = 0; !(await serving(port)); tries += 1) {
+      for (let tries = 0; !(await isServing(port)); tries += 1) {
         if (tries >= 300 || request.signal.aborted) {
           throw new Error("The builder's container didn't start serving.");
         }
@@ -148,7 +150,7 @@ export class BuilderInstance extends DurableObject {
           } catch {
             // Failed or cancelled: the reader sees it.
           }
-          await destroyed(container);
+          await destroyContainer(container);
         })()
       );
       return passed;
@@ -158,7 +160,7 @@ export class BuilderInstance extends DurableObject {
         ms: Date.now() - asked,
         organization,
       });
-      this.ctx.waitUntil(destroyed(container));
+      this.ctx.waitUntil(destroyContainer(container));
       return Response.json({ unavailable: true }, { status: 503 });
     }
   }

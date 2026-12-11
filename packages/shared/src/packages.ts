@@ -420,7 +420,7 @@ export const tooLargeSentence = (name: string): string =>
  * `events`, `punycode`), else that build. `process` is a sandboxed
  * stand-in that tells nothing of the machine.
  */
-export const safeNodeModules: ReadonlySet<string> = new Set([
+const safeNodeModules: ReadonlySet<string> = new Set([
   "assert",
   "assert/strict",
   "buffer",

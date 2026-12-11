@@ -43,6 +43,7 @@ import {
   testExpect,
 } from "./app-code.ts";
 import { sdkEntries } from "./connector-imports.ts";
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { hostGeneratedFolder, isGeneratedPath } from "./inputs.ts";
 import { pageDataModel, pageReferences } from "./kit.ts";
@@ -175,7 +176,7 @@ export const appCodeTarget = serverTarget(
  * mapped, and by name only the SDK's connector entries, which the kit's
  * types carry (the compiler's build.ts `typed`).
  */
-export const connectorTarget = serverTarget({}, new Set(sdkEntries));
+const connectorTarget = serverTarget({}, new Set(sdkEntries));
 
 /**
  * What the check reads of the kit (build.ts `typeChunks`): the type
@@ -479,7 +480,7 @@ export const checkFileSystem = (
 
 /** A refusal of the check as a whole: never a pass. */
 const stopped = (message: string): Diagnostic[] => [
-  { rule: "check", severity: "error", message },
+  errorDiagnostic("check", message),
 ];
 
 /**
@@ -571,11 +572,10 @@ const tooHeavy = (
       ? "Split the pages, or simplify the types they share."
       : "Simplify the types the server code and its tests share.";
   return [
-    {
-      rule: "limits",
-      severity: "error",
-      message: `The type check of ${what} needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. ${advice}`,
-    },
+    errorDiagnostic(
+      "limits",
+      `The type check of ${what} needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. ${advice}`
+    ),
   ];
 };
 
@@ -888,12 +888,10 @@ export const diagnosticsOfRun = (
     if (connector) {
       return atTheCeiling(stderr, memoryBytes)
         ? [
-            {
-              rule: "limits",
-              severity: "error",
-              message:
-                "The type check of the connector's files needs more memory than one check may use. A type that keeps expanding, one very large type or code nested very deeply is the usual cause. Simplify the connector's types, or split a very large file.",
-            },
+            errorDiagnostic(
+              "limits",
+              "The type check of the connector's files needs more memory than one check may use. A type that keeps expanding, one very large type or code nested very deeply is the usual cause. Simplify the connector's types, or split a very large file."
+            ),
           ]
         : stopped(
             `The type check stopped before it finished${because}. Simplify the connector's types (a type that recurses without end overflows the type checker).`

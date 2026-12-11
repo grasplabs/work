@@ -1,7 +1,7 @@
 /**
  * A standalone definition project's type check (`npm run typecheck`), as
  * scripts/package-definition-lib.ts writes it to `grasp/check.ts`, beside
- * `grasp/steering.ts`: this file and steering.ts, as they are. It checks
+ * `grasp/directives.ts`: this file and directives.ts, as they are. It checks
  * the App the way the platform does, so code that builds here builds on
  * Grasp, and code Grasp refuses fails here.
  *
@@ -19,13 +19,13 @@
  *   oxc's parser (oxc-parser, the release of the oxc the platform's
  *   oxc.wasm is built from), which reads its comments and ambient
  *   declarations for the two rules below through the platform's own
- *   steering.ts;
+ *   directives.ts;
  * - server code, whose types are checked, steers nothing: no
  *   triple-slash directive, no suppression (`@ts-ignore`,
  *   `@ts-expect-error`, `@ts-nocheck`), no `declare global` or
  *   `declare module`;
  * - no App file holds a triple-slash directive but a reference path to
- *   one of the App's files (steering.ts `referenceError`);
+ *   one of the App's files (directives.ts `referenceError`);
  * - an App file resolves by name only the modules its kind may import
  *   (`TypeTarget.allowed`, which each tsconfig's `grasp.allowed` lists).
  *
@@ -53,8 +53,8 @@ import {
 import type { Diagnostic, FileStat, HostFileSystem } from "@tsrs/wasm/core";
 import { parseSync } from "oxc-parser";
 
-import { ambientOf, directivesIn, referenceError } from "./steering.ts";
-import type { ModuleDeclaration, ParsedComment } from "./steering.ts";
+import { ambientOf, directivesIn, referenceError } from "./directives.ts";
+import type { ModuleDeclaration, ParsedComment } from "./directives.ts";
 
 /** A problem in an App file, or in a check's options. */
 interface Problem {
@@ -517,7 +517,7 @@ const directiveProblems = (file: string, { comments }: Parsed): Problem[] =>
 /**
  * The ambient module and global declarations in a parsed file, which
  * would declare, or shadow, a module by name, or give every file globals
- * (steering.ts `ambientOf`, as the platform reads them).
+ * (directives.ts `ambientOf`, as the platform reads them).
  */
 const ambientProblems = (file: string, parsed: Parsed): Problem[] =>
   ambientDeclarations(parsed).flatMap(({ line, column, ...declaration }) => {
@@ -542,7 +542,7 @@ const ambientProblems = (file: string, parsed: Parsed): Problem[] =>
 /**
  * What `inCheck`'s triple-slash directives, wherever in the file, reach
  * beyond the App's files (`app`, by their path from the App's root): only
- * a reference path to one of them, nothing else (steering.ts
+ * a reference path to one of them, nothing else (directives.ts
  * `referenceError`).
  */
 const referencesIn = (

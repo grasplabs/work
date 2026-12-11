@@ -20,7 +20,7 @@
  *
  * Each request is built by a process of its own (process.ts) in a folder
  * of its own, deleted once its answer has been read to its end, or its
- * reader went, one at a time (`turnOf`), at most
+ * reader went, one at a time (`waitTurn`), at most
  * `waitingBuilds` waiting: like a build on a person's own computer, it
  * has the machine, its heap and Rolldown's threads pinned. What is past
  * the builder's own limits is refused as too large (`tooLargeToBuild`),
@@ -58,7 +58,7 @@ import { tookTooLong, tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
 
 /** Where a builder runs its builds and fetches their packages from. */
-interface BuilderPlace {
+interface BuilderOptions {
   /** Where each build's own folder is made, and deleted after its answer. */
   workDir: string;
   packagesUrl: string;
@@ -80,14 +80,14 @@ type LogRecord = Record<string, string | number> & {
 };
 
 /** `record` in the builder's own output (its log on-prem), one JSON line, and as the header an answer carries it in. */
-const logged = (record: LogRecord): [string, string] => {
+const writeLog = (record: LogRecord): [string, string] => {
   const { level, ...line } = record;
   console[level](JSON.stringify(line));
   return [logHeader, JSON.stringify(record)];
 };
 
 /** How the answer file is opened: to read, never through a link, never waiting on a pipe. */
-const answerFlags =
+const answerOpenFlags =
   // oxlint-disable-next-line no-bitwise -- open(2)'s flags, together
   constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
@@ -97,13 +97,13 @@ const answerFlags =
  * aborts, and its size: none where it isn't a regular file of the
  * folder, never a link out of it nor a pipe that would hold the line.
  */
-const answerStream = async (
+const openAnswer = async (
   dir: string,
   stopping: AbortSignal
 ): Promise<{ stream: ReadStream; size: number } | undefined> => {
   let file: FileHandle;
   try {
-    file = await open(answerFile(dir), answerFlags);
+    file = await open(answerFile(dir), answerOpenFlags);
   } catch {
     return undefined;
   }
@@ -123,9 +123,7 @@ const answerStream = async (
 };
 
 /** What a build's process answered, for its log record. */
-const answerFields = (
-  answer: BuildAnswer
-): Record<string, string | number> => ({
+const logFieldsOf = (answer: BuildAnswer): Record<string, string | number> => ({
   outcome: answer.outcome,
   refetched: answer.downloads.refetched,
   wrongLength: answer.downloads.wrongLength,
@@ -134,20 +132,20 @@ const answerFields = (
 });
 
 const json = (status: number, body: unknown, record: LogRecord): Response =>
-  Response.json(body, { status, headers: [logged(record)] });
+  Response.json(body, { status, headers: [writeLog(record)] });
 
 /** Why a build's process has no answer. */
 type NoAnswer = "time" | "memory" | "killed" | "stopped";
 
 /** What a build's process came to: its answer, or why it has none. */
-interface Ran {
+interface ProcessResult {
   answer?: BuildAnswer;
   why?: NoAnswer;
   stderrBytes: number;
 }
 
 /** A build's process, started within `limits` on this Node.js. */
-const spawned = (limits: BuilderLimits) =>
+const spawnBuild = (limits: BuilderLimits) =>
   spawn(
     process.execPath,
     [
@@ -171,12 +169,12 @@ const spawned = (limits: BuilderLimits) =>
   );
 
 /** What `child`, handed `task`, came to (`run`). */
-const ran = async (
+const awaitBuild = async (
   child: ChildProcessByStdio<Writable, Readable, Readable>,
   task: BuildTask,
   limits: BuilderLimits,
   signal: AbortSignal
-): Promise<Ran> => {
+): Promise<ProcessResult> => {
   let out = "";
   let stderrBytes = 0;
   let heapFull = false;
@@ -257,25 +255,25 @@ const ran = async (
  * with the server's own (`killOnExit`). A process that can't be started
  * is `stopped`: may pass.
  */
-const run = async (
+const runProcess = async (
   task: BuildTask,
   limits: BuilderLimits,
   signal: AbortSignal,
   started: (child?: ChildProcess) => void
-): Promise<Ran> => {
+): Promise<ProcessResult> => {
   // Stopped before it started (as its folder was made): no process.
   if (signal.aborted) {
     return { why: "stopped", stderrBytes: 0 };
   }
-  let child: ReturnType<typeof spawned>;
+  let child: ReturnType<typeof spawnBuild>;
   try {
-    child = spawned(limits);
+    child = spawnBuild(limits);
   } catch {
     return { why: "stopped", stderrBytes: 0 };
   }
   started(child);
   try {
-    return await ran(child, task, limits, signal);
+    return await awaitBuild(child, task, limits, signal);
   } catch {
     // It couldn't be started after all (its `error`), or its pipes failed.
     child.kill("SIGKILL");
@@ -286,7 +284,7 @@ const run = async (
 };
 
 /** What a build without an answer is answered: its status, body and outcome. */
-const noAnswer: Record<
+const noAnswerReplies: Record<
   NoAnswer,
   [number, Record<string, string | boolean>, string]
 > = {
@@ -305,7 +303,7 @@ const noAnswer: Record<
  * once its answer has been read, or its reader went, before the next
  * build starts.
  */
-export const builderServer = (place: BuilderPlace) => {
+export const builderServer = (options: BuilderOptions) => {
   /** Whether a build runs now; the turns of those waiting behind it, first first. */
   let running = false;
   const waiting = new Set<() => void>();
@@ -320,7 +318,7 @@ export const builderServer = (place: BuilderPlace) => {
    * running; else once the builds before it ended (true), or never, as
    * its asker went first (false), which leaves the line at once.
    */
-  const turnOf = async (gone: AbortSignal): Promise<boolean> => {
+  const waitTurn = async (gone: AbortSignal): Promise<boolean> => {
     if (!running) {
       running = true;
       return true;
@@ -356,7 +354,7 @@ export const builderServer = (place: BuilderPlace) => {
   };
 
   /** `request` built in a folder of its own, in its turn, unless `asker` went first. */
-  const answered = async (
+  const buildResponse = async (
     request: BuildTask["request"],
     asker: AbortSignal
   ): Promise<Response> => {
@@ -381,11 +379,11 @@ export const builderServer = (place: BuilderPlace) => {
     const gone = AbortSignal.any([asker, stopping.signal]);
     if (
       gone.aborted ||
-      (running && waiting.size >= place.limits.waitingBuilds)
+      (running && waiting.size >= options.limits.waitingBuilds)
     ) {
       return unavailable("full");
     }
-    if (!(await turnOf(gone))) {
+    if (!(await waitTurn(gone))) {
       return unavailable("gone");
     }
     const started = Date.now();
@@ -409,16 +407,21 @@ export const builderServer = (place: BuilderPlace) => {
         return unavailable("gone");
       }
       try {
-        dir = await mkdtemp(path.join(place.workDir, "build-"));
+        dir = await mkdtemp(path.join(options.workDir, "build-"));
       } catch {
         // A disk it can't write now: may pass.
       }
       if (dir === undefined) {
         return unavailable("no folder", "error");
       }
-      const { answer, why, stderrBytes } = await run(
-        { dir, packagesUrl: place.packagesUrl, limits: place.limits, request },
-        place.limits,
+      const { answer, why, stderrBytes } = await runProcess(
+        {
+          dir,
+          packagesUrl: options.packagesUrl,
+          limits: options.limits,
+          request,
+        },
+        options.limits,
         gone,
         (now) => {
           child = now;
@@ -428,7 +431,7 @@ export const builderServer = (place: BuilderPlace) => {
       log.stderrBytes = stderrBytes;
       if (answer === undefined) {
         const reason = why ?? "stopped";
-        const [status, body, outcome] = noAnswer[reason];
+        const [status, body, outcome] = noAnswerReplies[reason];
         return json(status, body, {
           ...log,
           level: status === 503 ? "error" : "warn",
@@ -439,7 +442,7 @@ export const builderServer = (place: BuilderPlace) => {
       const { refetched, wrongLength } = answer.downloads;
       const record: LogRecord = {
         ...log,
-        ...answerFields(answer),
+        ...logFieldsOf(answer),
         // A fault on the way in that a second download or a later
         // request hid, or a build too large: a warning, as a time-out's is.
         level:
@@ -455,7 +458,7 @@ export const builderServer = (place: BuilderPlace) => {
       if (gone.aborted) {
         return unavailable("gone");
       }
-      const file = await answerStream(dir, stopping.signal);
+      const file = await openAnswer(dir, stopping.signal);
       if (file === undefined) {
         return json(
           503,
@@ -475,7 +478,7 @@ export const builderServer = (place: BuilderPlace) => {
         headers: [
           ["content-type", "application/octet-stream"],
           [answerLengthHeader, String(file.size)],
-          logged(record),
+          writeLog(record),
         ],
       });
       answerBody.once("close", () => {
@@ -513,7 +516,7 @@ export const builderServer = (place: BuilderPlace) => {
     }
     const read = requestOf(pathname, body);
     return "request" in read
-      ? await answered(read.request, request.signal)
+      ? await buildResponse(read.request, request.signal)
       : Response.json({ error: read.error }, { status: 400 });
   };
   return Object.assign(handle, {

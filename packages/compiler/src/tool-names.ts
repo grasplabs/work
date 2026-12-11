@@ -6,7 +6,7 @@ import {
 import type { DeclaredMail, RuledRoute } from "@grasp-os/runtime/connector";
 import { isImplicitAction } from "@grasp-os/runtime/host";
 
-import { shortened } from "./shortened.ts";
+import { truncate } from "./truncate.ts";
 
 // How a connector's tool is named: from its route, never by choice (the
 // mirror rule, GRA-2319). A tool is one route of the vendor's API, and its
@@ -63,7 +63,7 @@ export type Segment =
   | { readonly kind: "literal"; readonly text: string }
   | { readonly kind: "parameter"; readonly name: string };
 
-export interface Route {
+interface Route {
   readonly method: HttpMethod;
   /** The path as the route declares it, under the API's base path. */
   readonly path: string;
@@ -202,7 +202,7 @@ export interface RuledShape {
 }
 
 /** The vendor's name for a route's operation, and its tool's `ruled` shape. */
-export interface VendorOperation {
+interface VendorOperation {
   readonly operation: string;
   readonly ruled: RuledShape;
 }
@@ -243,7 +243,7 @@ const classedNoLower = (
 };
 
 /** What a route's name is made from, or why no name follows from it. */
-export type RouteName =
+type RouteName =
   | {
       readonly family: string;
       /** Undefined where the vendor's operation name is the action. */
@@ -268,12 +268,12 @@ export const routeName = (
   );
   const rest = route.segments;
   if (family.length === 0) {
-    return { problem: `${shortened(route.path)} names no collection.` };
+    return { problem: `${truncate(route.path)} names no collection.` };
   }
   const unnamed = family.find((part) => !isNamePart(part));
   if (unnamed !== undefined) {
     return {
-      problem: `The segment ${JSON.stringify(shortened(unnamed))} of ${shortened(route.path)} can't be part of a tool's name.`,
+      problem: `The segment ${JSON.stringify(truncate(unnamed))} of ${truncate(route.path)} can't be part of a tool's name.`,
     };
   }
   const last = rest.at(-1);

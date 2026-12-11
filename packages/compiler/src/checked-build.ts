@@ -4,7 +4,7 @@
  * starts once the compiler has answered, and `withTypeCheck` puts its
  * diagnostics together with the build's, as the build itself would have.
  */
-import { isError, together } from "./diagnostic.ts";
+import { isError, mergeDiagnostics } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import type { TypeCheckRequest } from "./type-check.ts";
 
@@ -18,7 +18,7 @@ export interface TypeCheckPlan {
   readonly requests: readonly TypeCheckRequest[];
   /** What the build found before the check (compile and import errors). */
   readonly found?: readonly Diagnostic[];
-  /** The files the parser refused, and those whose JSX runtime was refused (`together`). */
+  /** The files the parser refused, and those whose JSX runtime was refused (`mergeDiagnostics`). */
   readonly unparsed?: readonly string[];
   readonly untyped?: readonly string[];
   /** Only these files' diagnostics count, and the program's own. */
@@ -29,7 +29,8 @@ export interface TypeCheckPlan {
   readonly failing?: Diagnostic;
   /**
    * Where an implicit `any` is a callback's parameter over a stand-in
-   * typed `any` (`file:line:column`, `standInCallbacks`): never reported.
+   * typed `any` (`file:line:column`, symbolic-modules.ts
+   * `callbackParameters`): never reported.
    */
   readonly lenient?: readonly string[];
   /** Whether a passing build carries its diagnostics (a pages build's warnings). */
@@ -50,7 +51,9 @@ const implicitAny: ReadonlySet<string> = new Set(["TS7006", "TS7031"]);
  * each diagnostic once: parts that read the same file each say what is
  * wrong with it, and the globals' problems are every part's.
  */
-const onceEach = (found: readonly (readonly Diagnostic[])[]): Diagnostic[] => {
+const uniqueDiagnostics = (
+  found: readonly (readonly Diagnostic[])[]
+): Diagnostic[] => {
   const seen = new Set<string>();
   return found.flat().filter((diagnostic) => {
     const { file, line, column, rule, severity, message, fix } = diagnostic;
@@ -75,7 +78,7 @@ const onceEach = (found: readonly (readonly Diagnostic[])[]): Diagnostic[] => {
  * `answer`'s build once its type check's checks said `found` (each
  * check's diagnostics, in the plan's order): failed when anything
  * together is an error, every gate's diagnostics in it, none hiding
- * another (`together`); else the build, carrying its warnings where it
+ * another (`mergeDiagnostics`); else the build, carrying its warnings where it
  * does.
  */
 export const withTypeCheck = <Build extends { ok: boolean }>(
@@ -85,7 +88,7 @@ export const withTypeCheck = <Build extends { ok: boolean }>(
   if (typeCheck === undefined) {
     return built;
   }
-  const diagnostics = onceEach(found);
+  const diagnostics = uniqueDiagnostics(found);
   const lenient = new Set(typeCheck.lenient);
   const reported =
     typeCheck.reported === undefined ? undefined : new Set(typeCheck.reported);
@@ -101,7 +104,7 @@ export const withTypeCheck = <Build extends { ok: boolean }>(
         (reported?.has(diagnostic.file) ?? true)) &&
       (typeCheck.errorsOnly !== true || isError(diagnostic))
   );
-  const all = together(
+  const all = mergeDiagnostics(
     typeCheck.found ?? [],
     checked,
     new Set(typeCheck.unparsed),

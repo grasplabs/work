@@ -15,14 +15,14 @@ import type { Node } from "./syntax.ts";
 // untyped parameter is still reported; so is any callback's once the
 // server code registers and the real references replace the stand-ins.
 
-/** Each stand-in module, by its path among an App's files. */
-const standIns: Readonly<Record<string, string>> = symbolicModules();
+/** Each stand-in module's source, by its path among an App's files. */
+const standInSources: Readonly<Record<string, string>> = symbolicModules();
 
 /** Whether `files` hold a stand-in in place of a generated module. */
-export const readsStandIns = (
+export const usesSymbolicModules = (
   files: Readonly<Record<string, string>>
 ): boolean =>
-  Object.entries(standIns).some(
+  Object.entries(standInSources).some(
     ([path, source]) => Object.hasOwn(files, path) && files[path] === source
   );
 

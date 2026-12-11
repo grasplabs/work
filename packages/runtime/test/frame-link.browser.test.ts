@@ -1,6 +1,6 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import {
-  frameSocketClosed,
+  frameSocketCloseCodes,
   pageLiveProtocol,
   pageRenewPath,
 } from "@grasp-os/shared/page-limits";
@@ -225,8 +225,8 @@ describe("a frame's own link to its App", () => {
   });
 
   it.each([
-    [frameSocketClosed.noBuild, "app.preview_outdated"],
-    [frameSocketClosed.refused, "request.forbidden"],
+    [frameSocketCloseCodes.noBuild, "app.preview_outdated"],
+    [frameSocketCloseCodes.refused, "request.forbidden"],
   ])(
     "fails a call core refused the frame for good (%s) with the refusal, and never connects again",
     async (code, refused) => {
@@ -245,7 +245,7 @@ describe("a frame's own link to its App", () => {
 
   it("fails a call past the person's requests as such, and connects again for the next", async () => {
     const { transport, asked } = closingSockets([
-      frameSocketClosed.rateLimited,
+      frameSocketCloseCodes.rateLimited,
     ]);
 
     const first = await failure(transport.call("{}"));
@@ -259,8 +259,8 @@ describe("a frame's own link to its App", () => {
   });
 
   it.each([
-    ["ended", frameSocketClosed.sessionEnded],
-    ["expired", frameSocketClosed.sessionExpired],
+    ["ended", frameSocketCloseCodes.sessionEnded],
+    ["expired", frameSocketCloseCodes.sessionExpired],
   ])(
     "renews the cookie with the page's key before connecting again once the session %s, offering the build's mark each time",
     async (_why, code) => {
@@ -357,7 +357,7 @@ describe("a frame's own link to its App", () => {
   it("opens no socket for a connection superseded while it renewed, and connects afresh for the next call", async () => {
     const key = Promise.withResolvers<string>();
     const { link, transport, asked } = closingSockets(
-      [frameSocketClosed.sessionEnded],
+      [frameSocketCloseCodes.sessionEnded],
       async () => await key.promise
     );
     // The session ends: the next call renews before it connects.
@@ -402,7 +402,7 @@ describe("a frame's own link to its App", () => {
 
   it("connects at once after a save's renewal, though a socket saw the session end before it", async () => {
     const { transport, asked } = closingSockets([
-      frameSocketClosed.sessionEnded,
+      frameSocketCloseCodes.sessionEnded,
     ]);
     await failure(transport.call("{}"));
 
@@ -421,7 +421,7 @@ describe("a frame's own link to its App", () => {
   it("fails a call with the refusal for good that came while its connection's renewal failed, connecting no more", async () => {
     const key = Promise.withResolvers<string>();
     const { link, transport, asked } = closingSockets(
-      [held, frameSocketClosed.sessionEnded],
+      [held, frameSocketCloseCodes.sessionEnded],
       async () => await key.promise
     );
     await link.live();
@@ -432,7 +432,7 @@ describe("a frame's own link to its App", () => {
       expect(asked).toContain("key");
     });
 
-    core.open[0]?.closeWith(frameSocketClosed.refused);
+    core.open[0]?.closeWith(frameSocketCloseCodes.refused);
     key.reject(new Error("The page is gone."));
     const call = await renewing;
     const next = await failure(transport.call("{}"));
@@ -451,7 +451,7 @@ describe("a frame's own link to its App", () => {
   it("fails a call with the refusal for good that came while its connection renewed, connecting no more", async () => {
     const key = Promise.withResolvers<string>();
     const { link, transport, asked } = closingSockets(
-      [held, frameSocketClosed.sessionEnded],
+      [held, frameSocketCloseCodes.sessionEnded],
       async () => await key.promise
     );
     // A socket still open as the frame moves on (a preview's new code),
@@ -464,7 +464,7 @@ describe("a frame's own link to its App", () => {
       expect(asked).toContain("key");
     });
 
-    core.open[0]?.closeWith(frameSocketClosed.refused);
+    core.open[0]?.closeWith(frameSocketCloseCodes.refused);
     key.resolve("key-1");
     const call = await renewing;
     const next = await failure(transport.call("{}"));
@@ -525,7 +525,7 @@ describe("a frame's own link to its App", () => {
       expect(core.open).toHaveLength(3);
     });
     link.again();
-    core.open[2]?.closeWith(frameSocketClosed.rateLimited);
+    core.open[2]?.closeWith(frameSocketCloseCodes.rateLimited);
     await vi.waitFor(() => {
       expect(told).toHaveLength(3);
     });

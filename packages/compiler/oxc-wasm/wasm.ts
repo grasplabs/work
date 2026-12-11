@@ -56,7 +56,7 @@ const pinnedOxc: PinnedWasm = {
 };
 
 /** Where it is kept, by release: a new pin is a new file. */
-export const oxcWasmPath = pinnedWasmPath(pinnedOxc);
+const oxcWasmPath = pinnedWasmPath(pinnedOxc);
 
 /**
  * oxc.wasm's bytes, downloaded first if they aren't kept yet: only while

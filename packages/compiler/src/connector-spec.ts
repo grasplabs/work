@@ -20,6 +20,7 @@ import {
   specTooLarge,
 } from "./connector-check.ts";
 import type { ConnectorToolsAnswer } from "./connector-check.ts";
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { checkMirror, declaredShapesSchema, mirrorToolsOf } from "./mirror.ts";
 import type { MirrorProblem } from "./mirror.ts";
@@ -28,11 +29,11 @@ import { generateConnector } from "./openapi-source.ts";
 import type { GenerateOptions } from "./openapi-source.ts";
 import { readSpec } from "./openapi.ts";
 import type { Spec } from "./openapi.ts";
-import { shortened } from "./shortened.ts";
+import { truncate } from "./truncate.ts";
 
 /** A refusal of the spec, for whoever gave it. */
 const specRefusal = (message: string): Diagnostic[] => [
-  { rule: "openapi", severity: "error", message },
+  errorDiagnostic("openapi", message),
 ];
 
 /**
@@ -77,7 +78,7 @@ const specText = async (
 const answered = (diagnostics: readonly Diagnostic[]): Diagnostic[] => {
   const shown = diagnostics.slice(0, answerListMax).map((diagnostic) => ({
     ...diagnostic,
-    message: shortened(diagnostic.message, answerTextMaxLength),
+    message: truncate(diagnostic.message, answerTextMaxLength),
   }));
   const more = diagnostics.length - shown.length;
   const [last] = diagnostics.slice(-1);
@@ -119,11 +120,10 @@ const toolsOf = async (
       return {
         ok: false,
         diagnostics: [
-          {
-            rule: "limits",
-            severity: "error",
-            message: `The tools made from the spec come to more than ${connectorCodeMaxLength / 1024 / 1024} MiB of code, more than a connector may have. Use a spec with only the operations the connector needs.`,
-          },
+          errorDiagnostic(
+            "limits",
+            `The tools made from the spec come to more than ${connectorCodeMaxLength / 1024 / 1024} MiB of code, more than a connector may have. Use a spec with only the operations the connector needs.`
+          ),
         ],
       };
     }
@@ -160,23 +160,23 @@ export const connectorToolsOf = async (
     skipped: spec.skipped
       .slice(0, answerListMax)
       .map(({ method, path, reason }) => ({
-        operation: `${method} ${shortened(path)}`,
-        reason: shortened(reason, answerTextMaxLength),
+        operation: `${method} ${truncate(path)}`,
+        reason: truncate(reason, answerTextMaxLength),
       })),
     moreSkipped: Math.max(0, spec.skipped.length - answerListMax),
   };
 };
 
 /** A problem of the mirror rule, as a diagnostic. */
-const mirrorDiagnostic = (problem: MirrorProblem): Diagnostic => ({
-  rule: "mirror",
-  severity: "error",
-  message: `${shortened("tool" in problem ? problem.tool : problem.route)}: ${problem.message}`,
-});
+const mirrorDiagnostic = (problem: MirrorProblem): Diagnostic =>
+  errorDiagnostic(
+    "mirror",
+    `${truncate("tool" in problem ? problem.tool : problem.route)}: ${problem.message}`
+  );
 
 /** A problem of the connector as a whole, as the mirror check says it. */
 const mirrorError = (message: string): Diagnostic[] => [
-  { rule: "mirror", severity: "error", message },
+  errorDiagnostic("mirror", message),
 ];
 
 /** Every route a manifest lets its connector send: its actions', syncs' and sign-in's. */
@@ -210,7 +210,7 @@ const mirrorProblemsOf = async (
   if (openapi !== undefined) {
     if (size === null) {
       return mirrorError(
-        `It declares the spec its tools were generated from (${shortened(openapi.url)}): give that spec to hold its tools to it.`
+        `It declares the spec its tools were generated from (${truncate(openapi.url)}): give that spec to hold its tools to it.`
       );
     }
     const text = await specText(size, read);
@@ -224,7 +224,7 @@ const mirrorProblemsOf = async (
     }
     if (spec.sha256 !== openapi.sha256) {
       return mirrorError(
-        `The spec given isn't the one its tools were generated from: its SHA-256 is ${spec.sha256}, and the connector records ${shortened(openapi.sha256)}. Generate its tools again from this spec, or give the spec they were generated from.`
+        `The spec given isn't the one its tools were generated from: its SHA-256 is ${spec.sha256}, and the connector records ${truncate(openapi.sha256)}. Generate its tools again from this spec, or give the spec they were generated from.`
       );
     }
     // Held to a spec, it calls the API the spec describes, nowhere else:
@@ -234,7 +234,7 @@ const mirrorProblemsOf = async (
     const { hosts } = made.data;
     if (base !== spec.base || hosts.length !== 1 || hosts[0] !== spec.host) {
       return mirrorError(
-        `It calls ${hosts.map((host) => `${host}${shortened(base)}`).join(", ")}, and its spec is of ${spec.host}${shortened(spec.base)} alone: a connector held to a spec calls that API and no other.`
+        `It calls ${hosts.map((host) => `${host}${truncate(base)}`).join(", ")}, and its spec is of ${spec.host}${truncate(spec.base)} alone: a connector held to a spec calls that API and no other.`
       );
     }
     // Nor does a redirect take it elsewhere: a route that names hosts to
@@ -244,7 +244,7 @@ const mirrorProblemsOf = async (
     );
     if (redirected !== undefined) {
       return mirrorError(
-        `Its route ${redirected.method} ${redirected.host}${shortened(redirected.path)} follows a redirect to ${redirected.redirects?.join(", ") ?? ""}: a connector held to a spec calls that API and no other.`
+        `Its route ${redirected.method} ${redirected.host}${truncate(redirected.path)} follows a redirect to ${redirected.redirects?.join(", ") ?? ""}: a connector held to a spec calls that API and no other.`
       );
     }
   }

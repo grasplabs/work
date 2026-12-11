@@ -29,7 +29,7 @@ import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
 
 export { unbrotli } from "./brotli.ts";
-export { isDesignRule } from "./diagnostic.ts";
+export { isDesignRule } from "./page-rules.ts";
 export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { Unchecked } from "./checked-build.ts";
@@ -99,61 +99,67 @@ export const kitPeerVersions: Readonly<Record<string, string>> = {
   "react-dom": reactDomManifest.version,
 };
 
+/** Where this release's compiler file `file` is among core's static assets. */
+const assetUrl = (file: string): string =>
+  `https://assets${compilerAssets.directory(version)}/${file}`;
+
 /**
  * One of this release's compiler files, from core's static assets. The
  * assets answer unknown paths with the frontend's index.html, so anything
  * but the file's own type means it is missing.
  */
-const readCompilerFile = async (
+const fetchCompilerFile = async (
+  assets: Fetcher,
+  file: string,
+  type: string
+): Promise<Response> => {
+  const response = await assets.fetch(assetUrl(file));
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!(response.ok && contentType.includes(type))) {
+    throw new Error(
+      `The App compiler's ${file} is not among the static assets: build the compiler into them (packages/compiler/build.ts).`
+    );
+  }
+  return response;
+};
+
+/** One of this release's compiler files as text (`fetchCompilerFile`). */
+const readText = async (
   assets: Fetcher,
   file: string,
   type: string
 ): Promise<string> => {
-  const url = `https://assets${compilerAssets.directory(version)}/${file}`;
-  const response = await assets.fetch(url);
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!(response.ok && contentType.includes(type))) {
-    throw new Error(
-      `The App compiler's ${file} is not among the static assets: build the compiler into them (packages/compiler/build.ts).`
-    );
-  }
+  const response = await fetchCompilerFile(assets, file, type);
   return await response.text();
 };
 
-/** One of this release's compiler files as bytes, as `readCompilerFile` reads text. */
-const readCompilerBytes = async (
+/** One of this release's compiler files as bytes (`fetchCompilerFile`). */
+const readBytes = async (
   assets: Fetcher,
   file: string,
   type: string
 ): Promise<ArrayBuffer> => {
-  const url = `https://assets${compilerAssets.directory(version)}/${file}`;
-  const response = await assets.fetch(url);
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!(response.ok && contentType.includes(type))) {
-    throw new Error(
-      `The App compiler's ${file} is not among the static assets: build the compiler into them (packages/compiler/build.ts).`
-    );
-  }
+  const response = await fetchCompilerFile(assets, file, type);
   return await response.arrayBuffer();
 };
 
-const isKitModules = (value: unknown): value is KitModules =>
-  typeof value === "object" &&
-  value !== null &&
-  "version" in value &&
-  "modules" in value;
-
-const parseModules = async (
+/** One of this release's compiler files that is JSON, checked to have `keys`. */
+const readJsonFile = async <T>(
   assets: Fetcher,
-  file: string
-): Promise<KitModules> => {
-  const parsed: unknown = JSON.parse(
-    await readCompilerFile(assets, file, "json")
-  );
-  if (!isKitModules(parsed)) {
+  file: string,
+  keys: readonly string[]
+): Promise<T> => {
+  const parsed: unknown = JSON.parse(await readText(assets, file, "json"));
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !keys.every((key) => key in parsed)
+  ) {
     throw new Error(`${file} is not in the expected shape.`);
   }
-  return parsed;
+  // SAFETY: an object with every key `T` is read by, checked just above.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return parsed as T;
 };
 
 /** The longest a read of platform code from the assets may take. */
@@ -164,43 +170,43 @@ export const platformCodeReadMs = 10_000;
  * for it while it runs, by assets binding and then by what is read and
  * its release's version, so builds that start together hold one copy,
  * for as long as a read may take (`sharedRun`), which keeps it past a
- * request cancelled under it. With `keep`, what was read stays for the
+ * request cancelled under it. With `cache`, what was read stays for the
  * isolate's life (only a read that worked); without, it goes once read.
  * With `turns`, it runs in turn with the other reads of those (`inTurn`).
  */
-const reader = <T>(keep: boolean, turns?: Turns) => {
-  const done = new WeakMap<Fetcher, Map<string, T>>();
+const reader = <T>(cache: boolean, turns?: Turns) => {
+  const cached = new WeakMap<Fetcher, Map<string, T>>();
   const running = new WeakMap<Fetcher, Map<string, SharedRun<T>>>();
   return async (
     assets: Fetcher,
     key: string,
     read: () => Promise<T>
   ): Promise<T> => {
-    const reads = done.get(assets) ?? new Map<string, T>();
-    const kept = reads.get(key);
-    if (kept !== undefined) {
-      return kept;
+    const reads = cached.get(assets) ?? new Map<string, T>();
+    const hit = reads.get(key);
+    if (hit !== undefined) {
+      return hit;
     }
-    const reading = running.get(assets) ?? new Map<string, SharedRun<T>>();
-    running.set(assets, reading);
+    const inFlight = running.get(assets) ?? new Map<string, SharedRun<T>>();
+    running.set(assets, inFlight);
     const code = await sharedRun(
-      reading,
+      inFlight,
       key,
       platformCodeReadMs,
       turns === undefined
         ? read
         : async () => await inTurn(turns, platformCodeReadMs, read)
     );
-    if (keep) {
+    if (cache) {
       reads.set(key, code);
-      done.set(assets, reads);
+      cached.set(assets, reads);
     }
     return code;
   };
 };
 
 /**
- * Loader isolates' code, never kept (`reader`): each is mostly
+ * Loader isolates' code, never cached (`reader`): each is mostly
  * WebAssembly, oxc's 12 MB for the compiler and again for Ultracite,
  * tsrs's 10 MB with 3 MB of the kit's types for the type checker, and
  * esbuild's 13 MB for the bundler (December 2026), while core's
@@ -222,7 +228,7 @@ const platformCodeTurns: Turns = {};
 
 const workerCodeRead = reader<WorkerLoaderWorkerCode>(false, platformCodeTurns);
 
-/** esbuild's WebAssembly, never kept (`workerCodeRead`). */
+/** esbuild's WebAssembly, never cached (`workerCodeRead`). */
 const wasmRead = reader<ArrayBuffer>(false);
 
 /**
@@ -233,47 +239,41 @@ const esbuildWasmOf = async (assets: Fetcher): Promise<ArrayBuffer> =>
   await wasmRead(
     assets,
     compilerAssets.esbuildWasm,
-    async () =>
-      await readCompilerBytes(assets, compilerAssets.esbuildWasm, "wasm")
+    async () => await readBytes(assets, compilerAssets.esbuildWasm, "wasm")
   );
 
 /**
- * The module sets every App imports, kept (`reader`): every page build
+ * The module sets every App imports, cached (`reader`): every page build
  * picks its closure from them, and they are a few MB each.
  */
 const modulesRead = reader<KitModules>(true);
 
 /**
  * A set of modules from the static assets: each is read once per isolate,
- * as every App imports the same set (`reader`); a failed read isn't kept.
+ * as every App imports the same set (`reader`); a failed read isn't cached.
  */
 const readModules = async (
   assets: Fetcher,
   file: string
 ): Promise<KitModules> =>
-  await modulesRead(assets, file, async () => await parseModules(assets, file));
+  await modulesRead(
+    assets,
+    file,
+    async () =>
+      await readJsonFile<KitModules>(assets, file, ["version", "modules"])
+  );
 
-const isKitFiles = (value: unknown): value is KitFiles =>
-  typeof value === "object" &&
-  value !== null &&
-  "version" in value &&
-  "files" in value &&
-  "lazy" in value;
-
-/** The kit's files (`KitFiles`), kept (`reader`), as every page build names some. */
+/** The kit's files (`KitFiles`), cached (`reader`), as every page build names some. */
 const filesRead = reader<KitFiles>(true);
 
 /** A kit's files from the static assets, read once per isolate (`reader`). */
 const readFiles = async (assets: Fetcher, file: string): Promise<KitFiles> =>
-  await filesRead(assets, file, async () => {
-    const parsed: unknown = JSON.parse(
-      await readCompilerFile(assets, file, "json")
-    );
-    if (!isKitFiles(parsed)) {
-      throw new Error(`${file} is not in the expected shape.`);
-    }
-    return parsed;
-  });
+  await filesRead(
+    assets,
+    file,
+    async () =>
+      await readJsonFile<KitFiles>(assets, file, ["version", "files", "lazy"])
+  );
 
 /** The kit's files, which every App's modules import: one set per release. */
 export const kitFiles = async (assets: Fetcher): Promise<KitFiles> =>
@@ -287,12 +287,6 @@ export const kitFiles = async (assets: Fetcher): Promise<KitFiles> =>
 export const kitPreviewFiles = async (assets: Fetcher): Promise<KitFiles> =>
   await readFiles(assets, compilerAssets.kitPreviewFiles);
 
-/** This release's compiler file at `path`, as its static assets answer. */
-const releaseFile = async (assets: Fetcher, path: string): Promise<Response> =>
-  await assets.fetch(
-    `https://assets${compilerAssets.directory(version)}/${path}`
-  );
-
 /**
  * The code of the kit's file `file` (`KitFiles`), either kit's, as this
  * release has it among the static assets; undefined when it has no such
@@ -302,7 +296,7 @@ export const kitFileCode = async (
   assets: Fetcher,
   file: string
 ): Promise<ArrayBuffer | undefined> => {
-  const response = await releaseFile(assets, kitFilePath(file));
+  const response = await assets.fetch(assetUrl(kitFilePath(file)));
   const contentType = response.headers.get("content-type") ?? "";
   if (!(response.ok && contentType.includes("javascript"))) {
     await response.body?.cancel();
@@ -324,7 +318,9 @@ export const kitFileBrotli = async (
   assets: Fetcher,
   file: string
 ): Promise<ArrayBuffer | null | undefined> => {
-  const response = await releaseFile(assets, brotliTwinPath(kitFilePath(file)));
+  const response = await assets.fetch(
+    assetUrl(brotliTwinPath(kitFilePath(file)))
+  );
   const contentType = response.headers.get("content-type") ?? "";
   if (response.ok && !contentType.startsWith("text/html")) {
     return await response.arrayBuffer();
@@ -350,8 +346,19 @@ export const workflowSdkModules = async (
 export const serverSdkModules = async (assets: Fetcher): Promise<KitModules> =>
   await readModules(assets, compilerAssets.serverSdkModules);
 
-/** The call runtime's and the hardening's modules, kept (`reader`): read by every cold App isolate. */
+/** The call runtime's and the hardening's modules, cached (`reader`): read by every cold App isolate. */
 const textRead = reader<string>(true);
+
+/** One of this release's compiler files that is a module's source, cached (`textRead`). */
+const readModuleSource = async (
+  assets: Fetcher,
+  file: string
+): Promise<string> =>
+  await textRead(
+    assets,
+    file,
+    async () => await readText(assets, file, "javascript")
+  );
 
 /**
  * The call runtime (`compilerAssets.callRuntime`), one module's source:
@@ -360,12 +367,7 @@ const textRead = reader<string>(true);
  * `compilerVersion` names it.
  */
 export const callRuntimeSource = async (assets: Fetcher): Promise<string> =>
-  await textRead(
-    assets,
-    compilerAssets.callRuntime,
-    async () =>
-      await readCompilerFile(assets, compilerAssets.callRuntime, "javascript")
-  );
+  await readModuleSource(assets, compilerAssets.callRuntime);
 
 /**
  * The hardening module (`compilerAssets.hardening`), one module's source:
@@ -374,26 +376,33 @@ export const callRuntimeSource = async (assets: Fetcher): Promise<string> =>
  * call runtime is.
  */
 export const hardeningSource = async (assets: Fetcher): Promise<string> =>
-  await textRead(
-    assets,
-    compilerAssets.hardening,
-    async () =>
-      await readCompilerFile(assets, compilerAssets.hardening, "javascript")
-  );
+  await readModuleSource(assets, compilerAssets.hardening);
 
 /**
- * How the compiler's isolate runs: no bindings, no importable env, no
- * network (`globalOutbound: null` and no subrequests), and at most one
- * build task's CPU per call (spec 18.1, `compilerTaskCpuMs`: 60 s), many
- * times what a large App takes. `nodejs_compat` is for TanStack's route
- * generator, which crawls the pages in `node:fs` (route-tree.ts).
+ * How the type checker's isolate runs: no bindings, no importable env, no
+ * network (`globalOutbound: null` and no subrequests), no Node.js
+ * compatibility (`isolateBase`), and at most one build task's CPU per call
+ * (spec 18.1, `compilerTaskCpuMs`: 60 s), many times what a large App
+ * takes.
  */
-export const isolateSettings = {
+export const checkerSettings = {
   ...isolateBase,
-  compatibilityFlags: withNode(isolateBase.compatibilityFlags),
   env: {},
   globalOutbound: null,
   limits: { cpuMs: platformLimits.compilerTaskCpuMs, subRequests: 0 },
+} satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
+
+/** How the bundler's and the spec reader's isolates run: as the type checker's. */
+export const bundlerSettings = checkerSettings;
+
+/**
+ * How the compiler's and Ultracite's isolates run: as the type checker's,
+ * with `nodejs_compat` for TanStack's route generator, which crawls the
+ * pages in `node:fs` (route-tree.ts).
+ */
+export const isolateSettings = {
+  ...checkerSettings,
+  compatibilityFlags: withNode(isolateBase.compatibilityFlags),
 } satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
 /**
@@ -418,28 +427,225 @@ export type KeptLoader = Pick<
  */
 export const appCompilerName = `compiler:${version}`;
 
-/** The compiler's isolate as a Loader takes it, its code read from the assets. */
-const compilerWorker = async (
-  assets: Fetcher
-): Promise<WorkerLoaderWorkerCode> =>
-  await workerCodeRead(assets, appCompilerName, async () => {
-    const [source, kitJson, wasm] = await Promise.all([
-      readCompilerFile(assets, compilerAssets.source, "javascript"),
-      readCompilerFile(assets, compilerAssets.kit, "json"),
-      readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
-    ]);
-    const kit: unknown = JSON.parse(kitJson);
-    return {
-      ...isolateSettings,
-      mainModule: "compiler.js",
-      modules: {
-        "compiler.js": source,
-        [kitModule]: { json: kit },
-        // Compiled as the isolate loads; the isolate itself can't.
-        [compilerAssets.oxcWasm]: { wasm },
+/**
+ * The name the type checker's isolate has in the Loader: its release's
+ * version and nothing else, never an App's ID or code, so every App's
+ * checks share one isolate (a Dynamic Worker is billed per name a day,
+ * and an unnamed one is a new name each time). It is safe to share: tsrs
+ * keeps nothing between checks (checker.ts), and the isolate has no
+ * bindings and no network.
+ */
+export const typeCheckerName = `check:${version}`;
+
+/**
+ * The App compiler's or the bundler's code as bytes, for the
+ * on-prem sandbox host, which loads it in a process of its own
+ * (apps/core/src/platform-sandbox.ts): its modules, whether it needs
+ * `nodejs_compat`, and the CPU time a call may use, as `isolateSettings`
+ * and `bundlerSettings` give them a Loader isolate.
+ */
+export interface PlatformCode {
+  mainModule: string;
+  modules: Record<
+    string,
+    { type: "js" | "json" | "wasm" | "data"; bytes: Uint8Array }
+  >;
+  nodejsCompat: boolean;
+  cpuMs: number;
+}
+
+type ModuleType = PlatformCode["modules"][string]["type"];
+
+/** A module of a platform program: the compiler file it is read from. */
+interface ProgramModule {
+  /** Its name in the isolate. */
+  name: string;
+  file: string;
+  type: ModuleType;
+  /** What the static assets serve `file` as. */
+  contentType: string;
+}
+
+/** A platform program: its name, settings, and modules, the first its main module. */
+interface Program {
+  name: string;
+  settings: typeof isolateSettings | typeof checkerSettings;
+  modules: readonly [ProgramModule, ...ProgramModule[]];
+}
+
+const jsModule = (file: string): ProgramModule => ({
+  name: file,
+  file,
+  type: "js",
+  contentType: "javascript",
+});
+
+const wasmModule = (file: string): ProgramModule => ({
+  name: file,
+  file,
+  type: "wasm",
+  contentType: "wasm",
+});
+
+/**
+ * Each platform program core starts, and what it is read from. Every
+ * WebAssembly module is compiled as the isolate loads, as the isolate
+ * itself can't compile one.
+ */
+const programs = {
+  /** The App compiler (src/worker.ts). */
+  compiler: {
+    name: appCompilerName,
+    settings: isolateSettings,
+    modules: [
+      { ...jsModule(compilerAssets.source), name: "compiler.js" },
+      {
+        name: kitModule,
+        file: compilerAssets.kit,
+        type: "json",
+        contentType: "json",
       },
-    };
-  });
+      wasmModule(compilerAssets.oxcWasm),
+    ],
+  },
+  /** The type checker (src/checker.ts). */
+  typeChecker: {
+    name: typeCheckerName,
+    settings: checkerSettings,
+    modules: [
+      jsModule(compilerAssets.checker),
+      // Its bytes as they are: the isolate reads each kit file from them.
+      {
+        name: compilerAssets.types,
+        file: compilerAssets.types,
+        type: "data",
+        contentType: "octet-stream",
+      },
+      {
+        name: typesModule,
+        file: compilerAssets.typesIndex,
+        type: "json",
+        contentType: "json",
+      },
+      wasmModule(compilerAssets.tsrsWasm),
+    ],
+  },
+  /** The bundler (src/bundler.ts). */
+  bundler: {
+    name: `bundler:${version}`,
+    settings: bundlerSettings,
+    modules: [
+      jsModule(compilerAssets.bundler),
+      wasmModule(compilerAssets.esbuildWasm),
+    ],
+  },
+  /** The spec reader (src/spec-reader.ts). */
+  specReader: {
+    name: `spec-reader:${version}`,
+    settings: bundlerSettings,
+    modules: [jsModule(compilerAssets.specReader)],
+  },
+  /** Ultracite's lint and format (src/ultracite-worker.ts). */
+  ultracite: {
+    name: `ultracite:${version}`,
+    settings: isolateSettings,
+    modules: [
+      jsModule(compilerAssets.ultracite),
+      wasmModule(compilerAssets.oxcWasm),
+    ],
+  },
+} as const satisfies Record<string, Program>;
+
+/** A program module's bytes: esbuild's through its shared read (`esbuildWasmOf`). */
+const moduleBytes = async (
+  assets: Fetcher,
+  { file, contentType }: ProgramModule
+): Promise<ArrayBuffer> =>
+  file === compilerAssets.esbuildWasm
+    ? await esbuildWasmOf(assets)
+    : await readBytes(assets, file, contentType);
+
+/** A program module as a Loader takes it. */
+const loaderModule = async (
+  assets: Fetcher,
+  module: ProgramModule
+): Promise<WorkerLoaderModule | string> => {
+  switch (module.type) {
+    case "js": {
+      return await readText(assets, module.file, module.contentType);
+    }
+    case "json": {
+      const json: unknown = JSON.parse(
+        await readText(assets, module.file, module.contentType)
+      );
+      return { json };
+    }
+    case "wasm": {
+      return { wasm: await moduleBytes(assets, module) };
+    }
+    case "data": {
+      return { data: await moduleBytes(assets, module) };
+    }
+    default: {
+      throw new Error(`No module type ${JSON.stringify(module.type)}.`);
+    }
+  }
+};
+
+/** A program's code as a Loader takes it, read from the assets (`workerCodeRead`). */
+const workerCode = async (
+  assets: Fetcher,
+  { name, settings, modules }: Program
+): Promise<WorkerLoaderWorkerCode> =>
+  await workerCodeRead(assets, name, async () => ({
+    ...settings,
+    mainModule: modules[0].name,
+    modules: Object.fromEntries(
+      await Promise.all(
+        modules.map(
+          async (module) =>
+            [module.name, await loaderModule(assets, module)] as const
+        )
+      )
+    ),
+  }));
+
+/**
+ * The sandbox host's platform code, read once per isolate (`reader`):
+ * on-prem, where core hands a program to each sandbox process that keeps
+ * it loaded, on that process's first call of it.
+ */
+const platformCodeRead = reader<PlatformCode>(true, platformCodeTurns);
+
+/**
+ * A program's code as bytes, for the on-prem sandbox host, read from
+ * core's static assets once per isolate (`platformCodeRead`): a sandbox
+ * host loads it once per process it keeps for the program. JSON goes as
+ * its text, which core never parses.
+ */
+const platformCode = async (
+  assets: Fetcher,
+  { name, settings, modules }: Program
+): Promise<PlatformCode> =>
+  await platformCodeRead(assets, name, async () => ({
+    mainModule: modules[0].name,
+    modules: Object.fromEntries(
+      await Promise.all(
+        modules.map(
+          async (module) =>
+            [
+              module.name,
+              {
+                type: module.type,
+                bytes: new Uint8Array(await moduleBytes(assets, module)),
+              },
+            ] as const
+        )
+      )
+    ),
+    nodejsCompat: settings === isolateSettings,
+    cpuMs: settings.limits.cpuMs,
+  }));
 
 /**
  * The compiler, warm in the one isolate of its release
@@ -464,7 +670,7 @@ export const startAppCompiler = (
       appCompilerName,
       version,
       isolateSettings,
-      async () => await compilerWorker(assets)
+      async () => await workerCode(assets, programs.compiler)
     )
     .getEntrypoint<AppCompiler>();
 
@@ -477,104 +683,13 @@ export const loadAppCompiler = async (
   loader: WorkerLoader,
   assets: Fetcher
 ): Promise<Service<AppCompiler>> =>
-  loader.load(await compilerWorker(assets)).getEntrypoint<AppCompiler>();
+  loader
+    .load(await workerCode(assets, programs.compiler))
+    .getEntrypoint<AppCompiler>();
 
-/**
- * The App compiler's or the bundler's code as bytes, for the
- * on-prem sandbox host, which loads it in a process of its own
- * (apps/core/src/platform-sandbox.ts): its modules, whether it needs
- * `nodejs_compat`, and the CPU time a call may use, as `isolateSettings`
- * and `bundlerSettings` give them a Loader isolate.
- */
-export interface PlatformCode {
-  mainModule: string;
-  modules: Record<
-    string,
-    { type: "js" | "json" | "wasm" | "data"; bytes: Uint8Array }
-  >;
-  nodejsCompat: boolean;
-  cpuMs: number;
-}
-
-/**
- * The sandbox host's platform code, read once per isolate (`reader`):
- * on-prem, where core hands a program to each sandbox process that keeps
- * it loaded, on that process's first call of it.
- */
-const platformCodeRead = reader<PlatformCode>(true, platformCodeTurns);
-
-/**
- * The App compiler's code, read from core's static assets once per
- * isolate (`platformCodeRead`): a sandbox host loads it once per process
- * it keeps for the compiler. The kit goes as its JSON text, which core
- * never parses.
- */
+/** The App compiler's code, for the on-prem sandbox host (`platformCode`). */
 export const appCompilerCode = async (assets: Fetcher): Promise<PlatformCode> =>
-  await platformCodeRead(assets, appCompilerName, async () => {
-    const [source, kit, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.source, "javascript"),
-      readCompilerBytes(assets, compilerAssets.kit, "json"),
-      readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
-    ]);
-    return {
-      mainModule: "compiler.js",
-      modules: {
-        "compiler.js": { type: "js", bytes: new Uint8Array(source) },
-        [kitModule]: { type: "json", bytes: new Uint8Array(kit) },
-        [compilerAssets.oxcWasm]: { type: "wasm", bytes: new Uint8Array(wasm) },
-      },
-      nodejsCompat: true,
-      cpuMs: isolateSettings.limits.cpuMs,
-    };
-  });
-
-/**
- * How the type checker's isolate runs: no bindings, no importable env, no
- * network, no Node.js compatibility, and at most one build task's CPU per
- * call (spec 18.1, `compilerTaskCpuMs`), as the compiler's.
- */
-export const checkerSettings = {
-  ...isolateBase,
-  env: {},
-  globalOutbound: null,
-  limits: { cpuMs: platformLimits.compilerTaskCpuMs, subRequests: 0 },
-} satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
-
-/**
- * The name the type checker's isolate has in the Loader: its release's
- * version and nothing else, never an App's ID or code, so every App's
- * checks share one isolate (a Dynamic Worker is billed per name a day,
- * and an unnamed one is a new name each time). It is safe to share: tsrs
- * keeps nothing between checks (checker.ts), and the isolate has no
- * bindings and no network.
- */
-export const typeCheckerName = `check:${version}`;
-
-/** The type checker's code as a Loader takes it, read from the assets. */
-const typeCheckerWorker = async (
-  assets: Fetcher
-): Promise<WorkerLoaderWorkerCode> =>
-  await workerCodeRead(assets, typeCheckerName, async () => {
-    const [source, types, typesIndex, wasm] = await Promise.all([
-      readCompilerFile(assets, compilerAssets.checker, "javascript"),
-      readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
-      readCompilerFile(assets, compilerAssets.typesIndex, "json"),
-      readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
-    ]);
-    const index: unknown = JSON.parse(typesIndex);
-    return {
-      ...checkerSettings,
-      mainModule: compilerAssets.checker,
-      modules: {
-        [compilerAssets.checker]: source,
-        // Its bytes as they are: the isolate reads each kit file from them.
-        [compilerAssets.types]: { data: types },
-        [typesModule]: { json: index },
-        // Compiled as the isolate loads; the isolate itself can't.
-        [compilerAssets.tsrsWasm]: { wasm },
-      },
-    };
-  });
+  await platformCode(assets, programs.compiler);
 
 /**
  * The type checker (src/checker.ts), in the one isolate of its release
@@ -590,7 +705,7 @@ export const startTypeChecker = (
       typeCheckerName,
       version,
       checkerSettings,
-      async () => await typeCheckerWorker(assets)
+      async () => await workerCode(assets, programs.typeChecker)
     )
     .getEntrypoint<TypeChecker>();
 
@@ -604,48 +719,13 @@ export const loadTypeChecker = async (
   loader: WorkerLoader,
   assets: Fetcher
 ): Promise<Service<TypeChecker>> =>
-  loader.load(await typeCheckerWorker(assets)).getEntrypoint<TypeChecker>();
+  loader
+    .load(await workerCode(assets, programs.typeChecker))
+    .getEntrypoint<TypeChecker>();
 
-/**
- * The type checker's code, for the on-prem sandbox host, as
- * `appCompilerCode` gives the compiler's.
- */
+/** The type checker's code, for the on-prem sandbox host (`platformCode`). */
 export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
-  await platformCodeRead(assets, typeCheckerName, async () => {
-    const [source, types, typesIndex, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.checker, "javascript"),
-      readCompilerBytes(assets, compilerAssets.types, "octet-stream"),
-      readCompilerBytes(assets, compilerAssets.typesIndex, "json"),
-      readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
-    ]);
-    return {
-      mainModule: compilerAssets.checker,
-      modules: {
-        [compilerAssets.checker]: { type: "js", bytes: new Uint8Array(source) },
-        [compilerAssets.types]: { type: "data", bytes: new Uint8Array(types) },
-        [typesModule]: { type: "json", bytes: new Uint8Array(typesIndex) },
-        [compilerAssets.tsrsWasm]: {
-          type: "wasm",
-          bytes: new Uint8Array(wasm),
-        },
-      },
-      nodejsCompat: false,
-      cpuMs: checkerSettings.limits.cpuMs,
-    };
-  });
-
-/**
- * How the bundler's isolate runs: no bindings, no importable
- * env, no network (`globalOutbound: null` and no subrequests), no Node.js
- * compatibility (`isolateBase`), and at most one build task's CPU per call
- * (spec 18.1, `compilerTaskCpuMs`: 60 s), as the compiler's.
- */
-export const bundlerSettings = {
-  ...isolateBase,
-  env: {},
-  globalOutbound: null,
-  limits: { cpuMs: platformLimits.compilerTaskCpuMs, subRequests: 0 },
-} satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
+  await platformCode(assets, programs.typeChecker);
 
 /**
  * The bundler (src/bundler.ts) in a fresh isolate of its own, with its
@@ -657,133 +737,45 @@ export const bundlerSettings = {
 export const startBundler = async (
   loader: WorkerLoader,
   assets: Fetcher
-): Promise<Service<Bundler>> => {
-  const code = await workerCodeRead(assets, `bundler:${version}`, async () => {
-    const [source, wasm] = await Promise.all([
-      readCompilerFile(assets, compilerAssets.bundler, "javascript"),
-      esbuildWasmOf(assets),
-    ]);
-    return {
-      ...bundlerSettings,
-      mainModule: compilerAssets.bundler,
-      modules: {
-        [compilerAssets.bundler]: source,
-        // Compiled as the isolate loads; the isolate itself can't.
-        "esbuild.wasm": { wasm },
-      },
-    };
-  });
-  return loader.load(code).getEntrypoint<Bundler>();
-};
+): Promise<Service<Bundler>> =>
+  loader
+    .load(await workerCode(assets, programs.bundler))
+    .getEntrypoint<Bundler>();
 
 /**
- * The bundler's code, for the on-prem sandbox host as
- * `appCompilerCode` gives the compiler's: esbuild's WebAssembly goes
- * as its bytes, which the sandbox host compiles as it loads the isolate.
+ * The bundler's code, for the on-prem sandbox host (`platformCode`):
+ * esbuild's WebAssembly goes as its bytes, which the sandbox host
+ * compiles as it loads the isolate.
  */
 export const bundlerCode = async (assets: Fetcher): Promise<PlatformCode> =>
-  await platformCodeRead(assets, `bundler:${version}`, async () => {
-    const [source, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.bundler, "javascript"),
-      esbuildWasmOf(assets),
-    ]);
-    return {
-      mainModule: compilerAssets.bundler,
-      modules: {
-        [compilerAssets.bundler]: {
-          type: "js",
-          bytes: new Uint8Array(source),
-        },
-        "esbuild.wasm": { type: "wasm", bytes: new Uint8Array(wasm) },
-      },
-      nodejsCompat: false,
-      cpuMs: bundlerSettings.limits.cpuMs,
-    };
-  });
+  await platformCode(assets, programs.bundler);
 
 /**
  * The spec reader (src/spec-reader.ts) in a fresh isolate of its own, as
- * the bundler's runs (`bundlerSettings`), with its code
- * read from core's static assets: one per read, so nothing one
- * vendor's spec leaves in memory is there for the next. It reads the
- * spec it is handed and runs nothing of it.
+ * the bundler's runs (`bundlerSettings`), with its code read from core's
+ * static assets: one per read, so nothing one vendor's spec leaves in
+ * memory is there for the next. It reads the spec it is handed and runs
+ * nothing of it.
  */
 export const startSpecReader = async (
   loader: WorkerLoader,
   assets: Fetcher
-): Promise<Service<SpecReader>> => {
-  const code = await workerCodeRead(
-    assets,
-    `spec-reader:${version}`,
-    async () => ({
-      ...bundlerSettings,
-      mainModule: compilerAssets.specReader,
-      modules: {
-        [compilerAssets.specReader]: await readCompilerFile(
-          assets,
-          compilerAssets.specReader,
-          "javascript"
-        ),
-      },
-    })
-  );
-  return loader.load(code).getEntrypoint<SpecReader>();
-};
+): Promise<Service<SpecReader>> =>
+  loader
+    .load(await workerCode(assets, programs.specReader))
+    .getEntrypoint<SpecReader>();
 
-/**
- * The spec reader's code, for the on-prem sandbox host as
- * `appCompilerCode` gives the compiler's.
- */
+/** The spec reader's code, for the on-prem sandbox host (`platformCode`). */
 export const specReaderCode = async (assets: Fetcher): Promise<PlatformCode> =>
-  await platformCodeRead(assets, `spec-reader:${version}`, async () => {
-    const source = await readCompilerBytes(
-      assets,
-      compilerAssets.specReader,
-      "javascript"
-    );
-    return {
-      mainModule: compilerAssets.specReader,
-      modules: {
-        [compilerAssets.specReader]: {
-          type: "js",
-          bytes: new Uint8Array(source),
-        },
-      },
-      nodejsCompat: false,
-      cpuMs: bundlerSettings.limits.cpuMs,
-    };
-  });
-
-/**
- * Ultracite's lint and format (src/ultracite-worker.ts) in an isolate as
- * the compiler's runs (`isolateSettings`), its code read from the assets
- * only to start the isolate and never kept (`workerCodeRead`): a build,
- * or a core isolate that never lints, reads none of it.
- */
-const ultraciteWorker = async (
-  assets: Fetcher
-): Promise<WorkerLoaderWorkerCode> =>
-  await workerCodeRead(assets, `ultracite:${version}`, async () => {
-    const [source, wasm] = await Promise.all([
-      readCompilerFile(assets, compilerAssets.ultracite, "javascript"),
-      readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
-    ]);
-    return {
-      ...isolateSettings,
-      mainModule: compilerAssets.ultracite,
-      modules: {
-        [compilerAssets.ultracite]: source,
-        // Compiled as the isolate loads; the isolate itself can't.
-        [compilerAssets.oxcWasm]: { wasm },
-      },
-    };
-  });
+  await platformCode(assets, programs.specReader);
 
 /**
  * Ultracite's lint, in one isolate per release that every App's writes
  * and checks share, kept warm as the compiler's is (`startAppCompiler`),
  * and as safe to share: it parses App code and never runs it. Apart from
- * the compiler's, so a lint never shares a build's limits.
+ * the compiler's, so a lint never shares a build's limits. Its code is
+ * read from the assets only to start the isolate (`workerCodeRead`): a
+ * build, or a core isolate that never lints, reads none of it.
  */
 export const startUltracite = (
   loader: KeptLoader,
@@ -791,10 +783,10 @@ export const startUltracite = (
 ): Service<UltraciteLinter> =>
   loader
     .kept(
-      `ultracite:${version}`,
+      programs.ultracite.name,
       version,
       isolateSettings,
-      async () => await ultraciteWorker(assets)
+      async () => await workerCode(assets, programs.ultracite)
     )
     .getEntrypoint<UltraciteLinter>();
 
@@ -803,25 +795,10 @@ export const loadUltracite = async (
   loader: WorkerLoader,
   assets: Fetcher
 ): Promise<Service<UltraciteLinter>> =>
-  loader.load(await ultraciteWorker(assets)).getEntrypoint<UltraciteLinter>();
+  loader
+    .load(await workerCode(assets, programs.ultracite))
+    .getEntrypoint<UltraciteLinter>();
 
-/** Ultracite's lint's code, for the on-prem sandbox host, as `appCompilerCode` gives the compiler's. */
+/** Ultracite's lint's code, for the on-prem sandbox host (`platformCode`). */
 export const ultraciteCode = async (assets: Fetcher): Promise<PlatformCode> =>
-  await platformCodeRead(assets, `ultracite:${version}`, async () => {
-    const [source, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.ultracite, "javascript"),
-      readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
-    ]);
-    return {
-      mainModule: compilerAssets.ultracite,
-      modules: {
-        [compilerAssets.ultracite]: {
-          type: "js",
-          bytes: new Uint8Array(source),
-        },
-        [compilerAssets.oxcWasm]: { type: "wasm", bytes: new Uint8Array(wasm) },
-      },
-      nodejsCompat: true,
-      cpuMs: isolateSettings.limits.cpuMs,
-    };
-  });
+  await platformCode(assets, programs.ultracite);

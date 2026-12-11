@@ -26,7 +26,7 @@ import { quoted } from "./connector-imports.ts";
 // connector's bundle in workerd with the recordings as its only network.
 
 /** One call of a tool, replayed. */
-export interface Replayed {
+interface Replayed {
   /** The connector's JSON-RPC answer to `tools/call`. */
   answer: unknown;
   /** The requests it sent that no recording matched. */
@@ -38,7 +38,7 @@ export interface Replayed {
 }
 
 /** Calls `tool` with `args`, its vendor answering only as `exchanges` say. */
-export type ReplayCall = (
+type ReplayCall = (
   tool: string,
   args: Readonly<Record<string, Json>>,
   exchanges: readonly Exchange[]

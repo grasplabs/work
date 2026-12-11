@@ -5,9 +5,9 @@ import path from "node:path";
 import { Generator, getConfig } from "@tanstack/router-generator";
 import type { RouteNode } from "@tanstack/router-generator";
 
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { isPageFile, pagesFolder, rootPage, routeTreePath } from "./inputs.ts";
-import { problem } from "./refusals.ts";
 import { parsed } from "./syntax.ts";
 
 // An App's pages are TanStack Router file routes under `src/routes/`
@@ -55,7 +55,7 @@ const generatorProblem = (error: unknown, root: string): Diagnostic => {
     error instanceof Error ? error.message : String(error)
   ).replaceAll(`${root}/`, "");
   const file = /(?<file>src\/routes\/\S+\.tsx?)/u.exec(message)?.groups?.file;
-  return problem("routes", message, file === undefined ? {} : { file });
+  return errorDiagnostic("routes", message, file === undefined ? {} : { file });
 };
 
 /**
@@ -137,7 +137,7 @@ export const routeTree = async (
           !file.split("/").some((segment) => segment.startsWith("-"))
       )
       .map(([file]) =>
-        problem(
+        errorDiagnostic(
           "routes",
           'A page exports its route: `export const Route = createFileRoute("/path")({ component })`.',
           { file }

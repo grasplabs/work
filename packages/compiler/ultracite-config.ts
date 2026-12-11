@@ -45,7 +45,7 @@ export const leftOut = [
 type Levels = Readonly<Record<string, unknown>>;
 
 /** An `.oxlintrc.json` with no `extends`, as the isolate's oxlint reads it. */
-export interface LintConfig {
+interface LintConfig {
   plugins: string[];
   env: Levels;
   rules: Levels;
@@ -115,7 +115,7 @@ export const sdkTestOverride = () => {
  * lints itself: save-builds.ts `lintedFiles`). Only the overrides for
  * TypeScript: Astro's pages have their own.
  */
-export const ultraciteLint = (): LintConfig => {
+const ultraciteLint = (): LintConfig => {
   const presets = Object.values(ultracitePresets);
   return {
     plugins: [...new Set(presets.flatMap((preset) => preset.plugins ?? []))],

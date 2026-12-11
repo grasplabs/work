@@ -80,3 +80,6 @@ export const logHeader = "x-builder-log";
  * `content-length`.
  */
 export const answerLengthHeader = "x-answer-length";
+
+/** The header each build's and types' answer names its builder's version in. */
+export const versionHeader = "x-builder-version";
