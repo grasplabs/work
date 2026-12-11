@@ -5,10 +5,10 @@ import type {
 } from "@grasp-os/shared/brain";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";
 
-import type { NeuronState } from "../atlas-map.ts";
 import type { Atlas } from "../brain-atlas.ts";
 import type { Brain } from "../brain.ts";
 import type { FigureWork } from "./hours.ts";
+import type { NeuronState } from "./layout.ts";
 
 // What a shape of Grasp's thinking is drawn from, apart from how it is
 // drawn (shapes.ts): the brain page takes it from the brain it built

@@ -164,8 +164,6 @@ export interface Note {
 
 export interface Brain {
   notes: Note[];
-  /** Each connection once, as [from, to]. */
-  edges: [string, string][];
 }
 
 /** What each kind of note is called. Render with `i18n._(...)`. */
@@ -542,18 +540,15 @@ const toolReported = (teams: number): string =>
       "Named by # teams. Not seen in use yet, so its use is reported, not observed.",
   });
 
-/** A candidate process and where it came from. */
-const candidateSummary = (sources: number, teams: string): string =>
+/**
+ * A candidate process and the teams that raised it. Never how many sources:
+ * a source can be one conversation, so their number counts the people who
+ * talked, which the threat list in `@grasp-os/shared/work-knowledge` keeps out.
+ */
+const candidateSummary = (teams: string): string =>
   teams
-    ? plural(sources, {
-        one: `Time-consuming work that could be automated, raised in # source by ${teams}.`,
-        other: `Time-consuming work that could be automated, raised in # sources by ${teams}.`,
-      })
-    : plural(sources, {
-        one: "Time-consuming work that could be automated, raised in # source, by no team yet.",
-        other:
-          "Time-consuming work that could be automated, raised in # sources, by no team yet.",
-      });
+    ? t`Time-consuming work that could be automated, raised by ${teams}.`
+    : t`Time-consuming work that could be automated, raised by no team yet.`;
 
 /** What a source added: "9 statements: 4 time wasters, 3 blockers". */
 const addedText = (statements: number, breakdown: string): string =>
@@ -1505,10 +1500,7 @@ const candidateDraft = (cx: Context, candidate: Candidate): Draft => {
     path: ["2 Inventory", "Candidates"],
     step: 2,
     tags: ["candidate", workflow ? "drawn" : "not-drawn"],
-    summary: candidateSummary(
-      sources.length,
-      joinNames(teams.map((id) => teamNameIn(ws, id)))
-    ),
+    summary: candidateSummary(joinNames(teams.map((id) => teamNameIn(ws, id)))),
     points: points(
       point(t`What was said`, saidText(said)),
       point(
@@ -1885,13 +1877,12 @@ const isAbout = (
   }
 };
 
-/** Links between notes that exist, each connection once, and timelines oldest first. */
-const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
+/** Each note's links to notes that exist, each once, and its timeline oldest first. */
+const linkUp = (cx: Context, ids: Set<string>): void => {
   // A link to a statement is a link to the source it was said in.
   const saidIn = new Map(
     cx.ws.statements.map((statement) => [statement.id, statement.sourceId])
   );
-  const edges = new Map<string, [string, string]>();
   for (const note of cx.drafts) {
     note.links = unique(note.links.map((id) => saidIn.get(id) ?? id)).filter(
       (id) => ids.has(id) && id !== note.id
@@ -1899,14 +1890,7 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
       .toSorted((a, b) => a.date.localeCompare(b.date));
-    for (const target of note.links) {
-      const key = [note.id, target].toSorted().join("|");
-      if (!edges.has(key)) {
-        edges.set(key, [note.id, target]);
-      }
-    }
   }
-  return [...edges.values()];
 };
 
 /** A draft as the note it is: its side panel, mentions, statements and processes, from what links to it. */
@@ -2054,7 +2038,7 @@ export const buildBrain = (read: Workspace): Brain => {
   }
 
   const ids = new Set(drafts.map((note) => note.id));
-  const edges = linkUp(cx, ids);
+  linkUp(cx, ids);
   const backlinks = new Map<string, string[]>();
   for (const note of drafts) {
     for (const target of note.links) {
@@ -2062,7 +2046,7 @@ export const buildBrain = (read: Workspace): Brain => {
     }
   }
   const notes = drafts.map((draft) => finished(cx, ids, backlinks, draft));
-  return { notes, edges };
+  return { notes };
 };
 
 /** How many of the latest events a timeline shows in full. */

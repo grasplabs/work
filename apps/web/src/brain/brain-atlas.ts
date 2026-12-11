@@ -30,7 +30,7 @@ export type RegionId =
   | "stem";
 
 /** The regions in the order the brain's dots draw them: front to back and top to bottom, as the brain is seen from its side. */
-export const REGION_IDS: RegionId[] = [
+const REGION_IDS: RegionId[] = [
   "frontal",
   "parietal",
   "temporal",
@@ -69,8 +69,6 @@ export interface AtlasRegion extends Region {
   waiting: string[];
   /** The questions still open that are counted here (brain-counts.ts). */
   open: OpenQuestion[];
-  /** How many links run from this region to each other one. */
-  links: Partial<Record<RegionId, number>>;
 }
 
 /** One end-to-end line of a link (`BrainLink`): from its piece of work to a team it joins, or from team to team when the work has no team. */
@@ -245,20 +243,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
           ? note
           : { ...note, path: [TEAM_FOLDER, team] };
       });
-    const links: Partial<Record<RegionId, number>> = {};
-    for (const [from, to] of brain.edges) {
-      const a = home.get(from);
-      const b = home.get(to);
-      if (!a || !b || a === b) {
-        continue;
-      }
-      if (a === id) {
-        links[b] = (links[b] ?? 0) + 1;
-      }
-      if (b === id) {
-        links[a] = (links[a] ?? 0) + 1;
-      }
-    }
     return {
       ...nameOf(id, group, ws),
       ...(group === undefined ? {} : { group }),
@@ -266,7 +250,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
       notes,
       waiting: waitingIn(notes),
       open: open.filter((item) => item.place === id),
-      links,
     };
   });
   // A link runs from its piece of work to each other team it joins: the work sits in its own team's folder already.
@@ -292,31 +275,4 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     home,
     nerves,
   };
-};
-
-/**
- * The way each statement runs through the brain, as the regions it passes: from the source that
- * heard it, up the spine from the stem, to the teams it is about and the work it belongs to. What
- * the brain fires when it is seen whole: every pulse is something somebody said.
- */
-export const signalPaths = (ws: Workspace, atlas: Atlas): RegionId[][] => {
-  const paths: RegionId[][] = [];
-  for (const statement of ws.statements) {
-    const stops = [
-      statement.sourceId,
-      ...statement.teamIds,
-      statement.candidateId ?? "",
-    ];
-    const path: RegionId[] = [];
-    for (const stop of stops) {
-      const region = atlas.home.get(stop);
-      if (region && path.at(-1) !== region) {
-        path.push(region);
-      }
-    }
-    if (path.length >= 2) {
-      paths.push(path);
-    }
-  }
-  return paths;
 };

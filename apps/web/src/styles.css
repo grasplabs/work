@@ -16,8 +16,8 @@
 
 /*
  * The Brain's warm light, in which its drawings show what is alive: the
- * dot brain (brain/dot-ink.ts), the thinking view, an agent's figure and
- * Stephen's voice. Damsko has no warm colour of this kind yet, so the
+ * thinking view (brain/thinking/ink.ts), an agent's figure and Stephen's
+ * voice. Damsko has no warm colour of this kind yet, so the
  * product keeps the values it has always drawn with, in light and dark.
  */
 :root {

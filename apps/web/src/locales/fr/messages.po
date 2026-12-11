@@ -263,6 +263,10 @@ msgctxt "the Brain's list of questions: where the board's own are"
 msgid "{board, plural, one {One more question, for the board, is on the Vision page.} other {# more questions, for the board, are on the Vision page.}}"
 msgstr "{board, plural, one {Une autre question, pour la direction, se trouve sur la page Vision.} other {# autres questions, pour la direction, se trouvent sur la page Vision.}}"
 
+#: src/brain/region-view.tsx
+msgid "{brought, plural, =0 {No sources yet} one {# source} other {# sources}}"
+msgstr "{brought, plural, =0 {Aucune source pour l’instant} one {# source} other {# sources}}"
+
 #: src/routes/_shell.settings.security.tsx
 msgid "{browser} on {system}"
 msgstr "{browser} sur {system}"
@@ -739,6 +743,10 @@ msgstr "{found} a été signalé comme logiciel malveillant, Grasp a donc révoq
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, approuvé pour {name}, présente maintenant un problème de sécurité connu. Il reste approuvé jusqu’à ce que vous le mettiez à jour ou le retiriez."
 
+#: src/brain/region-view.tsx
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# objectif} other {# objectifs}}"
+
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
 msgstr "{going, plural, one {Toutes les personnes qui participent dans # équipe reçoivent leur lien {when}.} other {Toutes les personnes qui participent dans # équipes reçoivent leur lien {when}.}}"
@@ -1053,6 +1061,14 @@ msgstr "{name} a quelque chose pour vous"
 msgid "{name} hasn’t been read yet."
 msgstr "{name} n’a pas encore été lu."
 
+#: src/routes/_shell.brain.index.tsx
+msgid "{name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open."
+msgstr "{name} contient plus que le dessin n’a de place, il en dessine donc un échantillon. Sources liste chaque source, et la liste des régions compte ses questions encore ouvertes."
+
+#: src/routes/_shell.brain.index.tsx
+msgid "{name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all."
+msgstr "{name} contient plus que le dessin n’a de place, il en dessine donc un échantillon. La liste des régions compte tout."
+
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
 msgstr "{name} est connecté"
@@ -1221,6 +1237,10 @@ msgstr "Pages de {name}"
 msgid "{name}'s workspace"
 msgstr "Espace de travail de {name}"
 
+#: src/brain/region-view.tsx
+msgid "{named, plural, one {# team} other {# teams}}"
+msgstr "{named, plural, one {# équipe} other {# équipes}}"
+
 #: src/drafts/status-badge.tsx
 msgid "{names} use it"
 msgstr "{names} l’utilisent"
@@ -1252,6 +1272,10 @@ msgstr "{only} l’utilise"
 #: src/brain/region-list.tsx
 msgid "{open, plural, =0 {No questions are still open.} one {# question is still open.} other {# questions are still open.}}"
 msgstr "{open, plural, =0 {Aucune question n’est en suspens.} one {# question est en suspens.} other {# questions sont en suspens.}}"
+
+#: src/brain/region-view.tsx
+msgid "{open, plural, =0 {No questions still open} one {# question still open} other {# questions still open}}"
+msgstr "{open, plural, =0 {Aucune question encore ouverte} one {# question encore ouverte} other {# questions encore ouvertes}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -1326,6 +1350,10 @@ msgstr "{person} a publié la version {version}"
 #: src/workflows/activity-words.ts
 msgid "{person} revoked {alias} for version {version}"
 msgstr "{person} a révoqué {alias} pour la version {version}"
+
+#: src/brain/region-view.tsx
+msgid "{pieces, plural, =0 {No pieces of work yet} one {# piece of work} other {# pieces of work}}"
+msgstr "{pieces, plural, =0 {Aucune tâche pour l’instant} one {# tâche} other {# tâches}}"
 
 #: src/frame/ui-words.tsx
 msgid "{place, selectordinal, one {sorted #st} two {sorted #nd} few {sorted #rd} other {sorted #th}}"
@@ -1517,13 +1545,9 @@ msgstr "{source} → {target}"
 msgid "{source} to {target}: {value}, {share}"
 msgstr "De {source} à {target} : {value}, {share}"
 
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-msgstr "{sources, plural, one {Un travail chronophage qui pourrait être automatisé, soulevé dans # source par {teams}.} other {Un travail chronophage qui pourrait être automatisé, soulevé dans # sources par {teams}.}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
-msgstr "{sources, plural, one {Un travail chronophage qui pourrait être automatisé, soulevé dans # source, encore par aucune équipe.} other {Un travail chronophage qui pourrait être automatisé, soulevé dans # sources, encore par aucune équipe.}}"
+#: src/brain/region-view.tsx
+msgid "{sources, plural, one {# source} other {# sources}}"
+msgstr "{sources, plural, one {# source} other {# sources}}"
 
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
@@ -1621,6 +1645,10 @@ msgstr "{team}, version {version} ; en cours de retrait"
 msgid "{team}: “{words}”"
 msgstr "{team} : « {words} »"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "{teams, plural, one {# team is on the staff list. Nobody in it has been heard yet.} other {# teams are on the staff list. Nobody in them has been heard yet.}}"
+msgstr "{teams, plural, one {# équipe est sur la liste du personnel. Personne n’y a encore été entendu.} other {# équipes sont sur la liste du personnel. Personne n’y a encore été entendu.}}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "how many teams named a tool"
 msgid "{teams, plural, one {# team} other {# teams}}"
@@ -1697,6 +1725,10 @@ msgstr "{trigger}, {chosen}"
 #: src/frame/ui-words.tsx
 msgid "{trigger}: {model}"
 msgstr "{trigger} : {model}"
+
+#: src/brain/region-view.tsx
+msgid "{unheard, plural, one {# team not heard yet} other {# teams not heard yet}}"
+msgstr "{unheard, plural, one {# équipe pas encore entendue} other {# équipes pas encore entendues}}"
 
 #. Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.
 #: src/chat/answer-steps.tsx
@@ -1798,6 +1830,10 @@ msgstr "{who}, {when}"
 #: src/frame/ui-words.tsx
 msgid "{words}?"
 msgstr "{words} ?"
+
+#: src/brain/region-view.tsx
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# tâche} other {# tâches}}"
 
 #: src/settings/ai-spend.tsx
 msgid "{workflow} in {app}"
@@ -1922,6 +1958,10 @@ msgstr "Une équipe supprimée"
 msgid "A document or an image"
 msgstr "Un document ou une image"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "A drawing of the brain's regions, one mark for each note in them. The list beside it counts them."
+msgstr "Un dessin des régions du cerveau, une marque pour chaque note qu’elles contiennent. La liste à côté les compte."
+
 #: src/apps/data-model-changes.tsx
 msgid "A field of this kind can't be given a value here. Make it optional, or ask in the chat for a change in code."
 msgstr "Un champ de ce type ne peut pas recevoir de valeur ici. Rendez-le facultatif, ou demandez dans le chat une modification du code."
@@ -2024,6 +2064,10 @@ msgstr "Un workflow en pause ne lance aucune nouvelle exécution tant qu’il n�
 msgid "A person approves"
 msgstr "Une personne valide"
 
+#: src/brain/brain-legend.tsx
+msgid "A question still open"
+msgstr "Une question encore ouverte"
+
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
 msgstr "Un outil en Lecture s'exécute sans demander, sauf si un chat visiterait une adresse web que la personne n'y a pas saisie."
@@ -2080,6 +2124,10 @@ msgstr "Un skill"
 #: src/brain/skills-page.tsx
 msgid "A SKILL.md: a name of lowercase letters, digits and hyphens, and a description of when to use it, then the steps. Saving a skill of a name you have already makes its next version."
 msgstr "Un SKILL.md : un nom en minuscules, chiffres et tirets, et une description de quand l'utiliser, puis les étapes. Enregistrer un skill sous un nom que vous avez déjà en crée la version suivante."
+
+#: src/brain/brain-legend.tsx
+msgid "A source, which has no state"
+msgstr "Une source, qui n’a pas d’état"
 
 #: src/onboarding/people-add.tsx
 msgid "A staff list as a CSV or Excel file, a row per person"
@@ -2786,10 +2834,6 @@ msgctxt "inbox filter, short"
 msgid "All"
 msgstr "Tout"
 
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "Tous ({total})"
-
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
 msgstr "Toutes les apps"
@@ -2897,6 +2941,10 @@ msgstr "Amsterdam"
 msgid "An admin"
 msgstr "Un admin"
 
+#: src/brain/region-view.tsx
+msgid "An admin can invite them to an interview."
+msgstr "Un administrateur peut les inviter à un entretien."
+
 #: src/settings/erasures.tsx
 msgid "An admin can still delete a specific document."
 msgstr "Un administrateur peut toujours supprimer un document précis."
@@ -2929,6 +2977,10 @@ msgstr "Un administrateur n’a pas encore autorisé cette version de l’applic
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Un administrateur les a définis à la main, et l’annuaire les laisse tels quels."
+
+#: src/routes/_shell.brain.index.tsx
+msgid "An admin starts it by inviting a team lead to an interview."
+msgstr "Un administrateur commence en invitant un responsable d’équipe à un entretien."
 
 #: src/pages/frame-failure.tsx
 msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
@@ -4774,6 +4826,10 @@ msgstr "Choisissez une image de 4096 × 4096 pixels au plus."
 #: src/error-words.ts
 msgid "Choose an image of at most 512 KB."
 msgstr "Choisissez une image de 512 Ko au plus."
+
+#: src/brain/note-preview.tsx
+msgid "Choose anything in this region to see it here."
+msgstr "Choisissez n’importe quoi dans cette région pour le voir ici."
 
 #: src/frame/ui-words.tsx
 msgid "Choose date"
@@ -7965,10 +8021,6 @@ msgstr "D'abord, je vous montre très rapidement comment tout fonctionne. Vous p
 msgid "Fit"
 msgstr "Ajuster"
 
-#: src/brain/atlas-overlays.tsx
-msgid "Fit and center"
-msgstr "Ajuster et centrer"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Fit to the screen"
 msgstr "Ajuster à l'écran"
@@ -9532,6 +9584,10 @@ msgstr "dans le fuseau horaire de l’entreprise"
 msgid "In the company's time zone"
 msgstr "Dans le fuseau horaire de l’entreprise"
 
+#: src/brain/note-preview.tsx
+msgid "In the preview: {title}"
+msgstr "Dans l’aperçu : {title}"
+
 #: src/chat/connection-requests.tsx
 msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 msgstr "Dans ce chat seulement, jusqu'à ce que vous le supprimiez. Tout ce qu'il envoie ou modifie attend toujours votre confirmation."
@@ -9685,6 +9741,10 @@ msgstr "Entretiens terminés, jour par jour"
 msgid "Invite"
 msgstr "Inviter"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "Invite a team lead to an interview"
+msgstr "Inviter un responsable d’équipe à un entretien"
+
 #: src/settings/invitations.tsx
 msgid "Invite people"
 msgstr "Inviter des personnes"
@@ -9692,6 +9752,10 @@ msgstr "Inviter des personnes"
 #: src/settings/team-members-dialog.tsx
 msgid "Invite them from the people list first."
 msgstr "Invitez-les d’abord depuis la liste des personnes."
+
+#: src/brain/region-view.tsx
+msgid "Invite them to an interview"
+msgstr "Les inviter à un entretien"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Invited"
@@ -10351,10 +10415,11 @@ msgctxt "tab: what Grasp knows about a piece of work"
 msgid "Knowledge"
 msgstr "Connaissances"
 
-#: src/brain/atlas-overlays.tsx
+#: src/brain/brain-legend.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
 #: src/brain/region-list.tsx
+#: src/brain/region-marks.tsx
 msgid "Known"
 msgstr "Connu"
 
@@ -10646,10 +10711,6 @@ msgstr "Lumière"
 msgid "Light edge"
 msgstr "Bord clair"
 
-#: src/brain/atlas-overlays.tsx
-msgid "Light up the dots"
-msgstr "Faire briller les points"
-
 #: src/settings/backdrop-settings.tsx
 msgid "Lime"
 msgstr "Citron vert"
@@ -10718,6 +10779,14 @@ msgstr "A associé un compte d’application de chat"
 #: src/settings/chat-accounts.tsx
 msgid "Linked chat accounts"
 msgstr "Comptes de chat liés"
+
+#: src/brain/note-preview.tsx
+msgid "Linked in other regions"
+msgstr "Liée dans d’autres régions"
+
+#: src/brain/note-preview.tsx
+msgid "Linked to {name}, in {region}"
+msgstr "Liée à {name}, dans {region}"
 
 #: src/settings/interview-links.tsx
 msgid "links"
@@ -11353,6 +11422,7 @@ msgid "Money"
 msgstr "Argent"
 
 #: src/brain/brain.ts
+#: src/brain/note-preview.tsx
 msgid "Monthly budget for AI"
 msgstr "Budget mensuel pour l’IA"
 
@@ -12237,6 +12307,10 @@ msgstr "Pas encore de tables"
 msgid "No team has a skill of its own yet."
 msgstr "Aucune équipe n'a encore de skills à elle."
 
+#: src/routes/_shell.brain.index.tsx
+msgid "No team is on the staff list yet, and nobody has been heard."
+msgstr "Aucune équipe n’est encore sur la liste du personnel, et personne n’a été entendu."
+
 #: src/brain/brain-lists.tsx
 msgctxt "the pieces of work no team is named for"
 msgid "No team yet"
@@ -12374,6 +12448,10 @@ msgstr "Personne en particulier"
 #: src/error-words.ts
 msgid "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in."
 msgstr "Personne occupant ce rôle ne peut encore se connecter à Grasp, il n’y a donc personne à qui demander. Ajoutez quelqu’un à ce rôle dans la liste du personnel, ou assurez-vous que cette personne peut se connecter."
+
+#: src/brain/region-view.tsx
+msgid "Nobody in this team has been heard yet."
+msgstr "Personne dans cette équipe n’a encore été entendu."
 
 #: src/error-words.ts
 msgid "Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished."
@@ -12994,6 +13072,10 @@ msgstr "Rien n'a été ajouté. Corrigez ces lignes et réessayez."
 msgid "Nothing yet"
 msgstr "Rien pour l’instant"
 
+#: src/brain/region-view.tsx
+msgid "Nothing yet."
+msgstr "Rien pour l’instant."
+
 #: src/brain/memories-page.tsx
 msgid "Nothing you can read"
 msgstr "Rien que vous puissiez lire"
@@ -13278,6 +13360,10 @@ msgstr "Dès qu'elle a une version, elle peut être copiée."
 #: src/agents/agent-templates.ts
 msgid "One briefing per meeting, starting with its time and title."
 msgstr "Un briefing par réunion, qui commence par son heure et son titre."
+
+#: src/brain/brain-legend.tsx
+msgid "One mark is one note"
+msgstr "Une marque est une note"
 
 #: src/agents/agent-templates.ts
 msgid "One message that starts with \"Leads to follow up:\", then a line per draft: name, company, days quiet."
@@ -13596,6 +13682,10 @@ msgstr "Ouvrir la conversation"
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
 
+#: src/brain/note-preview.tsx
+msgid "Open the note"
+msgstr "Ouvrir la note"
+
 #: src/settings/interviews.tsx
 msgid "Open the onboarding"
 msgstr "Ouvrir l’onboarding"
@@ -13637,10 +13727,6 @@ msgstr "A ouvert Grasp à toute l’entreprise"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opening {provider}"
 msgstr "Ouverture de {provider}"
-
-#: src/brain/note-reveal.tsx
-msgid "Opening the note"
-msgstr "Ouverture de la note"
 
 #: src/routes/interview.tsx
 msgid "Opening your conversation…"
@@ -14584,6 +14670,10 @@ msgstr "Question posée : {question}"
 msgctxt "a group of notes in the brain: what is still unknown"
 msgid "Questions"
 msgstr "Questions"
+
+#: src/brain/note-preview.tsx
+msgid "Questions still open"
+msgstr "Questions encore ouvertes"
 
 #: src/chat/thread.tsx
 msgid "Queued"
@@ -16721,7 +16811,6 @@ msgid "Should it work on its own?"
 msgstr "Doit-il travailler seul ?"
 
 #: src/apps/app-data-model.tsx
-#: src/brain/atlas-overlays.tsx
 msgid "Show"
 msgstr "Afficher"
 
@@ -17698,8 +17787,6 @@ msgctxt "the sidebar's key: the count at a row's end"
 msgid "still open"
 msgstr "en suspens"
 
-#: src/brain/atlas-map.ts
-#: src/brain/atlas-overlays.tsx
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 #: src/brain/region-list.tsx
@@ -17714,10 +17801,11 @@ msgstr "Doivent encore parler"
 msgid "Still trying · {tries} tries"
 msgstr "Toujours en cours · {tries} essais"
 
-#: src/brain/atlas-overlays.tsx
+#: src/brain/brain-legend.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
 #: src/brain/region-list.tsx
+#: src/brain/region-marks.tsx
 msgid "Still waiting"
 msgstr "En attente"
 
@@ -18571,6 +18659,14 @@ msgstr "La chaîne du journal d’audit est rompue"
 msgid "The best part of its passage"
 msgstr "La meilleure partie de son passage"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "The brain"
+msgstr "Le cerveau"
+
+#: src/routes/_shell.brain.index.tsx
+msgid "The brain fills as people are heard."
+msgstr "Le cerveau se remplit à mesure que les personnes sont entendues."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "Le Brain n’a encore rien appris de cette version."
@@ -18603,6 +18699,10 @@ msgstr "Le cerveau peut garder, pour vous seul, une partie de ce qu'un agent lit
 msgid "The Brain, as each run's person may read it"
 msgstr "Le Cerveau, tel que la personne de chaque exécution peut le lire"
 
+#: src/brain/region-view.tsx
+msgid "The brain, with {name} lit."
+msgstr "Le cerveau, avec {name} mis en évidence."
+
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "Les pages du Brain"
@@ -18610,10 +18710,6 @@ msgstr "Les pages du Brain"
 #: src/brain/region-list.tsx
 msgid "The brain's regions, counted"
 msgstr "Les régions du cerveau, comptées"
-
-#: src/brain/atlas-overlays.tsx
-msgid "The brain's view"
-msgstr "Vue du cerveau"
 
 #: src/workflows/business-process.tsx
 msgid "The business process {name} serves"
@@ -18958,6 +19054,10 @@ msgstr "Le nouveau secret"
 msgid "The next one"
 msgstr "La suivante"
 
+#: src/brain/note-preview.tsx
+msgid "The note chosen"
+msgstr "La note choisie"
+
 #: src/inbox/inbox-page.tsx
 msgid "The one before"
 msgstr "La précédente"
@@ -19054,10 +19154,6 @@ msgstr "Les exécutions n’ont pas pu être chargées. Rechargez la page pour r
 #: src/workflows/figures.tsx
 msgid "The runs, in figures"
 msgstr "Les exécutions, en chiffres"
-
-#: src/brain/thinking/shapes.ts
-msgid "The same pain in more than one team"
-msgstr "La même difficulté dans plusieurs équipes"
 
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
@@ -19194,6 +19290,10 @@ msgstr "Le secret du webhook"
 #: src/inbox/report-view.tsx
 msgid "The week's figures"
 msgstr "Les chiffres de la semaine"
+
+#: src/brain/region-view.tsx
+msgid "The whole brain"
+msgstr "Le cerveau entier"
 
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
@@ -20691,6 +20791,14 @@ msgstr "Fuseau horaire"
 #: src/chat/draft-card.tsx
 msgid "Time zone: {zone}"
 msgstr "Fuseau horaire : {zone}"
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by {teams}."
+msgstr "Un travail chronophage qui pourrait être automatisé, soulevé par {teams}."
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by no team yet."
+msgstr "Un travail chronophage qui pourrait être automatisé, encore soulevé par aucune équipe."
 
 #: src/interview/countdown.tsx
 msgid "Time’s up"
@@ -22256,6 +22364,10 @@ msgstr "Ce que répondent les appels n’est pas du JSON."
 msgid "What the client shares, and our own desk research. Adds policies, procedures and process examples."
 msgstr "Ce que le client partage, et notre propre recherche documentaire. Ajoute des politiques, des procédures et des exemples de processus."
 
+#: src/brain/brain-legend.tsx
+msgid "What the marks say"
+msgstr "Ce que disent les marques"
+
 #: src/agents/agent-brief.ts
 msgid "What the person asking shares or names."
 msgstr "Ce que la personne qui demande partage ou cite."
@@ -22554,10 +22666,6 @@ msgstr "Là où les sources divergent"
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "D’où viennent les données de l’application. Les sources demandées par son code apparaissent automatiquement ; ajoutez toute autre source dont elle a besoin. En ajouter une ne connecte rien."
 
-#: src/brain/thinking/shapes.ts
-msgid "Where the hours go"
-msgstr "Où passent les heures"
-
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"
 msgstr "Où va le temps"
@@ -22648,6 +22756,7 @@ msgid "Who answers for the App: who is asked about it and decides what changes."
 msgstr "Qui répond de l’application : à qui l’on pose les questions et qui décide de ce qui change."
 
 #: src/brain/brain.ts
+#: src/brain/note-preview.tsx
 msgid "Who approves a new tool"
 msgstr "Qui valide un nouvel outil"
 
@@ -23814,7 +23923,6 @@ msgstr "Votre rapport hebdomadaire"
 msgid "Yours"
 msgstr "Les vôtres"
 
-#: src/brain/atlas-overlays.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom"
 msgstr "Zoom"
@@ -23823,14 +23931,12 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
-#: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom in"
 msgstr "Zoom avant"
 
-#: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx

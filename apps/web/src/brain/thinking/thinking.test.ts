@@ -21,14 +21,7 @@ import type { FigureWork, HoursFigure } from "./hours.ts";
 import { liveThinking, thinkingIn, thinkingSchedule } from "./play.ts";
 import { markShared, samePainBeats } from "./same-pain.ts";
 import type { SamePainFigure } from "./same-pain.ts";
-import {
-  aboutRegion,
-  figureAt,
-  paceOf,
-  thinkingMap,
-  thinkingTeaches,
-  thinkingTitle,
-} from "./shapes.ts";
+import { aboutRegion, figureAt, paceOf, thinkingMap } from "./shapes.ts";
 import type { ThinkingFigure } from "./shapes.ts";
 
 // Grasp's thinking in the brain, as pure numbers: the same-pain shape
@@ -104,7 +97,6 @@ describe("the same pain in more than one team", () => {
       involved: said?.teams.filter((team) => team.involved).map(({ id }) => id),
       financeStepsBack: said?.lit.includes("team-finance"),
       nerves: together?.nerves,
-      teaches: thinkingTeaches(trace[2] ?? step("teams", []), ws),
     }).toStrictEqual({
       read: ws.teams.map(({ id }) => id),
       readWords: [],
@@ -112,7 +104,6 @@ describe("the same pain in more than one team", () => {
       involved: ["team-service", "team-mortgage"],
       financeStepsBack: false,
       nerves: [["team-service", "team-mortgage"]],
-      teaches: [["team-service", "team-mortgage"]],
     });
   });
 
@@ -243,7 +234,6 @@ describe("where the hours go", () => {
     expect({
       figure: hoursAt(steps, 0, ground),
       none: hoursAt([{ ...reading, notes: ["made-up"] }], 0, ground),
-      title: thinkingTitle(steps)?.message,
       about: aboutRegion(steps, atlas),
     }).toStrictEqual({
       figure: {
@@ -267,7 +257,6 @@ describe("where the hours go", () => {
         lit: ["email-triage", "client-onboarding"],
       },
       none: undefined,
-      title: "Where the hours go",
       about: undefined,
     });
   });

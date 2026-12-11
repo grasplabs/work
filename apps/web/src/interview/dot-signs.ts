@@ -1,4 +1,4 @@
-import { seeded } from "../brain/reveal-motion.ts";
+import { seeded } from "../brain/seeded.ts";
 
 // The small signs that come up beside Stephen in an interview, ported from
 // the prototype (grasplabs/prototype, packages/grasp: src/lib/dot-signs.ts):

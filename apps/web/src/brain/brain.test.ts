@@ -176,15 +176,30 @@ describe(buildBrain, () => {
   it("opens every note with one sentence and a few short points, per kind", () => {
     const team = note("team-service");
     const candidate = note("cand-email");
+    const unraised = noteIn(
+      {
+        ...ws,
+        candidates: [...ws.candidates, { id: "cand-new", name: "New work" }],
+      },
+      "cand-new"
+    );
     expect({
       team: team.summary,
       teamUses: words(team, "They use"),
+      candidate: candidate.summary,
       candidateTeams: words(candidate, "Teams"),
+      unraised: unraised.summary,
     }).toStrictEqual({
       // Its size, never who of it talked, nor how many.
       team: "15 people.",
       teamUses: "Outlook, CRM, Microsoft Copilot",
+      // The teams that raised it, never in how many sources: a source can be
+      // one conversation.
+      candidate:
+        "Time-consuming work that could be automated, raised by Customer service and Mortgage advice.",
       candidateTeams: "Customer service, Mortgage advice",
+      unraised:
+        "Time-consuming work that could be automated, raised by no team yet.",
     });
     expect(
       candidate.points.find((point) => point.label === "In Workflows")?.refs

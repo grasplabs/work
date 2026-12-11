@@ -13,8 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { nameWidth } from "../atlas-map.ts";
-import { CLOUD_PITCH } from "../dot-shapes.ts";
+import { CLOUD_PITCH } from "./brain-cloud.ts";
 import { DOT_FLOATS, makePainter, MOST_DOTS } from "./dive-painters.ts";
 import {
   arrived,
@@ -36,7 +35,7 @@ import {
   viewProjection,
 } from "./dive-scene.ts";
 import type { DiveClear, Pose, Screen } from "./dive-scene.ts";
-import { NAME } from "./layout.ts";
+import { NAME, nameWidth } from "./layout.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import { markShared } from "./same-pain.ts";
 import { thinkingMap } from "./shapes.ts";
@@ -527,15 +526,16 @@ const printFrame = (
 
 /**
  * Starts the dive's drawing on a canvas in its holder: a frame each
- * animation frame while there is a thought, or while the last one fades;
- * the pointer over a soma names it, a click opens it. The way to stop it.
+ * animation frame while there is a thought, or while the last one fades,
+ * and none once it has faded until `wake` says a thought is back; the
+ * pointer over a soma names it, a click opens it. The way to stop it.
  */
 const startDive = (
   element: HTMLCanvasElement,
   holder: HTMLElement,
   refs: DiveRefs,
   onHover: (at: number) => void
-): (() => void) => {
+): { stop: () => void; wake: () => void } => {
   const painter = makePainter(element, holder);
   const live = new Map<string, LiveNeuron>();
   const clock: Clock = {
@@ -551,15 +551,22 @@ const startDive = (
   let laidMap: ThinkingMap | null = null;
 
   const draw = (ms: number): void => {
-    clock.raf = requestAnimationFrame(draw);
     const since =
       clock.last < 0 ? 1 / 60 : Math.min((ms - clock.last) / 1000, 0.1);
     clock.last = ms;
     const state = refs.latest.current;
     const shape = state.map;
     const screen = { width: element.clientWidth, height: element.clientHeight };
+    const showing = cameIn(clock, state, painter.flat, ms, live);
+    // At rest, with no thought and the last one faded, it asks for no frame.
+    if (showing || state.thought !== undefined) {
+      clock.raf = requestAnimationFrame(draw);
+    } else {
+      clock.raf = 0;
+      clock.last = -1;
+    }
     if (
-      !cameIn(clock, state, painter.flat, ms, live) ||
+      !showing ||
       screen.width === 0 ||
       screen.height === 0 ||
       shape === null
@@ -617,6 +624,13 @@ const startDive = (
     });
   };
   clock.raf = requestAnimationFrame(draw);
+  // Stopped, it is never woken again: its painter is gone.
+  let stopped = false;
+  const wake = (): void => {
+    if (!stopped && clock.raf === 0) {
+      clock.raf = requestAnimationFrame(draw);
+    }
+  };
 
   const overAt = (event: MouseEvent): number => {
     const bounds = holder.getBoundingClientRect();
@@ -650,12 +664,17 @@ const startDive = (
   holder.addEventListener("pointermove", onMove);
   holder.addEventListener("pointerleave", onLeave);
   holder.addEventListener("click", onClick);
-  return () => {
-    cancelAnimationFrame(clock.raf);
-    holder.removeEventListener("pointermove", onMove);
-    holder.removeEventListener("pointerleave", onLeave);
-    holder.removeEventListener("click", onClick);
-    painter.dispose();
+  return {
+    stop: () => {
+      stopped = true;
+      cancelAnimationFrame(clock.raf);
+      clock.raf = 0;
+      holder.removeEventListener("pointermove", onMove);
+      holder.removeEventListener("pointerleave", onLeave);
+      holder.removeEventListener("click", onClick);
+      painter.dispose();
+    },
+    wake,
   };
 };
 
@@ -700,21 +719,37 @@ export const ThinkingDive = ({
     }
   };
   const latest = useRef<Latest>({ thought, map, room, hovered, still, choose });
+  // Its drawing, woken when a thought comes after it came to rest.
+  const wake = useRef<() => void>(null);
   useEffect(() => {
     latest.current = { thought, map, room, hovered, still, choose };
+    if (thought !== undefined) {
+      wake.current?.();
+    }
   });
   useEffect(() => {
     const element = canvas.current;
     const holder = box.current;
-    return element === null || holder === null
+    const drawing =
+      element === null || holder === null
+        ? undefined
+        : startDive(
+            element,
+            holder,
+            { latest, names, caption, seenNow },
+            setHovered
+          );
+    wake.current = drawing?.wake ?? null;
+    return drawing === undefined
       ? undefined
-      : startDive(
-          element,
-          holder,
-          { latest, names, caption, seenNow },
-          setHovered
-        );
+      : () => {
+          wake.current = null;
+          drawing.stop();
+        };
   }, []);
+  // At rest, faded, it holds nothing the keys can reach (focus on one of its names the page gives
+  // back, as it does focus taken from under the dive).
+  const resting = thought === undefined;
   const widest = map === null ? 128 : Math.floor(nameWidth(map.names.width));
   useLayoutEffect(() => {
     box.current?.style.setProperty("--cell", `${widest}px`);
@@ -739,7 +774,8 @@ export const ThinkingDive = ({
   return (
     <div
       {...stylex.props(styles.dive, hovered >= 0 && styles.pointing)}
-      data-shown={thought === undefined ? "false" : "true"}
+      data-shown={resting ? "false" : "true"}
+      inert={resting}
       ref={box}
     >
       <canvas

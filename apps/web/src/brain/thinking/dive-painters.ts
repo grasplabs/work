@@ -1,9 +1,9 @@
-import { LIGHT } from "../atlas-map.ts";
-import { rgb, token } from "../dot-ink.ts";
-import { brainCloud } from "../dot-shapes.ts";
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../seeded.ts";
+import { brainCloud } from "./brain-cloud.ts";
 import { focal } from "./dive-scene.ts";
 import type { Plane, Pose, Vec3 } from "./dive-scene.ts";
+import { rgb, token } from "./ink.ts";
+import { LIGHT } from "./layout.ts";
 
 // What draws the dive (grasplabs/prototype
 // `components/knowledge/dive-painters.ts`): in WebGL, the brain's surface the
@@ -50,8 +50,8 @@ const unit = (color: string): Vec3 => {
   return [r / 255, g / 255, b / 255];
 };
 
-// The ink at rest is the text's own colour where the dive stands, as the
-// dot ink's (dot-ink.ts); the rest are the theme's tokens, never a copy.
+// The ink at rest is the text's own colour where the dive stands; the rest
+// are the theme's tokens (ink.ts), never a copy.
 const inksOf = (element: HTMLElement): Inks => ({
   ink: unit(getComputedStyle(element).color),
   warm: unit(token(element, "--brain-heat")),

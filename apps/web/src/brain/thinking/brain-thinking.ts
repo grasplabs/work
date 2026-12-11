@@ -8,11 +8,11 @@ import { useFollowedChat } from "../../chat/chat-watch.ts";
 import type { Atlas, RegionId } from "../brain-atlas.ts";
 import type { Brain } from "../brain.ts";
 import { groundOf } from "./ground.ts";
-import { putThinkingAway, useThinkingLog } from "./log.ts";
+import { noteArrivals, putThinkingAway, useThinkingLog } from "./log.ts";
 import { liveThinking, parseThink, thinkingIn } from "./play.ts";
-import { aboutRegion, thinkingTitle } from "./shapes.ts";
+import { aboutRegion } from "./shapes.ts";
 import type { Thought } from "./shapes.ts";
-import { noteThinking, usePlayedThinking } from "./use-thinking.ts";
+import { usePlayedThinking } from "./use-thinking.ts";
 import type { PlayedThinking } from "./use-thinking.ts";
 
 // Grasp's thinking in the brain page: played as Grasp answers in the
@@ -53,12 +53,9 @@ const thoughtOf = (
 /** Grasp's thinking as the brain page shows it. */
 interface BrainThinking {
   thought?: Thought;
-  /** What the picture is of, and the part of the brain it is about, where the way back leads. */
-  title?: string;
+  /** The part of the brain it is about, where the way back leads. */
   about?: RegionId;
-  /** The links what was found taught the brain, for the tab: new nerves between the teams that said the same. */
-  learned: [string, string][];
-  /** The person leaves the picture: what it found grows in. */
+  /** The person leaves the picture: it is not shown again. */
   putAway: () => void;
 }
 
@@ -83,8 +80,8 @@ export const useBrainThinking = ({
   const log = useThinkingLog();
   const { messages, running } = view;
   useEffect(() => {
-    noteThinking(messages, running, ws);
-  }, [messages, running, ws]);
+    noteArrivals(messages, running);
+  }, [messages, running]);
   const live =
     replay === undefined
       ? liveThinking(messages, log.arrived, log.putAway, running)
@@ -110,20 +107,13 @@ export const useBrainThinking = ({
     played,
     steps.findIndex((each) => isFinding(each))
   );
-  const learned = log.learned.map(({ from, to }): [string, string] => [
-    from,
-    to,
-  ]);
   const about = key === undefined ? undefined : aboutRegion(steps, atlas);
-  const title = key === undefined ? undefined : thinkingTitle(steps);
   return {
     ...(thought === undefined ? {} : { thought }),
-    ...(title === undefined ? {} : { title: i18n._(title) }),
     ...(about === undefined ? {} : { about }),
-    learned,
     putAway: () => {
       if (live !== undefined) {
-        putThinkingAway(live.questionId, live.calls);
+        putThinkingAway(live.questionId);
       }
     },
   };
