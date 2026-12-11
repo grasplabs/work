@@ -294,7 +294,7 @@ export const createStore = (
    * inside its package, if it is: one of the package's own files, never one
    * in a `node_modules`; or, given the packages it bundles (`bundled`),
    * only a file of those (`bundledPath`); either only where the store's
-   * purpose wants it (`wanted`, by its path in the package it is of).
+   * purpose wants it (`isWanted`, by its path in the package it is of).
    */
   const targetPathOf = (
     name: string,
@@ -350,7 +350,7 @@ export const createStore = (
     );
   /**
    * Each plain file of the gzipped npm tarball at `tarball` the store's
-   * purpose wants (`wanted`), `package/` taken off, written under `into` as
+   * purpose wants (`isWanted`), `package/` taken off, written under `into` as
    * it streams; the whole tarball was checked against its integrity before.
    * Links, devices, other non-files and paths that would leave the package
    * are read past. The package's own files, never one in a `node_modules`;

@@ -598,7 +598,7 @@ const bundleOnce = async (
       entries.map(([entry]) => entry),
       { commonJs, whole }
     );
-    // A page's file past what one may be: its entry refused (`bundled`).
+    // A page's file past what one may be: its entry refused (`bundleEntries`).
     if (
       target === "browser" &&
       built.files.some(({ file }) => file.size > limits.fileBytes)

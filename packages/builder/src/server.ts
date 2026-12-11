@@ -168,7 +168,7 @@ const spawnBuild = (limits: BuilderLimits) =>
     }
   );
 
-/** What `child`, handed `task`, came to (`run`). */
+/** What `child`, handed `task`, came to (`runProcess`). */
 const awaitBuild = async (
   child: ChildProcessByStdio<Writable, Readable, Readable>,
   task: BuildTask,

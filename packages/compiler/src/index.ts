@@ -144,10 +144,10 @@ const readBytes = async (
 };
 
 /** One of this release's compiler files that is JSON, checked to have `keys`. */
-const readJsonFile = async <T>(
+const readJsonFile = async <T extends object>(
   assets: Fetcher,
   file: string,
-  keys: readonly string[]
+  keys: readonly (keyof T & string)[]
 ): Promise<T> => {
   const parsed: unknown = JSON.parse(await readText(assets, file, "json"));
   if (
@@ -643,7 +643,7 @@ const platformCode = async (
         )
       )
     ),
-    nodejsCompat: settings === isolateSettings,
+    nodejsCompat: settings.compatibilityFlags.includes("nodejs_compat"),
     cpuMs: settings.limits.cpuMs,
   }));
 
