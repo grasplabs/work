@@ -5065,7 +5065,7 @@ export class Onboarding extends CoreObject {
         name: person.name,
         team: teamName.get(person.team) ?? "",
         email: person.email,
-        path: taken === undefined ? null : this.linkOf(person.id),
+        path: taken === undefined ? null : interviewPagePath,
         fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
         mailFailed: mail === "failed",
       };

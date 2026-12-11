@@ -199,6 +199,9 @@ const called = async <T>(
       return leftRefusal();
     }
     const interview = await interviewOn(here, api);
+    if (reach !== here) {
+      return leftRefusal();
+    }
     return await withTimeout(call(interview), callTimeoutMs);
   } catch (error) {
     return refusalOf(error);

@@ -33,7 +33,7 @@ import { joined, resampler, transcriptionRate } from "./pcm.ts";
 export interface EarOptions {
   /** The language spoken. */
   locale: Locale;
-  /** The interview it listens for: the live line and the recordings go by it. */
+  /** Passed to the live transcription relay so it routes through the interview path. */
   interview: InterviewCall;
   /** How long a silence ends a stretch, in ms, asked every moment: it can change while they talk. `pauseMs` without it. */
   pause?: () => number;
@@ -290,7 +290,6 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
       return;
     }
     const heard = await hearRecording({
-      ...options.interview,
       locale: options.locale,
       audio: blob,
       seconds: (closing.ended - closing.began) / 1000,
