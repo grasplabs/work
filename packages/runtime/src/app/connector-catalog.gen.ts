@@ -34,6 +34,18 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ file: { driveId?: string; id: string; mimeType: string; modifiedTime?: string; name: string; ownedByMe?: boolean; parents?: Array<string>; size?: string; trashed?: boolean; webViewLink?: string }; fileId: string; removed?: boolean; time: string }>; next: string | null };
     };
   };
+  readonly "google-workspace.drive.drives@1": {
+    readonly list: {
+      readonly input: { pageSize?: number; pageToken?: string };
+      readonly output: { items: Array<{ id: string; name: string }>; next: string | null };
+    };
+  };
+  readonly "google-workspace.drive.files.root@1": {
+    readonly list: {
+      readonly input: { orderBy?: string; pageSize?: number; pageToken?: string; q?: string };
+      readonly output: { items: Array<{ driveId?: string; id: string; mimeType: string; modifiedTime?: string; name: string; ownedByMe?: boolean; parents?: Array<string>; size?: string; trashed?: boolean; webViewLink?: string }>; next: string | null };
+    };
+  };
   readonly "google-workspace.drive.files@1": {
     readonly get: {
       readonly input: { as?: "text" | "base64"; driveId: string; fileId: string };

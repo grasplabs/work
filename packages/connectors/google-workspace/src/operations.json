@@ -2,11 +2,11 @@
   "sources": [
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/gmail/v1/rest",
-      "sha256": "53a712105ec5f2b2f91b6e267ea9473fc03cbbbce94eb836b8fccac54fb051cc"
+      "sha256": "04efa231ea77b5ef1cde0108f49c6d4112b37380e8eecb725e625843b0f46edc"
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest",
-      "sha256": "4757ca50f31d8fd6be7b07641398e268b84478bfc75563e34163a651b97e1669"
+      "sha256": "38f6651f0ae6859ffa694f8fde925a539f638f98e0009e3f61fd80f4e2bd2203"
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest",
@@ -14,7 +14,7 @@
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/sheets/v4/rest",
-      "sha256": "d1c2c1f4fbaac3f3f192758c063bfa2ff5220494389b9fd02792bcbdec446a27"
+      "sha256": "e54f550ca164fb62b6a05e7ad4a3f258e193e26b62b98078051d6764dc5faf27"
     }
   ],
   "operations": {
@@ -28,8 +28,10 @@
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",
     "GET www.googleapis.com/calendar/v3/calendars/primary/events": null,
     "GET www.googleapis.com/drive/v3/changes": "drive.changes.list",
+    "GET www.googleapis.com/drive/v3/drives": "drive.drives.list",
     "GET www.googleapis.com/drive/v3/files": "drive.files.list",
     "GET www.googleapis.com/drive/v3/files/{fileId}": "drive.files.get",
+    "GET www.googleapis.com/drive/v3/files/root": null,
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/drafts": "gmail.users.drafts.create",
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}/modify": "gmail.users.messages.modify",
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/messages/send": "gmail.users.messages.send",

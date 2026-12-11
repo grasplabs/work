@@ -170,6 +170,16 @@ export interface Google {
   /** How many files a page of the listing holds when no page size is asked. */
   listingPage: number;
   /**
+   * The address of the account whose Drive alone holds a file or a shared
+   * drive, by its ID: one not named here is in every account's.
+   */
+  heldBy: Record<string, string>;
+  /**
+   * How Google answers the next requests to Drive, one each, before
+   * anything else: its status, and its reason, if it names one.
+   */
+  failures: { status: number; reason?: string }[];
+  /**
    * What Google's userinfo answers, where a test says: else the token's
    * account, its address verified unless the account says otherwise.
    */
@@ -200,6 +210,8 @@ export const google: Google = {
   gone: {},
   incomplete: false,
   listingPage: 100,
+  heldBy: {},
+  failures: [],
   together: [],
 };
 
@@ -311,6 +323,8 @@ export const reset = (): void => {
   google.incomplete = false;
   google.refusedQuery = undefined;
   google.listingPage = 100;
+  google.heldBy = {};
+  google.failures = [];
   google.userinfo = undefined;
   google.together = [];
   release();
@@ -329,6 +343,13 @@ const paged = <Item>(url: URL, items: readonly Item[], fallback: number) => {
     next: from + size < items.length ? String(from + size) : undefined,
   };
 };
+
+/**
+ * Whether the account at `address` has the file or shared drive `id` in
+ * its Drive (`heldBy`).
+ */
+const holds = (address: string | undefined, id: string): boolean =>
+  !Object.hasOwn(google.heldBy, id) || google.heldBy[id] === address;
 
 /**
  * Whether `file` matches one clause of a query, as Drive's search terms
@@ -356,6 +377,16 @@ const matchesClause = (
   if (clause === "trashed = false") {
     return file.trashed !== true;
   }
+  // "contains", for a name: a match of the start of one of its words, in
+  // any case.
+  const named = /^name contains '(?<text>[^'\\]+)'$/u.exec(clause)?.groups
+    ?.text;
+  if (named !== undefined) {
+    return String(file.name)
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .some((word) => word.startsWith(named.toLowerCase()));
+  }
   return undefined;
 };
 
@@ -365,11 +396,21 @@ const matchesClause = (
  * drive's, none refused, none left out of the listing). Undefined for a
  * query with a clause the fake doesn't read.
  */
-const queried = (q: string): DriveFile[] | undefined => {
-  const clauses = q.split(" and ");
+const queried = (
+  q: string,
+  address: string | undefined
+): DriveFile[] | undefined => {
+  // One clause in parentheses is that clause.
+  const clauses = q
+    .split(" and ")
+    .map(
+      (clause) =>
+        /^\((?<inner>[^()]*)\)$/u.exec(clause)?.groups?.inner ?? clause
+    );
   const visible = google.files.filter(
     (file) =>
       file.driveId === undefined &&
+      holds(address, file.id) &&
       !google.refused.has(file.id) &&
       !google.unlisted.has(file.id)
   );
@@ -384,12 +425,28 @@ const queried = (q: string): DriveFile[] | undefined => {
 };
 
 /**
+ * `files` in the order `orderBy` asks for: by "modifiedTime" ascending, or
+ * with `desc` the latest first. Any other sort key leaves the order Drive
+ * holds them in.
+ */
+const sorted = (files: DriveFile[], orderBy: string): DriveFile[] => {
+  const order = /^modifiedTime(?<desc> desc)?$/u.exec(orderBy)?.groups;
+  return order === undefined
+    ? files
+    : files.toSorted(
+        (a, b) =>
+          String(a.modifiedTime).localeCompare(String(b.modifiedTime)) *
+          (order.desc === undefined ? 1 : -1)
+      );
+};
+
+/**
  * files.list, as Drive answers it for the corpus asked for. The listing
  * of the account's own files answers every file it owns, what its query
  * leaves out too, so the code's own hold on them is what is tested; any
  * other query of the account's corpus is read clause by clause.
  */
-const listing = (url: URL): Response => {
+const listing = (url: URL, address: string | undefined): Response => {
   const corpora = url.searchParams.get("corpora") ?? "user";
   const driveId = url.searchParams.get("driveId");
   const token = url.searchParams.get("pageToken");
@@ -406,7 +463,7 @@ const listing = (url: URL): Response => {
     ) {
       return badRequest();
     }
-    if (!google.drives.some(({ id }) => id === driveId)) {
+    if (!google.drives.some(({ id }) => id === driveId && holds(address, id))) {
       return notFound();
     }
   }
@@ -415,14 +472,19 @@ const listing = (url: URL): Response => {
     return failure(google.refusedQuery.status, google.refusedQuery.reason);
   }
   const own = corpora === "drive" || q.includes("'me' in owners");
-  const files = own
-    ? google.files.filter((file) =>
-        corpora === "drive" ? file.driveId === driveId : file.ownedByMe === true
+  const found = own
+    ? google.files.filter(
+        (file) =>
+          holds(address, file.id) &&
+          (corpora === "drive"
+            ? file.driveId === driveId
+            : file.ownedByMe === true)
       )
-    : queried(q);
-  if (files === undefined) {
+    : queried(q, address);
+  if (found === undefined) {
     return badRequest();
   }
+  const files = sorted(found, url.searchParams.get("orderBy") ?? "");
   // Google may answer fewer than asked ("Partial or empty result pages
   // are possible even before the end of the files list").
   const size = Math.min(
@@ -440,8 +502,8 @@ const listing = (url: URL): Response => {
 };
 
 /** files.list, then what happens at Google once a listing of the account's own files was answered. */
-const listingThen = (url: URL): Response => {
-  const answer = listing(url);
+const listingThen = (url: URL, address: string | undefined): Response => {
+  const answer = listing(url, address);
   if ((url.searchParams.get("q") ?? "").includes("'me' in owners")) {
     google.listed?.();
   }
@@ -461,14 +523,18 @@ const undocumented = (url: URL): Response | undefined => {
 };
 
 /** drives.list and drives.get. */
-const drivesCall = (url: URL): Response => {
+const drivesCall = (url: URL, address: string | undefined): Response => {
   const path = url.pathname;
   if (path === "/drive/v3/drives") {
     const token = url.searchParams.get("pageToken");
     if (token !== null && !/^\d+$/u.test(token)) {
       return badRequest();
     }
-    const { page, next } = paged(url, google.drives, 10);
+    const { page, next } = paged(
+      url,
+      google.drives.filter(({ id }) => holds(address, id)),
+      10
+    );
     return Response.json({
       drives: page,
       ...(next === undefined ? {} : { nextPageToken: next }),
@@ -611,14 +677,24 @@ export const googleDrive = (providers: ReturnType<typeof fakeProviders>) => {
     if (wrong !== undefined) {
       return wrong;
     }
+    const failing = google.failures.shift();
+    if (failing !== undefined) {
+      return failure(failing.status, failing.reason);
+    }
+    // Whose token it is: each account's Drive holds its own (`heldBy`).
+    const address = providers.state.holders.get(
+      request.headers.get("authorization")?.replace(/^Bearer /u, "") ?? ""
+    )?.email;
     const path = url.pathname;
     if (path.startsWith("/drive/v3/drives")) {
-      return drivesCall(url);
+      return drivesCall(url, address);
     }
     if (path.startsWith("/drive/v3/changes")) {
       return changesCall(url);
     }
-    return path === "/drive/v3/files" ? listingThen(url) : fileCall(url);
+    return path === "/drive/v3/files"
+      ? listingThen(url, address)
+      : fileCall(url);
   });
   /** What reached Google, as paths with their query. */
   const sentToGoogle = () =>
