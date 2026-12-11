@@ -18,7 +18,7 @@ export const nativeToolClasses: Readonly<
     "drive.drives.list": "read-company",
     "drive.files.get": "read-company",
     "drive.files.list": "read-company",
-    "drive.files.root.list": "read-own",
+    "drive.files.own.list": "read-own",
     "gmail.users.drafts.create": "change-own",
     "gmail.users.labels.list": "read-own",
     "gmail.users.me.messages.list": "read-own",

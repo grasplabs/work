@@ -19,6 +19,7 @@ import {
   nameMaxLength,
   pathSegments,
   primaryRoute,
+  qualifiedBy,
   readRoute,
   isVersion,
   routeName,
@@ -433,12 +434,16 @@ const againstUnreadable = (
 
 /**
  * A tool's name against its route, where no spec says more than, maybe,
- * the vendor's `operation` name for it.
+ * the vendor's `operation` name for it. `beside` names the connector's
+ * other tools named from the same route: beside the one that takes the
+ * route's name, a tool may put a part of its own before the action
+ * (`qualifiedBy`).
  */
 const againstRoute = (
   tool: MirrorTool,
   route: DeclaredRoute,
-  operation: string | undefined
+  operation: string | undefined,
+  beside: readonly string[]
 ): string[] => {
   const segments = pathSegments(route.path);
   if (segments === undefined) {
@@ -458,7 +463,14 @@ const againstRoute = (
     ? tool.name.slice(prefix.length)
     : undefined;
   const problems: string[] = [];
-  if (naming.action !== undefined && action !== naming.action) {
+  const second =
+    naming.action !== undefined &&
+    beside.includes(`${prefix}${naming.action}`) &&
+    qualifiedBy(tool.name, {
+      family: naming.family,
+      action: naming.action,
+    }) !== undefined;
+  if (naming.action !== undefined && action !== naming.action && !second) {
     problems.push(
       `${route.method} ${route.path} is named ${prefix}${naming.action}.`
     );
@@ -563,7 +575,16 @@ export const checkMirror = (
         `The vendor's operation names don't say what ${text} is named: derive them again from the vendor's spec.`,
       ];
     }
-    return againstRoute(tool, route, names?.get(text) ?? undefined);
+    return againstRoute(
+      tool,
+      route,
+      names?.get(text) ?? undefined,
+      tools.flatMap((other) =>
+        other !== tool && primaryRoute(other.routes) === text
+          ? [other.name]
+          : []
+      )
+    );
   };
   /** Why a route besides the primary one isn't a read the tool may make. */
   const againstOther = (route: DeclaredRoute): string[] => {

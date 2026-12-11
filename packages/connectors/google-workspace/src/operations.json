@@ -31,7 +31,6 @@
     "GET www.googleapis.com/drive/v3/drives": "drive.drives.list",
     "GET www.googleapis.com/drive/v3/files": "drive.files.list",
     "GET www.googleapis.com/drive/v3/files/{fileId}": "drive.files.get",
-    "GET www.googleapis.com/drive/v3/files/root": null,
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/drafts": "gmail.users.drafts.create",
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}/modify": "gmail.users.messages.modify",
     "POST gmail.googleapis.com/gmail/v1/users/{userId}/messages/send": "gmail.users.messages.send",

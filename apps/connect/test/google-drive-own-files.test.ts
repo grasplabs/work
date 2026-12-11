@@ -33,7 +33,7 @@ import {
 import type { Connection } from "./tool-calls.ts";
 
 // The Google Workspace connector's listing of a person's own Drive
-// (`drive.files.root.list`) and of the shared drives they are a member of
+// (`drive.files.own.list`) and of the shared drives they are a member of
 // (`drive.drives.list`), through connect's real call path: capability,
 // policy, a fresh isolate, the egress, and back, against the Drive fake
 // the connector's syncs are tested on. Drive has no path that holds a call
@@ -49,7 +49,7 @@ import type { Connection } from "./tool-calls.ts";
 const providers = fakeProviders();
 const { internet } = googleDrive(providers);
 
-const ownFiles = "drive.files.root.list";
+const ownFiles = "drive.files.own.list";
 const sharedDrives = "drive.drives.list";
 
 const folderType = "application/vnd.google-apps.folder";
@@ -172,8 +172,7 @@ describe("the Google Workspace connector's listing of a person's own Drive", () 
         },
         provenance: ["notes"],
       },
-      // The account's own corpus, never a shared drive's, and nothing of
-      // the root the tool is named from.
+      // The account's own corpus, never a shared drive's.
       sent: [
         {
           path: "/drive/v3/files",

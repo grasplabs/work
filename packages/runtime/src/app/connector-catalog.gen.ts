@@ -40,7 +40,7 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ id: string; name: string }>; next: string | null };
     };
   };
-  readonly "google-workspace.drive.files.root@1": {
+  readonly "google-workspace.drive.files.own@1": {
     readonly list: {
       readonly input: { orderBy?: string; pageSize?: number; pageToken?: string; q?: string };
       readonly output: { items: Array<{ driveId?: string; id: string; mimeType: string; modifiedTime?: string; name: string; ownedByMe?: boolean; parents?: Array<string>; size?: string; trashed?: boolean; webViewLink?: string }>; next: string | null };

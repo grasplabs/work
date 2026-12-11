@@ -510,6 +510,51 @@ describe("a tool with no spec to hold it to", () => {
     ]);
   });
 
+  it("may, as a second tool on one route, put a part of its own before the action, beside the tool that takes the route's name", () => {
+    const listed = page(v.object({ id: v.number() }));
+    const plain = tool("drive.files.list", "GET /drive/v3/files", listed);
+    const second = (name: string, route = "GET /drive/v3/files") =>
+      messages([plain, tool(name, route, listed)], false);
+    expect({
+      own: second("drive.files.own.list"),
+      // Alone on its route, it takes the route's name.
+      alone: messages(
+        [tool("drive.files.own.list", "GET /drive/v3/files", listed)],
+        false
+      ),
+      // Beside a tool of another route, too.
+      otherRoute: second("drive.files.own.list", "GET /drive/v2/files/all"),
+      twoParts: second("drive.files.my.own.list"),
+      after: second("drive.files.list.own"),
+      standard: second("drive.files.get.list"),
+      version: second("drive.files.v2.list"),
+      otherAction: second("drive.files.own.get"),
+    }).toStrictEqual({
+      own: [],
+      alone: [
+        "drive.files.own.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      otherRoute: [
+        "drive.files.own.list: GET /drive/v2/files/all is named drive.files.all.list.",
+      ],
+      twoParts: [
+        "drive.files.my.own.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      after: [
+        "drive.files.list.own: GET /drive/v3/files is named drive.files.list.",
+      ],
+      standard: [
+        "drive.files.get.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      version: [
+        "drive.files.v2.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      otherAction: [
+        "drive.files.own.get: GET /drive/v3/files is named drive.files.list.",
+      ],
+    });
+  });
+
   it("is never named by a version in its path", () => {
     const listed = page(v.object({ id: v.number() }));
     expect(

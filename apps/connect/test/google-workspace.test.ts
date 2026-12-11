@@ -208,7 +208,7 @@ describe("the Google Workspace connector's scoping", () => {
     // handler, or the list of the shared drives the account is in, which
     // is no drive's (google-drive-own-files.test.ts).
     const driveLists: Record<string, string[] | undefined> = {
-      "drive.files.root.list": ["/drive/v3/files/root", "/drive/v3/files"],
+      "drive.files.own.list": ["/drive/v3/files"],
       "drive.drives.list": ["/drive/v3/drives"],
     };
     const unbound = routes
@@ -256,7 +256,7 @@ describe("the Google Workspace connector's scoping", () => {
         "gmail.users.me.messages.list",
         "calendar.calendars.primary.events.list",
         "drive.changes.list",
-        "drive.files.root.list",
+        "drive.files.own.list",
         "drive.drives.list",
       ].toSorted()
     );

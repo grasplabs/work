@@ -39,7 +39,7 @@ import { apisHost, googleScope, nextOf } from "./google.ts";
 // (Drive has no `/me/drive` path, and `/drive/v3/files/{id}` reaches any
 // file the account may read), so each handler holds it:
 //
-// - `drive.files.root.list` lists the account's own corpus, as Drive
+// - `drive.files.own.list` lists the account's own corpus, as Drive
 //   names it (`corpora=user`, "files owned by or shared to the user"):
 //   the files in their My Drive and those shared with them, never a
 //   shared drive's, which the query doesn't ask for and the handler
@@ -55,12 +55,10 @@ import { apisHost, googleScope, nextOf } from "./google.ts";
 //   doesn't say whose it was.
 //
 // Naming. Drive lists a shared drive's files and the account's own on one
-// route (`GET /drive/v3/files`), and a tool is named from the route it
-// declares first, so two tools can't both be named from that one. The
-// own listing is named from the My Drive root (`/drive/v3/files/root`,
-// Google's alias for the signed-in account's own top folder, as `primary`
-// is for its calendar and `me` for its mailbox), which it declares first
-// and never sends: the listing itself asks for the whole corpus.
+// route (`GET /drive/v3/files`). The shared drive's listing takes the
+// route's name, and the own listing, a second tool on it, says what it
+// narrows the route to before the action (`own`), as the mirror rule lets
+// a second tool on one route (the compiler's tool-names.ts).
 
 const files = `${apisHost}/drive/v3/files`;
 
@@ -85,12 +83,6 @@ export const driveIdArg = v.string().min(1).max(256);
 
 /** Drive's change feed of the signed-in account's own corpus. */
 const changes = `${apisHost}/drive/v3/changes`;
-
-/**
- * The signed-in account's My Drive root, by Google's alias: the route the
- * listing of the person's own Drive is named from (above).
- */
-const ownRoot = `${files}/root`;
 
 /** The shared drives the signed-in account is a member of. */
 const drives = `${apisHost}/drive/v3/drives`;
@@ -261,7 +253,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
       };
     },
   }),
-  "drive.files.root.list": tool({
+  "drive.files.own.list": tool({
     description:
       "Lists the files and folders of the person's own Drive, those in their My Drive and those shared with them, that match q, Drive's search query: \"name contains 'budget'\" to search by name, \"'<folder ID>' in parents\" for a folder's ('root' for the top of their My Drive), \"fullText contains 'invoice'\" to search by name and content, \"'me' in owners\" for the ones they own, \"sharedWithMe\" for the ones shared with them. orderBy \"modifiedTime desc\" lists the most recently changed first (Drive sorts no fullText search). Shared drives' files and trashed items are left out.",
     args: {
@@ -276,8 +268,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     // handler, not by its path (above).
     reach: "own",
     scopes: [googleScope("drive.readonly")],
-    // Named from the root, which it never sends (above).
-    routes: [`GET ${ownRoot}`, `GET ${files}`],
+    routes: [`GET ${files}`],
     handler: async ({ q, orderBy, pageSize, pageToken }, api) => {
       const answered = await api.get(files, {
         query: {

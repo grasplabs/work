@@ -401,7 +401,7 @@ describe("the native tools on by default", () => {
         "google drive.changes.list",
         // The person's own Drive, listed: the files in their My Drive and
         // those shared with them, their names and no content.
-        "google drive.files.root.list",
+        "google drive.files.own.list",
         "google gmail.users.drafts.create",
         "google gmail.users.labels.list",
         "google gmail.users.me.messages.list",

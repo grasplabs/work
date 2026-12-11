@@ -44,6 +44,19 @@ import { shortened } from "./shortened.ts";
 //   two operations that would otherwise take the same name (PATCH and PUT
 //   on one item), which only a spec can say.
 //
+// - A second tool on one route: where a vendor serves two things a
+//   connector must keep apart on one route (Drive lists a shared drive's
+//   files and a person's own on `GET /drive/v3/files`, one the company's
+//   and one the person's own), one tool takes the route's name and each
+//   other puts one part of its own before the action, saying what it
+//   narrows the route to: `drive.files.list` and `drive.files.own.list`.
+//   Only beside the tool that takes the route's name, only before a
+//   standard action, and never with a standard action's name or a version
+//   (`qualifiedBy`). The part can't class the tool lower: the tool rules
+//   read its routes whatever it is named, and its name still holds every
+//   word of the route's. A tool declares the routes it sends and no
+//   other: none is declared for a name.
+//
 // The generator names what it generates with this, and the mirror check
 // holds every other tool to it.
 
@@ -240,6 +253,31 @@ const classedNoLower = (
     (byPlain.readOnly || !byNamed.readOnly) &&
     (byPlain.reach !== "others" || byNamed.reach === "others")
   );
+};
+
+/**
+ * The part a tool named `name` puts before `action` in the route's name,
+ * `family.action`, as a second tool on that route may (the rule above):
+ * one part, no standard action's name and no version. Undefined for any
+ * other name. Whether another tool takes the route's name is the mirror
+ * check's to say.
+ */
+export const qualifiedBy = (
+  name: string,
+  { family, action }: { family: string; action: string }
+): string | undefined => {
+  const start = `${family}.`;
+  const end = `.${action}`;
+  const part =
+    name.startsWith(start) && name.endsWith(end)
+      ? name.slice(start.length, name.length - end.length)
+      : "";
+  return isNamePart(part) &&
+    !standardActions.has(part) &&
+    !isVersion(part) &&
+    name.length <= nameMaxLength
+    ? part
+    : undefined;
 };
 
 /** What a route's name is made from, or why no name follows from it. */
