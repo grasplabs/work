@@ -25,6 +25,7 @@ import {
   servers,
   sent,
 } from "./mcp-connectors-harness.ts";
+import { steeredDb } from "./racing-db.ts";
 import { retryable } from "./tool-calls.ts";
 
 // A connector made from an MCP server's URL (GRA-1375), end to end in
@@ -422,6 +423,10 @@ const markedEvents = async (connectionId: string) => {
   );
 };
 
+/** A call taking its connection's lease, to renew it or ask about its key. */
+const leaseTaken =
+  /^update "connection_tokens" set "refresh_until" = \?.* returning /su;
+
 /** Requests that reached Linear's token endpoint. */
 const tokenRequests = (): number =>
   sent.filter(({ url }) => url === `${linear.origin}/token`).length;
@@ -771,6 +776,128 @@ describe("a connection whose server stops taking its credential", () => {
         () => "connect.connection_inactive"
       ),
       listed: 1,
+      held: { status: "needs_reauth", tokens: 1 },
+      marked: 1,
+    });
+  });
+
+  it("asks its server about a refused key once for calls refused at once, however fast it answers the list that asks", async () => {
+    const origin = "https://mcp.quick.example";
+    const { connectionId, read } = await keyConnection(
+      origin,
+      new Set(["the-key"])
+    );
+    await read();
+    const calls = 5;
+    /**
+     * Its server refusing `calls` tool calls at once, and answering the
+     * list that asks about the key at once, as `answer` says; each call
+     * read the lease free before one took it.
+     */
+    const refusedAtOnce = async (
+      answer: (id: unknown, listed: number) => Response
+    ) => {
+      let listed = 0;
+      servers.set(origin, async (request) => {
+        const { id, method } = await rpcOf(request);
+        if (method === "tools/call") {
+          return new Response(null, { status: 401 });
+        }
+        listed += 1;
+        return answer(id, listed);
+      });
+      // Held until every call asks, then let go together.
+      let asking = 0;
+      const allAsking = Promise.withResolvers<boolean>();
+      const connect = connectWith({
+        DB: steeredDb(leaseTaken, async (run) => {
+          asking += 1;
+          if (asking === calls) {
+            allAsking.resolve(true);
+          }
+          await allAsking.promise;
+          return await run();
+        }),
+      });
+      const answers = await Promise.all(
+        Array.from({ length: calls }, async () => await read(connect))
+      );
+      return { answers, listed };
+    };
+
+    const unavailable = await refusedAtOnce(
+      () => new Response("Unavailable", { status: 503 })
+    );
+    const paging = await refusedAtOnce((id, listed) =>
+      Response.json({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          resultType: "complete",
+          ttlMs: 300_000,
+          tools: [],
+          nextCursor: `after-${listed}`,
+        },
+      })
+    );
+
+    // Asked once: the others waited for the call that asked, and take
+    // what it found, that the key may still be taken.
+    const askedOnce = {
+      answers: Array.from(
+        { length: calls },
+        () => "connect.server_unavailable"
+      ),
+      listed: 1,
+    };
+    expect({
+      unavailable,
+      paging,
+      held: await held(connectionId),
+      marked: await markedEvents(connectionId),
+    }).toStrictEqual({
+      unavailable: askedOnce,
+      paging: askedOnce,
+      held: { status: "active", tokens: 1 },
+      marked: [],
+    });
+  });
+
+  it("asks its server about a refused key in place of a call that took the lease to ask and was gone before it did", async () => {
+    // The lease runs out on a clock that stands still until it is moved.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const origin = "https://mcp.abandoned.example";
+    const keys = new Set(["the-key"]);
+    const { connectionId, read } = await keyConnection(origin, keys);
+    await read();
+    // A call took the lease to ask about the key, and its isolate went
+    // away with it; the vendor revokes the key.
+    const leaseEnds = Date.now() + 1000;
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET refresh_until = ? WHERE connection_id = ?"
+    )
+      .bind(leaseEnds, connectionId)
+      .run();
+    keys.clear();
+
+    // Its lease runs out while the next refused call waits for it.
+    const answered = await read(
+      connectWith({
+        DB: steeredDb(leaseTaken, async (run) => {
+          const taken = await run();
+          vi.setSystemTime(leaseEnds);
+          return taken;
+        }),
+      })
+    );
+
+    const marked = await markedEvents(connectionId);
+    expect({
+      answered,
+      held: await held(connectionId),
+      marked: marked.length,
+    }).toStrictEqual({
+      answered: "connect.connection_inactive",
       held: { status: "needs_reauth", tokens: 1 },
       marked: 1,
     });

@@ -849,9 +849,9 @@ const reconnect = async (
 /**
  * Gives `held`, an active connection `renewsInPlace` names, the tokens of
  * the sign-in just made, in one write with its event, only while it is
- * still active. The tokens' generation starts at the time, past any the
- * old ones reached, so a refresh of the old ones still under way can't
- * write over them (`firstTokens`). Its ID if this call did, `undefined`
+ * still active. The tokens' generation starts at the time, or one past
+ * the old ones' if they reached it, so a refresh of the old ones still
+ * under way can't write over them (`firstTokens`). Its ID if this call did, `undefined`
  * if it was disconnected or marked for reconnecting meanwhile.
  */
 const renewInPlace = async (
@@ -888,7 +888,10 @@ const renewInPlace = async (
         .set({
           sealed: row.sealed,
           accessExpiresAt: row.accessExpiresAt,
-          generation: row.generation,
+          // Past the one it renews, even in the same millisecond: a
+          // renewal of the old tokens under way (tokens.ts `unchanged`)
+          // then never takes these for its own.
+          generation: sql`max(${connectionTokens.generation} + 1, ${row.generation})`,
           refreshUntil: null,
           grantedScopes: row.grantedScopes,
           updatedAt: now,
