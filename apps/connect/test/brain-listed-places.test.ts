@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { brainListingDayMs } from "../src/brain-listings.ts";
+import { pollTimeoutMs } from "../src/declared-events.ts";
 import { syncIndex } from "../src/sync-index.ts";
-import { auditEvents, someone } from "./connect.ts";
+import { auditEvents, connectWith, someone } from "./connect.ts";
 import {
   samplePlacesHeader,
   samplePlacesHost,
@@ -28,6 +29,10 @@ import { fakeProviders } from "./oauth-provider.ts";
 //   way found but that no whole listing did.
 // - The list replaced by a listing given up part-way, so the folders it
 //   didn't reach are stopped and their indexes erased.
+// - Pages of two listings mixed into one list: a read held up while
+//   another call restarts the listing, whose cursors repeat, landing.
+// - A listing of another connector's sync of the same name read.
+// - A listing the app holds up keeping core's call past a poll's time.
 // - A read at one folder reaching another.
 // - The list outliving its connection or its person.
 // - Listing anything for a sync core doesn't take, so a release that
@@ -38,14 +43,28 @@ fakeProviders();
 
 const folders = "sample-places/brain-folders";
 
-/** A page of an account's folders, from a cursor, or a failure. */
-type FolderPage = { folders: string[]; next: string | null } | "fail";
+/**
+ * A page of an account's folders, from a cursor, answered once it is
+ * `held` no longer, saying it was asked for; or a failure; or the cursor
+ * gone, which the app no longer knows. Flags, each side looking: a
+ * promise one request context resolves wakes its waiter in that context,
+ * which in workerd ends with that request's.
+ */
+type FolderPage =
+  | {
+      folders: string[];
+      next: string | null;
+      held?: { asked: boolean; released: boolean };
+    }
+  | "fail"
+  | "gone";
 
 /**
- * The folders each key's account lists, a page from each cursor (`""` the
- * first): none, unless a test says.
+ * The folders each key's account lists, from each cursor (`""` the
+ * first): a page, or pages answered in turn, one a request; none, unless a
+ * test says.
  */
-let folderPages: Record<string, Record<string, FolderPage>> = {};
+let folderPages: Record<string, Record<string, FolderPage | FolderPage[]>> = {};
 
 /** The account a key signs in to: each connection another. */
 let accounts = 0;
@@ -53,7 +72,7 @@ let accounts = 0;
 /** Whose the account a key signs in to is, by their address. */
 let signingIn = "";
 
-const { sent } = fakeInternet((request, url) => {
+const { sent } = fakeInternet(async (request, url) => {
   if (url.hostname !== samplePlacesHost) {
     return new Response("Taken");
   }
@@ -63,13 +82,25 @@ const { sent } = fakeInternet((request, url) => {
   }
   const key = request.headers.get(samplePlacesHeader) ?? "";
   if (url.pathname === "/v1/folders") {
-    const page = folderPages[key]?.[url.searchParams.get("from") ?? ""] ?? {
+    const answers = folderPages[key]?.[url.searchParams.get("from") ?? ""];
+    const page = (Array.isArray(answers) ? answers.shift() : answers) ?? {
       folders: [],
       next: null,
     };
-    return page === "fail"
-      ? Response.json({ error: "Unavailable" }, { status: 500 })
-      : Response.json(page);
+    if (page === "fail") {
+      return Response.json({ error: "Unavailable" }, { status: 500 });
+    }
+    if (page === "gone") {
+      return Response.json({ error: "Gone" }, { status: 410 });
+    }
+    if (page.held !== undefined) {
+      page.held.asked = true;
+    }
+    while (page.held?.released === false) {
+      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+      await scheduler.wait(5);
+    }
+    return Response.json({ folders: page.folders, next: page.next });
   }
   const text = /^\/v1\/folders\/[^/]+\/texts\/(?<id>[^/]+)$/u.exec(url.pathname)
     ?.groups?.id;
@@ -346,6 +377,150 @@ describe("the Brain's places a personal connection's account lists", () => {
       resumed: ["/v1/folders?from=2"],
       ended: whole(["inbox", "sent"], 2),
       endedSources: [`${folders}:inbox`, `${folders}:sent`],
+    });
+  });
+
+  it("lands no read held up while another call restarted its listing, though the cursor it read from is the listing's again", async () => {
+    folderPages = {
+      "race-key": { "": { folders: ["inbox", "archive"], next: null } },
+    };
+    const personal = await connected("personal", "race-key");
+    await syncBrain([personal]);
+    const held = { asked: false, released: false };
+    folderPages = {
+      "race-key": {
+        "": [
+          { folders: ["old-first"], next: "2" },
+          { folders: ["new-first"], next: "2" },
+        ],
+        "2": [
+          {
+            folders: ["old-second"],
+            next: null,
+            held,
+          },
+          "gone",
+          { folders: ["new-second"], next: null },
+        ],
+      },
+    };
+    later(brainListingDayMs);
+    // The old listing's first page; then its second, held up at the app.
+    await syncBrain([personal]);
+    const stalled = syncBrain([personal]);
+    let restarted: BrainSourcesHeld;
+    try {
+      while (!held.asked) {
+        // oxlint-disable-next-line no-await-in-loop -- until the app is asked
+        await scheduler.wait(5);
+      }
+      // Its second again, from a call beside it: the app no longer knows
+      // the cursor, so the listing starts again, back at the same cursor.
+      await syncBrain([personal]);
+      restarted = await syncBrain([personal]);
+    } finally {
+      held.released = true;
+    }
+    const landed = await stalled;
+    const ended = await syncBrain([personal]);
+    const whole = (places: string[], version: number) => [
+      { connectionId: personal, feed: "brain-folders", version, places },
+    ];
+    expect({
+      restarted: restarted.listed,
+      landed: landed.listed,
+      ended: ended.listed,
+      sources: await sourcesOn(personal),
+    }).toStrictEqual({
+      restarted: whole(["archive", "inbox"], 1),
+      landed: whole(["archive", "inbox"], 1),
+      ended: whole(["new-first", "new-second"], 2),
+      sources: [`${folders}:new-first`, `${folders}:new-second`],
+    });
+  });
+
+  it("gives up a listing the app holds past a poll's time, starting no folder of it, and lists again only an hour later", async () => {
+    const held = { asked: false, released: false };
+    folderPages = {
+      "slow-key": { "": { folders: ["inbox"], next: null, held } },
+    };
+    const personal = await connected("personal", "slow-key");
+    // The call's deadline is a timer: faked here, in the test's own
+    // context, where the sync below runs.
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(now);
+    const syncing = connectWith({}).syncBrainSources({
+      connections: [personal],
+      syncs: [folders],
+      dropped: [],
+    });
+    try {
+      while (!held.asked) {
+        // oxlint-disable-next-line no-await-in-loop -- until the app is asked
+        await scheduler.wait(5);
+      }
+      vi.advanceTimersByTime(pollTimeoutMs);
+    } finally {
+      held.released = true;
+    }
+    const { listed } = await syncing;
+    const listing = await env.DB.prepare(
+      "SELECT due_at AS dueAt, generation FROM brain_listings WHERE connection_id = ?"
+    )
+      .bind(personal)
+      .first();
+    expect({
+      listed,
+      sources: await sourcesOn(personal),
+      listing,
+    }).toStrictEqual({
+      listed: [],
+      sources: [],
+      // A failed listing waits an hour (brain-listings.ts `listingRetryMs`).
+      listing: { dueAt: now + pollTimeoutMs + 60 * 60_000, generation: 1 },
+    });
+  });
+
+  it("reads no listing of another connector's sync of the same name, though one is due on a connection core names", async () => {
+    folderPages = {
+      "own-key": { "": { folders: ["inbox"], next: null } },
+      "twin-key": { "": { folders: ["theirs"], next: null } },
+    };
+    const own = await connected("personal", "own-key");
+    const twin = await connected("personal", "twin-key");
+    // The twin's connection, as another connector's that declares a
+    // `brain-folders` too, with a listing of it due since long ago.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE connections SET server = 'sample-key', provider = 'sample-key' WHERE id = ?"
+      ).bind(twin),
+      env.DB.prepare(
+        "INSERT INTO brain_listings (connection_id, feed, cursor, due_at, listed_at, version, generation) VALUES (?, 'brain-folders', NULL, 0, NULL, 0, 0)"
+      ).bind(twin),
+    ]);
+    const before = sent.length;
+    const { listed } = await syncBrain([own, twin]);
+    const twinListing = await env.DB.prepare(
+      "SELECT due_at AS dueAt, generation FROM brain_listings WHERE connection_id = ?"
+    )
+      .bind(twin)
+      .first();
+    expect({
+      listed,
+      twinListing,
+      listings: folderReads(before).filter((path) => !path.includes("/items")),
+    }).toStrictEqual({
+      listed: [
+        {
+          connectionId: own,
+          feed: "brain-folders",
+          version: 1,
+          places: ["inbox"],
+        },
+      ],
+      twinListing: { dueAt: 0, generation: 0 },
+      listings: ["/v1/folders"],
     });
   });
 

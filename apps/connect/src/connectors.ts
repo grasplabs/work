@@ -448,19 +448,28 @@ export const contentServer = async (
  * unbound and one segment, whatever its code sends. None of them can
  * match a declared request of the sync or its action (the manifest's
  * `routesOverlap` rule); what else they reach is held by review of the
- * release's connectors, the only ones that list places.
+ * release's connectors, the only ones that list places. Both close after
+ * `timeoutMs`.
  */
 export const placesServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  routes: readonly Route[]
+  routes: readonly Route[],
+  timeoutMs: number
 ): Promise<NativeMcpServer> =>
-  await isolateServer(env, connection, connector, {
-    callId: `places-${crypto.randomUUID()}`,
-    routes: [...routes],
-    values: {},
-  });
+  await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: `places-${crypto.randomUUID()}`,
+      routes: [...routes],
+      values: {},
+    },
+    nativeResponseBytes,
+    timeoutMs
+  );
 
 /**
  * The server for one native sync page of `connector` (sync.ts), in a

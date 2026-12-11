@@ -13,7 +13,8 @@
  * account's notes, a page of the app's at a time, each note's text read
  * by its ID (`GET /texts/{item}`); `brain-sites`, the items of the
  * sites an admin picked, each item's text read by its ID too;
- * `brain-folders`, the items of each folder the account lists, read by
+ * `brain-folders`, the items of each folder the account lists (from a
+ * cursor the app answers 410 for, its listing starts again), read by
  * the folder's own route, but at the folder `probe`, whose read first
  * asks for another folder's items past the SDK's `api`, as code that
  * skips it could; and `brain-receipts`, whose read reaches others;
@@ -32,6 +33,7 @@ import {
   page,
   sync,
   tool,
+  ToolError,
   v,
 } from "@grasp-os/sdk/connector";
 import type { Api } from "@grasp-os/sdk/connector";
@@ -378,11 +380,20 @@ export default defineConnector({
       places: {
         routes: ["GET /folders"],
         list: async ({ cursor }, api) => {
-          const { folders, next } = await api.get("/folders", {
-            query: { from: cursor ?? undefined },
-            returns: Folders,
-          });
-          return { places: folders, cursor: next };
+          try {
+            const { folders, next } = await api.get("/folders", {
+              query: { from: cursor ?? undefined },
+              returns: Folders,
+            });
+            return { places: folders, cursor: next };
+          } catch (error) {
+            if (error instanceof ToolError && error.details?.code === "gone") {
+              throw new ToolError("The app no longer knows this cursor", {
+                code: "restart",
+              });
+            }
+            throw error;
+          }
         },
       },
       record: brainItem,

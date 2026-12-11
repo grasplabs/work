@@ -58,7 +58,7 @@ import { placesServer, syncServer } from "./connectors.ts";
 import { auditOutbox, connections, syncPicks } from "./db/schema.ts";
 import { rateLimitWait } from "./declared-events.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
-import { McpError } from "./mcp.ts";
+import { callTimeoutMs, McpError } from "./mcp.ts";
 import { pausedWait, pauseFor } from "./tokens.ts";
 
 /** A connector's answer that failed, as any of its sync's methods says. */
@@ -439,22 +439,29 @@ const declaredPlacesSchema = z.union([syncPlacesSchema, syncChoicesSchema]);
 
 /**
  * One read of a declared sync's places from `cursor`, in a fresh isolate
- * whose egress lets through only its listing's routes (`placesServer`):
- * its answer, checked (`declaredPlacesSchema`), or the error its failure
- * stands for (`declaredFailureOf`).
+ * whose egress lets through only its listing's routes (`placesServer`),
+ * within `timeoutMs`: its answer, checked (`declaredPlacesSchema`), or the
+ * error its failure stands for (`declaredFailureOf`).
  */
 const sendToListing = async (
   env: Env,
   { connection, connector, sync }: FoundSync,
   feed: string,
-  cursor: string | null
+  cursor: string | null,
+  timeoutMs: number
 ): Promise<unknown> => {
   if (connection.status !== "active") {
     throw syncErrors.create("sync.inactive");
   }
   let result: unknown;
   try {
-    const server = await placesServer(env, connection, connector, sync.routes);
+    const server = await placesServer(
+      env,
+      connection,
+      connector,
+      sync.routes,
+      timeoutMs
+    );
     result = await server.send(placesMethod, { name: feed, cursor });
   } catch (error) {
     if (error instanceof McpError && error.refusal !== undefined) {
@@ -471,16 +478,18 @@ const sendToListing = async (
 
 /**
  * One read of the places of `found`'s sync `feed` from `cursor`, or of the
- * places to pick for it, unchecked: its connector's answer.
+ * places to pick for it, unchecked: its connector's answer. A declared
+ * sync's within `timeoutMs`; a native sync's within its own call's.
  */
 const placesRead = async (
   env: Env,
   found: FoundSync,
   feed: string,
-  cursor: string | null
+  cursor: string | null,
+  timeoutMs: number
 ): Promise<unknown> =>
   found.sync.declared
-    ? await sendToListing(env, found, feed, cursor)
+    ? await sendToListing(env, found, feed, cursor, timeoutMs)
     : await sendToSync(env, found, ownPlace, syncPlacesMethod, {
         name: feed,
         cursor,
@@ -544,9 +553,10 @@ const choicesRead = async (
   env: Env,
   found: FoundSync,
   feed: string,
-  cursor: string | null
+  cursor: string | null,
+  timeoutMs: number
 ): Promise<SyncChoices> =>
-  choicesOf(await placesRead(env, found, feed, cursor));
+  choicesOf(await placesRead(env, found, feed, cursor, timeoutMs));
 
 /**
  * The places of a connection's sync, each a source of its own: `own` for
@@ -555,11 +565,13 @@ const choicesRead = async (
  * `cursor` when the list is longer than one read takes; on a shared
  * connection, of a sync of picked places, those picked that its connector
  * still lists, so a place unpicked or no longer seen is dropped, and none
- * of any other sync.
+ * of any other sync. A declared sync's read is given up after `timeoutMs`:
+ * a call's, unless its caller has less time (brain-listings.ts).
  */
 export const listSyncPlaces = async (
   env: Env,
-  request: unknown
+  request: unknown,
+  timeoutMs = callTimeoutMs
 ): Promise<SyncPlaces> => {
   const { connectionId, feed, cursor } = syncErrors.parse(
     "sync.invalid",
@@ -575,9 +587,9 @@ export const listSyncPlaces = async (
     return { places: [ownPlace], cursor: null };
   }
   if (found.sync.places === "listed") {
-    return placesOf(await placesRead(env, found, feed, cursor));
+    return placesOf(await placesRead(env, found, feed, cursor, timeoutMs));
   }
-  const listed = await choicesRead(env, found, feed, cursor);
+  const listed = await choicesRead(env, found, feed, cursor, timeoutMs);
   const picks = await picksOf(env, connectionId, feed);
   return {
     places: listed.choices
@@ -706,7 +718,7 @@ export const syncPlaceChoices = async (
     return null;
   }
   const found = await pickableOrRefused(env, person, connectionId, sync);
-  const listed = await choicesRead(env, found, sync, cursor);
+  const listed = await choicesRead(env, found, sync, cursor, callTimeoutMs);
   const picks = await picksOf(env, connectionId, sync);
   return {
     feed: sync,
