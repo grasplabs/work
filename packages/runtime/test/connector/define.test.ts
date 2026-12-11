@@ -18,6 +18,7 @@ import {
 import type { ConnectorTool } from "../../src/connector/connector.ts";
 import {
   connectorManifestSchema,
+  mcpManifestSchema,
   shadowingConnectors,
   sharedMcpServers,
 } from "../../src/connector/manifest.ts";
@@ -1388,6 +1389,49 @@ describe("a connector's definition", () => {
       hosts: [],
       credentialHosts: [],
       actions: {},
+    });
+  });
+
+  it("takes Grasp's own app at the vendor only with the vendor's sign-in pinned, and that sign-in with nothing else", () => {
+    const url = "https://mcp.tracker.test/mcp";
+    const oauth = {
+      issuer: "https://auth.tracker.test",
+      authorizationEndpoint: "https://auth.tracker.test/authorize",
+      tokenEndpoint: "https://auth.tracker.test/token",
+    };
+    const pinMessage =
+      "A server signed in to with Grasp's app (`registration: \"grasp\"`) names its vendor's sign-in (`oauth`), and no other does";
+    const refused = (mcp: unknown): string[] =>
+      mcpManifestSchema
+        .safeParse(mcp)
+        .error?.issues.map(({ message }) =>
+          message === pinMessage ? "pin" : message
+        ) ?? [];
+    expect({
+      pinned: refused({ url, registration: "grasp", oauth }),
+      revocation: refused({
+        url,
+        registration: "grasp",
+        oauth: {
+          ...oauth,
+          revocationEndpoint: "https://auth.tracker.test/revoke",
+        },
+      }),
+      unpinned: refused({ url, registration: "grasp" }),
+      dcr: refused({ url, registration: "dcr", oauth }),
+      client: refused({ url, registration: "client", oauth }),
+      plainHttp: refused({
+        url,
+        registration: "grasp",
+        oauth: { ...oauth, tokenEndpoint: "http://auth.tracker.test/token" },
+      }).length,
+    }).toStrictEqual({
+      pinned: [],
+      revocation: [],
+      unpinned: ["pin"],
+      dcr: ["pin"],
+      client: ["pin"],
+      plainHttp: 1,
     });
   });
 

@@ -629,8 +629,8 @@ export const auth = Object.freeze({
  * Grasp gets a client there: `"dcr"`, the server registers it;
  * `"client"`, an admin enters the one its vendor issued; `"grasp"`,
  * Grasp's own app at the vendor, where the deployment has it, else one an
- * admin enters as for `"client"`; `{ header }`, each person types a key
- * that goes in that header.
+ * admin enters as for `"client"`, and it names the vendor's sign-in in
+ * `oauth`; `{ header }`, each person types a key that goes in that header.
  */
 export interface McpDeclaration {
   /**
@@ -639,6 +639,19 @@ export interface McpDeclaration {
    */
   url: string;
   registration: "dcr" | "client" | "grasp" | { header: string };
+  /**
+   * With `registration: "grasp"`, and only with it: the vendor's sign-in
+   * as Grasp registered its app there, each URL exactly as the vendor's
+   * metadata names it. Grasp's secret goes nowhere else: a server whose
+   * metadata names another issuer or endpoint is refused before anything
+   * is sent with it. `revocationEndpoint` only where the vendor has one.
+   */
+  oauth?: {
+    issuer: string;
+    authorizationEndpoint: string;
+    tokenEndpoint: string;
+    revocationEndpoint?: string;
+  };
   /**
    * `company`: the server sits inside the company's own network, reached
    * through the deployment's company network; it takes a key in a header.

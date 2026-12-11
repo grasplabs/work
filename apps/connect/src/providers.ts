@@ -105,14 +105,20 @@ export const bearer = (accessToken: string): Credential => ({
  * move or an admin's client entered again changes it
  * (connector-providers.ts `prepareBuiltIn`): a token or key read with the
  * provider is that server's, and its client's, only while the row still
- * holds this.
+ * holds this. Its client is its ID, how the row got it (Grasp's app, the
+ * company's, or one registered), and whether the row keeps a secret for
+ * it; not the sealed secret itself, which a new vault key seals again
+ * without changing the secret (connector-providers.ts
+ * `resealConnectorSecrets`).
  */
 export interface ConnectorServer {
   id: string;
   url: string;
   auth: string;
   header: string | null;
+  registration: string | null;
   clientId: string | null;
+  secretKept: boolean;
 }
 
 /** A provider people connect with the OAuth authorization code flow. */
