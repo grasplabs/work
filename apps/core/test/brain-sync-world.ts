@@ -8,6 +8,7 @@ import { runSync } from "../src/brain-sync.ts";
 import type { Budget } from "../src/brain-sync.ts";
 import { allEvents } from "./audit-events.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
@@ -782,13 +783,11 @@ export const sync = async (): Promise<void> => {
   }
 };
 
-/**
- * One run of the sync as the clock runs it a poll after the last, with
- * connect's own sources of the test's connections due as its minute
- * passes: connect reads each person's own Drive (its declared sync) in
- * the run, and core takes the pages it read.
- */
-export const syncDrives = async (): Promise<void> => {
+/** `syncDrives` on `given`, with `spending` as its budget if given. */
+export const syncDrivesOn = async (
+  given: Env,
+  spending?: Budget
+): Promise<void> => {
   await connectDb()
     .prepare(
       "UPDATE event_sources SET poll_at = 0 WHERE connection_id IN (SELECT value FROM json_each(?))"
@@ -796,5 +795,44 @@ export const syncDrives = async (): Promise<void> => {
     .bind(JSON.stringify([...ours]))
     .run();
   later(pollMs);
-  await sync();
+  await parkOthers();
+  vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
+  try {
+    await runSync(given, spending);
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
+/**
+ * One run of the sync as the clock runs it a poll after the last, with
+ * connect's own sources of the test's connections due as its minute
+ * passes: connect reads each person's own Drive (its declared sync) in
+ * the run, and core takes the pages it read.
+ */
+export const syncDrives = async (): Promise<void> => {
+  await syncDrivesOn(env);
+};
+
+/**
+ * `syncDrives`, its budget spent the moment a page of `connectionId`
+ * claims an item (`claimStatement`): the item named in its store, its
+ * text not yet added, as a run whose budget ran out there leaves it.
+ */
+export const syncDrivesStoppingAfterClaim = async (
+  connectionId: string
+): Promise<void> => {
+  const spending: Budget = { left: Number.MAX_SAFE_INTEGER };
+  await syncDrivesOn(
+    interleaving(
+      { pattern: claimStatement, bound: connectionId },
+      async () => {
+        await Promise.resolve();
+      },
+      () => {
+        spending.left = 0;
+      }
+    ),
+    spending
+  );
 };

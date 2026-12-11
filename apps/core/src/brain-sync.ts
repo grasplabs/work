@@ -883,7 +883,8 @@ const finishLeaving = async (applying: Applying, row: Item): Promise<Item> => {
  * the row is still here (`stillHere`): `undefined`, with nothing erased
  * or counted, for an item another place has taken since it was read.
  * The row keeps its marker, the version the Brain last held: in no store,
- * it holds nothing (every reader of a marker asks for a store first), but
+ * it holds nothing (every reader of a marker asks for a store first, and
+ * the claim that brings the row into one clears it, `claim`), but
  * a read of content at that version is still told for one behind the
  * page (`whereRead`), as a file moving from the shared store to its
  * owner's while its vendor still answers it as it was.
@@ -1169,7 +1170,13 @@ const mayKeep = (source: Source): SQL =>
  * Names `item`'s key for `plan` before the Brain is given it, while the
  * run holds its source, no disconnect closed its connection and the Brain
  * may keep what it reads (`mayKeep`): the row as it is now, with the add
- * under way (`change` null).
+ * under way (`change` null). A row's marker names the version whose text
+ * its store holds: one in no store (`leave`, `nextKey`, a dropped place's
+ * erase) keeps the version it last held for `whereRead`, but holds
+ * nothing, so a claim that brings it into a store clears it. Only the add
+ * that completes sets it again (`add`): a run stopped in between (its
+ * budget spent, the add failed) leaves no marker that could take the item
+ * as held.
  */
 const claim = async (
   applying: Applying,
@@ -1200,6 +1207,7 @@ const claim = async (
         place: source.place,
         store: plan.store,
         change: null,
+        marker: sql`CASE WHEN ${brainSyncItems.store} IS NULL THEN NULL ELSE ${brainSyncItems.marker} END`,
         partOf: item.partOf,
         listing: source.listing,
       },

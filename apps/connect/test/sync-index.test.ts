@@ -1868,6 +1868,31 @@ describe("a sync source's index", () => {
     });
   });
 
+  it("[newer] tells core what a relist reads of a record that a page of changes since it began named unchanged, as a re-read of a whole drive does", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await relist(index, await records(["b"]), { checkpoint: "r2" })
+    );
+    // A page of changes names the record as the index holds it.
+    const restated = await apply(
+      index,
+      await changes(index, [await record("a", 1)], { checkpoint: "c2" })
+    );
+    // Then it changes with no change of the vendor's to say so (a file
+    // un-shared), and the relist reads it as it is now.
+    const relisted = await apply(
+      index,
+      await relist(index, [await record("a", 2)])
+    );
+    expect({ restated, relisted }).toStrictEqual({
+      restated: { changed: [], deleted: [] },
+      relisted: { changed: ["a"], deleted: [] },
+    });
+  });
+
   it("[newer] leaves out of a later page of the relist the records part of one a change deleted since it began", async () => {
     const index = freshSource();
     await listAll(index, [

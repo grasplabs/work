@@ -81,6 +81,12 @@ export const erasuresFailing = (): Env => ({
   BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "eraseSource", () => true),
 });
 
+/** Core's env, but every add of a source to the Brain's stores fails. */
+export const addsFailing = (): Env => ({
+  ...env,
+  BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "addSource", () => true),
+});
+
 /**
  * Core's env, but the first taking of sources out of use in the Brain's
  * stores (`removeSources`) fails; every one after it lands.

@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, recallAs, workBrain } from "../src/brain-next.ts";
+import { addsFailing } from "./brain-erasures-failing.ts";
 import {
   budget,
   connectOneDrive,
@@ -27,6 +28,8 @@ import {
   setUpTime,
   startClockAgain,
   syncDrives,
+  syncDrivesOn,
+  syncDrivesStoppingAfterClaim,
   syncEvents,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
@@ -534,6 +537,108 @@ describe("a person's own OneDrive in the Brain", () => {
       expect({ failed, empty: await seen() }).toStrictEqual({
         failed: kept,
         empty: kept,
+      });
+    }
+  );
+
+  it(
+    "adds a file deleted and restored at the same eTag to the shared store again, though the run that claimed it stopped before its text was added",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const id = String(owner.person.oid);
+      const plan = markerOf();
+      const world = listing(
+        [fileOf("plan", id)],
+        { plan: sharedWith(id, colleague.id) },
+        { plan: `Plan ${plan}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+      // Deleted, then restored as it was.
+      const deleted = changing(world, 1, [{ id: "plan", deleted: {} }]);
+      await oneDriveHolds(id, deleted);
+      await syncDrives();
+      const gone = await storesOf(connectionId);
+      await oneDriveHolds(id, changing(deleted, 2, [fileOf("plan", id)]));
+      await syncDrivesStoppingAfterClaim(connectionId);
+      const claimed = {
+        stores: await storesOf(connectionId),
+        colleague: await finds(colleague.person.userId, plan),
+      };
+      await handAgain(connectionId);
+      await syncDrives();
+
+      expect({
+        gone,
+        claimed,
+        stores: await storesOf(connectionId),
+        owner: await finds(owner.userId, plan),
+        colleague: await finds(colleague.person.userId, plan),
+      }).toStrictEqual({
+        gone: { plan: null },
+        claimed: { stores: { plan: "shared" }, colleague: false },
+        stores: { plan: "shared" },
+        owner: true,
+        colleague: true,
+      });
+    }
+  );
+
+  it(
+    "moves a shared file to its owner's own store when connect no longer knows their account, and back once it does, at the same version, though the run that claimed each move stopped before its text was added or failed to add it",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const id = String(owner.person.oid);
+      const plan = markerOf();
+      const world = listing(
+        [fileOf("plan", id)],
+        { plan: sharedWith(id, colleague.id) },
+        { plan: `Plan ${plan}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+      const account = await connectDb()
+        .prepare("SELECT account_id AS account FROM connections WHERE id = ?")
+        .bind(connectionId)
+        .first<{ account: string | null }>();
+      let drive = world;
+      /** Connect knowing the account as `known`, and the feed naming the file again from `at`, unchanged. */
+      const knownAs = async (known: string | null, at: number) => {
+        await connectDb()
+          .prepare("UPDATE connections SET account_id = ? WHERE id = ?")
+          .bind(known, connectionId)
+          .run();
+        drive = changing(drive, at, [fileOf("plan", id)]);
+        await oneDriveHolds(id, drive);
+      };
+      const seen = async () => ({
+        stores: await storesOf(connectionId),
+        owner: await finds(owner.userId, plan),
+        colleague: await finds(colleague.person.userId, plan),
+      });
+
+      // Connect no longer knows the account: the file goes to its owner's
+      // own store, the run stopping once it named it there.
+      await knownAs(null, 1);
+      await syncDrivesStoppingAfterClaim(connectionId);
+      await handAgain(connectionId);
+      await syncDrives();
+      const unknown = await seen();
+      // Known again: back to the shared store, the add failing once.
+      await knownAs(account?.account ?? null, 2);
+      await syncDrivesOn(addsFailing());
+      await handAgain(connectionId);
+      await syncDrives();
+
+      expect({ unknown, known: await seen() }).toStrictEqual({
+        unknown: { stores: { plan: "own" }, owner: true, colleague: false },
+        known: { stores: { plan: "shared" }, owner: true, colleague: true },
       });
     }
   );
