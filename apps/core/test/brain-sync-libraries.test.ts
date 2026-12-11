@@ -449,7 +449,8 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
               store: null,
               version: null,
               change: null,
-              marker: null,
+              // Out of the Brain, its row keeps the version it last held
+              // (brain-sync.ts `leave`), in no store.
             },
             ...kept.slice(1),
           ],
