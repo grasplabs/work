@@ -1,5 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
+import { toolContractOf } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
 
 import { checkMirror } from "./mirror.ts";
@@ -8,8 +9,14 @@ import { readSpec } from "./openapi.ts";
 import { readRoute } from "./tool-names.ts";
 import type { RuledShape } from "./tool-names.ts";
 
-/** What the tool rules read of a tool that sends nowhere and mails no one. */
-const unruled: RuledShape = { routes: [] };
+/**
+ * What the tool rules read of a tool that sends nowhere and mails no one,
+ * and says it only reads where its method does.
+ */
+const unruled: RuledShape = { readOnly: true, routes: [] };
+
+/** The input schema of a tool that takes no arguments. */
+const noInput = { type: "object" };
 
 /** A problem as one line: what it is of, and what is wrong. */
 const lineOf = (problem: MirrorProblem): string =>
@@ -195,6 +202,7 @@ const dealsList = (changes: Partial<MirrorTool> = {}): MirrorTool => ({
       stage_id: v.number().integer().nullable().optional(),
     })
   ),
+  input: noInput,
   ruled: unruled,
   ...changes,
 });
@@ -209,6 +217,7 @@ const stagesGetting = (status: {
   routes: ["GET /stages/{status}"],
   args: shape({ status }),
   returns: v.object({ id: v.number().integer().optional() }).descriptor,
+  input: noInput,
   ruled: unruled,
 });
 
@@ -219,6 +228,7 @@ describe("a tool held to the vendor's spec", () => {
       routes: [`${operation.method} ${operation.path}`],
       args: operation.args.kind === "object" ? operation.args.fields : {},
       returns: operation.returns,
+      input: noInput,
       ruled: unruled,
     }));
     expect(generated.map((tool) => tool.name)).toStrictEqual([
@@ -346,6 +356,7 @@ describe("a tool held to the vendor's spec", () => {
             deal: v.object({ title: v.string() }),
           }),
           returns: v.object({ success: v.boolean().optional() }).descriptor,
+          input: noInput,
           ruled: unruled,
         },
       ])
@@ -367,6 +378,7 @@ describe("a tool held to the vendor's spec", () => {
           routes: ["PATCH /deals/{deal_id}"],
           args: shape({ deal_id: v.number().integer() }),
           returns: v.object({}).descriptor,
+          input: noInput,
           ruled: unruled,
         },
       ])
@@ -375,6 +387,12 @@ describe("a tool held to the vendor's spec", () => {
       "deals.update: Its route renames the vendor's path parameters: /deals/{id}.",
       "deals.update: args.deal_id isn't a field of the vendor's: keep the vendor's names and shapes.",
     ]);
+  });
+
+  it("is refused a part of its own before the action, beside the tool that takes the route's name", () => {
+    expect(
+      messages([dealsList(), dealsList({ name: "deals.open.list" })])
+    ).toStrictEqual(["deals.open.list: GET /deals is named deals.list."]);
   });
 
   it("is named from its one write, read before or after it, on the spec's server", () => {
@@ -386,6 +404,7 @@ describe("a tool held to the vendor's spec", () => {
       routes,
       args: operation?.args.kind === "object" ? operation.args.fields : {},
       returns: operation?.returns ?? v.null().descriptor,
+      input: noInput,
       ruled: unruled,
     });
     expect(
@@ -431,14 +450,18 @@ describe("a tool held to the vendor's spec", () => {
 const tool = (
   name: string,
   route: string,
-  returns = v.object({ id: v.number() }).descriptor
+  returns = v.object({ id: v.number() }).descriptor,
+  args: Readonly<Record<string, ValueDescriptor>> = {}
 ): MirrorTool => ({
   name,
   routes: [route],
-  args: {},
+  args,
   returns,
+  input: toolContractOf(args, returns, false).input,
   ruled: {
     ...unruled,
+    // As a connector declares it, unless a test says otherwise (`declaring`).
+    readOnly: ["GET", "HEAD"].includes(readRoute(route)?.method ?? "GET"),
     routes: [
       {
         method: readRoute(route)?.method ?? "GET",
@@ -447,6 +470,42 @@ const tool = (
     ],
   },
 });
+
+/** `each`, declaring whether it only reads, whatever its method. */
+const declaring = (each: MirrorTool, readOnly: boolean): MirrorTool => ({
+  ...each,
+  ruled: { ...each.ruled, readOnly },
+});
+
+/**
+ * The problems of a tool named `plain` and one named `name` on one
+ * route, taking `args`, answering `returns`, each declaring `readOnly`
+ * where a test says, else as its method does.
+ */
+const pair = (
+  plain: string,
+  name: string,
+  route: string,
+  {
+    args = {},
+    returns = v.object({ id: v.number() }).descriptor,
+    readOnly,
+  }: {
+    args?: Readonly<Record<string, ValueDescriptor>>;
+    returns?: ValueDescriptor;
+    readOnly?: boolean;
+  } = {}
+) => {
+  const declared = (each: MirrorTool) =>
+    readOnly === undefined ? each : declaring(each, readOnly);
+  return messages(
+    [
+      declared(tool(plain, route, returns, args)),
+      declared(tool(name, route, returns, args)),
+    ],
+    false
+  );
+};
 
 const writing = (name: string, routes: string[]): MirrorTool => ({
   ...tool(name, routes[0] ?? ""),
@@ -491,6 +550,7 @@ describe("a tool with no spec to hold it to", () => {
             routes: [],
             args: {},
             returns: v.null().descriptor,
+            input: noInput,
             ruled: unruled,
           },
         ],
@@ -508,6 +568,122 @@ describe("a tool with no spec to hold it to", () => {
       "deals.get: GET /v1users/deals/{id} is named v1users.deals.get.",
       "deals.get: It declares no route it is named from.",
     ]);
+  });
+
+  it("may, as a second tool on one route, put a part of its own before the action, beside the tool that takes the route's name", () => {
+    const listed = page(v.object({ id: v.number() }));
+    // Drive's own listing takes what the shared drive's does, less its drive.
+    const searched = shape({
+      q: v.string().optional(),
+      orderBy: v.string().optional(),
+      pageSize: v.number().integer().optional(),
+      pageToken: v.string().optional(),
+    });
+    const plain = tool(
+      "drive.files.list",
+      "GET /drive/v3/files",
+      listed,
+      shape({ driveId: v.string(), q: v.string().optional() })
+    );
+    const second = (name: string, route = "GET /drive/v3/files") =>
+      messages([plain, tool(name, route, listed, searched)], false);
+    expect({
+      own: second("drive.files.own.list"),
+      // Alone on its route, it takes the route's name.
+      alone: messages(
+        [tool("drive.files.own.list", "GET /drive/v3/files", listed)],
+        false
+      ),
+      // Beside a tool of another route, too.
+      otherRoute: second("drive.files.own.list", "GET /drive/v2/files/all"),
+      twoParts: second("drive.files.my.own.list"),
+      after: second("drive.files.list.own"),
+      standard: second("drive.files.get.list"),
+      version: second("drive.files.v2.list"),
+      otherAction: second("drive.files.own.get"),
+    }).toStrictEqual({
+      own: [],
+      alone: [
+        "drive.files.own.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      otherRoute: [
+        "drive.files.own.list: GET /drive/v2/files/all is named drive.files.all.list.",
+      ],
+      twoParts: [
+        "drive.files.my.own.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      after: [
+        "drive.files.list.own: GET /drive/v3/files is named drive.files.list.",
+      ],
+      standard: [
+        "drive.files.get.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      version: [
+        "drive.files.v2.list: GET /drive/v3/files is named drive.files.list.",
+      ],
+      otherAction: [
+        "drive.files.own.get: GET /drive/v3/files is named drive.files.list.",
+      ],
+    });
+  });
+
+  it("is refused, as a second tool on one route, a part by which the tool rules class it lower than the route's name", () => {
+    const assigning = {
+      args: shape({ assignTo: v.string() }),
+      returns: page(v.object({ id: v.number() })),
+    };
+    expect({
+      // A draft reaches nobody it names; events.create, with attendees,
+      // reaches them.
+      draft: pair("events.create", "events.draft.create", "POST /events", {
+        args: shape({ attendees: v.array(v.string()) }),
+      }),
+      // A comment written by the change right after it is sent; a part
+      // between them hides that.
+      parted: pair(
+        "comments.update",
+        "comments.own.update",
+        "PATCH /comments/{id}"
+      ),
+      // Grasp never changes who has access; a part pushes the change out
+      // of the words that say so.
+      never: pair("access.update", "access.own.update", "PATCH /access/{id}"),
+      // A vendor's GET may change something, which its tool declares: the
+      // rules then read it as a change, as they do a draft's, whatever its
+      // method. Declared a read, the same pair is a read, and holds.
+      declaredChange: pair(
+        "tasks.list",
+        "tasks.draft_create.list",
+        "GET /tasks",
+        {
+          ...assigning,
+          readOnly: false,
+        }
+      ),
+      declaredRead: pair(
+        "tasks.list",
+        "tasks.draft_create.list",
+        "GET /tasks",
+        {
+          ...assigning,
+          readOnly: true,
+        }
+      ),
+    }).toStrictEqual({
+      draft: [
+        "events.draft.create: POST /events is named events.create, and the tool rules class events.draft.create lower than that.",
+      ],
+      parted: [
+        "comments.own.update: PATCH /comments/{id} is named comments.update, and the tool rules class comments.own.update lower than that.",
+      ],
+      never: [
+        "access.own.update: PATCH /access/{id} is named access.update, and the tool rules class access.own.update lower than that.",
+      ],
+      declaredChange: [
+        "tasks.draft_create.list: GET /tasks is named tasks.list, and the tool rules class tasks.draft_create.list lower than that.",
+      ],
+      declaredRead: [],
+    });
   });
 
   it("is never named by a version in its path", () => {
@@ -742,6 +918,22 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
     ]);
   });
 
+  it("refuses a second tool a part before an action the vendor names", () => {
+    const send = "POST /gmail/v1/users/{userId}/messages/send";
+    const reply = "POST /users/{user}/messages/{message}/createReply";
+    expect(
+      named([
+        tool("gmail.users.messages.send", send),
+        tool("gmail.users.messages.own.send", send),
+        tool("users.messages.createReply", reply),
+        tool("users.messages.own.createReply", reply),
+      ])
+    ).toStrictEqual([
+      `gmail.users.messages.own.send: ${send} is named gmail.users.messages.send.`,
+      `users.messages.own.createReply: ${reply} is named users.messages.createReply.`,
+    ]);
+  });
+
   it("keeps a create's name where the vendor's would class its tool lower", () => {
     const creates = new Map([
       ["POST /chats/{id}/topics", "chat.chats.topics"],
@@ -750,7 +942,9 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
       // Its path posts to what people said: it reaches others by that,
       // whatever it is named.
       ["POST /channels/{id}/messages", "chat.channels.messages"],
+      ["POST /deals/search", "deals.search"],
     ]);
+    const search = tool("deals.search", "POST /deals/search");
     expect({
       plain: named(
         [
@@ -776,6 +970,11 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
         ],
         creates
       ),
+      // What it declares is what the rules read, never its method: sent as
+      // a POST, a change takes the vendor's name, and a read named so would
+      // be classed lower than its create.
+      declaredChange: named([search], creates),
+      declaredRead: named([declaring(search, true)], creates),
     }).toStrictEqual({
       plain: [
         "channels.messages.create: POST /channels/{id}/messages is named channels.messages.",
@@ -784,6 +983,10 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
         "chats.topics: POST /chats/{id}/topics is named chats.topics.create.",
         "conversations.snapshot: POST /conversations/{id}/snapshot is named conversations.snapshot.create.",
         "chats.messages.search: POST /chats/{id}/messages/search is named chats.messages.search.create.",
+      ],
+      declaredChange: [],
+      declaredRead: [
+        "deals.search: POST /deals/search is named deals.search.create.",
       ],
     });
   });
@@ -919,7 +1122,9 @@ describe("a tool held to its vendor's spec, narrowed", () => {
       routes: ["POST /channels/{id}/messages"],
       args: narrowed,
       returns: operation?.returns ?? v.null().descriptor,
+      input: noInput,
       ruled: {
+        readOnly: false,
         routes: [{ method: "POST", path: "/api/channels/{id}/messages" }],
       },
     });

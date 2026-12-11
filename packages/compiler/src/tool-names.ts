@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { DeclaredMail, RuledRoute } from "@grasp-os/runtime/connector";
 import { isImplicitAction } from "@grasp-os/runtime/host";
+import type { Json } from "@grasp-os/shared/json";
 
 import { shortened } from "./shortened.ts";
 
@@ -43,6 +44,25 @@ import { shortened } from "./shortened.ts";
 // - Any other route takes the vendor's operation name as its action. So do
 //   two operations that would otherwise take the same name (PATCH and PUT
 //   on one item), which only a spec can say.
+//
+// - A second tool on one route: where a vendor serves two things a
+//   connector must keep apart on one route (Drive lists a shared drive's
+//   files and a person's own on `GET /drive/v3/files`, one the company's
+//   and one the person's own), one tool takes the route's name and each
+//   other puts one part of its own before the action, saying what it
+//   narrows the route to: `drive.files.list` and `drive.files.own.list`.
+//   Only beside the tool that takes the route's name, only before a
+//   standard action, and never with a standard action's name or a version
+//   (`qualifiedBy`). And only where the tool rules, reading its input and
+//   routes and whether it declares it only reads (a vendor's GET may
+//   change something), class it by its name no lower than by the route's
+//   (`classedNoLower`): the rules read words in a name, and a part can
+//   change what they find (`events.draft.create` writes a draft, which
+//   reaches none of its attendees; `comments.own.update` parts a comment
+//   from the change that would send it; `access.own.update` pushes the
+//   change out of the words that make it one Grasp never runs). A tool
+//   declares the routes it sends and no other: none is declared for a
+//   name.
 //
 // The generator names what it generates with this, and the mirror check
 // holds every other tool to it.
@@ -194,9 +214,15 @@ export const primaryRoute = (routes: readonly string[]): string | undefined => {
 
 /**
  * What the tool rules read of a tool besides its name and input
- * (`ruledDeclaration`): its routes as it sends them, and its mail.
+ * (`ruledDeclaration`): whether it declares that it only reads, its routes
+ * as it sends them, and its mail.
  */
 export interface RuledShape {
+  /**
+   * Whether it declares that it only reads, which its method doesn't say:
+   * a vendor's GET may change something, and a read may be sent as a POST.
+   */
+  readonly readOnly: boolean;
   readonly routes: readonly RuledRoute[];
   readonly mail?: DeclaredMail;
 }
@@ -211,35 +237,62 @@ export interface VendorOperation {
 const noInput = { type: "object" };
 
 /**
- * Whether the tool rules class a tool sending `method` named `named` no
+ * Whether the tool rules class a tool named `named` no
  * lower than one named `plain` (`ruledDeclaration` from the least a tool
- * may claim, as `ruled`): never run where that one is, and no stricter in
- * what it changes or whom it reaches.
+ * may claim, as `ruled`, taking `input`): never run where that one is, and
+ * no stricter in what it changes or whom it reaches. Whether it only reads
+ * is what it declares (`RuledShape.readOnly`), never its method's guess.
  *
- * They read no input, so a tool's name never depends on its fields, which
- * a tool held to its vendor's spec may narrow. They read its mail, as a
- * mail tool that only sorts its mailbox writes no conversation, whatever
- * its name's words, so its vendor's name may class it no lower only with
- * that mail. So a change to a tool's mail can change its name, which the
- * mirror check then refuses until the tool is renamed.
+ * Naming by the vendor's operation reads no input, so a tool's name never
+ * depends on its fields, which a tool held to its vendor's spec may
+ * narrow. They read its mail, as a mail tool that only sorts its mailbox
+ * writes no conversation, whatever its name's words, so its vendor's name
+ * may class it no lower only with that mail. So a change to a tool's mail
+ * can change its name, which the mirror check then refuses until the tool
+ * is renamed. A second tool on one route is held with its input
+ * (`qualifiedBy`).
  */
-const classedNoLower = (
+export const classedNoLower = (
   named: string,
   plain: string,
-  method: HttpMethod,
-  { routes, mail }: RuledShape
+  { readOnly, routes, mail }: RuledShape,
+  input: Json = noInput
 ): boolean => {
-  const least = {
-    readOnly: method === "GET" || method === "HEAD",
-    reach: "own" as const,
-  };
-  const byNamed = ruledDeclaration(named, noInput, least, routes, mail);
-  const byPlain = ruledDeclaration(plain, noInput, least, routes, mail);
+  const least = { readOnly, reach: "own" as const };
+  const byNamed = ruledDeclaration(named, input, least, routes, mail);
+  const byPlain = ruledDeclaration(plain, input, least, routes, mail);
   return (
     (!isNeverTool(plain) || isNeverTool(named)) &&
     (byPlain.readOnly || !byNamed.readOnly) &&
     (byPlain.reach !== "others" || byNamed.reach === "others")
   );
+};
+
+/**
+ * The part a tool named `name` puts before `action` in the route's name,
+ * `family.action`, as a second tool on that route may (the rule above):
+ * one part, before a standard action, itself no standard action's name
+ * and no version. Undefined for any other name. Whether another tool
+ * takes the route's name, and whether the part classes the tool lower
+ * (`classedNoLower`, with its input), is the mirror check's to say.
+ */
+export const qualifiedBy = (
+  name: string,
+  { family, action }: { family: string; action: string }
+): string | undefined => {
+  const start = `${family}.`;
+  const end = `.${action}`;
+  const part =
+    name.startsWith(start) && name.endsWith(end)
+      ? name.slice(start.length, name.length - end.length)
+      : "";
+  return standardActions.has(action) &&
+    isNamePart(part) &&
+    !standardActions.has(part) &&
+    !isVersion(part) &&
+    name.length <= nameMaxLength
+    ? part
+    : undefined;
 };
 
 /** What a route's name is made from, or why no name follows from it. */
@@ -304,7 +357,6 @@ export const routeName = (
   return classedNoLower(
     `${named.family}.${literal}`,
     `${plain.family}.${action}`,
-    method,
     vendor.ruled
   )
     ? named

@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/runtime/host";
 import { specSchemeSchema, specUrlSchema } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
@@ -19,6 +20,8 @@ import {
   nameMaxLength,
   pathSegments,
   primaryRoute,
+  classedNoLower,
+  qualifiedBy,
   readRoute,
   isVersion,
   routeName,
@@ -61,7 +64,9 @@ export interface MirrorTool {
   readonly routes: readonly string[];
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;
-  /** What the tool rules read of it besides its name (tool-names.ts). */
+  /** Its input as its manifest's contract has it, which the tool rules read. */
+  readonly input: Json;
+  /** What the tool rules read of it besides its name and input (tool-names.ts). */
   readonly ruled: RuledShape;
 }
 
@@ -433,12 +438,16 @@ const againstUnreadable = (
 
 /**
  * A tool's name against its route, where no spec says more than, maybe,
- * the vendor's `operation` name for it.
+ * the vendor's `operation` name for it. `beside` names the connector's
+ * other tools named from the same route: beside the one that takes the
+ * route's name, a tool may put a part of its own before the action
+ * (`qualifiedBy`).
  */
 const againstRoute = (
   tool: MirrorTool,
   route: DeclaredRoute,
-  operation: string | undefined
+  operation: string | undefined,
+  beside: readonly string[]
 ): string[] => {
   const segments = pathSegments(route.path);
   if (segments === undefined) {
@@ -459,9 +468,21 @@ const againstRoute = (
     : undefined;
   const problems: string[] = [];
   if (naming.action !== undefined && action !== naming.action) {
-    problems.push(
-      `${route.method} ${route.path} is named ${prefix}${naming.action}.`
-    );
+    const plain = `${prefix}${naming.action}`;
+    const part = beside.includes(plain)
+      ? qualifiedBy(tool.name, { family: naming.family, action: naming.action })
+      : undefined;
+    if (part === undefined) {
+      problems.push(`${route.method} ${route.path} is named ${plain}.`);
+    } else if (
+      // The tool rules read the part, and the tool's input, as they read
+      // any name: by it the tool may not class lower than by the route's.
+      !classedNoLower(tool.name, plain, tool.ruled, tool.input)
+    ) {
+      problems.push(
+        `${route.method} ${route.path} is named ${plain}, and the tool rules class ${tool.name} lower than that.`
+      );
+    }
   }
   const vendors =
     action !== undefined && isNamePart(action) && !standardActions.has(action);
@@ -563,7 +584,16 @@ export const checkMirror = (
         `The vendor's operation names don't say what ${text} is named: derive them again from the vendor's spec.`,
       ];
     }
-    return againstRoute(tool, route, names?.get(text) ?? undefined);
+    return againstRoute(
+      tool,
+      route,
+      names?.get(text) ?? undefined,
+      tools.flatMap((other) =>
+        other !== tool && primaryRoute(other.routes) === text
+          ? [other.name]
+          : []
+      )
+    );
   };
   /** Why a route besides the primary one isn't a read the tool may make. */
   const againstOther = (route: DeclaredRoute): string[] => {
@@ -727,7 +757,9 @@ export const mirrorToolsOf = (
       routes: texts,
       args: each.args,
       returns: each.returns,
+      input: action.contract.input,
       ruled: {
+        readOnly: action.readOnly,
         routes,
         mail:
           mail === undefined || resource === null

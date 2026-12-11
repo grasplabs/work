@@ -203,8 +203,19 @@ describe("the Google Workspace connector's scoping", () => {
     // account's own mailbox, is every path it reads (tested below). The
     // own Drive's change feed names none either: its path can't hold it
     // to the person's own files, so its handler does
-    // (google-drive-own-items.test.ts).
+    // (google-drive-own-items.test.ts). Nor does the listing of the
+    // person's own Drive, held to their own corpus by its query and its
+    // handler, or the list of the shared drives the account is in, which
+    // is no drive's (google-drive-own-files.test.ts).
+    const driveLists: Record<string, string[] | undefined> = {
+      "drive.files.own.list": ["/drive/v3/files"],
+      "drive.drives.list": ["/drive/v3/drives"],
+    };
     const unbound = routes
+      .filter(
+        ({ name, resource, path }) =>
+          !(resource === null && driveLists[name]?.includes(path) === true)
+      )
       .filter(
         ({ name, resource, path }) =>
           !(
@@ -245,6 +256,8 @@ describe("the Google Workspace connector's scoping", () => {
         "gmail.users.me.messages.list",
         "calendar.calendars.primary.events.list",
         "drive.changes.list",
+        "drive.files.own.list",
+        "drive.drives.list",
       ].toSorted()
     );
     expect(manifest.hosts).toStrictEqual([
