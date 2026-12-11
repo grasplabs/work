@@ -482,10 +482,13 @@ const BrainPage = () => {
   // row in the list, the keys' way back in. Coming into a region, the region puts it on its name.
   // Only a move between the whole brain and a region moves it, and only from nothing or from inside
   // the page (`focusIsFree`): never out of a dialog, the chat or a search the person is in.
+  // While Grasp's thinking shows, the page under the dive is inert and these wait: they take focus
+  // where they would have once it ends.
   const own = useRef<HTMLElement>(null);
   const inRegion = region?.id;
+  const showing = thought !== undefined;
   useEffect(() => {
-    if (inRegion !== undefined || !focusIsFree(own.current)) {
+    if (showing || inRegion !== undefined || !focusIsFree(own.current)) {
       return;
     }
     const row =
@@ -495,52 +498,14 @@ const BrainPage = () => {
             `a[data-row-target][data-region="${left}"]`
           );
     (row ?? own.current)?.focus({ preventScroll: true });
-  }, [inRegion, left]);
-
-  // While Grasp's thinking shows, the page under the dive is inert: focus in it goes to the page
-  // itself, kept to give back. When the thought ends, focus on the page itself or on the dive's
-  // names goes back to where it was if that is still there, else to the region's name or the page.
-  // A layout effect, so it runs once React has set `inert` and before the browser moves focus
-  // off what became inert; focus elsewhere, in the chat say, stays where it is.
-  const content = useRef<HTMLDivElement>(null);
-  const before = useRef<HTMLElement | null>(null);
-  const took = useRef(false);
-  const showing = thought !== undefined;
+  }, [inRegion, left, showing]);
+  // While a thought shows, focus that is free goes to the page itself, where Escape puts the
+  // thought away: on arriving with one as well as when one starts. A layout effect, so it runs
+  // once React has set `inert` and before the browser drops focus from what became inert.
   useLayoutEffect(() => {
-    const root = own.current;
-    const at = document.activeElement;
-    if (root === null || !(at instanceof HTMLElement)) {
-      return;
+    if (showing && focusIsFree(own.current)) {
+      own.current?.focus({ preventScroll: true });
     }
-    if (showing) {
-      took.current = true;
-      before.current = content.current?.contains(at) === true ? at : null;
-      if (before.current !== null) {
-        root.focus({ preventScroll: true });
-      }
-      return;
-    }
-    if (!took.current) {
-      return;
-    }
-    took.current = false;
-    const ours = root.contains(at) && content.current?.contains(at) !== true;
-    const back = before.current;
-    before.current = null;
-    if (!ours) {
-      return;
-    }
-    const kept =
-      back !== null &&
-      back.isConnected &&
-      content.current?.contains(back) === true
-        ? back
-        : null;
-    (
-      kept ??
-      root.querySelector<HTMLElement>("[data-region-notes] h1") ??
-      root
-    ).focus({ preventScroll: true });
   }, [showing]);
 
   // Enter on the whole brain itself goes into what the pointer lit.
@@ -648,7 +613,7 @@ const BrainPage = () => {
       tabIndex={-1}
       {...stylex.props(page.whole)}
     >
-      <div inert={showing} ref={content} {...stylex.props(page.content)}>
+      <div inert={showing} {...stylex.props(page.content)}>
         {region === undefined ? (
           <div {...stylex.props(page.parts)}>
             <div {...stylex.props(page.column)}>
@@ -684,6 +649,7 @@ const BrainPage = () => {
             admin={admin}
             atlas={atlas}
             chosen={region.notes.find((each) => each.id === note)}
+            covered={showing}
             hrefOf={hrefOf}
             key={region.id}
             marks={marks}

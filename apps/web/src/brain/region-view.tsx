@@ -549,6 +549,7 @@ export const RegionView = ({
   region,
   marks,
   chosen,
+  covered,
   notes,
   admin,
   hrefOf,
@@ -560,6 +561,8 @@ export const RegionView = ({
   marks: RegionMarks[];
   /** The note chosen in the region, shown in the preview. */
   chosen: Note | undefined;
+  /** Grasp's thinking shows over the region, which is inert under it. */
+  covered: boolean;
   /** Choosing a note of the region: its link has focus. */
   onChoose: (noteId: string) => void;
   /** Every note by id, for what a preview names. */
@@ -590,12 +593,12 @@ export const RegionView = ({
   };
   // Focus follows the note chosen: on its link, in view, or with none chosen on the region's name;
   // each region is drawn anew (the page keys it), so coming into one puts focus on its name. A note
-  // chosen by its link's focus has it already.
+  // chosen by its link's focus has it already. Covered by Grasp's thinking, it waits until that ends.
   const column = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const at = chosen?.id;
   useEffect(() => {
-    if (!focusIsFree(column.current?.closest("[data-brain-page]"))) {
+    if (covered || !focusIsFree(column.current?.closest("[data-brain-page]"))) {
       return;
     }
     const link = at === undefined ? undefined : noteLinkIn(column.current, at);
@@ -604,7 +607,7 @@ export const RegionView = ({
       target.focus({ preventScroll: true });
     }
     target?.scrollIntoView({ block: "nearest" });
-  }, [at]);
+  }, [at, covered]);
   return (
     <div data-region-view="" {...stylex.props(styles.view)}>
       <div {...stylex.props(styles.parts)}>

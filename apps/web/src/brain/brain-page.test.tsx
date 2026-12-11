@@ -960,6 +960,44 @@ describe("the drawing, and a region from inside", () => {
     });
   });
 
+  it("puts focus on the page when Grasp's thinking shows with focus nowhere, so Escape puts it away", async () => {
+    const router = await brainOn(
+      "/brain?region=parietal",
+      withToolQuestion(),
+      coreWithThinking()
+    );
+    await untilShown("[data-region-view] h1");
+    // Focus on nothing, as on a page that comes back with a thought already shown.
+    act(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    });
+    await act(async () => {
+      await router.navigate({
+        to: "/brain",
+        search: { region: "parietal", think: "chat-1:1" },
+      });
+    });
+    await untilShown('[data-shown="true"]:has(> canvas)');
+    const onPage = document.activeElement === brainPage();
+    press("Escape");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect({
+      onPage,
+      search: router.state.location.searchStr,
+      onName:
+        document.activeElement ===
+        document.querySelector("[data-region-view] h1"),
+    }).toStrictEqual({
+      onPage: true,
+      search: "?region=parietal",
+      onName: true,
+    });
+  });
+
   it("takes Escape alone while Grasp's thinking shows over a region, the region under it out of reach, and gives focus back after", async () => {
     const router = await brainOn(
       "/brain?region=parietal",
