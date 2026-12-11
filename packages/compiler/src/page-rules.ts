@@ -11,7 +11,7 @@
  * refuse it (classes.ts), as they know which components are the kit's.
  *
  * Imports nothing but data, as core reads which rules are the design
- * system's (diagnostic.ts `isDesignRule`).
+ * system's (`isDesignRule`).
  */
 import {
   pageNestedDocuments,
@@ -70,3 +70,10 @@ export const pageRules = {
 export const pageRuleNames: ReadonlySet<string> = new Set(
   Object.keys(pageRules)
 );
+
+/**
+ * Whether `rule` is the design system's: a check of the classes a page
+ * writes (classes.ts), or one of the pages' own lint rules.
+ */
+export const isDesignRule = (rule: string): boolean =>
+  rule.startsWith("design/") || pageRuleNames.has(rule);

@@ -16,6 +16,7 @@ import {
   appPathSegmentPattern,
 } from "@grasp-os/shared/app-limits";
 
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { pageDataModel, pageFunctions, pageReferences } from "./kit.ts";
 
@@ -150,7 +151,7 @@ const serverModulePath = generatedPaths.server;
  * checks imports them, never compiled into a page, and reported by the
  * server's own check (`isTypeOnlyFile`).
  */
-export const isServerTypeFile = (path: string): boolean =>
+const isServerTypeFile = (path: string): boolean =>
   path === "grasp.config.ts" ||
   path === "values.ts" ||
   path === generatedPaths.internal ||
@@ -278,22 +279,20 @@ export const generatedWorkflowErrors = (
   const paths = Object.keys(files);
   if (paths.length !== 1 || paths[0] !== generatedWorkflowEntry) {
     return [
-      {
-        rule: "limits",
-        severity: "error",
-        message: `A generated workflow is one module, ${generatedWorkflowEntry}.`,
-      },
+      errorDiagnostic(
+        "limits",
+        `A generated workflow is one module, ${generatedWorkflowEntry}.`
+      ),
     ];
   }
   const source = files[generatedWorkflowEntry] ?? "";
   return source.length > generatedWorkflowMaxLength
     ? [
-        {
-          file: generatedWorkflowEntry,
-          rule: "limits",
-          severity: "error",
-          message: `The generated module has ${source.length} characters; a build takes at most ${generatedWorkflowMaxLength}.`,
-        },
+        errorDiagnostic(
+          "limits",
+          `The generated module has ${source.length} characters; a build takes at most ${generatedWorkflowMaxLength}.`,
+          { file: generatedWorkflowEntry }
+        ),
       ]
     : [];
 };
@@ -304,12 +303,8 @@ export const generatedWorkflowErrors = (
  */
 const limits = appLimits;
 
-const tooMuch = (message: string, file?: string): Diagnostic => ({
-  ...(file === undefined ? {} : { file }),
-  rule: "limits",
-  severity: "error",
-  message,
-});
+const tooMuch = (message: string, file?: string): Diagnostic =>
+  errorDiagnostic("limits", message, file === undefined ? {} : { file });
 
 /** Why a build's files (`buildFiles`) are more than it takes, if they are. */
 export const limitErrors = (files: Record<string, string>): Diagnostic[] => {

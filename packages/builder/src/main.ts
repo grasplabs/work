@@ -21,7 +21,7 @@ import { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
-import { readyWorkDir } from "./work-dir.ts";
+import { prepareWorkDir } from "./work-dir.ts";
 
 /** Whether `outgoing` can still be answered: never twice, never once its asker went. */
 const open = (outgoing: ServerResponse): boolean =>
@@ -136,7 +136,7 @@ const required = (name: string): string => {
 
 if (import.meta.main) {
   const builder = builderServer({
-    workDir: readyWorkDir(required("WORK_DIR")),
+    workDir: prepareWorkDir(required("WORK_DIR")),
     packagesUrl: required("PACKAGES_URL"),
     limits: builderLimits,
   });

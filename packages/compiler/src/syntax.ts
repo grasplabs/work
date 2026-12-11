@@ -1,7 +1,7 @@
 /**
  * An App file's syntax tree as oxc's parser gives it (oxc.ts `parse`):
  * TS-ESTree, with each node's offsets in UTF-16 code units, for what reads
- * a file's syntax without compiling it (route-tree.ts, stand-ins.ts).
+ * a file's syntax without compiling it (route-tree.ts, symbolic-modules.ts).
  */
 import { oxc } from "./oxc.ts";
 
@@ -12,7 +12,7 @@ export type Node = Readonly<Record<string, unknown>> & {
   readonly end: number;
 };
 
-export const isNode = (value: unknown): value is Node =>
+const isNode = (value: unknown): value is Node =>
   typeof value === "object" &&
   value !== null &&
   typeof Reflect.get(value, "type") === "string" &&
@@ -59,7 +59,7 @@ export const walk = (
 const lineBreak = /\r\n?|[\n\u2028\u2029]/gu;
 
 /** A comment as oxc's parser gives it: a line comment's text after `//`, a block's between its markers. */
-export interface Comment {
+interface Comment {
   readonly type: "Line" | "Block";
   readonly value: string;
   readonly start: number;

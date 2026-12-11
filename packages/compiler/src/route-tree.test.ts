@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
 import { startOxc } from "./oxc.ts";
-import { pageRefusals } from "./refusals.ts";
+import { pagePathErrors } from "./path-checks.ts";
 import { routeTree } from "./route-tree.ts";
 
 // The pages' syntax is oxc's, on oxc.wasm, as the compiler's isolate
@@ -67,7 +67,7 @@ describe("an App's route tree", () => {
 
   it("is refused a virtual route config among the pages", () => {
     expect(
-      pageRefusals({
+      pagePathErrors({
         "src/routes/index.tsx": route("/"),
         "src/routes/admin/__virtual.ts": "export default {};\n",
       }).map((each) => [each.rule, each.file])

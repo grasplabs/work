@@ -485,7 +485,7 @@ export const Route = createFileRoute("/")({ component: Answer });
     // the first page has: the second build's CSS holds neither, though the
     // compiler's one isolate made the first's just before it (Tailwind's
     // compiler answers every class it was ever given: worker.ts
-    // `builtCss`). Each page is its own, so neither is the cache's.
+    // `cssCache`). Each page is its own, so neither is the cache's.
     const sidebarClass = "w-\\(--sidebar-width\\)";
     const firstClass = ".mt-13";
     const withSidebar = await buildPages(

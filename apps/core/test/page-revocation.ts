@@ -1,4 +1,4 @@
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
@@ -490,7 +490,7 @@ export const whenSignedOut = async (
     follower.closed,
     scheduler.wait(deliveryWait.timeout).then(() => 0),
   ]);
-  return code === frameSocketClosed.sessionEnded
+  return code === frameSocketCloseCodes.sessionEnded
     ? { ...letGo, last: "auth.unauthenticated", dataAfter }
     : { ...letGo, dataAfter };
 };

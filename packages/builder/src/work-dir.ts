@@ -7,7 +7,10 @@ import path from "node:path";
  * every build does), in plain words naming the setting it comes from
  * (`setting`); and emptied of what builds of a run before left behind.
  */
-export const readyWorkDir = (workDir: string, setting = "WORK_DIR"): string => {
+export const prepareWorkDir = (
+  workDir: string,
+  setting = "WORK_DIR"
+): string => {
   const resolved = path.resolve(workDir);
   for (let dir = path.dirname(resolved); ; dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, "node_modules"))) {

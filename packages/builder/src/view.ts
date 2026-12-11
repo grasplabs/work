@@ -13,13 +13,14 @@ import path from "node:path";
 import enhancedResolve from "enhanced-resolve";
 import type { ResolveRequest } from "enhanced-resolve";
 
+import { parseJson, withoutBom } from "./json.ts";
 import { conditionsOf } from "./settings.ts";
 import type { BuildTarget } from "./settings.ts";
 
 const { CachedInputFileSystem, ResolverFactory } = enhancedResolve;
 
 /** What an import resolves to: a file, a file a browser field maps to nothing (`false`), or none. */
-export type Resolution =
+type Resolution =
   | {
       /**
        * Where it is on the disk, and the module it is: its real path
@@ -37,7 +38,7 @@ export type Resolution =
 type ImportKind = "import" | "require";
 
 /** Whether `at`, an absolute path, is `root` or inside it, for one of `roots`. */
-const insideOf = (roots: readonly string[], at: string): boolean =>
+const isInside = (roots: readonly string[], at: string): boolean =>
   roots.some((root) => at === root || at.startsWith(root + path.sep));
 
 /** A path outside the view, answered as one that isn't there. */
@@ -47,20 +48,6 @@ const missing = (at: string): NodeJS.ErrnoException =>
     errno: -2,
     path: at,
   });
-
-/** `text` without the byte order mark before it, as Rolldown's resolver reads a package.json. */
-const withoutBom = (text: string): string => text.replace(/^\uFEFF/u, "");
-
-/** The JSON `text` holds, a byte order mark before it read past; none if it isn't JSON. */
-export const jsonOf = (text: string): unknown => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(withoutBom(text));
-  } catch {
-    // Not JSON: as none.
-  }
-  return parsed;
-};
 
 /** A view of the disk: the resolver's file system, and the reads of a file it resolved to. */
 interface View {
@@ -76,13 +63,13 @@ interface View {
  * isn't there, before reading anything of it. Cached for the build, and
  * read by its synchronous calls (`useSyncFileSystemCalls`).
  */
-const viewOf = (roots: readonly string[]): View => {
+const scopedView = (roots: readonly string[]): View => {
   /** Where each path inside the roots leads on the disk, once asked. */
   const real = new Map<string, string>();
   /** `at`, resolved, if it is inside the view on the disk too. */
   const viewed = (given: unknown): string => {
     const at = path.resolve(String(given));
-    if (!insideOf(roots, at)) {
+    if (!isInside(roots, at)) {
       throw missing(at);
     }
     let leads = real.get(at);
@@ -90,7 +77,7 @@ const viewOf = (roots: readonly string[]): View => {
       leads = fs.realpathSync(at);
       real.set(at, leads);
     }
-    if (!insideOf(roots, leads)) {
+    if (!isInside(roots, leads)) {
       throw missing(at);
     }
     return at;
@@ -150,13 +137,13 @@ const viewOf = (roots: readonly string[]): View => {
     bytes,
     readJson: (file) => {
       const text = read(file);
-      return text === undefined ? undefined : jsonOf(text);
+      return text === undefined ? undefined : parseJson(text);
     },
   };
 };
 
 /** Imports resolved, and the files they resolve to read, inside one view. */
-export interface ViewedResolver {
+export interface ScopedResolver {
   /** What `source`, imported from folder `from` the way `kind` says, is. */
   readonly resolve: (
     source: string,
@@ -176,11 +163,11 @@ export interface ViewedResolver {
  * Rolldown resolves for a page or a Worker, both built for browsers; and
  * reads what they resolve to through the same view.
  */
-export const viewedResolver = (
+export const scopedResolver = (
   target: BuildTarget,
   roots: readonly string[]
-): ViewedResolver => {
-  const { fileSystem, read, bytes, readJson } = viewOf(roots);
+): ScopedResolver => {
+  const { fileSystem, read, bytes, readJson } = scopedView(roots);
   const resolverOf = (
     kind: ImportKind
   ): ReturnType<typeof ResolverFactory.createResolver> =>
@@ -200,7 +187,7 @@ export const viewedResolver = (
     import: resolverOf("import"),
     require: resolverOf("require"),
   };
-  const resolve: ViewedResolver["resolve"] = (source, from, kind) => {
+  const resolve: ScopedResolver["resolve"] = (source, from, kind) => {
     // Answered as it is called: its file system's calls are synchronous.
     const answered: { resolution?: Resolution } = {};
     // A package.json the resolver can't walk (nested past its stack) is

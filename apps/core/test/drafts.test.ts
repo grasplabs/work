@@ -3,7 +3,7 @@ import { readOnlyRevision } from "@grasp-os/shared/chat";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -525,7 +525,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         refusedBy: ["design/no-unknown-classes"],
         revision: readOnlyRevision,
         own: true,
-        socket: frameSocketClosed.noBuild,
+        socket: frameSocketCloseCodes.noBuild,
       },
       missing: "draft.checkpoint_not_found",
     });
@@ -563,7 +563,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       revision: readOnlyRevision,
       released: true,
       differs: true,
-      socket: frameSocketClosed.noBuild,
+      socket: frameSocketCloseCodes.noBuild,
       missing: "app.version_not_found",
     });
   });

@@ -1,5 +1,3 @@
-import { pageRuleNames } from "./page-rules.ts";
-
 /**
  * A problem the compiler found in an App's files, for whoever fixes them
  * (usually an agent). Errors fail the build; warnings don't.
@@ -23,16 +21,22 @@ export interface Diagnostic {
   fix?: string;
 }
 
+/** Where in a file a diagnostic points. */
+export interface Location {
+  file?: string;
+  line?: number;
+  column?: number;
+}
+
+/** An error, which fails the build. */
+export const errorDiagnostic = (
+  rule: string,
+  message: string,
+  at: Location = {}
+): Diagnostic => ({ ...at, rule, severity: "error", message });
+
 export const isError = (diagnostic: Diagnostic): boolean =>
   diagnostic.severity === "error";
-
-/**
- * Whether `rule` is the design system's: a check of the classes a page
- * writes (classes.ts), or one of the pages' own lint rules
- * (page-rules.ts).
- */
-export const isDesignRule = (rule: string): boolean =>
-  rule.startsWith("design/") || pageRuleNames.has(rule);
 
 /** What TypeScript names its diagnostics by: `TS` and its code. */
 const typeCode = /^TS\d+$/u;
@@ -49,7 +53,7 @@ const typeCode = /^TS\d+$/u;
  * pragma), so every element of it is typed against a runtime it never
  * gets: the refusal says what to fix.
  */
-export const together = (
+export const mergeDiagnostics = (
   first: readonly Diagnostic[],
   then: readonly Diagnostic[],
   unparsed: ReadonlySet<string>,

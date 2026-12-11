@@ -12,7 +12,7 @@
  * stops part-way, which stops the source. The save is waited for with
  * `waitUntil`, past the answer.
  */
-export const savedAsPassed = ({
+export const streamAndSave = ({
   source,
   length,
   who,

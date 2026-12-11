@@ -115,10 +115,10 @@ export const pageLiveProtocol = "grasp-frame";
  * read-only preview, which calls nothing); its person asked the App's
  * pages more than they may (`pageLimits.requests`), each connection
  * counted as one request. The last three are refusals
- * (`frameSocketRefusals`); the first two of them are for good, and the
+ * (`frameSocketErrorCodes`); the first two of them are for good, and the
  * frame never connects again.
  */
-export const frameSocketClosed = {
+export const frameSocketCloseCodes = {
   sessionEnded: 4401,
   sessionExpired: 4410,
   refused: 4403,
@@ -128,14 +128,14 @@ export const frameSocketClosed = {
 
 /**
  * The refusal each close of a frame's socket for a refusal stands for
- * (`frameSocketClosed`), by its code: what the same refusal of one of the
+ * (`frameSocketCloseCodes`), by its code: what the same refusal of one of the
  * frame's requests answers (core's app-hosts.ts). Its message is the
  * close's reason.
  */
-export const frameSocketRefusals: Readonly<Record<number, string>> = {
-  [frameSocketClosed.refused]: "request.forbidden",
-  [frameSocketClosed.noBuild]: "app.preview_outdated",
-  [frameSocketClosed.rateLimited]: "page.rate_limited",
+export const frameSocketErrorCodes: Readonly<Record<number, string>> = {
+  [frameSocketCloseCodes.refused]: "request.forbidden",
+  [frameSocketCloseCodes.noBuild]: "app.preview_outdated",
+  [frameSocketCloseCodes.rateLimited]: "page.rate_limited",
 };
 
 /** Where core serves a page's modules to its frame on the App's address, each by its hash. */

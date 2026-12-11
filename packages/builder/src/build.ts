@@ -24,12 +24,12 @@ import path from "node:path";
 import { isLockEntry } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
-import { bundled } from "./bundle.ts";
+import { bundleEntries } from "./bundle.ts";
 import { buildRequestSchema, typesRequestSchema } from "./protocol.ts";
 import { tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
-import { codeOf, isSystemError, StoreError, storeAt } from "./store.ts";
-import { packageTypes } from "./types.ts";
+import { codeOf, isSystemError, StoreError, createStore } from "./store.ts";
+import { collectTypes } from "./types.ts";
 
 /** What the server hands a build's process: the request, its folder, where packages come from, its limits. */
 export const buildTaskSchema = z.strictObject({
@@ -78,17 +78,17 @@ const headLine = (head: unknown): string => `${JSON.stringify(head)}\n`;
 const tooLargeCodes = new Set(["ENOSPC", "EDQUOT", "ENOMEM"]);
 
 /** `task` built: its answer, or why it can't be made (above). */
-export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
+export const runBuild = async (task: BuildTask): Promise<BuildAnswer> => {
   const { dir, packagesUrl, limits, request } = task;
-  const store = storeAt(dir, packagesUrl, limits, request.kind);
+  const store = createStore(dir, packagesUrl, limits, request.kind);
   const { downloads } = store;
   try {
     if (request.kind === "build") {
-      const appDir = await store.laidOut(request.lock);
+      const appDir = await store.install(request.lock);
       const entries = Object.entries(request.imports)
         .filter(([entry]) => isLockEntry(request.lock, entry))
         .toSorted(([a], [b]) => (a < b ? -1 : 1));
-      const { manifest, files, tooLarge, bundles } = await bundled(
+      const { manifest, files, tooLarge, bundles } = await bundleEntries(
         appDir,
         request.target,
         entries,
@@ -112,7 +112,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
     const { lock, types } = request;
     // The lock and its types lock as one, a types-only version that is
     // refused left out (types.ts counts it missing).
-    const complete = await store.fetchedAll(
+    const complete = await store.fetchAll(
       {
         ...lock,
         direct: { ...types.direct, ...lock.direct },
@@ -124,7 +124,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         )
       )
     );
-    const { head, object } = await packageTypes(store, lock, types);
+    const { head, object } = await collectTypes(store, lock, types);
     await writeFile(answerFile(dir), [headLine(head), ...object]);
     return {
       status: 200,

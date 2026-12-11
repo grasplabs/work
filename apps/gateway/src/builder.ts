@@ -1,4 +1,8 @@
-import { answerLengthHeader, requestOf } from "@grasp-os/builder/protocol";
+import {
+  answerLengthHeader,
+  requestOf,
+  versionHeader,
+} from "@grasp-os/builder/protocol";
 import type { BuilderRequest } from "@grasp-os/builder/protocol";
 import { builderLimits } from "@grasp-os/builder/settings";
 import { clientIdPattern } from "@grasp-os/shared/client-secrets";
@@ -10,7 +14,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { cacheableHeader } from "./builder-instance.ts";
 import type { BuilderInstance } from "./builder-instance.ts";
-import { savedAsPassed } from "./saved-stream.ts";
+import { streamAndSave } from "./saved-stream.ts";
 
 // The gateway's package builder: the one program that bundles an App's
 // approved npm packages (packages/builder), in a container. A hosted
@@ -74,10 +78,10 @@ const organizationOf = (props: unknown): string | undefined => {
     : undefined;
 };
 
-const refused = (status: number, error: string): Response =>
+const errorResponse = (status: number, error: string): Response =>
   Response.json({ error }, { status });
 
-const unavailable = (status = 503): Response =>
+const unavailableResponse = (status = 503): Response =>
   Response.json({ unavailable: true }, { status });
 
 /** The key builder `version`'s answer to `request` at `pathname` is kept under (above). */
@@ -110,16 +114,16 @@ const readRequest = async (
         : await readAtMost(stream, builderLimits.requestBytes);
   } catch {
     // Its body didn't arrive in time: may pass.
-    return unavailable();
+    return unavailableResponse();
   }
   if (bytes === undefined) {
-    return refused(413, "The request is too large.");
+    return errorResponse(413, "The request is too large.");
   }
   let body: unknown;
   try {
     body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    return refused(400, "The request isn't JSON.");
+    return errorResponse(400, "The request isn't JSON.");
   }
   const read = requestOf(pathname, body);
   return "request" in read
@@ -128,7 +132,7 @@ const readRequest = async (
         key: await keyOf(version, pathname, read.request),
         bytes,
       }
-    : refused(400, read.error);
+    : errorResponse(400, read.error);
 };
 
 export class Builder extends WorkerEntrypoint<BuilderEnv> {
@@ -140,18 +144,18 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     const { pathname } = new URL(request.url);
     const asked = `${request.method} ${pathname}`;
     if (!["GET /version", "POST /build", "POST /types"].includes(asked)) {
-      return refused(404, "Not found.");
+      return errorResponse(404, "Not found.");
     }
     const organization = organizationOf(Reflect.get(this.ctx, "props"));
     if (organization === undefined) {
-      return refused(403, "Not a builder here.");
+      return errorResponse(403, "Not a builder here.");
     }
     // The gateway's own setting: core asks again once it's deployed with it.
     const version = this.env.BUILDER_VERSION;
     if (version === undefined || version === "") {
       await request.body?.cancel();
       log.error("gateway.builder_no_version", { organization });
-      return unavailable();
+      return unavailableResponse();
     }
     if (asked === "GET /version") {
       return Response.json({ version });
@@ -170,7 +174,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
       return new Response(kept.body, {
         headers: {
           "content-type": "application/octet-stream",
-          "x-builder-version": version,
+          [versionHeader]: version,
         },
       });
     }
@@ -179,7 +183,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     });
     if (!success) {
       log.warn("gateway.build_limited", { organization });
-      return unavailable(429);
+      return unavailableResponse(429);
     }
     const builders =
       this.env.DURABLE_OBJECT_JURISDICTION === "none"
@@ -201,7 +205,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
       );
     } catch {
       // Its object reset: may pass.
-      return unavailable();
+      return unavailableResponse();
     }
     const length = Number(answer.headers.get(answerLengthHeader));
     const cacheable =
@@ -211,7 +215,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
       length > 0;
     const passed = new Response(
       cacheable && answer.body !== null
-        ? savedAsPassed({
+        ? streamAndSave({
             source: answer.body,
             length,
             who: "The builder",
@@ -227,7 +231,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     );
     passed.headers.delete(cacheableHeader);
     passed.headers.delete(answerLengthHeader);
-    passed.headers.set("x-builder-version", version);
+    passed.headers.set(versionHeader, version);
     return passed;
   }
 

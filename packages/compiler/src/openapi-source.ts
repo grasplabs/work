@@ -242,7 +242,7 @@ export interface GenerateOptions {
 }
 
 /** A spec's tools as source; `url` is the address it was read from. */
-export const sourceOf = (
+const sourceOf = (
   spec: Spec,
   url: string,
   { scheme, reach = "others" }: GenerateOptions = {}

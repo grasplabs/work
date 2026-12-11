@@ -15,7 +15,7 @@ import {
   metadataBudgetBytes,
   metadataCacheKey,
   metadataCacheName,
-  metadataKeptBytes,
+  maxMetadataBytes,
   metadataReadBytes,
 } from "../src/npm.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
@@ -818,12 +818,12 @@ describe("reading large metadata", () => {
   });
 
   it("refuses as too large a package that would keep more than one may, and cancels the rest", async () => {
-    // Each version lists 200 dependencies: past `metadataKeptBytes`
+    // Each version lists 200 dependencies: past `maxMetadataBytes`
     // well before the last.
     const dependencies = Object.fromEntries(
       Array.from({ length: 200 }, (_, at) => [`dependency-${at}`, "^1.0.0"])
     );
-    const count = Math.ceil(metadataKeptBytes / 16_000) * 2;
+    const count = Math.ceil(maxMetadataBytes / 16_000) * 2;
     const answer = packumentStream("wide", count, () => ({ dependencies }));
     registry.override("/wide", answer.respond);
     const said = await outcome(connect.npmMetadata("wide"));

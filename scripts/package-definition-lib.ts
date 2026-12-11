@@ -709,7 +709,7 @@ const planVendored = (
 const compilerSource = "packages/compiler/src";
 const checkFiles = {
   "grasp/check.ts": "standalone-check.ts",
-  "grasp/steering.ts": "steering.ts",
+  "grasp/directives.ts": "directives.ts",
 } as const;
 
 /** Server code as spec 8 lays it out, as the platform's check reads it. */

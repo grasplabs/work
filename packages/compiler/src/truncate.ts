@@ -6,7 +6,7 @@
 // whole, so two that differ only in what was cut don't read the same.
 
 /** The longest piece of a spec's or a connector's text a message repeats. */
-export const quotedMaxLength = 120;
+const maxQuoteLength = 120;
 
 /** The largest prime below 2³², which a digest is taken modulo. */
 const digestModulus = 4_294_967_291;
@@ -29,7 +29,7 @@ const digestOf = (text: string): string => {
  * around an ellipsis and the digest of the whole, never splitting a
  * character in two: at most `max` units in all.
  */
-export const shortened = (text: string, max = quotedMaxLength): string => {
+export const truncate = (text: string, max = maxQuoteLength): string => {
   if (text.length <= max) {
     return text;
   }

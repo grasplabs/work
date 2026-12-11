@@ -41,6 +41,7 @@ import { bundleAsync, transform } from "lightningcss";
 import type { Plugin, PluginContext } from "rolldown";
 import { parseSync } from "rolldown/utils";
 
+import { field } from "./json.ts";
 import { emptyPrefix } from "./plugin.ts";
 import type { graspPlugin } from "./plugin.ts";
 import type { BuildTarget } from "./settings.ts";
@@ -83,7 +84,7 @@ const kindOf = (type: string): string => {
  * such a file on an App's server. One sentence, `who` being what imports
  * it (an entry, or a package's file).
  */
-export const fileRefusal = (
+export const fileTypeError = (
   who: string,
   file: string,
   target: BuildTarget
@@ -186,12 +187,6 @@ interface Bundled {
   code: string;
   urls: PointedAt[];
 }
-
-/** `value[key]` where `value` is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
 
 /** The text a string literal or a template without expressions holds: none for any other node. */
 const literalText = (node: unknown): string | undefined => {
@@ -331,7 +326,7 @@ export const assetsPlugin = (
    * `at`, what `specifier`, an `@import` of the stylesheet `from`, names:
    * a stylesheet, or a file a browser field maps to nothing. Anything else
    * is refused, kept in `refusals` before it throws (a document or a
-   * native addon as any import of one is, `fileRefusal`), never read as
+   * native addon as any import of one is, `fileTypeError`), never read as
    * CSS.
    */
   const stylesheetAt = (
@@ -343,7 +338,7 @@ export const assetsPlugin = (
       return at;
     }
     const refusal =
-      fileRefusal(shown(at), at, target) ??
+      fileTypeError(shown(at), at, target) ??
       (assetTypeOf(at) === "css"
         ? undefined
         : `${shown(from)} imports ${specifier}, which isn't a stylesheet.`);
@@ -454,7 +449,7 @@ export const assetsPlugin = (
         if (!path.isAbsolute(id)) {
           return null;
         }
-        const refusal = fileRefusal(shown(id), id, target);
+        const refusal = fileTypeError(shown(id), id, target);
         if (refusal !== undefined) {
           return refuse(this, refusal);
         }

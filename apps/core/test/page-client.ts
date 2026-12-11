@@ -2,7 +2,7 @@ import type { FunctionReference, ReferenceKind } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import type { GraspError } from "@grasp-os/runtime/page";
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -94,7 +94,7 @@ export type FrameSocket = Awaited<ReturnType<typeof frameSocket>>;
  * query. A call whose socket broke under it rejects with no code, as an
  * answer lost; the next call goes over a socket opened again, as the
  * runtime connects again, and so does every query followed from then on.
- * A socket closed as the session ended (`frameSocketClosed.sessionEnded`)
+ * A socket closed as the session ended (`frameSocketCloseCodes.sessionEnded`)
  * has the runtime renew its cookie through Grasp's page first, which in
  * these tests ends only with the person's session or access at Grasp, so
  * the renewal is refused: the next call is refused as signed out. Each
@@ -111,7 +111,7 @@ export const pageTransport = (
   const open = async (): Promise<FrameSocket> => {
     const opened = await connect();
     void (async () => {
-      ended ||= (await opened.closed) === frameSocketClosed.sessionEnded;
+      ended ||= (await opened.closed) === frameSocketCloseCodes.sessionEnded;
     })();
     return opened;
   };

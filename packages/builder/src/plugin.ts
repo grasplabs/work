@@ -32,9 +32,10 @@ import type {
   ResolvedId,
 } from "rolldown";
 
+import { parseJson } from "./json.ts";
 import type { BuildTarget } from "./settings.ts";
-import { jsonOf, viewedResolver } from "./view.ts";
-import type { ViewedResolver } from "./view.ts";
+import { scopedResolver } from "./view.ts";
+import type { ScopedResolver } from "./view.ts";
 
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
 const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
@@ -203,9 +204,9 @@ export interface ResolvedFile {
   readonly manifest: () => unknown;
 }
 
-/** The plugin for a build in the lock laid out at `lockDir` (store.ts), for `target`; the file each module it resolved is; and a file read as a module of the layout reads it. */
+/** The plugin for a build in the lock installed at `installDir` (store.ts), for `target`; the file each module it resolved is; and a file read as a module of the layout reads it. */
 export const graspPlugin = (
-  laidOut: string,
+  installDir: string,
   target: BuildTarget,
   refusals: string[]
 ): {
@@ -223,7 +224,7 @@ export const graspPlugin = (
   };
 } => {
   // As Rolldown names modules: by their real paths.
-  const lockDir = realpathSync(laidOut);
+  const lockDir = realpathSync(installDir);
   /** The version (`name@version`) whose files `id` is one of, if any: its name, folder, and the `node_modules` its lock edges are in. */
   const versionOf = (
     id: string | undefined
@@ -246,17 +247,17 @@ export const graspPlugin = (
         };
   };
   /** The view each version (by key) resolves in, and the App's: its own folder of the layout and its lock edges'. */
-  const resolvers = new Map<string, ViewedResolver>();
+  const resolvers = new Map<string, ScopedResolver>();
   /** The file each module an import resolved to is, by the module's id: its path. */
   const resolvedFiles = new Map<string, ResolvedFile>();
   const resolverFor = (
     from: { key: string; modules: string } | undefined
-  ): ViewedResolver => {
+  ): ScopedResolver => {
     const key = from?.key ?? "";
     const modules = from?.modules ?? path.join(lockDir, "app", "node_modules");
     let resolver = resolvers.get(key);
     if (resolver === undefined) {
-      resolver = viewedResolver(target, [modules, ...edgesOf(modules)]);
+      resolver = scopedResolver(target, [modules, ...edgesOf(modules)]);
       resolvers.set(key, resolver);
     }
     return resolver;
@@ -317,7 +318,7 @@ export const graspPlugin = (
       manifest: () =>
         resolved.packageJsonPath === undefined
           ? undefined
-          : jsonOf(readFileSync(resolved.packageJsonPath, "utf-8")),
+          : parseJson(readFileSync(resolved.packageJsonPath, "utf-8")),
     });
     return resolved;
   };

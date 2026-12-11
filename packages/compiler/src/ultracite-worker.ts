@@ -16,7 +16,7 @@ import { ultraciteOf } from "./ultracite.ts";
 /** Made once per isolate, on its first call: oxc keeps nothing of a file. */
 let ultracite: ReturnType<typeof ultraciteOf> | undefined;
 
-const ultraciteHere = () => {
+const getUltracite = () => {
   ultracite ??= ultraciteOf(oxcWasm, config);
   return ultracite;
 };
@@ -30,7 +30,7 @@ export default class UltraciteLinter extends WorkerEntrypoint {
    */
   tidy(files: Record<string, string>): Record<string, string | null> {
     assertNoBindings(this.env, this.ctx.props, "Ultracite's lint");
-    return ultraciteHere().tidy(files);
+    return getUltracite().tidy(files);
   }
 
   /**
@@ -42,6 +42,6 @@ export default class UltraciteLinter extends WorkerEntrypoint {
    */
   lint(files: Record<string, string>): Record<string, Diagnostic[]> {
     assertNoBindings(this.env, this.ctx.props, "Ultracite's lint");
-    return ultraciteHere().lintCode(files);
+    return getUltracite().lintCode(files);
   }
 }

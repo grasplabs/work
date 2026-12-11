@@ -6,6 +6,7 @@
 // The spec is read in the spec reader alone (connector-spec.ts), never in
 // core: core hands it over as bytes and reads none of it.
 
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 
 /**
@@ -23,27 +24,23 @@ export const connectorFileProblems = (
 ): Diagnostic[] => [
   ...Object.keys(files)
     .filter((path) => !connectorPath.test(path))
-    .map((file): Diagnostic => ({
-      file,
-      rule: "files",
-      severity: "error",
-      message:
+    .map((file) =>
+      errorDiagnostic(
+        "files",
         "A connector's files are TypeScript (.ts, not .d.ts), each by a path within its folder.",
-    })),
+        { file }
+      )
+    ),
   ...(Object.hasOwn(files, entry)
     ? []
     : [
-        {
-          rule: "files",
-          severity: "error" as const,
-          message: `Its entry, ${entry}, isn't among its files.`,
-        },
+        errorDiagnostic("files", `Its entry, ${entry}, isn't among its files.`),
       ]),
 ];
 
 /** What the `connector` target refused, as diagnostics. */
 export const buildDiagnostics = (refusals: readonly string[]): Diagnostic[] =>
-  refusals.map((message) => ({ rule: "build", severity: "error", message }));
+  refusals.map((message) => errorDiagnostic("build", message));
 
 /** The largest spec read: the largest public ones are about 7 MB. */
 export const specMaxBytes = 16 * 1024 * 1024;
@@ -61,7 +58,7 @@ export const answerListMax = 50;
 /**
  * The longest label, reason or message the spec reader answers. Each
  * piece of a spec's or a connector's text in one is cut shorter still
- * (shortened.ts); this bounds the whole.
+ * (truncate.ts); this bounds the whole.
  */
 export const answerTextMaxLength = 2000;
 
@@ -69,8 +66,8 @@ export const answerTextMaxLength = 2000;
 export const specPart = "spec";
 
 /** An operation a spec has and no tool is made from, as an answer names it. */
-export interface AnsweredSkip {
-  /** Its method and path, the path cut where it is long (shortened.ts). */
+interface AnsweredSkip {
+  /** Its method and path, the path cut where it is long (truncate.ts). */
   readonly operation: string;
   readonly reason: string;
 }

@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { text as textFrom } from "node:stream/consumers";
 
-import { buildTaskSchema, builtFor } from "./build.ts";
+import { buildTaskSchema, runBuild } from "./build.ts";
 
 // The first the kernel kills when the machine runs out of memory, never
 // the server that answers for it (main.ts). Raising it takes no right.
@@ -18,7 +18,7 @@ try {
 }
 
 const task = buildTaskSchema.parse(JSON.parse(await textFrom(process.stdin)));
-const answer = await builtFor(task);
+const answer = await runBuild(task);
 
 // Done once its answer is out: nothing left running can turn the answer
 // into a stopped process.

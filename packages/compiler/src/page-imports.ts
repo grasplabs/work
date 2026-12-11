@@ -10,7 +10,7 @@ import { oxc } from "./oxc.ts";
 // build's to check, against the kit.
 
 /** An import of a page the build refuses, and why. */
-export interface PageImportRefusal {
+interface PageImportRefusal {
   readonly line: number | undefined;
   readonly message: string;
 }

@@ -9,7 +9,7 @@ import { log } from "@grasp-os/shared/log";
 import { npmTarballPath } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-import { savedAsPassed } from "./saved-stream.ts";
+import { streamAndSave } from "./saved-stream.ts";
 
 // The package builder's one way out of its container (builder.ts): npm
 // tarballs by their name, version and integrity, from the `PACKAGES`
@@ -113,7 +113,7 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
     // unpacks a byte, is the gate. A body shorter than the registry said
     // ends the builder's copy with an error (the registry's, now), never
     // as a short download it would refuse for good.
-    const passed = savedAsPassed({
+    const passed = streamAndSave({
       source: fetched.body,
       length,
       who: "The registry",

@@ -65,10 +65,11 @@ import {
   assetFileName,
   assetsPlugin,
   assetTypeOf,
-  fileRefusal as kindRefusal,
+  fileTypeError,
   stylesheetClasses,
   stylesheetFileName,
 } from "./assets.ts";
+import { field } from "./json.ts";
 import { graspPlugin } from "./plugin.ts";
 import type { ResolvedFile } from "./plugin.ts";
 import { tooLargeToBuild } from "./settings.ts";
@@ -117,12 +118,6 @@ const entryModuleOf = (
   ].join("\n");
 };
 
-/** `value[key]` where `value` is an object, else undefined. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, key)
-    : undefined;
-
 /**
  * Whether the file an import resolved to (`found`) is CommonJS, as
  * Rolldown tells (its `ModuleInfo.inputFormat`): by its extension, then
@@ -159,13 +154,13 @@ const isCommonJs = (found: ResolvedFile): boolean => {
  * error's `code`), a JSON file that isn't valid JSON. One sentence each,
  * in place of Rolldown's words.
  */
-const fileRefusal = (
+const fileError = (
   entry: string,
   file: string,
   target: BuildTarget,
   code?: unknown
 ): string | undefined =>
-  kindRefusal(entry, file, target) ??
+  fileTypeError(entry, file, target) ??
   (code === "JSON_PARSE" && file.endsWith(".json")
     ? `${entry} isn't valid JSON, so an App can't import it.`
     : undefined);
@@ -508,7 +503,7 @@ const bundleOnce = async (
         if (found !== undefined) {
           fileOf.set(entry, found.file);
         }
-        const refusal = fileRefusal(entry, fileOf.get(entry) ?? "", target);
+        const refusal = fileError(entry, fileOf.get(entry) ?? "", target);
         if (refusal !== undefined) {
           refusals.push(refusal);
           return this.error(refusal);
@@ -603,7 +598,7 @@ const bundleOnce = async (
       entries.map(([entry]) => entry),
       { commonJs, whole }
     );
-    // A page's file past what one may be: its entry refused (`bundled`).
+    // A page's file past what one may be: its entry refused (`bundleEntries`).
     if (
       target === "browser" &&
       built.files.some(({ file }) => file.size > limits.fileBytes)
@@ -662,12 +657,7 @@ const bundleOnce = async (
     const alone =
       only === undefined || others.length > 0
         ? undefined
-        : fileRefusal(
-            only,
-            fileOf.get(only) ?? "",
-            target,
-            field(first, "code")
-          );
+        : fileError(only, fileOf.get(only) ?? "", target, field(first, "code"));
     // Rolldown's own words otherwise: their first line, without where
     // the builder works.
     const said = withoutWorkDir(
@@ -895,7 +885,7 @@ const builtEach = async (
  * (`tooLargeSentence`), the others as too large together
  * (`tooLargeTogetherSentence`).
  */
-export const bundled = async (
+export const bundleEntries = async (
   appDir: string,
   target: BuildTarget,
   entries: readonly (readonly [string, readonly string[]])[],

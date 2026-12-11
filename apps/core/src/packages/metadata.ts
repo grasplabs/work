@@ -18,7 +18,7 @@ import type { RangeMatcher } from "./pick.ts";
  * read ahead. A packument is tens of MiB in the registry, but connect
  * pares it as it reads it, each read within a share of its 40 MiB budget
  * that grows to 4 MiB as the answer is read, and answers at most its
- * `metadataKeptBytes` (24 MiB as it counts, which V8 holds in about
+ * `maxMetadataBytes` (24 MiB as it counts, which V8 holds in about
  * half that): Next.js's, the largest measured, holds 7 MiB, most a few
  * KiB. Three at once are 12 MiB of that budget, so two resolutions at
  * once stay within it; and an answer read ahead is held here uncounted

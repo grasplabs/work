@@ -13,7 +13,7 @@ import { packageBuilderContract } from "@grasp-os/shared/packages";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
-import { ownSources, sourcesOf } from "../src/serve.ts";
+import { builderSources, sourcesOf } from "../src/serve.ts";
 
 // The builder outside its container (src/serve.ts): the version it
 // answers, which core keeps what it made under, and the process it runs
@@ -35,7 +35,7 @@ const versionOfAStart = (): string =>
     [
       "--input-type=module",
       "-e",
-      `const { ownVersion } = await import(${JSON.stringify(serveModule)}); process.stdout.write(ownVersion());`,
+      `const { builderVersion } = await import(${JSON.stringify(serveModule)}); process.stdout.write(builderVersion());`,
     ],
     { encoding: "utf-8" }
   );
@@ -46,7 +46,7 @@ describe("the builder's version outside its container", () => {
   });
 
   it("covers the shared modules the builder reaches through their own imports, the modules standing in for Node.js's, and only files", () => {
-    const names = ownSources().map(([name]) => name);
+    const names = builderSources().map(([name]) => name);
 
     expect(names).toStrictEqual(
       expect.arrayContaining([

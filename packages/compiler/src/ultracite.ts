@@ -20,17 +20,18 @@
 import { appLimits } from "@grasp-os/shared/app-limits";
 
 import type { UltraciteConfig } from "../ultracite-config.ts";
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { isLintedCode } from "./inputs.ts";
 import { oxcOf } from "./oxc.ts";
 import type { Finding } from "./oxc.ts";
 
-export interface Ultracite {
+interface Ultracite {
   /**
    * `files` (by path in the App), their TypeScript tidied, the rest as
    * they are; null for a file to keep as written, which `tidy` couldn't
    * take, or whose tidied text is past the App's file limit or the
-   * answer's (`tidiedCharacters`).
+   * answer's (`maxTidyChars`).
    */
   tidy: (files: Record<string, string>) => Record<string, string | null>;
   /**
@@ -48,7 +49,7 @@ export interface Ultracite {
  * 32 MiB. oxfmt can make a file far larger than it was (an array nested
  * 500 deep, 1 kB written, is half a megabyte formatted).
  */
-const tidiedCharacters = 8_000_000;
+const maxTidyChars = 8_000_000;
 
 /**
  * What a file oxc.wasm couldn't lint says: an error, so a draft never
@@ -57,13 +58,12 @@ const tidiedCharacters = 8_000_000;
  * branches (the React Compiler's analysis recurses on each), which native
  * oxlint, with a far larger stack, still reads.
  */
-const unlintable = (file: string): Diagnostic => ({
-  file,
-  rule: "lint",
-  severity: "error",
-  message:
+const lintFailure = (file: string): Diagnostic =>
+  errorDiagnostic(
+    "lint",
     "Ultracite's lint ran out of room on this file: split this page into components, or the file into smaller ones, and flatten anything nested hundreds deep.",
-});
+    { file }
+  );
 
 const diagnosticOf = (
   file: string,
@@ -85,7 +85,7 @@ export const ultraciteOf = (
 ): Ultracite => {
   const oxc = oxcOf(module, config);
   /** `source` tidied, or null to keep it as written. */
-  const tidied = (path: string, source: string): string | null => {
+  const tidyFile = (path: string, source: string): string | null => {
     try {
       const text = oxc.tidy(path, source);
       return text.length > appLimits.fileLength ? null : text;
@@ -93,29 +93,29 @@ export const ultraciteOf = (
       return null;
     }
   };
-  const linted = (path: string, source: string): Diagnostic[] => {
+  const lintFile = (path: string, source: string): Diagnostic[] => {
     try {
       return (oxc.lint(path, source) ?? [])
         .toSorted((a, b) => a.line - b.line || a.column - b.column)
         .map((finding) => diagnosticOf(path, finding));
     } catch {
-      return [unlintable(path)];
+      return [lintFailure(path)];
     }
   };
   return {
     tidy: (files) => {
-      let answered = 0;
+      let totalChars = 0;
       return Object.fromEntries(
         Object.entries(files).map(([path, source]) => {
           if (!isLintedCode(path)) {
-            answered += source.length;
+            totalChars += source.length;
             return [path, source];
           }
-          const text = tidied(path, source);
-          if (text === null || answered + text.length > tidiedCharacters) {
+          const text = tidyFile(path, source);
+          if (text === null || totalChars + text.length > maxTidyChars) {
             return [path, null];
           }
-          answered += text.length;
+          totalChars += text.length;
           return [path, text];
         })
       );
@@ -124,7 +124,7 @@ export const ultraciteOf = (
       Object.fromEntries(
         Object.entries(files)
           .filter(([path]) => isLintedCode(path))
-          .map(([path, source]) => [path, linted(path, source)])
+          .map(([path, source]) => [path, lintFile(path, source)])
       ),
   };
 };

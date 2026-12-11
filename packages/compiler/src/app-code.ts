@@ -422,7 +422,7 @@ export const isRelative = (specifier: string): boolean =>
  * a kind of file may import its own rules say (`platformImports`, the
  * kit's page imports).
  */
-export const sdkEntries = [
+const sdkEntries = [
   "@grasp-os/sdk",
   "@grasp-os/sdk/server",
   "@grasp-os/sdk/react",

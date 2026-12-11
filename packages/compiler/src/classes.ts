@@ -26,6 +26,7 @@ import { __unstable__loadDesignSystem } from "tailwindcss";
 
 import kit from "#kit";
 
+import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { kitStylesheet, ownEntry } from "./kit.ts";
 import { child, children, walk } from "./syntax.ts";
@@ -544,10 +545,7 @@ const problemsOf = (
 ): Diagnostic[] => {
   const at = { file, line: site.line, column: site.column };
   const error = (rule: string, message: string, fix?: string): Diagnostic => ({
-    ...at,
-    rule,
-    severity: "error",
-    message,
+    ...errorDiagnostic(rule, message, at),
     ...(fix === undefined ? {} : { fix }),
   });
   const { name } = site;
@@ -579,7 +577,7 @@ const problemsOf = (
 };
 
 /** What one build's checks of its files' classes share. */
-export interface ClassCheck {
+interface ClassCheck {
   /**
    * The unknown classes the build looked for the nearest known class of
    * (`suggestedPerBuild`), one set for all its files.
@@ -605,14 +603,12 @@ export const classProblems = async (
   check: ClassCheck
 ): Promise<Diagnostic[]> => {
   const found: Diagnostic[] = sites.styles.map(
-    ({ line, column, component: { name, module } }) => ({
-      file,
-      line,
-      column,
-      rule: "design/no-restyle",
-      severity: "error",
-      message: `An inline style is not allowed on <${name}>: <${name}> owns its look. ${variantsText(module)} Place it with layout classes (margin, size, position, flex and grid placement); put an inline style on an element around it. ${designNote}`,
-    })
+    ({ line, column, component: { name, module } }) =>
+      errorDiagnostic(
+        "design/no-restyle",
+        `An inline style is not allowed on <${name}>: <${name}> owns its look. ${variantsText(module)} Place it with layout classes (margin, size, position, flex and grid placement); put an inline style on an element around it. ${designNote}`,
+        { file, line, column }
+      )
   );
   if (sites.classes.length === 0) {
     return found;
@@ -652,14 +648,13 @@ export const classProblems = async (
     }
   }
   if (next !== undefined) {
-    found.push({
-      file,
-      line: next.line,
-      column: next.column,
-      rule: "design/no-unknown-classes",
-      severity: "error",
-      message: `And ${unknown - unknownPerFile} more classes in this file that the kit's Tailwind doesn't know, so no CSS is generated for them.`,
-    });
+    found.push(
+      errorDiagnostic(
+        "design/no-unknown-classes",
+        `And ${unknown - unknownPerFile} more classes in this file that the kit's Tailwind doesn't know, so no CSS is generated for them.`,
+        { file, line: next.line, column: next.column }
+      )
+    );
   }
   return found;
 };
