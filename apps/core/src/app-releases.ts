@@ -1563,13 +1563,13 @@ const builtPages = async (
 const pagesArtifacts = async (pages: BuiltPage): Promise<Artifact[]> => {
   const { kitCode, modules, ...own } = pages.code;
   const chunks = await Promise.all(
-    Object.entries(modules).map(
-      async ([name, code]) =>
-        [
-          name,
-          await artifactOf(sealedChunkPath(own.addresses[name] ?? ""), code),
-        ] as const
-    )
+    Object.entries(modules).map(async ([name, code]) => {
+      const address = own.addresses[name];
+      if (address === undefined) {
+        throw new Error(`Bundled page module ${name} is missing its address.`);
+      }
+      return [name, await artifactOf(sealedChunkPath(address), code)] as const;
+    })
   );
   const sealed: SealedPages = {
     ...own,

@@ -640,7 +640,6 @@ describe(
       await env.FILES.put(packagesManifest, "{}");
       await stageFrame(env, artifact, code, {
         app,
-
         packagesManifest,
       });
       const opened = async (): Promise<LoadedFrame> =>
@@ -897,7 +896,6 @@ describe(
       await env.FILES.put(packagesManifest, "{}");
       await stageFrame(env, artifact, code, {
         app,
-
         packagesManifest,
       });
       const status = async (name: string): Promise<number | undefined> => {

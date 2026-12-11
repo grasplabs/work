@@ -1549,6 +1549,53 @@ const standingKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
     from.asset?.paths ?? null,
   ]);
 
+/** Reads caller and/or file standing in one D1 batch, returning `"refused"` if the caller may not act. */
+const readGateStanding = async (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  at: { app: AppId; draft: boolean },
+  from: ServedFrom | undefined,
+  known: { caller: boolean; standing: boolean }
+): Promise<Standing | "refused"> => {
+  const db = drizzle(env.DB);
+  if (from === undefined || known.standing) {
+    const rows = await db.batch(callerReads(env, db, caller, at.app));
+    return typeof (await callerFrom(env, caller, at, rows)) === "object"
+      ? "served"
+      : "refused";
+  }
+  if (known.caller) {
+    return standingOf(await servedStandingRead(db, at.app, from));
+  }
+  const [read, ...rows] = await db.batch([
+    servedStandingRead(db, at.app, from),
+    ...callerReads(env, db, caller, at.app),
+  ]);
+  if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
+    return "refused";
+  }
+  return standingOf(read);
+};
+
+/** Records passing caller/standing checks and flags callers who probed an unserved published asset. */
+const recordGateChecks = (
+  now: number,
+  keys: { caller?: string; standing?: string; assetProbe?: string },
+  standing: Standing
+): boolean => {
+  if (keys.caller !== undefined) {
+    moduleChecks.passed(keys.caller, now);
+  }
+  if (keys.standing !== undefined && standing === "served") {
+    moduleChecks.passed(keys.standing, now);
+  }
+  if (keys.assetProbe !== undefined && standing !== "served") {
+    moduleChecks.passed(keys.assetProbe, now);
+    return true;
+  }
+  return false;
+};
+
 /**
  * Who asks for App `app`'s modules on its address `host` (its draft's,
  * `draft`), as `caller`'s session, decided with where the file asked for
@@ -1561,66 +1608,73 @@ const moduleGate = (
   env: Env,
   caller: Pick<FrameGrant, "userId" | "sessionId">,
   { app, draft, host }: { app: AppId; draft: boolean; host: string }
-): ModuleGate => ({
-  mayDrop: async () => await appHost(env, app).admitRequest(caller.userId),
-  ask: async (from) => {
-    const now = Date.now();
-    const callerKey = canonicalJson([
-      "caller",
-      host,
-      app,
-      draft,
-      caller.userId,
-      caller.sessionId,
-    ]);
-    const standingKey =
-      from === undefined ? undefined : standingKeyOf(app, draft, from);
-    const callerKnown = moduleChecks.holds(callerKey, now);
-    const standingKnown =
-      standingKey === undefined || moduleChecks.holds(standingKey, now);
-    if (callerKnown && standingKnown) {
-      return "served";
-    }
-    // A published build's asset is named by its SHA-256 alone, with no MAC
-    // of core's: anyone may name any, so a read of where one stands counts
-    // too, however well its asker is known.
-    const admitting =
-      !callerKnown || (from?.asset !== undefined && !standingKnown);
-    if (admitting && !(await appHost(env, app).admitRequest(caller.userId))) {
-      return "limited";
-    }
-    const db = drizzle(env.DB);
-    const at = { app, draft };
-    let standing: Standing = "served";
-    if (from === undefined || standingKnown) {
-      const rows = await db.batch(callerReads(env, db, caller, app));
-      if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
-        return "refused";
-      }
-    } else if (callerKnown) {
-      standing = standingOf(await servedStandingRead(db, app, from));
-    } else {
-      const [read, ...rows] = await db.batch([
-        servedStandingRead(db, app, from),
-        ...callerReads(env, db, caller, app),
+): ModuleGate => {
+  const admit = async (): Promise<boolean> =>
+    await appHost(env, app).admitRequest(caller.userId);
+  return {
+    mayDrop: admit,
+    ask: async (from) => {
+      const now = Date.now();
+      const callerKey = canonicalJson([
+        "caller",
+        host,
+        app,
+        draft,
+        caller.userId,
+        caller.sessionId,
       ]);
-      if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
+      const standingKey =
+        from === undefined ? undefined : standingKeyOf(app, draft, from);
+      const callerKnown = moduleChecks.holds(callerKey, now);
+      const standingKnown =
+        standingKey === undefined || moduleChecks.holds(standingKey, now);
+      if (callerKnown && standingKnown) {
+        return "served";
+      }
+      // A published build's asset is named by its SHA-256 alone, with no MAC
+      // of core's. Legitimate Apps load many fonts/images on open, so uncached
+      // asset hits spend no request budget; once a caller hits an unserved
+      // asset, subsequent uncached asset checks for that caller are charged up
+      // front before touching D1 for the rest of the check window.
+      const assetProbeKey =
+        from?.asset !== undefined && !standingKnown
+          ? canonicalJson(["asset-probe", app, caller.userId])
+          : undefined;
+      const admitting =
+        !callerKnown ||
+        (assetProbeKey !== undefined && moduleChecks.holds(assetProbeKey, now));
+      if (admitting && !(await admit())) {
+        return "limited";
+      }
+      const standing = await readGateStanding(
+        env,
+        caller,
+        { app, draft },
+        from,
+        { caller: callerKnown, standing: standingKnown }
+      );
+      if (standing === "refused") {
         return "refused";
       }
-      standing = standingOf(read);
-    }
-    // Each kept from when it was read, never from a pass of the other: a
-    // check kept and not read again here is not renewed, so a revocation
-    // or a sign-out reaches every ask within `moduleCheckMs`, however busy.
-    if (!callerKnown) {
-      moduleChecks.passed(callerKey, now);
-    }
-    if (standingKey !== undefined && !standingKnown && standing === "served") {
-      moduleChecks.passed(standingKey, now);
-    }
-    return standing;
-  },
-});
+      // Each kept from when it was read, never from a pass of the other: a
+      // check kept and not read again here is not renewed, so a revocation
+      // or a sign-out reaches every ask within `moduleCheckMs`, however busy.
+      const probed = recordGateChecks(
+        now,
+        {
+          caller: callerKnown ? undefined : callerKey,
+          standing: standingKnown ? undefined : standingKey,
+          assetProbe: assetProbeKey,
+        },
+        standing
+      );
+      if (probed && !admitting && !(await admit())) {
+        return "limited";
+      }
+      return standing;
+    },
+  };
+};
 
 /**
  * One of the App's modules, for someone its cookie names who may use it

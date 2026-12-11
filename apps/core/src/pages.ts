@@ -101,18 +101,8 @@ export const withinBuildWait = async <T>(
   const timer = setTimeout(() => {
     late.resolve("late");
   }, buildWaitOf(env));
-  const work = run();
-  // If the wait times out first, a later failure from `work` must not turn
-  // into an unhandled rejection after the caller has already moved on.
-  void (async () => {
-    try {
-      await work;
-    } catch {
-      // Handled by `Promise.race` if `work` settles before `late.promise`.
-    }
-  })();
   try {
-    return await Promise.race([work, late.promise]);
+    return await Promise.race([run(), late.promise]);
   } finally {
     clearTimeout(timer);
   }
