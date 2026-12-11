@@ -1,0 +1,18 @@
+/**
+ * A built-in serving its vendor's MCP server that registers no clients
+ * itself, where Grasp registered its own app (`registration: "grasp"`),
+ * as connect's tests load it: Grasp's client is its entry in
+ * `APP_OAUTH_CLIENTS` (test/provider-config.ts). Its server is a test's
+ * own (mcp-built-ins-grasp-app.test.ts).
+ */
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+/** Where its server is. */
+export const sampleNotesOrigin = "https://mcp.sample-notes.test";
+
+export default defineConnector({
+  name: "sample-notes",
+  title: "Sample notes",
+  catalog: { group: "Files and documents" },
+  mcp: { url: `${sampleNotesOrigin}/mcp`, registration: "grasp" },
+});

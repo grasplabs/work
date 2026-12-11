@@ -484,14 +484,34 @@ export type ClientAuthentication =
   | "client_secret_post"
   | "client_secret_basic";
 
-/** The client connect signs in to a server's issuer as. */
+/**
+ * The client connect signs in to a server's issuer as: `grasp` is Grasp's
+ * own app, whose secret is the deployment's (connector-providers.ts
+ * `graspClientOf`), never kept with it.
+ */
 export interface Client {
-  registration: "dynamic" | "metadata_document" | "preregistered";
+  registration: "dynamic" | "metadata_document" | "preregistered" | "grasp";
   id: string;
   /** Only for a confidential client; seal it before keeping it. */
   secret: string | undefined;
   authentication: ClientAuthentication;
 }
+
+/**
+ * A client connect was given rather than registered: one an admin
+ * entered, its secret if it has one, or Grasp's own app, by its ID alone.
+ */
+export type GivenClient =
+  | { registration: "preregistered"; id: string; secret?: string | undefined }
+  | { registration: "grasp"; id: string };
+
+/** The client an admin `entered`, if they entered one, as given. */
+export const enteredClient = (
+  entered: { id: string; secret?: string | undefined } | undefined
+): GivenClient | undefined =>
+  entered === undefined
+    ? undefined
+    : { registration: "preregistered", ...entered };
 
 const registrationAnswerSchema = z.object({
   client_id: z.string().min(1).max(512),
@@ -576,8 +596,9 @@ const registerDynamically = async (
 };
 
 /**
- * The client connect signs in to `signIn`'s issuer as: the one the admin
- * entered; else one it registers there, where the issuer takes that;
+ * The client connect signs in to `signIn`'s issuer as: the one it was
+ * `given`, an admin's or Grasp's app, which always has a secret, kept
+ * elsewhere; else one it registers there, where the issuer takes that;
  * else the deployment's client metadata document, where it takes those.
  * Registering comes before a document, though 2026-07-28 prefers
  * documents: an issuer must fetch a document from the deployment, which
@@ -587,18 +608,22 @@ const registerDynamically = async (
 export const clientFor = async (
   signIn: SignIn,
   origin: string,
-  entered: { id: string; secret?: string | undefined } | undefined
+  given: GivenClient | undefined
 ): Promise<Client> => {
-  if (entered !== undefined) {
+  if (given !== undefined) {
+    const secret =
+      given.registration === "preregistered" ? given.secret : undefined;
     const authentication =
-      entered.secret === undefined ? "none" : secretAuthentication(signIn);
+      given.registration === "preregistered" && secret === undefined
+        ? "none"
+        : secretAuthentication(signIn);
     if (authentication === undefined) {
       throw unsupported();
     }
     return {
-      registration: "preregistered",
-      id: entered.id,
-      secret: entered.secret,
+      registration: given.registration,
+      id: given.id,
+      secret,
       authentication,
     };
   }

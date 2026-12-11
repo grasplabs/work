@@ -823,6 +823,7 @@ export const mcpManifestSchema = z
     registration: z.union([
       z.literal("dcr"),
       z.literal("client"),
+      z.literal("grasp"),
       z.strictObject({ header: connectorKeyHeaderSchema }),
     ]),
     network: z.literal("company").optional(),

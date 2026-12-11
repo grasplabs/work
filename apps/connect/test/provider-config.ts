@@ -59,4 +59,9 @@ export const appClients = {
   // The suites' connectors declare their sign-ins, as an app does.
   microsoft: clients.microsoft,
   google: clients.google,
+  // A built-in that signs in with Grasp's app at its vendor, by its name.
+  "connector:sample-notes": {
+    id: "grasp-sample-notes",
+    secret: "sample-notes-secret",
+  },
 } as const;

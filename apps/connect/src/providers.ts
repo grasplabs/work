@@ -241,6 +241,12 @@ export interface OAuthProviderConfig {
   clientAuthentication: "none" | "client_secret_post" | "client_secret_basic";
   client: (env: Env) => OAuthClientCredentials | undefined;
   /**
+   * Whether its client is registered with the deployment's own callback,
+   * as a connector's is unless it is Grasp's app: its flows never go
+   * through the OAuth relay. Grasp's apps name the relay's alone.
+   */
+  ownCallback?: true;
+  /**
    * The account subject the tokens name, whatever else they say: to tell
    * whether a live connection holds the same grant before revoking tokens
    * that won't be kept. None for an app: only its lookup names one.
@@ -416,9 +422,11 @@ const appClientSchema = z.strictObject({
 /**
  * Grasp's client at the app `provider`, from `APP_OAUTH_CLIENTS`, by that
  * name only. A map that doesn't parse, or an entry that doesn't, leaves
- * that app unset, and is logged by its name, never its value.
+ * that app unset, and is logged by its name, never its value. Read at
+ * each sign-in and renewal, never kept: a secret Grasp replaces is the
+ * one the next request sends.
  */
-const appClient = (
+export const appClient = (
   env: Env,
   provider: string
 ): OAuthClientCredentials | undefined => {
