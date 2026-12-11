@@ -79,18 +79,20 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, is told 
 }) => {
   const admin = await signInConfiguredAdmin();
   await adminCommand({ type: "onboarding.gate.close", payload: {} });
+  // The welcome alone: a screen no test before this one finished, as a
+  // flow set on an onboarding already finished would hold its admin at once.
   await adminCommand({
     type: "onboarding.flow",
-    payload: { flow: { ...flowWithOnly(["ai"]), opens: "go" } },
+    payload: { flow: { ...flowWithOnly(["welcome"]), opens: "go" } },
   });
   try {
     await signInTo(page.context(), admin);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
+      page.getByRole("heading", { name: "Pick your language" })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "English" }).click();
 
     // The last screen opens nothing: the admin is signed out and told why.
     await page.waitForURL((url) => url.pathname === "/sign-in");
