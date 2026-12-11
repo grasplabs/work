@@ -82,10 +82,12 @@ import { Permissions, readersOfPermissions } from "./drive-sharing.ts";
 // page reading the drive, for its ID and owner, and the person beside
 // the feed: nothing of the feed is passed on unless the drive is theirs.
 // The feed asks for sharing only for the roots of permission hierarchies
-// (`Prefer: hierarchicalsharing`), which nothing here reads, and no
-// parents of changed items (`deltaExcludeParent`). A folder unshared
-// doesn't list the drive again: its files' readers change when each
-// comes in the feed, or at the daily relisting.
+// (`Prefer: hierarchicalsharing`) and no parents of changed items
+// (`deltaExcludeParent`). A folder un-shared, which comes as an empty
+// `shared` facet on the folder alone, has the whole drive read again in
+// its changes, each file's readers with it, as the native sync this
+// replaced relisted it (drive-delta.ts `rereadsUnshared`): the readers
+// narrow before any new text of the files under it is kept.
 //
 // Content is read by ID (drive-delta.ts `driveContent`), through the read
 // action's own routes: the drive, for its ID, the item, for its size,
@@ -118,14 +120,17 @@ import { Permissions, readersOfPermissions } from "./drive-sharing.ts";
 // only which items carry the `shared` facet, as the delta page describes
 // it ("sharing information is returned for the root of the permissions
 // hierarchy, and items that explicitly have sharing changes"), never which
-// items the feed names (the page doesn't say; nothing here reads
-// `shared`, and it stays until a tenant shows the feed the same without
-// it); and how long Graph takes to answer `sharingBatch` permission reads
-// at once. Microsoft documents a file's sharing changes in the feed only
-// with `Prefer: deltashowsharingchanges`, for OneDrive for Business and
-// SharePoint, on `Sites.FullControl.All`, which the connector doesn't
-// ask for: a change of sharing alone may come only with the daily
-// relisting.
+// items the feed names (the page doesn't say); that a folder un-shared
+// comes in the feed with an empty `shared` object, the facet's only
+// documented property (the scan guidance says "an empty sharing facet"
+// and gives no JSON of it: where it comes otherwise, the folder's files
+// wait for the daily relisting); and how long Graph takes to answer
+// `sharingBatch` permission reads at once. Microsoft documents a file's
+// sharing changes in the feed only with `Prefer: deltashowsharingchanges`,
+// for OneDrive for Business and SharePoint, on `Sites.FullControl.All`,
+// which the connector doesn't ask for: a change of one file's sharing
+// alone, a sharing link expiring, or a folder moved under another whose
+// readers its files then inherit, may come only with the daily relisting.
 
 const meRoute = "/me";
 const driveRoute = "/me/drive";
@@ -292,6 +297,7 @@ const ownFeed = (api: Api): DriveFeed => ({
   path: {},
   headers: { prefer: "hierarchicalsharing", deltaexcludeparent: "true" },
   checksFirst: false,
+  rereadsUnshared: true,
   open: async () => {
     const { driveId, person } = await ownDrive(api);
     return {

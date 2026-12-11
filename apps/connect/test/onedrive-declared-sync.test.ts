@@ -412,6 +412,25 @@ const invalid: Failure = () =>
 const broken: Failure = () =>
   Response.json({ error: { code: "generalException" } }, { status: 500 });
 
+/** A folder at the drive's top, with the sharing facet `shared`. */
+const folder = (id: string, shared: Record<string, unknown>): Entry => ({
+  id,
+  name: id,
+  eTag: `"{${id}},1"`,
+  folder: { childCount: 1 },
+  shared,
+  parentReference: { driveId, id: "root-id" },
+});
+
+/** Each page's records, as how many, and who reads them, in the order they come. */
+const shapeOf = (pages: readonly { records: readonly KeptRecord[] }[]) =>
+  pages.map(({ records }) => ({
+    records: records.length,
+    readers: [
+      ...new Set(records.map(({ readers }) => JSON.stringify(readers))),
+    ],
+  }));
+
 /** Each file of `entries` shared with its owner alone. */
 const ownedAlone = (entries: readonly Entry[]): Record<string, unknown[]> =>
   Object.fromEntries(entries.map(({ id }) => [id, ownerOnly()]));
@@ -1352,6 +1371,104 @@ describe("who reads each file of a person's own OneDrive", () => {
           readers: [me],
         },
       },
+    });
+  });
+
+  it("reads every file's sharing again once the round of changes that un-shared a folder ends, then the changes on from there, and only once until that round ends, a file un-shared alone waiting otherwise", async () => {
+    const { id: connectionId } = await connected(providers);
+    const toColleague = {
+      id: "1",
+      roles: ["read"],
+      grantedToV2: { user: { id: colleague } },
+    };
+    const inherited = { ...toColleague, inheritedFrom: { id: "team" } };
+    // A folder shared with a colleague, its 25 files sharing it, and a
+    // file of the drive's top shared with them alone.
+    const team = Array.from({ length: 25 }, (_, at) =>
+      file(`team-${String(at).padStart(2, "0")}`, {
+        parentReference: { driveId, id: "team" },
+      })
+    );
+    drive.feed[start] = {
+      entries: [
+        folder("team", { scope: "users" }),
+        ...team,
+        file("alone"),
+        file("later"),
+      ],
+      end: "unused",
+    };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    const sharedTeam = Object.fromEntries(
+      team.map(({ id }) => [id, [...ownerOnly(), inherited]])
+    );
+    drive.permissions = {
+      ...sharedTeam,
+      alone: [...ownerOnly(), toColleague],
+      later: [...ownerOnly(), toColleague],
+    };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    await readOn(connectionId, kept);
+
+    // The folder un-shared, the feed naming the folder alone, with an
+    // empty sharing facet; the file at the top un-shared too, which the
+    // feed doesn't name.
+    drive.feed.t1 = { entries: [folder("team", {})], end: "t2" };
+    // Another folder un-shared while the round after the re-read goes on.
+    drive.feed.t2 = { entries: [folder("other", {})], end: "t3" };
+    drive.feed.t3 = { entries: [], end: "t3" };
+    drive.permissions = {
+      ...ownedAlone(team),
+      alone: ownerOnly(),
+      later: [...ownerOnly(), toColleague],
+    };
+    const rereading = await readOn(connectionId, kept);
+    const readersAfter = versionsAndReaders([...kept.items.values()]);
+
+    // A file un-shared alone afterwards, the feed naming nothing: it
+    // waits for the daily relisting. A folder un-shared in a round that
+    // watches again has the drive read again.
+    drive.permissions = { ...drive.permissions, later: ownerOnly() };
+    const quiet = await readOn(connectionId, kept);
+    drive.feed.t3 = { entries: [folder("third", {})], end: "t4" };
+    drive.feed.t4 = { entries: [], end: "t4" };
+    const again = await readOn(connectionId, kept);
+
+    const me = { kind: "account", id: ownerId() };
+    const them = { kind: "account", id: colleague };
+    expect({
+      rereading: shapeOf(rereading),
+      team: team.every(
+        ({ id }) =>
+          JSON.stringify(readersAfter[id]?.readers) === JSON.stringify([me])
+      ),
+      alone: readersAfter.alone?.readers,
+      later: readersAfter.later?.readers,
+      quiet: shapeOf(quiet),
+      again: shapeOf(again).length,
+      laterAgain: kept.items.get("later")?.readers,
+    }).toStrictEqual({
+      // The round that un-shared the folder, then every file's sharing,
+      // 12 a page, then the round after it, which leaves the other folder
+      // un-shared to the daily relisting: one page a minute.
+      rereading: [
+        { records: 0, readers: [] },
+        { records: 12, readers: [JSON.stringify([me])] },
+        { records: 12, readers: [JSON.stringify([me])] },
+        {
+          records: 3,
+          readers: [JSON.stringify([me]), JSON.stringify([me, them])],
+        },
+        { records: 0, readers: [] },
+      ],
+      team: true,
+      alone: [me],
+      later: [me, them],
+      quiet: [{ records: 0, readers: [] }],
+      // The third folder's round, three pages of the drive, the round after.
+      again: 5,
+      laterAgain: [me],
     });
   });
 

@@ -31,6 +31,31 @@ import { graphHost } from "./graph.ts";
 // out, as it says what there is. Folders are no items: a deleted one's ID
 // in `deleted` is one the Brain never held.
 //
+// A folder un-shared, for a drive whose files' readers change with their
+// folders' (`DriveFeed.rereadsUnshared`): its files' readers change, but
+// the feed names the folder alone. Under `Prefer: hierarchicalsharing`
+// "sharing information is returned for the root of the permissions
+// hierarchy, as well as items that explicitly have sharing changes", and
+// "in cases where the sharing change is to remove sharing from an item you
+// will find an empty sharing facet"
+// (https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/scan-guidance);
+// the facet's property is `shared` (driveItem resource). So a folder, not
+// the drive's root, that comes in the changes with an empty `shared`
+// facet (no property but OData's annotations) has the whole drive read
+// again (`Reread`), each file's readers with it: delta reads no one
+// folder's files in OneDrive for Business ("only supported on the root
+// folder"), and its children would need a stack no checkpoint holds. The
+// round of changes it came in is read to its end first, so nothing of it
+// waits, then the drive from no token, as a listing's pages are, in the
+// changes, then the changes on from where that round ended, which name
+// again whatever changed meanwhile. A file whose readers didn't change is
+// the record connect holds already and goes nowhere. At most one re-read
+// at a time: while one is pending or under way, up to the end of the
+// round of changes after it (`Unshared`), another empty facet is left to
+// the daily relisting, so a feed that sends them more often than
+// documented can't keep the drive re-reading. The changes wait behind it,
+// as they did behind the native sync's relisting it replaces.
+//
 // NEEDS A REAL TENANT TO CONFIRM (not documented by Microsoft): that a
 // delta token read again answers the same entries in the same order (a
 // page split below goes on after the last entry it passed, found by its ID
@@ -73,6 +98,12 @@ const contentOverheadBytes = 1024;
 const unknownType = "application/octet-stream";
 
 const facet = v.object({}).nullable().optional();
+
+/**
+ * Graph's `shared` facet, with whatever it holds, so an empty one can be
+ * told from one that names a share.
+ */
+const sharedFacet = v.record(v.json()).nullable().optional();
 
 /** A file as its content is read: its size and type, what it is and where, its eTag. */
 const Item = v.object({
@@ -231,6 +262,9 @@ const DeltaEntry = v.object({
     .optional(),
   deleted: facet,
   remoteItem: facet,
+  folder: facet,
+  root: facet,
+  shared: sharedFacet,
   parentReference: v
     .object({ driveId: v.string().nullable().optional() })
     .nullable()
@@ -250,6 +284,9 @@ type Entry = Infer<typeof DeltaEntry>;
 const entryFields =
   "id,name,eTag,lastModifiedDateTime,file,deleted,remoteItem,parentReference,lastModifiedBy";
 
+/** What a feed that re-reads a drive for a folder un-shared reads besides. */
+const sharingFields = "folder,root,shared";
+
 const DeltaPage = v.object({
   value: v.array(DeltaEntry),
   "@odata.nextLink": v.string().optional(),
@@ -265,10 +302,31 @@ const Split = v.object({ at: v.number().min(1), key: v.string() });
 type SplitAt = Infer<typeof Split>;
 
 /**
+ * How a round of changes treats a folder un-shared (above): absent, one
+ * has the drive read again at the round's end (`pending` from then on);
+ * while one is pending, or the round after a re-read goes on (`quiet`),
+ * another is left to the daily relisting.
+ */
+const Unshared = v.enum(["pending", "quiet"]);
+type UnsharedMode = Infer<typeof Unshared>;
+
+/**
+ * A re-read of the drive for a folder un-shared, in its changes: from a
+ * token of its pages (none: its first), the changes going on from
+ * `resume` once it ends.
+ */
+const Reread = v.object({
+  token: v.string().min(1).nullable(),
+  after: Split.nullable(),
+  resume: v.string().min(1),
+});
+
+/**
  * Where a read goes on: a listing from a token of its pages (none: its
  * first) and the latest token taken when it began, where its changes go
- * on; or changes from a token. Either way from where that token's Graph
- * page was split (`after`), if it was.
+ * on; changes from a token, and how its round treats a folder un-shared;
+ * or a re-read of the drive in its changes. Each from where that token's
+ * Graph page was split (`after`), if it was.
  */
 const Checkpoint = v.union(
   v.object({
@@ -282,8 +340,10 @@ const Checkpoint = v.union(
     changes: v.object({
       token: v.string().min(1),
       after: Split.nullable(),
+      unshared: Unshared.optional(),
     }),
-  })
+  }),
+  v.object({ reread: Reread })
 );
 type Position = Infer<typeof Checkpoint>;
 
@@ -342,6 +402,8 @@ export interface DriveFeed {
   path: Readonly<Record<string, string>>;
   headers: Readonly<Record<string, string>>;
   checksFirst: boolean;
+  /** Whether a folder un-shared in its changes has the drive read again (above). */
+  rereadsUnshared: boolean;
   open: () => Promise<OpenDrive>;
 }
 
@@ -393,7 +455,9 @@ const deltaOf = async (
     path: feed.path,
     query: {
       token: token ?? undefined,
-      $select: entryFields,
+      $select: feed.rereadsUnshared
+        ? `${entryFields},${sharingFields}`
+        : entryFields,
       $top: pageSize,
     },
     headers: feed.headers,
@@ -495,6 +559,18 @@ const itemOf = (
 /** Whether an entry is a file. */
 const isFile = (entry: Entry): boolean =>
   entry.file !== undefined && entry.file !== null;
+
+/**
+ * Whether an entry says a folder was un-shared: a folder, not the drive's
+ * root, with an empty `shared` facet, OData's annotations aside (above).
+ */
+const isUnsharedFolder = ({ folder, root, shared }: Entry): boolean =>
+  folder !== undefined &&
+  folder !== null &&
+  (root === undefined || root === null) &&
+  shared !== undefined &&
+  shared !== null &&
+  Object.keys(shared).every((key) => key.startsWith("@"));
 
 /**
  * What `entries` say, each ID once as its last entry has it ("The same
@@ -644,11 +720,20 @@ const listed = async (
   return goOn({ listing: { token: onward, began, after: null } });
 };
 
-/** A page of `feed`'s drive's changes since `token`. */
+/**
+ * A page of `feed`'s drive's changes since `token`, whose round treats a
+ * folder un-shared as `unshared` says (`Unshared`): where one comes in a
+ * round that watches for it, the round goes on `pending`, and at its end
+ * the drive is read again (`reread`).
+ */
 const changed = async (
   api: Api,
   feed: DriveFeed,
-  { token, after }: { token: string; after: SplitAt | null }
+  {
+    token,
+    after,
+    unshared,
+  }: { token: string; after: SplitAt | null; unshared?: UnsharedMode }
 ): Promise<SyncPage<typeof brainItem>> => {
   const [open, page] = await opened(
     feed,
@@ -667,11 +752,35 @@ const changed = async (
   const portion = portionOf(page, after);
   const { records, deleted, passed } = await said(open, portion.entries);
   const rest = restOf(page, portion, passed);
+  const mode: UnsharedMode | undefined =
+    unshared === undefined &&
+    feed.rereadsUnshared &&
+    portion.entries.slice(0, passed).some(isUnsharedFolder)
+      ? "pending"
+      : unshared;
+  /** Where the changes go on: from `at`, in the round's mode. */
+  const goOn = (at: { token: string; after: SplitAt | null }) => ({
+    records,
+    deleted,
+    checkpoint: JSON.stringify({
+      changes: { ...at, ...(mode === undefined ? {} : { unshared: mode }) },
+    }),
+    hasMore: true,
+  });
   if (rest !== null) {
+    return goOn({ token, after: rest });
+  }
+  if (next !== undefined) {
+    return goOn({ token: onward, after: null });
+  }
+  // The round's end.
+  if (mode === "pending") {
     return {
       records,
       deleted,
-      checkpoint: JSON.stringify({ changes: { token, after: rest } }),
+      checkpoint: JSON.stringify({
+        reread: { token: null, after: null, resume: onward },
+      }),
       hasMore: true,
     };
   }
@@ -679,7 +788,51 @@ const changed = async (
     records,
     deleted,
     checkpoint: JSON.stringify({ changes: { token: onward, after: null } }),
-    hasMore: next !== undefined,
+    hasMore: false,
+  };
+};
+
+/**
+ * A page of a re-read of `feed`'s drive for a folder un-shared
+ * (`Reread`): as a listing's page reads it, each file with its readers as
+ * they are now, and what is gone as deleted, as changes say it; at its
+ * end, the changes on from `resume`, `quiet` for that round.
+ */
+const reread = async (
+  api: Api,
+  feed: DriveFeed,
+  { token, after, resume }: Infer<typeof Reread>
+): Promise<SyncPage<typeof brainItem>> => {
+  const [open, page] = await opened(
+    feed,
+    async () => await feedPage(api, feed, token)
+  );
+  const next = page["@odata.nextLink"];
+  const end = next ?? page["@odata.deltaLink"];
+  if (end === undefined) {
+    throw new ToolError("Graph's delta page has no link on", {
+      code: "failed",
+    });
+  }
+  const onward = tokenOf(end);
+  const portion = portionOf(page, after);
+  const { records, deleted, passed } = await said(open, portion.entries);
+  const rest = restOf(page, portion, passed);
+  const position: Position =
+    rest === null && next === undefined
+      ? { changes: { token: resume, after: null, unshared: "quiet" } }
+      : {
+          reread: {
+            token: rest === null ? onward : token,
+            after: rest,
+            resume,
+          },
+        };
+  return {
+    records,
+    deleted,
+    checkpoint: JSON.stringify(position),
+    hasMore: true,
   };
 };
 
@@ -698,6 +851,9 @@ export const drivePage = async (
   const position = checkpoint === null ? null : checkpointPosition(checkpoint);
   if (mode === "listing") {
     return await listed(api, feed, position);
+  }
+  if (position !== null && "reread" in position) {
+    return await reread(api, feed, position.reread);
   }
   if (position === null || !("changes" in position)) {
     throw new Error("Not a checkpoint of changes");

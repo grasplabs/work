@@ -25,6 +25,7 @@ import {
   ownSourcesOnly,
   parkWorkerSources,
   setUpTime,
+  startClockAgain,
   syncDrives,
   syncEvents,
 } from "./brain-sync-world.ts";
@@ -285,7 +286,10 @@ const colleagueOf = async (): Promise<{ person: Person; id: string }> => {
 
 describe("a person's own OneDrive in the Brain", () => {
   beforeAll(parkWorkerSources, setUpTime.timeout);
-  beforeEach(ownSourcesOnly);
+  beforeEach(async () => {
+    startClockAgain();
+    await ownSourcesOnly();
+  });
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -348,6 +352,188 @@ describe("a person's own OneDrive in the Brain", () => {
             },
           },
         ],
+      });
+    }
+  );
+
+  it(
+    "keeps a file shared with a group from everyone but its owner, though in the shared store, and one shared by a link for anyone or for the organisation in its owner's own store",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const [grouped, anyone, organisation] = [
+        markerOf(),
+        markerOf(),
+        markerOf(),
+      ];
+      const id = String(owner.person.oid);
+      /** The owner, and `granted` reading. */
+      const withGrant = (granted: Record<string, unknown>): unknown[] => [
+        ...ownerOnly(id),
+        { id: "g", roles: ["read"], ...granted },
+      ];
+      const { connectionId } = await connectOneDrive(
+        owner,
+        listing(
+          [
+            fileOf("grouped", id),
+            fileOf("anyone", id),
+            fileOf("organisation", id),
+          ],
+          {
+            // A group the colleague may be in: core knows no group's members.
+            grouped: withGrant({ grantedToV2: { group: { id: "team" } } }),
+            anyone: withGrant({ link: { scope: "anonymous" } }),
+            organisation: withGrant({ link: { scope: "organization" } }),
+          },
+          {
+            grouped: `Team plan ${grouped}`,
+            anyone: `Public flyer ${anyone}`,
+            organisation: `Handbook ${organisation}`,
+          }
+        )
+      );
+      await syncDrives();
+      await syncDrives();
+      const seen = async (personId: string) => [
+        await finds(personId, grouped),
+        await finds(personId, anyone),
+        await finds(personId, organisation),
+      ];
+
+      expect({
+        stores: await storesOf(connectionId),
+        owner: await seen(owner.userId),
+        colleague: await seen(colleague.person.userId),
+      }).toStrictEqual({
+        stores: { anyone: "own", grouped: "shared", organisation: "own" },
+        owner: [true, true, true],
+        colleague: [false, false, false],
+      });
+    }
+  );
+
+  it(
+    "takes the files of a folder un-shared from a colleague out of their reach within three reads of the drive, the feed naming the folder alone",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const [plan, notes] = [markerOf(), markerOf()];
+      const id = String(owner.person.oid);
+      const team = (shared: Record<string, unknown>): OneDriveEntry => ({
+        id: "team",
+        name: "Team",
+        eTag: '"{team},1"',
+        folder: { childCount: 2 },
+        shared,
+        parentReference: { driveId: `b!${id}`, id: "root-id" },
+      });
+      const inTeam = { parentReference: { driveId: `b!${id}`, id: "team" } };
+      const files = [
+        fileOf("plan", id, 1, inTeam),
+        fileOf("notes", id, 1, inTeam),
+      ];
+      const world = listing(
+        [team({ scope: "users" }), ...files],
+        {
+          plan: sharedWith(id, colleague.id),
+          notes: sharedWith(id, colleague.id),
+        },
+        { plan: `Plan ${plan}`, notes: `Notes ${notes}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+      const shared = await storesOf(connectionId);
+
+      // The folder un-shared: the feed names it alone, with an empty
+      // sharing facet; its files' permissions name their owner alone.
+      await oneDriveHolds(
+        id,
+        changing(world, 1, [team({})], {
+          permissions: { plan: ownerOnly(id), notes: ownerOnly(id) },
+        })
+      );
+      /** A read of the drive, and where its files are after it. */
+      const read = async () => {
+        await syncDrives();
+        return {
+          stores: await storesOf(connectionId),
+          colleague: await finds(colleague.person.userId, plan),
+        };
+      };
+      const reads = [await read(), await read(), await read()];
+
+      expect({
+        shared,
+        reads,
+        owner: [
+          await finds(owner.userId, plan),
+          await finds(owner.userId, notes),
+        ],
+        colleague: await finds(colleague.person.userId, notes),
+      }).toStrictEqual({
+        shared: { notes: "shared", plan: "shared" },
+        // The round naming the folder; the drive read again, every file's
+        // readers with it; the round after.
+        reads: [
+          { stores: { notes: "shared", plan: "shared" }, colleague: true },
+          { stores: { notes: "own", plan: "own" }, colleague: false },
+          { stores: { notes: "own", plan: "own" }, colleague: false },
+        ],
+        owner: [true, true],
+        colleague: false,
+      });
+    }
+  );
+
+  it(
+    "takes nothing out of either store when a listing started again fails, nor when it ends having named nothing",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const [shared, mine] = [markerOf(), markerOf()];
+      const id = String(owner.person.oid);
+      const world = listing(
+        [fileOf("shared", id), fileOf("mine", id)],
+        { shared: sharedWith(id, colleague.id), mine: ownerOnly(id) },
+        { shared: `Board notes ${shared}`, mine: `Payslip ${mine}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+      const held = await itemsOf(connectionId);
+      const seen = async () => ({
+        items: await itemsOf(connectionId),
+        owner: [
+          await finds(owner.userId, shared),
+          await finds(owner.userId, mine),
+        ],
+        colleague: await finds(colleague.person.userId, shared),
+      });
+
+      // Graph no longer knows the changes' token, and its listing from
+      // the start fails too.
+      await oneDriveHolds(id, { ...world, feed: {}, latest: "5" });
+      await syncDrives();
+      await syncDrives();
+      const failed = await seen();
+      // The listing answers nothing, as an outage can.
+      await oneDriveHolds(id, {
+        ...world,
+        feed: { "": { entries: [], end: "5" }, "5": { entries: [], end: "5" } },
+        latest: "5",
+      });
+      await syncDrives();
+      await syncDrives();
+
+      const kept = { items: held, owner: [true, true], colleague: true };
+      expect({ failed, empty: await seen() }).toStrictEqual({
+        failed: kept,
+        empty: kept,
       });
     }
   );
@@ -960,6 +1146,75 @@ describe("a person's own OneDrive in the Brain", () => {
   );
 
   it(
+    "reads a page again where Graph answers a file un-shared from a colleague with the readers the Brain holds, keeping it from the colleague meanwhile, and takes it to its owner's own store once Graph catches up",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const id = String(owner.person.oid);
+      const plan = markerOf();
+      const world = listing(
+        [fileOf("plan", id)],
+        { plan: sharedWith(id, colleague.id) },
+        { plan: `Plan ${plan}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+      const shared = await storesOf(connectionId);
+
+      // The plan un-shared, as its page reads its sharing; Graph's
+      // permissions still name the colleague when its content is read,
+      // and when it is read again, at the eTag the Brain holds: the
+      // version the Brain holds.
+      await oneDriveHolds(id, {
+        ...changing(world, 1, [fileOf("plan", id)], {
+          permissions: { plan: ownerOnly(id) },
+        }),
+        permissionAnswers: {
+          plan: [
+            ownerOnly(id),
+            sharedWith(id, colleague.id),
+            sharedWith(id, colleague.id),
+          ],
+        },
+      });
+      /** A read of the page while Graph lags, connect handing it again after. */
+      const lagged = async () => {
+        await syncDrives();
+        await workTick();
+        const seen = {
+          stores: await storesOf(connectionId),
+          colleague: await finds(colleague.person.userId, plan),
+        };
+        await handAgain(connectionId);
+        return seen;
+      };
+      const lagging = [await lagged(), await lagged()];
+
+      // Graph answers the un-share.
+      await syncDrives();
+
+      expect({
+        shared,
+        lagging,
+        stores: await storesOf(connectionId),
+        owner: await finds(owner.userId, plan),
+        colleague: await finds(colleague.person.userId, plan),
+      }).toStrictEqual({
+        shared: { plan: "shared" },
+        lagging: [
+          { stores: { plan: null }, colleague: false },
+          { stores: { plan: null }, colleague: false },
+        ],
+        stores: { plan: "own" },
+        owner: true,
+        colleague: false,
+      });
+    }
+  );
+
+  it(
     "stores none of an edit for a colleague its page shared the file with if it was un-shared from them while its bytes came, its eTag the same, and takes the edit to its owner's own store when the feed names the un-share",
     setUpTime,
     async () => {
@@ -1388,7 +1643,9 @@ describe("a person's own OneDrive in the Brain", () => {
               `"{mine},2" ${await sha256Hex(JSON.stringify([me]))}`
             ),
           },
-          { itemId: "old", marker: null },
+          // Out of the Brain, its row keeps the version it last held
+          // (brain-sync.ts `leave`), in no store.
+          { itemId: "old", marker: await markerFor(versions.old) },
         ],
         owner: { kept: true, mine: true, old: false },
         colleague: { kept: true, mine: false, old: false },

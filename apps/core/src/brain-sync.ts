@@ -882,6 +882,11 @@ const finishLeaving = async (applying: Applying, row: Item): Promise<Item> => {
  * the next read of the source erases it before anything else. Only while
  * the row is still here (`stillHere`): `undefined`, with nothing erased
  * or counted, for an item another place has taken since it was read.
+ * The row keeps its marker, the version the Brain last held: in no store,
+ * it holds nothing (every reader of a marker asks for a store first), but
+ * a read of content at that version is still told for one behind the
+ * page (`whereRead`), as a file moving from the shared store to its
+ * owner's while its vendor still answers it as it was.
  */
 const leave = async (
   applying: Applying,
@@ -899,7 +904,6 @@ const leave = async (
     key,
     change: null,
     version: null,
-    marker: null,
     leaving: row.key,
     leavingStore: row.store,
     savedAt: new Date(),
@@ -4047,6 +4051,13 @@ const applyPageItems = async (
       row.marker === (await markerOf(record));
     (kept ? held : left).push(record);
   }
+  // The version the Brain holds of each item to read, as its marker, as
+  // it was before anything of the page: a read at it is behind the page
+  // (`whereRead`), also of one the removals below take out of the shared
+  // store.
+  const markers = new Map(
+    left.map(({ id }) => [id, rows.get(id)?.marker ?? null])
+  );
   // What the shared store holds of the rest: out of it, or read by fewer,
   // before any content is read (`applyRemovals`), so who lost a file's
   // sharing never waits on a read of its content, nor on one that fails.
@@ -4068,11 +4079,6 @@ const applyPageItems = async (
     );
   }
   const narrowedIds = new Set(narrowed.map(({ id }) => id));
-  // The version the Brain holds of each item read, as its marker: a read
-  // at it is behind the page (`whereRead`).
-  const markers = new Map(
-    left.map(({ id }) => [id, rows.get(id)?.marker ?? null])
-  );
   if (page.deleted.length + held.length > 0) {
     await apply(applying, {
       items: [

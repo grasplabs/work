@@ -112,6 +112,19 @@ export const parkWorkerSources = async (): Promise<void> => {
   await parkOthers();
 };
 
+/**
+ * Before each test of a file whose tests read many pages of connect's
+ * (`beforeEach`): the fake clock started again from now. Each run moves
+ * it a poll past connect's own clock, so over a file's runs a page
+ * connect just wrote would look to core as if it had waited half an hour
+ * (brain-sync.ts `behindWaitMs`), as across files (`parkWorkerSources`).
+ * Every source of an earlier test is parked (`ownSourcesOnly`), so none
+ * comes due by it.
+ */
+export const startClockAgain = (): void => {
+  at = Date.now();
+};
+
 /** Before each test (`beforeEach`): nothing yet its own, everything else parked. */
 export const ownSourcesOnly = async (): Promise<void> => {
   ours.clear();
