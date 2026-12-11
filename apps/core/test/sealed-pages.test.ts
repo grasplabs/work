@@ -1159,25 +1159,28 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
     const { pathname } = new URL(frame?.page.entry ?? "https://none");
     const [scope = ""] = pathname.split("/").slice(2);
-    const statuses: number[] = [];
-    for (let ask = 0; ask <= platformLimits.browserRequestBurst; ask += 1) {
-      // A stylesheet's name, its SHA-256 made up: no MAC of core's in it.
-      const named = new URL(
-        `/_app/${scope}/${ask.toString(16).padStart(64, "0")}.css`,
-        frame?.page.entry
-      ).href;
-      // oxlint-disable-next-line no-await-in-loop -- one ask after another
-      const response = await fromFrame(named, frame?.cookie ?? "");
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await response.body?.cancel();
-      statuses.push(response.status);
-    }
+    const statuses = await Promise.all(
+      Array.from(
+        { length: platformLimits.browserRequestBurst + 5 },
+        async (_, ask) => {
+          // A stylesheet's name, its SHA-256 made up: no MAC of core's in it.
+          const named = new URL(
+            `/_app/${scope}/${ask.toString(16).padStart(64, "0")}.css`,
+            frame?.page.entry
+          ).href;
+          const response = await fromFrame(named, frame?.cookie ?? "");
+          await response.body?.cancel();
+          return response.status;
+        }
+      )
+    );
 
     expect({
-      first: statuses[0],
-      last: statuses.at(-1),
-      answers: [...new Set(statuses)],
-    }).toStrictEqual({ first: 404, last: 429, answers: [404, 429] });
+      answers: [...new Set(statuses)].toSorted((a, b) => a - b),
+      withinBurst:
+        statuses.filter((status) => status === 404).length <=
+        platformLimits.browserRequestBurst,
+    }).toStrictEqual({ answers: [404, 429], withinBurst: true });
   });
 
   it("refuses a published module whose bytes were changed in storage, served as no-store, and keeps its artifact", async () => {

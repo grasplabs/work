@@ -1520,11 +1520,11 @@ const kitAnswer = async (
 // `moduleChecksMax`, the oldest let go first: a busy isolate reads again,
 // never keeps more. A read of who asks, and a file found gone letting go
 // of its build's manifest, each count as one of the person's requests of
-// the App's pages (`AppHost.admitRequest`), as does a read of where a
-// published build's asset stands, which its address names with no MAC:
-// an asker refused, whose refusal is never kept, or one asking for files
-// that aren't there, is stopped there, while a frame's loads, its asker
-// and their standing kept, count nothing.
+// the App's pages (`AppHost.admitRequest`). A published build's asset is
+// named with no MAC, so uncached asset reads are bounded in concurrency per
+// caller and any unserved miss charges `admitRequest` and gates further
+// uncached asset reads for that caller up front for the next check window,
+// while a frame's valid asset loads spend no request budget.
 
 /** How long a module GET's check that passed stands in this isolate. */
 export const moduleCheckMs = 10_000;
@@ -1533,6 +1533,31 @@ export const moduleCheckMs = 10_000;
 const moduleChecksMax = 2000;
 
 const moduleChecks = new RecentChecks(moduleChecksMax, moduleCheckMs);
+
+/** Max concurrent uncached published-asset D1 checks per `(app, userId)` without upfront throttling. */
+const assetCheckConcurrency = 6;
+
+const assetInFlight = new Map<string, number>();
+
+const withAssetInFlight = async <T>(
+  key: string | undefined,
+  work: () => Promise<T>
+): Promise<T> => {
+  if (key === undefined) {
+    return await work();
+  }
+  assetInFlight.set(key, (assetInFlight.get(key) ?? 0) + 1);
+  try {
+    return await work();
+  } finally {
+    const left = (assetInFlight.get(key) ?? 1) - 1;
+    if (left <= 0) {
+      assetInFlight.delete(key);
+    } else {
+      assetInFlight.set(key, left);
+    }
+  }
+};
 
 /** Where a module check of App `app`'s file served as of `from` is kept (`moduleChecks`). */
 const standingKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
@@ -1596,6 +1621,20 @@ const recordGateChecks = (
   return false;
 };
 
+/** Whether an uncached check must charge `AppHost.admitRequest` before reading D1. */
+const upfrontAdmit = (
+  callerKnown: boolean,
+  assetProbeKey: string | undefined,
+  now: number
+): { admitting: boolean; probed: boolean } => {
+  if (assetProbeKey === undefined) {
+    return { admitting: !callerKnown, probed: false };
+  }
+  const probed = moduleChecks.holds(assetProbeKey, now);
+  const busy = (assetInFlight.get(assetProbeKey) ?? 0) >= assetCheckConcurrency;
+  return { admitting: !callerKnown || probed || busy, probed };
+};
+
 /**
  * Who asks for App `app`'s modules on its address `host` (its draft's,
  * `draft`), as `caller`'s session, decided with where the file asked for
@@ -1633,25 +1672,31 @@ const moduleGate = (
       }
       // A published build's asset is named by its SHA-256 alone, with no MAC
       // of core's. Legitimate Apps load many fonts/images on open, so uncached
-      // asset hits spend no request budget; once a caller hits an unserved
-      // asset, subsequent uncached asset checks for that caller are charged up
-      // front before touching D1 for the rest of the check window.
+      // asset hits spend no request budget up to `assetCheckConcurrency`; once
+      // a caller hits an unserved asset (or exceeds the concurrency cap),
+      // subsequent uncached asset checks are charged up front before D1.
       const assetProbeKey =
         from?.asset !== undefined && !standingKnown
           ? canonicalJson(["asset-probe", app, caller.userId])
           : undefined;
-      const admitting =
-        !callerKnown ||
-        (assetProbeKey !== undefined && moduleChecks.holds(assetProbeKey, now));
+      const { admitting, probed } = upfrontAdmit(
+        callerKnown,
+        assetProbeKey,
+        now
+      );
       if (admitting && !(await admit())) {
+        if (probed && assetProbeKey !== undefined) {
+          moduleChecks.passed(assetProbeKey, now);
+        }
         return "limited";
       }
-      const standing = await readGateStanding(
-        env,
-        caller,
-        { app, draft },
-        from,
-        { caller: callerKnown, standing: standingKnown }
+      const standing = await withAssetInFlight(
+        assetProbeKey,
+        async () =>
+          await readGateStanding(env, caller, { app, draft }, from, {
+            caller: callerKnown,
+            standing: standingKnown,
+          })
       );
       if (standing === "refused") {
         return "refused";
@@ -1659,7 +1704,7 @@ const moduleGate = (
       // Each kept from when it was read, never from a pass of the other: a
       // check kept and not read again here is not renewed, so a revocation
       // or a sign-out reaches every ask within `moduleCheckMs`, however busy.
-      const probed = recordGateChecks(
+      const missedAsset = recordGateChecks(
         now,
         {
           caller: callerKnown ? undefined : callerKey,
@@ -1668,7 +1713,7 @@ const moduleGate = (
         },
         standing
       );
-      if (probed && !admitting && !(await admit())) {
+      if (missedAsset && !admitting && !(await admit())) {
         return "limited";
       }
       return standing;
