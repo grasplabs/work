@@ -2194,12 +2194,14 @@ export const disconnect = async (
       connectionId
     );
   };
+  // Someone else's personal connection is answered as one that doesn't
+  // exist, so nobody learns that it does; the audit log says why.
   if (
     connection.scope === "personal" &&
     connection.ownerUserId !== person.userId
   ) {
     await refused("connect.not_owner");
-    throw connectErrors.create("connect.not_owner");
+    throw connectErrors.create("connect.connection_not_found");
   }
   if (!mayManage(person, connection.scope)) {
     await refused("role.forbidden");

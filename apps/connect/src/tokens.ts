@@ -1453,6 +1453,10 @@ const markKeyRefused = async (
   );
 };
 
+/** Whether `now` holds the same credential as `row`: not written since. */
+const sameCredential = (now: TokenRow, row: TokenRow): boolean =>
+  now.generation === row.generation && now.sealed === row.sealed;
+
 /** Whether connection `connectionId` waits for its person to connect it again. */
 const waitsForReconnect = async (
   db: D1Database,
@@ -1464,6 +1468,54 @@ const waitsForReconnect = async (
     .where(eq(connections.id, connectionId))
     .get();
   return connection?.status === "needs_reauth";
+};
+
+/**
+ * Whether the server refuses the key of `row` itself (`confirm`), asked
+ * once for every call it refused at once: under the row's lease, as a
+ * renewal is (`leased`). The call that takes it asks, marks the connection
+ * if the server refuses the key (`markKeyRefused`), and lets it go; the
+ * others wait for it and take what it stored (`waitsForReconnect`). One
+ * that finds the key replaced since, or the connection marked already,
+ * asks nothing. Whether the connection waits to be connected again.
+ */
+const keyRefusedUnderLease = async (
+  env: Env,
+  provider: ProviderConfig,
+  row: TokenRow,
+  confirm: () => Promise<boolean>
+): Promise<boolean> => {
+  const { connectionId } = row;
+  // Whether another call held the lease while this one waited: once it
+  // lets go, what it stored decides.
+  let askedByAnother = false;
+  try {
+    return await leased(env.DB, connectionId, provider.connector, {
+      done: (now, at) => {
+        const free =
+          now.refreshUntil === null || now.refreshUntil.getTime() <= at;
+        askedByAnother ||= !free;
+        return !sameCredential(now, row) || (askedByAnother && free);
+      },
+      read: async () => await waitsForReconnect(env.DB, connectionId),
+      renew: async (now) => {
+        try {
+          return (
+            (await waitsForReconnect(env.DB, connectionId)) ||
+            ((await confirm()) &&
+              ((await markKeyRefused(env, provider.id, now)) ||
+                (await waitsForReconnect(env.DB, connectionId))))
+          );
+        } finally {
+          await releaseLease(env.DB, now);
+        }
+      },
+    });
+  } catch {
+    // Paused, stopped, or its lease never let go of: nothing is marked
+    // here, and what is stored decides.
+    return await waitsForReconnect(env.DB, connectionId);
+  }
 };
 
 /**
@@ -1481,7 +1533,8 @@ const waitsForReconnect = async (
  *   and nothing is marked. A refusal that may not be the key's own (a
  *   tool's call, whose server may pass on a 401 of a service behind it)
  *   marks it only once `confirm` says the server refuses the key itself
- *   too.
+ *   too, asked once for the calls it refused at once
+ *   (`keyRefusedUnderLease`).
  * - An OAuth grant: a server's 401 alone never marks it, as an access
  *   token may be revoked while its grant stands. It gets one refresh at
  *   the provider that issued it, unless one was made since the token
@@ -1509,13 +1562,13 @@ export const credentialRefused = async (
   const { connection, provider, row, vault } = active;
   const tokens = await openTokens(vault, row);
   if (provider.kind === "api_key") {
-    return (
-      "apiKey" in tokens &&
-      tokens.apiKey === refused &&
-      (confirm === undefined || (await confirm())) &&
-      ((await markKeyRefused(env, provider.id, row)) ||
-        (await waitsForReconnect(env.DB, connectionId)))
-    );
+    if (!("apiKey" in tokens) || tokens.apiKey !== refused) {
+      return false;
+    }
+    return confirm === undefined
+      ? (await markKeyRefused(env, provider.id, row)) ||
+          (await waitsForReconnect(env.DB, connectionId))
+      : await keyRefusedUnderLease(env, provider, row, confirm);
   }
   const client = provider.kind === "oauth" ? provider.client(env) : undefined;
   if (
@@ -1533,7 +1586,9 @@ export const credentialRefused = async (
   const context = { env, vault, provider, client, tenant };
   try {
     await leased(env.DB, connectionId, provider.connector, {
-      done: (now) => now.generation !== row.generation,
+      // Written since, a reconnect in the same millisecond too: not the
+      // grant whose token was refused.
+      done: (now) => !sameCredential(now, row),
       read: async (now) => await accessTokenOf(vault, now),
       renew: async (now) => await refreshUnderLease(context, now),
     });

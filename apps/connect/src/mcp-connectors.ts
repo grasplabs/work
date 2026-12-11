@@ -534,41 +534,49 @@ const serverFor = async (
             connector: connection.server,
           })) !== undefined;
       }
-      // A server that refuses the credential the request carried: a key
-      // it no longer takes marks the connection for its person to connect
-      // again, and a token gets one refresh first (tokens.ts
-      // `credentialRefused`). A tool's call may pass on the 401 of a
-      // service behind the server, so a key it refused is marked only once
-      // the server refuses it a list of its tools too: one more session,
-      // sent around this wrapper, whose own answer marks nothing. Once
+      if (ending || response.status !== 401) {
+        return response;
+      }
+      // A server that refuses the credential the request carried. What a
+      // 401 says is its status: its body is read no further, and nothing
+      // of it stays open while the credential is asked about. A key it no
+      // longer takes marks the connection for its person to connect again,
+      // and a token gets one refresh first (tokens.ts `credentialRefused`).
+      // A tool's call may pass on the 401 of a service behind the server,
+      // so a key it refused is marked only once the server refuses it a
+      // list of its tools too: one page, in the version the list was read
+      // in, within a deadline of its own (`keyListAnswer`), sent around
+      // this wrapper, so its own answer marks and pauses nothing. Once
       // marked, the request fails as that (`credentialRefusal`); otherwise
       // the 401 is the server's answer.
+      await response.body?.cancel();
+      const probe = async () =>
+        (await keyListAnswer(
+          row.url,
+          credential.header,
+          credential.value,
+          send,
+          { speaks }
+        ).catch(() => "failed" as const)) === "refused";
       if (
-        !ending &&
-        response.status === 401 &&
-        (await credentialRefused(
+        await credentialRefused(
           env,
           connection.id,
           credential.secret,
-          request.headers.get("mcp-method") === "tools/call"
-            ? async () =>
-                (await keyListAnswer(
-                  row.url,
-                  credential.header,
-                  credential.value,
-                  send
-                ).catch(() => "failed" as const)) === "refused"
-            : undefined
-        ))
+          request.headers.get("mcp-method") === "tools/call" ? probe : undefined
+        )
       ) {
-        await response.body?.cancel();
         throw new McpError(
           "The server refused the connection's credential",
           connectErrors.create("connect.connection_inactive"),
           { status: 401 }
         );
       }
-      return response;
+      return new Response(null, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
     },
     speaks
   );
@@ -893,26 +901,15 @@ const currentList = async (
 
 /**
  * `connection`'s tools as its server lists them now (`currentList`).
- * Throws as it does, but a paused connection's list as
- * `connect.server_unavailable` with the wait: a list that can't be read
- * now, which an App's review marks unchecked rather than failing.
+ * Throws as it does: a paused connection's list as `connect.rate_limited`
+ * with the wait, which a person's chat passes on.
  */
 export const currentTools = async (
   env: Env,
   connection: Connection
 ): Promise<ConnectorTool[]> => {
-  try {
-    const { tools } = await currentList(env, connection);
-    return tools;
-  } catch (error) {
-    const paused = pausedWait(error);
-    if (paused !== undefined) {
-      throw connectErrors.create("connect.server_unavailable", {
-        retryAfterSeconds: Math.ceil(paused.retryAfterMs / 1000),
-      });
-    }
-    throw error;
-  }
+  const { tools } = await currentList(env, connection);
+  return tools;
 };
 
 /**
@@ -1142,8 +1139,9 @@ export const keepToolList = async (
 /**
  * The classes of connection `connectionId`'s tools by the rules, from its
  * server's list as it is now: none for a connection that isn't an active
- * one to a connector. Throws `connect.server_unavailable` when the list
- * can't be read.
+ * one to a connector. Throws `connect.rate_limited` with the wait when
+ * its server asked every caller to wait, and `connect.server_unavailable`
+ * when the list can't be read otherwise.
  */
 export const connectorToolClasses = async (
   env: Env,
@@ -1329,13 +1327,22 @@ export const connectorContractId = (id: string): string => `connector.${id}@1`;
  * with its class by the rules and its schemas as served
  * (served-schemas.ts). A tool Grasp never runs, or whose schemas can't be
  * served, isn't in it. Throws `connect.contract_not_found` when no tool
- * is, and `connect.server_unavailable` when the list can't be read.
+ * is, and `connect.server_unavailable` when the list can't be read, a
+ * paused connection's with the wait: a contract that can't be read now,
+ * which an App's review marks unchecked rather than failing.
  */
 export const connectorContract = async (
   env: Env,
   connection: Connection
 ): Promise<ConnectorContract> => {
-  const tools = await offeredTools(env, connection);
+  const tools = await offeredTools(env, connection).catch((error: unknown) => {
+    const paused = pausedWait(error);
+    throw paused === undefined
+      ? error
+      : connectErrors.create("connect.server_unavailable", {
+          retryAfterSeconds: Math.ceil(paused.retryAfterMs / 1000),
+        });
+  });
   const actions: Record<string, ConnectorContractAction> = Object.fromEntries(
     tools.flatMap((tool) => {
       const toolClass = classByRules(tool, connection.scope);

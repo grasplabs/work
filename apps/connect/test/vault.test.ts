@@ -686,9 +686,11 @@ describe("disconnecting", () => {
         exports.default.disconnect({ person: anna, connectionId: shared })
       ),
     ]);
+    // Someone else's personal connection is answered as one that doesn't
+    // exist, so nobody learns it does.
     expect(refused).toStrictEqual([
-      "connect.not_owner",
-      "connect.not_owner",
+      "connect.connection_not_found",
+      "connect.connection_not_found",
       "role.forbidden",
     ]);
     await expect(

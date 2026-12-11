@@ -411,7 +411,7 @@ describe("connecting an account", () => {
     const bob = await person();
     await expect(
       outcome(bob.connections.disconnect(connection?.id ?? ""))
-    ).resolves.toBe("connect.not_owner");
+    ).resolves.toBe("connect.connection_not_found");
     await expect(
       anna.connections.disconnect(connection?.id ?? "")
     ).resolves.toStrictEqual({ revoked: false });

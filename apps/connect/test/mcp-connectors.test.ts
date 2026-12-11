@@ -1,7 +1,16 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { auditEvents, callAs, callAsIs, outcome, someone } from "./connect.ts";
+import { keyProbeTimeoutMs } from "../src/connector-providers.ts";
+import type Connect from "../src/index.ts";
+import {
+  auditEvents,
+  callAs,
+  callAsIs,
+  connectWith,
+  outcome,
+  someone,
+} from "./connect.ts";
 import {
   addLinear,
   admin,
@@ -46,6 +55,17 @@ const onNext = (
 /** How many `save_issue` calls reached Linear's server. */
 const saves = (): number =>
   linear.calls.filter(({ name }) => name === "save_issue").length;
+
+/** Waits until `holds` does, as requests in flight make it. */
+const until = async (holds: () => boolean): Promise<void> => {
+  while (!holds()) {
+    // oxlint-disable-next-line no-await-in-loop -- until it holds
+    await scheduler.wait(5);
+  }
+};
+
+/** Longer than any test waits: a server that never answers. */
+const forever = 2_147_483_647;
 
 /** A server's answer that asks every caller to wait 30 seconds. */
 const limitedFor30 = (): Response =>
@@ -352,6 +372,56 @@ const held = async (connectionId: string) =>
     .bind(connectionId)
     .first<{ status: string; tokens: number }>();
 
+/**
+ * A personal connection of `person` to a server at `origin` that takes
+ * the keys `keys` holds, connected with the first: its ID, the server's
+ * own answer, and a read through it by its person's chat.
+ */
+const keyConnection = async (
+  origin: string,
+  keys: Set<string>,
+  person = someone()
+) => {
+  const url = keyServer(origin, keys);
+  const serve = servers.get(origin);
+  if (serve === undefined) {
+    throw new Error("Expected the key server");
+  }
+  const { id: provider } = await exports.default.addConnector(
+    generatedConnector(admin(), {
+      name: `Notes at ${new URL(origin).hostname}`,
+      url,
+      auth: { kind: "header", header: "X-Api-Key" },
+    })
+  );
+  const [key = ""] = keys;
+  const { connectionId } = await exports.default.connectWithKey({
+    person,
+    provider,
+    scope: "personal",
+    key,
+  });
+  const read = async (connect: Pick<Connect, "call"> = exports.default) =>
+    await outcome(
+      callAs(
+        chatAgent(person),
+        { connectionId, action: "list_notes", input: {} },
+        {},
+        connect
+      )
+    );
+  return { connectionId, serve, read };
+};
+
+/** The `connection.needs_reauth` events recorded for `connectionId`. */
+const markedEvents = async (connectionId: string) => {
+  const recorded = await events();
+  return recorded.filter(
+    ({ action, target }) =>
+      action === "connection.needs_reauth" && target?.id === connectionId
+  );
+};
+
 /** Requests that reached Linear's token endpoint. */
 const tokenRequests = (): number =>
   sent.filter(({ url }) => url === `${linear.origin}/token`).length;
@@ -373,14 +443,14 @@ describe("a connection whose server stops taking its credential", () => {
         auth: { kind: "header", header: "X-Api-Key" },
       })
     );
-    const connectWith = async (key: string) =>
+    const giveKey = async (key: string) =>
       await exports.default.connectWithKey({
         person: bob,
         provider,
         scope: "personal",
         key,
       });
-    const { connectionId } = await connectWith("first-key");
+    const { connectionId } = await giveKey("first-key");
     const agent = chatAgent(bob);
     const read = async () =>
       await outcome(
@@ -423,11 +493,11 @@ describe("a connection whose server stops taking its credential", () => {
       .filter(({ action }) => action === "connection.needs_reauth")
       .map(({ detail }) => detail);
     // Its person gives the new key: the same connection, active again.
-    const reconnected = await connectWith("second-key");
+    const reconnected = await giveKey("second-key");
     const afterReconnect = await read();
     // A key given again while it works replaces it in place too.
     keys.add("third-key");
-    const replaced = await connectWith("third-key");
+    const replaced = await giveKey("third-key");
     keys.delete("second-key");
     const afterReplace = await read();
 
@@ -529,14 +599,14 @@ describe("a connection whose server stops taking its credential", () => {
         auth: { kind: "header", header: "X-Api-Key" },
       })
     );
-    const connectWith = async (key: string) =>
+    const giveKey = async (key: string) =>
       await exports.default.connectWithKey({
         person: bob,
         provider,
         scope: "personal",
         key,
       });
-    const { connectionId: keyed } = await connectWith("first-key");
+    const { connectionId: keyed } = await giveKey("first-key");
     const readKeyed = async () =>
       await outcome(
         callAs(chatAgent(bob), {
@@ -555,7 +625,7 @@ describe("a connection whose server stops taking its credential", () => {
       if (request.headers.get("x-api-key") === "first-key") {
         const { method } = await rpcOf(request);
         if (method === "tools/list") {
-          await connectWith("second-key");
+          await giveKey("second-key");
         }
       }
       return await serve(request);
@@ -618,6 +688,190 @@ describe("a connection whose server stops taking its credential", () => {
       tokened: { status: "active", tokens: 1 },
       tokenedAfter: "ok",
       marked: [],
+    });
+  });
+
+  it("asks a server that refused a tool's call about its key with one page of its list, however many more it would page through", async () => {
+    const origin = "https://mcp.paging.example";
+    const { connectionId, read } = await keyConnection(
+      origin,
+      new Set(["the-key"])
+    );
+    await read();
+    // It refuses every tool's call, and pages its list forever.
+    const asked: string[] = [];
+    servers.set(origin, async (request) => {
+      const { id, method } = await rpcOf(request);
+      asked.push(method);
+      return method === "tools/call"
+        ? new Response(null, { status: 401 })
+        : Response.json({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              resultType: "complete",
+              ttlMs: 300_000,
+              tools: [],
+              nextCursor: `after-${asked.length}`,
+            },
+          });
+    });
+
+    const answered = await read();
+
+    expect({
+      answered,
+      asked,
+      held: await held(connectionId),
+      marked: await markedEvents(connectionId),
+    }).toStrictEqual({
+      answered: "connect.server_unavailable",
+      // One page answered: the key is taken, whatever the call's 401 was.
+      asked: ["tools/call", "tools/list"],
+      held: { status: "active", tokens: 1 },
+      marked: [],
+    });
+  });
+
+  it("asks its server about a refused key once for calls refused at once, and marks it once", async () => {
+    const origin = "https://mcp.revoked.example";
+    const keys = new Set(["the-key"]);
+    const { connectionId, serve, read } = await keyConnection(origin, keys);
+    await read();
+    // The vendor revokes the key; its answer to the list that asks about
+    // it comes once every call was refused.
+    keys.clear();
+    const calls = 5;
+    let called = 0;
+    let listed = 0;
+    servers.set(origin, async (request) => {
+      const { method } = await rpcOf(request);
+      if (method === "tools/call") {
+        called += 1;
+      } else {
+        listed += 1;
+        await until(() => called === calls);
+      }
+      return await serve(request);
+    });
+
+    const answers = await Promise.all(
+      Array.from({ length: calls }, async () => await read())
+    );
+
+    const marked = await markedEvents(connectionId);
+    expect({
+      answers,
+      listed,
+      held: await held(connectionId),
+      marked: marked.length,
+    }).toStrictEqual({
+      answers: Array.from(
+        { length: calls },
+        () => "connect.connection_inactive"
+      ),
+      listed: 1,
+      held: { status: "needs_reauth", tokens: 1 },
+      marked: 1,
+    });
+  });
+
+  it("keeps a key whose server refused a tool's call while the list that asks about it fails", async () => {
+    const origin = "https://mcp.flaky.example";
+    const { connectionId, serve, read } = await keyConnection(
+      origin,
+      new Set(["the-key"])
+    );
+    await read();
+    /** Its server refusing every tool's call, its list as `answer` says. */
+    const listAnswering = (
+      answer: (request: Request) => Response | Promise<Response>
+    ) => {
+      servers.set(origin, async (request) => {
+        const { method } = await rpcOf(request);
+        return method === "tools/call"
+          ? new Response(null, { status: 401 })
+          : await answer(request);
+      });
+    };
+    listAnswering(() => new Response("Unavailable", { status: 503 }));
+    const unavailable = await read();
+    listAnswering(
+      () =>
+        new Response("Too many requests", {
+          status: 429,
+          headers: { "retry-after": "30" },
+        })
+    );
+    const limited = await read();
+    // Its list never answers: the question ends at a deadline of its own,
+    // long before a call's.
+    // Connect in this isolate, so its timers are the test's.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let asked = false;
+    listAnswering(async (request) => {
+      asked = true;
+      await scheduler.wait(forever, { signal: request.signal });
+      throw new Error("The list never answered");
+    });
+    const waiting = read(connectWith({}));
+    await until(() => asked);
+    vi.advanceTimersByTime(keyProbeTimeoutMs);
+    const timedOut = await waiting;
+    vi.useRealTimers();
+    servers.set(origin, serve);
+    const after = await read();
+
+    expect({
+      unavailable,
+      limited,
+      timedOut,
+      after,
+      held: await held(connectionId),
+      marked: await markedEvents(connectionId),
+    }).toStrictEqual({
+      unavailable: "connect.server_unavailable",
+      // The list's own 429 pauses nothing: it was connect's question.
+      limited: "connect.server_unavailable",
+      timedOut: "connect.server_unavailable",
+      after: "ok",
+      held: { status: "active", tokens: 1 },
+      marked: [],
+    });
+  });
+
+  it("takes a confirmed write that meets a 401 marking its connection as of unknown outcome, sent once", async () => {
+    const connector = await addLinear();
+    const anna = someone();
+    const connectionId = await connectLinear(connector, anna);
+    const agent = chatAgent(anna);
+    const write = {
+      connectionId,
+      action: "save_issue",
+      input: { title: "Fix the sign-in again", team: "Engineering" },
+    };
+    await callAs(agent, write);
+    const [listed] = await exports.default.listPendingActions(anna, "grasp");
+    // Its grant removed at Linear before its person confirms: the call is
+    // refused, its refresh too, and the connection waits.
+    linear.revokeGrants();
+
+    const confirmed = await outcome(confirmHeld(anna, agent, write, listed));
+    const repeated = await outcome(
+      callAsIs(agent, { ...write, idempotencyKey: listed?.idempotencyKey })
+    );
+
+    expect({
+      confirmed,
+      repeated,
+      sent: saves(),
+      held: await held(connectionId),
+    }).toStrictEqual({
+      confirmed: "connect.outcome_unknown",
+      // Refused before its key is looked up: the connection waits.
+      repeated: "connect.connection_inactive",
+      sent: 1,
+      held: { status: "needs_reauth", tokens: 0 },
     });
   });
 });
