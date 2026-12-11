@@ -5,9 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { adoptDirectoryMember, organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import {
+  interviewRpcAccounting,
+  signedOutRpcAccounting,
+} from "../src/rpc-target.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { interviewOf, signedInAs } from "./interview-link.ts";
+import type { Device } from "./interview-link.ts";
 import { membershipRead, membershipWritten, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -81,6 +86,17 @@ const invited = async () => {
  */
 const opening = async (cookie: string): Promise<string> =>
   await outcome(interviewOf({ cookie }).open());
+
+/**
+ * Whether the interview of `device` answered a call `length` long, rather
+ * than its connection being ended.
+ */
+const answered = async (device: Device, length: number): Promise<boolean> => {
+  const code = await outcome(
+    interviewOf(device).giveFeedback("x".repeat(length))
+  );
+  return code.startsWith("interview.");
+};
 
 /** How many memberships the user signed in as `address` has. */
 const membershipsOf = async (address: string): Promise<number> => {
@@ -193,6 +209,20 @@ describe("signing in for an interview while the gate is closed", () => {
       organization: 403,
       memberships: 0,
     });
+  });
+
+  it("takes as long a message on an interview's connection as an interview sends, which one that isn't signed in may not send, and no longer", async () => {
+    const { address } = await invited();
+    const cookie = await signedInAs(address);
+    const long = 2 * signedOutRpcAccounting.maxMessageBytes;
+    expect({
+      interview: await answered({ cookie }, long),
+      signedOut: await answered({ cookie: "" }, long),
+      tooLong: await answered(
+        { cookie },
+        interviewRpcAccounting.maxMessageBytes + 1
+      ),
+    }).toStrictEqual({ interview: true, signedOut: false, tooLong: false });
   });
 
   it("ends an interview's session twelve hours after it starts", async () => {

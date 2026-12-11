@@ -1,4 +1,5 @@
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
+import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import type {
   VoiceOpen,
   VoiceSessionJoin,
@@ -24,6 +25,7 @@ import {
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import { carrying, plan } from "./platform-providers.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import { outcome, routed, unique } from "./sign-in.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs agent
@@ -466,6 +468,39 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       done: 300,
       again: 300,
       reads: 6,
+    });
+  });
+
+  it("takes a close in the farewell the page sends as it goes, kept alive, for the interview's own account alone", async () => {
+    const { link, person } = await openedFor();
+    const store = onboardingStore(env);
+    const who = `link:${person}:heard`;
+    await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
+    const { pass } = await join(link);
+    const farewell = async (cookie: string): Promise<number> => {
+      const answer = await routed(interviewLeavePath, {
+        method: "POST",
+        headers: { cookie, origin: clientOrigin },
+        body: JSON.stringify({ pass }),
+      });
+      await answer.body?.cancel();
+      return answer.status;
+    };
+    const someoneElse = await signedInAs(`someone-${unique()}@acme.test`);
+    const theirs = await farewell(someoneElse);
+    const heldStill = await store.voiceSaid(who);
+    await plan(platformElevenLabsKey, [conversationAt("done", 300)]);
+    expect({
+      theirs,
+      heldStill,
+      own: await farewell(link.cookie),
+      done: await store.voiceSaid(who),
+    }).toStrictEqual({
+      // Its pass is for another interview than theirs: refused as any.
+      theirs: 400,
+      heldStill: longest,
+      own: 204,
+      done: 300,
     });
   });
 

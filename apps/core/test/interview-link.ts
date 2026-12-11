@@ -88,7 +88,7 @@ export const onTestDay = (): void => {
  * Someone's interview as the page holds it: the session cookie of the
  * person signed in with the company's sign-in, which the browser sends with
  * the connection's upgrade (GRA-1790), and, only where a link's secret
- * alone opens an interview (`interviewLinkParam`), that secret.
+ * alone opens an interview (`interviewSecretSchema`), that secret.
  */
 export interface Device {
   cookie: string;

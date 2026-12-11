@@ -13,17 +13,15 @@ import type { RpcAccountingLimits } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, WebSocketTransport } from "capnweb";
 
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
+import { memberOf, readSession, sessionNow } from "./auth/identity.ts";
 import { checkedInCall } from "./call-context.ts";
 import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendBuild } from "./frontend.ts";
 import { connectionSession } from "./guest-access.ts";
 import { mailSends } from "./mail.ts";
-import {
-  linkOpenEnabled,
-  sessionCaller,
-} from "./onboarding/interview-caller.ts";
-import type { InterviewRpc } from "./onboarding/interview-rpc.ts";
+import { linkOpenEnabled } from "./onboarding/interview-caller.ts";
+import type { CallCount, InterviewRpc } from "./onboarding/interview-rpc.ts";
 import { isOwnOrigin } from "./own-origin.ts";
 import { recheckFrameSchema } from "./person-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -50,6 +48,8 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
   readonly #headers: Headers;
   readonly #options: SignInOption[];
   readonly #session: SessionRpc | undefined;
+  /** The connection's calls on interviews (onboarding/interview-rpc.ts). */
+  readonly #interviewCalls: CallCount = { since: 0, made: 0 };
 
   /**
    * For the connection whose upgrade carried `headers` (only its cookie),
@@ -93,15 +93,17 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
    * The signed-in person's own interview: a member's, or a session's for
    * their interview alone, which `authenticate` refuses, so it reaches
    * nothing else (onboarding/interview-rpc.ts). Each of its calls reads
-   * the session again; `link` counts only where a link's secret alone
-   * opens an interview. What it reaches loads only for a connection that
-   * asks for it.
+   * the session again, counted against the connection's calls on
+   * interviews; `link` counts only where a link's secret alone opens an
+   * interview. What it reaches loads only for a connection that asks for
+   * it.
    */
   async interview(link?: string): Promise<InterviewRpc> {
     const { InterviewRpc } = await import("./onboarding/interview-rpc.ts");
     return new InterviewRpc(
       this.#env,
       this.#headers,
+      this.#interviewCalls,
       typeof link === "string" ? link : undefined
     );
   }
@@ -577,27 +579,12 @@ const sessionApi = async (
 };
 
 /**
- * What a browser's connection over `server` reaches: signed in as the
- * session `headers` carry (only the upgrade request's cookie), if it holds
- * one. Every target the browser can reach from here extends
- * `CoreRpcTarget` (test/rpc-targets.test.ts walks them all).
+ * What a browser's connection over `server` reaches, and what it may hold:
+ * signed in as the session `headers` carry (only the upgrade request's
+ * cookie), if it holds one, which is read once. Every target the browser
+ * can reach from here extends `CoreRpcTarget` (test/rpc-targets.test.ts
+ * walks them all).
  */
-/**
- * What a connection that no member signed in on may hold: as one in for an
- * interview, when its cookie is of someone who may open one or a link's
- * secret alone opens one here (onboarding/interview-caller.ts); otherwise
- * little.
- */
-const signedOutAccounting = async (
-  env: Env,
-  headers: Headers
-): Promise<RpcAccountingLimits> =>
-  linkOpenEnabled(env) ||
-  (headers.has("cookie") && (await sessionCaller(env, headers)) !== undefined)
-    ? interviewRpcAccounting
-    : signedOutRpcAccounting;
-
-/** A connection's API, and what it may hold. */
 const browserConnection = async (
   env: Env,
   headers: Headers,
@@ -609,9 +596,16 @@ const browserConnection = async (
 }> => {
   // No cookie, no session to read: the sign-in page's connection reads
   // none, nor loads what reading one takes (auth/auth.ts, its SSO plugin).
-  const signedIn = headers.has("cookie")
-    ? await connectionSession(env, headers)
+  const found = headers.has("cookie")
+    ? await readSession(env, headers)
     : undefined;
+  const signedIn =
+    found === undefined
+      ? undefined
+      : await sessionNow(env, found, {
+          guests: true,
+          member: await memberOf(env, found.read.userId),
+        });
   const opened = signedIn
     ? await sessionApi(
         {
@@ -624,12 +618,21 @@ const browserConnection = async (
         server
       )
     : undefined;
+  // No member's: as much as an interview takes for a session of anyone
+  // but staff (for their interview alone, or an account no member's), or
+  // anyone where a link's secret alone opens one; otherwise little.
+  let accounting = signedOutRpcAccounting;
+  if (opened !== undefined) {
+    accounting = coreRpcAccounting;
+  } else if (
+    (found !== undefined && !found.read.staff) ||
+    linkOpenEnabled(env)
+  ) {
+    accounting = interviewRpcAccounting;
+  }
   return {
     api: new CoreRpc(env, headers, await signInOptions(env), opened?.session),
-    accounting:
-      opened === undefined
-        ? await signedOutAccounting(env, headers)
-        : coreRpcAccounting,
+    accounting,
     // A connection signed out follows nothing, and reads no session.
     endConnection: opened?.endConnection,
   };

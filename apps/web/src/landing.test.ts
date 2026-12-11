@@ -35,6 +35,12 @@ describe("someone signed in while the company onboards", () => {
       to: null,
     },
     {
+      who: "an admin on the interviews' own page, its address in capitals",
+      identity: admin,
+      path: "/Brain/Interviews",
+      to: null,
+    },
+    {
       who: "an admin in the rest of the Brain",
       identity: admin,
       path: "/brain",

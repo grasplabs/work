@@ -74,8 +74,9 @@ const noneForThem: Partial<InterviewApi> = {
 /**
  * The page opened at `/interviews`, someone signed in, core's interview
  * answering as `answers` does, once the page says `showing`: what the
- * interview was asked, what the page sent over the network, and how the
- * tab's session was ended.
+ * interview was asked, what the page sent over the network, how the
+ * tab's session was ended, how often core was asked for the interview,
+ * and how often the page let go of it.
  */
 const shown = async (
   answers: Partial<InterviewApi> = noneForThem,
@@ -91,7 +92,11 @@ const shown = async (
       return Response.json({});
     })
   );
-  const { api, asked } = fakeInterview(answers);
+  const { api, asked, released } = fakeInterview(answers);
+  const interviews: { asked: number; links: (string | undefined)[] } = {
+    asked: 0,
+    links: [],
+  };
   const core = new CoreConnection({
     onSessionEnded: (why) => {
       ended.push(why);
@@ -103,7 +108,11 @@ const shown = async (
             whoami: async () => await Promise.resolve({ userId: "one" }),
           }),
       });
-      Reflect.set(standIn, "interview", () => api);
+      Reflect.set(standIn, "interview", (link?: string) => {
+        interviews.asked += 1;
+        interviews.links.push(link);
+        return api;
+      });
       return coreApi;
     },
     watchPage: () => {
@@ -127,7 +136,7 @@ const shown = async (
     await router.load();
   });
   await until(() => text().includes(showing), showing);
-  return { asked, posted, ended };
+  return { asked, posted, ended, interviews, released };
 };
 
 /** Takes the page away, and what it stubbed. */
@@ -165,8 +174,8 @@ describe("the interviews' page for an account no interview went to", () => {
     });
   });
 
-  it("says to wait a moment while core is busy or failing, never that the interview can't be opened, and asks again on a press", async () => {
-    const { asked } = await shown(
+  it("says to wait a moment while core is busy or failing, never that the interview can't be opened, and asks again on a press, of the interview it has, let go of as the page goes", async () => {
+    const { asked, interviews, released } = await shown(
       {
         open: async () => {
           await Promise.resolve();
@@ -187,10 +196,39 @@ describe("the interviews' page for an account no interview went to", () => {
       await Promise.resolve();
     });
     await until(() => asked.length > askedBefore, "the next ask");
+    const heldOn = released.count;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    await Promise.resolve();
 
-    expect({ said, asked: askedNames(asked) }).toStrictEqual({
+    expect({
+      said,
+      asked: askedNames(asked),
+      interviews: interviews.asked,
+      heldOn,
+      released: released.count,
+    }).toStrictEqual({
       said: { busy: true, deadEnd: false },
       asked: ["open", "open"],
+      interviews: 1,
+      heldOn: 0,
+      released: 1,
     });
+  });
+});
+
+describe("the interviews' page where a link's secret alone opens an interview", () => {
+  afterEach(unmounted);
+
+  it("takes the secret from after the address's `#`, out of the address at once, and opens the interview with it", async () => {
+    const secret = "b".repeat(43);
+    window.history.replaceState(null, "", `${interviewPagePath}#${secret}`);
+    const { interviews } = await shown();
+    expect({
+      address: `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      links: interviews.links,
+    }).toStrictEqual({ address: interviewPagePath, links: [secret] });
   });
 });

@@ -106,11 +106,12 @@
       "namespace_id": "1001",
       "simple": { "limit": 300, "period": 60 },
     },
-    // An interview's own HTTP endpoint (/api/interviews/hear, where a
-    // recording is written down), per hostname and client address: 300 a
-    // minute, as for sign-in, since a whole office behind one address may
-    // be in their interviews at once, each sending a stretch whenever the
-    // live line can't be used; a flood is cut to five a second.
+    // An interview's own HTTP endpoints (/api/interviews/hear, where a
+    // recording is written down, and /api/interviews/leave, the page's
+    // farewell), per hostname and client address: 300 a minute, as for
+    // sign-in, since a whole office behind one address may be in their
+    // interviews at once, each sending a stretch whenever the live line
+    // can't be used; a flood is cut to five a second.
     {
       "name": "INTERVIEW_RATE_LIMIT",
       "namespace_id": "1003",
@@ -126,6 +127,15 @@
       "name": "VOICE_RATE_LIMIT",
       "namespace_id": "1012",
       "simple": { "limit": 300, "period": 60 },
+    },
+    // Core's connection (/rpc), per hostname and client address: 1200 a
+    // minute, as every tab of a whole office behind one address opens one,
+    // and opens it again whenever it drops; a flood of connections, each a
+    // session read before its first call, is cut to twenty a second.
+    {
+      "name": "RPC_RATE_LIMIT",
+      "namespace_id": "1013",
+      "simple": { "limit": 1200, "period": 60 },
     },
     // A chat platform's webhook (/api/channels/<platform>), per hostname
     // and client address: 600 a minute. Every message a client's people
@@ -209,6 +219,14 @@
           "namespace_id": "2012",
           "simple": {
             "limit": 300,
+            "period": 60,
+          },
+        },
+        {
+          "name": "RPC_RATE_LIMIT",
+          "namespace_id": "2013",
+          "simple": {
+            "limit": 1200,
             "period": 60,
           },
         },

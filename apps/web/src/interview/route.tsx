@@ -1,5 +1,4 @@
 import { devInterviewPath } from "@grasp-os/shared/dev-reset";
-import { interviewLinkParam } from "@grasp-os/shared/interview-links";
 import type { InterviewSession } from "@grasp-os/shared/interview-links";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import type { SignInOption } from "@grasp-os/shared/rpc";
@@ -36,8 +35,8 @@ import { resumed } from "./progress.ts";
 // to the account signed in, and to nobody else; anyone else is told no
 // interview waits for them, and nothing that was said (core's
 // onboarding/interview-rpc.ts). Where a link's secret alone opens one (a
-// staging test company), the invitation carries it in the address
-// (`interviewLinkParam`).
+// staging test company), the invitation carries it after the address's
+// `#`, which no request sends (`linkOfAddress`).
 
 /** What the page shows. */
 type Page =
@@ -275,6 +274,27 @@ const SignIn = ({
   );
 };
 
+/** The link's secret the address carried, kept for the tab's life (`linkOfAddress`). */
+let linkHeld: string | undefined;
+
+/**
+ * A link's secret, where it alone opens an interview: the address carries
+ * it after its `#`, taken out of the address at once, so no history,
+ * bookmark or shared screen keeps it.
+ */
+const linkOfAddress = (): string | undefined => {
+  const link = window.location.hash.slice(1);
+  if (link !== "") {
+    linkHeld = link;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}`
+    );
+  }
+  return linkHeld;
+};
+
 /** Calls `again` the moment the browser is back online, and every little while; returns what stops it. */
 const tryAgainWhenOnline = (again: () => void): (() => void) => {
   window.addEventListener("online", again);
@@ -290,14 +310,23 @@ const Interview = () => {
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
   const { core } = interviewsRoute.useRouteContext();
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
-  const { error, link, dev } = interviewsRoute.useSearch();
+  const { error, dev } = interviewsRoute.useSearch();
+  const link = linkOfAddress();
   const [page, setPage] = useState<Page>({ state: "loading" });
   // Each try to open it again after no connection.
   const [attempt, setAttempt] = useState(0);
+  // The page's calls go to the interview while it is here; once it is
+  // gone, nothing more does, and what it held is let go of.
+  useEffect(() => {
+    reachInterview(core, link);
+    return () => {
+      releaseInterview();
+      leaveInterview();
+    };
+  }, [core, link]);
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
-      reachInterview(core, link);
       // Opened again on each try after no connection (`attempt`).
       const next =
         dev === true && attempt === 0
@@ -310,10 +339,8 @@ const Interview = () => {
     void load();
     return () => {
       current = false;
-      releaseInterview();
-      leaveInterview();
     };
-  }, [core, link, dev, attempt]);
+  }, [core, dev, attempt]);
   // No connection: tried again the moment the browser is back online, and every little while.
   const offline = page.state === "offline";
   useEffect(
@@ -379,8 +406,6 @@ const Interview = () => {
 interface InterviewSearch {
   /** Why the last sign-in was refused. */
   error?: string;
-  /** A link's secret, where it alone opens an interview (`interviewLinkParam`). */
-  link?: string;
   /** On a local stack, its own interview first (`openDev`). */
   dev?: true;
 }
@@ -388,13 +413,9 @@ interface InterviewSearch {
 export const interviewsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: interviewPagePath,
-  validateSearch: (search: Record<string, unknown>): InterviewSearch => {
-    const link = search[interviewLinkParam];
-    return {
-      ...signInErrorSearch(search),
-      ...(typeof link === "string" ? { link } : {}),
-      ...(import.meta.env.DEV && "dev" in search ? { dev: true } : {}),
-    };
-  },
+  validateSearch: (search: Record<string, unknown>): InterviewSearch => ({
+    ...signInErrorSearch(search),
+    ...(import.meta.env.DEV && "dev" in search ? { dev: true } : {}),
+  }),
   component: Interview,
 });

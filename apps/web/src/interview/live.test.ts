@@ -189,7 +189,7 @@ const summaryLine = `Based on our conversation, I made a summary. ${"You lead fi
 /**
  * Core's interview, opening each conversation typed, at a signed address,
  * and taking its close, and each save as `save` answers it: every call the
- * page made of it, in turn.
+ * page made of it, in turn (`asked`), and its farewells (`farewells`).
  */
 const voiceCore = (save?: (progress: unknown) => void) =>
   reachFakeInterview({
@@ -208,7 +208,7 @@ const voiceCore = (save?: (progress: unknown) => void) =>
       save?.(progress);
       return await Promise.resolve({ saved: true as const, version: 4 });
     },
-  }).asked;
+  });
 
 /** Joins the live interview as a conversation opens; fails the test if it is refused. */
 const join = async () => {
@@ -579,7 +579,7 @@ describe("the live interview with the ElevenLabs agent", () => {
 
   it("ends the conversation and tells core as the page goes; one the page ended itself leaves nothing to do then", async () => {
     vi.useRealTimers();
-    const asked = voiceCore();
+    const { asked, farewells } = voiceCore();
     const posted = (): string[] => askedNames(asked);
     const sockets = agentSockets();
     /** What the page did as it went: its sockets' closes, and what it told core. */
@@ -593,6 +593,8 @@ describe("the live interview with the ElevenLabs agent", () => {
       const did = {
         closed: sockets.map(({ closed }) => closed > 0),
         posted: posted(),
+        // In the page's farewell, kept alive as the page goes.
+        farewells: farewells.splice(0),
       };
       sockets.length = 0;
       asked.length = 0;
@@ -623,6 +625,7 @@ describe("the live interview with the ElevenLabs agent", () => {
       gone: {
         closed: [true],
         posted: ["openVoice", "closeVoice"],
+        farewells: [{ leave: { pass: "pass" }, keepalive: true }],
       },
       own: {
         closed: [true],
@@ -671,7 +674,7 @@ describe("the live interview with the ElevenLabs agent", () => {
     async ({ from }) => {
       vi.useRealTimers();
       const saved: unknown[] = [];
-      voiceCore((progress) => {
+      const { farewells } = voiceCore((progress) => {
         saved.push(progress);
       });
       agentSockets();
@@ -720,9 +723,22 @@ describe("the live interview with the ElevenLabs agent", () => {
           throw new Error("no farewell yet");
         }
       });
-      expect(
-        saved.map((progress) => JSON.stringify(progress).includes(words))
-      ).toStrictEqual([true]);
+      expect({
+        saved: saved.map((progress) =>
+          JSON.stringify(progress).includes(words)
+        ),
+        // The conversation's close first, then the save: each kept alive.
+        farewells: farewells.map(({ leave, keepalive }) => [
+          Object.keys(leave),
+          keepalive,
+        ]),
+      }).toStrictEqual({
+        saved: [true],
+        farewells: [
+          [["pass"], true],
+          [["save"], true],
+        ],
+      });
     }
   );
 });

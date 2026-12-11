@@ -113,7 +113,7 @@ export interface LiveTranscription {
 
 /**
  * A call for someone's interview, its account the session's: with a link's
- * secret only where it alone opens an interview (`interviewLinkParam`).
+ * secret only where it alone opens an interview (`interviewSecretSchema`).
  */
 export const interviewCallSchema = z.strictObject({
   link: interviewSecretSchema.optional(),

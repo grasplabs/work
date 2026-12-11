@@ -39,28 +39,29 @@ export const coreRpcAccounting: RpcAccountingLimits = {
 
 /**
  * What a connection that isn't signed in may hold: its API is `ping`,
- * `signInOptions`, `guestSignIn` and `authenticate` (which refuses it),
- * so nothing it may legitimately send holds more than a few bytes. Kept
- * small so many such connections, which anyone can open, hold little
- * between them.
+ * `signInOptions`, `guestSignIn`, `frontendBuild` and `authenticate`
+ * (which refuses it), so nothing it may legitimately send holds more
+ * than a few bytes. Kept small so many such connections, which anyone can
+ * open, hold little between them.
  */
 export const signedOutRpcAccounting: RpcAccountingLimits = {
-  ...coreRpcAccounting,
+  ...rpcCopyNodeBounds,
+  maxMessageBytes: 64 * 1024,
   maxSessionBytes: 1024 * 1024,
 };
 
 /**
- * What a connection signed in for an interview alone may hold, or any
- * connection where a link's secret alone opens one (onboarding/
- * interview-rpc.ts): its API is `signedOutRpcAccounting`'s and the
- * interview's, whose largest call is a long interview's save (some
- * hundreds of KB; 768 KiB was its request's limit when it was one). Room
- * for a few such calls on their way, and no message past 1 MiB.
+ * What a connection that may open an interview, and no more, may hold: one
+ * signed in for an interview alone or by an account no member's, or any
+ * signed out where a link's secret alone opens one (onboarding/
+ * interview-rpc.ts). Its largest call is a save of the whole interview:
+ * tens of KB for a long one, as a string twice that in the heap. One such
+ * save on its way, and no session more than a signed-out one holds.
  */
 export const interviewRpcAccounting: RpcAccountingLimits = {
   ...rpcCopyNodeBounds,
-  maxMessageBytes: 1024 * 1024,
-  maxSessionBytes: 4 * 1024 * 1024,
+  maxMessageBytes: 384 * 1024,
+  maxSessionBytes: 1024 * 1024,
 };
 
 /**

@@ -20183,6 +20183,11 @@ msgstr "Cette page contient des erreurs. Demandez à une personne qui crée l’
 msgid "This page is not here"
 msgstr "Cette page n’existe pas"
 
+#: src/interview/api.ts
+msgctxt "the interview"
+msgid "This page left the interview. Load it again to go on."
+msgstr "Cette page a quitté l’entretien. Rechargez-la pour continuer."
+
 #: src/pages/frame-failure.tsx
 msgid "This page lost its connection"
 msgstr "Cette page a perdu sa connexion"

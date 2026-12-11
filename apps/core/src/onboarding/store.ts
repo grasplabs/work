@@ -23,7 +23,6 @@ import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
 import {
   erasedFact,
   factRevision,
-  interviewLinkParam,
   interviewProgressSchema,
   isErased,
   onlyForAsking,
@@ -2498,9 +2497,10 @@ export class Onboarding extends CoreObject {
    * The path of someone's link: the interviews' page, where they sign in
    * and their interview opens for their account (GRA-1790). Where a link's
    * secret alone opens it (interview-caller.ts `linkOpenEnabled`), the
-   * secret goes in its query (`interviewLinkParam`). None for anyone not on
-   * the roster, or erased. Someone on it without a code yet (on the roster
-   * before links were, or added by a save that raced another) gets one now.
+   * secret goes after its `#`, which no request carries. None for anyone
+   * not on the roster, or erased. Someone on it without a code yet (on the
+   * roster before links were, or added by a save that raced another) gets
+   * one now.
    */
   async linkOf(person: string): Promise<string | null> {
     if (!this.#onRoster(person) || this.#erased(person)) {
@@ -2534,9 +2534,7 @@ export class Onboarding extends CoreObject {
     }
     return code === undefined
       ? null
-      : `${interviewPagePath}?${new URLSearchParams({
-          [interviewLinkParam]: await linkSecretOf(this.env, code.linkId),
-        }).toString()}`;
+      : `${interviewPagePath}#${await linkSecretOf(this.env, code.linkId)}`;
   }
 
   /**

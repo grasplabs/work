@@ -7,16 +7,6 @@ import { authFor, mayNotAct } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
 import type { LinkCaller } from "./store.ts";
 
-/**
- * The most one model call on someone's interview may write, its thinking
- * included: whoever holds the interview asks for each one, a turn's line
- * and notes or a part's story, up to the store's calls a minute, the
- * threat model's "run up the bill". Well below a model's maximum, with
- * room for a short think before six short lines, a turn's facts or a
- * short story.
- */
-export const linkAnswerTokens = 4000;
-
 // Who calls on someone's interview (GRA-1790): its calls on core's
 // connection (interview-rpc.ts), a line said on it, a recording written
 // down, and its live transcription. Every one of them needs a session from
@@ -136,7 +126,7 @@ export const linkCallerFor = (secretMark: string): LinkCaller => ({
  * (`linkOpenEnabled`) and `link` is one, the link itself (`linkCallerFor`);
  * otherwise the account behind the session `headers` carry and the
  * address the company's sign-in verified for it. Undefined with no
- * session, Grasp staff's, or one of someone who may not act.
+ * session, Grasp staff's, a guest's, or one of someone who may not act.
  */
 export const sessionCaller = async (
   env: Env,
@@ -151,9 +141,18 @@ export const sessionCaller = async (
   ) {
     return linkCallerFor(await sha256Hex(link));
   }
+  // No cookie, no session: nothing to look up.
+  if (!headers.has("cookie")) {
+    return undefined;
+  }
   const auth = await authFor(env, config);
   const found = await auth?.api.getSession({ headers });
-  if (!found || found.session.staff || (await mayNotAct(env, found.user.id))) {
+  if (
+    !found ||
+    found.session.staff ||
+    found.session.guest ||
+    (await mayNotAct(env, found.user.id))
+  ) {
     return undefined;
   }
   return { account: found.user.id, address: found.user.email };

@@ -17,13 +17,12 @@ import type { InterviewKind } from "./onboarding.ts";
 // reaches core.
 
 /**
- * The query parameter that carries a link's secret, only where its secret
- * alone opens an interview (core's onboarding/interview-caller.ts
- * `linkOpenEnabled`): a staging test company, or this machine.
+ * A link's secret: 32 random bytes, base64url. An invitation carries it
+ * after the `#` of the interviews' page, so it never crosses the wire,
+ * only where it alone opens an interview (core's
+ * onboarding/interview-caller.ts `linkOpenEnabled`): a staging test
+ * company, or this machine.
  */
-export const interviewLinkParam = "link";
-
-/** A link's secret (`interviewLinkParam`): 32 random bytes, base64url. */
 export const interviewSecretSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{43}$/u, "An interview link's secret");

@@ -9,7 +9,7 @@ import type {
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 
-import { closeVoice, isRefused, openVoice } from "./api.ts";
+import { closeVoice, farewell, isRefused, openVoice } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
 
@@ -857,13 +857,32 @@ const letGo = async (left: Warm): Promise<void> => {
   }
 };
 
-/** The opening asked ahead is let go of: the guide was left, the page goes, or it no longer fits. */
+/** The opening asked ahead is let go of: the guide was left, or it no longer fits. */
 export const forgetWarmLive = (): void => {
   const left = warm;
   warm = null;
   if (left !== null) {
     void letGo(left);
   }
+};
+
+/**
+ * The page goes with an opening asked ahead: core is told in the page's
+ * farewell (api.ts `farewell`), once it opened one.
+ */
+const leaveWarmLive = (): void => {
+  const left = warm;
+  warm = null;
+  if (left === null) {
+    return;
+  }
+  letGoOnce = true;
+  void (async () => {
+    const opened = await left.opened;
+    if (opened !== null) {
+      farewell({ pass: opened.pass });
+    }
+  })();
 };
 
 /**
@@ -902,7 +921,7 @@ export const warmLive = (request: OpenRequest, textOnly = false): void => {
   // Its code too, as it will be needed.
   warmAgent();
   // The page goes before it is taken: core is told, as the page goes.
-  window.addEventListener("pagehide", forgetWarmLive, { once: true });
+  window.addEventListener("pagehide", leaveWarmLive, { once: true });
 };
 
 /**
@@ -922,7 +941,7 @@ const takeWarm = async (
     return null;
   }
   warm = null;
-  window.removeEventListener("pagehide", forgetWarmLive);
+  window.removeEventListener("pagehide", leaveWarmLive);
   if (
     found.key !== warmKeyOf(request, textOnly) ||
     performance.now() - found.at >= warmMs
@@ -1002,7 +1021,11 @@ export const joinLive = async (
     gone = true;
     notAskedAgain();
     void live.close();
-    void tellClosed();
+    // Core is told in the page's farewell, kept alive (api.ts `farewell`).
+    if (!told) {
+      told = true;
+      farewell({ pass });
+    }
     on.ended();
   };
   unhook = beforeLeave(onPageHide);

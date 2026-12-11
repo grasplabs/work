@@ -25,7 +25,7 @@ export const hearMaxBytes = 1024 * 1024;
 
 /** The fields beside the recording (`audio`), as the form sends them. */
 export const hearFieldsSchema = z.strictObject({
-  /** A link's secret, only where it alone opens an interview (`interviewLinkParam`). */
+  /** A link's secret, only where it alone opens an interview (`interviewSecretSchema`). */
   link: interviewSecretSchema.optional(),
   locale: interviewLocaleSchema,
   /** How long there was a voice in the stretch, as the page measured it. */

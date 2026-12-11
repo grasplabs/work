@@ -12,20 +12,26 @@ export const interviewPagePath = "/interviews";
 
 /**
  * The key of the page in `paths` that `pathname` is at or under, as the
- * router matches an address: whatever its case, with or without a trailing
- * slash. Self-contained, using nothing but its arguments: the web's
- * preload scripts write its source into the page, so they decide alike.
+ * router matches an address: whatever the case of either, with or without
+ * a trailing slash (the root, `/`, holds every address). Self-contained,
+ * using nothing but its arguments: the web's preload scripts write its
+ * source into the page, so they decide alike.
  */
 export const pageAt = (
   pathname: string,
   paths: Readonly<Record<string, string>>
 ): string | undefined => {
-  const address = pathname.toLowerCase().replace(/\/+$/u, "");
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- inside, as its source is written into the page whole
+  const normal = (path: string): string =>
+    path.toLowerCase().replace(/\/+$/u, "");
+  const address = normal(pathname);
   return Object.keys(paths).find((page) => {
     const path = paths[page];
-    return (
-      path !== undefined && (address === path || address.startsWith(`${path}/`))
-    );
+    if (path === undefined) {
+      return false;
+    }
+    const own = normal(path);
+    return address === own || address.startsWith(`${own}/`);
   });
 };
 

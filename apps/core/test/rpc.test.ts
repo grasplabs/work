@@ -27,6 +27,9 @@ import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
 
+/** Half what a connection that isn't signed in may send at once: what it pushes, piece by piece. */
+const piece = "a".repeat(signedOutRpcAccounting.maxMessageBytes / 2);
+
 const anyNumber: unknown = expect.any(Number);
 
 const openRpc = async (headers: HeadersInit) =>
@@ -257,15 +260,32 @@ describe("the memory a session spends expanding references", () => {
     other.socket.close();
   });
 
-  it("holds a connection that isn't signed in to a little", async () => {
-    const hoarder = await rawRpc(signedOut);
+  it("holds a connection that isn't signed in to a little, each message and all it holds", async () => {
     // Nothing a signed-out connection may do needs more than a few bytes.
-    hoarder.send([
-      "push",
-      "a".repeat(signedOutRpcAccounting.maxSessionBytes * 2),
+    const tooLong = await rawRpc(signedOut);
+    tooLong.send(["push", "a".repeat(signedOutRpcAccounting.maxMessageBytes)]);
+    const hoarder = await rawRpc(signedOut);
+    for (
+      let held = 0;
+      held <= signedOutRpcAccounting.maxSessionBytes;
+      held += piece.length
+    ) {
+      hoarder.send(["push", piece]);
+    }
+    // Signed in, the same message is taken.
+    const { session } = await signedInWithRole(idp, "user");
+    const member = await rawRpc({ ...signedOut, cookie: session });
+    member.push("a".repeat(signedOutRpcAccounting.maxMessageBytes));
+    const [tooLongEnd, hoarderEnd] = await Promise.all([
+      tooLong.closed,
+      hoarder.closed,
     ]);
-    const end = await hoarder.closed;
-    expect(end.code).toBe(3000);
+    expect({
+      tooLong: tooLongEnd.code,
+      hoarder: hoarderEnd.code,
+      member: await member.pull(member.push(["pipeline", 0, ["ping"], []])),
+    }).toStrictEqual({ tooLong: 3000, hoarder: 3000, member: "pong" });
+    member.socket.close();
   });
 
   it("ends a connection that keeps values alive by referring to them and releasing the original", async () => {
@@ -273,10 +293,10 @@ describe("the memory a session spends expanding references", () => {
     // Push a value, refer to it from a new export, release the original,
     // again and again: each reference keeps its value alive, so it is
     // charged what it keeps, and the connection's budget runs out.
-    const share = "a".repeat(signedOutRpcAccounting.maxSessionBytes / 3);
     let id = 0;
-    for (let round = 0; round < 8; round += 1) {
-      connection.send(["push", `${share}${round}`]);
+    const rounds = (2 * signedOutRpcAccounting.maxSessionBytes) / piece.length;
+    for (let round = 0; round < rounds; round += 1) {
+      connection.send(["push", `${piece}${round}`]);
       id += 1;
       const original = id;
       connection.send(["push", ["pipeline", original]]);
@@ -288,17 +308,24 @@ describe("the memory a session spends expanding references", () => {
   });
 
   it("ends the connection that takes the isolate past what all may hold, and no other", async () => {
-    // Each connection holds just under what one that isn't signed in may:
-    // within its own budget, but together past the isolate's.
-    const share = "a".repeat(signedOutRpcAccounting.maxSessionBytes - 4096);
-    const most = Math.ceil(isolateRpcHeld.limit / share.length) + 2;
+    // Each connection holds just under what one that isn't signed in may,
+    // in pieces it may send: within its own budget, but together past the
+    // isolate's.
+    const pieces = signedOutRpcAccounting.maxSessionBytes / piece.length - 1;
+    const most = Math.ceil(isolateRpcHeld.limit / (pieces * piece.length)) + 2;
+    /** Pushes the connection's share; each piece's export id is 1 up to `pieces`. */
+    const pushShare = (connection: Awaited<ReturnType<typeof rawRpc>>) => {
+      for (let each = 0; each < pieces; each += 1) {
+        connection.push(piece);
+      }
+    };
     const heldBefore = isolateRpcHeld.held;
     const holding: Awaited<ReturnType<typeof rawRpc>>[] = [];
     let crossed: Awaited<ReturnType<typeof rawRpc>> | undefined;
     for (let count = 0; count < most && crossed === undefined; count += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one connection at a time, so the one that crosses is known
       const connection = await rawRpc(signedOut);
-      connection.push(share);
+      pushShare(connection);
       // oxlint-disable-next-line no-await-in-loop -- see above
       const settled = await Promise.race([
         connection.pull(connection.push(["pipeline", 0, ["ping"], []])),
@@ -327,10 +354,12 @@ describe("the memory a session spends expanding references", () => {
 
     // Releases let go of the isolate's total: a new connection may hold its
     // share where the one that crossed could not.
-    holding[0]?.send(["release", 1, 1]);
-    holding[1]?.send(["release", 1, 1]);
+    for (let id = 1; id <= pieces; id += 1) {
+      holding[0]?.send(["release", id, 1]);
+      holding[1]?.send(["release", id, 1]);
+    }
     const next = await rawRpc(signedOut);
-    next.push(share);
+    pushShare(next);
     await expect(
       next.pull(next.push(["pipeline", 0, ["ping"], []]))
     ).resolves.toBe("pong");

@@ -73,8 +73,11 @@ import { closeVoice, openVoice } from "./voice.ts";
 // - A lost device (L9): nothing to do; they sign in on another one. Staff
 //   give a new start from Grasp's admin when an interview went wrong
 //   (admin-command.ts).
-// - Floods (L11): the router limits the connection's upgrades, and the
-//   store counts calls per interview (`linkCallsPerMinute`).
+// - Floods (L11): the router limits the connection's upgrades
+//   (`RPC_RATE_LIMIT`) and the farewells (`INTERVIEW_RATE_LIMIT`), each
+//   connection counts its calls before anything is looked up
+//   (`connectionCallsPerMinute`), and the store counts calls per interview
+//   (`linkCallsPerMinute`).
 // - The company reading what someone said, or what they did with it: what
 //   someone does in their interview is in the onboarding's own log, which only
 //   staff read, never in the audit log, which the company's admin reads.
@@ -117,25 +120,54 @@ const parsed = <Schema extends z.ZodType>(
 ): z.output<Schema> =>
   interviewErrors.parse("interview.invalid", schema, input);
 
+/**
+ * How many calls one connection may make on interviews a minute, counted
+ * in memory before a session or an interview is looked up: as many as the
+ * store takes on one interview (`linkCallsPerMinute`).
+ */
+export const connectionCallsPerMinute = 60;
+
+/** A connection's calls on interviews in the minute since `since`. */
+export interface CallCount {
+  since: number;
+  made: number;
+}
+
 /** The signed-in person's own interview, over core's connection (`CoreApi.interview`). */
 export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   readonly #env: Env;
   readonly #headers: Headers;
+  readonly #calls: CallCount;
   readonly #link: string | undefined;
 
   /**
    * For the connection whose upgrade carried `headers` (only its cookie),
-   * and `link`, a link's secret, where it alone opens an interview.
+   * counting on its `calls`, and `link`, a link's secret, where it alone
+   * opens an interview.
    */
-  constructor(env: Env, headers: Headers, link?: string) {
+  constructor(env: Env, headers: Headers, calls: CallCount, link?: string) {
     super();
     this.#env = env;
     this.#headers = headers;
+    this.#calls = calls;
     this.#link = link;
   }
 
-  /** Who calls, read again for each call: `interview.sign_in` for nobody who may. */
+  /**
+   * Who calls, read again for each call: `interview.limited` past the
+   * connection's calls (`connectionCallsPerMinute`), before anything is
+   * looked up; `interview.sign_in` for nobody who may.
+   */
   async #caller(): Promise<LinkCaller> {
+    const now = Date.now();
+    if (now - this.#calls.since >= 60_000) {
+      this.#calls.since = now;
+      this.#calls.made = 0;
+    }
+    this.#calls.made += 1;
+    if (this.#calls.made > connectionCallsPerMinute) {
+      throw interviewErrors.create("interview.limited");
+    }
     const caller = await sessionCaller(this.#env, this.#headers, this.#link);
     if (caller === undefined) {
       throw interviewErrors.create("interview.sign_in");

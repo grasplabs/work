@@ -138,6 +138,7 @@
     "./event-sources": "./src/event-sources.ts",
     "./interview-check-in": "./src/interview-check-in.ts",
     "./interview-hear": "./src/interview-hear.ts",
+    "./interview-leave": "./src/interview-leave.ts",
     "./interviewers/stephen": "./src/interviewers/stephen.ts",
     "./interview-links": "./src/interview-links.ts",
     "./interview-turn": "./src/interview-turn.ts",

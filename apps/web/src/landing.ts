@@ -72,6 +72,8 @@ export const heldWhileOnboarding = ({
   if (!isAdmin(identity.role)) {
     return "/waiting";
   }
-  // As the router matches it: with or without a trailing slash.
-  return path.replace(/\/+$/u, "") === interviewsPage ? null : "/setup";
+  // As the router matches it: in any case, with or without a trailing slash.
+  return path.toLowerCase().replace(/\/+$/u, "") === interviewsPage
+    ? null
+    : "/setup";
 };

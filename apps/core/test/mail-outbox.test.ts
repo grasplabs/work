@@ -1,4 +1,3 @@
-import { interviewLinkParam } from "@grasp-os/shared/interview-links";
 import { clientDomain } from "@grasp-os/shared/names";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { runInDurableObject } from "cloudflare:test";
@@ -48,7 +47,7 @@ const linkOpenOrigin = `https://testco.${clientDomain("staging")}`;
 
 /** Someone's link, as their mail has it where its secret alone opens it. */
 const linkPattern = new RegExp(
-  `${linkOpenOrigin}${interviewPagePath}\\?${interviewLinkParam}=([A-Za-z0-9_-]+)`,
+  `${linkOpenOrigin}${interviewPagePath}#([A-Za-z0-9_-]+)`,
   "u"
 );
 

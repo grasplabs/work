@@ -1,4 +1,5 @@
 import type { LinkToSend } from "@grasp-os/shared/onboarding";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { describe, expect, it } from "vite-plus/test";
 
 import { linksCsv, linksOf } from "./links-to-send.ts";
@@ -13,7 +14,7 @@ const link = (
   name,
   team: "Sales",
   email: "",
-  path: out ? `/interview#secret-${person}` : null,
+  path: out ? interviewPagePath : null,
   fresh,
   mailFailed: false,
 });
@@ -51,7 +52,7 @@ describe("the links the admin takes", () => {
         ["Name", "Email", "Team", "Link"]
       )
     ).toBe(
-      "Name,Email,Team,Link\n'=HYPERLINK(1),,Sales,https://acme.test/interview#secret-a"
+      `Name,Email,Team,Link\n'=HYPERLINK(1),,Sales,https://acme.test${interviewPagePath}`
     );
   });
 });

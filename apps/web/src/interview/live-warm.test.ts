@@ -67,6 +67,8 @@ let posted: {
   locale?: string | undefined;
   pass?: string | undefined;
 }[] = [];
+/** The page's farewells, as it went. */
+let farewells: TestInterview.Farewell[] = [];
 
 /**
  * Core's interview as faked, reached through this test's own api.ts
@@ -78,7 +80,7 @@ const core = (held: Record<string, Promise<unknown>> = {}) => {
   posted = [];
   let opens = 0;
   let closes = 0;
-  testing.reachFakeInterview({
+  ({ farewells } = testing.reachFakeInterview({
     openVoice: async ({ locale }) => {
       posted.push({ action: "open", locale });
       opens += 1;
@@ -97,7 +99,7 @@ const core = (held: Record<string, Promise<unknown>> = {}) => {
       closes += 1;
       await held[`close ${closes}`];
     },
-  });
+  }));
 };
 
 /** What the conversation told the page: these tests look at core and the socket instead. */
@@ -345,7 +347,7 @@ describe("a conversation's opening asked ahead", () => {
     });
   });
 
-  it("is let go of as the page goes, core told, and never asked ahead again on the page", async () => {
+  it("is let go of as the page goes, core told in its farewell, kept alive, and never asked ahead again on the page", async () => {
     page.warmLive(request, true);
     await settled();
     window.dispatchEvent(new Event("pagehide"));
@@ -353,9 +355,12 @@ describe("a conversation's opening asked ahead", () => {
     page.warmLive({ ...request, locale: "nl" }, true);
     await settled();
 
-    expect(posted).toStrictEqual([
-      { action: "open", locale: "en" },
-      { action: "close", pass: "pass-1" },
-    ]);
+    expect({ posted, farewells }).toStrictEqual({
+      posted: [
+        { action: "open", locale: "en" },
+        { action: "close", pass: "pass-1" },
+      ],
+      farewells: [{ leave: { pass: "pass-1" }, keepalive: true }],
+    });
   });
 });

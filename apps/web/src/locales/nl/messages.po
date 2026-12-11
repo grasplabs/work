@@ -20183,6 +20183,11 @@ msgstr "Deze pagina bevat fouten. Vraag iemand die de app bouwt om ze te verbete
 msgid "This page is not here"
 msgstr "Deze pagina is er niet"
 
+#: src/interview/api.ts
+msgctxt "the interview"
+msgid "This page left the interview. Load it again to go on."
+msgstr "Deze pagina heeft het interview verlaten. Laad haar opnieuw om verder te gaan."
+
 #: src/pages/frame-failure.tsx
 msgid "This page lost its connection"
 msgstr "Deze pagina is de verbinding kwijt"

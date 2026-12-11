@@ -155,6 +155,7 @@ describe("the router on Workers for Platforms", () => {
       env.AUTH_RATE_LIMIT,
       env.CHANNELS_RATE_LIMIT,
       env.INTERVIEW_RATE_LIMIT,
+      env.RPC_RATE_LIMIT,
       env.VOICE_RATE_LIMIT,
       env.WEBHOOK_RATE_LIMIT,
       env.WEBHOOK_SOURCE_RATE_LIMIT,

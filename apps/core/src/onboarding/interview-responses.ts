@@ -1,17 +1,17 @@
 import { requestErrors } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
+import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 
 import { errorResponse } from "../errors.ts";
 import type { NoCaller } from "./interview-caller.ts";
-import type { LinkRefusal } from "./store.ts";
 
 // What the interview's plain routes answer: a recording written down
-// (hear.ts), a line said (speech.ts) and its live transcription
-// (transcription.ts). Everything else of an interview goes over core's
+// (hear.ts), a line said (speech.ts), its live transcription
+// (transcription.ts) and the page's farewell (leave.ts). Everything else of an interview goes over core's
 // connection (interview-rpc.ts).
 
 /** The HTTP status of each refusal. */
-const statusFor: Record<LinkRefusal | "interview.sign_in", number> = {
+const statusFor: Record<InterviewErrorCode, number> = {
   "interview.not_found": 404,
   "interview.sign_in": 401,
   "interview.not_yet": 403,
@@ -26,6 +26,11 @@ const statusFor: Record<LinkRefusal | "interview.sign_in", number> = {
   "interview.finished": 409,
   "interview.no_address": 409,
   "interview.no_mail": 409,
+  "interview.voice_elsewhere": 409,
+  "interview.voice_busy": 503,
+  "interview.voice_closing": 409,
+  "interview.voice_spent": 429,
+  "interview.voice_not_started": 502,
 };
 
 /** Every answer of an interview's: never a referrer, never kept by a cache. */
@@ -44,7 +49,7 @@ const withInterviewHeaders = (response: Response): Response => {
 
 /** Why someone's interview refused a request, as its answer. */
 export const interviewRefusal = (
-  code: LinkRefusal | "interview.sign_in",
+  code: InterviewErrorCode,
   requestId: string
 ): Response =>
   withInterviewHeaders(

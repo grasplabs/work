@@ -4,10 +4,14 @@ import {
   interviewHearPath,
 } from "@grasp-os/shared/interview-hear";
 import type { HearFields } from "@grasp-os/shared/interview-hear";
+import {
+  interviewLeaveMaxBytes,
+  interviewLeavePath,
+} from "@grasp-os/shared/interview-leave";
+import type { InterviewLeave } from "@grasp-os/shared/interview-leave";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type {
   ApprovedFact,
-  InterviewApi,
   InterviewApproval,
   InterviewDeleted,
   InterviewFeedback,
@@ -25,7 +29,7 @@ import type {
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import type { InterviewCall } from "@grasp-os/shared/voice";
 import { t } from "@lingui/core/macro";
-import type { RpcPromise, RpcStub } from "capnweb";
+import type { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { withTimeout } from "../core.ts";
@@ -35,8 +39,10 @@ import { codeOf, failureText } from "../error-words.ts";
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
 // which reads the session in the connection's cookie on each call and
 // opens only the interview sent to that account (GRA-1790). Where a link's
-// secret alone opens one (a staging test company, `interviewLinkParam`),
-// the secret from the page's address goes with it.
+// secret alone opens one (a staging test company), the secret from the
+// page's address (after its `#`) goes with it. As the page goes, its
+// farewell goes kept alive by the browser instead (`farewell`), as the
+// connection is not.
 
 /** What a call that didn't work tells: why, core's code, and words for people. */
 export interface Refused {
@@ -54,27 +60,72 @@ export interface Refused {
 export const isRefused = (value: unknown): value is Refused =>
   typeof value === "object" && value !== null && "refused" in value;
 
+/** Core's interview, as the page holds it. */
+type InterviewStub = Awaited<ReturnType<RpcStub<CoreApi>["interview"]>>;
+
+/** The interview core gave the page on one of its connections (`api`). */
+interface Opened {
+  api: RpcStub<CoreApi>;
+  interview: Promise<InterviewStub>;
+}
+
 /** Where the page's calls go: core's connection, and the link's secret where it alone opens the interview. */
 interface Reach {
   core: CoreConnection;
   link: string | undefined;
-  /** The interview on each connection core gave the page, asked for once on it. */
-  opened: WeakMap<RpcStub<CoreApi>, RpcPromise<InterviewApi>>;
+  /** The interview on the connection core gave the page last, asked for once on it. */
+  opened: Opened | undefined;
 }
 
 let reach: Reach | null = null;
 
+/** Lets go of the interview `opened` holds, once it came. */
+const release = async (opened: Opened | undefined): Promise<void> => {
+  try {
+    const interview = await opened?.interview;
+    interview?.[Symbol.dispose]();
+  } catch {
+    // It never came: there is nothing to let go of.
+  }
+};
+
 /** From now on, the page's calls go to the interview on `core`, with `link` where it alone opens it. */
-export const reachInterview = (
-  core: CoreConnection,
-  link: string | undefined
-): void => {
-  reach = { core, link, opened: new WeakMap() };
+export const reachInterview = (core: CoreConnection, link?: string): void => {
+  void release(reach?.opened);
+  reach = { core, link, opened: undefined };
 };
 
 /** The page left the interview: nothing more goes to it. */
 export const leaveInterview = (): void => {
+  void release(reach?.opened);
   reach = null;
+};
+
+/**
+ * The interview on `api`, the connection core has now: asked for once on
+ * it, the one on a connection before let go of, and asked again once
+ * asking failed.
+ */
+const interviewOn = async (
+  here: Reach,
+  api: RpcStub<CoreApi>
+): Promise<InterviewStub> => {
+  if (here.opened?.api !== api) {
+    void release(here.opened);
+    const asking = async (): Promise<InterviewStub> => {
+      try {
+        return await api.interview(here.link);
+      } catch (error) {
+        // Asked again on the next call.
+        if (here.opened?.api === api) {
+          here.opened = undefined;
+        }
+        throw error;
+      }
+    };
+    here.opened = { api, interview: asking() };
+  }
+  return await here.opened.interview;
 };
 
 /**
@@ -127,21 +178,28 @@ const refusalOf = (error: unknown): Refused => {
   };
 };
 
-/** `call` on the interview, on the connection core has now: its answer, or why not. */
+/**
+ * `call` on the interview, on the connection core has now: its answer, or
+ * why not; refused once the page left the interview (`leaveInterview`).
+ */
 const called = async <T>(
-  call: (interview: RpcPromise<InterviewApi>) => Promise<T>
+  call: (interview: InterviewStub) => Promise<T>
 ): Promise<T | Refused> => {
   const here = reach;
   if (here === null) {
-    throw new Error("The page holds no interview to call.");
+    return {
+      refused: true,
+      why: "refused",
+      code: null,
+      message: t({
+        message: "This page left the interview. Load it again to go on.",
+        context: "the interview",
+      }),
+    };
   }
   try {
     const api = await here.core.api();
-    let interview = here.opened.get(api);
-    if (interview === undefined) {
-      interview = api.interview(here.link);
-      here.opened.set(api, interview);
-    }
+    const interview = await interviewOn(here, api);
     return await withTimeout(call(interview), callTimeoutMs);
   } catch (error) {
     return refusalOf(error);
@@ -209,6 +267,50 @@ export const closeVoice = async (pass: string): Promise<void> => {
   await called(async (interview) => {
     await interview.closeVoice(pass);
   });
+};
+
+/**
+ * The page goes (`pagehide`): its last save and the live conversation it
+ * left, sent at once, kept alive by the browser (`POST
+ * /api/interviews/leave`), as the connection is not. One the browser
+ * won't keep alive (all it keeps alive at once is 64 KiB,
+ * `interviewLeaveMaxBytes`) goes over the connection instead, as far as
+ * it gets.
+ */
+export const farewell = (leaving: Omit<InterviewLeave, "link">): void => {
+  const here = reach;
+  if (here === null) {
+    return;
+  }
+  const overConnection = (): void => {
+    if (leaving.pass !== undefined) {
+      void closeVoice(leaving.pass);
+    }
+    if (leaving.save !== undefined) {
+      void saveProgress(leaving.save);
+    }
+  };
+  const body = JSON.stringify(
+    here.link === undefined ? leaving : { ...leaving, link: here.link }
+  );
+  if (new Blob([body]).size > interviewLeaveMaxBytes) {
+    overConnection();
+    return;
+  }
+  // Sent before anything else runs: the browser keeps alive only what
+  // started while the page was still there.
+  void (async () => {
+    try {
+      await fetch(interviewLeavePath, {
+        method: "POST",
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body,
+      });
+    } catch {
+      overConnection();
+    }
+  })();
 };
 
 /** How long a recording may take to be written down. */

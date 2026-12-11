@@ -1,5 +1,10 @@
 import { addDays } from "@grasp-os/shared/admin/org-record";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
+import {
+  interviewLeaveMaxBytes,
+  interviewLeavePath,
+} from "@grasp-os/shared/interview-leave";
+import type { InterviewLeave } from "@grasp-os/shared/interview-leave";
 import type {
   InterviewFact,
   InterviewProgress,
@@ -37,8 +42,10 @@ import {
   testDayStartsAt,
 } from "./interview-link.ts";
 import { captureMail, setStoreEnv } from "./mail-capture.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
+  openRpc,
   outcome,
   routed,
   signedIn,
@@ -72,7 +79,8 @@ import {
 //   that never had one, and what they said is gone.
 // - L9: a lost device costs nothing: they sign in on another one; staff
 //   give a new start, after which their address opens it again.
-// - L11: the store counts calls per interview.
+// - L11: each connection counts its calls before anything is looked up,
+//   and the store counts calls per interview.
 // - P3: a save with anything but an interview in it is refused.
 // - D3: a copy left open can't save a deleted interview back.
 // - W7, and the company not learning who talked: the audit log gets
@@ -316,6 +324,38 @@ const staffLog = async (person: string): Promise<string[]> =>
       .toArray()
       .map(({ what }) => what)
   );
+
+/**
+ * A farewell as the page sends it as it goes (`POST /api/interviews/leave`),
+ * `sent` whatever it holds, from `origin`, with `cookie` if any: its status,
+ * its refusal's code if any, and whether it is kept from a referrer and a
+ * cache.
+ */
+const leave = async (
+  cookie: string | undefined,
+  sent: InterviewLeave | string,
+  origin = clientOrigin
+) => {
+  const headers = new Headers({ origin, "content-type": "application/json" });
+  if (cookie !== undefined) {
+    headers.set("cookie", cookie);
+  }
+  const answer = await routed(interviewLeavePath, {
+    method: "POST",
+    headers,
+    body: typeof sent === "string" ? sent : JSON.stringify(sent),
+  });
+  const refused = errorPayloadSchema.safeParse(
+    answer.status === 204 ? null : await answer.json()
+  );
+  return {
+    status: answer.status,
+    code: refused.data?.code,
+    kept:
+      answer.headers.get("referrer-policy") === "no-referrer" &&
+      answer.headers.get("cache-control") === "no-store",
+  };
+};
 
 /** Someone signed in with the company's sign-in to whom no interview was sent. */
 const nobodysAccount = async (): Promise<string> =>
@@ -745,6 +785,79 @@ describe("someone's own interview", () => {
       fromElsewhere: [403, true, "request.forbidden"],
       staff: "interview.sign_in",
       own: "ok",
+    });
+  });
+
+  it("takes the farewell a page sends as it goes: its last save, for its own account alone, from its own site, read no further than a farewell may be (L2, L3, L4)", async () => {
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    const last = { save: { version: 1, progress: progress("Last words") } };
+    const admin = await signedInAs("ada@acme.test");
+    const refusals = {
+      elsewhere: await leave(me, last, "https://elsewhere.example"),
+      nobody: await leave(undefined, last),
+      admin: await leave(admin, last),
+      unread: await leave(me, "{"),
+      tooLong: await leave(me, {
+        save: {
+          version: 1,
+          progress: progress("x".repeat(interviewLeaveMaxBytes)),
+        },
+      }),
+    };
+    const untouched = await opened(me);
+    const own = await leave(me, last);
+    const after = await opened(me);
+    expect({
+      refusals,
+      untouched: [untouched.version, untouched.progress?.lines[1]?.text],
+      own,
+      after: [after.version, after.progress?.lines[1]?.text],
+      ownAgain: await leave(me, last),
+    }).toStrictEqual({
+      refusals: {
+        elsewhere: { status: 403, code: "request.forbidden", kept: true },
+        nobody: { status: 401, code: "interview.sign_in", kept: true },
+        admin: { status: 404, code: "interview.not_found", kept: true },
+        unread: { status: 400, code: "interview.invalid", kept: true },
+        tooLong: { status: 400, code: "interview.invalid", kept: true },
+      },
+      untouched: [1, sentinel],
+      own: { status: 204, code: undefined, kept: true },
+      after: [2, "Last words"],
+      // Sent again from an older copy, as a second tab's: kept as it is.
+      ownAgain: { status: 204, code: undefined, kept: true },
+    });
+  });
+
+  it("counts each connection's calls before anything is looked up: past sixty a minute it waits, however many interviews it asks for, and another doesn't (L11)", async () => {
+    const { me } = await running();
+    const watched = watchedEnv();
+    const { core } = await openRpc(await nobodysAccount(), {
+      coreEnv: watched.env,
+    });
+    const codes = [];
+    for (let call = 0; call < 61; call += 1) {
+      // A new interview asked for each time: the connection counts, not it.
+      // oxlint-disable-next-line no-await-in-loop -- one call after another
+      codes.push(await outcome(core.interview().open()));
+    }
+    const asked = watched.calls.length;
+    const past = await outcome(core.interview().open());
+    expect({
+      sixtieth: codes[59],
+      sixtyFirst: codes[60],
+      past,
+      askedPast: watched.calls.length - asked,
+      other: await openOutcome(me),
+    }).toStrictEqual({
+      sixtieth: "interview.not_found",
+      sixtyFirst: "interview.limited",
+      past: "interview.limited",
+      askedPast: 0,
+      other: "ok",
     });
   });
 

@@ -328,6 +328,26 @@ export const readSession = async (
 };
 
 /**
+ * The session `readSession` found, and who it is for now, as
+ * `signedInSession` says: `member` is their membership, read already.
+ */
+export const sessionNow = async (
+  env: Env,
+  { sessionId, read }: { sessionId: string; read: ReadSession },
+  { guests, member }: { guests: boolean; member: Member | undefined }
+): Promise<SignedInSession | undefined> => {
+  // A guest has no membership `memberFrom` reads as a member's.
+  const person = sessionPerson(
+    read,
+    member,
+    guests && member === undefined && (await isGuestNow(env, read.userId))
+  );
+  return person === undefined
+    ? undefined
+    : { sessionId, expiresAt: read.expiresAt, person };
+};
+
+/**
  * The session behind a request's cookie and who it is, as `identify`
  * reads them; `undefined` as there.
  */
@@ -359,17 +379,10 @@ export const signedInSession = async (
   if (found === undefined || (of !== undefined && found.read.userId !== of)) {
     return undefined;
   }
-  const { sessionId, read } = found;
-  const member = of === undefined ? await memberOf(env, read.userId) : theirs;
-  // A guest has no membership `memberFrom` reads as a member's.
-  const person = sessionPerson(
-    read,
-    member,
-    guests && member === undefined && (await isGuestNow(env, read.userId))
-  );
-  return person === undefined
-    ? undefined
-    : { sessionId, expiresAt: read.expiresAt, person };
+  return await sessionNow(env, found, {
+    guests,
+    member: of === undefined ? await memberOf(env, found.read.userId) : theirs,
+  });
 };
 
 /**

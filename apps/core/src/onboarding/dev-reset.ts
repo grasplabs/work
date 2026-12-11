@@ -66,7 +66,7 @@ const devResetResponse = async (
  * `POST /api/dev/onboarding/interview`, on a local stack only: gives
  * whoever is signed in there the interview of whoever has their address on
  * the list, or else noor@acme.test's, made ready to open, so the page's
- * `/interviews?dev` opens one (the web's routes/interviews.tsx) however
+ * `/interviews?dev` opens one (the web's interview/route.tsx) however
  * often the onboarding started over or was seeded again
  * (the store's `devInterviewFor`).
  */

@@ -4,7 +4,7 @@ import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
 import { reportError } from "../error-reports.ts";
-import { approveFacts, isRefused, saveProgress } from "./api.ts";
+import { approveFacts, farewell, isRefused, saveProgress } from "./api.ts";
 import { freshProgress } from "./progress.ts";
 
 // Someone's interview as this page holds it, kept in core after every
@@ -440,8 +440,8 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 /**
  * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
  * not kept yet, or a save on its way that may be cut off with it, goes
- * now in one farewell on the open connection, as the page's next save from the
- * version it knows. Then the page is away: no save is sent and no answer
+ * now in its farewell, kept alive by the browser (api.ts `farewell`), as
+ * the page's next save from the version it knows. Then the page is away: no save is sent and no answer
  * taken, of the farewell or of any save before it, until it is back
  * (`comeBack`). Nothing goes while they are to read what the interview
  * says now: core would refuse it.
@@ -476,10 +476,12 @@ const leave = (): void => {
   mine.away = true;
   mine.stay += 1;
   mine.again = false;
-  void saveProgress({
-    version: mine.version,
-    progress: mine.progress,
-    page: nextSave(mine),
+  farewell({
+    save: {
+      version: mine.version,
+      progress: mine.progress,
+      page: nextSave(mine),
+    },
   });
 };
 

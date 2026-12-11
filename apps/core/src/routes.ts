@@ -23,6 +23,7 @@ import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
+import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
 import { adminDeckPath } from "@grasp-os/shared/opportunity-deck";
@@ -65,6 +66,7 @@ import { errorResponse } from "./errors.ts";
 import { frontendResponse } from "./frontend.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { hearResponse } from "./onboarding/hear.ts";
+import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
@@ -128,7 +130,8 @@ const authResponse = async (
  * speech endpoint, also for an admin signed in (src/onboarding/speech.ts);
  * what they say is written down over a WebSocket, which also takes a
  * member's dictation (src/onboarding/transcription.ts), or from a
- * recording (src/onboarding/hear.ts).
+ * recording (src/onboarding/hear.ts); and the page's farewell
+ * (src/onboarding/leave.ts).
  */
 const voiceResponse = async (
   pathname: string,
@@ -145,6 +148,9 @@ const voiceResponse = async (
   }
   if (pathname === interviewHearPath) {
     return await hearResponse(request, env, requestId);
+  }
+  if (pathname === interviewLeavePath) {
+    return await leaveResponse(request, env, requestId);
   }
   return undefined;
 };

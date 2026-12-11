@@ -10,6 +10,7 @@ import {
 } from "@grasp-os/shared/http";
 import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
+import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   mailIngressHeaders,
@@ -348,6 +349,7 @@ type LimitBinding =
   | "AUTH_RATE_LIMIT"
   | "CHANNELS_RATE_LIMIT"
   | "INTERVIEW_RATE_LIMIT"
+  | "RPC_RATE_LIMIT"
   | "VOICE_RATE_LIMIT"
   | "WEBHOOK_RATE_LIMIT"
   | "WEBHOOK_SOURCE_RATE_LIMIT";
@@ -370,9 +372,15 @@ const limitFor = (pathname: string): LimitBinding | undefined => {
     return "CHANNELS_RATE_LIMIT";
   }
   // An interview's recording, written down (core's src/onboarding/hear.ts),
-  // the same; core checks the session of the account it belongs to.
-  if (pathname === interviewHearPath) {
+  // and its page's farewell (src/onboarding/leave.ts), the same; core
+  // checks the session of the account it belongs to.
+  if (pathname === interviewHearPath || pathname === interviewLeavePath) {
     return "INTERVIEW_RATE_LIMIT";
+  }
+  // Core's connection (src/entry.ts), which anyone can open; core reads
+  // its session before its first call.
+  if (pathname === "/rpc") {
+    return "RPC_RATE_LIMIT";
   }
   // The voice's endpoints (`voicePaths`), the same, from a budget of their
   // own.

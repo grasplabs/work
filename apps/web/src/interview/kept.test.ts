@@ -145,7 +145,7 @@ const fakeCore = (version: number, progress: InterviewProgress) => {
     });
     return await promise;
   };
-  reachFakeInterview({
+  const { farewells } = reachFakeInterview({
     approve: async () =>
       await asked<InterviewApproval>("approve", undefined, () => ({
         approved: true,
@@ -186,7 +186,7 @@ const fakeCore = (version: number, progress: InterviewProgress) => {
     core.save = 1;
     core.savedVersion = core.version;
   };
-  return { core, sent, otherTab };
+  return { core, sent, otherTab, farewells };
 };
 
 /** Hides the page, as a phone does when they switch apps; or shows it again. */
@@ -398,9 +398,9 @@ describe("what the interview page keeps", () => {
     }).toStrictEqual({ sends: 2, kept: true });
   });
 
-  it("sends the save as the page is hidden, and one farewell after it as the page then goes at once", async () => {
+  it("sends the save as the page is hidden, and one farewell after it, kept alive, as the page then goes at once", async () => {
     vi.useFakeTimers();
-    const { sent } = fakeCore(3, said);
+    const { sent, farewells } = fakeCore(3, said);
     holdInterview({
       kind: "own",
       version: 3,
@@ -409,8 +409,20 @@ describe("what the interview page keeps", () => {
     update((now) => withoutLine(now, 1));
     shownAs("hidden");
     window.dispatchEvent(new Event("pagehide"));
+    // Sent as the page goes, before anything else runs.
+    const atOnce = farewells.length;
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ body }) => body?.page?.save)).toStrictEqual([1, 2]);
+    expect({
+      atOnce,
+      // Either may land first: core goes on from whichever it kept (`page`).
+      saves: sent
+        .map(({ body }) => body?.page?.save ?? 0)
+        .toSorted((one, other) => one - other),
+      farewells: farewells.map(({ leave, keepalive }) => [
+        leave.save?.page?.save,
+        keepalive,
+      ]),
+    }).toStrictEqual({ atOnce: 1, saves: [1, 2], farewells: [[2, true]] });
   });
 
   it("sends one farewell as the page goes, then acts on no answer and saves nothing, whatever comes", async () => {
@@ -1040,7 +1052,6 @@ describe("what the interview page keeps", () => {
 
   it("sends its farewell as the page goes and asks what else holds something, though one of those fails, and reports the failure", async () => {
     vi.useFakeTimers();
-    const { sent } = fakeCore(3, said);
     const reported: unknown[] = [];
     vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
       reported.push(
@@ -1048,6 +1059,8 @@ describe("what the interview page keeps", () => {
       );
       return await Promise.resolve(new Response(null, { status: 204 }));
     });
+    // The farewell goes to core's interview; the reports, to the fetch before.
+    const { sent } = fakeCore(3, said);
     holdInterview({
       kind: "own",
       version: 3,

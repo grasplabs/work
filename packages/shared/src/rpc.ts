@@ -286,7 +286,7 @@ export interface CoreApi {
    * was opened with: a member's, or one for their interview alone, which
    * reaches nothing else (core's onboarding/interview-rpc.ts). `link` is a
    * link's secret, taken only where it alone opens an interview
-   * (`interviewLinkParam`). Each call reads the session again.
+   * (`interviewSecretSchema`). Each call reads the session again.
    */
   interview: (link?: string) => Promise<InterviewApi>;
   /**

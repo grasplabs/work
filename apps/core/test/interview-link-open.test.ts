@@ -4,10 +4,7 @@ import type {
   InterviewFact,
   InterviewProgress,
 } from "@grasp-os/shared/interview-links";
-import {
-  interviewLinkParam,
-  participationNotice,
-} from "@grasp-os/shared/interview-links";
+import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
 import { clientDomain } from "@grasp-os/shared/names";
 import type { Roster } from "@grasp-os/shared/onboarding";
@@ -125,7 +122,7 @@ const progress = (): InterviewProgress => ({
 /**
  * An onboarding running since yesterday, with one person in Ops whose
  * link is out, never opened: who they are, and their link's secret, read
- * from the link the store sends them (`?link=`).
+ * from the link the store sends them (after its `#`).
  */
 const linkOut = async () => {
   const store = onboardingStore(env);
@@ -157,7 +154,7 @@ const linkOut = async () => {
     person,
     roster,
     path: link.pathname,
-    secret: link.searchParams.get(interviewLinkParam) ?? "",
+    secret: link.hash.slice(1),
   };
 };
 
