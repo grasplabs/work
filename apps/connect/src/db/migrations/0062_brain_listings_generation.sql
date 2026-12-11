@@ -1,0 +1,1 @@
+ALTER TABLE `brain_listings` ADD `generation` integer DEFAULT 0 NOT NULL;
