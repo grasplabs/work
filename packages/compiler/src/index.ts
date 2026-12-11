@@ -10,6 +10,7 @@
  * imports only the version.
  */
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { hasNodeModules } from "@grasp-os/shared/quiet-isolate";
 import type { QuietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { inTurn, sharedRun } from "@grasp-os/shared/shared-runs";
@@ -643,7 +644,7 @@ const platformCode = async (
         )
       )
     ),
-    nodejsCompat: settings.compatibilityFlags.includes("nodejs_compat"),
+    nodejsCompat: hasNodeModules(settings),
     cpuMs: settings.limits.cpuMs,
   }));
 
