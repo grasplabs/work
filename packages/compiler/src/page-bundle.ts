@@ -145,7 +145,9 @@ export const bundlePages = async (
       refusals: refusalsOf(
         messages.map(({ text, location }) => ({
           text: namedIn(
-            location === null ? text : `${location.file}: ${text}`,
+            typeof location?.file === "string" && location.file.length > 0
+              ? `${location.file}: ${text}`
+              : text,
             names
           ),
         }))

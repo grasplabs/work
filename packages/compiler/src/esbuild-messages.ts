@@ -30,5 +30,6 @@ export const messagesOf = (error: unknown): Message[] | undefined => {
     typeof error === "object" && error !== null
       ? Reflect.get(error, "errors")
       : undefined;
-  return Array.isArray(errors) ? errors.filter(isMessage) : undefined;
+  const filtered = Array.isArray(errors) ? errors.filter(isMessage) : undefined;
+  return filtered !== undefined && filtered.length > 0 ? filtered : undefined;
 };
