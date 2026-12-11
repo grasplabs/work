@@ -252,6 +252,18 @@ export interface Candidate {
   workflowId?: string;
 }
 
+/**
+ * Where a gap stands: nobody asked yet, asked of its owner, answered,
+ * closed by an admin without an answer, or answered and its answer then
+ * removed by an admin.
+ */
+export type GapStep =
+  | "notAsked"
+  | "asked"
+  | "answered"
+  | "closedUnanswered"
+  | "answerRemoved";
+
 /** Something not known yet, with who can answer it. */
 export interface Gap {
   id: string;
@@ -262,12 +274,43 @@ export interface Gap {
   sourceId: string;
   /** Brain note ids, statement ids or workflow ids this gap is about. */
   about: string[];
+  step: GapStep;
   /** ISO date the owner was last asked. Empty while nobody was asked. */
   askedAt?: string;
+  /** ISO date it was answered or closed. */
   closedAt?: string;
-  /** The answer in the words of who gave it, and who that was. */
+  /** The answer, in the words of who gave it. */
   answer?: string;
+  /**
+   * The role that answered: the answerer's title on the staff list when
+   * they answered, kept as it was then. Empty when the list gave them
+   * none, and for an answer given before roles were kept.
+   */
+  answeredAs?: string;
+  /**
+   * Who answered, by their name now: for the company's admins alone, and
+   * none once that person is erased.
+   */
   answeredBy?: string;
+  /**
+   * On an open gap, how the reader's own answer to it would be signed:
+   * for every member who may answer it, never Grasp's staff.
+   */
+  signedAs?: GapSignature;
+}
+
+/** How an answer of the person's own to a gap will be signed. */
+export interface GapSignature {
+  /**
+   * The role it will carry, their title on the staff list; empty when the
+   * list gives them none, and the answer is then signed by no role.
+   */
+  role?: string;
+  /**
+   * Whether they are the only one on the staff list with that role, so
+   * that the role names them all the same.
+   */
+  onlyHolder: boolean;
 }
 
 /** One step of a drawn workflow, as far as the brain reads it. */
@@ -445,8 +488,9 @@ export interface BrainApi {
    */
   askAboutGap: (gapId: string) => Promise<Gap>;
   /**
-   * Answers an open gap in the person's own words, and closes it, the
-   * brain showing their name as it is now: for every member, not Grasp's
+   * Answers an open gap in the person's own words, and closes it, signed
+   * by their role (`Gap.signedAs`) for every member and by their name as
+   * it is now for the company's admins: for every member, not Grasp's
    * staff.
    */
   answerGap: (gapId: string, answer: string) => Promise<Gap>;
@@ -454,7 +498,7 @@ export interface BrainApi {
    * The open gaps the person may answer from their inbox: every one the
    * brain still has for the company's admins, asked of someone or
    * not; for anyone else only those asked of them. In the order the
-   * brain added them.
+   * brain added them, each with how their answer to it will be signed.
    */
   openGaps: () => Promise<Gap[]>;
   /**

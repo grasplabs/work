@@ -32,6 +32,7 @@ let root: Root | undefined;
 
 const open: Gap = {
   id: "gap-open",
+  step: "notAsked",
   question: "Who approves a refund?",
   owner: "Head of finance",
   sourceId: "src-vision",
@@ -41,6 +42,7 @@ const open: Gap = {
 const answered: Gap = {
   ...open,
   id: "gap-answered",
+  step: "answered",
   question: "How many invoices come in?",
   answer: "About 400 a month.",
   answeredBy: "Ada",
@@ -64,14 +66,21 @@ const shown = async (noteId: string, role: Role): Promise<string[]> => {
     brain: {
       closeGap: async (id: string): Promise<Gap> => {
         asked.push(`close ${id}`);
-        return await changed(id, (gap) => ({ ...gap, closedAt: "2026-11-27" }));
+        return await changed(id, (gap) => ({
+          ...gap,
+          step: "closedUnanswered",
+          closedAt: "2026-11-27",
+        }));
       },
       // The answer and who gave it go; the question stays closed.
       redactGapAnswer: async (id: string): Promise<Gap> => {
         asked.push(`redact ${id}`);
         return await changed(
           id,
-          ({ answer: _answer, answeredBy: _by, ...gap }) => gap
+          ({ answer: _answer, answeredAs: _as, answeredBy: _by, ...gap }) => ({
+            ...gap,
+            step: "answerRemoved",
+          })
         );
       },
     },

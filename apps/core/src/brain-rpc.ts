@@ -48,6 +48,7 @@ import {
   openGaps,
   redactGapAnswer,
 } from "./brain-gaps.ts";
+import type { GapReader } from "./brain-gaps.ts";
 import {
   addBrainRecords,
   datedInOrder,
@@ -897,19 +898,23 @@ const teamSources = ({ sourceId, counts, stakeholders }: Team): string[] => [
 ];
 
 /**
- * The brain's gaps, with what became of each, as every member reads
- * them: what `brain.read` serves, and what a chat's agent reads too.
+ * The brain's gaps, with what became of each, as `person` reads them:
+ * what `brain.read` serves, and what a chat's agent reads too. Every
+ * member reads every gap, with an answer's words and the role that gave
+ * it; only the company's admins read who that was, and a person reading
+ * for themselves reads how their answer to an open gap would be signed
+ * (brain-gaps.ts).
  */
 export const brainGaps = async (
   env: Env,
   // The one access point the brain page and an agent share: per-team gaps
-  // would be filtered here for both. Today every member reads every gap.
-  _person: Pick<Identity, "userId" | "role" | "teams">,
+  // would be filtered here for both.
+  person: Pick<Identity, "userId" | "role" | "teams"> & GapReader,
   // The records `brain.read` loaded already, so it reads them once.
   loaded?: HeldRecords
 ): Promise<Gap[]> => {
   const { gaps } = loaded ?? (await readBrainRecords(env));
-  return await gapsWith(env, gaps);
+  return await gapsWith(env, person, gaps);
 };
 
 /**

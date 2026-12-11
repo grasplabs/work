@@ -33,13 +33,17 @@ let root: Root | undefined;
 
 const open: Gap = {
   id: "gap-open",
+  step: "notAsked",
   question: "How many invoices come in a month?",
   owner: "Head of finance",
   sourceId: "src-1",
   about: [],
+  // A reader with no title on the staff list may answer it, unsigned.
+  signedAs: { onlyHolder: false },
 };
 const closed: Gap = {
   id: "gap-closed",
+  step: "answered",
   question: "Who approves a refund?",
   owner: "Head of finance",
   sourceId: "src-1",
@@ -199,6 +203,16 @@ describe(BrainQuestions, () => {
       calls: ["answer gap-open: About 400."],
       changed: 1,
     });
+  });
+
+  it("offers no Answer on a question core says the reader can't answer, as for Grasp's staff", async () => {
+    const { signedAs: _signature, ...unanswerable } = open;
+    await shown([unanswerable], { role: "admin" });
+
+    expect(buttons()).toStrictEqual([
+      "Ask Head of finance",
+      "Close without an answer",
+    ]);
   });
 
   it("lets the company's admin have the owner asked, once", async () => {

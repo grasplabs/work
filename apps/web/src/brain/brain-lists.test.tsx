@@ -50,6 +50,7 @@ const withToolQuestion = (): Workspace => {
       ...ws.gaps,
       {
         id: "gap-crm-allowed",
+        step: "notAsked",
         question: "May the CRM hold customers' complaints?",
         owner: "Head of IT",
         sourceId: "src-service",
@@ -72,6 +73,7 @@ const withWorkOfNoTeam = (): Workspace => {
       ...ws.gaps,
       {
         id: "gap-archive",
+        step: "notAsked",
         question: "How long are closed files kept?",
         owner: "Head of compliance",
         sourceId: "src-service",

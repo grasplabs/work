@@ -196,14 +196,19 @@ export const ActivityPage = () => {
       ...(notes.has(source.id) ? { goes: { to: "note", id: source.id } } : {}),
     };
   };
-  // A question: where it was noticed, who it waits on or who answered, and what it is about.
+  // A question: where it was noticed, who it waits on or the role that
+  // answered, and what it is about.
   const gapOpened = (gap: Gap): Opened => {
     const source = sources.get(gap.sourceId)?.title;
-    const { owner } = gap;
-    const { answer } = gap;
+    const { owner, answer, answeredAs: role } = gap;
     let state = t`Waits on the ${owner}, nobody asked yet`;
     if (answer !== undefined) {
-      state = t`${owner}: “${answer}”`;
+      state =
+        role === undefined
+          ? t`Answered: “${answer}”`
+          : t`${role} answered: “${answer}”`;
+    } else if (gap.step === "answerRemoved") {
+      state = t`Answered, then the answer was removed`;
     } else if (gap.closedAt !== undefined) {
       state = t`Closed without an answer`;
     } else if (gap.askedAt !== undefined) {
@@ -234,6 +239,9 @@ export const ActivityPage = () => {
     }
     if (entry.question?.step === "answered") {
       return t`Answered: ${title}`;
+    }
+    if (entry.question?.step === "closed") {
+      return t`Closed without an answer: ${title}`;
     }
     if (entry.question?.step === "asked") {
       return t`Asked: ${title}`;

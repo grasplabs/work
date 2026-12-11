@@ -5205,10 +5205,21 @@ export const brainGapStates = sqliteTable("brain_gap_states", {
   gapId: text("gap_id").primaryKey(),
   askedAt: timestamp("asked_at"),
   closedAt: timestamp("closed_at"),
-  /** The answer, in the words of who gave it; null when closed without one. */
+  /**
+   * The answer, in the words of who gave it; null when closed without one
+   * or once an admin removed it.
+   */
   answer: text(),
-  /** Their name when they answered, as they chose to give it. */
+  /** Who answered, by user id; null once the answer is removed or they are erased. */
   answeredBy: text("answered_by"),
+  /**
+   * The role that answered: the answerer's title on the staff list when
+   * they answered. Null when the list gave them none, once the answer is
+   * removed, and for answers given before it was kept (GRA-2528).
+   */
+  answeredAs: text("answered_as"),
+  /** When an admin removed the answer; null for a gap closed without one. */
+  answerRemovedAt: timestamp("answer_removed_at"),
 });
 
 /**

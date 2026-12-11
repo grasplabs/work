@@ -60,6 +60,38 @@ describe(brainLog, () => {
     });
   });
 
+  /** The log's steps of the invoice question once it is at `step`. */
+  const stepsAt = (step: "closedUnanswered" | "answerRemoved") => {
+    const gaps = ws.gaps.map((gap) => {
+      if (gap.id !== "gap-invoice-limit") {
+        return gap;
+      }
+      const { answer: _answer, answeredAs: _role, ...closed } = gap;
+      return { ...closed, step };
+    });
+    const changed = { ...ws, gaps };
+    const logged = brainLog(changed, buildBrain(changed), "2026-09-02");
+    return [...logged.thisWeek, ...logged.lastWeek, ...logged.earlier]
+      .filter(({ question }) => question?.gap === "gap-invoice-limit")
+      .map(({ day, question }) => [day, question?.step]);
+  };
+
+  it("logs a question closed without an answer as closed, and one whose answer was removed as answered that day", () => {
+    expect({
+      closed: stepsAt("closedUnanswered"),
+      removed: stepsAt("answerRemoved"),
+    }).toStrictEqual({
+      closed: [
+        ["2026-09-15", "closed"],
+        ["2026-08-28", "noticed"],
+      ],
+      removed: [
+        ["2026-09-15", "answered"],
+        ["2026-08-28", "noticed"],
+      ],
+    });
+  });
+
   it("counts a Sunday in the week that began on the Monday before it", () => {
     const sunday = brainLog(ws, brain, "2026-09-06");
     expect(

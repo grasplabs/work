@@ -1278,10 +1278,6 @@ msgctxt "a group of questions, under who can answer them"
 msgid "{owner} can answer"
 msgstr "{owner} puede responder"
 
-#: src/brain/activity-page.tsx
-msgid "{owner}: “{answer}”"
-msgstr "{owner}: «{answer}»"
-
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} superadas"
@@ -1415,6 +1411,10 @@ msgstr "{rests} · semana {week}"
 #: src/brain/brain.ts
 msgid "{role} (unknown)"
 msgstr "{role} (desconocido)"
+
+#: src/brain/activity-page.tsx
+msgid "{role} answered: “{answer}”"
+msgstr "{role} respondió: «{answer}»"
 
 #: src/brain/brain.ts
 msgid "{role} can answer it"
@@ -3214,6 +3214,19 @@ msgid "Answered on {date}."
 msgstr "Respondida el {date}."
 
 #: src/brain/brain.ts
+msgid "Answered on {date}. The answer was removed."
+msgstr "Respondida el {date}. La respuesta se eliminó."
+
+#: src/brain/activity-page.tsx
+#: src/brain/brain.ts
+msgid "Answered, then the answer was removed"
+msgstr "Respondida, y luego se eliminó la respuesta"
+
+#: src/brain/activity-page.tsx
+msgid "Answered: “{answer}”"
+msgstr "Respondida: «{answer}»"
+
+#: src/brain/brain.ts
 #: src/inbox/item-detail.tsx
 msgid "Answered: {question}"
 msgstr "Respondida: {question}"
@@ -4962,9 +4975,18 @@ msgstr "Cerraron el {close}"
 msgid "Closed Grasp to the company"
 msgstr "Cerró Grasp a la empresa"
 
+#: src/brain/brain.ts
+msgid "Closed on {date} without an answer."
+msgstr "Cerrada el {date} sin respuesta."
+
 #: src/brain/activity-page.tsx
+#: src/brain/brain.ts
 msgid "Closed without an answer"
 msgstr "Cerrada sin respuesta"
+
+#: src/brain/activity-page.tsx
+msgid "Closed without an answer: {title}"
+msgstr "Cerrada sin respuesta: {title}"
 
 #: src/settings/interviews.tsx
 msgid "Closes {close}"

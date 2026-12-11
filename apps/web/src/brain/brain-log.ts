@@ -34,7 +34,7 @@ export interface LogEntry {
   question?: {
     /** The gap it is. */
     gap: string;
-    step: "noticed" | "asked" | "answered";
+    step: "noticed" | "asked" | "answered" | "closed";
   };
 }
 
@@ -100,12 +100,16 @@ const entriesOf = (ws: Workspace, brain: Brain): LogEntry[] => {
       });
     }
     if (gap.closedAt !== undefined) {
+      // Answered that day, its answer since removed or not; or closed
+      // that day without one.
+      const step =
+        gap.step === "closedUnanswered" ? "closed" : ("answered" as const);
       entries.push({
         ...line,
-        id: `${gap.id}:answered`,
+        id: `${gap.id}:${step}`,
         day: gap.closedAt.slice(0, 10),
         ...opens,
-        question: { gap: gap.id, step: "answered" },
+        question: { gap: gap.id, step },
       });
     }
   }

@@ -850,6 +850,7 @@ export const testWorkspace = (): Workspace => ({
   gaps: [
     {
       id: "gap-budget",
+      step: "notAsked",
       question: "What is the monthly budget for AI?",
       owner: "CFO",
       sourceId: "src-vision",
@@ -857,6 +858,7 @@ export const testWorkspace = (): Workspace => ({
     },
     {
       id: "gap-complaints-volume",
+      step: "notAsked",
       question: "How many complaints come in each month?",
       owner: "Head of compliance",
       sourceId: "src-compliance",
@@ -864,6 +866,7 @@ export const testWorkspace = (): Workspace => ({
     },
     {
       id: "gap-forwarding",
+      step: "notAsked",
       question: "Who answers a forwarded question?",
       owner: "Team lead mortgage advice",
       sourceId: "src-service",
@@ -871,6 +874,7 @@ export const testWorkspace = (): Workspace => ({
     },
     {
       id: "gap-chatgpt",
+      step: "notAsked",
       question: "Who allowed ChatGPT?",
       owner: "Head of IT",
       sourceId: "src-pulse",
@@ -878,13 +882,14 @@ export const testWorkspace = (): Workspace => ({
     },
     {
       id: "gap-invoice-limit",
+      step: "answered",
       question: "Above what amount does the CFO approve an invoice?",
       owner: "CFO",
       sourceId: "src-finance",
       about: ["cand-invoices", "email-triage"],
       closedAt: "2026-09-15",
       answer: "Above €10,000",
-      answeredBy: "CFO",
+      answeredAs: "CFO",
     },
   ],
   workflows: [

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { setTimeout as sleep } from "node:timers/promises";
 
+import type { Gap } from "@grasp-os/shared/brain";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -114,21 +115,26 @@ describe("a Brain note's page", () => {
   });
 
   it("offers Ask on a question nobody was asked yet, to a reader who may ask, and asks its owner", async () => {
-    const gap = {
+    const gap: Gap = {
       id: "g-1",
+      step: "notAsked",
       question: "What is the monthly budget for AI?",
       owner: "Head of finance",
       sourceId: "s-1",
       about: [note.id],
     };
-    const workspace = {
-      ...testWorkspace(),
-      gaps: [
-        gap,
-        { ...gap, id: "g-2", askedAt: "2026-11-20" },
-        { ...gap, id: "g-3", answer: "Ten thousand a month" },
-      ],
-    };
+    const gaps: Gap[] = [
+      gap,
+      { ...gap, id: "g-2", step: "asked", askedAt: "2026-11-20" },
+      {
+        ...gap,
+        id: "g-3",
+        step: "answered",
+        closedAt: "2026-11-21",
+        answer: "Ten thousand a month",
+      },
+    ];
+    const workspace = { ...testWorkspace(), gaps };
     const asked: string[] = [];
     const admin = openQuestionsOf(note, workspace, async (each) => {
       asked.push(each.id);

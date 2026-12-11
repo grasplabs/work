@@ -1,4 +1,4 @@
-import type { Workspace } from "@grasp-os/shared/brain";
+import type { Gap, Workspace } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -295,6 +295,66 @@ describe("the inventory", () => {
     expect(
       noteIn(ws, "src-ai-policy").points.map((point) => point.label)
     ).not.toContain("Added");
+  });
+
+  it("says of a closed question whether it was answered, closed without an answer or its answer removed, and signs an answer by the role that gave it", () => {
+    const answered = ws.gaps.find(({ id }) => id === "gap-invoice-limit");
+    if (answered === undefined) {
+      throw new Error("No answered question");
+    }
+    const { answer: _answer, answeredAs: _role, ...unanswered } = answered;
+    /** What the question's note says once it is `gap`. */
+    const said = (gap: Gap) => {
+      const others = ws.gaps.filter(({ id }) => id !== gap.id);
+      const shown = noteIn({ ...ws, gaps: [...others, gap] }, gap.id);
+      const closing = shown.timeline.at(-1);
+      return {
+        summary: shown.summary,
+        // Its title, and its detail only when it has one.
+        closing:
+          closing === undefined
+            ? []
+            : [closing.title, ...("detail" in closing ? [closing.detail] : [])],
+        by: words(shown, "Answered by"),
+      };
+    };
+
+    expect({
+      answered: said(answered),
+      // An admin reads who answered too.
+      named: said({ ...answered, answeredBy: "Ada Lovelace" }),
+      // Signed by no role, as a member reads an answer whose answerer had
+      // no title or was erased.
+      unsigned: said({ ...unanswered, answer: "Above €10,000" }),
+      closed: said({ ...unanswered, step: "closedUnanswered" }),
+      removed: said({ ...unanswered, step: "answerRemoved" }),
+    }).toStrictEqual({
+      answered: {
+        summary: "Answered on Sep 15, 2026.",
+        closing: ["Answered", "CFO"],
+        by: "CFO",
+      },
+      named: {
+        summary: "Answered on Sep 15, 2026.",
+        closing: ["Answered", "CFO · Ada Lovelace"],
+        by: "CFO · Ada Lovelace",
+      },
+      unsigned: {
+        summary: "Answered on Sep 15, 2026.",
+        closing: ["Answered"],
+        by: undefined,
+      },
+      closed: {
+        summary: "Closed on Sep 15, 2026 without an answer.",
+        closing: ["Closed without an answer"],
+        by: undefined,
+      },
+      removed: {
+        summary: "Answered on Sep 15, 2026. The answer was removed.",
+        closing: ["Answered, then the answer was removed"],
+        by: undefined,
+      },
+    });
   });
 
   it("counts a team as interviewed only when a source speaks for it, not when others mention it", () => {
