@@ -1,8 +1,16 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  ConnectionPerson,
+  ConnectorTools,
+} from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
+import {
+  createExecutionContext,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import Connect from "../src/index.ts";
 import {
   auditEvents,
   callAsIs,
@@ -331,16 +339,21 @@ describe("a connector's tools Grasp never runs", () => {
       });
     const blockView = async () =>
       await exports.default.connectorTools({ person: admin(), connector });
-
-    const unread = await ask();
-    const { lists: unreadLists } = await blockView();
-    release.resolve(true);
+    let unread: Awaited<ReturnType<typeof ask>>;
+    let unreadLists: ConnectorTools["lists"];
+    try {
+      unread = await ask();
+      ({ lists: unreadLists } = await blockView());
+    } finally {
+      // Released and served as it does whatever the asks found.
+      release.resolve(true);
+      listsHeld();
+    }
     await vi.waitFor(async () => {
       await expect(ask()).resolves.toMatchObject({ read: true });
     }, waitForRead);
     const read = await ask();
     const { lists: readLists } = await blockView();
-    listsHeld();
 
     expect({
       unread,
@@ -358,6 +371,83 @@ describe("a connector's tools Grasp never runs", () => {
       readLists: "read",
     });
   });
+});
+
+/** The requests for its list Linear's server was sent so far. */
+const listReads = (): number =>
+  linear.calls.filter(({ method }) => method === "tools/list").length;
+
+/** `connectionId`'s row as connect keeps it. */
+const rowOf = async (connectionId: string) =>
+  await env.DB.prepare("SELECT * FROM connections WHERE id = ?")
+    .bind(connectionId)
+    .first();
+
+describe("a connector's block view, while no list was read", () => {
+  it.each([
+    ["a shared connection", "shared"],
+    ["their own connection", "own"],
+  ] as const)(
+    "reads its list through %s, but never through another member's own, which it leaves as it was",
+    async (_through, which) => {
+      const ada = admin();
+      const anna = someone();
+      const connector = await addLinear();
+      // Each read at connecting fails: no list is read.
+      const connectUnread = async (
+        person: ConnectionPerson,
+        scope: "personal" | "shared"
+      ): Promise<string> => {
+        const listsServed = failingLists("all");
+        try {
+          return await connectLinear(connector, person, scope);
+        } finally {
+          listsServed();
+        }
+      };
+      // The block view as Ada opens it, with what its answer starts.
+      const opened = async (): Promise<ConnectorTools["lists"]> => {
+        const ctx = createExecutionContext();
+        const { lists } = await new Connect(ctx, env).connectorTools({
+          person: ada,
+          connector,
+        });
+        await waitOnExecutionContext(ctx);
+        return lists;
+      };
+      const annas = await connectUnread(anna, "personal");
+      const annasBefore = await rowOf(annas);
+      const before = listReads();
+
+      const onlyAnnas = await opened();
+      const readsOfAnnas = listReads() - before;
+      const theirs = await connectUnread(
+        ada,
+        which === "shared" ? "shared" : "personal"
+      );
+      const withTheirs = await opened();
+      const readTheirs = listReads() > before;
+      const theirsRead = await rowOf(theirs);
+
+      expect({
+        onlyAnnas,
+        readsOfAnnas,
+        withTheirs,
+        readTheirs,
+        theirsRead: theirsRead?.tool_list_read_at !== null,
+        annas: await rowOf(annas),
+        afterwards: await opened(),
+      }).toStrictEqual({
+        onlyAnnas: "unread",
+        readsOfAnnas: 0,
+        withTheirs: "unread",
+        readTheirs: true,
+        theirsRead: true,
+        annas: annasBefore,
+        afterwards: "read",
+      });
+    }
+  );
 });
 
 describe("a connector's tool chosen as Write", () => {

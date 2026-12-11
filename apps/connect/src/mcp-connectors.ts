@@ -29,7 +29,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -1373,7 +1373,8 @@ export const requireConnector = async (env: Env, id: string): Promise<void> => {
  * holds them (`lists`: no active connection, none read yet, or read),
  * read in the same batch. While none was read (each read at connecting
  * failed), one of them is read after the answer (`later`), as a chat's
- * ask reads it.
+ * ask reads it: a shared one, or the admin's own, never another
+ * member's.
  */
 export const connectorTools = async (
   env: Env,
@@ -1422,8 +1423,9 @@ export const connectorTools = async (
       .select({ name: connectorBlockedTools.name })
       .from(connectorBlockedTools)
       .where(eq(connectorBlockedTools.connectorId, connector)),
-    // One active connection: one whose list was read if any was, else a
-    // shared one before a person's own, as the one to read.
+    // One active connection: one whose list was read if any was, else
+    // one this admin may read it through (a shared one, then their own),
+    // by its ID last, so the same asks pick the same one.
     db
       .select()
       .from(connections)
@@ -1436,7 +1438,9 @@ export const connectorTools = async (
       )
       .orderBy(
         sql`${connections.toolListReadAt} IS NULL`,
-        sql`${connections.scope} = 'shared' DESC`
+        sql`${connections.scope} = 'shared' DESC`,
+        sql`${connections.ownerUserId} IS ${person.userId} DESC`,
+        asc(connections.id)
       )
       .limit(1),
   ]);
@@ -1445,8 +1449,12 @@ export const connectorTools = async (
     lists = "unconnected";
   } else if (first.toolListReadAt === null) {
     lists = "unread";
-    // Nothing read yet: one list is enough for the block view to show.
-    refreshLater(env, first, later);
+    // Nothing read yet: one list is enough for the block view to show. A
+    // person's own connection is used only acting for them (`connections`),
+    // so another member's is left for them to be read through.
+    if (first.scope === "shared" || first.ownerUserId === person.userId) {
+      refreshLater(env, first, later);
+    }
   }
   const blocked = new Set(blockedRows.map(({ name }) => name));
   const listed = new Map(rows.map((row) => [row.name, row]));
