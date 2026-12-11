@@ -1,4 +1,5 @@
 import { refuser } from "../common/declaration.ts";
+import { readDescriptor } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
@@ -17,7 +18,6 @@ import type {
 import { readPermissionDeclaration } from "./permission-read.ts";
 import type { AnyTable, SchemaDefinition } from "./schema-types.ts";
 import type { RowRule, TableAccess } from "./table-access.ts";
-import { readDescriptor } from "./value-read.ts";
 
 // A definition is checked whole, by declaring it as code would
 // (`definitionApp`): the builders check every name, type, index, rule and

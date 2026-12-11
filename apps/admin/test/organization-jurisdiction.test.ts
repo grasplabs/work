@@ -12,7 +12,6 @@ import {
   clientResources,
   clients,
 } from "../../deployer/src/db/schema.ts";
-import { signInApps } from "../../deployer/src/deploy/context.ts";
 import type { DeploySecrets } from "../../deployer/src/deploy/secrets.ts";
 import {
   runClientProvision,
@@ -98,7 +97,6 @@ const provisioned = async (jurisdiction: Jurisdiction) => {
       db,
       store: env.RELEASES,
       secrets,
-      signInApps: signInApps(env),
       router: {
         hosts: env.ROUTER_HOSTS,
         domain: "grasp.test",

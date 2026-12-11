@@ -944,9 +944,11 @@ export const syncPicks = sqliteTable(
  * "listed"`: a mailbox's folders), as brain-listings.ts reads it, a read a
  * sync: where the listing under way goes on from (`cursor`, null when none
  * is), when it is next read (`due_at`), when its list was last whole
- * (`listed_at`, null before the first), and the version of that list,
- * one more each time a whole listing replaces it, which core's copy
- * follows. Its list is `brain_listed_places`.
+ * (`listed_at`, null before the first), the version of that list, one
+ * more each time a whole listing replaces it, which core's copy follows,
+ * and its generation, one more at every write of a read of it, which
+ * fences the next: a read lands only on the listing as it read it. Its
+ * list is `brain_listed_places`.
  */
 export const brainListings = sqliteTable(
   "brain_listings",
@@ -960,6 +962,7 @@ export const brainListings = sqliteTable(
     dueAt: timestamp("due_at").notNull(),
     listedAt: timestamp("listed_at"),
     version: integer().notNull().default(0),
+    generation: integer().notNull().default(0),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.feed] })]
 );

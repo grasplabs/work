@@ -30,7 +30,6 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import type { ReleaseStore } from "../releases/import.ts";
 import type { ClientDispatcher } from "./core-address.ts";
-import type { SignInApps } from "./core-config.ts";
 import type { RouterHosts, SmokeOptions } from "./router.ts";
 import type { DeploySecrets } from "./secrets.ts";
 
@@ -72,17 +71,19 @@ type OnboardingAppSecret = (typeof onboardingAppSecrets)[number];
 
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
-  | "ENTRA_CLIENT_SECRET"
-  | "GOOGLE_CLIENT_SECRET"
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
   | OnboardingAppSecret
   | PlatformKeySecret;
 
 /**
- * Which Worker gets which shared secret: core signs people in with the
- * Entra and Google apps, connect connects people's accounts and reaches
- * Composio. Each is named as the Worker secret it becomes.
+ * Which Worker gets which shared secret: connect connects people's
+ * accounts and reaches Composio; core gets none. It signs people in
+ * through the router's sign-in broker, which alone holds Grasp's Entra
+ * and Google apps' secrets (apps/router's sign-in-broker.ts): a core that
+ * still holds them from a release before loses them on its next deploy,
+ * as a deploy removes every secret it doesn't give (hosting/operation.ts,
+ * `removeStrays`). Each is named as the Worker secret it becomes.
  *
  * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every connector that
  * declares its own sign-in, Microsoft 365's (`microsoft`) and Google
@@ -100,7 +101,6 @@ type SharedSecret =
  * locally or not at all.
  */
 const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
-  core: ["ENTRA_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET"],
   connect: [
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
@@ -228,12 +228,6 @@ export const deploySecrets = async (env: Env): Promise<DeploySecrets> => {
   };
 };
 
-/** The admin var `value`, trimmed; undefined while it's unset or empty. */
-const varOf = (value: string | undefined): string | undefined => {
-  const trimmed = value?.trim() ?? "";
-  return trimmed === "" ? undefined : trimmed;
-};
-
 /**
  * The providers whose platform features go to their usual host, not their
  * EU data residency host, on every client the deployer deploys, as core and
@@ -255,20 +249,6 @@ export const usualHostsOf = (env: {
   return providers.length === 0 ? undefined : providers.join(",");
 };
 
-/**
- * Grasp's OAuth apps' client ids, from the deployer's vars (wrangler.jsonc):
- * not secrets, their secrets are shared secrets above.
- */
-export const signInApps = (env: Env): SignInApps => {
-  const entraClientId = varOf(env.ENTRA_CLIENT_ID);
-  const googleClientId = varOf(env.GOOGLE_CLIENT_ID);
-  return {
-    ...(entraClientId === undefined ? {} : { entraClientId }),
-    ...(googleClientId === undefined ? {} : { googleClientId }),
-  };
-};
-
-/** Everything a deploy works with, from `env`. Throws while no domain is set. */
 /** What the client's operation works with (src/hosting/operation.ts). */
 export interface DeployContext {
   /** The Cloudflare API, as the deployer. */
@@ -278,11 +258,6 @@ export interface DeployContext {
   store: ReleaseStore;
   /** The secrets to give the Workers, from Secrets Store. */
   secrets: DeploySecrets;
-  /**
-   * Grasp's OAuth apps' client ids, for core's `SIGN_IN`
-   * (src/deploy/core-config.ts); none unless given.
-   */
-  signInApps?: SignInApps;
   /**
    * The providers whose platform features go to their usual host on the
    * clients the deployer deploys (`usualHostsOf`): none unless given, and
@@ -320,7 +295,7 @@ export interface DeployContext {
  * back through. Every client the deployer deploys is Grasp-hosted, under its
  * stage's hosted domain, on Grasp's shared OAuth apps, so the relay is
  * always on there. A local run or a test serves clients under a domain of
- * its own, which no relay serves: their IdPs return to their own origin.
+ * its own, which no relay serves.
  */
 export const oauthRelayOf = (env: {
   STAGE?: string;
@@ -347,7 +322,6 @@ export const deployContext = async (env: Env): Promise<DeployContext> => {
     db: adminDatabase(env.DB),
     store: env.RELEASES,
     secrets: await deploySecrets(env),
-    signInApps: signInApps(env),
     ...(usualHosts === undefined ? {} : { usualHosts }),
     router: {
       hosts: env.ROUTER_HOSTS,

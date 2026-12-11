@@ -139,17 +139,10 @@ describe("a client's sign-in", () => {
     );
   });
 
-  describe("with Grasp's staff sign-in", () => {
-    const record = JSON.stringify({
-      ...entra,
-      admins: ["ada@acme.test"],
-    });
-    const entraClientId = "01228906-bd5b-488e-b7c1-720f4dc12dc2";
-    const googleClientId = "grasp-google-app.apps.googleusercontent.com";
-    const staffOf = (apps: {
-      entraClientId: string;
-      googleClientId?: string;
-    }) =>
+  it("lets Grasp's Workspace sign in with Google on every deploy, on a client that signs in with Entra", () => {
+    const record = JSON.stringify({ ...entra, admins: ["ada@acme.test"] });
+
+    expect(
       signInConfigSchema.parse(
         derivedCoreConfig({
           clientId: "acme",
@@ -157,18 +150,8 @@ describe("a client's sign-in", () => {
           stage: "production",
           signIn: record,
           domain: "grasp.test",
-          apps,
         }).SIGN_IN
-      ).staff;
-
-    it("lets Grasp's Workspace sign in with Google on every deploy, on a client that signs in with Entra, and nobody while the admin has no Google app", () => {
-      expect({
-        withGoogle: staffOf({ entraClientId, googleClientId }),
-        withoutGoogle: staffOf({ entraClientId }),
-      }).toStrictEqual({
-        withGoogle: { clientId: googleClientId, hostedDomain: "joingrasp.com" },
-        withoutGoogle: undefined,
-      });
-    });
+      ).staff
+    ).toStrictEqual({ hostedDomain: "joingrasp.com" });
   });
 });

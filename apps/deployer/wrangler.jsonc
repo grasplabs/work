@@ -24,9 +24,7 @@
   // (@grasp-os/shared/names); CF_ACCESS_ISS is Grasp's Access team,
   // CF_ACCESS_AUD the admin's application's tag and CF_ACCESS_MCP_AUD its
   // MCP's, as the admin's
-  // wrangler.jsonc has them; ENTRA_CLIENT_ID and GOOGLE_CLIENT_ID are
-  // Grasp's Entra and Google OAuth apps, which each client's core and
-  // connect sign in with; CLIENT_DOMAIN is where clients are served, and
+  // wrangler.jsonc has them; CLIENT_DOMAIN is where clients are served, and
   // ADMIN_HOST the admin's own hostname, which alerts link to, both as the
   // names module gives them (check:wrangler-configs holds them to it).
   // Secrets live in the stage's 1Password Environment.
@@ -39,8 +37,6 @@
     // for the grid read alone: see the admin's wrangler.jsonc.
     "CF_ACCESS_MCP_AUD": "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
     "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
-    "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
-    "GOOGLE_CLIENT_ID": "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
     "CLIENT_DOMAIN": "joingrasp.app",
     "ADMIN_HOST": "admin.joingrasp.app",
   },
@@ -189,16 +185,6 @@
       "secret_name": "ADMIN_KEY",
     },
     {
-      "binding": "ENTRA_CLIENT_SECRET",
-      "store_id": "account-secrets-store",
-      "secret_name": "ENTRA_CLIENT_SECRET",
-    },
-    {
-      "binding": "GOOGLE_CLIENT_SECRET",
-      "store_id": "account-secrets-store",
-      "secret_name": "GOOGLE_CLIENT_SECRET",
-    },
-    {
       "binding": "COMPOSIO_API_KEY",
       "store_id": "account-secrets-store",
       "secret_name": "COMPOSIO_API_KEY",
@@ -326,8 +312,6 @@
         "CF_ACCESS_AUD": "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
         "CF_ACCESS_MCP_AUD": "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
         "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
-        "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
-        "GOOGLE_CLIENT_ID": "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",
         "CLIENT_DOMAIN": "staging.joingrasp.app",
         "ADMIN_HOST": "admin.staging.joingrasp.app",
       },
@@ -407,16 +391,6 @@
           "binding": "ADMIN_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "ADMIN_KEY_STAGING",
-        },
-        {
-          "binding": "ENTRA_CLIENT_SECRET",
-          "store_id": "account-secrets-store",
-          "secret_name": "ENTRA_CLIENT_SECRET_STAGING",
-        },
-        {
-          "binding": "GOOGLE_CLIENT_SECRET",
-          "store_id": "account-secrets-store",
-          "secret_name": "GOOGLE_CLIENT_SECRET_STAGING",
         },
         {
           "binding": "COMPOSIO_API_KEY",

@@ -51,8 +51,6 @@ const deployerSecrets = [
   "ROUTER_KEY",
   "CLIENT_KEY",
   "ADMIN_KEY",
-  "ENTRA_CLIENT_SECRET",
-  "GOOGLE_CLIENT_SECRET",
   "COMPOSIO_API_KEY",
   "APP_OAUTH_CLIENTS",
   "OPENAI_API_KEY",
@@ -221,8 +219,6 @@ const settings = (stage: "production" | "staging") => {
       "CF_ACCESS_AUD",
       "CF_ACCESS_MCP_AUD",
       "CF_ACCESS_ISS",
-      "ENTRA_CLIENT_ID",
-      "GOOGLE_CLIENT_ID",
       "CLIENT_DOMAIN",
       "ADMIN_HOST",
     ].map((name) => [name, bindingOf(worker, name)?.value])
@@ -468,9 +464,6 @@ describe("the deployer's Worker for cf", () => {
         CF_ACCESS_MCP_AUD:
           "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
         CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
-        ENTRA_CLIENT_ID: "01228906-bd5b-488e-b7c1-720f4dc12dc2",
-        GOOGLE_CLIENT_ID:
-          "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
         CLIENT_DOMAIN: "joingrasp.app",
         ADMIN_HOST: "admin.joingrasp.app",
       },
@@ -481,9 +474,6 @@ describe("the deployer's Worker for cf", () => {
         CF_ACCESS_MCP_AUD:
           "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
         CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
-        ENTRA_CLIENT_ID: "01228906-bd5b-488e-b7c1-720f4dc12dc2",
-        GOOGLE_CLIENT_ID:
-          "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",
         CLIENT_DOMAIN: "staging.joingrasp.app",
         ADMIN_HOST: "admin.staging.joingrasp.app",
       },
@@ -524,10 +514,10 @@ describe("the deployer's Worker for cf", () => {
         ...deployed,
         STORED_SECRETS: everySecret
           .split(",")
-          .filter((name) => name !== "GOOGLE_CLIENT_SECRET_STAGING")
+          .filter((name) => name !== "COMPOSIO_API_KEY_STAGING")
           .join(","),
       })
-    ).toThrow("Secrets Store doesn't have GOOGLE_CLIENT_SECRET_STAGING");
+    ).toThrow("Secrets Store doesn't have COMPOSIO_API_KEY_STAGING");
   });
 });
 

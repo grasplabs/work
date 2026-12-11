@@ -20,7 +20,7 @@ import {
 } from "../../router/src/sign-in-broker.ts";
 import type { SignInBroker } from "../../router/src/sign-in-broker.ts";
 import type { Claims, Idp } from "./fake-idp.ts";
-import { entraClient, googleClient } from "./sign-in-config.ts";
+import { entraClient, googleClient, signInConfig } from "./sign-in-config.ts";
 import { withSignIn } from "./sign-in.ts";
 
 /** The production relay host, where the broker answers. */
@@ -182,8 +182,20 @@ export const mockBroker = (idp: Idp) => {
   };
 };
 
-/** Core's env for the Grasp-hosted organization `label`, signing in through the broker. */
+/**
+ * Core's env for the Grasp-hosted organization `label`, signing in through
+ * the broker, as the deployer sets it up: its `SIGN_IN` names no client id
+ * of Grasp's Entra and Google apps, and it holds neither's secret.
+ */
 export const hostedEnv = (label: string, changes: Partial<Env> = {}): Env => ({
-  ...withSignIn({ origin: hostedOrigin(label), callbackOrigin: relayOrigin }),
+  ...withSignIn({
+    origin: hostedOrigin(label),
+    callbackOrigin: relayOrigin,
+    entra: { tenantId: signInConfig.entra.tenantId },
+    google: { hostedDomain: signInConfig.google.hostedDomain },
+    staff: { hostedDomain: signInConfig.staff.hostedDomain },
+  }),
+  ENTRA_CLIENT_SECRET: undefined,
+  GOOGLE_CLIENT_SECRET: undefined,
   ...changes,
 });

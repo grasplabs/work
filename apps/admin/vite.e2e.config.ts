@@ -130,12 +130,6 @@ export default defineConfig(({ command }) => ({
             // Where provisioned clients are served (the deployer's
             // apps/deployer/src/deploy/context.ts).
             CLIENT_DOMAIN: bindings.text("grasp.test"),
-            // Grasp's OAuth apps, which clients' sign-in names (the
-            // deployer's apps/deployer/src/deploy/core-config.ts).
-            ENTRA_CLIENT_ID: bindings.text("test-entra-app"),
-            GOOGLE_CLIENT_ID: bindings.text(
-              "test-google-app.apps.googleusercontent.com"
-            ),
             // What the dev server runs with beyond wrangler.jsonc: no
             // jurisdiction for the deployer's objects, which workerd lacks.
             // The e2e config sets its own vars, so it takes them here.

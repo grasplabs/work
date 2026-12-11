@@ -1,7 +1,7 @@
 import type { BrainSources, BrainSourcesHeld } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { syncErrors } from "@grasp-os/shared/sync";
-import { and, asc, eq, isNotNull, lte, not, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lte, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -9,6 +9,7 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { brainListedSyncsOf, brainMayRead } from "./brain-places.ts";
 import { brainListedPlaces, brainListings, connections } from "./db/schema.ts";
+import { pollTimeoutMs } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import { connectionOwnerErased, erasureBegan } from "./erased-people.ts";
 import type { RequestBudget } from "./event-kinds.ts";
@@ -33,9 +34,18 @@ import { listSyncPlaces } from "./sync.ts";
 // - The list replaced by a listing given up part-way, so the folders it
 //   didn't reach are stopped and erased: what a listing finds before its
 //   end waits apart (`whole` false), and replaces the list only in the
-//   batch of the read that reached its end (cursor null), fenced on the
-//   listing's cursor and version, so of two reads at once only one
-//   lands. A read that fails changes nothing but when the next is due.
+//   batch of the read that reached its end (cursor null). A read that
+//   fails changes nothing but when the next is due, or where it starts.
+// - Pages of two listings mixed into one list: calls overlap, and a
+//   vendor's cursors repeat (page numbers), so a read held up past a
+//   restart can find the listing at its own cursor again, under the same
+//   version, with another listing's pages found before it. Every write of
+//   a read raises the listing's generation, and every statement of one is
+//   fenced on the generation it read, so a read lands only if nothing
+//   wrote the listing since: of two reads at once only one lands.
+// - One hanging read taking the Brain's call: a read is given up after a
+//   poll's time (`pollTimeoutMs`), and none starts after the connector's
+//   share of the call (events.ts `syncBrainSources`).
 // - The list outliving its connection or its person: a disconnect
 //   deletes it with the connection's tokens (oauth.ts `stop`), and an
 //   erasure with their sources (person-erasure.ts); no write lands on a
@@ -69,24 +79,24 @@ interface Listing {
   connectionId: string;
   feed: string;
   cursor: string | null;
-  version: number;
+  generation: number;
 }
 
 const fenced = alias(brainListings, "brain_fence");
 const fencedConnection = alias(connections, "brain_fence_connection");
 
 /**
- * That `listing` still stands as it was read, on a personal connection
- * not disconnected whose owner's erasure hasn't begun, as SQL: the fence
- * of every write of a read of it.
+ * That `listing` still stands as it was read, nothing having written it
+ * since (its generation), on a personal connection not disconnected whose
+ * owner's erasure hasn't begun, as SQL: the fence of every write of a
+ * read of it.
  */
-const standsSql = ({ connectionId, feed, cursor, version }: Listing): SQL =>
+const standsSql = ({ connectionId, feed, generation }: Listing): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainListings} AS ${fenced}
     JOIN ${connections} AS ${fencedConnection} ON ${fencedConnection.id} = ${fenced.connectionId}
     WHERE ${fenced.connectionId} = ${connectionId}
       AND ${fenced.feed} = ${feed}
-      AND ${fenced.cursor} IS ${cursor}
-      AND ${fenced.version} = ${version}
+      AND ${fenced.generation} = ${generation}
       AND ${fencedConnection.scope} = 'personal'
       AND ${fencedConnection.status} <> 'disconnected'
       AND NOT ${erasureBegan(sql`${fencedConnection.ownerUserId}`)})`;
@@ -161,16 +171,17 @@ const keepRead = async (
       ),
     db
       .update(brainListings)
-      .set(
-        whole
+      .set({
+        ...(whole
           ? {
               cursor: null,
               dueAt: new Date(now + brainListingDayMs),
               listedAt: new Date(now),
               version: sql`${brainListings.version} + 1`,
             }
-          : { cursor: next, dueAt: new Date(now) }
-      )
+          : { cursor: next, dueAt: new Date(now) }),
+        generation: sql`${brainListings.generation} + 1`,
+      })
       .where(
         and(
           eq(brainListings.connectionId, listing.connectionId),
@@ -215,11 +226,12 @@ const failRead = async (
       ),
     db
       .update(brainListings)
-      .set(
-        restart
+      .set({
+        ...(restart
           ? { cursor: null, dueAt: new Date(now) }
-          : { dueAt: new Date(now + listingRetryMs) }
-      )
+          : { dueAt: new Date(now + listingRetryMs) }),
+        generation: sql`${brainListings.generation} + 1`,
+      })
       .where(
         and(
           eq(brainListings.connectionId, listing.connectionId),
@@ -235,8 +247,9 @@ const failRead = async (
  * personal connection it names (`named`), a read each, the longest due
  * first, counted against the call's `budget`, starting none after
  * `until`: a listing that has never been read, one under way, and one
- * whose list was whole a day ago (`brainListingDayMs`). A connection
- * that gets one for the first time is listed from the start.
+ * whose list was whole a day ago (`brainListingDayMs`), each given up
+ * after a poll's time (`pollTimeoutMs`). A connection that gets one for
+ * the first time is listed from the start.
  */
 export const listBrainPlaces = async (
   env: Env,
@@ -257,7 +270,7 @@ export const listBrainPlaces = async (
         await db
           .insert(brainListings)
           .select(
-            sql`SELECT ${connections.id}, ${sync.name}, NULL, 0, NULL, 0
+            sql`SELECT ${connections.id}, ${sync.name}, NULL, 0, NULL, 0, 0
               FROM ${connections}
               WHERE ${among(connections.id, named)}
                 AND ${connections.status} <> 'disconnected'
@@ -266,29 +279,38 @@ export const listBrainPlaces = async (
           .onConflictDoNothing()
     )
   );
-  const due = await db
-    .select({
-      connectionId: brainListings.connectionId,
-      feed: brainListings.feed,
-      cursor: brainListings.cursor,
-      version: brainListings.version,
-    })
-    .from(brainListings)
-    .innerJoin(connections, eq(connections.id, brainListings.connectionId))
-    .where(
-      and(
-        among(brainListings.connectionId, named),
-        among(
-          brainListings.feed,
-          syncs.map(({ name }) => name)
-        ),
-        lte(brainListings.dueAt, new Date(now)),
-        eq(connections.status, "active"),
-        eq(connections.scope, "personal"),
-        not(connectionOwnerErased())
-      )
+  // Each sync's on the connections of its own connector, as each was
+  // written: two connectors may each declare a sync of the same name.
+  const dueOf = await Promise.all(
+    syncs.map(
+      async (sync) =>
+        await db
+          .select({
+            connectionId: brainListings.connectionId,
+            feed: brainListings.feed,
+            cursor: brainListings.cursor,
+            generation: brainListings.generation,
+            dueAt: brainListings.dueAt,
+          })
+          .from(brainListings)
+          .innerJoin(
+            connections,
+            eq(connections.id, brainListings.connectionId)
+          )
+          .where(
+            and(
+              among(brainListings.connectionId, named),
+              eq(brainListings.feed, sync.name),
+              lte(brainListings.dueAt, new Date(now)),
+              eq(connections.status, "active"),
+              listableSql(sync)
+            )
+          )
     )
-    .orderBy(asc(brainListings.dueAt));
+  );
+  const due = dueOf
+    .flat()
+    .toSorted((x, y) => x.dueAt.getTime() - y.dueAt.getTime());
   for (const listing of due) {
     if (Date.now() >= until || budget.left < requestsPerListing) {
       return;
@@ -299,11 +321,15 @@ export const listBrainPlaces = async (
     let read: { places: string[]; cursor: string | null };
     try {
       // oxlint-disable-next-line no-await-in-loop -- a listing at a time, within the call's time
-      read = await listSyncPlaces(env, {
-        connectionId: listing.connectionId,
-        feed: listing.feed,
-        cursor: listing.cursor,
-      });
+      read = await listSyncPlaces(
+        env,
+        {
+          connectionId: listing.connectionId,
+          feed: listing.feed,
+          cursor: listing.cursor,
+        },
+        pollTimeoutMs
+      );
     } catch (error) {
       // oxlint-disable-next-line no-await-in-loop -- as it failed
       await failRead(env, listing, error, Date.now());

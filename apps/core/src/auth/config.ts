@@ -94,9 +94,13 @@ export interface SignInProvider {
   label: string;
   /** The IdP it signs in at. */
   upstream: BrokerUpstream;
-  /** The install's own app at that IdP, as `SIGN_IN` names it (on-prem). */
-  clientId: string;
+  /** The install's own app at that IdP, as `SIGN_IN` names it (on-prem); none when Grasp hosts it. */
+  clientId?: string;
 }
+
+/** `clientId` as a provider's own app, where the config names one. */
+const ownAppOf = (clientId: string | undefined): { clientId?: string } =>
+  clientId === undefined ? {} : { clientId };
 
 /** The providers `config` names, whichever way they sign in. */
 const configuredProviders = (config: SignInConfig): SignInProvider[] => [
@@ -110,7 +114,7 @@ const configuredProviders = (config: SignInConfig): SignInProvider[] => [
             kind: "microsoft" as const,
             tenantId: config.entra.tenantId.toLowerCase(),
           },
-          clientId: config.entra.clientId,
+          ...ownAppOf(config.entra.clientId),
         },
       ]
     : []),
@@ -120,7 +124,7 @@ const configuredProviders = (config: SignInConfig): SignInProvider[] => [
           providerId: providerIds.google,
           label: "Google",
           upstream: { kind: "google" as const },
-          clientId: config.google.clientId,
+          ...ownAppOf(config.google.clientId),
         },
       ]
     : []),
@@ -131,7 +135,7 @@ const configuredProviders = (config: SignInConfig): SignInProvider[] => [
           providerId: providerIds.staff,
           label: "Grasp staff",
           upstream: { kind: "google" as const },
-          clientId: config.staff.clientId,
+          ...ownAppOf(config.staff.clientId),
         },
       ]
     : []),
@@ -154,7 +158,8 @@ const ownSecretOf = (env: Env, upstream: BrokerUpstream): string | undefined =>
  *   it holds no secret of Grasp's. Fails closed without the router
  *   secret its client secret comes from.
  * - On-prem: straight at the install's own Entra or Google app, each
- *   provider whose secret the operator set. No Grasp host takes part.
+ *   provider whose app the config names and whose secret the operator
+ *   set. No Grasp host takes part.
  *
  * Staff sign-in is offered whenever it is configured; whether the
  * organization lets staff in is checked as they sign in (auth.ts).
@@ -172,7 +177,10 @@ export const signInProviders = (
       ? configured
       : [];
   }
-  return configured.filter(({ upstream }) => isSet(ownSecretOf(env, upstream)));
+  return configured.filter(
+    ({ upstream, clientId }) =>
+      clientId !== undefined && isSet(ownSecretOf(env, upstream))
+  );
 };
 
 /**
@@ -198,7 +206,8 @@ export const oidcProviders = async (
       ...(upstream.kind === "microsoft"
         ? entraEndpoints(devIdp ?? microsoftOrigin, upstream.tenantId)
         : googleEndpoints(devIdp)),
-      clientId,
+      // On offer only with both (`signInProviders`).
+      clientId: clientId ?? "",
       clientSecret: ownSecretOf(env, upstream) ?? "",
     }));
   }

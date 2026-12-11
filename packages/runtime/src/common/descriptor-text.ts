@@ -1,9 +1,6 @@
-import type {
-  ValueDescriptor,
-  ValueSchema,
-} from "../common/value-descriptor.ts";
-import { schemaOf } from "../common/value-schema.ts";
+import type { ValueDescriptor, ValueSchema } from "./value-descriptor.ts";
 import { readDescriptor, refuseDescriptor } from "./value-read.ts";
+import { schemaOf } from "./value-schema.ts";
 
 /** The descriptor `text` holds, its structure checked (`readDescriptor`). */
 const descriptorRead = (text: string): ValueDescriptor => {
