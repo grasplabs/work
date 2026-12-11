@@ -1,4 +1,7 @@
-import { interviewPagePath } from "@grasp-os/shared/page-paths";
+import {
+  interviewPagePath,
+  isInterviewPagePath,
+} from "@grasp-os/shared/page-paths";
 import type { SignInOption } from "@grasp-os/shared/rpc";
 import { LockIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -266,8 +269,12 @@ export const Route = createFileRoute("/sign-in")({
   loader: async ({ context: { core }, deps }) => {
     const status = await loadCoreStatus(core);
     if (status.identity !== undefined) {
+      const targetPath = new URL(deps.returnTo, "https://local").pathname;
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ href: deps.returnTo });
+      throw redirect({
+        href: deps.returnTo,
+        ...(isInterviewPagePath(targetPath) ? { reloadDocument: true } : {}),
+      });
     }
     const other = await otherSession();
     // Signed in for an interview alone, or as a guest: someone the

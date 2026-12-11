@@ -31,7 +31,7 @@ import {
   liveTranscriptionModel,
   platformTranscription,
 } from "../transcription.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
 
@@ -245,8 +245,8 @@ const interviewStill = async (
   headers: Headers,
   account: string
 ): Promise<CodedError | undefined> => {
-  const asking = await interviewCaller(env, headers);
-  if (typeof asking === "string" || asking.account !== account) {
+  const asking = await sessionCaller(env, headers);
+  if (asking === undefined || asking.account !== account) {
     return interviewErrors.create("interview.sign_in");
   }
   const found = await onboardingStore(env).transcriptionStill(account);

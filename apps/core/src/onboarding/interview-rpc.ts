@@ -196,8 +196,8 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   async save(save: InterviewSave): Promise<InterviewSaved> {
-    const { version, progress, page } = parsed(interviewSaveSchema, save);
     const { account } = await this.#caller();
+    const { version, progress, page } = parsed(interviewSaveSchema, save);
     const result = await onboardingStore(this.#env).saveInterview(
       account,
       version,
@@ -219,16 +219,16 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   async participate(notice: number): Promise<InterviewParticipation> {
-    const agreed = parsed(interviewNoticeSchema, notice);
     const { account } = await this.#caller();
+    const agreed = parsed(interviewNoticeSchema, notice);
     return valueOf(
       await onboardingStore(this.#env).participate(account, agreed)
     );
   }
 
   async approve(facts: ApprovedFact[]): Promise<InterviewApproval> {
-    const approved = parsed(approvedFactsSchema, facts);
     const { account } = await this.#caller();
+    const approved = parsed(approvedFactsSchema, facts);
     const result = await onboardingStore(this.#env).approve(account, approved);
     await this.#settled(result);
     return valueOf(result);
@@ -245,26 +245,28 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   async remindLater(at: string): Promise<InterviewLater> {
-    const when = parsed(remindAtSchema, at);
     const { account } = await this.#caller();
+    const when = parsed(remindAtSchema, at);
     return valueOf(await onboardingStore(this.#env).remindLater(account, when));
   }
 
   async giveFeedback(feedback: string): Promise<InterviewFeedback> {
-    const written = parsed(interviewFeedbackSchema, feedback);
     const { account } = await this.#caller();
+    const written = parsed(interviewFeedbackSchema, feedback);
     return valueOf(
       await onboardingStore(this.#env).giveFeedback(account, written)
     );
   }
 
   async openVoice(open: VoiceOpen): Promise<VoiceSessionJoin> {
+    const caller = await this.#caller();
     const asked = parsed(voiceOpenSchema, open);
-    return await openVoice(this.#env, await this.#caller(), asked);
+    return await openVoice(this.#env, caller, asked);
   }
 
   async closeVoice(pass: string): Promise<void> {
+    const caller = await this.#caller();
     const held = parsed(voicePassSchema, pass);
-    await closeVoice(this.#env, await this.#caller(), held);
+    await closeVoice(this.#env, caller, held);
   }
 }

@@ -593,7 +593,7 @@ const browserConnection = async (
     ? await readSession(env, headers)
     : undefined;
   const signedIn =
-    found === undefined
+    found === undefined || found.read.interview
       ? undefined
       : await sessionNow(env, found, {
           guests: true,

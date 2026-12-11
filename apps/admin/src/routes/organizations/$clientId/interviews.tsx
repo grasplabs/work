@@ -38,7 +38,13 @@ const Interviews = () => {
       <TabsNav aria-label="Interviews" variant="line">
         {interviewTabs.map(({ to, words }) => (
           <TabsLink asChild current={matchRoute({ to }) !== false} key={to}>
-            <Link params={{ clientId }} to={to}>
+            <Link
+              activeOptions={{
+                exact: to === "/organizations/$clientId/interviews",
+              }}
+              params={{ clientId }}
+              to={to}
+            >
               {words}
             </Link>
           </TabsLink>
