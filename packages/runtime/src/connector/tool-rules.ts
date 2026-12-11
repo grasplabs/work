@@ -966,17 +966,21 @@ export const isNeverTool = (name: string): boolean =>
 const joiningWords: ReadonlySet<string> = new Set(["and", "or", "then"]);
 
 /**
- * The change words that are verbs wherever they stand, never a noun a
- * read names: not `update`, `change`, `copy`, `link` (`get_update_history`,
- * `get_public_link`), nor `set`, `register`, `reset`, `edit`, `toggle`,
- * `allow`, `add` or `make` (`GetConfigurationSet`, `get_invoice_register`,
- * `get_public_edit_url`, `get_subscription_add_on`, `list_make_webhooks`).
+ * The change words that stay a change after a verb that reads, as no read
+ * names them as a noun. Only these: every other change word, `update`,
+ * `change`, `copy`, `link`, `set`, `register`, `reset`, `edit`, `toggle`,
+ * `allow`, `add`, `make`, `delete`, `send` and the rest, may name what a
+ * read reads (`get_update_history`, `get_public_link`,
+ * `GetConfigurationSet`, `get_invoice_register`, `get_public_edit_url`,
+ * `get_subscription_add_on`, `list_make_webhooks`), and is a change there
+ * only before a word that grants access (`dispatchChangeAt`).
  */
 const unambiguousVerbs: ReadonlySet<string> = new Set([
   "activate",
   "apply",
   "approve",
   "assign",
+  "clear",
   "configure",
   "create",
   "deactivate",
@@ -994,23 +998,16 @@ const unambiguousVerbs: ReadonlySet<string> = new Set([
 /**
  * The verbs that change in a dispatch's value: the change words but those
  * that join (`get_and_clear`, `sort_and_filter`), the unambiguous ones,
- * `configure` and `finalize` among them, which a name is refused for by
- * its topic (`configure_webhook`, `finalize_invoice`), and `clear` and
- * `reset`, which a name is refused for alone (`nameOnlyStarts`).
+ * `configure`, `finalize` and `clear` among them, which a name is refused
+ * for by its topic (`configure_webhook`, `finalize_invoice`) or alone
+ * (`clear`), and `reset`, which a name is refused for alone
+ * (`nameOnlyStarts`).
  */
 const dispatchVerbs: ReadonlySet<string> = new Set([
   ...[...changeWords].filter((word) => !joiningWords.has(word)),
   ...unambiguousVerbs,
-  "clear",
   "reset",
 ]);
-
-/**
- * Verbs that make what follows them who may reach something
- * (`make_public`, `set_admin`): with a word that grants access right
- * after, they change it even in a read's name (`get_make_public`).
- */
-const grantingVerbs: ReadonlySet<string> = new Set(["make", "set"]);
 
 /**
  * The verbs that read and are no noun for what is read: one may stand
@@ -1026,25 +1023,41 @@ const prefixedReadVerbs: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * A value led by `list` or `search` and a dot: a namespace, what is
+ * listed or searched (`list.admins.add`, `search.settings.set`), not a
+ * verb that reads (`list_make_webhooks`).
+ */
+const readNamespace = /^(?:list|search)\./iu;
+
+/**
  * Where a dispatch's value has a verb that changes (`dispatchVerbs`), or
  * -1: any of its words, as a value may lead with a namespace of more than
  * one (`admin.roles.assign`, `drive.files.makePublic`,
  * `stripe.invoices.create`), a namespace named for reading too
- * (`list.webhooks.create`, `sharepoint.list.update_access`,
+ * (`list.webhooks.create`, `list.access.set`, `namespaced`:
+ * `readNamespace`; `sharepoint.list.update_access`,
  * `algolia.search.update_settings`). Not in a read: its verb one that
  * reads, first (`get_rule_set`, `GetConfigurationSet`) or second after a
- * prefix (`drive.get_public_link`, `prefixedReadVerbs`), whatever nouns
+ * prefix that is no verb that changes (`drive.get_public_link`,
+ * `prefixedReadVerbs`; `set_read_access` is a change), whatever nouns
  * follow, as a change word there names what is read
  * (`get_update_history`, `get_invoice_register`). It is a change all the
  * same with a joining word after it (`get_and_update_settings`), an
- * unambiguous verb (`list.webhooks.create`), or a verb that grants right
- * before what it grants (`get_make_public`).
+ * unambiguous verb (`list.webhooks.create`, `get_clear_acl`), or a verb
+ * that changes with a word that grants access anywhere after it
+ * (`get_make_public`, `get_make_file_public`, `get_edit_access`).
  */
-const dispatchChangeAt = (words: readonly string[]): number => {
+const dispatchChangeAt = (
+  words: readonly string[],
+  namespaced: boolean
+): number => {
   let read = -1;
-  if (readVerbs.has(words[0] ?? "")) {
+  if (readVerbs.has(words[0] ?? "") && !namespaced) {
     read = 0;
-  } else if (prefixedReadVerbs.has(words[1] ?? "")) {
+  } else if (
+    !isOneOf(dispatchVerbs, words[0] ?? "") &&
+    prefixedReadVerbs.has(words[1] ?? "")
+  ) {
     read = 1;
   }
   const rest = words.slice(read + 1);
@@ -1054,7 +1067,8 @@ const dispatchChangeAt = (words: readonly string[]): number => {
       (word, at) =>
         joiningWords.has(word) ||
         isOneOf(unambiguousVerbs, word) ||
-        (grantingVerbs.has(word) && grantingWords.has(rest[at + 1] ?? ""))
+        (isOneOf(dispatchVerbs, word) &&
+          rest.slice(at + 1).some((after) => grantingWords.has(after)))
     )
   ) {
     return -1;
@@ -1064,7 +1078,8 @@ const dispatchChangeAt = (words: readonly string[]): number => {
 
 /**
  * Whether the words of a dispatch's value change what a name is about: a
- * verb that changes (`dispatchChangeAt`) and a topic in the other words
+ * verb that changes (`changeAt`, `dispatchChangeAt`'s) and a topic in the
+ * other words
  * (`create_webhook`, `set_out_of_office`, `admin.roles.assign`,
  * `clear_acl`, `enable_autoreply`, `stripe.invoices.create`,
  * `update_settings`), `filter` only beside a word for mail
@@ -1072,8 +1087,11 @@ const dispatchChangeAt = (words: readonly string[]): number => {
  * topic alone (`invoice`, `webhook`), nor a verb alone (`reset`, `clear`,
  * `get_and_clear`, `save_and_reset`).
  */
-const changesTopic = (words: readonly string[]): boolean => {
-  const verb = dispatchChangeAt(words);
+const changesTopic = (
+  words: readonly string[],
+  changeAt: (words: readonly string[]) => number
+): boolean => {
+  const verb = changeAt(words);
   if (verb === -1) {
     return false;
   }
@@ -1094,14 +1112,15 @@ const changesTopic = (words: readonly string[]): boolean => {
  * or a change of what a name is about (`changesTopic`), not that alone
  * (`op: "webhook"`, `action: "invoice"`).
  */
-const isNeverAct = (value: string): boolean =>
-  namesNever(
-    value,
-    neverActParts,
-    neverActStarts,
-    neverActEnds,
-    dispatchChangeAt
-  ) || readingsOf(value).some((words) => changesTopic(words));
+const isNeverAct = (value: string): boolean => {
+  const namespaced = readNamespace.test(value);
+  const changeAt = (words: readonly string[]): number =>
+    dispatchChangeAt(words, namespaced);
+  return (
+    namesNever(value, neverActParts, neverActStarts, neverActEnds, changeAt) ||
+    readingsOf(value).some((words) => changesTopic(words, changeAt))
+  );
+};
 
 /**
  * A route path's literal text, piece by piece: each segment, and the text
@@ -1843,8 +1862,8 @@ const requestLine =
 /**
  * Whether `value`, one string of a dispatch's, names a never-act: a name
  * (`isNeverAct`), a path's percent-encoding decoded (`decodedPath`), or a
- * request line by its method, and a write's by its path too, read as a
- * route's (`isNeverPath`: `POST /v1/payments`). A read's path isn't: a
+ * request line by its method, and a write's by its path too
+ * (`isNeverRunPath`: `POST /v1/payments`). A read's path isn't: a
  * GET reads whatever its path names (`GET /me/drive/sharedWithMe`), as a
  * declared read held to GET does.
  */
@@ -2119,8 +2138,8 @@ const identifier = /^[A-Za-z][A-Za-z0-9_.-]*$/u;
 /**
  * Whether an object, `at`, whose dispatch keys hold `dispatched`, names
  * a never-act together with a sibling: an HTTP write method with its
- * `path`, `endpoint` or `route`, read as a route's path is (`isNeverPath`:
- * `method: "POST", path: "/v1/payments"`); a single verb that changes
+ * `path`, `endpoint` or `route`, read as a path a call passes
+ * (`isNeverRunPath`: `method: "POST", path: "/v1/payments"`); a single verb that changes
  * with its `resource` or `entity`, an identifier, read as one value
  * (`action: "create", resource: "webhook"`). Not a read verb with what it
  * reads (`action: "get", resource: "payments"`).

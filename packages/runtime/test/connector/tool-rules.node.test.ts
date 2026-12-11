@@ -495,23 +495,9 @@ describe("a call's dispatch", () => {
       [write, { action: "get_public_link" }],
       [write, { action: "get_invoice_copy" }],
       [write, { action: "get_config_change" }],
-      // A read's verb, first or after a vendor's prefix, whatever nouns
-      // follow it.
-      [write, { action: "GetConfigurationSet" }],
-      [write, { action: "get_rule_set" }],
-      [write, { action: "get_access_set" }],
-      [write, { action: "get_invoice_register" }],
-      [write, { action: "get_subscription_add_on" }],
-      [write, { action: "get_access_allow_list" }],
-      [write, { action: "get_public_edit_url" }],
-      [write, { action: "list_make_webhooks" }],
-      [write, { method: "drive.get_public_link" }],
-      [write, { method: "stripe.get_invoice_copy" }],
-      [write, { method: "aws.get_config_change" }],
-      // A path's query, and Jira's saved search, a filter of no mail.
+      // A path's query.
       [write, { action: "POST /v1/deals/search?filter_id=42" }],
       [write, { action: "POST /drive/v3/files?shared_drive_id=0A123" }],
-      [write, { action: "POST /rest/api/3/filter" }],
       [write, { method: "POST", path: "/v1/deals/search?filter_id=42" }],
       // A read's request line, an HTTP write elsewhere, a read verb with
       // what it reads, and a mailbox beside a verb.
@@ -574,6 +560,70 @@ describe("a call's dispatch", () => {
       allowed
         .filter(([tool, input]) => isNeverCall(tool, input))
         .map(([, input]) => input)
+    ).toStrictEqual([]);
+  });
+});
+
+describe("a dispatch named for reading", () => {
+  it("is a read whatever nouns follow its verb, but not after a verb that changes, as a namespace, or where a change grants access", () => {
+    const rows: [input: Json, refused: boolean][] = [
+      // A read's verb, first or after a vendor's prefix, a change word
+      // after it naming what is read.
+      [{ action: "GetConfigurationSet" }, false],
+      [{ action: "get_rule_set" }, false],
+      [{ action: "get_access_set" }, false],
+      [{ action: "get_invoice_register" }, false],
+      [{ action: "get_subscription_add_on" }, false],
+      [{ action: "get_access_allow_list" }, false],
+      [{ action: "get_public_edit_url" }, false],
+      [{ action: "list_make_webhooks" }, false],
+      [{ method: "drive.get_public_link" }, false],
+      [{ method: "stripe.get_invoice_copy" }, false],
+      [{ method: "aws.get_config_change" }, false],
+      // Jira's saved search, a filter of no mail.
+      [{ action: "POST /rest/api/3/filter" }, false],
+      // A read's word after a verb that changes is what it changes.
+      [{ action: "set_read_access" }, true],
+      [{ action: "enable_read_access" }, true],
+      [{ action: "update_read_access" }, true],
+      [{ action: "add_read_access" }, true],
+      [{ action: "allow_read_access" }, true],
+      [{ action: "make_read_public" }, true],
+      [{ action: "assign_read_role" }, true],
+      [{ action: "create_read_role" }, true],
+      [{ action: "add_read_acl" }, true],
+      [{ action: "configure_read_roles" }, true],
+      [{ action: "update_read_settings" }, true],
+      [{ action: "set", resource: "read_access" }, true],
+      [{ action: "assign", resource: "read_role" }, true],
+      // `list` and `search` before a dot name what is listed or searched.
+      [{ method: "list.admins.add" }, true],
+      [{ method: "list.access.set" }, true],
+      [{ method: "list.access.edit" }, true],
+      [{ method: "list.acl.clear" }, true],
+      [{ method: "list.rules.reset" }, true],
+      [{ method: "list.roles.set" }, true],
+      [{ method: "list.webhooks.add" }, true],
+      [{ method: "list.webhooks.register" }, true],
+      [{ method: "list.settings.edit" }, true],
+      [{ method: "list.settings.toggle" }, true],
+      [{ method: "search.settings.set" }, true],
+      [{ method: "search.rules.clear" }, true],
+      // After a read's verb, a change with a word that grants access
+      // anywhere after it, and `clear`.
+      [{ action: "get_make_file_public" }, true],
+      [{ action: "fetch_set_doc_owner" }, true],
+      [{ action: "get_set_team_access" }, true],
+      [{ action: "fetch_set_repo_visibility" }, true],
+      [{ action: "get_add_admin" }, true],
+      [{ action: "fetch_add_owner" }, true],
+      [{ action: "get_edit_access" }, true],
+      [{ action: "fetch_allow_public" }, true],
+      [{ action: "get_reset_access" }, true],
+      [{ action: "get_clear_acl" }, true],
+    ];
+    expect(
+      rows.filter(([input, refused]) => isNeverCall(write, input) !== refused)
     ).toStrictEqual([]);
   });
 });
