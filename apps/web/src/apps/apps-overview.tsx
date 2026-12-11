@@ -43,7 +43,7 @@ import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { processNames, ProcessTile } from "../workflows/business-process.tsx";
+import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
 import { appCardGroundOf } from "./app-card/ground.tsx";
@@ -111,18 +111,22 @@ const OneApp = ({
   const [archiving, setArchiving] = useState(false);
   const { name } = app;
   const status = statusOf(app);
-  const { scene, hue } = appCardGroundOf(app.id);
+  const { tone, finish } = appCardGroundOf(app.id);
   const pill = {
     live: (
-      <Badge dot variant="success">
+      <Badge size="sm" variant="success">
         {t({ message: "Published", context: "an App's status" })}
       </Badge>
     ),
     draft: (
-      <Badge dot>{t({ message: "Draft", context: "an App's status" })}</Badge>
+      <Badge size="sm">
+        {t({ message: "Draft", context: "an App's status" })}
+      </Badge>
     ),
     archived: (
-      <Badge>{t({ message: "Archived", context: "an App put away" })}</Badge>
+      <Badge size="sm" variant="secondary">
+        {t({ message: "Archived", context: "an App put away" })}
+      </Badge>
     ),
   };
   // Archives or restores it, then reads the Apps again; why not, in a toast.
@@ -185,7 +189,7 @@ const OneApp = ({
         actions={actions}
         app={app.id}
         description={app.description}
-        hue={hue}
+        finish={finish}
         status={pill[status]}
         mark={
           app.process === null ? (
@@ -194,10 +198,9 @@ const OneApp = ({
             <ProcessTile process={app.process} />
           )
         }
-        meta={app.process === null ? undefined : t(processNames[app.process])}
         picture={picture}
-        scene={scene}
         title={name}
+        tone={tone}
       />
       <ArchiveDialog
         name={name}

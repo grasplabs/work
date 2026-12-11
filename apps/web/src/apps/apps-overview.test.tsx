@@ -643,7 +643,7 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("names the business process an App serves at its card's foot, beside where it stands", async () => {
+  it("shows each App's status pill cleanly at the foot of its card", async () => {
     await shown([
       overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
         process: "p2p",
@@ -659,7 +659,7 @@ describe(AppsOverview, () => {
       }))
     ).toStrictEqual([
       { name: "Holidays", foot: "Draft" },
-      { name: "Invoices", foot: "PublishedPurchase-to-Pay" },
+      { name: "Invoices", foot: "Published" },
     ]);
   });
 
