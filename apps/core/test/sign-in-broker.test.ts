@@ -112,47 +112,34 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
     routerSecrets.set("acme", [env.ROUTER_SECRET, `${env.ROUTER_SECRET}-next`]);
   });
 
-  it.each([
-    ["while its deployer still gives it Grasp's sign-in secrets", acme],
-    [
-      "once it no longer does",
-      hostedEnv("acme", {
-        GOOGLE_CLIENT_SECRET: undefined,
-        ENTRA_CLIENT_SECRET: undefined,
-      }),
-    ],
-  ])(
-    "signs someone in with Google %s: the browser goes to the broker as this organization's own client, never to Google from core",
-    async (_case, coreEnv) => {
-      const person = googlePerson();
-      const { started, callback, session, coreCalls } =
-        await signInThroughBroker("google", person, {
-          coreEnv,
-          origin: hostedOrigin("acme"),
-        });
-      const asked = started.authorizationUrl;
+  it("signs someone in with Google, holding neither Grasp's app nor its secret: the browser goes to the broker as this organization's own client, never to Google from core", async () => {
+    const person = googlePerson();
+    const { started, callback, session, coreCalls } = await signInThroughBroker(
+      "google",
+      person
+    );
+    const asked = started.authorizationUrl;
 
-      expect({
-        at: `${asked.origin}${asked.pathname}`,
-        client: asked.searchParams.get("client_id"),
-        back: asked.searchParams.get("redirect_uri"),
-        returnedTo: `${callback.origin}${callback.pathname}`,
-        coreCalled: coreCalls,
-      }).toStrictEqual({
-        at: brokerAuthorizationEndpoint(
-          brokerIssuer(relayOrigin, { kind: "google" })
-        ),
-        client: "acme",
-        back: brokerRedirectUri(hostedOrigin("acme"), "google"),
-        returnedTo: brokerRedirectUri(hostedOrigin("acme"), "google"),
-        coreCalled: [relayOrigin],
-      });
-      await expect(whoami(session)).resolves.toMatchObject({
-        email: person.email,
-        staff: false,
-      });
-    }
-  );
+    expect({
+      at: `${asked.origin}${asked.pathname}`,
+      client: asked.searchParams.get("client_id"),
+      back: asked.searchParams.get("redirect_uri"),
+      returnedTo: `${callback.origin}${callback.pathname}`,
+      coreCalled: coreCalls,
+    }).toStrictEqual({
+      at: brokerAuthorizationEndpoint(
+        brokerIssuer(relayOrigin, { kind: "google" })
+      ),
+      client: "acme",
+      back: brokerRedirectUri(hostedOrigin("acme"), "google"),
+      returnedTo: brokerRedirectUri(hostedOrigin("acme"), "google"),
+      coreCalled: [relayOrigin],
+    });
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
+      staff: false,
+    });
+  });
 
   it("signs someone in from the client's Entra tenant, the tenant checked through the broker", async () => {
     const person = entraPerson(acmeTenant);
@@ -331,20 +318,21 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
     }).toStrictEqual({ location: "/?error=access_denied", session: undefined });
   });
 
-  it("offers nothing without its router secret, even with Grasp's sign-in secrets still at hand, where an on-prem config would offer them", () => {
-    const noRouterSecret = hostedEnv("acme", { ROUTER_SECRET: "" });
-
+  it("offers nothing without its router secret, where an on-prem install offers each provider it has an app of its own and its secret for", () => {
     expect({
-      hosted: offered(noRouterSecret),
+      hosted: offered(hostedEnv("acme", { ROUTER_SECRET: "" })),
       onPrem: offered(withSignIn({ origin: hostedOrigin("acme") })),
-      secretsAtHand: [
-        noRouterSecret.GOOGLE_CLIENT_SECRET,
-        noRouterSecret.ENTRA_CLIENT_SECRET,
-      ].every(Boolean),
+      // Its Google Workspace named, but no app of its own to sign in with.
+      onPremWithoutApp: offered(
+        withSignIn({
+          origin: hostedOrigin("acme"),
+          google: { hostedDomain: "acme.test" },
+        })
+      ),
     }).toStrictEqual({
       hosted: [],
       onPrem: ["microsoft", "google", "grasp-staff"],
-      secretsAtHand: true,
+      onPremWithoutApp: ["microsoft", "grasp-staff"],
     });
   });
 

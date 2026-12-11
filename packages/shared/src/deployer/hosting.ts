@@ -145,8 +145,6 @@ export const provisionErrorCodes = [
   "already_running",
   /** The client isn't being provisioned, so there's nothing to do. */
   "not_provisioning",
-  /** Its sign-in names an IdP the admin has no OAuth app id for. */
-  "sign_in_app_missing",
 ] as const;
 
 export type ProvisionErrorCode = (typeof provisionErrorCodes)[number];

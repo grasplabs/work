@@ -237,7 +237,6 @@ const signInOf = (env: Env): SignInSettings => {
             {
               provider: "microsoft" as const,
               tenantId: config.entra.tenantId,
-              clientId: config.entra.clientId,
               secretSet: entra,
               offered: entra,
             },
@@ -248,7 +247,6 @@ const signInOf = (env: Env): SignInSettings => {
             {
               provider: "google" as const,
               hostedDomain: config.google.hostedDomain,
-              clientId: config.google.clientId,
               secretSet: google,
               offered: google,
             },

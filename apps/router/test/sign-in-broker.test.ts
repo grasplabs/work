@@ -607,7 +607,7 @@ describe("the sign-in broker", () => {
 
     expect({
       // Only the redirect URI differs: the broker's own signs in.
-      relays: await injected(`${relay}/callback/sign-in`),
+      relays: await injected(`${relay}/callback/connections`),
       brokers: await injected(brokerCallbackUri(relay)),
     }).toStrictEqual({
       relays: { error: "server_error", code: false },

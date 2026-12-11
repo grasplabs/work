@@ -44,8 +44,6 @@ const requiredSecrets = [
   "ROUTER_KEY",
   "CLIENT_KEY",
   "ADMIN_KEY",
-  "ENTRA_CLIENT_SECRET",
-  "GOOGLE_CLIENT_SECRET",
   "COMPOSIO_API_KEY",
 ] as const;
 

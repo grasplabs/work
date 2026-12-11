@@ -11,10 +11,9 @@ import {
   platformMailSender,
   stages,
 } from "@grasp-os/shared/names";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { oauthRelayOf, signInApps } from "../src/deploy/context.ts";
+import { oauthRelayOf } from "../src/deploy/context.ts";
 import { derivedCoreConfig } from "../src/deploy/core-config.ts";
 import { configuredCoreVars } from "../src/deploy/core-vars.ts";
 import { staff } from "./hosting.ts";
@@ -50,7 +49,6 @@ describe("a placed client's core vars", () => {
         stage: "production",
         signIn: JSON.stringify(signIn),
         domain,
-        apps: signInApps(env),
       }),
       change
     );
@@ -92,7 +90,6 @@ describe("a placed client's core vars", () => {
           stage,
           signIn: null,
           domain: clientDomain(stage),
-          apps: signInApps(env),
         }).MAIL_INBOX
     );
 
@@ -119,7 +116,6 @@ describe("a placed client's Apps' addresses", () => {
           stage,
           signIn: null,
           domain: clientDomain(stage),
-          apps: signInApps(env),
         }).APPS_ORIGIN;
         const parsed = appsOriginSchema.safeParse(appsOrigin);
         const draft = new URL(
@@ -150,7 +146,6 @@ const signInWith = (stage: string, servedUnder: string): unknown => {
     stage: "production",
     signIn: JSON.stringify(signIn),
     domain: servedUnder,
-    apps: signInApps(env),
     ...(relay === undefined ? {} : { oauthRelay: relay }),
   }).SIGN_IN;
 };
@@ -164,7 +159,6 @@ const refusal = (): unknown => {
       stage: "production",
       signIn: JSON.stringify(signIn),
       domain: clientDomain("staging"),
-      apps: signInApps(env),
       oauthRelay: "production",
     });
   } catch (error) {
@@ -174,22 +168,32 @@ const refusal = (): unknown => {
 };
 
 describe("a hosted client's sign-in, in relay mode", () => {
-  it("sends each stage's hosted clients back through that stage's relay", () => {
+  it("sends each stage's hosted clients through that stage's relay host, naming none of Grasp's sign-in apps, which the router's broker alone holds", () => {
+    // Its Google Workspace and Grasp's own, for its staff: no client id.
+    const idps = {
+      domains: signIn.domains,
+      admins: signIn.admins,
+      google: { hostedDomain: "acme.test" },
+      staff: { hostedDomain: "joingrasp.com" },
+    };
+
     expect(
       stages.map((stage) => signInWith(stage, clientDomain(stage)))
-    ).toMatchObject([
+    ).toStrictEqual([
       {
         origin: "https://acme.joingrasp.app",
         callbackOrigin: "https://auth.joingrasp.app",
+        ...idps,
       },
       {
         origin: "https://acme.staging.joingrasp.app",
         callbackOrigin: "https://auth.staging.joingrasp.app",
+        ...idps,
       },
     ]);
   });
 
-  it("leaves a client's IdPs returning to its own origin under a domain no stage's relay serves, or another stage's", () => {
+  it("names no relay for a client under a domain no stage's relay serves, or another stage's", () => {
     const config = signInWith("production", domain);
     const other = signInWith("production", clientDomain("staging"));
 
@@ -209,7 +213,6 @@ describe("a hosted client's sign-in, in relay mode", () => {
       stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,
-      apps: signInApps(env),
     };
     expect({
       chosen: derivedCoreConfig({ ...inputs, startingFlow: "setup" })
@@ -228,7 +231,6 @@ describe("a hosted client's sign-in, in relay mode", () => {
       stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,
-      apps: signInApps(env),
     };
     const added = new Date("2026-11-21T09:00:00.000Z");
     expect({
