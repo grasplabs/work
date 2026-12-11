@@ -146,8 +146,6 @@ export const settingsErrorCodes = [
   "sign_in_invalid",
   /** The sign-in names no first admin, or one whose email isn't in its domains. */
   adminUnreachable,
-  /** The sign-in names an IdP the admin has no OAuth app id for (ENTRA_CLIENT_ID, GOOGLE_CLIENT_ID). */
-  "sign_in_app_missing",
   /** The client isn't active, so there's nothing live to apply settings to. */
   "not_active",
   /** The client's Workers don't run one release the admin made live. */

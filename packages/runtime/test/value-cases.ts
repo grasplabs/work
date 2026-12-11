@@ -4,7 +4,7 @@
 // (values.test.ts) and in a real browser (values.browser.test.ts). A case
 // that passes in one and fails in the other is a value the browser and the
 // host would disagree about.
-import { schemaFromDescriptor } from "../src/app/descriptor-text.ts";
+import { schemaFromDescriptor } from "../src/common/descriptor-text.ts";
 import { validateValue } from "../src/common/value-interpreter.ts";
 import { ValueDefinitionError, v } from "../src/common/values.ts";
 import type { JsonValue, ValueSchema } from "../src/common/values.ts";

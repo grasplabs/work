@@ -392,7 +392,7 @@ export const startConnection = async (
   const redirectUri =
     relay === undefined
       ? new URL(connectionCallbackPath, origin).href
-      : relayRedirectUri(relay, "connections");
+      : relayRedirectUri(relay);
   await refusingErased(
     drizzle(env.DB)
       .insert(oauthFlows)

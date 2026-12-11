@@ -67,7 +67,10 @@ export { readSchemaManifest } from "./schema-manifest-read.ts";
 export type { ReadManifest } from "./schema-manifest-read.ts";
 
 // What a host reads a descriptor from its JSON text with: one reader.
-export { descriptorFromText, schemaFromDescriptor } from "./descriptor-text.ts";
+export {
+  descriptorFromText,
+  schemaFromDescriptor,
+} from "../common/descriptor-text.ts";
 // A descriptor's compact form, as a workflow's JSON and an App's definition
 // hold it: its one reader and writer, and its JSON Schema for editors.
 export {

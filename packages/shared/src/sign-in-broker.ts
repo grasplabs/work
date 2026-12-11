@@ -65,7 +65,7 @@ export const brokerIssuer = (
  * Grasp's Google and Entra apps for each stage's relay host. It is the
  * broker's alone: every code an IdP issues for it is redeemed only by
  * the broker, in the browser whose flow it is. A code caught anywhere
- * else (the relay's own paths forward theirs on to deployments) was
+ * else (the relay's own path forwards its codes on to deployments) was
  * issued for another redirect URI, and the IdP refuses it here.
  */
 const brokerCallbackPath = `${brokerPath}/callback`;

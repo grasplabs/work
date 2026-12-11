@@ -1,15 +1,16 @@
+import { isRecord } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
+
 import {
   isDate,
   isDateTime,
   isPathSegment,
   isWebUrl,
-} from "@grasp-os/runtime/host";
-import { isRecord } from "@grasp-os/shared/json";
-import type { Json } from "@grasp-os/shared/json";
+} from "../common/value-formats.ts";
 
 // The constraints of a generated connector contract's JSON Schema that a
 // value descriptor can't say (a `pattern`, a `format`), checked exactly,
-// with an allow-list of what is checked at all (connector-contracts.ts).
+// with an allow-list of what is checked at all (contract-schema.ts).
 //
 // A schema is admitted only if every keyword in it, at every depth, is one
 // this checks or a descriptor holds, or an annotation that constrains

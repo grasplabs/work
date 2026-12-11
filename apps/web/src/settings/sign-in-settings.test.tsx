@@ -33,14 +33,12 @@ const both: SignInSettings = {
     {
       provider: "microsoft",
       tenantId: "7f9a2c1e-0000-4000-8000-000000000001",
-      clientId: "client-ms",
       secretSet: true,
       offered: true,
     },
     {
       provider: "google",
       hostedDomain: "acme.test",
-      clientId: "client-google",
       secretSet: false,
       offered: false,
     },

@@ -1,3 +1,5 @@
+import { readContractSchema } from "@grasp-os/runtime/connector";
+import type { ReadSchema } from "@grasp-os/runtime/connector";
 import type { HeldBinding } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type {
@@ -17,8 +19,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { signedCall } from "./bindings.ts";
-import { readContractSchema } from "./connector-contracts.ts";
-import type { ReadSchema } from "./connector-contracts.ts";
 import { permissions } from "./db/core/schema.ts";
 import type { ResourceContext } from "./function-host.ts";
 import {

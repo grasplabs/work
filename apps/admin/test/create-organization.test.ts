@@ -9,7 +9,6 @@ import {
   clientProvisions,
   clients,
 } from "../../deployer/src/db/schema.ts";
-import { signInApps } from "../../deployer/src/deploy/context.ts";
 import type { DeploySecrets } from "../../deployer/src/deploy/secrets.ts";
 import {
   episodeOf,
@@ -265,7 +264,6 @@ describe("creating an organization", () => {
           ),
         },
         observe: { retryDelayMs: 0 },
-        signInApps: signInApps(env),
       },
       { clientId, runId: runId ?? "" }
     );

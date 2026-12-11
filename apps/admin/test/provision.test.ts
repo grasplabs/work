@@ -450,10 +450,6 @@ describe("adding a client", () => {
       domain: await codeOf(
         createClient({ ...env, CLIENT_DOMAIN: "" }, staff, input)
       ),
-      // Its sign-in is through Google too, and the admin has no Google app.
-      app: await codeOf(
-        createClient({ ...env, GOOGLE_CLIENT_ID: "" }, staff, input)
-      ),
       reserved,
       admins,
       attio: await codeOf(
@@ -467,7 +463,6 @@ describe("adding a client", () => {
       audited: await actions(input.clientId),
     }).toStrictEqual({
       domain: "domain_not_set",
-      app: "sign_in_app_missing",
       reserved: { refused: "invalid_command" },
       admins: { refused: "invalid_command" },
       attio: "thrown",

@@ -1,15 +1,14 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 
-import { seal } from "../common/descriptor-seal.ts";
-import {
-  ValueDefinitionError,
-  valueLimits,
-} from "../common/value-descriptor.ts";
-import type { ValueDescriptor } from "../common/value-descriptor.ts";
+import { seal } from "./descriptor-seal.ts";
+import { ValueDefinitionError, valueLimits } from "./value-descriptor.ts";
+import type { ValueDescriptor } from "./value-descriptor.ts";
 
 // Reading a descriptor of unknown origin back into a sealed one: a stored
-// manifest's, a browser's, another version's. Only the host does this
-// (host.ts, schema-manifest.ts); App code builds descriptors with `v`.
+// manifest's, a browser's, another version's, or one read from a connector
+// contract's JSON Schema (connector/contract-schema.ts). Only the host and
+// the connector side do this (host.ts, schema-manifest.ts); App code
+// builds descriptors with `v`.
 
 /** The keys every descriptor has. */
 const baseKeys = new Set(["descriptorVersion", "kind", "presence", "nullable"]);

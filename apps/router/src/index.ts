@@ -31,8 +31,8 @@ import {
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import {
+  connectionsRelayPath,
   readRelayRequest,
-  relayKindOf,
   relayStateValid,
   relayTarget,
 } from "@grasp-os/shared/oauth-relay";
@@ -458,9 +458,9 @@ const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
 
 /**
  * The OAuth relay (@grasp-os/shared/oauth-relay), on this stage's relay
- * host: sends a browser an IdP brought back on to the client whose
- * signed state it carries, at that client's own callback, with the
- * client's own state. Only a GET to one of its two paths, within the
+ * host: sends a browser a provider brought back from connecting an
+ * account on to the client whose signed state it carries, at that client's
+ * own callback, with the client's own state. Only a GET to its path, within the
  * sign-in limit for the caller's address, with a state that names a
  * client in the map and that client's MAC, no older than the relay
  * allows; anything else gets a plain page and goes nowhere. It reads
@@ -481,7 +481,7 @@ const oauthRelay = async (
   if (brokered?.kind === "token" || brokered?.kind === "jwks") {
     return await answerBroker(brokerOf(env, stage), request, url, brokered);
   }
-  if (brokered === undefined && relayKindOf(url.pathname) === undefined) {
+  if (brokered === undefined && url.pathname !== connectionsRelayPath) {
     return relayPage(url, "notFound");
   }
   if (request.method !== "GET") {

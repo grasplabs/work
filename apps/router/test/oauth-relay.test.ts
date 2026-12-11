@@ -1,3 +1,5 @@
+import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import { toBase64Url } from "@grasp-os/shared/encoding";
 import { authRelayHost } from "@grasp-os/shared/names";
 import { relayMaxAgeS, relayState } from "@grasp-os/shared/oauth-relay";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
@@ -21,12 +23,14 @@ import {
 // - Cross-client delivery: one client's code sent to another. A state
 //   relabelled for another client, or signed with another client's key,
 //   fails the MAC, which is keyed from that client's router secret.
-// - Tampering: any part of the state changed (its time, provider, the
-//   client's own state), or a sign-in's state sent to the connections
-//   path. The MAC covers every part and the flow.
+// - Tampering: any part of the state changed (its time, the client's own
+//   state). The MAC covers every part.
 // - Replay: an old callback URL sent again. Past `relayMaxAgeS` it goes
 //   nowhere; before, it goes only to the client that made it, whose
-//   one-time state is spent (core's and connect's own tests).
+//   one-time state is spent (connect's own tests).
+// - Sign-in: the relay carries none. A sign-in's code goes to the broker
+//   alone (test/sign-in-broker.test.ts); the path the relay once had for
+//   it answers as any other path does.
 // - Unknown or offboarded clients: a plain page, no redirect. Offboarding
 //   takes the hostname out of the map (the admin's offboarding tests).
 // - Its own pages: nothing a request carries is reflected, nothing is
@@ -47,40 +51,55 @@ const entry = (clientId: string) => ({
 const secretOf = async (clientId: string, generation = 1): Promise<string> =>
   await deriveRouterSecret(testRouterKey, clientId, generation);
 
-/** A sign-in's state as client `label`'s core sends its IdP. */
-const signInState = async (
+/** A connection's state as client `label`'s core sends the provider. */
+const connectionState = async (
   label: string,
   state = "s7ate",
-  {
-    secret,
-    provider = "microsoft",
-    at,
-  }: {
-    secret?: string;
-    provider?: string;
-    at?: number;
-  } = {}
+  { secret, at }: { secret?: string; at?: number } = {}
 ): Promise<string> =>
-  await relayState(
-    secret ?? (await secretOf(label)),
-    { kind: "sign-in", label, provider, state },
-    at
-  );
+  await relayState(secret ?? (await secretOf(label)), { label, state }, at);
 
-/** A connection's state as client `label`'s core sends the provider. */
-const connectionState = async (label: string, state = "c0nn") =>
-  await relayState(await secretOf(label), {
-    kind: "connections",
+/**
+ * A sign-in's state as client `label`'s core made it on a release from
+ * when the relay carried sign-ins too: the provider before its own state,
+ * and a MAC that covers the flow's kind and the provider.
+ */
+const formerSignInState = async (label: string): Promise<string> => {
+  const issued = Math.floor(Date.now() / 1000);
+  const key = await hkdfHmacKey(
+    await secretOf(label),
+    "grasp-os oauth relay key",
+    ["sign"]
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(
+      [
+        "grasp-oauth-relay-v1",
+        "sign-in",
+        label,
+        String(issued),
+        "microsoft",
+        "s7ate",
+      ].join("\n")
+    )
+  );
+  return [
     label,
-    state,
-  });
+    issued.toString(36),
+    toBase64Url(new Uint8Array(mac)),
+    "microsoft",
+    "s7ate",
+  ].join(".");
+};
 
 /** A limiter that lets everything through, so tests don't share a budget. */
 const unlimited: RateLimit = {
   limit: async () => await Promise.resolve({ success: true }),
 };
 
-/** A request to the router, as the browser sends it back from the IdP. */
+/** A request to the router, as the browser sends it back from the provider. */
 const get = async (
   url: string,
   init: { method?: string; headers?: Record<string, string> } = {},
@@ -127,10 +146,10 @@ describe("the OAuth relay", () => {
     vi.useRealTimers();
   });
 
-  it("sends a sign-in back to its client's own callback, with the client's own state and the rest as the IdP sent it", async () => {
-    const state = await signInState("acme");
+  it("sends a connection back to its client's own callback, with the client's own state and the rest as the provider sent it", async () => {
+    const state = await connectionState("acme");
     const response = await get(
-      `${relay}/callback/sign-in?${query({ code: "c0de", state, session_state: "x", iss: "https://login.microsoftonline.com/t/v2.0" })}`
+      `${relay}/callback/connections?${query({ code: "c0de", state, session_state: "x", iss: "https://login.microsoftonline.com/t/v2.0" })}`
     );
 
     expect({
@@ -142,92 +161,74 @@ describe("the OAuth relay", () => {
       cores: cores.received.length,
     }).toStrictEqual({
       status: 302,
-      location: `https://acme.joingrasp.app/api/auth/sso/callback/microsoft?${query({ code: "c0de", state: "s7ate", session_state: "x", iss: "https://login.microsoftonline.com/t/v2.0" })}`,
+      location: `https://acme.joingrasp.app/api/connections/callback?${query({ code: "c0de", state: "s7ate", session_state: "x", iss: "https://login.microsoftonline.com/t/v2.0" })}`,
       cache: "no-store",
       referrer: "no-referrer",
       cores: 0,
     });
   });
 
-  it("sends a connection back to its client's connections callback", async () => {
-    const state = await connectionState("globex", "abc");
+  it("sends the provider's refusal back too, for the client to tell the person, and keeps the client's state whole, dots and all", async () => {
+    const state = await connectionState("acme", "a.b.c");
     const response = await get(
-      `${relay}/callback/connections?${query({ code: "c", state })}`
+      `${relay}/callback/connections?${query({ error: "access_denied", error_description: "No", state })}`
     );
 
     expect(response.headers.get("location")).toBe(
-      "https://globex.joingrasp.app/api/connections/callback?code=c&state=abc"
+      "https://acme.joingrasp.app/api/connections/callback?error=access_denied&error_description=No&state=a.b.c"
     );
   });
 
-  it("sends the IdP's refusal back too, for the client to tell the person, and keeps the client's state whole, dots and all", async () => {
-    const state = await signInState("acme", "a.b.c", { provider: "google" });
-    const response = await get(
-      `${relay}/callback/sign-in?${query({ error: "access_denied", error_description: "No", state })}`
-    );
-
-    expect(response.headers.get("location")).toBe(
-      "https://acme.joingrasp.app/api/auth/sso/callback/google?error=access_denied&error_description=No&state=a.b.c"
-    );
-  });
-
-  it("refuses a state with any part changed, or a sign-in's sent to the connections path", async () => {
-    const state = await signInState("acme");
-    const [label, issued, mac, provider, own] = state.split(".");
-    const other = await signInState("acme", "other");
+  it("refuses a state with any part changed, or one a core made for a sign-in when the relay carried those", async () => {
+    const state = await connectionState("acme");
+    const [label, issued, mac, own] = state.split(".");
+    const other = await connectionState("acme", "other");
     const otherMac = other.split(".").at(2);
     const changed = [
       // The client's own state.
-      [label, issued, mac, provider, "s7atf"],
-      // The provider: its callback would be another.
-      [label, issued, mac, "google", own],
+      [label, issued, mac, "s7atf"],
       // When it started: made younger to outlive the limit.
-      [
-        label,
-        (Number.parseInt(issued ?? "", 36) + 60).toString(36),
-        mac,
-        provider,
-        own,
-      ],
+      [label, (Number.parseInt(issued ?? "", 36) + 60).toString(36), mac, own],
       // Another flow's MAC.
-      [label, issued, otherMac, provider, own],
+      [label, issued, otherMac, own],
       // A MAC cut short, or flipped.
-      [label, issued, mac?.slice(0, -1), provider, own],
+      [label, issued, mac?.slice(0, -1), own],
       // A character flipped where every bit counts: the last of an
       // unpadded base64url MAC carries padding bits, which decode the same.
-      [label, issued, flipped(mac ?? "", 0), provider, own],
+      [label, issued, flipped(mac ?? "", 0), own],
     ].map((parts) => parts.join("."));
-    const responses = await Promise.all([
-      ...changed.map(
+    const responses = await Promise.all(
+      [...changed, await formerSignInState("acme")].map(
         async (each) =>
           await get(
-            `${relay}/callback/sign-in?${query({ code: "c", state: each })}`
+            `${relay}/callback/connections?${query({ code: "c", state: each })}`
           )
-      ),
-      get(`${relay}/callback/connections?${query({ code: "c", state })}`),
-    ]);
+      )
+    );
 
     expect(
       responses.map(({ status, headers }) => [status, headers.get("location")])
-    ).toStrictEqual(Array.from({ length: 7 }, () => [400, null]));
+    ).toStrictEqual(Array.from({ length: 6 }, () => [400, null]));
   });
 
   it("never sends one client's flow to another: relabelled, or signed with the other's key", async () => {
-    const acmes = await signInState("acme");
+    const acmes = await connectionState("acme");
     const relabelled = acmes.replace(/^acme\./u, "globex.");
     // Acme's core naming globex, with acme's own key.
-    const forged = await signInState("globex", "s7ate", {
+    const forged = await connectionState("globex", "s7ate", {
       secret: await secretOf("acme"),
     });
     // A key from an old generation of globex's secret.
-    const stale = await signInState("globex", "s7ate", {
+    const stale = await connectionState("globex", "s7ate", {
       secret: await secretOf("globex", 0),
     });
 
     const responses = await Promise.all(
       [relabelled, forged, stale].map(
         async (state) =>
-          await get(`${relay}/callback/sign-in?${query({ code: "c", state })}`)
+          await get(
+            `${relay}/callback/connections?${query({ code: "c", state })}`
+          )
       )
     );
 
@@ -241,14 +242,14 @@ describe("the OAuth relay", () => {
   });
 
   it("sends a callback replayed past its time nowhere, and one replayed in time only to the same client again", async () => {
-    const old = await signInState("acme", "s7ate", {
+    const old = await connectionState("acme", "s7ate", {
       at: Date.now() - (relayMaxAgeS + 1) * 1000,
     });
-    const fresh = await signInState("acme");
-    const freshUrl = `${relay}/callback/sign-in?${query({ code: "c", state: fresh })}`;
+    const fresh = await connectionState("acme");
+    const freshUrl = `${relay}/callback/connections?${query({ code: "c", state: fresh })}`;
 
     const late = await get(
-      `${relay}/callback/sign-in?${query({ code: "c", state: old })}`
+      `${relay}/callback/connections?${query({ code: "c", state: old })}`
     );
     const first = await get(freshUrl);
     const again = await get(freshUrl);
@@ -267,9 +268,9 @@ describe("the OAuth relay", () => {
 
   it("shows an unknown client a plain page and sends it nowhere", async () => {
     // Signed as initech's core would, but initech isn't in the map.
-    const state = await signInState("initech");
+    const state = await connectionState("initech");
     const response = await get(
-      `${relay}/callback/sign-in?${query({ code: "c", state })}`
+      `${relay}/callback/connections?${query({ code: "c", state })}`
     );
 
     await expect(refusal(response)).resolves.toMatchObject({
@@ -284,7 +285,7 @@ describe("the OAuth relay", () => {
   it("stops relaying for a client once offboarding takes its hostname out of the map", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     await mapHost("hooli.joingrasp.app", entry("hooli"));
-    const url = `${relay}/callback/sign-in?${query({ code: "c", state: await signInState("hooli") })}`;
+    const url = `${relay}/callback/connections?${query({ code: "c", state: await connectionState("hooli") })}`;
     const before = await get(url);
 
     // As the admin's offboarding unroutes it; the router's cache of the
@@ -313,7 +314,9 @@ describe("the OAuth relay", () => {
       { code: "c", state: `acme.${"a".repeat(2100)}` },
     ],
   ])("refuses %s with a plain page", async (_case, params) => {
-    const response = await get(`${relay}/callback/sign-in?${query(params)}`);
+    const response = await get(
+      `${relay}/callback/connections?${query(params)}`
+    );
 
     await expect(refusal(response)).resolves.toMatchObject({
       status: 400,
@@ -324,27 +327,31 @@ describe("the OAuth relay", () => {
   });
 
   it("refuses a second state, whichever is the client's", async () => {
-    const state = await signInState("acme");
+    const state = await connectionState("acme");
     const responses = await Promise.all(
       [
         `code=c&state=${state}&state=evil`,
         `code=c&state=evil&state=${state}`,
-      ].map(async (search) => await get(`${relay}/callback/sign-in?${search}`))
+      ].map(
+        async (search) => await get(`${relay}/callback/connections?${search}`)
+      )
     );
 
     expect(responses.map(({ status }) => status)).toStrictEqual([400, 400]);
   });
 
-  it("answers no other path, and takes only the IdP's GET", async () => {
-    const state = await signInState("acme");
+  it("answers no other path, and takes only the provider's GET", async () => {
+    const state = await connectionState("acme");
     const search = query({ code: "c", state });
     const responses = await Promise.all([
       get(`${relay}/`),
       get(`${relay}/callback`),
-      get(`${relay}/callback/sign-in/x?${search}`),
-      get(`${relay}/callback/sign-in%2F..%2Fx?${search}`),
+      get(`${relay}/callback/connections/x?${search}`),
+      get(`${relay}/callback/connections%2F..%2Fx?${search}`),
+      // Where the relay once sent sign-ins on: a code for it goes nowhere.
+      get(`${relay}/callback/sign-in?${search}`),
       get(`${relay}/api/rpc`),
-      get(`${relay}/callback/sign-in?${search}`, { method: "POST" }),
+      get(`${relay}/callback/connections?${search}`, { method: "POST" }),
     ]);
 
     expect(
@@ -354,6 +361,7 @@ describe("the OAuth relay", () => {
         headers.get("allow"),
       ])
     ).toStrictEqual([
+      [404, null, null],
       [404, null, null],
       [404, null, null],
       [404, null, null],
@@ -381,14 +389,16 @@ describe("the OAuth relay", () => {
   });
 
   it("builds where it sends the browser from the state alone, never the Host it was asked at", async () => {
-    const state = await signInState("acme");
+    const state = await connectionState("acme");
     const search = query({ code: "c", state });
     const [shouted, lookalike, otherDomain] = await Promise.all([
       // The same host, as a browser may spell it.
-      get(`https://AUTH.JOINGRASP.APP./callback/sign-in?${search}`),
+      get(`https://AUTH.JOINGRASP.APP./callback/connections?${search}`),
       // A host that only starts like the relay's.
-      get(`https://auth.joingrasp.app.evil.test/callback/sign-in?${search}`),
-      get(`https://auth.evil.test/callback/sign-in?${search}`),
+      get(
+        `https://auth.joingrasp.app.evil.test/callback/connections?${search}`
+      ),
+      get(`https://auth.evil.test/callback/connections?${search}`),
     ]);
 
     expect({
@@ -397,16 +407,16 @@ describe("the OAuth relay", () => {
       otherDomain: [otherDomain.status, otherDomain.headers.get("location")],
     }).toStrictEqual({
       shouted:
-        "https://acme.joingrasp.app/api/auth/sso/callback/microsoft?code=c&state=s7ate",
+        "https://acme.joingrasp.app/api/connections/callback?code=c&state=s7ate",
       lookalike: [404, null],
       otherDomain: [404, null],
     });
   });
 
   it("carries a smuggled line break or path in the query only as encoded data", async () => {
-    const state = await signInState("acme");
+    const state = await connectionState("acme");
     const response = await get(
-      `${relay}/callback/sign-in?code=c%0d%0aSet-Cookie:%20x=1&next=%2F%2Fevil.test%2F&state=${state}`
+      `${relay}/callback/connections?code=c%0d%0aSet-Cookie:%20x=1&next=%2F%2Fevil.test%2F&state=${state}`
     );
     const location = response.headers.get("location") ?? "";
     const target = new URL(location);
@@ -422,7 +432,7 @@ describe("the OAuth relay", () => {
       status: 302,
       cookie: null,
       origin: "https://acme.joingrasp.app",
-      path: "/api/auth/sso/callback/microsoft",
+      path: "/api/connections/callback",
       raw: false,
       code: "c\r\nSet-Cookie: x=1",
     });
@@ -430,13 +440,13 @@ describe("the OAuth relay", () => {
 
   it("shows nothing a request carried on its pages", async () => {
     const marker = "<script>alert(1)</script>";
-    const state = await signInState("initech", marker);
+    const state = await connectionState("initech", marker);
     const responses = await Promise.all([
       get(
-        `${relay}/callback/sign-in?${query({ code: marker, state: marker })}`
+        `${relay}/callback/connections?${query({ code: marker, state: marker })}`
       ),
       get(`${relay}/${encodeURIComponent(marker)}`),
-      get(`${relay}/callback/sign-in?${query({ code: marker, state })}`),
+      get(`${relay}/callback/connections?${query({ code: marker, state })}`),
     ]);
     const pages = await Promise.all(responses.map(refusal));
 
@@ -466,7 +476,7 @@ describe("the OAuth relay", () => {
     };
     const from = async (ip: string, label: string) =>
       await get(
-        `${relay}/callback/sign-in?${query({ code: "c", state: await signInState(label) })}`,
+        `${relay}/callback/connections?${query({ code: "c", state: await connectionState(label) })}`,
         { headers: { "cf-connecting-ip": ip } },
         { AUTH_RATE_LIMIT: limiter }
       );
@@ -489,17 +499,17 @@ describe("the OAuth relay", () => {
 
   it("relays staging's clients on staging's own relay host, and no other stage's", async () => {
     await mapHost("acme.staging.joingrasp.app", entry("acme"));
-    const state = await signInState("acme");
+    const state = await connectionState("acme");
     const search = query({ code: "c", state });
     const staging = { STAGE: "staging" } as const;
 
     const own = await get(
-      `https://${authRelayHost("staging")}/callback/sign-in?${search}`,
+      `https://${authRelayHost("staging")}/callback/connections?${search}`,
       {},
       staging
     );
     const production = await get(
-      `${relay}/callback/sign-in?${search}`,
+      `${relay}/callback/connections?${search}`,
       {},
       staging
     );
@@ -508,20 +518,20 @@ describe("the OAuth relay", () => {
       own: own.headers.get("location"),
       production: [production.status, production.headers.get("location")],
     }).toStrictEqual({
-      own: "https://acme.staging.joingrasp.app/api/auth/sso/callback/microsoft?code=c&state=s7ate",
+      own: "https://acme.staging.joingrasp.app/api/connections/callback?code=c&state=s7ate",
       production: [404, null],
     });
   });
 
   it("serves no relay while STAGE names no stage exactly, and forwards nothing", async () => {
-    const search = query({ code: "c", state: await signInState("acme") });
+    const search = query({ code: "c", state: await connectionState("acme") });
     const responses = await Promise.all(
       ["prod", "", "Production"].map(async (stage) => {
         // A misconfigured STAGE, which Env's type rules out.
         const misconfigured = { ...env, AUTH_RATE_LIMIT: unlimited };
         Reflect.set(misconfigured, "STAGE", stage);
         return await worker.fetch(
-          new Request(`${relay}/callback/sign-in?${search}`, {
+          new Request(`${relay}/callback/connections?${search}`, {
             redirect: "manual",
           }),
           misconfigured

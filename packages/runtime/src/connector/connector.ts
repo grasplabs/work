@@ -152,6 +152,8 @@ export type {
   SyncParams,
   SyncPollResult,
 } from "./manifest.ts";
+export { readContractSchema } from "./contract-schema.ts";
+export type { ReadSchema } from "./contract-schema.ts";
 export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";
 export {
   accountAddressesMethod,

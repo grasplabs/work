@@ -41,8 +41,6 @@ import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { actIfChanged, adminDatabase, audit } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, clientSealedSecrets } from "../db/schema.ts";
-import { signInApps } from "../deploy/context.ts";
-import { missingSignInApp } from "../deploy/core-config.ts";
 import { sealSecret } from "../deploy/sealed-secrets.ts";
 import { keyedHash } from "../deploy/upload.ts";
 
@@ -110,8 +108,7 @@ const clientKey = async (env: Env): Promise<string | null> => {
  * it changes. Its
  * next deploy makes core's `SIGN_IN` from it. Refused as the record's own
  * rule refuses it: `admin_unreachable` without a first admin who can sign
- * in, `sign_in_app_missing` for an IdP the admin has no app id for,
- * `sign_in_invalid` for anything else. Returns whether it changed.
+ * in, `sign_in_invalid` for anything else. Returns whether it changed.
  *
  * Whether it changes anything is decided once, by the write itself: it
  * changes the record only where the sign-in there differs, whatever
@@ -137,13 +134,6 @@ export const setSignIn = async (
     throw new SettingsError(
       unreachable ? adminUnreachable : "sign_in_invalid",
       `${clientId}'s sign-in isn't one it can be given`
-    );
-  }
-  const missing = missingSignInApp(parsed.data, signInApps(env));
-  if (missing !== null) {
-    throw new SettingsError(
-      "sign_in_app_missing",
-      `The admin has no ${missing} app id for ${clientId}'s sign-in`
     );
   }
   await assertClient(db, clientId);
