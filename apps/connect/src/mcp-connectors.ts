@@ -61,7 +61,7 @@ import {
   connectorVersions,
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
-import { isPublicName } from "./mcp-discovery.ts";
+import { enteredClient, isPublicName } from "./mcp-discovery.ts";
 import {
   handshakeMethods,
   McpError,
@@ -185,7 +185,11 @@ const generatedFields = (
   id: string
 ): McpConnectorFields | undefined => {
   const { name, title, mcp } = manifest;
-  return name === id && title !== undefined && mcp !== undefined
+  // Grasp's own app is a built-in's alone (connector-providers.ts).
+  return name === id &&
+    title !== undefined &&
+    mcp !== undefined &&
+    mcp.registration !== "grasp"
     ? { name, title, mcp }
     : undefined;
 };
@@ -286,7 +290,13 @@ export const addConnector = async (
     ...serverColumns(server.href),
     version,
     ...(header === null
-      ? await signInRow(vault, id, server, new URL(origin).origin, client)
+      ? await signInRow(
+          vault,
+          id,
+          server,
+          new URL(origin).origin,
+          enteredClient(client)
+        )
       : keyRow(header)),
     createdBy: person.userId,
     createdAt: now,

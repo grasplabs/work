@@ -1,0 +1,662 @@
+import { connectionCallbackPath } from "@grasp-os/shared/connect";
+import { env, exports } from "cloudflare:workers";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { catalog } from "../src/catalog.ts";
+import { finishConnection, startConnection } from "../src/oauth.ts";
+import { accessTokenFor } from "../src/tokens.ts";
+import {
+  auditEvents,
+  classesNow,
+  clientOrigin,
+  outcome,
+  someone,
+} from "./connect.ts";
+import { sampleNotesOrigin } from "./fixtures/sample-mcp-grasp-connector.ts";
+import { linearMcpFake } from "./linear-mcp-fake.ts";
+import type { LinearMcpFake } from "./linear-mcp-fake.ts";
+import {
+  admin,
+  builtConnector,
+  dns,
+  mcpInternet,
+  sent,
+  servers,
+  urlConnectorId,
+} from "./mcp-connectors-harness.ts";
+import { appClients } from "./provider-config.ts";
+
+// A built-in serving its vendor's MCP server that signs in with Grasp's
+// own app at the vendor (`registration: "grasp"`): Sample notes, its
+// server connect's faithful fake. Grasp's client is the deployment's
+// entry `connector:sample-notes` in `APP_OAUTH_CLIENTS`; where it has
+// none, an admin enters the company's client, as for a built-in that
+// takes one. The threat model comes first; each case is a way it could
+// fail, or be made to:
+//
+// GA1  Grasp's secret at rest or in the open: written to the client's
+//      database (the connector's row, a flow, an event), logged, or sent
+//      anywhere but the vendor's token endpoint.
+// GA2  A sign-in answer delivered to the wrong client: every deployment
+//      signs in with the same client ID, so the vendor takes a code
+//      issued for one deployment's flow from any of them. The relay sends
+//      an answer only to the client whose signed state it carries (the
+//      router's oauth-relay tests); a deployment that gets an answer
+//      anyway holds no flow for its state, and a person who pastes
+//      another's code into their own flow has no verifier for it (PKCE).
+//      No code is redeemed for a flow that isn't the answer's own.
+// GA3  The code sent where the vendor doesn't expect it: Grasp's app
+//      names the relay's one address, which only a stage's relay, for a
+//      client of that stage, is; a client the company entered, or one the
+//      server registered, names the deployment's own callback, and never
+//      goes through the relay.
+// GA4  Grasp replacing its secret while connections exist: they renew
+//      with the new one, nobody signs in again, and nothing in the
+//      database changes. Grasp replacing its app with another (a new
+//      client ID): the old app's tokens never go out with the new client;
+//      the connector moves to the new app, and everyone signs in again.
+// GA5  No app of Grasp's at the vendor (on-prem, before the vendor
+//      approved it, or an entry that doesn't parse): the connector asks
+//      an admin for the company's client, no member can connect before,
+//      and nothing goes through the relay.
+// GA6  A silent switch: Grasp configuring its app, or a release moving the
+//      server, never replaces the company's client a connector holds, and
+//      the company's client takes the place of Grasp's only as an admin
+//      enters it, recorded, with everyone signing in again. Grasp's app
+//      removed leaves its connections with no client, never another.
+// GA7  Grasp's app reached by a connector that isn't the built-in: one
+//      made from a URL can't declare it, so no admin's server receives a
+//      code or secret meant for the vendor.
+
+mcpInternet();
+const audit = auditEvents();
+
+/** Grasp's app at Sample notes' vendor, as the deployment has it in the tests. */
+const grasp = appClients["connector:sample-notes"];
+
+/** The stage's relay, and a client hosted behind it. */
+const relayOrigin = "https://auth.joingrasp.app";
+const hostedOrigin = "https://acme.joingrasp.app";
+const relayRedirect = `${relayOrigin}/callback/connections`;
+
+/** Connect's environment with `clients` as Grasp's apps. */
+const withClients = (clients: Record<string, unknown>): Env => ({
+  ...env,
+  APP_OAUTH_CLIENTS: JSON.stringify(clients),
+});
+
+/** Connect's environment without Grasp's app at Sample notes' vendor. */
+const withoutGrasps = (): Env => {
+  const { "connector:sample-notes": _grasps, ...others } = appClients;
+  return withClients(others);
+};
+
+/** A client registered at the vendor, for `redirect`. */
+const registration = (
+  client: { id: string; secret: string },
+  redirect: string
+) => ({
+  clientId: client.id,
+  clientSecret: client.secret,
+  clientName: "Grasp",
+  redirectUris: [redirect],
+  grantTypes: ["authorization_code", "refresh_token"],
+  responseTypes: ["code"],
+  tokenEndpointAuthMethod: "client_secret_basic" as const,
+  applicationType: "web",
+});
+
+/** The vendor's server, which knows Grasp's app, registered for the relay. */
+const notesServer = (): LinearMcpFake => {
+  const server = linearMcpFake(sampleNotesOrigin);
+  servers.set(server.origin, async (request) => await server.handle(request));
+  dns.set(new URL(server.origin).hostname, ["34.120.10.5"]);
+  server.registrations.push(registration(grasp, relayRedirect));
+  return server;
+};
+
+/** The client the company registered at the vendor, for its own callback at `origin`. */
+const companys = (server: LinearMcpFake, origin = clientOrigin) => {
+  const client = { id: "acme-notes", secret: "acme-notes-secret" };
+  server.registrations.push(
+    registration(client, `${origin}${connectionCallbackPath}`)
+  );
+  return client;
+};
+
+type Person = ReturnType<typeof someone>;
+
+/** Starts `person`'s sign-in in `at`, hosted behind the relay unless `direct`. */
+const start = async (
+  person: Person,
+  {
+    at = env,
+    client,
+    direct = false,
+  }: {
+    at?: Env;
+    client?: { id: string; secret: string };
+    direct?: boolean;
+  } = {}
+) =>
+  await startConnection(at, {
+    person,
+    provider: "sample-notes",
+    scope: "personal",
+    origin: direct ? clientOrigin : hostedOrigin,
+    ...(direct ? {} : { callbackOrigin: relayOrigin }),
+    returnTo: "/connectors",
+    ...(client === undefined ? {} : { client }),
+  });
+
+/** Finishes `person`'s sign-in with the vendor's answer `answer`, in `at`. */
+const finish = async (
+  person: Person,
+  answer: { code: string; state: string; iss?: string },
+  at: Env = env
+): Promise<string> => {
+  const { connectionId } = await finishConnection(at, {
+    ...classesNow,
+    person,
+    ...answer,
+  });
+  return connectionId;
+};
+
+/** Signs `person` in, `at` as given, and their connection's ID. */
+const connect = async (
+  server: LinearMcpFake,
+  person: Person,
+  options: Parameters<typeof start>[1] = {}
+): Promise<string> => {
+  const { url } = await start(person, options);
+  return await finish(person, server.consent(url), options.at);
+};
+
+/** The token requests that left connect for the vendor. */
+const tokenRequests = () =>
+  sent.filter(({ url }) => url === `${sampleNotesOrigin}/token`);
+
+/** What the catalog says of Sample notes' company client, in `at`. */
+const companyClientIn = async (at: Env = env) => {
+  const { entries } = await catalog(at);
+  return entries.find(({ id }) => id === "sample-notes")?.companyClient;
+};
+
+/** Sample notes' row, as connect keeps it. */
+const notesRow = async () =>
+  await env.DB.prepare(
+    "SELECT registration, client_id, client_secret FROM connectors WHERE id = 'sample-notes'"
+  ).first<{
+    registration: string;
+    client_id: string;
+    client_secret: string | null;
+  }>();
+
+/** How Sample notes' row got its client. */
+const registrationNow = async () => {
+  const row = await notesRow();
+  return row?.registration;
+};
+
+/** Connection `id`'s status, and how many token rows it has. */
+const stateOf = async (id: string) =>
+  await env.DB.prepare(
+    "SELECT status, (SELECT count(*) FROM connection_tokens WHERE connection_id = ?1) AS tokens FROM connections WHERE id = ?1"
+  )
+    .bind(id)
+    .first<{ status: string; tokens: number }>();
+
+/** Makes connection `id`'s access token stale, so its next use renews it. */
+const stale = async (id: string): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+  )
+    .bind(id)
+    .run();
+};
+
+/** Every value of every table connect's database lets it read, as text. */
+const everythingStored = async (): Promise<string> => {
+  const { results: tables } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+  ).all<{ name: string }>();
+  const rows = await Promise.all(
+    tables.map(async ({ name }) => {
+      const { results } = await env.DB.prepare(`SELECT * FROM "${name}"`).all();
+      return results;
+    })
+  );
+  return JSON.stringify(rows);
+};
+
+/** Whether connect's database holds `text` anywhere. */
+const stores = async (text: string): Promise<boolean> => {
+  const stored = await everythingStored();
+  return stored.includes(text);
+};
+
+/** Every log line written while `run` runs, as JSON. */
+const logged = async (run: () => Promise<unknown>): Promise<string> => {
+  const lines: string[] = [];
+  for (const method of ["info", "warn", "error", "log", "debug"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      lines.push(JSON.stringify(args));
+    });
+  }
+  await run();
+  return lines.join("\n");
+};
+
+/** The events recorded of `action` for Sample notes, as who and what. */
+const notesEvents = async (
+  action: string
+): Promise<Record<string, unknown>[]> => {
+  const events = await audit.events();
+  return events
+    .filter(
+      (event) =>
+        event.action === action && event.detail.connector === "sample-notes"
+    )
+    .map(({ actor, detail }) => ({ actor: actor.type, ...detail }));
+};
+
+describe("a built-in that signs in with Grasp's own app at its vendor", () => {
+  /**
+   * Forgets what the file's earlier tests kept of Sample notes: its
+   * connections, their tokens and its flows (its row goes before each test),
+   * so a test counts its own.
+   */
+  beforeEach(async () => {
+    const ofNotes =
+      "SELECT id FROM connections WHERE server_kind = 'connector' AND server = 'sample-notes'";
+    await env.DB.batch([
+      env.DB.prepare(
+        `DELETE FROM connection_tokens WHERE connection_id IN (${ofNotes})`
+      ),
+      env.DB.prepare(
+        `DELETE FROM connection_tool_choices WHERE connection_id IN (${ofNotes})`
+      ),
+      env.DB.prepare(
+        `DELETE FROM connection_tools WHERE connection_id IN (${ofNotes})`
+      ),
+      env.DB.prepare(`DELETE FROM connections WHERE id IN (${ofNotes})`),
+      env.DB.prepare("DELETE FROM oauth_flows WHERE provider = 'sample-notes'"),
+    ]);
+  });
+
+  it("GA1, GA3: connects every member at once through the relay, as Grasp's app, and keeps nothing of its secret", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const shown = await companyClientIn();
+    let started = { url: "", relayed: false };
+    let connectionId = "";
+    const lines = await logged(async () => {
+      started = await start(anna);
+      connectionId = await finish(anna, server.consent(started.url));
+    });
+    const url = new URL(started.url);
+    // The token kept is one the vendor issued, to Grasp's app.
+    const token = await accessTokenFor(env, connectionId);
+    const [exchange] = tokenRequests();
+    expect({
+      shown,
+      relayed: started.relayed,
+      clientId: url.searchParams.get("client_id"),
+      redirect: url.searchParams.get("redirect_uri"),
+      exchangedWith: exchange?.headers.authorization,
+      // Registered nowhere: Grasp's app is the only client at the vendor.
+      registrations: server.registrations.map(({ clientId }) => clientId),
+      issuedTo: server.tokens.get(token)?.clientId,
+      row: await notesRow(),
+      secretStored: await stores(grasp.secret),
+      secretLogged: lines.includes(grasp.secret),
+      secretSentElsewhere: sent.some(
+        ({ url: to, headers }) =>
+          to !== `${sampleNotesOrigin}/token` &&
+          JSON.stringify(headers).includes(btoa(`${grasp.id}:${grasp.secret}`))
+      ),
+    }).toStrictEqual({
+      shown: undefined,
+      relayed: true,
+      clientId: grasp.id,
+      redirect: relayRedirect,
+      exchangedWith: `Basic ${btoa(`${grasp.id}:${grasp.secret}`)}`,
+      registrations: [grasp.id],
+      issuedTo: grasp.id,
+      row: { registration: "grasp", client_id: grasp.id, client_secret: null },
+      secretStored: false,
+      secretLogged: false,
+      secretSentElsewhere: false,
+    });
+  });
+
+  it("GA3: goes through no relay a deployment isn't behind, as one of its stage", async () => {
+    notesServer();
+    const anna = someone();
+    const refused = await Promise.all(
+      [
+        "https://evil.test",
+        `${relayOrigin}/x`,
+        "https://auth.staging.joingrasp.app",
+      ].map(
+        async (callbackOrigin) =>
+          await outcome(
+            startConnection(env, {
+              person: anna,
+              provider: "sample-notes",
+              scope: "personal",
+              origin: hostedOrigin,
+              callbackOrigin,
+              returnTo: "/connectors",
+            })
+          )
+      )
+    );
+    expect(refused).toStrictEqual(
+      refused.map(() => "connection.provider_unavailable")
+    );
+  });
+
+  it("GA2: redeems no answer delivered to a deployment, or a person, whose flow it isn't", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const mallory = someone();
+    const annasStart = await start(anna);
+    const annas = server.consent(annasStart.url);
+    // Another deployment of the same stage, which signs in with the same
+    // app, never held Anna's flow: as here once it is gone.
+    const malloryOwn = await start(mallory);
+    await env.DB.prepare(
+      "DELETE FROM oauth_flows WHERE provider = 'sample-notes' AND user_id = ?"
+    )
+      .bind(anna.userId)
+      .run();
+    const elsewhere = await outcome(finish(anna, annas));
+    // Mallory's own flow, finished with Anna's code: the vendor turns it
+    // down, as Mallory has no verifier for Anna's challenge.
+    const pasted = await outcome(
+      finish(mallory, {
+        ...annas,
+        state: new URL(malloryOwn.url).searchParams.get("state") ?? "",
+      })
+    );
+    const connections = await env.DB.prepare(
+      "SELECT count(*) AS made FROM connections WHERE provider = 'sample-notes' AND owner_user_id IN (?, ?)"
+    )
+      .bind(anna.userId, mallory.userId)
+      .first<number>("made");
+    expect({
+      elsewhere,
+      pasted,
+      // Only Mallory's own flow's exchange went out, and was refused.
+      exchanges: tokenRequests().length,
+      issued: server.tokens.size,
+      connections,
+    }).toStrictEqual({
+      elsewhere: "connection.flow_invalid",
+      pasted: "connection.provider_refused",
+      exchanges: 1,
+      issued: 0,
+      connections: 0,
+    });
+  });
+
+  it("GA4: renews with the secret Grasp replaced it with, and nobody signs in again", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const annas = await connect(server, anna);
+    const before = await notesRow();
+    const rotated = { id: grasp.id, secret: "sample-notes-rotated" };
+    for (const each of server.registrations) {
+      each.clientSecret = rotated.secret;
+    }
+    const replaced = withClients({
+      ...appClients,
+      "connector:sample-notes": rotated,
+    });
+    await stale(annas);
+    // The old secret is the vendor's no more: a renewal with it fails.
+    const withOld = await outcome(accessTokenFor(env, annas));
+    await stale(annas);
+    const withNew = await outcome(accessTokenFor(replaced, annas));
+    const renewal = tokenRequests().at(-1);
+    expect({
+      withOld,
+      withNew,
+      sentWith: renewal?.headers.authorization,
+      annas: await stateOf(annas),
+      unchanged: JSON.stringify(await notesRow()) === JSON.stringify(before),
+      secretStored: await stores(rotated.secret),
+    }).toStrictEqual({
+      // Turned down, and the connection kept for the next renewal.
+      withOld: "connection.refresh_failed",
+      withNew: "ok",
+      sentWith: `Basic ${btoa(`${rotated.id}:${rotated.secret}`)}`,
+      annas: { status: "active", tokens: 1 },
+      unchanged: true,
+      secretStored: false,
+    });
+  });
+
+  it("GA4: sends no token of Grasp's old app with its new one, and moves everyone to the new app as they sign in again", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const ben = someone();
+    const annas = await connect(server, anna);
+    const another = { id: "grasp-sample-notes-2", secret: "sample-notes-2" };
+    server.registrations.push(registration(another, relayRedirect));
+    const replaced = withClients({
+      ...appClients,
+      "connector:sample-notes": another,
+    });
+    await stale(annas);
+    const exchangesBefore = tokenRequests().length;
+    const renewed = await outcome(accessTokenFor(replaced, annas));
+    const renewalsSent = tokenRequests().length - exchangesBefore;
+    const bens = await connect(server, ben, { at: replaced });
+    expect({
+      renewed,
+      renewalsSent,
+      annas: await stateOf(annas),
+      bens: await stateOf(bens),
+      row: await notesRow(),
+      moved: await notesEvents("connector.moved"),
+    }).toStrictEqual({
+      renewed: "connection.provider_unavailable",
+      renewalsSent: 0,
+      annas: { status: "needs_reauth", tokens: 0 },
+      bens: { status: "active", tokens: 1 },
+      row: {
+        registration: "grasp",
+        client_id: another.id,
+        client_secret: null,
+      },
+      moved: [
+        {
+          actor: "system",
+          connector: "sample-notes",
+          from: `${sampleNotesOrigin}/mcp`,
+          url: `${sampleNotesOrigin}/mcp`,
+          needsReauth: 1,
+          tokensDropped: 1,
+          revokesGivenUp: 0,
+          heldDropped: 0,
+          choicesCleared: 0,
+        },
+      ],
+    });
+  });
+
+  it("GA5: asks an admin for the company's client where the deployment has no app of Grasp's, and signs everyone in through it, straight back to the deployment", async () => {
+    const server = notesServer();
+    const client = companys(server, hostedOrigin);
+    const ada = someone("admin");
+    const anna = someone();
+    const without = withoutGrasps();
+    const broken = withClients({
+      ...appClients,
+      "connector:sample-notes": "not-a-client",
+    });
+    const before = {
+      shown: await companyClientIn(without),
+      brokenShown: await companyClientIn(broken),
+      member: await outcome(start(anna, { at: without })),
+      admin: await outcome(start(ada, { at: without })),
+    };
+    // Hosted behind the relay, the company's client still names the
+    // deployment's own callback, as registered at the vendor.
+    const adas = await start(ada, { at: without, client });
+    const adasUrl = new URL(adas.url);
+    await finish(ada, server.consent(adas.url), without);
+    const annas = await start(anna, { at: without });
+    const annasId = await finish(anna, server.consent(annas.url), without);
+    expect({
+      before,
+      after: await companyClientIn(without),
+      adas: {
+        relayed: adas.relayed,
+        clientId: adasUrl.searchParams.get("client_id"),
+        redirect: adasUrl.searchParams.get("redirect_uri"),
+      },
+      annasRelayed: annas.relayed,
+      annas: await stateOf(annasId),
+      row: await registrationNow(),
+    }).toStrictEqual({
+      before: {
+        shown: "needed",
+        brokenShown: "needed",
+        member: "connection.client_required",
+        admin: "connection.client_required",
+      },
+      after: "entered",
+      adas: {
+        relayed: false,
+        clientId: client.id,
+        redirect: `${hostedOrigin}${connectionCallbackPath}`,
+      },
+      annasRelayed: false,
+      annas: { status: "active", tokens: 1 },
+      row: "preregistered",
+    });
+  });
+
+  it("GA6: keeps the company's client once Grasp's app is there, and after a release moves the server asks the admin again, never moving to Grasp's", async () => {
+    const server = notesServer();
+    const client = companys(server);
+    const ada = someone("admin");
+    const anna = someone();
+    const without = withoutGrasps();
+    await connect(server, ada, { at: without, client, direct: true });
+    const annas = await connect(server, anna, { at: without, direct: true });
+    // Grasp's app is now the deployment's.
+    const bens = await start(someone(), { direct: true });
+    const kept = {
+      shown: await companyClientIn(),
+      ben: new URL(bens.url).searchParams.get("client_id"),
+      annas: await stateOf(annas),
+      row: await registrationNow(),
+    };
+    await env.DB.prepare(
+      "UPDATE connectors SET url = ?1, server = ?1 WHERE id = 'sample-notes'"
+    )
+      .bind("https://mcp.sample-notes-old.test/mcp")
+      .run();
+    const moved = {
+      shown: await companyClientIn(),
+      member: await outcome(start(anna, { direct: true })),
+      row: await registrationNow(),
+    };
+    expect({ kept, moved }).toStrictEqual({
+      kept: {
+        shown: "entered",
+        ben: client.id,
+        annas: { status: "active", tokens: 1 },
+        row: "preregistered",
+      },
+      moved: {
+        shown: "needed",
+        member: "connection.client_required",
+        row: "preregistered",
+      },
+    });
+  });
+
+  it("GA6: takes the company's client in place of Grasp's only as an admin enters it, recorded, everyone signing in again", async () => {
+    const server = notesServer();
+    const client = companys(server);
+    const ada = someone("admin");
+    const anna = someone();
+    const annas = await connect(server, anna);
+    // A member gives no client.
+    const memberGives = await outcome(start(anna, { client }));
+    await start(ada, { client, direct: true });
+    const entered = await notesEvents("connector.client_entered");
+    expect({
+      memberGives,
+      annas: await stateOf(annas),
+      row: await registrationNow(),
+      entered: entered.map(
+        ({ actor, clientId, needsReauth, tokensDropped }) => ({
+          actor,
+          clientId,
+          needsReauth,
+          tokensDropped,
+        })
+      ),
+    }).toStrictEqual({
+      memberGives: "role.forbidden",
+      annas: { status: "needs_reauth", tokens: 0 },
+      row: "preregistered",
+      entered: [
+        {
+          actor: "person",
+          clientId: client.id,
+          needsReauth: 1,
+          tokensDropped: 1,
+        },
+      ],
+    });
+  });
+
+  it("GA6: leaves its connections with no client once Grasp's app is removed, and asks an admin for the company's", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const annas = await connect(server, anna);
+    const without = withoutGrasps();
+    await stale(annas);
+    const exchangesBefore = tokenRequests().length;
+    expect({
+      renewed: await outcome(accessTokenFor(without, annas)),
+      renewalsSent: tokenRequests().length - exchangesBefore,
+      shown: await companyClientIn(without),
+      member: await outcome(start(anna, { at: without })),
+      row: await registrationNow(),
+    }).toStrictEqual({
+      renewed: "connection.provider_unavailable",
+      renewalsSent: 0,
+      shown: "needed",
+      member: "connection.client_required",
+      row: "grasp",
+    });
+  });
+
+  it("GA7: is no connector an admin makes from a URL", async () => {
+    const own = linearMcpFake("https://mcp.own-notes.test");
+    servers.set(own.origin, async (request) => await own.handle(request));
+    dns.set(new URL(own.origin).hostname, ["34.120.10.6"]);
+    const refused = await outcome(
+      exports.default.addConnector(
+        builtConnector(admin(), {
+          name: urlConnectorId(),
+          title: "Own notes",
+          mcp: { url: own.url, registration: "grasp" },
+        })
+      )
+    );
+    expect({ refused, asked: own.metadataRequests.length }).toStrictEqual({
+      refused: "connection.invalid",
+      asked: 0,
+    });
+  });
+});

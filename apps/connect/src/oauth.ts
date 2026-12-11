@@ -69,6 +69,7 @@ import {
 import { manifestFor } from "./connector-lookup.ts";
 import {
   builtIn,
+  connectorRow,
   isConnectorId,
   prepareBuiltIn,
   providerConfigFor,
@@ -374,9 +375,9 @@ export const startConnection = async (
   // offers them all; the one it is for comes with its tokens.
   const open = tenant === anyTenant ? provider.openTenant : undefined;
   const at = open === undefined ? tenant : open.at;
-  // An MCP server's client is the deployment's own, registered with its
-  // own callback (mcp-discovery.ts): never through a relay.
-  const relay = isConnectorId(provider.id) ? undefined : callbackOrigin;
+  // A client registered with this deployment's own callback (an MCP
+  // server's, but Grasp's app at its vendor) never goes through a relay.
+  const relay = provider.ownCallback === true ? undefined : callbackOrigin;
   if (
     !(provider.isTenant(tenant) || open !== undefined) ||
     // Only a stage's relay, for a client hosted in that same stage.
@@ -1461,18 +1462,26 @@ const clientRefusals = new Set([
  * What the provider's OAuth `error` turns a sign-in down as: one a
  * built-in's vendor gives for the client the company registered (RFC 6749
  * §4.1.2.1, §5.2: a client it doesn't know or allow, or scopes the app it
- * registered lacks) says an admin enters it again; any other, that it
- * didn't finish.
+ * registered lacks) says an admin enters it again; any other, Grasp's
+ * app's refusal among them, that it didn't finish.
  */
-const signInRefusal = (
+const signInRefusal = async (
+  env: Env,
   providerId: string,
   error: string | undefined
-): "connection.client_refused" | "connection.provider_refused" =>
-  builtIn(providerId)?.mcp.registration === "client" &&
-  error !== undefined &&
-  clientRefusals.has(error)
+): Promise<"connection.client_refused" | "connection.provider_refused"> => {
+  if (
+    error === undefined ||
+    !clientRefusals.has(error) ||
+    builtIn(providerId) === undefined
+  ) {
+    return "connection.provider_refused";
+  }
+  const row = await connectorRow(env.DB, providerId);
+  return row?.registration === "preregistered"
     ? "connection.client_refused"
     : "connection.provider_refused";
+};
 
 /** Finishes `flow`, taken, as `finishConnection` says. */
 const finishFlow = async (
@@ -1524,7 +1533,7 @@ const finishFlow = async (
     throw roleErrors.create("role.forbidden");
   }
   if (code === undefined || error !== undefined) {
-    const refused = signInRefusal(flow.provider, error);
+    const refused = await signInRefusal(env, flow.provider, error);
     await refuse(refused, { outcome: "failed" });
     throw connectionErrors.create(refused);
   }
@@ -1570,7 +1579,8 @@ const finishFlow = async (
       provider: provider.id,
       ...errorFields(exchangeError),
     });
-    const refused = signInRefusal(
+    const refused = await signInRefusal(
+      env,
       provider.id,
       exchangeError instanceof OAuthResponseError
         ? exchangeError.oauthError

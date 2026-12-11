@@ -627,8 +627,10 @@ export const auth = Object.freeze({
  * The vendor's own MCP server, which a connector serves: every tool its
  * `tools/list` names, classed by the rules. `registration` says how
  * Grasp gets a client there: `"dcr"`, the server registers it;
- * `"client"`, an admin enters the one its vendor issued; `{ header }`,
- * each person types a key that goes in that header.
+ * `"client"`, an admin enters the one its vendor issued; `"grasp"`,
+ * Grasp's own app at the vendor, where the deployment has it, else one an
+ * admin enters as for `"client"`; `{ header }`, each person types a key
+ * that goes in that header.
  */
 export interface McpDeclaration {
   /**
@@ -636,7 +638,7 @@ export interface McpDeclaration {
    * plain http with `network: "company"`.
    */
   url: string;
-  registration: "dcr" | "client" | { header: string };
+  registration: "dcr" | "client" | "grasp" | { header: string };
   /**
    * `company`: the server sits inside the company's own network, reached
    * through the deployment's company network; it takes a key in a header.
