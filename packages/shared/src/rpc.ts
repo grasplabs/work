@@ -284,11 +284,10 @@ export interface CoreApi {
   /**
    * The signed-in person's own interview, for the session the connection
    * was opened with: a member's, or one for their interview alone, which
-   * reaches nothing else (core's onboarding/interview-rpc.ts). `link` is a
-   * link's secret, taken only where it alone opens an interview
-   * (`interviewSecretSchema`). Each call reads the session again.
+   * reaches nothing else (core's onboarding/interview-rpc.ts). Each call
+   * reads the session again.
    */
-  interview: (link?: string) => Promise<InterviewApi>;
+  interview: () => Promise<InterviewApi>;
   /**
    * The build of the frontend core serves now: its entry file's name, as
    * a page names its own (`entryBuild`); null where core serves none.

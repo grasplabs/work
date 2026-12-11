@@ -249,7 +249,7 @@ export const rpcParamNames: ParamNames = {
     "authenticate": [],
     "frontendBuild": [],
     "guestSignIn": [],
-    "interview": ["link"],
+    "interview": [],
     "ping": [],
     "signInOptions": [],
   },

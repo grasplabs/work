@@ -20,7 +20,6 @@ import { errorResponse } from "./errors.ts";
 import { frontendBuild } from "./frontend.ts";
 import { connectionSession } from "./guest-access.ts";
 import { mailSends } from "./mail.ts";
-import { linkOpenEnabled } from "./onboarding/interview-caller.ts";
 import type { CallCount, InterviewRpc } from "./onboarding/interview-rpc.ts";
 import { isOwnOrigin } from "./own-origin.ts";
 import { recheckFrameSchema } from "./person-connections.ts";
@@ -94,18 +93,12 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
    * their interview alone, which `authenticate` refuses, so it reaches
    * nothing else (onboarding/interview-rpc.ts). Each of its calls reads
    * the session again, counted against the connection's calls on
-   * interviews; `link` counts only where a link's secret alone opens an
-   * interview. What it reaches loads only for a connection that asks for
+   * interviews. What it reaches loads only for a connection that asks for
    * it.
    */
-  async interview(link?: string): Promise<InterviewRpc> {
+  async interview(): Promise<InterviewRpc> {
     const { InterviewRpc } = await import("./onboarding/interview-rpc.ts");
-    return new InterviewRpc(
-      this.#env,
-      this.#headers,
-      this.#interviewCalls,
-      typeof link === "string" ? link : undefined
-    );
+    return new InterviewRpc(this.#env, this.#headers, this.#interviewCalls);
   }
 
   async frontendBuild(): Promise<string | null> {
@@ -619,15 +612,12 @@ const browserConnection = async (
       )
     : undefined;
   // No member's: as much as an interview takes for a session of anyone
-  // but staff (for their interview alone, or an account no member's), or
-  // anyone where a link's secret alone opens one; otherwise little.
+  // but staff (for their interview alone, or an account no member's);
+  // otherwise little.
   let accounting = signedOutRpcAccounting;
   if (opened !== undefined) {
     accounting = coreRpcAccounting;
-  } else if (
-    (found !== undefined && !found.read.staff) ||
-    linkOpenEnabled(env)
-  ) {
+  } else if (found !== undefined && !found.read.staff) {
     accounting = interviewRpcAccounting;
   }
   return {

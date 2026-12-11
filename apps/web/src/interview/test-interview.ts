@@ -112,32 +112,24 @@ const takeFarewells = (api: InterviewApi): Farewell[] => {
  * From now on the page's calls (api.ts `reachInterview`) go to a fake of
  * core's interview answering as `answers` does, on a connection that is
  * always there, and so do its farewells: every call it was asked, in order
- * (`asked`), the links it was opened with (`links`), its farewells
- * (`farewells`), and how often it was let go of (`released`).
+ * (`asked`), its farewells (`farewells`), and how often it was let go of
+ * (`released`).
  */
 export const reachFakeInterview = (
-  answers: Partial<InterviewApi>,
-  link?: string
+  answers: Partial<InterviewApi>
 ): {
   asked: Asked[];
-  links: (string | undefined)[];
   farewells: Farewell[];
   released: { count: number };
 } => {
   const { api, asked, released } = fakeInterview(answers);
   const farewells = takeFarewells(api);
-  const links: (string | undefined)[] = [];
-  const coreApi = {
-    interview: (opened?: string) => {
-      links.push(opened);
-      return api;
-    },
-  };
+  const coreApi = { interview: () => api };
   const core = { api: async () => await Promise.resolve(coreApi) };
   // SAFETY: the page's interview calls reach only `api()` and its `interview`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
-  reachInterview(core as unknown as CoreConnection, link);
-  return { asked, links, farewells, released };
+  reachInterview(core as unknown as CoreConnection);
+  return { asked, farewells, released };
 };
 
 /** The names of the calls the page made, in order. */

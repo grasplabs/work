@@ -19,7 +19,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
-import { interviewSecretSchema, voiceTags } from "./interview-links.ts";
+import { voiceTags } from "./interview-links.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
 /** The longest line one request may have said, so no request runs up the bill. */
@@ -111,13 +111,8 @@ export interface LiveTranscription {
 // someone's interview, with the session of the account it belongs to; or
 // for an admin signed in, with the session alone.
 
-/**
- * A call for someone's interview, its account the session's: with a link's
- * secret only where it alone opens an interview (`interviewSecretSchema`).
- */
-export const interviewCallSchema = z.strictObject({
-  link: interviewSecretSchema.optional(),
-});
+/** A call for someone's interview: the session says whose. */
+export const interviewCallSchema = z.strictObject({});
 export type InterviewCall = z.input<typeof interviewCallSchema>;
 
 /** Where the onboarding's pages have a line said. */

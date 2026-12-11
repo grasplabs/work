@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
-import { interviewSecretSchema } from "./interview-links.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
 // `POST /api/interviews/hear` (core's onboarding/hear.ts): a stretch of
@@ -25,8 +24,6 @@ export const hearMaxBytes = 1024 * 1024;
 
 /** The fields beside the recording (`audio`), as the form sends them. */
 export const hearFieldsSchema = z.strictObject({
-  /** A link's secret, only where it alone opens an interview (`interviewSecretSchema`). */
-  link: interviewSecretSchema.optional(),
   locale: interviewLocaleSchema,
   /** How long there was a voice in the stretch, as the page measured it. */
   seconds: z.coerce.number().min(0).max(hearSecondsMax),

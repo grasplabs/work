@@ -52,9 +52,8 @@ export const signedOutRpcAccounting: RpcAccountingLimits = {
 
 /**
  * What a connection that may open an interview, and no more, may hold: one
- * signed in for an interview alone or by an account no member's, or any
- * signed out where a link's secret alone opens one (onboarding/
- * interview-rpc.ts). Its largest call is a save of the whole interview:
+ * signed in for an interview alone or by an account no member's
+ * (onboarding/interview-rpc.ts). Its largest call is a save of the whole interview:
  * tens of KB for a long one, as a string twice that in the heap. One such
  * save on its way, and no session more than a signed-out one holds.
  */

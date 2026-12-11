@@ -285,7 +285,6 @@ export interface ProvisionContext {
   secrets: DeploySecrets;
   signInApps?: SignInApps;
   usualHosts?: string;
-  interviewLinkOpen?: boolean;
   now?: () => Date;
   router: {
     hosts: RouterHosts;
@@ -1810,10 +1809,8 @@ const coreVarsOf = (
  * connectors only under, the client's Teams bot on connect and core, as
  * a deploy gives them (src/clients/teams-bot.ts), and, on staging set up
  * for it, the providers whose platform features go to their usual host
- * (`ProvisionContext.usualHosts`), and, on core alone, for a staging
- * client only, whether its interview links open by their secret alone
- * (`ProvisionContext.interviewLinkOpen`). Every deploy uploads both Workers
- * with these, so a client's connect has them from its next release on.
+ * (`ProvisionContext.usualHosts`). Every deploy uploads both Workers with
+ * these, so a client's connect has them from its next release on.
  */
 const varsOf = (
   context: ProvisionContext,
@@ -1827,13 +1824,6 @@ const varsOf = (
   ...(context.usualHosts === undefined
     ? {}
     : { PLATFORM_AI_USUAL_HOSTS: context.usualHosts }),
-  // Core's alone, and a staging client's alone: what production's admin
-  // was given, if anything, never reaches a production client.
-  ...(app === "core" &&
-  context.interviewLinkOpen === true &&
-  ownStageOf(loaded) === "staging"
-    ? { INTERVIEW_LINK_OPEN: "true" }
-    : {}),
   ...teamsBotVars(app, teamsBotOf(loaded.client.teamsBot)),
 });
 

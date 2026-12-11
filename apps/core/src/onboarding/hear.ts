@@ -16,7 +16,7 @@ import { models } from "../models.ts";
 import type { Listening } from "../models.ts";
 import { boundedBytes } from "../request-body.ts";
 import { transcriptionModel } from "../transcription.ts";
-import { interviewCaller, linkOpenEnabled } from "./interview-caller.ts";
+import { interviewCaller } from "./interview-caller.ts";
 import {
   interviewHeaders,
   interviewRefusal,
@@ -142,7 +142,6 @@ const formOf = async (request: Request): Promise<Asked | null> => {
     return null;
   }
   const fields = hearFieldsSchema.safeParse({
-    link: form.get("link") ?? undefined,
     locale: form.get("locale"),
     seconds: form.get("seconds"),
   });
@@ -245,25 +244,14 @@ export const hearResponse = async (
       requestId
     );
   }
-  // Who asks, before anything they sent is read (interview-caller.ts);
-  // but where a link's secret alone opens an interview, the form names it.
-  const signedIn = await interviewCaller(env, request.headers);
-  if (
-    signedIn === "cross_site" ||
-    (signedIn === "sign_in" && !linkOpenEnabled(env))
-  ) {
-    return noCallerRefusal(signedIn, requestId);
+  // Who asks, before anything they sent is read (interview-caller.ts).
+  const asking = await interviewCaller(env, request.headers);
+  if (typeof asking === "string") {
+    return noCallerRefusal(asking, requestId);
   }
   const asked = await formOf(request);
   if (asked === null) {
     return refused(400, hearErrors.create("hear.invalid"), requestId);
-  }
-  const asking =
-    asked.link === undefined
-      ? signedIn
-      : await interviewCaller(env, request.headers, asked.link);
-  if (typeof asking === "string") {
-    return noCallerRefusal(asking, requestId);
   }
   const store = onboardingStore(env);
   const found = await store.transcriptionOnLink(asking.account);

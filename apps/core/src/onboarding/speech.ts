@@ -166,13 +166,11 @@ type Asked = NonNullable<Awaited<ReturnType<typeof requestOf>>>;
 const inInterview = async (
   request: Request,
   env: Env,
-  interview: NonNullable<Asked["interview"]>,
   stored: string,
   requestId: string
 ): Promise<Listener | Response> => {
-  // The session names whose interview it is, or, where its secret alone
-  // opens it, the link (interview-caller.ts).
-  const asking = await interviewCaller(env, request.headers, interview.link);
+  // The session names whose interview it is (interview-caller.ts).
+  const asking = await interviewCaller(env, request.headers);
   if (typeof asking === "string") {
     return noCallerRefusal(asking, requestId);
   }
@@ -431,7 +429,7 @@ export const speechResponse = async (
   const listener =
     asked.interview === undefined
       ? await forAdmin(request, env, stored, requestId)
-      : await inInterview(request, env, asked.interview, stored, requestId);
+      : await inInterview(request, env, stored, requestId);
   if (listener instanceof Response) {
     return listener;
   }

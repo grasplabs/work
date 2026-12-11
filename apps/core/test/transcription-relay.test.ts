@@ -252,14 +252,7 @@ const listen = async (headers: Record<string, string> = {}, coreEnv = env) => {
       link?: Partial<Device>;
     }) => {
       socket.send(
-        JSON.stringify(
-          link === undefined
-            ? start
-            : {
-                ...start,
-                interview: link.link === undefined ? {} : { link: link.link },
-              }
-        )
+        JSON.stringify(link === undefined ? start : { ...start, interview: {} })
       );
     },
     /** The next message core sent; `undefined` once it closed with none left. */

@@ -1,9 +1,6 @@
 import { z } from "zod";
 
-import {
-  interviewSaveSchema,
-  interviewSecretSchema,
-} from "./interview-links.ts";
+import { interviewSaveSchema } from "./interview-links.ts";
 import { voicePassSchema } from "./interview-voice.ts";
 
 // `POST /api/interviews/leave` (core's onboarding/leave.ts): what the
@@ -25,7 +22,6 @@ export const interviewLeaveMaxBytes = 64 * 1024;
 /** A farewell: its last save, and the pass of the live conversation it left. */
 export const interviewLeaveSchema = z
   .strictObject({
-    link: interviewSecretSchema.optional(),
     save: interviewSaveSchema.optional(),
     pass: voicePassSchema.optional(),
   })

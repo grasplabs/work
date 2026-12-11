@@ -52,7 +52,7 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   origin, or none). The URL carries nothing secret.
 // - The page's first frame, within `startWaitMs`, is text: `{"type":
 //   "start", "language", "sampleRate", "previousText"?, "interview"?:
-//   {"link"?}}` (`transcriptionStartSchema`). With `interview`, someone's
+//   {}}` (`transcriptionStartSchema`). With `interview`, someone's
 //   own interview, for the account it belongs to, by the session cookie
 //   the upgrade carried (interview-caller.ts); without, whoever is signed
 //   in, by that cookie, dictating.
@@ -243,10 +243,9 @@ interface Hearer {
 const interviewStill = async (
   env: Env,
   headers: Headers,
-  link: string | undefined,
   account: string
 ): Promise<CodedError | undefined> => {
-  const asking = await interviewCaller(env, headers, link);
+  const asking = await interviewCaller(env, headers);
   if (typeof asking === "string" || asking.account !== account) {
     return interviewErrors.create("interview.sign_in");
   }
@@ -272,12 +271,11 @@ const signedInStill = async (
 /** Whom a session in someone's interview is for, or why their interview refuses it. */
 const inInterview = async (
   env: Env,
-  headers: Headers,
-  { link }: NonNullable<Start["interview"]>
+  headers: Headers
 ): Promise<Hearer | CodedError> => {
   // The session the upgrade carried names whose interview it is
   // (interview-caller.ts).
-  const asking = await interviewCaller(env, headers, link);
+  const asking = await interviewCaller(env, headers);
   if (typeof asking === "string") {
     return asking === "sign_in"
       ? interviewErrors.create("interview.sign_in")
@@ -297,7 +295,7 @@ const inInterview = async (
     by: { type: "system" },
     listening: onboardingListening,
     onboarding: { counted: "interviews", person },
-    still: async () => await interviewStill(env, headers, link, account),
+    still: async () => await interviewStill(env, headers, account),
   };
 };
 
@@ -455,7 +453,7 @@ class Relay {
       hearer =
         start.interview === undefined
           ? await forSignedIn(this.#env, this.#headers)
-          : await inInterview(this.#env, this.#headers, start.interview);
+          : await inInterview(this.#env, this.#headers);
     } catch {
       log.error("transcription.check_failed", { requestId: this.#requestId });
       this.#fail(transcriptionErrors.create("transcription.failed"));

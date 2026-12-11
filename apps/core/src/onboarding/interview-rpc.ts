@@ -53,12 +53,6 @@ import { closeVoice, openVoice } from "./voice.ts";
 //   the address it was sent to, verified by the company's sign-in
 //   (GRA-1790); everything on it needs that account's session, and anyone
 //   else is told they have no interview, as for one that never was.
-// - Where a link's secret alone opens it (a staging test company,
-//   interview-caller.ts `linkOpenEnabled`): the secret is 256 bits, made
-//   from core's key and a random id per person (link-secret.ts); the store
-//   keeps the id and the secret's hash, and is only ever given hashes. It
-//   is never in a log, an error, the audit log or a referrer
-//   (`no-referrer` on the page, frontend.ts).
 // - Two tabs losing a save (L4): saves are versioned, and one from an
 //   older copy is refused with the copy kept.
 // - Opening too early, while paused, or too late (L5, L6, L8): a link
@@ -138,19 +132,16 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   readonly #env: Env;
   readonly #headers: Headers;
   readonly #calls: CallCount;
-  readonly #link: string | undefined;
 
   /**
    * For the connection whose upgrade carried `headers` (only its cookie),
-   * counting on its `calls`, and `link`, a link's secret, where it alone
-   * opens an interview.
+   * counting on its `calls`.
    */
-  constructor(env: Env, headers: Headers, calls: CallCount, link?: string) {
+  constructor(env: Env, headers: Headers, calls: CallCount) {
     super();
     this.#env = env;
     this.#headers = headers;
     this.#calls = calls;
-    this.#link = link;
   }
 
   /**
@@ -168,7 +159,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     if (this.#calls.made > connectionCallsPerMinute) {
       throw interviewErrors.create("interview.limited");
     }
-    const caller = await sessionCaller(this.#env, this.#headers, this.#link);
+    const caller = await sessionCaller(this.#env, this.#headers);
     if (caller === undefined) {
       throw interviewErrors.create("interview.sign_in");
     }

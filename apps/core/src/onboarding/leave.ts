@@ -48,13 +48,11 @@ export const leaveResponse = async (
   if (!farewell.success) {
     return interviewRefusal("interview.invalid", requestId);
   }
-  const { link, pass, save } = farewell.data;
-  const interview = new InterviewRpc(
-    env,
-    request.headers,
-    { since: 0, made: 0 },
-    link
-  );
+  const { pass, save } = farewell.data;
+  const interview = new InterviewRpc(env, request.headers, {
+    since: 0,
+    made: 0,
+  });
   // Each on its own: a conversation that wouldn't close keeps no save back.
   const done = await Promise.allSettled([
     pass === undefined ? undefined : interview.closeVoice(pass),

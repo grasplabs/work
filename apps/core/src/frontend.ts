@@ -155,8 +155,8 @@ const pageResponse = async (
     cached.headers.set("cache-control", cacheControl);
     return cached;
   }
-  // The interview's page: no referrer, whatever it links to (where a link's
-  // secret alone opens it, the secret is in its address), and no copy kept.
+  // The interview's page: no referrer, whatever it links to, and no copy
+  // kept.
   const kept = new Response(page.body, page);
   kept.headers.set("referrer-policy", "no-referrer");
   kept.headers.set("cache-control", "no-store");

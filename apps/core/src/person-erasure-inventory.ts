@@ -537,7 +537,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
   "onboarding.links": { erased: "interview" },
-  "onboarding.link_codes": { erased: "interview" },
   "onboarding.interviews": { erased: "interview" },
   "onboarding.participations": { erased: "interview" },
   "onboarding.readbacks": { erased: "interview" },
@@ -963,7 +962,6 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.counted": ["person"],
   "onboarding.interview_states": ["person"],
   "onboarding.interviews": ["person"],
-  "onboarding.link_codes": ["person"],
   "onboarding.links": ["person", "sent_to_email", "user_id"],
   "onboarding.participations": ["person"],
   "onboarding.erased_addresses": ["user_id"],

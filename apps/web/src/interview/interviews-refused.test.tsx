@@ -93,10 +93,7 @@ const shown = async (
     })
   );
   const { api, asked, released } = fakeInterview(answers);
-  const interviews: { asked: number; links: (string | undefined)[] } = {
-    asked: 0,
-    links: [],
-  };
+  const interviews = { asked: 0 };
   const core = new CoreConnection({
     onSessionEnded: (why) => {
       ended.push(why);
@@ -108,9 +105,8 @@ const shown = async (
             whoami: async () => await Promise.resolve({ userId: "one" }),
           }),
       });
-      Reflect.set(standIn, "interview", (link?: string) => {
+      Reflect.set(standIn, "interview", () => {
         interviews.asked += 1;
-        interviews.links.push(link);
         return api;
       });
       return coreApi;
@@ -216,19 +212,5 @@ describe("the interviews' page for an account no interview went to", () => {
       heldOn: 0,
       released: 1,
     });
-  });
-});
-
-describe("the interviews' page where a link's secret alone opens an interview", () => {
-  afterEach(unmounted);
-
-  it("takes the secret from after the address's `#`, out of the address at once, and opens the interview with it", async () => {
-    const secret = "b".repeat(43);
-    window.history.replaceState(null, "", `${interviewPagePath}#${secret}`);
-    const { interviews } = await shown();
-    expect({
-      address: `${window.location.pathname}${window.location.search}${window.location.hash}`,
-      links: interviews.links,
-    }).toStrictEqual({ address: interviewPagePath, links: [secret] });
   });
 });

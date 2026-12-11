@@ -220,8 +220,7 @@ describe("the interview link emails", () => {
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
     const [sent] = mail.sent;
-    // The interviews' page, where they sign in: no secret in it where a
-    // link's secret alone opens no interview.
+    // The interviews' page, where they sign in: nothing after it.
     const link = new RegExp(
       `${clientOrigin}${interviewPagePath}(?![?#\\w/])`,
       "u"

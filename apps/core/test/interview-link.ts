@@ -87,12 +87,10 @@ export const onTestDay = (): void => {
 /**
  * Someone's interview as the page holds it: the session cookie of the
  * person signed in with the company's sign-in, which the browser sends with
- * the connection's upgrade (GRA-1790), and, only where a link's secret
- * alone opens an interview (`interviewSecretSchema`), that secret.
+ * the connection's upgrade (GRA-1790).
  */
 export interface Device {
   cookie: string;
-  link?: string;
 }
 
 /** The IdP these sign-ins go through: one, so sign-ins side by side work. */
@@ -158,7 +156,7 @@ export const interviewOf = (
       { coreEnv }
     );
     try {
-      return await call(core.interview(device.link));
+      return await call(core.interview());
     } finally {
       core[Symbol.dispose]();
     }
@@ -240,14 +238,13 @@ export const accountOf = async ({ cookie }: Device): Promise<string> => {
 
 /**
  * The interview whoever `cookie` signs in has, opened as the page opens it
- * first (with `link`, where a link's secret alone opens it): what it
- * answered, and the interview as the page holds it. Throws its refusal.
+ * first: what it answered, and the interview as the page holds it. Throws
+ * its refusal.
  */
 export const openedAs = async (
-  cookie: string,
-  link?: string
+  cookie: string
 ): Promise<{ session: InterviewSession; link: Device }> => {
-  const device: Device = link === undefined ? { cookie } : { cookie, link };
+  const device: Device = { cookie };
   return { session: await interviewOf(device).open(), link: device };
 };
 

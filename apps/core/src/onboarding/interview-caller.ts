@@ -1,8 +1,3 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
-import { interviewSecretSchema } from "@grasp-os/shared/interview-links";
-import { clientDomain } from "@grasp-os/shared/names";
-import { loopbackHosts, newClientIdSchema } from "@grasp-os/shared/router";
-
 import { authFor, mayNotAct } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
 import type { LinkCaller } from "./store.ts";
@@ -36,15 +31,6 @@ import type { LinkCaller } from "./store.ts";
 //   (removed, suspended): no interview opens for them, whatever address
 //   their account holds. Someone signed in for their interview alone is
 //   no member, and may act (membership-sql.ts `mayAct`).
-// - A staging test company whose testers have no account at its sign-in:
-//   only there, and only where `INTERVIEW_LINK_OPEN` is set to "true"
-//   (`linkOpenEnabled`), a link's secret alone opens its interview, as
-//   the account `link:<the secret's hash>` (`linkCallerFor`). Locked to a
-//   client of staging, or this machine, by the deployment's own origin, so
-//   the switch set on production opens nothing. Everything else holds: a
-//   request another site sent is still refused first, and the store still
-//   answers an unknown, erased, paused or closed link, a call past its
-//   limit, and a save before they took part as it would for anyone.
 
 /** Where a request may come from: the page itself, or a navigation typed in. */
 const sameSiteFetches = new Set(["same-origin", "none"]);
@@ -69,83 +55,20 @@ export const fromOwnSite = (
 export type NoCaller = "cross_site" | "sign_in";
 
 /**
- * Whether a link's secret alone opens its interview here: only where
- * `INTERVIEW_LINK_OPEN` is "true" and the deployment's own origin
- * (`SIGN_IN.origin`, exactly as an origin reads) is this machine, or one
- * client of staging: `https://<id>.<staging's domain>`, on the default
- * port, its id one a client may have (`newClientIdSchema`), so never the
- * admin's or the auth relay's host. Production's clients, a custom domain,
- * and a deployment without sign-in never are.
- */
-export const linkOpenEnabled = (
-  env: Pick<Env, "INTERVIEW_LINK_OPEN" | "SIGN_IN">,
-  config = signInConfig(env)
-): boolean => {
-  if (
-    env.INTERVIEW_LINK_OPEN !== "true" ||
-    config === undefined ||
-    !URL.canParse(config.origin)
-  ) {
-    return false;
-  }
-  const url = new URL(config.origin);
-  if (url.origin !== config.origin) {
-    return false;
-  }
-  if (loopbackHosts.has(url.hostname)) {
-    return true;
-  }
-  const suffix = `.${clientDomain("staging")}`;
-  return (
-    url.protocol === "https:" &&
-    url.port === "" &&
-    url.hostname.endsWith(suffix) &&
-    newClientIdSchema.safeParse(url.hostname.slice(0, -suffix.length)).success
-  );
-};
-
-/** What every account a link's secret alone names starts with. */
-export const linkAccountPrefix = "link:";
-
-/**
- * Whether `account` is one a link's secret alone names (`linkCallerFor`),
- * never a person's: no account core's sign-in makes starts so.
- */
-export const isLinkAccount = (account: string | null): boolean =>
-  account?.startsWith(linkAccountPrefix) === true;
-
-/** Who opens a link by its secret alone: the link itself, by the secret's hash. */
-export const linkCallerFor = (secretMark: string): LinkCaller => ({
-  account: `${linkAccountPrefix}${secretMark}`,
-  address: "",
-});
-
-/**
  * Who calls, for a request whose site was checked already (a connection's
- * upgrade, rpc.ts): where a link's secret alone opens its interview
- * (`linkOpenEnabled`) and `link` is one, the link itself (`linkCallerFor`);
- * otherwise the account behind the session `headers` carry and the
+ * upgrade, rpc.ts): the account behind the session `headers` carry and the
  * address the company's sign-in verified for it. Undefined with no
  * session, Grasp staff's, a guest's, or one of someone who may not act.
  */
 export const sessionCaller = async (
   env: Env,
-  headers: Headers,
-  link?: string
+  headers: Headers
 ): Promise<LinkCaller | undefined> => {
-  const config = signInConfig(env);
-  if (
-    link !== undefined &&
-    linkOpenEnabled(env, config) &&
-    interviewSecretSchema.safeParse(link).success
-  ) {
-    return linkCallerFor(await sha256Hex(link));
-  }
   // No cookie, no session: nothing to look up.
   if (!headers.has("cookie")) {
     return undefined;
   }
-  const auth = await authFor(env, config);
+  const auth = await authFor(env, signInConfig(env));
   const found = await auth?.api.getSession({ headers });
   if (
     !found ||
@@ -165,11 +88,10 @@ export const sessionCaller = async (
  */
 export const interviewCaller = async (
   env: Env,
-  headers: Headers,
-  link?: string
+  headers: Headers
 ): Promise<LinkCaller | NoCaller> => {
   if (!fromOwnSite(headers, signInConfig(env)?.origin)) {
     return "cross_site";
   }
-  return (await sessionCaller(env, headers, link)) ?? "sign_in";
+  return (await sessionCaller(env, headers)) ?? "sign_in";
 };

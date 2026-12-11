@@ -41,10 +41,10 @@ import type { OutgoingMail, SendOutcome } from "./mail.ts";
 // - A mail that can never go (a suppressed recipient, a sender not
 //   verified, no sender at all) retried for nothing: ended failed at once,
 //   with the reason, for the object to log and staff to send again.
-// - A link's secret kept or logged: a mail that carries one holds a slot,
-//   `{{link}}`, filled in by the object as it is sent (`fill`). Logs name a
-//   mail by its key, which never holds a secret, and its reason, never its
-//   recipient or words.
+// - A link going to someone no longer on the list: a mail that carries one
+//   holds a slot, `{{link}}`, filled in by the object as it is sent
+//   (`fill`), or not sent. Logs name a mail by its key and its reason,
+//   never its recipient or words.
 
 /** How long a delivery holds a mail it is sending: others leave it alone. */
 const claimMs = 10 * 60 * 1000;
@@ -141,7 +141,7 @@ export interface Delivery {
    * can't be filled any more (whose link it was has none now): it ends
    * failed.
    */
-  fill: (fill: string) => Promise<Record<string, string> | null>;
+  fill: (fill: string) => Record<string, string> | null;
   /**
    * Whether a mail is still to go, read as it is about to: one that isn't
    * (a reminder to someone who has finished since) is dropped from the
@@ -416,7 +416,7 @@ const sendOne = async (
   }
   let values: Record<string, string> | null = {};
   try {
-    values = row.fill === null ? {} : await fill(row.fill);
+    values = row.fill === null ? {} : fill(row.fill);
   } catch (error) {
     log.error("mail.fill_failed", { key: row.key, ...errorFields(error) });
     return { outcome: "retry", reason: "mail.fill_failed" };

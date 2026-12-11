@@ -14,7 +14,7 @@ import { routed } from "./sign-in.ts";
 
 /** Asks for `text` to be said in someone's interview, as the interview page does. */
 export const sayOnLink = async (
-  { cookie, link }: { cookie: string; link?: string },
+  { cookie }: { cookie: string },
   text: string
 ): Promise<number> => {
   const response = await routed(speechPath, {
@@ -27,7 +27,7 @@ export const sayOnLink = async (
     body: JSON.stringify({
       text,
       language: "en",
-      interview: link === undefined ? {} : { link },
+      interview: {},
     }),
   });
   await response.body?.cancel();

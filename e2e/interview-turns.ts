@@ -48,7 +48,7 @@ export const signedInFor = async (page: Page, email: string): Promise<void> => {
 /**
  * Someone in a team of their own, with their interview out; the path their
  * invitation leads to: the interviews' page, where their account opens
- * theirs (the stack runs without `INTERVIEW_LINK_OPEN`, so no secret).
+ * theirs.
  */
 export const invited = async (
   staff: Person,

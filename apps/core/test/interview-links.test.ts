@@ -1222,14 +1222,8 @@ describe("deleting and starting again", () => {
     await expect(storeText()).resolves.not.toContain(sentinel);
   });
 
-  it("opens for someone on the roster from before links were made, whose invitation leads to the interviews' page", async () => {
+  it("leads everyone on the roster to the interviews' page, where theirs opens, and nobody else anywhere", async () => {
     const { store, ids } = await running();
-    await runInDurableObject(onboardingStore(env), (_instance, state) => {
-      state.storage.sql.exec(
-        "DELETE FROM link_codes WHERE person = ?",
-        ids.ona
-      );
-    });
     const link = await store.linkOf(ids.ona);
     const first = await opened(await signedInAs(emailOf(ids.ona)));
     expect({

@@ -128,7 +128,7 @@ const speak = async ({
     },
     body: JSON.stringify({
       ...body,
-      interview: link.link === undefined ? {} : { link: link.link },
+      interview: {},
     }),
   });
 

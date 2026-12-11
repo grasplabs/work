@@ -141,9 +141,6 @@ const recording = (
   { seconds = "2.4", audio = newAudio(), type = "audio/webm" } = {}
 ): Sent & { body: FormData } => {
   const form = new FormData();
-  if (link.link !== undefined) {
-    form.set("link", link.link);
-  }
   form.set("locale", "en");
   form.set("seconds", seconds);
   form.set("audio", new File([audio], "stretch", { type }));

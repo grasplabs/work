@@ -38,11 +38,9 @@ import { codeOf, failureText } from "../error-words.ts";
 // The interview's page talks to core over the tab's connection, as every
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
 // which reads the session in the connection's cookie on each call and
-// opens only the interview sent to that account (GRA-1790). Where a link's
-// secret alone opens one (a staging test company), the secret from the
-// page's address (after its `#`) goes with it. As the page goes, its
-// farewell goes kept alive by the browser instead (`farewell`), as the
-// connection is not.
+// opens only the interview sent to that account (GRA-1790). As the page
+// goes, its farewell goes kept alive by the browser instead (`farewell`),
+// as the connection is not.
 
 /** What a call that didn't work tells: why, core's code, and words for people. */
 export interface Refused {
@@ -69,10 +67,9 @@ interface Opened {
   interview: Promise<InterviewStub>;
 }
 
-/** Where the page's calls go: core's connection, and the link's secret where it alone opens the interview. */
+/** Where the page's calls go: core's connection. */
 interface Reach {
   core: CoreConnection;
-  link: string | undefined;
   /** The interview on the connection core gave the page last, asked for once on it. */
   opened: Opened | undefined;
 }
@@ -89,10 +86,10 @@ const release = async (opened: Opened | undefined): Promise<void> => {
   }
 };
 
-/** From now on, the page's calls go to the interview on `core`, with `link` where it alone opens it. */
-export const reachInterview = (core: CoreConnection, link?: string): void => {
+/** From now on, the page's calls go to the interview on `core`. */
+export const reachInterview = (core: CoreConnection): void => {
   void release(reach?.opened);
-  reach = { core, link, opened: undefined };
+  reach = { core, opened: undefined };
 };
 
 /** The page left the interview: nothing more goes to it. */
@@ -114,7 +111,7 @@ const interviewOn = async (
     void release(here.opened);
     const asking = async (): Promise<InterviewStub> => {
       try {
-        return await api.interview(here.link);
+        return await api.interview();
       } catch (error) {
         // Asked again on the next call.
         if (here.opened?.api === api) {
@@ -132,12 +129,8 @@ const interviewOn = async (
  * What a line said, or heard, in the interview carries for core to know
  * it is (`interviewCallSchema`); none outside one.
  */
-export const interviewCall = (): InterviewCall | null => {
-  if (reach === null) {
-    return null;
-  }
-  return reach.link === undefined ? {} : { link: reach.link };
-};
+export const interviewCall = (): InterviewCall | null =>
+  reach === null ? null : {};
 
 /** How long a call to keep or open may take. */
 const callTimeoutMs = 30_000;
@@ -283,9 +276,8 @@ export const closeVoice = async (pass: string): Promise<void> => {
  * `interviewLeaveMaxBytes`) goes over the connection instead, as far as
  * it gets.
  */
-export const farewell = (leaving: Omit<InterviewLeave, "link">): void => {
-  const here = reach;
-  if (here === null) {
+export const farewell = (leaving: InterviewLeave): void => {
+  if (reach === null) {
     return;
   }
   const overConnection = (): void => {
@@ -296,9 +288,7 @@ export const farewell = (leaving: Omit<InterviewLeave, "link">): void => {
       void saveProgress(leaving.save);
     }
   };
-  const body = JSON.stringify(
-    here.link === undefined ? leaving : { ...leaving, link: here.link }
-  );
+  const body = JSON.stringify(leaving);
   if (new Blob([body]).size > interviewLeaveMaxBytes) {
     overConnection();
     return;
@@ -335,9 +325,6 @@ export const hearRecording = async ({
   audio: Blob;
 }): Promise<{ heard: string } | { reason: "failed" | "limited" }> => {
   const form = new FormData();
-  if (fields.link !== undefined) {
-    form.set("link", fields.link);
-  }
   form.set("locale", fields.locale);
   form.set(
     "seconds",

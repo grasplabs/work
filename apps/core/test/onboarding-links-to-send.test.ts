@@ -51,10 +51,7 @@ const started = async () => {
   return { api, userId };
 };
 
-/**
- * A link's path: the interviews' page, where they sign in, with no secret
- * where a link's secret alone opens no interview.
- */
+/** A link's path: the interviews' page, where they sign in, and nothing after it. */
 const linkPath = new RegExp(`^${interviewPagePath}$`, "u");
 
 describe("the links the admin sends", () => {

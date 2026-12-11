@@ -34,9 +34,7 @@ import { resumed } from "./progress.ts";
 // their company's sign-in first (GRA-1790): core opens the interview sent
 // to the account signed in, and to nobody else; anyone else is told no
 // interview waits for them, and nothing that was said (core's
-// onboarding/interview-rpc.ts). Where a link's secret alone opens one (a
-// staging test company), the invitation carries it after the address's
-// `#`, which no request sends (`linkOfAddress`).
+// onboarding/interview-rpc.ts).
 
 /** What the page shows. */
 type Page =
@@ -274,27 +272,6 @@ const SignIn = ({
   );
 };
 
-/** The link's secret the address carried, kept for the tab's life (`linkOfAddress`). */
-let linkHeld: string | undefined;
-
-/**
- * A link's secret, where it alone opens an interview: the address carries
- * it after its `#`, taken out of the address at once, so no history,
- * bookmark or shared screen keeps it.
- */
-const linkOfAddress = (): string | undefined => {
-  const link = window.location.hash.slice(1);
-  if (link !== "") {
-    linkHeld = link;
-    window.history.replaceState(
-      window.history.state,
-      "",
-      `${window.location.pathname}${window.location.search}`
-    );
-  }
-  return linkHeld;
-};
-
 /** Calls `again` the moment the browser is back online, and every little while; returns what stops it. */
 const tryAgainWhenOnline = (again: () => void): (() => void) => {
   window.addEventListener("online", again);
@@ -311,19 +288,18 @@ const Interview = () => {
   const { core } = interviewsRoute.useRouteContext();
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
   const { error, dev } = interviewsRoute.useSearch();
-  const link = linkOfAddress();
   const [page, setPage] = useState<Page>({ state: "loading" });
   // Each try to open it again after no connection.
   const [attempt, setAttempt] = useState(0);
   // The page's calls go to the interview while it is here; once it is
   // gone, nothing more does, and what it held is let go of.
   useEffect(() => {
-    reachInterview(core, link);
+    reachInterview(core);
     return () => {
       releaseInterview();
       leaveInterview();
     };
-  }, [core, link]);
+  }, [core]);
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {

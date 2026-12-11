@@ -8,18 +8,6 @@ interface __BaseEnv_Env {
   /** Sign-in (src/auth/config.ts): JSON, parsed with `deploymentConfig`. */
   SIGN_IN?: unknown;
   /**
-   * For testing only, on staging: "true" lets an interview link's secret
-   * alone open its interview, with no sign-in
-   * (src/onboarding/interview-caller.ts `linkOpenEnabled`). Given to every
-   * staging client's core by the deployer from its own staging var
-   * (apps/deployer, `interviewLinkOpenOf`), as `PLATFORM_AI_USUAL_HOSTS`
-   * is, and never to a production client; or set by hand in local dev.
-   * Locked too to the deployment's own origin (`SIGN_IN.origin`): one
-   * client of staging, or this machine. Set anywhere else, or to anything
-   * but "true", it opens nothing.
-   */
-  INTERVIEW_LINK_OPEN?: string;
-  /**
    * On-prem, the secret of the install's own Entra app (src/auth/
    * config.ts). A Grasp-hosted core signs in through the router's broker
    * and never reads it, nor `GOOGLE_CLIENT_SECRET`.

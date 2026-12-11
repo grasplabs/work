@@ -42,9 +42,6 @@ const saveOf = (words: string) => ({
   },
 });
 
-/** A link's secret, as an invitation carries it. */
-const secret = "a".repeat(43);
-
 describe("the page's way to core's interview", () => {
   afterEach(() => {
     leaveInterview();
@@ -94,8 +91,8 @@ describe("the page's way to core's interview", () => {
     }).toStrictEqual({ first: "offline", asks: 2 });
   });
 
-  it("sends its farewell at once, kept alive, with the link's secret where it alone opens the interview; one too long to keep alive over the connection", async () => {
-    const { asked, farewells } = reachFakeInterview(opens, secret);
+  it("sends its farewell at once, kept alive; one too long to keep alive over the connection", async () => {
+    const { asked, farewells } = reachFakeInterview(opens);
     farewell({ pass: "pass", save: saveOf("Short.") });
     const atOnce = farewells.length;
     farewell({ save: saveOf("Long. ".repeat(12_000)) });
@@ -107,14 +104,13 @@ describe("the page's way to core's interview", () => {
     expect({
       atOnce,
       farewells: farewells.map(({ leave, keepalive }) => [
-        leave.link,
         leave.pass,
         keepalive,
       ]),
       asked: askedNames(asked).toSorted(),
     }).toStrictEqual({
       atOnce: 1,
-      farewells: [[secret, "pass", true]],
+      farewells: [["pass", true]],
       asked: ["closeVoice", "save", "save"],
     });
   });

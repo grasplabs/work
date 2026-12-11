@@ -2226,10 +2226,6 @@ describe("erasing a person", () => {
     const reminded = await store.remindDue(later);
     const again = await store.sendAgain(theirs, by);
     const listed = await admin.api.onboarding.links();
-    const codes = await onList(
-      "SELECT person FROM link_codes WHERE person = ?",
-      theirs
-    );
     const mail = await onList(
       "SELECT key FROM mail_outbox WHERE about = ?",
       theirs
@@ -2240,7 +2236,6 @@ describe("erasing a person", () => {
       again,
       path: pathOf(listed, theirs),
       link: await store.linkOf(theirs),
-      codes,
       mail,
     }).toStrictEqual({
       released: false,
@@ -2248,7 +2243,6 @@ describe("erasing a person", () => {
       again: "none_failed",
       path: null,
       link: null,
-      codes: [],
       mail: [],
     });
   });
@@ -3200,7 +3194,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({ mia: true, back: false });
   });
 
-  it("makes their link no new code once they are erased, as the admin lists the links or saves the list again", async () => {
+  it("lists no link of theirs once they are erased, as the admin lists the links or saves the list again", async () => {
     const { admin, person } = await removedPerson();
     const { theirs, others, roster } = await onTheList(
       String(person.person.email)
@@ -3211,24 +3205,18 @@ describe("erasing a person", () => {
     await admin.api.onboarding.saveRoster(roster);
     const again = await admin.api.onboarding.links();
 
-    const codes = await onList(
-      "SELECT person FROM link_codes WHERE person = ?",
-      theirs
-    );
     const theirsIn = (rows: readonly { person: string }[]) =>
       rows.some((row) => row.person === theirs);
     expect({
       listed: theirsIn(listed),
       again: theirsIn(again),
       other: typeof pathOf(again, others),
-      codes: codes.length,
       link: await sessionWith(String(person.person.email)),
     }).toStrictEqual({
       // Not on the admin's links at all: theirs is closed for good.
       listed: false,
       again: false,
       other: "string",
-      codes: 0,
       link: "interview.not_found",
     });
   });
