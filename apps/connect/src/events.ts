@@ -280,6 +280,17 @@ const isSyncSql = (): SQL =>
 const sourceOfEventSql = sql<string>`json_extract(${connectorEvents.key}, '$[0]')`;
 
 /**
+ * A sync's source with a page core hasn't taken yet, as SQL: its pages
+ * reach core one at a time, in order (declared-syncs.ts); one whose
+ * triggers core started (`triggered_at`) is taken.
+ */
+const pageWaitingSql = (): SQL =>
+  sql`(${isSyncSql()} AND ${eventSources.id} IN (
+    SELECT ${sourceOfEventSql} FROM ${connectorEvents}
+      WHERE ${connectorEvents.triggeredAt} IS NULL
+  ))`;
+
+/**
  * That an outboxed event is `consumer`'s, as SQL: read by a source of the
  * Brain's, or, for the workflows, by any other, or by a source that ended
  * since (one of connect's own types leaves its events behind; a sync's,
@@ -371,7 +382,7 @@ const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
 export const inactiveWaitMs = 15 * 60_000;
 /** Most sources one sync reads. */
-const readsPerSync = 25;
+export const readsPerSync = 25;
 /**
  * Requests one sync sends out, at most, priming and reading together,
  * whichever the provider, each access token too (it may be refreshed):
@@ -2304,14 +2315,49 @@ const markIfRefusedForRights = async (
 };
 
 /**
+ * Moves the other sources of `source`'s connection due in its lane out
+ * by the hour the block makes `source` wait (`failedWait`), in one
+ * statement, their cursors and failures untouched: none asks the provider
+ * for a renewal again before then. Not one a read holds (not due), nor a
+ * sync's source with a page core hasn't taken (`pageWaitingSql`), which
+ * its commit makes due. A failure is logged: each source then meets the
+ * block in its own turn.
+ */
+const waitedOutBlock = async (env: Env, source: EventSource): Promise<void> => {
+  const now = Date.now();
+  await drizzle(env.DB)
+    .update(eventSources)
+    .set({ pollAt: new Date(now + maxWaitMs) })
+    .where(
+      and(
+        eq(eventSources.connectionId, source.connectionId),
+        eq(eventSources.consumer, source.consumer),
+        ne(eventSources.id, source.id),
+        lte(eventSources.pollAt, new Date(now)),
+        not(pageWaitingSql())
+      )
+    )
+    .catch((error: unknown) => {
+      log.error("events.block_wait_unset", {
+        type: source.type,
+        ...errorFields(error),
+      });
+    });
+};
+
+/**
  * What a sync weighs a refused poll by: the classes core says are on
- * (`markIfRefusedForRights`), and the connections this sync found
- * stopped, by a refusal it marked or a read refused as inactive
- * (`waitedForConnection`), whose other sources it no longer reads.
+ * (`markIfRefusedForRights`); the connections this sync found stopped,
+ * by a refusal it marked or a read refused as inactive
+ * (`waitedForConnection`), whose other sources it no longer reads; and
+ * the connections whose company's own settings at the provider refuse
+ * Grasp a token (`blocked`), which stay active, their other sources
+ * neither read nor given a place of the sync (`pollDue`).
  */
 interface Refusals {
   classesOn: readonly CompanyToolClass[];
   stopped: Set<string>;
+  blocked: Set<string>;
 }
 
 /** Whether `connection` is active, as this sync last found it. */
@@ -2331,9 +2377,9 @@ const activeNow = ({ id, status }: Connection, { stopped }: Refusals) =>
  * sources due in this sync wait with it, unread (`Refusals.stopped`).
  * The block of the connection's company's own settings on its token
  * (`connection.org_blocked`) fails the source as its own (an hour's wait,
- * `failRead`), and its connection's other sources due in this sync go
- * unread too, each keeping its own time, as the connection stays active:
- * one renewal asked of the provider a sync, not one a source.
+ * `failRead`), and its connection's other sources due wait as long with
+ * it, unread (`waitedOutBlock`), as the connection stays active: one
+ * renewal asked of the provider an hour, not one a source a minute.
  */
 const waitedForConnection = async (
   env: Env,
@@ -2350,7 +2396,8 @@ const waitedForConnection = async (
     (await markIfRefusedForRights(env, polled, error, refusals.classesOn));
   if (!stopped) {
     if (connectionErrors.codeOf(error) === "connection.org_blocked") {
-      refusals.stopped.add(polled.connection.id);
+      refusals.blocked.add(polled.connection.id);
+      await waitedOutBlock(env, polled.source);
     }
     return false;
   }
@@ -2886,16 +2933,28 @@ const connectorShares = () => {
 type Places = Record<"prime" | "read", number>;
 
 /**
+ * Whether a poll gives the places of the sync left to the sources due
+ * after: its connector's polls took their share of the sync (`spent`), or
+ * it found its connection's company's settings refuse Grasp a token
+ * (`Refusals.blocked` grew past `blockedBefore`).
+ */
+const placesFreed = (
+  spent: boolean,
+  { blocked }: Refusals,
+  blockedBefore: number
+): boolean => spent || blocked.size > blockedBefore;
+
+/**
  * The sources due, in the order they fell due, each with its connection
  * and the kind of place it takes: the longest due `places.prime` of those
  * with no position yet, on active connections, and, while `reading`, the
  * longest due `places.read` of the rest. None this sync `polled` already,
- * and none of a connector whose polls took their share of it (`spent`):
- * those keep their place for the next sync, and give the places of this
- * one to the sources due after them. Nor a sync's source with a page core
- * hasn't taken yet: its pages reach core one at a time, in order
- * (declared-syncs.ts); one whose triggers core started (`triggered_at`)
- * is taken, its routing to waiting runs put off.
+ * none of a connector whose polls took their share of it
+ * (`spent.connectors`), and none of a connection whose company's settings
+ * refuse Grasp a token (`spent.connections`, `Refusals.blocked`): those
+ * keep their place, and give the places of this sync to the sources due
+ * after them. Nor a sync's source with a page core hasn't taken yet
+ * (`pageWaitingSql`), its routing to waiting runs put off.
  */
 const dueSources = async (
   db: D1Database,
@@ -2903,18 +2962,18 @@ const dueSources = async (
   places: Places,
   reading: boolean,
   polled: readonly string[],
-  spent: readonly string[]
+  spent: { connectors: readonly string[]; connections: readonly string[] }
 ) => {
   // A declared event's type starts with its connector's name and the
   // separator; connect's own types have no separator, so nothing.
-  const prefixes = spent.map((name) => `${name}${declaredTypeSeparator}`);
+  const prefixes = spent.connectors.map(
+    (name) => `${name}${declaredTypeSeparator}`
+  );
   const eligible = sql`substr(${eventSources.type}, 1, instr(${eventSources.type}, ${declaredTypeSeparator}))
     NOT IN (SELECT value FROM json_each(${JSON.stringify(prefixes)}))
     AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))
-    AND NOT (${isSyncSql()} AND ${eventSources.id} IN (
-      SELECT ${sourceOfEventSql} FROM ${connectorEvents}
-        WHERE ${connectorEvents.triggeredAt} IS NULL
-    ))`;
+    AND ${eventSources.connectionId} NOT IN (SELECT value FROM json_each(${JSON.stringify(spent.connections)}))
+    AND NOT ${pageWaitingSql()}`;
   const dueOf = async (
     where: SQL | undefined,
     limit: number,
@@ -2978,6 +3037,10 @@ const dueSources = async (
  * `classesOn`, the classes core says are on (`markIfRefusedForRights`);
  * once a read finds its connection stopped, the connection's other
  * sources wait as an inactive connection's do (`waitedForConnection`).
+ * Once a read finds its connection's company's settings refuse Grasp a
+ * token, its other sources wait an hour with it (`waitedOutBlock`), and
+ * the places they held go to the sources due after them, as a spent
+ * connector's do.
  */
 const pollDue = async (
   env: Env,
@@ -2996,8 +3059,23 @@ const pollDue = async (
   const shares = connectorShares();
   const places: Places = { prime: primesPerSync, read: readsPerSync };
   const polled: string[] = [...skipped];
-  const refusals: Refusals = { classesOn, stopped: new Set() };
-  let due = await dueSources(env.DB, consumer, places, reading, polled, []);
+  const refusals: Refusals = {
+    classesOn,
+    stopped: new Set(),
+    blocked: new Set(),
+  };
+  const spent = () => ({
+    connectors: shares.spent(),
+    connections: [...refusals.blocked],
+  });
+  let due = await dueSources(
+    env.DB,
+    consumer,
+    places,
+    reading,
+    polled,
+    spent()
+  );
   for (let next = due.shift(); next !== undefined; next = due.shift()) {
     const { source, connection, place } = next;
     if (budget.left < requestsPerPrime) {
@@ -3012,6 +3090,7 @@ const pollDue = async (
     places[place] -= 1;
     polled.push(source.id);
     const started = Date.now();
+    const blocked = refusals.blocked.size;
     try {
       if (listened === undefined || !activeNow(connection, refusals)) {
         // Only while it is as this sync found it, as `takeSource` takes
@@ -3089,15 +3168,17 @@ const pollDue = async (
         ...errorFields(error),
       });
     }
-    if (shares.count(listened?.connector, started)) {
-      // oxlint-disable-next-line no-await-in-loop -- once a connector, bounded
+    if (
+      placesFreed(shares.count(listened?.connector, started), refusals, blocked)
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- once a connector or connection, bounded
       due = await dueSources(
         env.DB,
         consumer,
         places,
         reading,
         polled,
-        shares.spent()
+        spent()
       );
     }
   }

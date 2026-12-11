@@ -310,6 +310,25 @@ describe("reading a page of a sync", () => {
     });
   });
 
+  it("says a service the provider refuses Grasp's app is switched off, or refused by the company's own settings there, as its connector tells", async () => {
+    const connectionId = await ownConnection();
+    const refusedFor = async (reason: string) => {
+      feed.answer = () =>
+        new Response("Refused", {
+          status: 403,
+          headers: { "x-reason": reason },
+        });
+      return await outcomeOf(firstPage(connectionId));
+    };
+    expect({
+      serviceOff: await refusedFor("accessNotConfigured"),
+      orgBlocked: await refusedFor("domainPolicy"),
+    }).toStrictEqual({
+      serviceOff: "sync.service_off",
+      orgBlocked: "sync.org_blocked",
+    });
+  });
+
   it("reads only a sync the connection's own connector declares", async () => {
     const connectionId = await ownConnection();
     await expect(

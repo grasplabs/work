@@ -71,10 +71,13 @@ export default defineConnector({
         // The service refused to the app Grasp connects with, in the
         // provider's own words, which go no further than the isolate; not
         // the egress's own refusal of a route the sync doesn't declare.
+        // The company's own settings refused it where the provider says
+        // `domainPolicy`, as Google's does.
         if (response.status === 403 && !response.headers.has(egressHeader)) {
+          const reason = response.headers.get("x-reason") ?? undefined;
           throw new ToolError(await response.text(), {
-            code: "service_off",
-            reason: response.headers.get("x-reason") ?? undefined,
+            code: reason === "domainPolicy" ? "org_blocked" : "service_off",
+            reason,
           });
         }
         if (!response.ok) {
