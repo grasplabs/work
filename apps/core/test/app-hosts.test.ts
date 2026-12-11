@@ -374,7 +374,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     }).toStrictEqual({ foreign: 404, stillThere: 200 });
   });
 
-  it("runs its build alone, reaches its own address alone, and lets only Grasp's own address frame it", async () => {
+  it("runs its build alone, limits connections to its own address and https: media, and lets only Grasp's own address frame it", async () => {
     const { builder, app } = await published();
     const bundle = await builder.api.pages.open(app);
     const opened = await frameDocument(bundle);
@@ -413,7 +413,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
           )
         ),
       ],
-      allowlist: "(response-origin)",
+      allowlist: '(response-origin "https://*")',
       cached: "no-store",
     });
   });

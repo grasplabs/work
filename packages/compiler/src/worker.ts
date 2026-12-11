@@ -1,7 +1,8 @@
 /**
  * The App compiler, as it runs in its own isolate (a Dynamic Worker, one
- * per build). It has no bindings and no network: it reads the files it is
- * given and what it knows of the kit, nothing else.
+ * per release, which every App's builds share). It has no bindings and no
+ * network: it reads the files it is given and what it knows of the kit,
+ * nothing else.
  *
  * Each App file becomes one ES module: oxc runs the React Compiler,
  * strips types and turns JSX into calls (oxc.wasm, compile.ts), then its
@@ -16,6 +17,7 @@
  * loads.
  */
 import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { addressModules } from "@grasp-os/shared/module-addresses";
 import { packageFileOf } from "@grasp-os/shared/packages";
 import type { LoadedPackageFile } from "@grasp-os/shared/packages";
@@ -46,8 +48,8 @@ import { assertNoBindings } from "./authority.ts";
 import { extractCandidates } from "./candidates.ts";
 import { checkParts, partCharacters } from "./check-parts.ts";
 import type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
-import { classProblems, classSitesOf } from "./classes.ts";
-import type { ClassSite } from "./classes.ts";
+import { classProblems, designSitesOf } from "./classes.ts";
+import type { DesignSites } from "./classes.ts";
 import { compileReact, refreshNames, stripTypes } from "./compile.ts";
 import { isError } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
@@ -100,12 +102,14 @@ import {
   pagesFolder,
   routeTreePath,
 } from "./inputs.ts";
+import { KeptCss } from "./kept-css.ts";
 import {
   appModuleName,
   bundledPackagesOf,
   entryAddresses,
   iconFactory,
   packageEntriesOf,
+  packageClassesOf,
   packageFilesFor,
   packageKitModules,
   packageModuleNames,
@@ -344,12 +348,12 @@ const compileFile = (
       code: string;
       imported: ModuleImports;
       calls: string[];
-      classes: ClassSite[];
+      design: DesignSites;
       looked: Lookup[];
     }
   | { errors: Diagnostic[]; calls: string[] } => {
   const transformed = compileReact(path, source, { refresh });
-  // What it calls and the classes it writes, read from its syntax tree:
+  // What it calls and the classes and styles it writes, read from its syntax tree:
   // what it calls is read even when it doesn't compile, as far as it
   // parses.
   const tree = transformed.parsed ? parsed(path, source) : undefined;
@@ -399,16 +403,18 @@ const compileFile = (
       imported,
       bundled
     );
-    const classes = isDesignLinted(path) ? classSitesOf(tree) : [];
+    const design = isDesignLinted(path)
+      ? designSitesOf(tree)
+      : { classes: [], styles: [] };
     if (!refresh) {
-      return { code, imported, calls, classes, looked };
+      return { code, imported, calls, design, looked };
     }
     imported.kit.add(kitModuleName(previewRefresh));
     return {
       code: `${refreshHeader(path)}${code}`,
       imported,
       calls,
-      classes,
+      design,
       looked,
     };
   } catch (error) {
@@ -497,7 +503,8 @@ const transformSource = (
           ? []
           : extractCandidates(source),
       calls: result.calls,
-      classes: result.classes,
+      classes: result.design.classes,
+      styles: result.design.styles,
       resolved: resolutionsOf(path, result.looked, lookups),
     },
   };
@@ -575,36 +582,65 @@ const pageClosure = (
 };
 
 /**
- * Adds to `errors` what the classes `records` write break, by the design
- * system's checks (classes.ts), every file looked through in one build:
- * each on its own, never spread into one call, as an App can hold more
- * findings than a call takes arguments.
+ * Adds to `errors` what the classes and inline styles `records` write
+ * break, by the design system's checks (classes.ts), every file looked
+ * through in one build, the classes the stylesheets of `bundled` its
+ * modules import declare among those a page has: each on its own, never
+ * spread into one call, as an App can hold more findings than a call
+ * takes arguments.
  */
 const addClassErrors = async (
   records: readonly ModuleRecord[],
+  bundled: BundledPackages | undefined,
   errors: Diagnostic[]
 ): Promise<void> => {
-  const looked = new Set<string>();
+  const check = {
+    looked: new Set<string>(),
+    packageClasses: packageClassesOf(
+      bundled,
+      records.flatMap(({ app }) =>
+        app.filter((name) => name.startsWith(packageModulePrefix))
+      )
+    ),
+  };
   for (const record of records) {
     // oxlint-disable-next-line no-await-in-loop -- the design system loads once, then each is quick
-    for (const found of await classProblems(
-      record.path,
-      record.classes,
-      looked
-    )) {
+    for (const found of await classProblems(record.path, record, check)) {
       errors.push(found);
     }
   }
 };
 
 /**
+ * The CSS of the isolate's latest builds (`buildCss`), by a digest of the
+ * classes each was made for (kept-css.ts). Of one set of classes it is
+ * the same whichever App's build asks, as the kit's stylesheet is the
+ * release's. Tailwind's compiler itself is never kept for a later build:
+ * its `build` adds the classes it is given to all it was given before and
+ * answers the CSS of them all, and its design system keeps the theme's
+ * variables any of them used (tailwindcss 4, `compileAst`), so one
+ * build's CSS would hold an earlier one's classes.
+ */
+const builtCss = new KeptCss();
+
+/**
  * The CSS for the kit's theme and every class used by the App and by the
- * kit modules it loads (`kitModules`).
+ * kit modules it loads (`kitModules`): Tailwind's, from a compiler of its
+ * own, or kept from an earlier build of the same classes (`builtCss`).
  */
 const buildCss = async (
   candidates: string[],
   kitModules: string[]
 ): Promise<string> => {
+  const classes = [
+    ...kitModules.flatMap((name) => ownEntry(kit.moduleCandidates, name) ?? []),
+    ...candidates,
+  ];
+  const key = await sha256Hex(JSON.stringify(classes));
+  const kept = builtCss.get(key);
+  if (kept !== undefined) {
+    return kept;
+  }
   const tailwind = await compile(kit.stylesheets[kitStylesheet] ?? "", {
     // The kit's stylesheet only imports stylesheets that ship with the kit.
     // oxlint-disable-next-line require-await -- Tailwind expects a promise
@@ -616,10 +652,9 @@ const buildCss = async (
       return { path: id, base: "/", content };
     },
   });
-  return tailwind.build([
-    ...kitModules.flatMap((name) => ownEntry(kit.moduleCandidates, name) ?? []),
-    ...candidates,
-  ]);
+  const css = tailwind.build(classes);
+  builtCss.keep(key, css);
+  return css;
 };
 
 /**
@@ -962,7 +997,7 @@ export const buildPagesIncrementally = async (
   // The design system's checks of every class the pages write, beside
   // the type check, which a frame alone skips too (`frame`).
   if (!frame) {
-    await addClassErrors(records, errors);
+    await addClassErrors(records, approved, errors);
   }
   // The App's declarations aren't modules, but they name modules for
   // their types: held to what a page must never reach, as a page's

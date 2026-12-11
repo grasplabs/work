@@ -178,7 +178,8 @@ export const later = (): number => {
       }
       // And the pages' own rules, as Grasp's lint runs them
       // (apps/core/test/page-checks.test.ts, on the same files): a plain
-      // form, an inline style, WebRTC, and its cases (design-cases.ts).
+      // form, WebRTC, and its cases (design-cases.ts). An inline style
+      // passes the lint: on a kit component, Grasp's build refuses it.
       const off = `import { Button } from "@grasp-os/app-kit/components/button";
 
 export const Off = () => (
@@ -263,7 +264,6 @@ export const Off = () => (
           status: 1,
           rules: [
             "app/src/components/off.tsx error no-restricted-globals",
-            "app/src/components/off.tsx error react/forbid-component-props",
             "app/src/components/off.tsx error react/forbid-elements",
           ],
         },

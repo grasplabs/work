@@ -53,11 +53,6 @@ export interface Kit {
    */
   components: Record<string, Record<string, string[]>>;
   /**
-   * The theme's own colours, by name (`primary`, `muted-foreground`): the
-   * `--color-*` the kit's stylesheet declares beyond Tailwind's palette.
-   */
-  colors: string[];
-  /**
    * What each name of the preview kit's imports, as `moduleImports`: the
    * kit built for a chat's preview (spec 19.2.1), with React's development
    * builds and React Fast Refresh. Its own files, so its own graph.
@@ -488,6 +483,25 @@ export const packageKitModules = (
     [...addresses].flatMap((address) => bundled?.files.get(address)?.kit ?? [])
   ),
 ];
+
+/**
+ * The classes the stylesheets of `bundled` a build loads declare, as the
+ * package builder named them (`PackageFile`'s `classes`): those of the
+ * entries `imported` names and every file they load in turn
+ * (`packageFilesFor`), classes a page of the App has beside Tailwind's
+ * (classes.ts). Never a stylesheet's the App no longer imports, though
+ * the build it reuses holds it (core's packages/build.ts `covers`): its
+ * classes would pass with no CSS loaded for them.
+ */
+export const packageClassesOf = (
+  bundled: BundledPackages | undefined,
+  imported: Iterable<string>
+): ReadonlySet<string> =>
+  new Set(
+    Object.keys(packageFilesFor(bundled, imported)).flatMap(
+      (address) => bundled?.files.get(address)?.classes ?? []
+    )
+  );
 
 /**
  * `code` with each import of an approved package's entry by its flat

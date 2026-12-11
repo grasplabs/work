@@ -31,9 +31,13 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { isPackageAssetType, packageAssetOf } from "@grasp-os/shared/packages";
+import {
+  isPackageAssetType,
+  packageAssetOf,
+  stylesheetClassChars,
+} from "@grasp-os/shared/packages";
 import type { PackageAssetType } from "@grasp-os/shared/packages";
-import { bundleAsync } from "lightningcss";
+import { bundleAsync, transform } from "lightningcss";
 import type { Plugin, PluginContext } from "rolldown";
 import { parseSync } from "rolldown/utils";
 
@@ -549,6 +553,62 @@ export const assetFileName = ({
     throw new Error(`${names[0] ?? "A file"} is of no type a page loads.`);
   }
   return packageAssetOf(sha256Of(source), type);
+};
+
+/** Adds to `found` the name of every class selector in `node`, part of a selector, at any depth (`:not(.b)`, `:nth-child(2n of .c)`). */
+const addClasses = (node: unknown, found: Set<string>): void => {
+  if (Array.isArray(node)) {
+    for (const each of node) {
+      addClasses(each, found);
+    }
+    return;
+  }
+  if (typeof node !== "object" || node === null) {
+    return;
+  }
+  const name = field(node, "name");
+  if (field(node, "type") === "class" && typeof name === "string") {
+    found.add(name);
+    return;
+  }
+  for (const value of Object.values(node)) {
+    addClasses(value, found);
+  }
+};
+
+/**
+ * The classes `code`, a stylesheet Lightning CSS bundled, declares, as
+ * its parser reads every selector (in `@media`, `@supports`, `@layer`
+ * and nested rules too): each class selector's name, escapes undone
+ * (`.x\:y` is `x:y`), anywhere in it (`.a:not(.b)` declares both), each
+ * once in the order it first comes. Never a comment's or a string's
+ * text, nor an attribute selector's (`[class~="c"]`). A name a page can't
+ * write as one class (one with white space in it) or longer than
+ * `stylesheetClassChars` is left out. None of a stylesheet Lightning CSS
+ * can't read again: its classes are no class the page has, never a
+ * refusal of the build.
+ */
+export const stylesheetClasses = (code: string): string[] => {
+  const found = new Set<string>();
+  try {
+    transform({
+      filename: "style.css",
+      code: new TextEncoder().encode(code),
+      visitor: {
+        Selector(selector) {
+          addClasses(selector, found);
+        },
+      },
+    });
+  } catch {
+    return [];
+  }
+  return [...found].filter(
+    (name) =>
+      name.length > 0 &&
+      name.length <= stylesheetClassChars &&
+      !/\s/u.test(name)
+  );
 };
 
 /** A stylesheet's name, as an asset's (`assetFileName`): the SHA-256 of its code. */

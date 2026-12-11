@@ -1358,7 +1358,7 @@ describe("building approved packages", () => {
     }).toStrictEqual({ built: [name, `${name}/sub`], refused: {} });
   });
 
-  it("answers an edit taking another name of an entry built whole from the graph's last build, asking the builder nothing; one taking a name it lacks, or of a barrel built down to its names, is built again", async () => {
+  it("answers an edit taking another name of an entry built whole, or dropping an entry, from the graph's last build, asking the builder nothing; one taking a name it lacks, or of a barrel built down to its names, is built again", async () => {
     const [small, barrel] = [named("small"), named("barrel")];
     await publish({
       ...plain(small, "1.0.0"),
@@ -1403,6 +1403,13 @@ describe("building approved packages", () => {
     const barrelAsks = await buildsDuring(async () => {
       barrelAgain = await handed({ [barrel]: ["v0", "v1"] });
     });
+    // Both entries, then an edit dropping the barrel's: the build of both
+    // covers it, its entry of the barrel left unloaded.
+    await handed({ [small]: ["a"], [barrel]: ["v2"] });
+    let dropped: Awaited<ReturnType<typeof handed>> = {};
+    const droppedAsks = await buildsDuring(async () => {
+      dropped = await handed({ [small]: ["b"] });
+    });
 
     expect({
       wholeAsks,
@@ -1411,6 +1418,8 @@ describe("building approved packages", () => {
       lacking: lacking[small]?.exports.includes("nope"),
       barrelAsks,
       barrel: barrelAgain[barrel] && { ...barrelAgain[barrel], file: "" },
+      droppedAsks,
+      dropped: Object.keys(dropped).toSorted(),
     }).toStrictEqual({
       wholeAsks: 0,
       another: { file: "", exports: ["a", "b"], commonJs: false, whole: true },
@@ -1423,6 +1432,8 @@ describe("building approved packages", () => {
         commonJs: false,
         whole: false,
       },
+      droppedAsks: 0,
+      dropped: [barrel, small].toSorted(),
     });
   });
 

@@ -13,6 +13,8 @@ import { z } from "zod";
 
 import {
   metadataBudgetBytes,
+  metadataCacheKey,
+  metadataCacheName,
   metadataKeptBytes,
   metadataReadBytes,
 } from "../src/npm.ts";
@@ -28,7 +30,9 @@ import { osvFake } from "./osv-fake.ts";
 
 /**
  * The registry behind connect's fetch, for each test in the file, and
- * every request that left connect for any other host.
+ * every request that left connect for any other host. What connect keeps
+ * of a package's metadata (src/npm.ts `metadataCacheName`) is forgotten
+ * after each test, as the registry is.
  */
 const fakeInternet = () => {
   const registry = npmRegistryFake();
@@ -50,8 +54,17 @@ const fakeInternet = () => {
       return new Response("Somewhere else");
     });
   });
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
+    const cache = await caches.open(metadataCacheName);
+    await Promise.all(
+      registry.asked.map(
+        async ({ path }) =>
+          await cache.delete(
+            metadataCacheKey(decodeURIComponent(path.slice(1)))
+          )
+      )
+    );
   });
   return { registry, osv, elsewhere };
 };
@@ -290,11 +303,6 @@ describe("a package's metadata", () => {
         optionalDependencies: {},
         peerDependencies: {},
         optionalPeers: [],
-        bundlesDependencies: false,
-        installScripts: [],
-        gypfile: false,
-        os: [],
-        cpu: [],
         deprecated: false,
         typed: false,
       },
@@ -307,11 +315,6 @@ describe("a package's metadata", () => {
         optionalDependencies: {},
         peerDependencies: { react: "^19.0.0", "react-dom": "^19.0.0" },
         optionalPeers: ["react-dom"],
-        bundlesDependencies: false,
-        installScripts: ["postinstall"],
-        gypfile: false,
-        os: [],
-        cpu: [],
         deprecated: true,
         typed: true,
       },
@@ -404,42 +407,15 @@ describe("a package's metadata", () => {
       version: "1.2.0",
       manifest: { dependencies: { "../escape": "1.0.0" } },
     });
-    await registry.publish({
-      ...leftPad,
-      version: "1.2.1",
-      manifest: { hasInstallScript: true, gypfile: true, os: ["darwin"] },
-    });
     const { versions } = await connect.npmMetadata("left-pad");
     expect(
-      versions.map(({ version, integrity, installScripts, gypfile, os }) => ({
+      versions.map(({ version, integrity }) => ({
         version,
         sha512: integrity !== null,
-        installScripts,
-        gypfile,
-        os,
       }))
     ).toStrictEqual([
-      {
-        version: "1.3.0",
-        sha512: true,
-        installScripts: [],
-        gypfile: false,
-        os: [],
-      },
-      {
-        version: "1.0.0",
-        sha512: false,
-        installScripts: [],
-        gypfile: false,
-        os: [],
-      },
-      {
-        version: "1.2.1",
-        sha512: true,
-        installScripts: ["hasInstallScript"],
-        gypfile: true,
-        os: ["darwin"],
-      },
+      { version: "1.3.0", sha512: true },
+      { version: "1.0.0", sha512: false },
     ]);
   });
 
@@ -832,11 +808,6 @@ describe("reading large metadata", () => {
         optionalDependencies: {},
         peerDependencies: { react: "^19.0.0" },
         optionalPeers: ["react"],
-        bundlesDependencies: false,
-        installScripts: [],
-        gypfile: false,
-        os: [],
-        cpu: [],
         deprecated: false,
         typed: false,
       },
@@ -964,6 +935,138 @@ describe("reading large metadata", () => {
   });
 });
 
+describe("keeping metadata a while", () => {
+  it("keeps a package's metadata for as long as the registry's answer lets a shared cache, five minutes at most, answering it again with the registry asked nothing; never a failure, what it kept in another shape, or metadata past what it keeps", async () => {
+    for (const name of [
+      "left-pad",
+      "aged-pad",
+      "plain-pad",
+      "private-pad",
+      "other-pad",
+      "huge-pad",
+      "unaged-pad",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await registry.publish({ ...leftPad, name });
+    }
+    const dependencies = Object.fromEntries(
+      Array.from({ length: 200 }, (_, at) => [`dependency-${at}`, "^1.0.0"])
+    );
+    // Each version counts some 10 KB as kept: past what is kept.
+    registry.override(
+      "/wide-pad",
+      packumentStream("wide-pad", 300, () => ({ dependencies })).respond
+    );
+    // What the registry says of each answer (npm's says
+    // `public, max-age=300`); none for plain-pad.
+    const said: Record<string, Record<string, string>> = {
+      "/left-pad": { "cache-control": "public, max-age=86400" },
+      "/aged-pad": { "cache-control": "max-age=300", age: "290" },
+      "/private-pad": { "cache-control": 'private="x, y", max-age=300' },
+      "/other-pad": { "cache-control": "max-age=300" },
+      // Past what a cache counts, as old as that, and an age not given
+      // as delta-seconds: none of them kept.
+      "/huge-pad": {
+        "cache-control": `max-age=${"9".repeat(400)}`,
+        age: "9".repeat(400),
+      },
+      "/unaged-pad": { "cache-control": "max-age=300", age: "soon" },
+      "/wide-pad": { "cache-control": "max-age=300" },
+      "/no-such-package": { "cache-control": "max-age=300" },
+    };
+    const registryFetch = vi.mocked(globalThis.fetch).getMockImplementation();
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const answer = await (registryFetch ?? fetch)(input, init);
+      const headers = new Headers(answer.headers);
+      for (const [field, value] of Object.entries(
+        said[new URL(new Request(input, init).url).pathname] ?? {}
+      )) {
+        headers.set(field, value);
+      }
+      return new Response(answer.body, { status: answer.status, headers });
+    });
+    const cache = await caches.open(metadataCacheName);
+    await cache.put(
+      metadataCacheKey("other-pad"),
+      Response.json(
+        { name: "other-pad", versions: "as once kept" },
+        { headers: { "cache-control": "max-age=300" } }
+      )
+    );
+    const twice = async (name: string): Promise<string[]> => [
+      await outcome(connect.npmMetadata(name)),
+      await outcome(connect.npmMetadata(name)),
+    ];
+    const asks = (name: string): number =>
+      registry.asked.filter(({ path }) => path === `/${name}`).length;
+    const keptFor = async (name: string): Promise<string | null> => {
+      const kept = await cache.match(metadataCacheKey(name));
+      return kept?.headers.get("cache-control") ?? null;
+    };
+
+    const first = await connect.npmMetadata("left-pad");
+    const again = await connect.npmMetadata("left-pad");
+    const answered = {
+      aged: await twice("aged-pad"),
+      plain: await twice("plain-pad"),
+      private: await twice("private-pad"),
+      wide: await twice("wide-pad"),
+      missing: await twice("no-such-package"),
+      huge: await twice("huge-pad"),
+      unaged: await twice("unaged-pad"),
+    };
+    const other = await connect.npmMetadata("other-pad");
+
+    expect({
+      again,
+      said: answered,
+      other: other.versions.map(({ version }) => version),
+      asks: Object.fromEntries(
+        [
+          "left-pad",
+          "aged-pad",
+          "plain-pad",
+          "private-pad",
+          "wide-pad",
+          "no-such-package",
+          "other-pad",
+          "huge-pad",
+          "unaged-pad",
+        ].map((name) => [name, asks(name)])
+      ),
+      keptFor: {
+        left: await keptFor("left-pad"),
+        aged: await keptFor("aged-pad"),
+        plain: await keptFor("plain-pad"),
+      },
+    }).toStrictEqual({
+      again: first,
+      said: {
+        aged: ["ok", "ok"],
+        plain: ["ok", "ok"],
+        private: ["ok", "ok"],
+        wide: ["ok", "ok"],
+        missing: ["package.not_found", "package.not_found"],
+        huge: ["ok", "ok"],
+        unaged: ["ok", "ok"],
+      },
+      other: ["1.3.0"],
+      asks: {
+        "left-pad": 1,
+        "aged-pad": 1,
+        "plain-pad": 2,
+        "private-pad": 2,
+        "wide-pad": 2,
+        "no-such-package": 2,
+        "other-pad": 1,
+        "huge-pad": 2,
+        "unaged-pad": 2,
+      },
+      keptFor: { left: "max-age=300", aged: "max-age=10", plain: null },
+    });
+  });
+});
+
 describe("refusing metadata as busy", () => {
   it("refuses at once, as busy, a read past what this isolate reads at once, cancelling its answer, and reads again once that is given back", async () => {
     const held = await heldReads(metadataBudgetBytes / metadataReadBytes);
@@ -988,6 +1091,29 @@ describe("refusing metadata as busy", () => {
       cancelled: true,
       ended: new Set(["package.registry_unavailable"]),
       after: "ok",
+    });
+  });
+
+  it("refuses as busy what it kept, too, cancelling it, never reading the registry in its place", async () => {
+    const held = await heldReads(metadataBudgetBytes / metadataReadBytes);
+    const kept = streamed(4, 1024);
+    const cache = await caches.open(metadataCacheName);
+    vi.spyOn(cache, "match").mockResolvedValue(kept.respond());
+    vi.spyOn(caches, "open").mockResolvedValue(cache);
+    await registry.publish(leftPad);
+    const refused = await outcome(connect.npmMetadata("left-pad"));
+    held.holds.letGo = true;
+    await Promise.all(held.ending);
+    expect({
+      expired: held.holds.expired,
+      refused,
+      cancelled: kept.state.cancelled,
+      asked: registry.asked.filter(({ path }) => path === "/left-pad").length,
+    }).toStrictEqual({
+      expired: false,
+      refused: "package.registry_busy",
+      cancelled: true,
+      asked: 0,
     });
   });
 

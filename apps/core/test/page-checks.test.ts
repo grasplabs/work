@@ -422,7 +422,7 @@ export const Route = createFileRoute("/writer")({ component: Writer });
       .object({ typeCheck: z.object({ requests: z.array(z.unknown()) }) })
       .parse(
         await callStub(
-          startAppCompiler(quietLoader(env.LOADER), env.ASSETS, "app-test"),
+          startAppCompiler(quietLoader(env.LOADER), env.ASSETS),
           "build",
           ["pages", typicalApp]
         )
@@ -683,28 +683,57 @@ export const Tone = ({ on }: { on: boolean }) => (
     expect(checked.ok).toBeFalsy();
   });
 
-  it("fails a raw colour and an arbitrary value, naming the theme's colours and the scale", async () => {
+  it("passes any Tailwind class, a value of its own and an inline style on a page's own elements and components, and refuses a look or an inline style on a kit component, naming its variants", async () => {
     const checked = await classChecks(
-      app(
-        withLine(
-          `<main className="flex flex-col gap-4 p-6">`,
-          `<main className="flex flex-col gap-4 bg-red-500 p-[24px]">`
-        )
-      )
+      app({
+        "src/components/flow.tsx": `import type { CSSProperties, ReactNode } from "react";
+
+export const Flow = (props: { className?: string; style?: CSSProperties; children?: ReactNode }) => (
+  <div className={props.className} style={props.style}>{props.children}</div>
+);
+`,
+        "src/routes/styled.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { Button } from "@grasp-os/app-kit/components/button";
+import type { ComponentProps } from "react";
+
+import { Flow } from "../components/flow";
+
+const forwarded: ComponentProps<typeof Button> = { style: { margin: 0 } };
+
+function Styled() {
+  const turn = 12;
+  return (
+    <main className="grid grid-cols-[200px_1fr] gap-[18px] bg-emerald-50 p-[24px]">
+      <div className="rounded-[8px] bg-emerald-500 text-[#0b3d2e]" style={{ transform: \`rotate(\${turn}deg)\` }}>Turned</div>
+      <canvas className="h-[240px] w-full" style={{ imageRendering: "pixelated" }} />
+      <svg aria-hidden viewBox="0 0 10 10" style={{ overflow: "visible" }}><circle cx="5" cy="5" r="4" /></svg>
+      <Flow className="h-[320px] border-sky-300 shadow-[0_0_0_1px_red]" style={{ height: 320 }}>Flow</Flow>
+      <Button className="mt-[3px] bg-emerald-500 rounded-[8px]" style={{ marginTop: 4 }}>Save</Button>
+      <Button {...forwarded}>Forwarded</Button>
+    </main>
+  );
+}
+export const Route = createFileRoute("/styled")({ component: Styled });
+`,
+      })
     );
 
+    // Only the kit's Button is held to its look: a colour and a shape of
+    // its own, and an inline style, never the layout of its own value
+    // (\`mt-[3px]\`). A style a spread hands it isn't read.
     expect(checked.ok).toBeFalsy();
     expect(
-      checked.diagnostics.map((diagnostic) => summary(diagnostic))
+      checked.diagnostics.map(
+        ({ line, column, rule, message }) =>
+          `${line}:${column} ${rule} ${message.slice(0, message.indexOf(" is not"))}`
+      )
     ).toStrictEqual([
-      expect.stringContaining(
-        "src/routes/index.tsx:31:42 design/no-raw-colors error: \"bg-red-500\" uses Tailwind's palette (red-500), not the kit's theme. Use one of the theme's colours: "
-      ),
-      expect.stringContaining(
-        'src/routes/index.tsx:31:53 design/no-arbitrary-values error: "p-[24px]" hardcodes a value off the kit\'s theme. Use "p-6" instead (the same value, on the scale).'
-      ),
+      "16:65 design/no-restyle An inline style",
+      '16:35 design/no-restyle "bg-emerald-500"',
+      '16:50 design/no-restyle "rounded-[8px]"',
     ]);
-    expect(checked.diagnostics[0]?.message).toContain("destructive");
+    expect(checked.diagnostics[0]?.message).toContain(
+      "<Button> owns its look. Pick one of its variants instead: variant (default, outline, secondary, ghost, destructive, link)"
+    );
   });
 
   it("passes classes that only look like a page's own, and strings that aren't classes", async () => {
@@ -786,7 +815,7 @@ export const Route = createFileRoute("/peers")({ component: Peers });
     ).toBeTruthy();
   });
 
-  it("fails a plain form and an inline style, naming the kit's form and its classes", async () => {
+  it("fails a plain form and a style element, naming the kit's form and the classes to use, and leaves inline styles to the class checks", async () => {
     const linted = await designLint(
       app({
         "src/routes/ask.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { Button } from "@grasp-os/app-kit/components/button";
@@ -794,6 +823,7 @@ export const Route = createFileRoute("/peers")({ component: Peers });
 function Ask() {
   return (
     <form onSubmit={(event) => event.preventDefault()}>
+      <style>{"p { color: red; }"}</style>
       <p style={{ color: "red" }}>Ask</p>
       <Button style={{ margin: 0 }} type="submit">Ask</Button>
     </form>
@@ -803,24 +833,30 @@ export const Route = createFileRoute("/ask")({ component: Ask });
 `,
       })
     );
+    // What each refusal names to use instead, by where it is.
+    const instead: Record<string, string> = {
+      "5:6": "@grasp-os/app-kit/form",
+      "6:8": "Tailwind's classes",
+    };
 
+    // An inline style is the page's own on its own elements; on a kit
+    // component the class checks refuse it, which know the kit's
+    // components (the class checks' tests above).
     expect({
       ok: linted.ok,
-      found: linted.diagnostics.map(({ line, column, rule, message, fix }) => ({
-        at: `${line}:${column}`,
-        rule,
-        says: `${message} ${fix ?? ""}`.includes(
-          rule === "react/forbid-elements"
-            ? "@grasp-os/app-kit/form"
-            : "theme classes"
-        ),
-      })),
+      found: linted.diagnostics.map(({ line, column, rule, message, fix }) => {
+        const at = `${line}:${column}`;
+        return {
+          at,
+          rule,
+          says: `${message} ${fix ?? ""}`.includes(instead[at] ?? "?"),
+        };
+      }),
     }).toStrictEqual({
       ok: false,
       found: [
         { at: "5:6", rule: "react/forbid-elements", says: true },
-        { at: "6:10", rule: "react/forbid-dom-props", says: true },
-        { at: "7:15", rule: "react/forbid-component-props", says: true },
+        { at: "6:8", rule: "react/forbid-elements", says: true },
       ],
     });
   });
@@ -876,11 +912,7 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
   });
 
   it("refuses a target it doesn't know, and an inspection of a target that has none", async () => {
-    const compiler = startAppCompiler(
-      quietLoader(env.LOADER),
-      env.ASSETS,
-      "app-test"
-    );
+    const compiler = startAppCompiler(quietLoader(env.LOADER), env.ASSETS);
     // By name, as an RPC caller could send anything.
     const refusals = await Promise.all(
       [
@@ -908,11 +940,7 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
   });
 
   it("answers only its own methods, build, buildIncrementally, transform and inspect: never a type check, which is the checker's", async () => {
-    const compiler = startAppCompiler(
-      quietLoader(env.LOADER),
-      env.ASSETS,
-      "app-test"
-    );
+    const compiler = startAppCompiler(quietLoader(env.LOADER), env.ASSETS);
     const answers = await Promise.all(
       ["check", "buildWorkflows", "checkAppCode", "buildServer"].map(
         async (method) =>

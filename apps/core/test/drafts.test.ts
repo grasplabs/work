@@ -484,14 +484,14 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       [now, first, second].map(async (bundle) => await framedOf(bundle))
     );
     const [nowCode, firstCode, secondCode] = framed.map(({ code }) => code);
-    // A turn whose page colours its text off the kit's theme: the design
+    // A turn whose page writes a class nothing makes CSS of: the design
     // system's checks refuse it (packages/compiler/src/classes.ts), as
     // they would refuse a page written before they held it to that.
     await agentWrites(
       builder,
       chat,
       "turn-3",
-      `<span className="text-red-500">Three</span>`
+      `<span className="no-such-class">Three</span>`
     );
     const gated = await appPreview(env, app).checked(await revisionOf(app));
     const third = await apps.preview.open(app, 3);
@@ -522,7 +522,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       secondIsNow: true,
       marked: [true, false, false],
       third: {
-        refusedBy: ["design/no-raw-colors"],
+        refusedBy: ["design/no-unknown-classes"],
         revision: readOnlyRevision,
         own: true,
         socket: frameSocketClosed.noBuild,

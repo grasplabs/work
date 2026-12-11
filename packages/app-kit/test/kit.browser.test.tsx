@@ -352,6 +352,32 @@ const sidebarState = (): string | undefined => {
 const bodyBackground = (): string =>
   getComputedStyle(document.body).backgroundColor;
 
+/** The theme's five chart colours as the page draws them: red, green and blue of each, drawn on a canvas. */
+const chartColours = (): [number, number, number][] => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  return [1, 2, 3, 4, 5].map((at) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(--chart-${at})`;
+    document.body.append(probe);
+    if (context === null) {
+      return [0, 0, 0];
+    }
+    context.fillStyle = getComputedStyle(probe).color;
+    context.fillRect(0, 0, 1, 1);
+    const [red = 0, green = 0, blue = 0] = context.getImageData(
+      0,
+      0,
+      1,
+      1
+    ).data;
+    probe.remove();
+    return [red, green, blue];
+  });
+};
+
 describe("the UI kit", () => {
   afterEach(() => {
     mounted?.unmount();
@@ -466,6 +492,30 @@ describe("the UI kit", () => {
         Object.defineProperty(Element.prototype, "innerHTML", innerHtml);
       }
     }
+  });
+
+  // The registry's neutral base colour makes its five chart colours five
+  // greys, which tell a chart's series apart by lightness alone; the kit's
+  // are the registry's chromatic chart palette
+  // (packages/app-kit/local-changes.json).
+  it("charts tell their five series apart by colour, in the light theme and the dark", () => {
+    const themes = [false, true].map((dark) => {
+      setDark(dark);
+      const colours = chartColours();
+      return {
+        distinct: new Set(colours.map((colour) => colour.join(","))).size,
+        // Each a hue, not a grey: its channels apart.
+        hued: colours.every(
+          (colour) => Math.max(...colour) - Math.min(...colour) >= 48
+        ),
+      };
+    });
+    setDark(false);
+
+    expect(themes).toStrictEqual([
+      { distinct: 5, hued: true },
+      { distinct: 5, hued: true },
+    ]);
   });
 
   it("sidebar opens and closes without a cookie, as an App's frame allows", async () => {

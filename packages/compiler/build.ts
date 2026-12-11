@@ -41,7 +41,6 @@ import { rolldown } from "rolldown";
 import type { Plugin as RolldownPlugin } from "rolldown";
 import { dts } from "rolldown-plugin-dts";
 import { ResolverFactory } from "rolldown/experimental";
-import { __unstable__loadDesignSystem } from "tailwindcss";
 import { build, parseSync } from "vite-plus";
 import type { InlineConfig, Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
@@ -2072,36 +2071,6 @@ const typeChunks = async (
   return { files: kept, resolved };
 };
 
-/**
- * The theme's own colours: the `--color-*` the kit's stylesheet declares,
- * less Tailwind's palette, which the theme imports with Tailwind's
- * default theme (`Kit.colors`), each from Tailwind's own design system.
- */
-const themeColors = async (
-  stylesheets: Record<string, string>
-): Promise<string[]> => {
-  const colorsOf = async (css: string): Promise<Set<string>> => {
-    const design = await __unstable__loadDesignSystem(css, {
-      // oxlint-disable-next-line require-await -- Tailwind expects a promise
-      loadStylesheet: async (id: string) => {
-        const content = stylesheets[id];
-        if (content === undefined) {
-          throw new Error(`The stylesheet "${id}" is not in the kit`);
-        }
-        return { path: id, base: "/", content };
-      },
-    });
-    return new Set(
-      [...design.theme.namespace("--color").keys()].filter(
-        (name): name is string => name !== null
-      )
-    );
-  };
-  const palette = await colorsOf('@import "tailwindcss";');
-  const theme = await colorsOf(stylesheets[kitStylesheet] ?? "");
-  return [...theme].filter((name) => !palette.has(name)).toSorted();
-};
-
 /** A property's key as written, if it is a name or a string. */
 const keyName = (node: unknown): string | undefined => {
   const key: unknown =
@@ -2750,7 +2719,6 @@ const buildAppCompiler = async (
     moduleImports: kitBuild.imports,
     previewModuleImports: previewKitBuild.imports,
     components: componentVariants(components),
-    colors: await themeColors(stylesheets),
   };
   const kitJson = JSON.stringify(kit);
   const chunks = await typeChunks(typeSources, typed, replaced);

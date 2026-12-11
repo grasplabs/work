@@ -2568,9 +2568,13 @@ used as their docs show them (charts import recharts' parts from
 \`message-scroller\` for a conversation; \`code-block\` for code, whose
 copy button has no clipboard in a page's frame; \`questionnaire\`, whose
 last step calls its \`onSubmit\` with the answers as \`FormData\`, as the
-frame submits no form itself), with their variants and sizes and the
-neutral theme's tokens: no raw colours, arbitrary values or restyled
-components (the lint names what to use instead). There are no layout components:
+frame submits no form itself), with their variants and sizes: a kit
+component takes layout classes alone, never a class of look or an inline
+\`style\` (the check names the variant to use instead). Your own
+elements and components, and a package's, take any Tailwind class, a
+value of its own (\`w-[320px]\`) and an inline \`style\` for a value
+only known at run time; an approved package's stylesheet, imported, gives
+its classes too. There are no layout components:
 lay a page out with Tailwind's layout classes on plain elements
 (\`flex\`, \`grid\`, \`gap-4\`), its title an \`<h1>\`.
 - A list of records is a \`DataTable\` (\`@grasp-os/app-kit/components/data-table\`)

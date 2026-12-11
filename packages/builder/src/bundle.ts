@@ -15,7 +15,9 @@
  * its flat name (`kitModuleName`), which the page's import map resolves.
  * A page's stylesheets, and the files they and its modules point at, are
  * named by the SHA-256 of their bytes (assets.ts), each at the address
- * of that and its type (`packageAssetAddress`).
+ * of that and its type (`packageAssetAddress`); each stylesheet's line
+ * of the manifest names the classes it declares, which a page may then
+ * write (`withClasses`).
  *
  * An entry that turns out not to export a name the App takes is built
  * again without it, for the App's own check to refuse the import. A build
@@ -46,6 +48,7 @@ import {
   kitPeers,
   packageAssetAddress,
   packageBuildFiles,
+  packageClassBytes,
   packageFileName,
   packageManifestBytes,
   tooLargeSentence,
@@ -63,6 +66,7 @@ import {
   assetsPlugin,
   assetTypeOf,
   fileRefusal as kindRefusal,
+  stylesheetClasses,
   stylesheetFileName,
 } from "./assets.ts";
 import { graspPlugin } from "./plugin.ts";
@@ -283,12 +287,46 @@ const assetFile = async (
   };
 };
 
+const decoder = new TextDecoder();
+
+/**
+ * `files`, in the order a manifest lists them, each stylesheet with the
+ * classes it declares (`stylesheetClasses`), named stylesheet by
+ * stylesheet until they take `packageClassBytes` of the manifest: the
+ * first name past it and every one after it left out, so what a build
+ * names is the same whatever else it holds after it.
+ */
+const withClasses = (files: readonly BuiltFile[]): BuiltFile[] => {
+  let left = packageClassBytes;
+  return files.map((each) => {
+    if (each.file.type !== "css") {
+      return each;
+    }
+    const classes: string[] = [];
+    // Once the budget is spent, the rest name none: not parsed at all.
+    for (const name of left === 0
+      ? []
+      : stylesheetClasses(decoder.decode(each.bytes))) {
+      // Its JSON and the comma after it.
+      const bytes = Buffer.byteLength(JSON.stringify(name)) + 1;
+      if (bytes > left) {
+        left = 0;
+        break;
+      }
+      left -= bytes;
+      classes.push(name);
+    }
+    return { file: { ...each.file, classes }, bytes: each.bytes };
+  });
+};
+
 /**
  * Rolldown's `chunks` at their addresses, and its `assets` and each
  * chunk's stylesheet (`stylesheetOf`, assets.ts) by the SHA-256 of their
  * bytes: each one's bytes, what it loads of the others and imports of the
- * kit, and each of `entries`' file and exports, CommonJS where `commonJs`
- * says, built whole where `whole` does.
+ * kit, a stylesheet's classes (`withClasses`), and each of `entries`'
+ * file and exports, CommonJS where `commonJs` says, built whole where
+ * `whole` does.
  */
 const addressed = async (
   chunks: readonly OutputChunk[],
@@ -383,8 +421,10 @@ const addressed = async (
     ])
   );
   return {
-    files: [...all.values()].toSorted(({ file: a }, { file: b }) =>
-      a.address < b.address ? -1 : 1
+    files: withClasses(
+      [...all.values()].toSorted(({ file: a }, { file: b }) =>
+        a.address < b.address ? -1 : 1
+      )
     ),
     entries: Object.fromEntries(
       entries.flatMap((entry) => {

@@ -1,4 +1,5 @@
 import {
+  appCompilerName,
   isGeneratedPath,
   startAppCompiler,
   typeCheckerName,
@@ -707,7 +708,7 @@ describe(
         })
         .parse(
           await callStub(
-            startAppCompiler(quietLoader(env.LOADER), env.ASSETS, app),
+            startAppCompiler(quietLoader(env.LOADER), env.ASSETS),
             "build",
             ["pages", files]
           )
@@ -745,10 +746,15 @@ describe(
   }
 );
 
-describe("the type checker's isolate", { timeout: 120_000 }, () => {
-  it("is one per release, its name holding no App's ID and none of its code, whichever App checks", async () => {
-    // Every name a check starts an isolate under: Cloudflare bills a
-    // Dynamic Worker per name a day, and a name that held an App's ID or
+/** Isolates' names, each once, less what the quiet Loader adds after it. */
+const released = (named: string[]): string[] => [
+  ...new Set(named.map((name) => name.split("\u0000")[0] ?? "")),
+];
+
+describe("a build's isolates", { timeout: 120_000 }, () => {
+  it("are the release's compiler and type checker, their names holding no App's ID and none of its code, whichever App builds", async () => {
+    // Every name a build starts an isolate under, on Cloudflare: it bills
+    // a Dynamic Worker per name a day, and a name that held an App's ID or
     // code would be one per App, or per change.
     const names: string[] = [];
     const loader: WorkerLoader = {
@@ -779,18 +785,20 @@ describe("the type checker's isolate", { timeout: 120_000 }, () => {
       );
       expect(built.ok).toBeFalsy();
     }
+    const compilers = names.filter((name) => name.startsWith("compiler:"));
     const checks = names.filter((name) => name.startsWith("check:"));
     expect({
-      // Each under the release's name, less what the quiet Loader adds.
-      checks: [...new Set(checks.map((name) => name.split("\u0000")[0]))],
+      // Each under the release's name.
+      compilers: released(compilers),
+      checks: released(checks),
       checked: checks.length,
       unnamed: names.includes("(unnamed)"),
-      // The compiler's isolate is the App's own, by design (`appCompilerName`);
-      // the checker's is every App's, and holds neither.
-      leaked: checks.filter((name) =>
+      // Every App's, holding neither.
+      leaked: [...compilers, ...checks].filter((name) =>
         [...marks, ...apps].some((secret) => name.includes(secret))
       ),
     }).toStrictEqual({
+      compilers: [appCompilerName],
       checks: [typeCheckerName],
       checked: 2,
       unnamed: false,

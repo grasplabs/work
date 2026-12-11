@@ -13,8 +13,20 @@ import type { RangeMatcher } from "./pick.ts";
 // the 3-day maturity rule, SHA-512 integrity, read cap (checked before fetch),
 // and deterministic retained-byte budget (counted strictly in `read()` order).
 
-/** Most metadata reads in flight at once: a packument can be tens of MiB in connect. */
-const metadataConcurrency = 2;
+/**
+ * Most metadata reads in flight at once, the names after the one read
+ * read ahead. A packument is tens of MiB in the registry, but connect
+ * pares it as it reads it, each read within a share of its 40 MiB budget
+ * that grows to 4 MiB as the answer is read, and answers at most its
+ * `metadataKeptBytes` (24 MiB as it counts, which V8 holds in about
+ * half that): Next.js's, the largest measured, holds 7 MiB, most a few
+ * KiB. Three at once are 12 MiB of that budget, so two resolutions at
+ * once stay within it; and an answer read ahead is held here uncounted
+ * until the walk reads it, when `resolveMetadataMaxBytes` counts it: at
+ * most two beside that budget, about 14 MiB were both the size of
+ * Next.js's.
+ */
+const metadataConcurrency = 3;
 const emptyMap: Record<string, string> = {};
 const emptyArr: readonly string[] = [];
 

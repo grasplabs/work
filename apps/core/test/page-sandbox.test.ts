@@ -338,12 +338,10 @@ describe(
       const together = read.toSorted();
       // The warm one: started once, then found loaded by its name, so the
       // second build reads nothing.
-      await checked(
-        startAppCompiler(quietLoader(env.LOADER), assets, "app-test")
-      );
+      await checked(startAppCompiler(quietLoader(env.LOADER), assets));
       const started = read.length;
       const warm = await checked(
-        startAppCompiler(quietLoader(env.LOADER), assets, "app-test")
+        startAppCompiler(quietLoader(env.LOADER), assets)
       );
       const warmRead = read.slice(started);
       // Nothing was kept: a fresh isolate after them reads it all again.

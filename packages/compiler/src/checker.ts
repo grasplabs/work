@@ -9,8 +9,10 @@ import {
  * the App files it is handed against the kit's type chunks, with tsrs
  * (type-check.ts), and answers the diagnostics and what the check took.
  * It has no bindings and no network, and keeps nothing of any check
- * between checks, only their count and the index of the kit's
- * directories, made from the kit alone (type-check.ts `kitDirectories`):
+ * between checks, only their count, the index of the kit's directories,
+ * made from the kit alone (type-check.ts `kitDirectories`), and the last
+ * package types' blob it read, by the SHA-256 that names its bytes
+ * (`blobOf`):
  * every check is a fresh instance of tsrs's module, so the isolate is
  * shared by every App of a release, and one that is recycled starts again
  * under the same name. Kept apart from the compiler's: tsrs
@@ -95,6 +97,40 @@ const readBlob = async (
   return whole;
 };
 
+/**
+ * The package types' blob the last check read, by the SHA-256 it was
+ * checked against: the next check of the same types (another part of the
+ * same build, the next write's) reads and hashes none of it again. Bytes
+ * a SHA-256 names are the same whichever App's check names it, so none
+ * is handed another's. One blob, at most `checkTypesBytes`, let go of as
+ * a check names other types or none, before they are read: a check never
+ * holds more than it did before it was kept.
+ */
+let lastBlob:
+  | { readonly sha256: string; readonly bytes: Uint8Array }
+  | undefined;
+
+/** The blob of `packages` (`readBlob`), the last one read where it is the same. */
+const blobOf = async (
+  packages: { readonly size: number; readonly sha256: string } | undefined,
+  read: ReadTypes
+): Promise<Uint8Array | undefined> => {
+  if (
+    packages !== undefined &&
+    lastBlob?.sha256 === packages.sha256 &&
+    lastBlob.bytes.byteLength === packages.size
+  ) {
+    return lastBlob.bytes;
+  }
+  lastBlob = undefined;
+  if (packages === undefined) {
+    return undefined;
+  }
+  const bytes = await readBlob(packages, read);
+  lastBlob = { sha256: packages.sha256, bytes };
+  return bytes;
+};
+
 /** What a check answers: its run, and whether it was this isolate's first. */
 export interface TypeCheckAnswer extends TypeCheckRun {
   /** The isolate's first check: it started for this one (a cold start). */
@@ -119,10 +155,7 @@ export default class TypeChecker extends WorkerEntrypoint {
     // past it, typing them loosely (`tooLarge`), and core keeps no head
     // that names more (its packages/builder.ts `typesHeadOf`).
     const { packages } = parsed;
-    const packagesBlob =
-      packages === undefined
-        ? undefined
-        : await readBlob(packages, read ?? noReader);
+    const packagesBlob = await blobOf(packages, read ?? noReader);
     return { ...typeCheck(tsrsWasm, kit, parsed, packagesBlob), cold };
   }
 }

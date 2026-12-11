@@ -314,7 +314,7 @@ describe("pages", { timeout: 60_000 }, () => {
     });
   });
 
-  it("loads stylesheets, fonts, images, sounds and videos only inline, from data: (and blob:, but stylesheets and fonts) and from its build's own directory, where its packages' are served: never from another site", async () => {
+  it("loads stylesheets and fonts only inline, from data: and from its build's own directory, where its packages' are served, never from another site; images, sounds and videos from blob: and any https address too, never plain http", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -326,25 +326,12 @@ describe("pages", { timeout: 60_000 }, () => {
     const loads = ["style-src", "font-src", "img-src", "media-src"].map(
       (directive) => frame.policy.get(directive)
     );
-    expect({
-      loads,
-      elsewhere: loads.some(
-        (sources) =>
-          sources?.some(
-            (source) =>
-              source !== own &&
-              (source.includes(":/") || source === "https:" || source === "*")
-          ) === true
-      ),
-    }).toStrictEqual({
-      loads: [
-        ["data:", "'unsafe-inline'", own],
-        ["data:", own],
-        ["data:", "blob:", own],
-        ["data:", "blob:", own],
-      ],
-      elsewhere: false,
-    });
+    expect(loads).toStrictEqual([
+      ["data:", "'unsafe-inline'", own],
+      ["data:", own],
+      ["data:", "blob:", "https:", own],
+      ["data:", "blob:", "https:", own],
+    ]);
   });
 
   it("runs in its frame the modules of the build core opened and no other script", async () => {

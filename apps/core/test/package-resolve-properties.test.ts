@@ -85,11 +85,6 @@ const release = (
   optionalDependencies: {},
   peerDependencies: {},
   optionalPeers: [],
-  bundlesDependencies: false,
-  installScripts: [],
-  gypfile: false,
-  os: [],
-  cpu: [],
   deprecated: false,
   // As npm resolves them, which adds no types: the graphs compared are npm's.
   typed: true,
@@ -2126,7 +2121,7 @@ describe("the types of a package that names none", () => {
     expect({ types, reads, most }).toStrictEqual({
       types: { direct: {}, packages: {} },
       reads: names,
-      most: 2,
+      most: 3,
     });
   });
 

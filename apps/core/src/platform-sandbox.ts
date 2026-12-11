@@ -60,11 +60,11 @@ import {
 //   a full cgroup sends to any process) is never kept as the input's
 //   verdict. A process that ended itself (V8 at its heap limit) is
 //   `memory`: the supervisor tells the two apart by how it died.
-// - On Cloudflare an App's builds share one warm isolate (one per App and
-//   release, so another App's builds never share its limits), and one of
-//   its heavy builds could get another of its pages kept as failed. A
-//   stop there is tried once more in a fresh isolate of the build's own,
-//   and only that is kept.
+// - On Cloudflare every App's builds share one warm isolate (one per
+//   release, as the type checker's and Ultracite's are), and one App's
+//   heavy build could get another App's page kept as failed. A stop there
+//   is tried once more in a fresh isolate of the build's own, and only
+//   that is kept.
 // - The input is made to stop the same way on Cloudflare and on-prem but
 //   is judged differently, so one path recompiles a page on every view
 //   at 60 s of CPU, or refuses a connector the other accepts. Both run
@@ -353,16 +353,11 @@ const loaderCall = async (
   await boundedInCore(async () => await callStub(entrypoint, method, args));
 
 /**
- * A program that runs warm in a named isolate (`startAppCompiler`), and
- * how it starts in a fresh one of a call's own. `whose` names the isolate
- * of one App's calls, for a program that keeps one per App.
+ * A program that runs warm in the one isolate of its release
+ * (`startAppCompiler`), and how it starts in a fresh one of a call's own.
  */
 interface WarmProgram {
-  readonly start: (
-    loader: KeptLoader,
-    assets: Fetcher,
-    whose?: string
-  ) => unknown;
+  readonly start: (loader: KeptLoader, assets: Fetcher) => unknown;
   readonly load: (loader: WorkerLoader, assets: Fetcher) => Promise<unknown>;
 }
 
@@ -415,27 +410,28 @@ const callsOf = (program: PlatformProgram): number =>
   isFresh(program) ? 1 : 2;
 
 /**
- * The runner in core's own Loader. On Cloudflare the compiler runs warm in
- * an isolate named for `whose` builds (`startAppCompiler`), so no other
- * App's builds share its limits; the App's own builds do, and one heavy
- * build beside another can stop both. Cloudflare unloads an isolate left
- * idle, so one per App costs only the Apps that build. Plain workerd
- * (tests and local development; on-prem builds on the sandbox host)
- * unloads no named isolate while the process runs and enforces no limits
- * of an isolate's: one per App there is a compiler of over 100 MB kept
- * for every App ever built, until the process runs out of heap, so every
- * App's builds share one. The type checker and Ultracite's lint each run
- * warm in one isolate per release that every App's calls share
- * (`startTypeChecker`, `startUltracite`). A stop in a warm isolate is
+ * The runner in core's own Loader. The compiler, the type checker and
+ * Ultracite's lint each run warm in one isolate per release that every
+ * App's calls share (`startAppCompiler`, `startTypeChecker`,
+ * `startUltracite`), on Cloudflare as on plain workerd (tests and local
+ * development; on-prem builds on the sandbox host). One per App was a
+ * Dynamic Worker per App billed each day it built, each started cold for
+ * its App's first build (the compiler's 15 MB read and oxc's WebAssembly
+ * compiled again); and plain workerd unloads no named isolate while the
+ * process runs, so one per App there is a compiler of over 100 MB kept
+ * for every App ever built. What a warm isolate keeps between calls is
+ * its program's own module state, which keeps nothing of an App's input
+ * (`programKey`). Every App's calls share its limits too, and one App's
+ * heavy build beside another's can stop both. A stop in a warm isolate is
  * tried once more in a fresh isolate of the call's own (`loadAppCompiler`,
  * `loadTypeChecker`), whose stop is the call's alone, and only that is
- * answered: a build is never kept as failed for what another did. The
- * connector builder runs in a fresh isolate per runner, so nothing one
+ * answered: a build is never kept as failed for what another App's did.
+ * The connector builder runs in a fresh isolate per runner, so nothing one
  * connector's files leave in memory is there for the next, and its stops
  * are its own already. The spec reader runs in a fresh isolate per call: a spec is
  * hostile input, and nothing one leaves is there for the next.
  */
-const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
+const inCore = (env: PlatformEnv): PlatformRunner => {
   let builder: ReturnType<typeof startConnectorBuilder> | undefined;
   const shared = async (
     { start, load }: WarmProgram,
@@ -446,11 +442,7 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
     await warmThenFresh(
       async () =>
         await loaderCall(
-          start(
-            quietLoader(env.LOADER),
-            env.ASSETS,
-            env.RUNTIME_PROFILE === "cloudflare" ? whose : undefined
-          ),
+          start(quietLoader(env.LOADER), env.ASSETS),
           method,
           args
         ),
@@ -622,17 +614,15 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
  *
  * | Program | Hosted (Cloudflare Loader) | On-prem (sandbox host) |
  * | --- | --- | --- |
- * | Compiler | warm, one isolate per App and release (`startAppCompiler`), several calls at once | one process per release, one call at a time |
+ * | Compiler | warm, one isolate per release, every App's builds, several at once (`startAppCompiler`) | one process per release, one call at a time |
  * | Type checker | warm, one isolate per release, every App's checks, several at once (`startTypeChecker`) | one process per release, one call at a time |
  * | Ultracite | warm, one isolate per release, several at once (`startUltracite`) | one process per release, one call at a time |
  * | Connector builder | fresh per runner (`startConnectorBuilder`) | fresh per call: none kept |
  * | Spec reader | fresh per call (`startSpecReader`) | fresh per call: none kept |
  *
- * Hosted keeps a compiler per App so that one App's builds never share
- * another's CPU and memory limits; on-prem a process serves one call at a
- * time, so each call's limits are its own already, and the compiler is
- * shared as the type checker and Ultracite are on both (and as the
- * compiler is in core off Cloudflare). A stop on a kept process is tried
+ * Hosted shares each warm isolate among every App's calls, and so its CPU
+ * and memory limits; on-prem a process serves one call at a time, so each
+ * call's limits are its own already. A stop on a kept process is tried
  * once more on a fresh one (`onHost`), as hosted tries a stop in its warm
  * isolate again in a fresh one. Stricter than hosted: no two calls ever
  * share a process at once; a process is kept only once core said its call
@@ -646,7 +636,8 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
  * and the release decide or what is keyed by content alone (the type
  * checker's kit index, checker.ts; Ultracite's oxc instance,
  * ultracite-worker.ts; the compiler's Tailwind readings and suggestions,
- * keyed by class name, classes.ts).
+ * keyed by class name, classes.ts, and the CSS of its latest builds, keyed
+ * by every class it was made for, worker.ts).
  */
 const programKey = async (
   program: PlatformProgram,
@@ -717,5 +708,5 @@ export const platformRunner = (
   whose: string
 ): PlatformRunner => {
   const host = sessionHost(env);
-  return host === undefined ? inCore(env, whose) : onHost(env, host, whose);
+  return host === undefined ? inCore(env) : onHost(env, host, whose);
 };

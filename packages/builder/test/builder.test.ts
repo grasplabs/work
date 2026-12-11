@@ -26,8 +26,10 @@ import {
   packageBuildEntries,
   packageBuildFiles,
   packageBuilderContract,
+  packageClassBytes,
   packageFileOf,
   packageManifestSchema,
+  stylesheetClassChars,
   packageTypesHeadSchema,
   tooLargeSentence,
   tooLargeTogetherSentence,
@@ -1134,7 +1136,7 @@ describe("the package builder", () => {
       await expect(runOf(app)).resolves.toStrictEqual(["mdi", "mdi", "hello"]);
     });
 
-    it("builds a page's stylesheets, one the App imports from a package and one a package's module imports, each its @imports inlined and the fonts and images it points at beside it, named by their bytes' SHA-256", async () => {
+    it("builds a page's stylesheets, one the App imports from a package and one a package's module imports, each its @imports inlined and the fonts and images it points at beside it, named by their bytes' SHA-256, with the classes each declares", async () => {
       // Bytes no text decoder keeps as they are.
       const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00, 0xfe]);
       const woff2 = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x80, 0x81]);
@@ -1154,13 +1156,16 @@ describe("the package builder", () => {
       );
       const { files, entries } = answer.manifest;
       const byAddress = new Map(files.map((file) => [file.address, file]));
-      const stylesheetOf = (entry: string): string => {
+      const sheetOf = (entry: string) => {
         const module = byAddress.get(entries[entry]?.file ?? "");
-        const sheet = (module?.imports ?? []).find(
-          (address) => byAddress.get(address)?.type === "css"
+        return byAddress.get(
+          (module?.imports ?? []).find(
+            (address) => byAddress.get(address)?.type === "css"
+          ) ?? ""
         );
-        return answer.code.get(sheet ?? "") ?? "";
       };
+      const stylesheetOf = (entry: string): string =>
+        answer.code.get(sheetOf(entry)?.address ?? "") ?? "";
       const pngName = packageAssetOf(sha256Hex(png), "png");
       const woff2Name = packageAssetOf(sha256Hex(woff2), "woff2");
 
@@ -1189,6 +1194,10 @@ describe("the package builder", () => {
         size: files.find(({ sha256: hash }) => hash === sha256Hex(png))?.size,
         subject: stylesheetOf("subject"),
         theme: stylesheetOf("subject/theme.css"),
+        classes: {
+          subject: sheetOf("subject")?.classes,
+          theme: sheetOf("subject/theme.css")?.classes,
+        },
         // A stylesheet loads what it points at; its module loads it.
         imports: files
           .filter(({ type }) => type === "css")
@@ -1198,6 +1207,7 @@ describe("the package builder", () => {
         size: png.byteLength,
         subject: `.base{color:red}.a{background:url("./${pngName}#part")}@font-face{font-family:F;src:url("./${woff2Name}")format("woff2")}.b{background:url("https://elsewhere.example/x.png")}.c{background:url("./missing.png")}`,
         theme: `.theme{background:url("./${pngName}")}`,
+        classes: { subject: ["base", "a", "b", "c"], theme: ["theme"] },
         imports: [1, 2],
       });
     });
@@ -1265,6 +1275,73 @@ describe("the package builder", () => {
       ).toBe(
         String.raw`.BgYpCG{content:"x BgYpCG"}.a{background:url("data:,$'$&$$")}.b{background:image-set("ng3zBa\"BgYpCG" 1x)}`
       );
+    });
+
+    it("names the classes a stylesheet declares as its parser reads them: in any part of a selector and any rule, escapes undone, each once, never a comment's, a string's or an attribute selector's, nor one a page can't write as a class", async () => {
+      const long = "l".repeat(stylesheetClassChars);
+      const answer = await built(
+        refusalApp({
+          "index.js": 'import "./style.css"; export const value = 1;',
+          "style.css": [
+            "/* .commented { color: red } */",
+            '.leaflet-container a:not(.leaflet-zoom-anim, .x\\:y) { color: red; content: ".in-a-string" }',
+            '[class~="by-attribute"] .ag-theme-alpine:is(.a .b) > .c:has(> .d):nth-child(2n of .e) { color: red }',
+            ".\\31 23, .é, .has\\ space { color: red }",
+            "@media (min-width: 1px) { .in-media { color: red } }",
+            "@supports (display: grid) { @layer kit { .in-layer { color: red } } }",
+            ".nest { color: red; & .nested { color: blue } }",
+            `.${long}, .${long}l { color: red }`,
+            ".leaflet-container { color: blue }",
+          ].join("\n"),
+        })
+      );
+      const sheets = answer.manifest.files.filter(({ type }) => type === "css");
+
+      expect(answer.refused).toStrictEqual({});
+      expect(sheets.map(({ classes }) => classes)).toStrictEqual([
+        [
+          "leaflet-container",
+          "leaflet-zoom-anim",
+          "x:y",
+          "ag-theme-alpine",
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "123",
+          "é",
+          "in-media",
+          "in-layer",
+          "nest",
+          "nested",
+          long,
+        ],
+      ]);
+    });
+
+    it("names a build's classes until they take what a manifest holds of them, leaving the rest out, and builds it", async () => {
+      // 30,000 classes of 6 characters, 9 bytes each as JSON with a comma:
+      // past what a manifest holds of them.
+      const names = Array.from(
+        { length: 30_000 },
+        (_, at) => `c${String(at).padStart(5, "0")}`
+      );
+      const answer = await built(
+        refusalApp({
+          "index.js": 'import "./many.css"; export const value = 1;',
+          "many.css": names.map((name) => `.${name}{color:red}`).join("\n"),
+        })
+      );
+      const sheet = answer.manifest.files.find(({ type }) => type === "css");
+
+      expect({
+        refused: answer.refused,
+        classes: sheet?.classes,
+      }).toStrictEqual({
+        refused: {},
+        classes: names.slice(0, Math.floor(packageClassBytes / 9)),
+      });
     });
 
     it("keeps a stylesheet's URL as written, `$` patterns and all, drops an `@import` of elsewhere written with spaces and tabs, and loads no stylesheet for a module whose stylesheets minify to nothing", async () => {

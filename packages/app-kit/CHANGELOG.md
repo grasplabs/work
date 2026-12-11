@@ -11,6 +11,16 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Only kit components are held to their look; a Page's own elements take any class and style
+
+Surface: e204e0d8bac13bf0
+
+- An App with an inline `style` on a kit component moves it to a layout class or an element around it: before `<Button style={{ marginTop: 4 }}>` → after `<Button className="mt-1">`. The build now refuses it (`design/no-restyle`, naming the component's variants), where only the lint before a proposal did (`react/forbid-component-props`). A `style` a spread hands it (`<Button {...props}>`) isn't read.
+- Behaviour: a Page's plain elements (`div`, `canvas`, `svg`), its own components and a package's take an inline `style` (`<div style={{ height: 320 }}>`), a value of their own (`w-[320px]`, `bg-[#0b3d2e]`) and Tailwind's palette (`bg-emerald-500`). Before, the lint refused every inline `style` (`react/forbid-dom-props`) and the build every `[…]` value (`design/no-arbitrary-values`) and palette colour (`design/no-raw-colors`), wherever it stood.
+- Behaviour: a class an approved package's stylesheet declares is no unknown class: once the Page imports the stylesheet (`import "leaflet/dist/leaflet.css"`), `className="leaflet-container"` builds. Before, it was refused (`design/no-unknown-classes`).
+- Behaviour: `Markdown` shows an image the text names as its words with its address beside them (`![scan](https://…/scan.png)` → `scan (https://…/scan.png)`), never loading it, as a Page's frame now loads images from any `https://` address. Before, it was an image the frame refused to load, shown as unavailable. A Page that shows an image of its own does so with `<img src="https://…">`.
+- Behaviour: the chart colours (`--chart-1` to `--chart-5`, `var(--color-chart-1)`) are five hues, light and dark, where they were five greys.
+
 ## A preview's live queries follow its new code at once
 
 Surface: e204e0d8bac13bf0

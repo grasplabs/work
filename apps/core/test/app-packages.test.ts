@@ -677,7 +677,7 @@ const shown = double("2");`),
     });
   });
 
-  it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs", async () => {
+  it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs, once per checker", async () => {
     const name = await typed();
     const fixture = await appWith(
       withPage(showing("const shown = 1;")),
@@ -714,9 +714,11 @@ const shown = double("2");`),
       return read;
     };
 
-    // A page that imports the package: its check reads the blob. Then a
-    // note beside it: every build and every check part kept, the gate
-    // reads the entry alone.
+    // A page that imports the package: its check reads the blob, at most
+    // once, and none where the checker kept it from a check of the same
+    // types before (the compiler's checker.ts `blobOf`). Then a note
+    // beside it: every build and every check part kept, the gate reads
+    // the entry alone.
     const checking = await readWriting({
       "src/routes/index.tsx":
         showing(`import { double } from ${JSON.stringify(name)};
@@ -725,7 +727,7 @@ const shown = double(2);`),
     });
     const cached = await readWriting({ "notes.md": "What the chart shows." });
 
-    expect({ checking: checking.blob > 0, cached }).toStrictEqual({
+    expect({ checking: checking.blob <= 1, cached }).toStrictEqual({
       checking: true,
       cached: { entry: 1, blob: 0 },
     });

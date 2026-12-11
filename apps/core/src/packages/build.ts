@@ -304,8 +304,12 @@ const latestModulesKey = async (
   );
 
 /**
- * Whether `manifest` is a build of what `imports` takes: the same entries,
- * each built, none refused, and each taking no name it lacks. Every name
+ * Whether `manifest` is a build of what `imports` takes: every entry it
+ * takes, each built, none refused, and each taking no name it lacks. More
+ * entries than it takes (an import dropped since) take nothing more of
+ * it: a build of App code loads only the files of the entries it imports
+ * (the compiler's `packageFilesFor`), and they are one build of the same
+ * graph, its singletons one copy, as a build of fewer would be. Every name
  * taken is among its exports, even of one built whole (`whole`): a name
  * an ES module gives through `export * from` a CommonJS one is in no
  * build's exports of it whole, yet a build of its names gives it. Its
@@ -315,7 +319,6 @@ const latestModulesKey = async (
  */
 const covers = (manifest: PackageManifest, imports: PackageImports): boolean =>
   Object.keys(manifest.refused).length === 0 &&
-  Object.keys(manifest.entries).length === Object.keys(imports).length &&
   Object.entries(imports).every(([entry, names]) => {
     const built = Object.hasOwn(manifest.entries, entry)
       ? manifest.entries[entry]
@@ -555,8 +558,8 @@ const packagesBuilt = async (
     return { approval, imports, key, line: kept.line };
   }
   // Nothing kept for exactly these: the graph's last build, where it
-  // covers them (a name added to an entry built whole, say). A refusal
-  // kept for exactly these is its object's to answer.
+  // covers them (a name added to an entry built whole, an import dropped,
+  // say). A refusal kept for exactly these is its object's to answer.
   const covering =
     kept === undefined
       ? await coveringBuild(env, graphHash, target, imports, version)

@@ -91,7 +91,8 @@ export const isDocsPath = (pathname: string): boolean =>
 /**
  * The policy of the document pages run in (page-frame.ts), for one
  * build, on the App's own address: App code nobody reviewed line by line,
- * so no network but its own address, and no script but `inline`, the hash
+ * so no network but its own address and the images, sounds and videos it
+ * shows from https addresses, and no script but `inline`, the hash
  * sources of the document's own inline scripts, and `directories`, the
  * directory of the build's App modules and the kit's, there: a source
  * ending in `/` matches every path under it, the App's directory holds one
@@ -131,12 +132,29 @@ export const isDocsPath = (pathname: string): boolean =>
  *   from `files`, the directory of the build's App modules, where its
  *   packages' stylesheets, and the files they and its modules point at,
  *   are served, each only as its type (page-frame.ts
- *   `packageAssetResponse`): from no other address, so a package's
- *   `url(https://…)`, or its `@import` of another site, loads nothing.
- *   Nothing to connect to but its own address (`'self'`: fetch,
+ *   `packageAssetResponse`): stylesheets and fonts from no other
+ *   address, so a package's `@import` of another site, or its font
+ *   there, loads nothing.
+ * - Images, sounds and videos from any `https:` address besides (never
+ *   plain `http:`): a page shows a picture where it is kept (a product's
+ *   photo, a person's avatar, a map's tiles), as any web page does,
+ *   rather than have every App copy it. It is a way out, taken knowingly:
+ *   the address a page loads reaches that site, so a page can put what it
+ *   read into one, as its `fetch` can't, and nothing records the
+ *   addresses it loads; a site that answers with CORS lets it read the
+ *   pixels back. Allowed over blocked, as the risk is bounded: what a
+ *   page holds is only what its person may read through its App's
+ *   functions (below), and the request carries nothing but its address,
+ *   no `Referer` (every answer at an App's address sends `no-referrer`,
+ *   `setSecurityHeaders`), so neither the App's address nor the code its
+ *   frame opened with leaves in one.
+ * - Nothing to connect to but its own address (`'self'`: fetch,
  *   WebSocket, beacons, EventSource), no frames, no form targets and no
  *   `<base>`. `Connection-Allowlist` (app-hosts.ts) holds it to its own
- *   origin in Chromium, WebRTC included.
+ *   origin and https addresses in Chromium, so the images, sounds and
+ *   videos above load there too, while plain `http:`, WebSockets and
+ *   WebRTC don't; what it fetches of an https address `connect-src`
+ *   refuses all the same.
  *
  * A sandboxed frame may still load another address in its own place. This
  * policy says nothing about that; Grasp's page's does (`frame-src`, the
@@ -168,7 +186,8 @@ export const isDocsPath = (pathname: string): boolean =>
  * connections and resources an admin granted the App
  * (page-delivery.ts). What this policy adds is that the code which runs
  * is the build core opened, and that nothing it writes leaves the frame
- * but through its App (a declared link opens as page-links.ts says).
+ * but through its App (a declared link opens as page-links.ts says) or in
+ * the address of an image, sound or video it shows (above).
  */
 export const pageFramePolicy = ({
   inline = [],
@@ -191,9 +210,9 @@ export const pageFramePolicy = ({
       ? [...inline, ...directories, "'wasm-unsafe-eval'"].join(" ")
       : "'none'",
     "style-src": from("data: 'unsafe-inline'"),
-    "img-src": from("data: blob:"),
+    "img-src": from("data: blob: https:"),
     "font-src": from("data:"),
-    "media-src": from("data: blob:"),
+    "media-src": from("data: blob: https:"),
     "connect-src": "'self'",
     "worker-src": runs ? ["blob:", ...directories].join(" ") : "'none'",
     "frame-src": "'none'",
