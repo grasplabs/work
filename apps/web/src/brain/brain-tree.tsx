@@ -21,20 +21,16 @@ import {
   TreeItemLabel as LabelPrimitive,
 } from "@ui-sdk/react/tree";
 import type { TreeItemData } from "@ui-sdk/react/tree";
+import { useEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { treeRowMarker } from "./brain-tree.stylex.ts";
 
-// The Brain's parts in the sidebar's Brain level, as #2503's library drew a
-// tree in the sidebar (`grasp/tree`, seated by the sidebar's group
-// content): rows the sidebar's own height, inset, gap, words and fills, a
-// branch's chevron in its icon's place (shown while the branch is open,
-// under a pointer and with the keys on it), a leaf beside only leaves with
-// its words in that seat, and the tree guide into each nested row. On UI
-// SDK's Tree, as the library's was: its keys, type-ahead and links. Damsko's
-// TreeView has no seat for the chevron and other row measures (the
-// registry gap "TreeView in the sidebar"), so the Brain level keeps the
-// reference's own.
+// The Brain's spaces in the sidebar's Brain level: single-line rows in the
+// sidebar's own ink and active card, a branch's chevron in its icon's seat,
+// and a single quiet straight vertical rail along each expanded branch's
+// children (no curved elbow hooks or multi-line wrapped walls). Long labels
+// stay on one line with a soft edge fade when they overflow.
 
 /** One item of the tree. */
 export interface TreeNode {
@@ -59,6 +55,7 @@ export interface TreeNode {
 
 const HOVER = media.hover;
 const COARSE = media.pointerCoarse;
+const FORCED = media.forcedColors;
 const chosen = ":is([data-selected], [data-current])";
 const BRANCH = ":is([data-branch])";
 const OPEN = ":is([data-branch][data-expanded])";
@@ -70,17 +67,6 @@ const ROW = size.controlSm;
 const INSET = size.sidebarRowInline;
 const GAP = size.sidebarRowGap;
 const ICON_GAP = size.sidebarIconGap;
-/** A child's icon stands under its parent's words. */
-const INDENT = `calc(${size.sidebarIcon} + ${size.sidebarIconGap})`;
-const LEAD = `calc(${INSET} + (var(--tree-level, 1) - 1) * ${INDENT})`;
-
-// The guide: a row's middle; the stem's column under the parent's chevron; the elbow, a space-3
-// round unless the indent is too short for it.
-const ROW_MIDDLE = `calc(${ROW} / 2)`;
-const ROW_MIDDLE_TOUCH = `calc(${size.treeViewRowTouch} / 2)`;
-const GUIDE_X = `calc(${INSET} + (var(--tree-level, 2) - 2) * ${INDENT} + ${size.iconSm} / 2 - ${size.treeViewGuide} / 2)`;
-const GUIDE_ELBOW = `min(${space["3"]}, calc(${INDENT} - ${space["1"]}))`;
-const guideLine = { default: colors.border, [media.forcedColors]: "GrayText" };
 const ring = `${size.ringWidth} solid ${colors.ring}`;
 
 const styles = stylex.create({
@@ -96,7 +82,7 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    color: colors.sidebarSecondaryForeground,
+    color: colors.sidebarForeground,
     listStyle: "none",
   },
   item: {
@@ -106,12 +92,25 @@ const styles = stylex.create({
     minWidth: 0,
     outline: "none",
   },
+  // Expanded children: a single quiet straight 1px vertical rail aligned under
+  // the parent branch's icon/chevron.
   group: {
     display: "flex",
     flexDirection: "column",
     gap: GAP,
-    margin: 0,
-    padding: 0,
+    marginBlockStart: GAP,
+    marginBlockEnd: space["1"],
+    marginInlineStart: `calc(${INSET} + ${size.iconSm} / 2)`,
+    marginInlineEnd: 0,
+    paddingBlock: 0,
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: 0,
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: {
+      default: colors.sidebarBorder,
+      [FORCED]: "GrayText",
+    },
     listStyle: "none",
   },
   row: {
@@ -124,20 +123,16 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minWidth: 0,
     minHeight: { default: ROW, [COARSE]: size.treeViewRowTouch },
-    paddingInlineStart: LEAD,
+    paddingInlineStart: INSET,
     paddingInlineEnd: INSET,
     borderRadius: radius.sidebarRowRadius,
     cornerShape: radius.shape,
     letterSpacing: size.sidebarTracking,
     color: {
-      default: colors.sidebarSecondaryForeground,
-      ":hover:not([data-selected], [data-current])": {
-        default: null,
-        [HOVER]: colors.sidebarForeground,
-      },
+      default: colors.sidebarForeground,
       [chosen]: {
         default: colors.sidebarForeground,
-        [media.forcedColors]: "HighlightText",
+        [FORCED]: "HighlightText",
       },
     },
     backgroundColor: {
@@ -146,19 +141,22 @@ const styles = stylex.create({
         default: null,
         [HOVER]: colors.sidebarHover,
       },
-      ":is([data-selected])": {
-        default: colors.treeViewBgSelected,
-        [media.forcedColors]: "Highlight",
+      [chosen]: {
+        default: colors.sidebarCard,
+        [FORCED]: "Highlight",
       },
-      ":is([data-current])": {
-        default: colors.sidebarAccent,
-        [media.forcedColors]: "Highlight",
+    },
+    boxShadow: {
+      default: "none",
+      [chosen]: {
+        default: `0 1px 2px ${colors.shadowColorSoft}`,
+        [FORCED]: "none",
       },
     },
     fontWeight: font.weightMedium,
     cursor: "pointer",
     userSelect: "none",
-    transitionProperty: "color, background-color",
+    transitionProperty: "color, background-color, box-shadow",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
     // The keyboard's ring on the row only, inside it, never round its children.
@@ -168,12 +166,27 @@ const styles = stylex.create({
     },
     outlineOffset: `calc(-1 * ${size.ringWidth})`,
   },
+  // Nested items sit slightly lighter and tighter beside the vertical rail.
+  nestedRow: {
+    minHeight: { default: size.controlXs, [COARSE]: size.treeViewRowTouch },
+    color: {
+      default: colors.sidebarSecondaryForeground,
+      ":hover:not([data-selected], [data-current])": {
+        default: null,
+        [HOVER]: colors.sidebarForeground,
+      },
+      [chosen]: {
+        default: colors.sidebarForeground,
+        [FORCED]: "HighlightText",
+      },
+    },
+  },
   // A branch's chevron, in its icon's place: shown while the branch is open, under a pointer, with
   // the keys on it, and always on a touch screen.
   chevron: {
     position: "absolute",
     insetBlock: 0,
-    insetInlineStart: LEAD,
+    insetInlineStart: INSET,
     zIndex: 1,
     display: "inline-flex",
     flexShrink: 0,
@@ -218,10 +231,22 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Single-line clipping with a soft edge fade only when the label overflows.
   words: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "0%",
     minWidth: 0,
-    overflowWrap: "anywhere",
-    paddingBlock: space["1"],
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "clip",
+    maskImage: {
+      default: "none",
+      ':is([data-fade="end"])':
+        "linear-gradient(to right, black calc(100% - 14px), transparent)",
+      ':is([data-fade="end"]):dir(rtl)':
+        "linear-gradient(to left, black calc(100% - 14px), transparent)",
+    },
   },
   link: {
     display: "flex",
@@ -240,74 +265,12 @@ const styles = stylex.create({
     gap: space["1"],
     flexShrink: 0,
     marginInlineStart: "auto",
-    color: colors.mutedForeground,
+    color: colors.sidebarSecondaryForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontWeight: font.weightNormal,
     letterSpacing: "normal",
     fontVariantNumeric: "tabular-nums",
-  },
-  guided: { position: "relative" },
-  guideStem: {
-    position: "absolute",
-    zIndex: 1,
-    insetInlineStart: GUIDE_X,
-    insetBlockStart: `calc(-1 * ${GAP})`,
-    height: {
-      default: `calc(${GAP} + ${ROW_MIDDLE} - ${GUIDE_ELBOW})`,
-      [COARSE]: `calc(${GAP} + ${ROW_MIDDLE_TOUCH} - ${GUIDE_ELBOW})`,
-    },
-    width: 0,
-    borderInlineStartWidth: size.treeViewGuide,
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: guideLine,
-    pointerEvents: "none",
-  },
-  guideStemOn: {
-    position: "absolute",
-    zIndex: 1,
-    insetInlineStart: GUIDE_X,
-    insetBlockStart: {
-      default: `calc(${ROW_MIDDLE} - ${GUIDE_ELBOW})`,
-      [COARSE]: `calc(${ROW_MIDDLE_TOUCH} - ${GUIDE_ELBOW})`,
-    },
-    insetBlockEnd: 0,
-    width: 0,
-    borderInlineStartWidth: size.treeViewGuide,
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: guideLine,
-    pointerEvents: "none",
-  },
-  guideBranch: {
-    position: "absolute",
-    zIndex: 1,
-    insetInlineStart: GUIDE_X,
-    insetBlockStart: {
-      default: `calc(${ROW_MIDDLE} - ${GUIDE_ELBOW})`,
-      [COARSE]: `calc(${ROW_MIDDLE_TOUCH} - ${GUIDE_ELBOW})`,
-    },
-    boxSizing: "border-box",
-    height: GUIDE_ELBOW,
-    // Short: from the parent's chevron to the child's seat.
-    width: `calc(${INDENT} - ${size.iconSm} / 2 - ${space["1"]} + ${size.treeViewGuide} / 2)`,
-    borderInlineStartWidth: size.treeViewGuide,
-    borderBlockEndWidth: size.treeViewGuide,
-    borderStyle: "solid",
-    borderColor: guideLine,
-    borderBlockStartColor: "transparent",
-    borderInlineEndColor: "transparent",
-    borderEndStartRadius: GUIDE_ELBOW,
-    pointerEvents: "none",
-  },
-  // Into the words of a leaf with no icon beside a branch: on through its empty seat.
-  guideBranchToWords: {
-    width: `calc(${INDENT} + ${size.iconSm} / 2 + ${ICON_GAP} - ${space["1"]} + ${size.treeViewGuide} / 2)`,
-  },
-  guideBranchCut: {
-    clipPath: {
-      default: `inset(0 0 0 ${size.treeViewGuide})`,
-      ":dir(rtl)": `inset(0 ${size.treeViewGuide} 0 0)`,
-    },
   },
 });
 
@@ -318,6 +281,37 @@ const toData = (nodes: TreeNode[]): TreeItemData[] =>
     label: node.label,
     ...(node.children ? { children: toData(node.children) } : {}),
   }));
+
+/** Single-line label that fades softly at its end only when it overflows. */
+const TreeLabel = ({ label }: { label: string }) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    let resized: ResizeObserver | undefined;
+    if (element !== null) {
+      const measure = () => {
+        const overflows = element.scrollWidth - element.clientWidth >= 1;
+        element.dataset.fade = overflows ? "end" : "none";
+        if (overflows) {
+          element.title = label;
+        } else {
+          element.removeAttribute("title");
+        }
+      };
+      measure();
+      resized = new ResizeObserver(measure);
+      resized.observe(element);
+    }
+    return () => {
+      resized?.disconnect();
+    };
+  }, [label]);
+  return (
+    <span ref={ref} {...stylex.props(styles.words)}>
+      {label}
+    </span>
+  );
+};
 
 /** A row's icon (or its empty seat), words and end; in the row's link when it leads somewhere. */
 const RowInside = ({
@@ -338,7 +332,7 @@ const RowInside = ({
           <span aria-hidden="true" {...stylex.props(styles.spacer)} />
         )
       )}
-      <span {...stylex.props(styles.words)}>{node.label}</span>
+      <TreeLabel label={node.label} />
       {node.end === undefined || node.end === null ? null : (
         <span {...stylex.props(styles.end)}>{node.end}</span>
       )}
@@ -371,24 +365,6 @@ const handleTreeKeyDown = (event: KeyboardEvent<HTMLElement>) => {
   }
 };
 
-/** The guide into a nested row: a stem down from the parent, its elbow, and on to the next. */
-const Guide = ({ last, toWords }: { last: boolean; toWords: boolean }) => (
-  <>
-    <span aria-hidden="true" {...stylex.props(styles.guideStem)} />
-    <span
-      aria-hidden="true"
-      {...stylex.props(
-        styles.guideBranch,
-        toWords && styles.guideBranchToWords,
-        !last && styles.guideBranchCut
-      )}
-    />
-    {last ? null : (
-      <span aria-hidden="true" {...stylex.props(styles.guideStemOn)} />
-    )}
-  </>
-);
-
 /** A level's items, each a row and, for a branch, its children under it. */
 const Items = ({
   nodes,
@@ -397,28 +373,28 @@ const Items = ({
   nodes: TreeNode[];
   nested?: boolean;
 }) =>
-  nodes.map((node, index) => {
-    const branch = node.children !== undefined;
+  nodes.map((node) => {
+    const branch = node.children !== undefined && node.children.length > 0;
     // A leaf with no icon among leaves only: its words take the icon's seat.
     const seatless =
       nested &&
       node.icon === undefined &&
-      !nodes.some((each) => each.children !== undefined);
+      !nodes.some((each) => (each.children?.length ?? 0) > 0);
     return (
       <ItemPrimitive
         branch={branch || undefined}
         key={node.value}
         label={node.label}
         value={node.value}
-        {...stylex.props(styles.item, nested && styles.guided)}
+        {...stylex.props(styles.item)}
       >
-        {nested ? (
-          <Guide
-            last={index === nodes.length - 1}
-            toWords={node.icon === undefined && !branch && !seatless}
-          />
-        ) : null}
-        <LabelPrimitive {...stylex.props(treeRowMarker, styles.row)}>
+        <LabelPrimitive
+          {...stylex.props(
+            treeRowMarker,
+            styles.row,
+            nested && styles.nestedRow
+          )}
+        >
           {branch ? (
             <IndicatorPrimitive
               render={(props: Record<string, unknown>) => (
@@ -439,7 +415,7 @@ const Items = ({
     );
   });
 
-/** The Brain's parts as the sidebar's tree: the part or note open is current, every part open at first. */
+/** The Brain's parts as the sidebar's tree: the part or note open is current. */
 export const BrainTree = ({
   items,
   current,

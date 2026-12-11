@@ -378,6 +378,7 @@ export const Alert = ({
             variant="ghost"
             size="icon-xs"
             aria-label={words.close}
+            tooltip={false}
             onClick={(event) => {
               const alert =
                 event.currentTarget.closest<HTMLElement>("[data-slot=alert]");

@@ -118,6 +118,8 @@ import { Input } from "./input";
 import type { InputProps } from "./input";
 import { Sheet, SheetContent } from "./sheet";
 import {
+  sidebarLevelBackMarker,
+  sidebarLevelSegmentMarker,
   sidebarMarker,
   sidebarMenuItemMarker,
   sidebarWrapperMarker,
@@ -184,11 +186,52 @@ const asideWidth = (rail: string) => ({
   ':is([data-state="collapsed"][data-collapsible="icon"])': rail,
 });
 // A row's room at its end, for an action or a badge beside it while its words show; on the rail,
-// `railed`.
+// `railed`. A hover-only action (⋯) takes no room at rest — the title runs all the way to the end
+// and only makes room for ⋯ while the row is hovered, focused, has its menu open, or on touch. A
+// pinned row keeps its pin's room at rest, and room for the pin and ⋯ side by side while ⋯ shows.
+const ACTION_ROOM = `calc(${ACTION} + ${space["2"]})`;
+const PIN_AND_ACTION_ROOM = `calc(2 * ${ACTION} + ${space["2"]})`;
+const PINNED = "> [data-slot=sidebar-row-pinned]";
+const HOVER_ACTION =
+  "~ [data-slot=sidebar-menu-action][data-show-on-hover=true]";
 const endRoom = (railed: string | number) => ({
   default: size.sidebarRowInline,
-  ":has(~ [data-slot=sidebar-menu-action], ~ [data-slot=sidebar-menu-badge])": {
-    default: `calc(${ACTION} + ${space["2"]})`,
+  [`:has(${HOVER_ACTION}):not(:has(${PINNED}))`]: {
+    default: size.sidebarRowInline,
+    [COARSE]: ACTION_ROOM,
+    [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
+      default: null,
+      [HOVER]: ACTION_ROOM,
+    },
+    [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: ACTION_ROOM,
+    [stylex.when.ancestor(
+      ":has([data-slot=sidebar-menu-action][aria-expanded=true])",
+      sidebarMenuItemMarker
+    )]: ACTION_ROOM,
+    [onRail()]: railed,
+  },
+  [`:has(${PINNED}):has(${HOVER_ACTION})`]: {
+    default: ACTION_ROOM,
+    [COARSE]: PIN_AND_ACTION_ROOM,
+    [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
+      default: null,
+      [HOVER]: PIN_AND_ACTION_ROOM,
+    },
+    [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]:
+      PIN_AND_ACTION_ROOM,
+    [stylex.when.ancestor(
+      ":has([data-slot=sidebar-menu-action][aria-expanded=true])",
+      sidebarMenuItemMarker
+    )]: PIN_AND_ACTION_ROOM,
+    [onRail()]: railed,
+  },
+  ":has(~ [data-slot=sidebar-menu-badge], ~ [data-slot=sidebar-menu-action]:not([data-show-on-hover=true]), > [data-slot=sidebar-row-working], > [data-slot=sidebar-row-unread])":
+    {
+      default: ACTION_ROOM,
+      [onRail()]: railed,
+    },
+  [`:has(${PINNED}):not(:has(${HOVER_ACTION}))`]: {
+    default: ACTION_ROOM,
     [onRail()]: railed,
   },
   [onRail()]: railed,
@@ -423,7 +466,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
-    gap: space["2"],
+    gap: space["4"],
     minHeight: 0,
     paddingBlockStart: {
       default: space["2"],
@@ -455,17 +498,17 @@ const styles = stylex.create({
     minWidth: 0,
     paddingInline: space["2"],
   },
-  // The small label over a group's menu, its words low in its row, nearer the rows they name;
-  // folded to its icons, it gives its room up.
+  // The small label over a group's menu, the gap between groups the room above it, its words near
+  // the rows they name; folded to its icons, it gives its room up.
   groupLabel: {
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
-    gap: space["1"],
+    gap: space["2"],
     boxSizing: "border-box",
     width: "100%",
     margin: 0,
-    paddingBlockStart: space["2"],
+    paddingBlockStart: 0,
     paddingBlockEnd: space["1"],
     paddingInline: size.sidebarRowInline,
     borderWidth: 0,
@@ -495,7 +538,7 @@ const styles = stylex.create({
     },
     marginBlockStart: {
       default: 0,
-      [onRail()]: `calc(-1 * (${font.textXsLine} + ${space["2"]} + ${space["1"]}))`,
+      [onRail()]: `calc(-1 * (${font.textXsLine} + ${space["1"]}))`,
     },
     transitionProperty: "margin-block-start, opacity",
     transitionDuration: motionVars.sidebarFold,
@@ -540,8 +583,8 @@ const styles = stylex.create({
     insetBlockStart: `calc((${ROW} - ${ACTION}) / 2)`,
     insetInlineEnd: `calc(${space["2"]} + (${ROW} - ${ACTION}) / 2)`,
   },
-  // A row's action: a space-1 from the row's end; in the ink while its row is pointed at or holds
-  // focus, or its menu is open; filled only under the pointer itself, as the original's dots.
+  // A row's action: a space-1 from the row's end; quiet while its row is pointed at, darkening
+  // just the three dots on direct hover, focus, or when its menu is open — with no box behind them.
   menuAction: {
     insetBlockStart: {
       default: `calc((${ROW} - ${ACTION}) / 2)`,
@@ -551,18 +594,10 @@ const styles = stylex.create({
     color: {
       default: colors.sidebarSecondaryForeground,
       [HOVER]: { default: null, ":hover": colors.foreground },
-      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
-        default: null,
-        [HOVER]: colors.foreground,
-      },
-      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]:
-        colors.foreground,
+      ":focus-visible": colors.foreground,
       ":is([aria-expanded=true])": colors.foreground,
     },
-    backgroundColor: {
-      default: "transparent",
-      [HOVER]: { default: null, ":hover": colors.accent },
-    },
+    backgroundColor: "transparent",
   },
   // Shown while the pointer is on its row, focus is in the row or its menu is open; on a touch
   // screen, always.
@@ -632,7 +667,7 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     overflow: "hidden",
     color: {
-      default: colors.sidebarSecondaryForeground,
+      default: colors.sidebarForeground,
       [HOVER]: { default: null, ":hover": colors.sidebarForeground },
       [rowWithAction()]: { default: null, [HOVER]: colors.sidebarForeground },
       [rowMenuOpen()]: colors.sidebarForeground,
@@ -758,16 +793,24 @@ const styles = stylex.create({
     borderRadius: radius.full,
     // A circle, as the original drew it: the rows' squircle does not reach it.
     cornerShape: "round",
+    color: {
+      default: colors.sidebarSecondaryForeground,
+      [HOVER]: { default: null, ":hover": colors.sidebarForeground },
+    },
   },
-  // The page you are on: ink laid flat over the ground, the words in the ink read first. In forced
-  // colours a border marks it.
+  // The page you are on: a borderless white card with a soft lift (no border ring), the words in
+  // the sidebar's full ink. In forced colours a border marks it.
   active: {
     color: colors.sidebarForeground,
-    backgroundColor: colors.sidebarAccent,
+    backgroundColor: colors.sidebarCard,
+    boxShadow: {
+      default: `0 1px 2px ${colors.shadowColorSoft}`,
+      [FORCED]: "none",
+    },
     borderColor: { default: "transparent", [FORCED]: "Highlight" },
   },
 
-  // A count at a row's end, quiet, never pressed.
+  // A count at a row's end, quiet, never pressed: its figures alone, no pill round them.
   badge: {
     position: "absolute",
     insetBlockStart: {
@@ -784,12 +827,10 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minWidth: font.textXsLine,
     height: BADGE,
-    paddingInline: size.sidebarCountInline,
-    borderWidth: size.hairline,
-    borderStyle: "solid",
-    borderColor: { default: colors.sidebarBorder, [FORCED]: "CanvasText" },
-    borderRadius: radius.full,
-    backgroundColor: colors.sidebarCard,
+    paddingInline: space["1"],
+    borderWidth: 0,
+    borderColor: "transparent",
+    backgroundColor: "transparent",
     color: colors.sidebarSecondaryForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -905,7 +946,7 @@ const styles = stylex.create({
     textDecoration: "none",
     whiteSpace: "nowrap",
     backgroundColor: "transparent",
-    transitionProperty: "color, background-color",
+    transitionProperty: "color, background-color, opacity",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
@@ -917,25 +958,81 @@ const styles = stylex.create({
       [HOVER]: { default: "transparent", ":hover": colors.sidebarHover },
     },
   },
-  // The way back: its chevron alone, centred on the rows' icon column, in a row's corners.
+  // The way back: compact chevron at rest, smoothly expanding to show its label on hover or focus.
   levelBack: {
     justifyContent: "center",
     flexShrink: 0,
-    width: { default: ACTION, [COARSE]: size.tapTarget, [onRail()]: ROW },
+    minWidth: { default: ACTION, [COARSE]: size.tapTarget, [onRail()]: ROW },
+    width: { default: "auto", [onRail()]: ROW },
     marginInline: { default: 0, [onRail()]: SQUARE_MARGIN },
+    paddingInlineStart: {
+      default: space["1"],
+      [onRail()]: 0,
+    },
+    paddingInlineEnd: {
+      default: space["1"],
+      [HOVER]: { default: space["1"], ":hover": space["2"] },
+      ":focus-visible": space["2"],
+      [onRail()]: 0,
+    },
+    gap: {
+      default: 0,
+      [HOVER]: { default: 0, ":hover": space["1"] },
+      ":focus-visible": space["1"],
+      [onRail()]: 0,
+    },
     borderRadius: radius.sidebarRowRadius,
     cornerShape: radius.shape,
+    overflow: "hidden",
     color: {
       default: colors.sidebarSecondaryForeground,
       [HOVER]: {
         default: colors.sidebarSecondaryForeground,
         ":hover": colors.sidebarForeground,
       },
+      ":focus-visible": colors.sidebarForeground,
       [FORCED]: "LinkText",
     },
+    transitionProperty: "color, background-color, padding, gap",
+    transitionDuration: {
+      default: duration.mark,
+      [media.reducedMotion]: "0s",
+    },
+    transitionTimingFunction: duration.ease,
+  },
+  // Back's word: hidden at rest, revealed cleanly when Back is hovered or focused.
+  levelBackWord: {
+    display: { default: "inline-block", [onRail()]: "none" },
+    maxWidth: {
+      default: 0,
+      [stylex.when.ancestor(":hover", sidebarLevelBackMarker)]: {
+        default: 0,
+        [HOVER]: "4.5rem",
+      },
+      [stylex.when.ancestor(":focus-visible", sidebarLevelBackMarker)]:
+        "4.5rem",
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover", sidebarLevelBackMarker)]: {
+        default: 0,
+        [HOVER]: 1,
+      },
+      [stylex.when.ancestor(":focus-visible", sidebarLevelBackMarker)]: 1,
+    },
+    overflow: "hidden",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    transitionProperty: "max-width, opacity",
+    transitionDuration: {
+      default: `${duration.mark}, ${duration.hover}`,
+      [media.reducedMotion]: "0s",
+    },
+    transitionTimingFunction: duration.ease,
   },
   // A level's name: a heading, holding its icon and words, and with `asChild` the link to the
-  // level's own first page. Folded to its icons, its icon alone in a row's square.
+  // level's own first page. Dims quietly while Back expands.
   levelTitle: {
     display: "flex",
     flexGrow: { default: 1, [onRail()]: 0 },
@@ -945,6 +1042,23 @@ const styles = stylex.create({
     marginInline: { default: 0, [onRail()]: SQUARE_MARGIN },
     fontSize: "inherit",
     fontWeight: "inherit",
+    opacity: {
+      default: 1,
+      [stylex.when.ancestor(
+        ':has([data-slot="sidebar-level-back"]:hover)',
+        sidebarLevelSegmentMarker
+      )]: {
+        default: 1,
+        [HOVER]: 0.45,
+      },
+      [stylex.when.ancestor(
+        ':has([data-slot="sidebar-level-back"]:focus-visible)',
+        sidebarLevelSegmentMarker
+      )]: 0.45,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
   },
   levelHome: {
     flexGrow: 1,
@@ -2155,6 +2269,7 @@ export const SidebarMenuAction = ({
   drawn("button", asChild, children, asButton(asChild, rest), {
     "data-slot": "sidebar-menu-action",
     "data-sidebar": "menu-action",
+    "data-show-on-hover": showOnHover ? "true" : undefined,
     ...stylex.props(
       styles.action,
       styles.menuAction,
@@ -2494,7 +2609,7 @@ export const SidebarLevelHeader = ({
     {...rest}
     data-slot="sidebar-level-header"
     data-sidebar="level-header"
-    {...stylex.props(styles.levelHeader, style)}
+    {...stylex.props(styles.levelHeader, sidebarLevelSegmentMarker, style)}
   >
     <LevelHeaderContext value>{children}</LevelHeaderContext>
   </div>
@@ -2631,6 +2746,7 @@ export const SidebarLevelTrigger = ({
         styles.levelPart,
         styles.levelPress,
         styles.levelBack,
+        sidebarLevelBackMarker,
         focusRingInset,
         style
       ),
@@ -2639,7 +2755,12 @@ export const SidebarLevelTrigger = ({
         listOf(slot.children).length > 0 ? (
           slot.children
         ) : (
-          <Icon icon={ChevronLeftIcon} />
+          <>
+            <Icon icon={ChevronLeftIcon} />
+            <span aria-hidden="true" {...stylex.props(styles.levelBackWord)}>
+              {label}
+            </span>
+          </>
         ),
     }),
     slot.render

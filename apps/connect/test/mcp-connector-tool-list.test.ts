@@ -289,11 +289,10 @@ describe("a connector's tool list", () => {
           : undefined;
       // The admin blocks it while connect waits for the list.
       if (rpc?.method === "tools/list") {
-        await exports.default.blockConnectorTool({
+        await exports.default.blockConnectorTools({
           person: admin(),
           connector,
-          tool: "list_issues",
-          blocked: true,
+          changes: [{ tool: "list_issues", blocked: true }],
         });
       }
       if (serve === undefined) {
@@ -347,21 +346,19 @@ describe("a connector's tool list", () => {
       // list is read.
       if (blocking && rpc?.method === "tools/list") {
         blocking = false;
-        await exports.default.blockConnectorTool({
+        await exports.default.blockConnectorTools({
           person: admin(),
           connector,
-          tool: "save_issue",
-          blocked: true,
+          changes: [{ tool: "save_issue", blocked: true }],
         });
       }
       return await serve(request);
     });
     const refused = await outcome(callAs(app, save));
-    await exports.default.blockConnectorTool({
+    await exports.default.blockConnectorTools({
       person: admin(),
       connector,
-      tool: "save_issue",
-      blocked: false,
+      changes: [{ tool: "save_issue", blocked: false }],
     });
     const again = await outcome(callAs(app, save));
 
@@ -395,11 +392,10 @@ describe("a tool an admin blocked", () => {
     const { connector, connectionId, agent } = await connected();
     const ada = admin();
     const block = async (blocked: boolean) => {
-      await exports.default.blockConnectorTool({
+      await exports.default.blockConnectorTools({
         person: ada,
         connector,
-        tool: "list_issues",
-        blocked,
+        changes: [{ tool: "list_issues", blocked }],
       });
     };
     await block(true);
@@ -432,7 +428,7 @@ describe("a tool an admin blocked", () => {
       connector,
     });
     const listIssues = seen.find(({ name }) => name === "list_issues");
-    const blockedEvents = await recorded("connector.tool.blocked");
+    const blockedEvents = await recorded("connector.tool_blocks.changed");
     await block(false);
     const after = await callAs(agent, {
       connectionId,
@@ -457,7 +453,7 @@ describe("a tool an admin blocked", () => {
       },
       after: after.output.includes("ENG-1"),
       blocked: blockedEvents.length,
-      unblocked: await recorded("connector.tool.unblocked"),
+      changes: await recorded("connector.tool_blocks.changed"),
     }).toStrictEqual({
       refused: "connect.tool_blocked",
       refusedStale: "connect.tool_blocked",
@@ -470,12 +466,31 @@ describe("a tool an admin blocked", () => {
       shape: "connect.action_not_found",
       seen: { class: "read-company", blocked: true, described: true },
       after: true,
+      // Blocked twice, recorded once: the second changed nothing.
       blocked: 1,
-      unblocked: [
+      changes: [
         {
           actor: { type: "person", userId: ada.userId },
           target: undefined,
-          detail: { connector, tool: "list_issues", outcome: "ok" },
+          detail: {
+            connector,
+            outcome: "ok",
+            blocked: 1,
+            unblocked: 0,
+            // The choice its connection held of it.
+            choicesCleared: 1,
+          },
+        },
+        {
+          actor: { type: "person", userId: ada.userId },
+          target: undefined,
+          detail: {
+            connector,
+            outcome: "ok",
+            blocked: 0,
+            unblocked: 1,
+            choicesCleared: 0,
+          },
         },
       ],
     });
@@ -483,11 +498,10 @@ describe("a tool an admin blocked", () => {
 
   it("can be blocked before its server lists it, and is then never offered", async () => {
     const { connector, connectionId, agent } = await connected();
-    await exports.default.blockConnectorTool({
+    await exports.default.blockConnectorTools({
       person: admin(),
       connector,
-      tool: "get_status",
-      blocked: true,
+      changes: [{ tool: "get_status", blocked: true }],
     });
     const before = await exports.default.connectorTools({
       person: admin(),
@@ -518,12 +532,80 @@ describe("a tool an admin blocked", () => {
     });
   });
 
+  it("blocks some tools and lets others through at once, recorded once with how many of each", async () => {
+    const { connector } = await connected();
+    const ada = admin();
+    const blockAll = async (
+      changes: readonly { tool: string; blocked: boolean }[]
+    ) =>
+      await outcome(
+        exports.default.blockConnectorTools({
+          person: ada,
+          connector,
+          changes: [...changes],
+        })
+      );
+    const earlier = await recorded("connector.tool_blocks.changed");
+    const first = await blockAll([
+      { tool: "list_issues", blocked: true },
+      { tool: "save_issue", blocked: true },
+    ]);
+    // One already blocked, one let through, one not listed yet.
+    const mixed = await blockAll([
+      { tool: "list_issues", blocked: true },
+      { tool: "save_issue", blocked: false },
+      { tool: "get_status", blocked: true },
+    ]);
+    // Nothing it asks changes anything: nothing recorded.
+    const unchanged = await blockAll([
+      { tool: "list_issues", blocked: true },
+      { tool: "save_issue", blocked: false },
+    ]);
+    const seen = await exports.default.connectorTools({
+      person: ada,
+      connector,
+    });
+    const changes = await recorded("connector.tool_blocks.changed");
+
+    expect({
+      outcomes: { first, mixed, unchanged },
+      blocked: seen
+        .filter(({ blocked }) => blocked)
+        .map(({ name }) => name)
+        .toSorted(),
+      recorded: changes.slice(earlier.length).map(({ detail }) => detail),
+    }).toStrictEqual({
+      outcomes: { first: "ok", mixed: "ok", unchanged: "ok" },
+      blocked: ["get_status", "list_issues"],
+      recorded: [
+        {
+          connector,
+          outcome: "ok",
+          blocked: 2,
+          unblocked: 0,
+          // The choice its connection held of `list_issues`.
+          choicesCleared: 1,
+        },
+        {
+          connector,
+          outcome: "ok",
+          blocked: 1,
+          unblocked: 1,
+          choicesCleared: 0,
+        },
+      ],
+    });
+  });
+
   it("is blocked only by an admin, and the tools are read only by an admin", async () => {
     const { connector } = await connected();
-    const request = { connector, tool: "list_issues", blocked: true };
+    const request = {
+      connector,
+      changes: [{ tool: "list_issues", blocked: true }],
+    };
     const block = async (changes: object) =>
       await outcome(
-        exports.default.blockConnectorTool({
+        exports.default.blockConnectorTools({
           ...request,
           person: admin(),
           ...changes,
@@ -531,24 +613,49 @@ describe("a tool an admin blocked", () => {
       );
     const member = await block({ person: someone() });
     const unknown = await block({ connector: `mcp_${"0".repeat(32)}` });
-    const bad = await block({ tool: "list issues" });
+    const bad = await block({
+      changes: [{ tool: "list issues", blocked: true }],
+    });
+    const none = await block({ changes: [] });
+    const twice = await block({
+      changes: [
+        { tool: "list_issues", blocked: true },
+        { tool: "list_issues", blocked: false },
+      ],
+    });
     const memberReads = await outcome(
       exports.default.connectorTools({ person: someone(), connector })
     );
-    const attempts = await recorded("connector.tool.blocked");
+    const recordedNow = await recorded("connector.tool_blocks.changed");
+    const attempts = recordedNow.filter(
+      ({ detail }) => detail?.connector === connector
+    );
 
     expect({
       member,
       unknown,
       bad,
+      none,
+      twice,
       memberReads,
-      done: attempts.filter(({ detail }) => detail?.outcome === "ok").length,
+      recorded: attempts.map(({ detail }) => detail),
     }).toStrictEqual({
       member: "role.forbidden",
       unknown: "connect.catalog_entry_not_found",
       bad: "connection.invalid",
+      none: "connection.invalid",
+      twice: "connection.invalid",
       memberReads: "role.forbidden",
-      done: 0,
+      // The member's refusal, once, with how many they asked for.
+      recorded: [
+        {
+          connector,
+          outcome: "refused",
+          reason: "role.forbidden",
+          blocked: 1,
+          unblocked: 0,
+        },
+      ],
     });
   });
 });

@@ -24794,3 +24794,931 @@ msgstr "Zoomen naar passend"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zürich"
+
+#: src/brain/brain-atlas.ts
+msgid "{conversations, plural, one {# conversation} other {# conversations}}"
+msgstr "{conversations, plural, one {# gesprek} other {# gesprekken}}"
+
+#: src/brain/brain.ts
+msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
+msgstr "{count, plural, one {# medewerker geïnterviewd} other {# medewerkers geïnterviewd}}"
+
+#: src/brain/activity-page.tsx
+msgid "{count, plural, one {# interview in week {week}} other {# interviews in week {week}}}"
+msgstr "{count, plural, one {# interview in week {week}} other {# interviews in week {week}}}"
+
+#: src/brain/thinking/use-thinking.ts
+msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
+msgstr "{count, plural, one {De uren van # workflow optellen} other {De uren van # workflows optellen}}"
+
+#: src/connections/app/words.ts
+msgid "{count, plural, one {Connected account} other {Connected accounts}}"
+msgstr "{count, plural, one {Gekoppeld account} other {Gekoppelde accounts}}"
+
+#: src/connections/app/words.ts
+msgid "{count, plural, one {Fine-tune # action} other {Fine-tune # actions}}"
+msgstr "{count, plural, one {# actie fijnafstemmen} other {# acties fijnafstemmen}}"
+
+#: src/brain/thinking/use-thinking.ts
+msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
+msgstr "{count, plural, one {# workflow lezen} other {# workflows lezen}}"
+
+#: src/brain/brain-atlas.ts
+msgid "{documents, plural, one {# document} other {# documents}}"
+msgstr "{documents, plural, one {# document} other {# documenten}}"
+
+#: src/brain/brain.ts
+msgid "{gaps, plural, one {# gap} other {# gaps}}"
+msgstr "{gaps, plural, one {# leemte} other {# leemtes}}"
+
+#: src/brain/brain-atlas.ts
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# doel} other {# doelen}}"
+
+#: src/brain/brain-atlas.ts
+msgid "{name} is invited but not interviewed yet."
+msgstr "{name} is uitgenodigd, maar nog niet geïnterviewd."
+
+#: src/brain/brain-atlas.ts
+msgid "{name} is named, but not seen in use yet."
+msgstr "{name} wordt genoemd, maar is nog niet in gebruik gezien."
+
+#: src/brain/region-marks.tsx
+msgid "{open, plural, one {# open question} other {# open questions}}"
+msgstr "{open, plural, one {# open vraag} other {# open vragen}}"
+
+#: src/brain/brain-section.tsx
+msgid "{open} still open"
+msgstr "{open} nog open"
+
+#: src/brain/activity-page.tsx
+msgid "{owner}: “{answer}”"
+msgstr "{owner}: ‘{answer}’"
+
+#: src/brain/activity-page.tsx
+msgid "{people, plural, one {{team}: # person} other {{team}: # people}}"
+msgstr "{people, plural, one {{team}: # persoon} other {{team}: # personen}}"
+
+#: src/connections/connector-information.tsx
+msgid "{records, plural, one {# record · {date}} other {# records · {date}}}"
+msgstr "{records, plural, one {# record · {date}} other {# records · {date}}}"
+
+#: src/connections/connector-row.tsx
+msgid "{rest, plural, one {# more} other {# more}}"
+msgstr "{rest, plural, one {# meer} other {# meer}}"
+
+#: src/brain/brain-atlas.ts
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# team} other {# teams}}"
+
+#: src/brain/brain.ts
+msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
+msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# uitspraak} other {# uitspraken}}, {candidates, plural, one {# workflow} other {# workflows}}"
+
+#: src/brain/brain-atlas.ts
+msgid "{uninterviewed} of {total} not interviewed yet"
+msgstr "{uninterviewed} van {total} nog niet geïnterviewd"
+
+#: src/brain/brain-atlas.ts
+msgid "{unnamed} of {total} seen in use, never named"
+msgstr "{unnamed} van {total} in gebruik gezien, nooit genoemd"
+
+#: src/brain/brain-atlas.ts
+msgid "{unseen} of {total} named, not seen in use"
+msgstr "{unseen} van {total} genoemd, niet in gebruik gezien"
+
+#: src/brain/brain-atlas.ts
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# stuk werk} other {# stukken werk}}"
+
+#: src/connections/connector-information.tsx
+msgctxt "who an app's connection is for"
+msgid "Access"
+msgstr "Toegang"
+
+#: src/brain/activity-page.tsx
+#: src/brain/brain-pending.tsx
+#: src/brain/brain-section.tsx
+#: src/routes/_shell.brain.tsx
+msgctxt "the brain's log"
+msgid "Activity"
+msgstr "Activiteit"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "add a connector or request one"
+msgid "Add"
+msgstr "Toevoegen"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Add connector by URL"
+msgstr "Connector toevoegen via URL"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "all connectors"
+msgid "All"
+msgstr "Alle"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "All connectors"
+msgstr "Alle connectoren"
+
+#: src/connections/app/words.ts
+msgid "Allow {name}"
+msgstr "{name} toestaan"
+
+#: src/connections/app/words.ts
+msgid "Allow team members to connect their own {app} account."
+msgstr "Laat teamleden hun eigen {app}-account koppelen."
+
+#: src/connections/connector-row.tsx
+msgid "An admin connects this for the company."
+msgstr "Een admin koppelt dit voor het bedrijf."
+
+#: src/error-words.ts
+msgid "An admin hasn't approved this version of the App to use its data yet."
+msgstr "Een beheerder heeft deze versie van de app nog niet goedgekeurd om zijn gegevens te gebruiken."
+
+#: src/pages/frame-failure.tsx
+msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
+msgstr "Een beheerder heeft deze versie van de app uitgezet, dus de pagina is gestopt. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
+
+#: src/error-words.ts
+msgid "An admin turned off this version of the App."
+msgstr "Een beheerder heeft deze versie van de app uitgezet."
+
+#: src/pages/frame-failure.tsx
+msgid "An admin turned off this version of the App. Someone who builds it can publish another version from History."
+msgstr "Een beheerder heeft deze versie van de app uitgezet. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
+
+#: src/error-words.ts
+msgid "An admin turned off this version of the App. Someone who builds it can publish another version."
+msgstr "Een beheerder heeft deze versie van de app uitgezet. Iemand die de app bouwt, kan een andere versie publiceren."
+
+#: src/brain/activity-page.tsx
+msgid "Answered: {title}"
+msgstr "Beantwoord: {title}"
+
+#: src/inbox/request-details.tsx
+msgid "as {binding}"
+msgstr "als {binding}"
+
+#: src/brain/activity-page.tsx
+msgctxt "a question of the brain"
+msgid "Ask"
+msgstr "Vragen"
+
+#: src/connections/connector-hero.tsx
+msgid "Ask Grasp with {app}"
+msgstr "Vraag het Grasp met {app}"
+
+#: src/connections/app/words.ts
+msgid "ask in chat first"
+msgstr "vragen eerst in de chat"
+
+#: src/brain/activity-page.tsx
+msgid "Asked: {title}"
+msgstr "Gevraagd: {title}"
+
+#: src/brain/activity-page.tsx
+msgid "Asking failed: {reason}"
+msgstr "Vragen is mislukt: {reason}"
+
+#: src/connections/app-page.tsx
+msgid "Back to {name}"
+msgstr "Terug naar {name}"
+
+#: src/connections/app/words.ts
+msgid "Blocked across every connection in your company."
+msgstr "Geblokkeerd voor elke koppeling in je bedrijf."
+
+#: src/connections/connector-information.tsx
+msgid "Brain sync"
+msgstr "Brein-sync"
+
+#: src/connections/connector-prompts.ts
+msgid "Brief me before my next customer call: their deals, recent contact and anything open"
+msgstr "Bereid me voor op mijn volgende klantgesprek: hun deals, het laatste contact en alles wat nog openstaat"
+
+#: src/connections/connector-prompts.ts
+msgid "Brief me before my next customer call: their deals, recent emails and open tickets"
+msgstr "Bereid me voor op mijn volgende klantgesprek: hun deals, recente e-mails en openstaande tickets"
+
+#: src/connections/connector-prompts.ts
+msgid "Brief me on my next meeting: who is coming, what we last emailed about, and three questions to raise"
+msgstr "Bereid me voor op mijn volgende meeting: wie er komt, waar we het laatst over mailden en drie vragen om aan te kaarten"
+
+#: src/connections/connector-prompts.ts
+msgid "Build a short weekly summary of our key metrics"
+msgstr "Maak een kort wekelijks overzicht van onze belangrijkste cijfers"
+
+#: src/connections/connector-information.tsx
+msgctxt "where a connector comes from"
+msgid "Built-in"
+msgstr "Ingebouwd"
+
+#: src/apps/app-access-requests.tsx
+msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
+msgstr "Hoofdletters, cijfers en underscores, beginnend met een letter, zoals CRM."
+
+#: src/connections/app/words.ts
+msgctxt "a service's tools that change something"
+msgid "Changes"
+msgstr "Wijzigingen"
+
+#: src/brain/activity-page.tsx
+msgid "Closed without an answer"
+msgstr "Gesloten zonder antwoord"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "connectors the company connects"
+msgid "Company"
+msgstr "Bedrijf"
+
+#: src/connections/connector-information.tsx
+msgid "Company-wide, connected by an admin"
+msgstr "Voor het hele bedrijf, gekoppeld door een beheerder"
+
+#: src/connections/app/words.ts
+msgid "Connect an account to choose what Grasp may do."
+msgstr "Verbind een account om te kiezen wat Grasp mag doen."
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Connect the tools your work runs on, so Grasp can read and act across them."
+msgstr "Koppel de tools waarmee je werkt, zodat Grasp ze kan lezen en erin kan handelen."
+
+#: src/connections/connector-information.tsx
+msgid "Connected, nothing kept yet"
+msgstr "Gekoppeld, nog niets bewaard"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "every other connector"
+msgid "Connectors"
+msgstr "Connectoren"
+
+#: src/connections/connector-information.tsx
+msgctxt "where a connector comes from"
+msgid "Custom MCP server"
+msgstr "Eigen MCP-server"
+
+#. A toggle that shows each tool's own id, as the app's API names it, beside its name.
+#: src/connections/app/words.ts
+msgid "Developer IDs"
+msgstr "Ontwikkelaars-ID's"
+
+#: src/connections/app/words.ts
+msgid "Disconnect to stop Grasp using this account."
+msgstr "Ontkoppel het om te zorgen dat Grasp dit account niet meer gebruikt."
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a clear help center answer to the question customers ask most"
+msgstr "Schrijf een helder antwoord voor het helpcentrum op de vraag die klanten het vaakst stellen"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a clear spec from my latest meeting notes: the goal, the scope and the open questions"
+msgstr "Schrijf een heldere spec op basis van mijn laatste meetingnotities: het doel, de scope en de open vragen"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a first version of this week's customer newsletter"
+msgstr "Schrijf een eerste versie van de klantnieuwsbrief van deze week"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a friendly reminder for everyone who hasn't signed yet"
+msgstr "Schrijf een vriendelijke herinnering voor iedereen die nog niet heeft getekend"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a short cash update for the leadership team"
+msgstr "Schrijf een korte cashupdate voor het managementteam"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a short feedback form for customers after their first month"
+msgstr "Maak een kort feedbackformulier voor klanten na hun eerste maand"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a short update for my team from what changed this week"
+msgstr "Schrijf een korte update voor mijn team over wat er deze week veranderd is"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft a short update for my team on this week's progress"
+msgstr "Schrijf een korte update voor mijn team over de voortgang van deze week"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft an onboarding checklist for our next new hire"
+msgstr "Maak een onboardingchecklist voor onze volgende nieuwe collega"
+
+#: src/connections/connector-prompts.ts
+msgid "Draft three subject lines for our next campaign, each in a different tone"
+msgstr "Bedenk drie onderwerpregels voor onze volgende campagne, elk in een andere toon"
+
+#: src/brain/activity-page.tsx
+msgid "Earlier"
+msgstr "Eerder"
+
+#: src/connections/connector-prompts.ts
+msgid "Find a free hour for a meeting with my team this week, avoiding my focus time"
+msgstr "Zoek deze week een vrij uur voor een meeting met mijn team, buiten mijn focustijd"
+
+#: src/connections/connector-prompts.ts
+msgid "Find on-brand presentation templates for a client pitch, and say which suits us best"
+msgstr "Zoek presentatietemplates in onze huisstijl voor een klantpitch en zeg welke het best bij ons past"
+
+#: src/connections/connector-prompts.ts
+msgid "Find our latest designs and sum up what is ready for review"
+msgstr "Zoek onze nieuwste ontwerpen en vat samen wat klaar is voor review"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the answers that point to a problem we should fix soon"
+msgstr "Zoek de antwoorden die wijzen op een probleem dat we snel moeten oplossen"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the audience that responds best, and suggest what to send them next"
+msgstr "Zoek de doelgroep die het best reageert en stel voor wat we ze hierna sturen"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the decisions and open questions on our main project, with a link to each page"
+msgstr "Zoek de besluiten en open vragen over ons belangrijkste project, met een link naar elke pagina"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the documents on our biggest project in Google Drive and write a one-page brief of where it stands"
+msgstr "Zoek de documenten over ons grootste project in Google Drive en schrijf een brief van één pagina over waar het staat"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the latest documents on our main project and sum up what changed"
+msgstr "Zoek de nieuwste documenten over ons belangrijkste project en vat samen wat er veranderd is"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the latest documents on our main project in SharePoint and OneDrive, and sum up what changed and what is still open"
+msgstr "Zoek de nieuwste documenten over ons belangrijkste project in SharePoint en OneDrive, en vat samen wat er veranderd is en wat nog openstaat"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the open issues that block our next release"
+msgstr "Zoek de openstaande issues die onze volgende release blokkeren"
+
+#: src/connections/connector-prompts.ts
+msgid "Find the orders that are late or were returned, and why"
+msgstr "Zoek de bestellingen die te laat zijn of retour zijn gestuurd, en waarom"
+
+#: src/connections/connector-prompts.ts
+msgid "Find what caused the latest spike of errors, and which release brought it in"
+msgstr "Zoek uit wat de laatste piek in fouten veroorzaakte, en met welke release die erin kwam"
+
+#: src/connections/connector-prompts.ts
+msgid "Find what it holds on our biggest customer, and brief me on it"
+msgstr "Zoek wat erin staat over onze grootste klant en praat me bij"
+
+#: src/connections/connector-prompts.ts
+msgid "Find what the team decided about our launch date, and who decided it"
+msgstr "Zoek uit wat het team besloot over onze lanceringsdatum, en wie dat besliste"
+
+#: src/connections/connector-prompts.ts
+msgid "Find where people drop off most, and suggest one thing to try"
+msgstr "Zoek waar de meeste mensen afhaken en stel één ding voor om te proberen"
+
+#: src/brain/brain.ts
+msgid "Gap"
+msgstr "Leemte"
+
+#: src/brain/brain.ts
+msgid "Gap noticed: {question}"
+msgstr "Leemte opgemerkt: {question}"
+
+#: src/brain/brain.ts
+msgid "Gaps"
+msgstr "Leemtes"
+
+#: src/connections/connector-prompts.ts
+msgid "Give me three different takes on our product's one-line pitch"
+msgstr "Geef me drie verschillende versies van de one-liner van ons product"
+
+#: src/connections/connector-prompts.ts
+msgid "Go through my messages and calendar for today: what needs a reply first, and which meetings I should prepare for"
+msgstr "Loop mijn berichten en agenda van vandaag door: wat het eerst een antwoord nodig heeft en op welke meetings ik me moet voorbereiden"
+
+#: src/connections/connector-prompts.ts
+msgid "Go through my Outlook inbox and calendar for today: what needs a reply first, and which meetings I should prepare for"
+msgstr "Loop mijn Outlook-inbox en agenda van vandaag door: wat het eerst een antwoord nodig heeft en op welke meetings ik me moet voorbereiden"
+
+#: src/connections/connector-prompts.ts
+msgid "Go through our recent campaign designs and point out what doesn't follow our brand"
+msgstr "Loop onze recente campagneontwerpen door en wijs aan wat niet bij ons merk past"
+
+#: src/connections/connector-prompts.ts
+msgid "Go through our recent designs and point out what doesn't follow our brand"
+msgstr "Loop onze recente ontwerpen door en wijs aan wat niet bij ons merk past"
+
+#: src/connections/app/words.ts
+msgid "Grasp can search and read, never send, create, or edit anything."
+msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerken."
+
+#: src/connections/app/words.ts
+msgid "Grasp can't use this account."
+msgstr "Grasp kan dit account niet gebruiken."
+
+#: src/interview/api.ts
+msgid "Grasp couldn't do this just now. Try again in a moment."
+msgstr "Grasp kon dit nu niet doen. Probeer het zo opnieuw."
+
+#: src/apps/draft-changes.tsx
+msgid "Grasp itself"
+msgstr "Grasp zelf"
+
+#: src/connections/app/words.ts
+msgid "Grasp reads on its own and asks in chat before sending or editing."
+msgstr "Grasp leest zelfstandig en vraagt in de chat voordat het iets verstuurt of bewerkt."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+msgstr "Grasp verstuurt hier geen e-mail en kan je dus geen herinnering sturen. Deze link blijft open: kom terug wanneer het je uitkomt."
+
+#: src/interview/words.ts
+msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team."
+msgstr "Hoe je het werk doet, wordt in je bedrijf gedeeld als hoe je team werkt, nooit als wat jij zei. Wat je ervan vindt, telt alleen anoniem mee: het wordt pas zichtbaar als vijf of meer mensen in het hele bedrijf hetzelfde zeggen, nooit met je naam of je team."
+
+#: src/brain/activity-page.tsx
+msgid "Last week"
+msgstr "Vorige week"
+
+#: src/workflows/workflow-diagram.tsx
+msgid "Leaves this list"
+msgstr "Verlaat deze lijst"
+
+#: src/brain/brain-section.tsx
+msgid "Library"
+msgstr "Bibliotheek"
+
+#: src/connections/connector-prompts.ts
+msgid "List the contracts signed this month, with their parties and dates"
+msgstr "Geef de contracten die deze maand zijn getekend, met hun partijen en datums"
+
+#: src/connections/connector-prompts.ts
+msgid "List the documents nobody touched in a year that might be out of date"
+msgstr "Geef de documenten die al een jaar niemand heeft aangeraakt en die mogelijk verouderd zijn"
+
+#: src/connections/connector-prompts.ts
+msgid "List the issues blocking this sprint, who owns each, and what would unblock them"
+msgstr "Geef de issues die deze sprint blokkeren, wie de eigenaar van elk is en wat ze zou deblokkeren"
+
+#: src/connections/connector-prompts.ts
+msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
+msgstr "Bekijk mijn agenda voor morgen en plan een realistische dag, met focusblokken en de meetings om eerst voor te bereiden"
+
+#: src/connections/connector-information.tsx
+msgid "Manage in Settings"
+msgstr "Beheren in Instellingen"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "connectors of kinds with one"
+msgid "More connectors"
+msgstr "Meer connectoren"
+
+#: src/connections/connector-row.tsx
+msgid "Needs sign-in"
+msgstr "Inloggen nodig"
+
+#: src/brain/brain-atlas.ts
+msgid "Nobody is named yet to approve a new tool."
+msgstr "Er is nog niemand genoemd die een nieuwe tool goedkeurt."
+
+#: src/brain/brain-atlas.ts
+msgid "Not confirmed by the board yet"
+msgstr "Nog niet bevestigd door het bestuur"
+
+#: src/connections/connector-information.tsx
+msgctxt "what the Brain keeps of an app"
+msgid "Not synced"
+msgstr "Niet gesynchroniseerd"
+
+#: src/connections/app/words.ts
+msgctxt "what Grasp may do"
+msgid "Off"
+msgstr "Uit"
+
+#: src/connections/app/words.ts
+msgid "One rule for {app}, applied across every connection in your company."
+msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf."
+
+#: src/connections/scope-cards.tsx
+msgid "Only your own chats can use it. Your data stays private to you."
+msgstr "Alleen je eigen chats kunnen hem gebruiken. Je gegevens blijven privé voor jou."
+
+#: src/brain/brain-activity.tsx
+msgid "Pages it changed"
+msgstr "Pagina's die het veranderde"
+
+#: src/connections/app/words.ts
+msgctxt "Microsoft 365's contacts and directory, a group of tools"
+msgid "People"
+msgstr "Personen"
+
+#: src/apps/resource-bindings.tsx
+msgid "Permission for the platform's statistics"
+msgstr "Recht voor de platformstatistieken"
+
+#: src/connections/connector-information.tsx
+msgctxt "what Grasp may do with an app"
+msgid "Permissions"
+msgstr "Rechten"
+
+#: src/routes/_shell.connectors.index.tsx
+msgctxt "connectors each person connects"
+msgid "Personal"
+msgstr "Persoonlijk"
+
+#: src/connections/connector-information.tsx
+msgid "Personal or company-wide"
+msgstr "Persoonlijk of voor het hele bedrijf"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Pin"
+msgstr "Vastmaken"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Pinned {title}"
+msgstr "{title} vastgemaakt"
+
+#: src/activity/pending.tsx
+msgid "Platform statistics. This App can read run and signal counts for every App, and may show them to anyone who uses it"
+msgstr "Platformstatistieken. Deze app kan aantallen runs en signalen van elke app lezen en die tonen aan iedereen die hem gebruikt"
+
+#: src/connections/connector-prompts.ts
+msgid "Prepare three variations of our next social post, each in a different tone"
+msgstr "Maak drie varianten van onze volgende social post, elk in een andere toon"
+
+#: src/connections/connector-prompts.ts
+msgid "Prepare three variations of our pitch's title slide, each in a different tone"
+msgstr "Maak drie varianten van de titelslide van onze pitch, elk in een andere toon"
+
+#: src/connections/connector-row.tsx
+msgid "Quick view {app}"
+msgstr "Snel bekijken: {app}"
+
+#: src/connections/app/words.ts
+msgctxt "what Grasp may do"
+msgid "Read & ask"
+msgstr "Lezen & vragen"
+
+#: src/activity/audit-words.ts
+msgid "Read an App's statistics"
+msgstr "De statistieken van een app gelezen"
+
+#: src/connections/app/words.ts
+msgctxt "what Grasp may do"
+msgid "Read only"
+msgstr "Alleen lezen"
+
+#: src/connections/app/words.ts
+msgctxt "a service's tools that only read"
+msgid "Reads"
+msgstr "Lezen"
+
+#: src/connections/app/words.ts
+msgctxt "what Grasp may do"
+msgid "Reads & asks"
+msgstr "Leest & vraagt"
+
+#. A service whose reads and changes are allowed, but for {count} of its tools turned off.
+#: src/connections/app/words.ts
+msgid "Reads & asks · {count} off"
+msgstr "Leest & vraagt · {count} uit"
+
+#. A service whose reads and changes are allowed but for the tools in {actions}, a list of their names.
+#: src/connections/app/words.ts
+msgid "Reads & asks · except {actions}"
+msgstr "Leest & vraagt · behalve {actions}"
+
+#: src/connections/app/words.ts
+msgid "Reads on its own, asks before changes"
+msgstr "Leest zelfstandig, vraagt vóór wijzigingen"
+
+#: src/connections/app/words.ts
+msgid "Reads on its own, never changes anything"
+msgstr "Leest zelfstandig, wijzigt nooit iets"
+
+#: src/connections/app/words.ts
+msgctxt "what Grasp may do"
+msgid "Reads only"
+msgstr "Leest alleen"
+
+#. A service whose reads alone are allowed, but for {count} of them turned off.
+#: src/connections/app/words.ts
+msgid "Reads only · {count} off"
+msgstr "Leest alleen · {count} uit"
+
+#. A service whose reads alone are allowed but for the tools in {actions}, a list of their names.
+#: src/connections/app/words.ts
+msgid "Reads only · except {actions}"
+msgstr "Leest alleen · behalve {actions}"
+
+#: src/connections/connector-information.tsx
+msgid "Reads only, and they run on their own"
+msgstr "Alleen lezen, dat vanzelf gebeurt"
+
+#: src/connections/connector-information.tsx
+msgid "Reads run on their own · changes ask first"
+msgstr "Lezen gaat vanzelf · wijzigingen vragen eerst"
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own; changes always ask in chat first."
+msgstr "Lezen gaat vanzelf; wijzigingen vragen altijd eerst in de chat."
+
+#: src/connections/app/words.ts
+msgid "run on their own"
+msgstr "gaan vanzelf"
+
+#: src/connections/connector-row.tsx
+msgctxt "connectors not shown yet"
+msgid "See {list}"
+msgstr "Bekijk {list}"
+
+#: src/brain/activity-page.tsx
+msgid "Sent to the {owner} on {day}"
+msgstr "Op {day} naar {owner} gestuurd"
+
+#: src/connections/scope-cards.tsx
+msgid "Shared in chats, Apps and workflows. You pick the teams and tools next."
+msgstr "Gedeeld in chats, Apps en workflows. Je kiest hierna de teams en tools."
+
+#: src/connections/app/words.ts
+msgid "Show {app} in Connectors for everyone at your company."
+msgstr "Toon {app} in Connectoren voor iedereen in je bedrijf."
+
+#: src/connections/connector-prompts.ts
+msgid "Show the top errors in production from the last 24 hours, grouped by how many people they reach"
+msgstr "Toon de meest voorkomende fouten in productie van de afgelopen 24 uur, gegroepeerd op hoeveel mensen ze raken"
+
+#: src/connections/connector-information.tsx
+msgctxt "where an app signs people in"
+msgid "Sign-in"
+msgstr "Inloggen"
+
+#: src/connections/connector-prompts.ts
+msgid "Sort my unread Gmail by what needs me, and draft short replies to the three most urgent"
+msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte antwoorden op de drie dringendste"
+
+#: src/brain/brain-section.tsx
+msgid "Spaces"
+msgstr "Ruimtes"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up how our campaigns did this month, the best and the worst"
+msgstr "Vat samen hoe onze campagnes het deze maand deden, de beste en de slechtste"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up how the pipeline moved this month: what was won, lost and moved forward"
+msgstr "Vat samen hoe de pipeline deze maand bewoog: wat gewonnen, verloren en verder gekomen is"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up the answers to our latest survey, with the three strongest themes"
+msgstr "Vat de antwoorden op onze laatste enquête samen, met de drie sterkste thema's"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up the important threads from the past week that I haven't answered yet"
+msgstr "Vat de belangrijke threads van de afgelopen week samen waarop ik nog niet heb geantwoord"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up the latest documents on our main project"
+msgstr "Vat de nieuwste documenten over ons belangrijkste project samen"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up the time off planned for my team over the next weeks"
+msgstr "Vat het geplande verlof van mijn team voor de komende weken samen"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up this month's spending by category, against last month"
+msgstr "Vat de uitgaven van deze maand samen per categorie, vergeleken met vorige maand"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up this week's orders: the best sellers and what is running low"
+msgstr "Vat de bestellingen van deze week samen: de bestsellers en wat bijna op is"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up what changed in our workspace this week, and what deserves my attention"
+msgstr "Vat samen wat er deze week veranderd is in onze workspace, en wat mijn aandacht verdient"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up what customers asked about most this week"
+msgstr "Vat samen waar klanten deze week het meest naar vroegen"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up what I missed today, with the questions waiting for me"
+msgstr "Vat samen wat ik vandaag gemist heb, met de vragen die op me wachten"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up what is new this week, and what needs my attention"
+msgstr "Vat samen wat er deze week nieuw is, en wat mijn aandacht nodig heeft"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up what the team finished this week, grouped by project"
+msgstr "Vat samen wat het team deze week heeft afgerond, gegroepeerd per project"
+
+#: src/connections/connector-prompts.ts
+msgid "Sum up what the team shipped this week, grouped by project, in a few lines each"
+msgstr "Vat samen wat het team deze week heeft opgeleverd, gegroepeerd per project, in een paar regels per project"
+
+#: src/connections/app/words.ts
+msgid "Team access"
+msgstr "Teamtoegang"
+
+#: src/routes/interview.tsx
+msgid "That account can't open this interview. Sign in with the work account your link was sent to."
+msgstr "Met dat account opent dit interview niet. Log in met het werkaccount waar je link naartoe is gestuurd."
+
+#: src/apps/resource-bindings.tsx
+msgid "The App has no permission to read the platform's statistics. Grant one first."
+msgstr "De app heeft geen recht om de platformstatistieken te lezen. Verleen er eerst een."
+
+#: src/apps/resource-bindings.tsx
+msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgstr "De acties van de app bereiken een model, een connector of kennis alleen via een koppeling die een beheerder hier goedkeurt. Iets declareren verleent niets, en een koppeling intrekken stopt het volgende verzoek erdoor."
+
+#: src/apps/resource-bindings.tsx
+msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves."
+msgstr "De acties van de app bereiken een model, een connector of kennis alleen via een koppeling die een beheerder van je organisatie goedkeurt."
+
+#: src/brain/brain-atlas.ts
+msgid "The board"
+msgstr "Het bestuur"
+
+#: src/workflows/binding-approvals.tsx
+msgid "The Brain, as each run's person may read it"
+msgstr "Het Brein, zoals de persoon van elke run het mag lezen"
+
+#: src/brain/brain-atlas.ts
+msgid "The monthly budget for AI is not set yet."
+msgstr "Het maandbudget voor AI is nog niet vastgesteld."
+
+#: src/apps/resource-bindings.tsx
+msgid "The platform's statistics"
+msgstr "De statistieken van het platform"
+
+#: src/error-words.ts
+msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
+msgstr "Dit bevat dezelfde wijzigingen als een versie die een beheerder heeft uitgezet, dus het kan niet gepubliceerd worden. Vraag Grasp in de chat om het aan te passen."
+
+#: src/error-words.ts
+#: src/routes/interview.tsx
+msgid "This link doesn't work. Ask whoever sent it for a new one."
+msgstr "Deze link werkt niet. Vraag wie hem stuurde om een nieuwe."
+
+#: src/brain/activity-page.tsx
+msgid "This week"
+msgstr "Deze week"
+
+#: src/error-words.ts
+msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
+msgstr "Deze workflow moet na een Grasp-update opnieuw gepubliceerd worden. Iemand die hem bouwt, kan dat doen."
+
+#: src/connections/app-page.tsx
+msgid "Try now"
+msgstr "Nu proberen"
+
+#: src/connections/connector-prompts.ts
+msgid "Turn my meeting notes into tasks, each with an owner and a date"
+msgstr "Maak van mijn meetingnotities taken, elk met een eigenaar en een datum"
+
+#: src/connections/connector-prompts.ts
+msgid "Turn this customer feedback into clear issues, each with a title, a description and a priority"
+msgstr "Maak van deze klantfeedback heldere issues, elk met een titel, een beschrijving en een prioriteit"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Unpinned {title}"
+msgstr "{title} losgemaakt"
+
+#: src/connections/integration-facts.ts
+msgid "Use {app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes."
+msgstr "Gebruik {app} in Grasp via de gekoppelde tools. Grasp leest zelfstandig en vraagt het eerst voordat het iets wijzigt."
+
+#: src/connections/integration-facts.ts
+msgid "Use {app} in Grasp to read data and take approved actions directly from chat."
+msgstr "Gebruik {app} in Grasp om gegevens te lezen en goedgekeurde acties uit te voeren, rechtstreeks vanuit de chat."
+
+#: src/connections/descriptions.ts
+msgid "Use Canva in Grasp to find, review, and update your team's designs and assets."
+msgstr "Gebruik Canva in Grasp om de ontwerpen en assets van je team te vinden, te bekijken en bij te werken."
+
+#: src/connections/descriptions.ts
+msgid "Use Google Workspace in Grasp to search and draft Gmail messages, check Google Calendar, and work with files in Google Drive."
+msgstr "Gebruik Google Workspace in Grasp om Gmail-berichten te doorzoeken en op te stellen, Google Agenda te bekijken en met bestanden in Google Drive te werken."
+
+#: src/connections/descriptions.ts
+msgid "Use Linear in Grasp to find, create, and update issues, cycles, and projects across your team."
+msgstr "Gebruik Linear in Grasp om issues, cycles en projecten van je hele team te vinden, aan te maken en bij te werken."
+
+#: src/connections/descriptions.ts
+msgid "Use Microsoft 365 in Grasp to triage Outlook email, prepare for calendar meetings, and find or summarize files in OneDrive and SharePoint."
+msgstr "Gebruik Microsoft 365 in Grasp om je Outlook-mail te sorteren, je voor te bereiden op agendaafspraken en bestanden in OneDrive en SharePoint te vinden of samen te vatten."
+
+#: src/connections/descriptions.ts
+msgid "Use Notion in Grasp to search, read, and update pages, wikis, and databases in your workspace."
+msgstr "Gebruik Notion in Grasp om pagina's, wiki's en databases in je workspace te doorzoeken, te lezen en bij te werken."
+
+#: src/connections/descriptions.ts
+msgid "Use Sentry in Grasp to inspect errors, stack traces, and releases without leaving chat."
+msgstr "Gebruik Sentry in Grasp om fouten, stacktraces en releases te bekijken zonder de chat te verlaten."
+
+#: src/routes/interview.tsx
+msgid "Use the work account your link was sent to."
+msgstr "Gebruik het werkaccount waar je link naartoe is gestuurd."
+
+#: src/brain/brain.ts
+msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
+msgstr "Visie bevat de doelen van de directie, Teams hoe elk team werkt, Workflows het tijdrovende werk dat geautomatiseerd kan worden, Tools de apps die in gebruik zijn, Leemtes wat nog onbekend is, en Bronnen elk gesprek en document, woord voor woord."
+
+#: src/error-words.ts
+msgid "Voice input is used up for today on this link. Type your answer; voice is back tomorrow."
+msgstr "Spraakinvoer is voor vandaag op voor deze link. Typ je antwoord; spraak is morgen terug."
+
+#: src/brain/activity-page.tsx
+msgid "Waiting for an answer"
+msgstr "Wacht op een antwoord"
+
+#: src/brain/activity-page.tsx
+msgid "Waits on the {owner}, nobody asked yet"
+msgstr "Wacht op {owner}, nog niemand gevraagd"
+
+#: src/error-words.ts
+msgid "We have no email address to remind you at. This link stays open: come back when it suits you."
+msgstr "We hebben geen e-mailadres om je een herinnering te sturen. Deze link blijft open: kom terug wanneer het je uitkomt."
+
+#: src/connections/connector-prompts.ts
+msgid "What changed most in our numbers this week, and why might that be?"
+msgstr "Wat veranderde deze week het meest in onze cijfers, en waar zou dat aan kunnen liggen?"
+
+#: src/connections/connector-prompts.ts
+msgid "What changed this week, and what is waiting for a review?"
+msgstr "Wat is er deze week veranderd, en wat wacht op een review?"
+
+#: src/connections/connector-prompts.ts
+msgid "What is overdue or blocked, and who owns each?"
+msgstr "Wat is te laat of geblokkeerd, en wie is van elk de eigenaar?"
+
+#: src/brain/brain-activity.tsx
+msgid "What the brain kept"
+msgstr "Wat het brein bewaarde"
+
+#: src/brain/activity-page.tsx
+msgid "What was said is on the work it was about"
+msgstr "Wat gezegd is, staat bij het werk waar het over ging"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Which connectors"
+msgstr "Welke connectoren"
+
+#: src/connections/connector-prompts.ts
+msgid "Which customers haven't ordered in three months?"
+msgstr "Welke klanten hebben in drie maanden niet besteld?"
+
+#: src/connections/connector-prompts.ts
+msgid "Which deals have stalled, and which need a follow-up this week?"
+msgstr "Welke deals staan stil, en welke hebben deze week een follow-up nodig?"
+
+#: src/connections/connector-prompts.ts
+msgid "Which documents are still waiting for a signature, and from whom?"
+msgstr "Welke documenten wachten nog op een handtekening, en van wie?"
+
+#: src/connections/connector-prompts.ts
+msgid "Which invoices are overdue, and by how much in all?"
+msgstr "Welke facturen zijn te laat, en voor hoeveel in totaal?"
+
+#: src/connections/connector-prompts.ts
+msgid "Which tickets have waited longest for an answer, and why?"
+msgstr "Welke tickets wachten het langst op een antwoord, en waarom?"
+
+#: src/connections/connector-prompts.ts
+msgid "Who joins or leaves the company in the next month?"
+msgstr "Wie komt er de komende maand in dienst of gaat er weg?"
+
+#: src/brain/brain.ts
+msgctxt "a kind of note in the brain: work worth turning into a workflow"
+msgid "Workflow"
+msgstr "Workflow"
+
+#: src/brain/brain.ts
+msgctxt "a group of notes in the brain: work worth turning into workflows"
+msgid "Workflows"
+msgstr "Workflows"
+
+#: src/brain/brain.ts
+msgctxt "note property: the workflows a source spoke about"
+msgid "Workflows"
+msgstr "Workflows"
+
+#: src/brain/brain.ts
+msgctxt "note property: the workflows a tool or team is part of"
+msgid "Workflows"
+msgstr "Workflows"
+
+#: src/connections/connector-prompts.ts
+msgid "Write a one-page brief on our biggest customer from the documents we keep on them"
+msgstr "Schrijf een brief van één pagina over onze grootste klant op basis van de documenten die we over hen bewaren"
+
+#: src/connections/connector-prompts.ts
+msgid "Write a short health report on our latest release: new errors, regressions and what to fix first"
+msgstr "Schrijf een kort gezondheidsrapport over onze laatste release: nieuwe fouten, regressies en wat het eerst moet worden opgelost"
+
+#: src/connections/connector-prompts.ts
+msgid "Write short release notes from this week's work"
+msgstr "Schrijf korte release notes op basis van het werk van deze week"
+
+#: src/error-words.ts
+msgid "Your interview isn't open yet. Come back to this link once it is."
+msgstr "Je interview is nog niet open. Kom via deze link terug zodra het zover is."

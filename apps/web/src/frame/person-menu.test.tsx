@@ -43,9 +43,9 @@ describe("a person's avatar letters", () => {
 });
 
 // The person at the sidebar's foot, against a fake core that counts how
-// often it is asked for the organization: its name shows under the
-// person's, and core is asked once, however many places of the menu
-// name it.
+// often it is asked for the organization: their name shows alone on the
+// row (no organization subtitle), and core is asked once for the menu's
+// organization entry.
 
 const identity: Identity = {
   userId: "user-1",
@@ -67,7 +67,7 @@ const turn = async (): Promise<void> => {
 };
 
 describe("the person at the sidebar's foot", () => {
-  it("names their organization under their name, asking core for it once", async () => {
+  it("shows the person's name alone at the foot and asks core for the organization once", async () => {
     let asked = 0;
     const core = tabOn({
       organization: {
@@ -110,15 +110,20 @@ describe("the person at the sidebar's foot", () => {
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
       await act(turn);
     }
-    const shown =
-      host.querySelector('[data-slot="organization-name"]')?.textContent ?? "";
+    const footText =
+      host.querySelector('[data-slot="app-shell-profile"]')?.textContent ?? "";
     act(() => {
       root.unmount();
     });
     host.remove();
 
-    expect({ shown, asked }).toStrictEqual({
-      shown: "Noordkade Finance",
+    expect({
+      hasName: footText.includes("Sanne de Wit"),
+      hasOrgSubtitle: footText.includes("Noordkade Finance"),
+      asked,
+    }).toStrictEqual({
+      hasName: true,
+      hasOrgSubtitle: false,
       asked: 1,
     });
   });

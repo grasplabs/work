@@ -1,7 +1,5 @@
 import { addConnectorSchema } from "@grasp-os/shared/connect";
 import type { AddConnector as AddConnectorRequest } from "@grasp-os/shared/connect";
-import { isAdmin } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
@@ -29,13 +27,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { useCoreAction } from "../use-core-action.ts";
 import { integrationKey } from "./integrations.ts";
@@ -338,69 +335,62 @@ const AddConnectorForm = ({
   );
 };
 
-/** Adding a connector by URL, in a dialog opened from the page's head: for the company's admins. */
-export const AddConnector = ({ identity }: { identity: Identity }) => {
+/**
+ * Adding a connector by URL, in a dialog the page opens from its head's Add
+ * menu: for the company's admins, as the page decides.
+ */
+export const AddConnector = ({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
   const { t } = useLingui();
-  const [open, setOpen] = useState(false);
   // One more each time it opens: the form mounts anew, with nothing of
   // the last time in it, not even while the dialog is still closing.
   const [opened, setOpened] = useState(0);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setOpened(opened + 1);
+    }
+  }
   // The opening now showing, none once it closed: an add that ends after
   // its dialog was closed only shows in the list, and never leaves the page.
-  const latest = useRef(0);
+  const showing = useRef(0);
+  useEffect(() => {
+    showing.current = open ? opened : 0;
+  }, [open, opened]);
   const navigate = useNavigate();
   const router = useRouter();
-  if (!isAdmin(identity.role)) {
-    return null;
-  }
   return (
-    <>
-      <Button
-        onClick={() => {
-          latest.current += 1;
-          setOpened(latest.current);
-          setOpen(true);
-        }}
-        size="sm"
-        variant="outline"
-      >
-        <Icon icon={PlusIcon} />
-        {t`Add connector`}
-      </Button>
-      <Dialog
-        onOpenChange={(next) => {
-          if (!next) {
-            latest.current += 1;
-          }
-          setOpen(next);
-        }}
-        open={open}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Add a connector by URL`}</DialogTitle>
-            <DialogDescription>
-              {t`Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page.`}
-            </DialogDescription>
-          </DialogHeader>
-          <AddConnectorForm
-            key={opened}
-            onAdded={(connectorId) => {
-              if (latest.current !== opened) {
-                void router.invalidate();
-                return;
-              }
-              setOpen(false);
-              void navigate({
-                to: "/connectors/$integration",
-                params: {
-                  integration: integrationKey("connector", connectorId),
-                },
-              });
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t`Add a connector by URL`}</DialogTitle>
+          <DialogDescription>
+            {t`Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page.`}
+          </DialogDescription>
+        </DialogHeader>
+        <AddConnectorForm
+          key={opened}
+          onAdded={(connectorId) => {
+            if (showing.current !== opened) {
+              void router.invalidate();
+              return;
+            }
+            onOpenChange(false);
+            void navigate({
+              to: "/connectors/$integration",
+              params: {
+                integration: integrationKey("connector", connectorId),
+              },
+            });
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   );
 };

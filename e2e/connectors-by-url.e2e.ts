@@ -30,7 +30,10 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
 
   const adminPage = await pageOf(admin);
   await adminPage.goto("/connectors");
-  await adminPage.getByRole("button", { name: "Add connector" }).click();
+  await adminPage.getByRole("button", { name: "Add", exact: true }).click();
+  await adminPage
+    .getByRole("menuitem", { name: "Add connector by URL" })
+    .click();
   const adding = adminPage.getByRole("dialog", {
     name: "Add a connector by URL",
   });
@@ -109,11 +112,11 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await adminPage.goto(page);
   await adminPage.getByRole("button", { name: /^Issues/u }).click();
   const listIssues = adminPage.getByRole("switch", {
-    name: "Block List issues",
+    name: "Allow List issues",
   });
-  await expect(listIssues).not.toBeChecked();
-  await listIssues.click();
   await expect(listIssues).toBeChecked();
+  await listIssues.click();
+  await expect(listIssues).not.toBeChecked();
   await expect(
     adminPage
       .locator('[data-slot="app-tool"]')

@@ -102,12 +102,20 @@ type BrainPage =
  * whose skeleton this is, as the page shown is still the last one until
  * the brain is read.
  */
-const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
+const useBrainPage = (): {
+  page: BrainPage;
+  section: string | undefined;
+  /** For the memory skeleton: which of its two pages it is. */
+  records?: "memories" | "skills";
+} => {
   const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
   // Memories and Skills: each a list of records under its title.
-  if (at("/brain/memories") || at("/brain/skills")) {
-    return { page: "memory", section: undefined };
+  if (at("/brain/memories")) {
+    return { page: "memory", section: undefined, records: "memories" };
+  }
+  if (at("/brain/skills")) {
+    return { page: "memory", section: undefined, records: "skills" };
   }
   if (at("/brain/opportunities")) {
     return { page: "opportunities", section: undefined };
@@ -212,13 +220,25 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
 export const BrainPending = () => {
   const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
-  const { page, section } = useBrainPage();
+  const { page, section, records } = useBrainPage();
   const brain = t`Brain`;
   const shown = brainSections.find((candidate) => candidate.slug === section);
   const crumbsOf: Record<BrainPage, Crumb[]> = {
     map: [{ label: brain }],
-    // As the layout says them while they show: the Brain alone.
-    memory: [{ label: brain }],
+    // As the layout says them while they show.
+    memory: [
+      { label: brain, to: "/brain" },
+      records === "skills"
+        ? {
+            label: t({ message: "Skills", context: "the Brain's skills page" }),
+          }
+        : {
+            label: t({
+              message: "Memories",
+              context: "the Brain's memories page",
+            }),
+          },
+    ],
     opportunities: [
       { label: brain, to: "/brain" },
       {

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -8,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -37,17 +36,25 @@ Reflect.set(window, "matchMedia", (query: string) => ({
   dispatchEvent: () => false,
 }));
 
-const admin: Identity = {
-  userId: "u1",
-  email: "ada@example.com",
-  name: "Ada",
-  role: "admin",
-  teams: [],
-  staff: false,
-  expiresAt: "2026-12-31T00:00:00.000Z",
-};
-
 let root: Root | undefined;
+
+/** The dialog as a page opens it: from a button of its own here. */
+const Adding = () => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        onClick={() => {
+          setOpen(true);
+        }}
+        type="button"
+      >
+        Add connector
+      </button>
+      <AddConnector onOpenChange={setOpen} open={open} />
+    </>
+  );
+};
 
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
@@ -93,7 +100,7 @@ const opened = async (): Promise<unknown[]> => {
   };
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => <AddConnector identity={admin} />,
+      component: () => <Adding />,
     }),
     history: createMemoryHistory(),
     context: { core },

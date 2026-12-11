@@ -196,11 +196,10 @@ describe("a connector's tool choice", () => {
     const connector = await addLinear();
     const connectionId = await connectLinear(connector, anna);
     await set(anna, connectionId, "list_issues", "read");
-    await exports.default.blockConnectorTool({
+    await exports.default.blockConnectorTools({
       person: admin(),
       connector,
-      tool: "save_issue",
-      blocked: true,
+      changes: [{ tool: "save_issue", blocked: true }],
     });
 
     const tools = await exports.default.connectionToolChoices({
@@ -359,11 +358,10 @@ describe("a connector's tool an admin blocked", () => {
     const connector = await addLinear();
     const connectionId = await connectLinear(connector, anna);
     const chosenFirst = await set(anna, connectionId, "list_issues", "read");
-    await exports.default.blockConnectorTool({
+    await exports.default.blockConnectorTools({
       person: admin(),
       connector,
-      tool: "list_issues",
-      blocked: true,
+      changes: [{ tool: "list_issues", blocked: true }],
     });
     // The block cleared her choice: let through again, it is on Never
     // until she chooses it anew.

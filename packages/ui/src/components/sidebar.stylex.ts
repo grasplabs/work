@@ -17,3 +17,9 @@ export const sidebarMenuItemMarker = stylex.defineMarker();
  * bar that shows only while the sidebar is folded away.
  */
 export const sidebarWrapperMarker = stylex.defineMarker();
+
+/** A level header's row, marked so the title dims while Back is hovered or focused. */
+export const sidebarLevelSegmentMarker = stylex.defineMarker();
+
+/** A level header's Back button, marked so its label expands while hovered or focused. */
+export const sidebarLevelBackMarker = stylex.defineMarker();

@@ -372,17 +372,29 @@ export const connectorToolsRequestSchema = z.strictObject({
 export type ConnectorToolsRequest = z.input<typeof connectorToolsRequestSchema>;
 
 /**
- * An admin blocking a connector's tool by its name, or letting it through
- * again (`ConnectApi.blockConnectorTool`). A name no list holds yet may be
- * blocked before a server lists it.
+ * Changes to which tools an admin blocks, made at once: each tool blocked
+ * by its name or let through again, at least one, each tool at most once.
  */
-export const blockConnectorToolSchema = z.strictObject({
+const toolBlockChangesSchema = (name: z.ZodString) =>
+  z
+    .array(z.strictObject({ tool: name, blocked: z.boolean() }))
+    .min(1)
+    .refine(
+      (changes) =>
+        new Set(changes.map(({ tool }) => tool)).size === changes.length
+    );
+
+/**
+ * An admin blocking some of a connector's tools by their names, or letting
+ * them through again, all at once (`ConnectApi.blockConnectorTools`). A
+ * name no list holds yet may be blocked before a server lists it.
+ */
+export const blockConnectorToolsSchema = z.strictObject({
   person: connectionPersonSchema,
   connector: connectorIdSchema,
-  tool: connectorToolNameSchema,
-  blocked: z.boolean(),
+  changes: toolBlockChangesSchema(connectorToolNameSchema),
 });
-export type BlockConnectorTool = z.input<typeof blockConnectorToolSchema>;
+export type BlockConnectorTools = z.input<typeof blockConnectorToolsSchema>;
 
 /**
  * A tool of a connector made from a URL, as an admin sees it: by the name
@@ -438,17 +450,17 @@ export const setToolChoicesSchema = z.strictObject({
 export type SetToolChoices = z.input<typeof setToolChoicesSchema>;
 
 /**
- * An admin blocking a native suite's tool (Google Workspace, Microsoft
- * 365) by its name, or letting it through again (`ConnectApi.blockSuiteTool`):
- * what `blockConnectorTool` is for a connector.
+ * An admin blocking some of a native suite's tools (Google Workspace,
+ * Microsoft 365) by their names, or letting them through again, all at
+ * once (`ConnectApi.blockSuiteTools`): what `blockConnectorTools` is for a
+ * connector.
  */
-export const blockSuiteToolSchema = z.strictObject({
+export const blockSuiteToolsSchema = z.strictObject({
   person: connectionPersonSchema,
   provider: appProviderSchema,
-  tool: permissionActionSchema,
-  blocked: z.boolean(),
+  changes: toolBlockChangesSchema(permissionActionSchema),
 });
-export type BlockSuiteTool = z.input<typeof blockSuiteToolSchema>;
+export type BlockSuiteTools = z.input<typeof blockSuiteToolsSchema>;
 
 /** An admin reading a native suite's tools (`ConnectApi.suiteTools`). */
 export const suiteToolsRequestSchema = z.strictObject({
@@ -1307,14 +1319,14 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   connectorTools: (connector: string) => Promise<ConnectorToolView[]>;
   /**
-   * Blocks one of a connector's tools by its name, or lets it through
-   * again: a blocked tool is offered to nobody and refused at the call,
-   * before anything goes out. Admins only; audited.
+   * Blocks some of a connector's tools by their names, or lets them
+   * through again, all or none: a blocked tool is offered to nobody and
+   * refused at the call, before anything goes out. Admins only; audited
+   * once.
    */
-  blockConnectorTool: (request: {
+  blockConnectorTools: (request: {
     connector: string;
-    tool: string;
-    blocked: boolean;
+    changes: { tool: string; blocked: boolean }[];
   }) => Promise<void>;
   /**
    * Each tool of a connection to a connector or a native suite with what
@@ -1349,14 +1361,14 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   suiteTools: (provider: string) => Promise<ConnectorToolView[]>;
   /**
-   * Blocks a suite's tool by its name for every connection to it, or lets
-   * it through again: no choice on any connection, an owner's included,
-   * allows it. Admins only; audited.
+   * Blocks some of a suite's tools by their names for every connection to
+   * it, or lets them through again, all or none: no choice on any
+   * connection, an owner's included, allows a blocked one. Admins only;
+   * audited once.
    */
-  blockSuiteTool: (request: {
+  blockSuiteTools: (request: {
     provider: string;
-    tool: string;
-    blocked: boolean;
+    changes: { tool: string; blocked: boolean }[];
   }) => Promise<void>;
   list: () => Promise<ListedConnection[]>;
   disconnect: (connectionId: string) => Promise<{ revoked: boolean }>;
@@ -3314,11 +3326,12 @@ export interface ConnectApi
     request: ConnectorToolsRequest
   ) => Promise<ConnectorToolView[]>;
   /**
-   * Blocks a connector's tool by name for every connection to it, or lets
-   * it through again, for an admin; audited once for a change, never for
-   * one that changes nothing.
+   * Blocks some of a connector's tools by name for every connection to it,
+   * or lets them through again, for an admin, in one transaction; audited
+   * once for the change, with how many it blocked and let through, never
+   * for one that changes nothing.
    */
-  blockConnectorTool: (request: BlockConnectorTool) => Promise<void>;
+  blockConnectorTools: (request: BlockConnectorTools) => Promise<void>;
   /**
    * Keeps a version of a client connector a builder or an admin proposes,
    * numbered next among its connector's, once its code passes connect's
@@ -3384,12 +3397,13 @@ export interface ConnectApi
    */
   suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorToolView[]>;
   /**
-   * Blocks a native suite's tool by name for every connection to it, or
-   * lets it through again, for an admin: no choice allows
-   * it, and every call of it is refused before anything goes out. Audited
-   * once for a change, never for one that changes nothing.
+   * Blocks some of a native suite's tools by name for every connection to
+   * it, or lets them through again, for an admin, in one transaction: no
+   * choice allows a blocked one, and every call of it is refused before
+   * anything goes out. Audited once for the change, with how many it
+   * blocked and let through, never for one that changes nothing.
    */
-  blockSuiteTool: (request: BlockSuiteTool) => Promise<void>;
+  blockSuiteTools: (request: BlockSuiteTools) => Promise<void>;
   /**
    * The suite accounts the person `userId` connected as their own,
    * disconnected ones too, as connect verified them (`PersonalAccount`):
