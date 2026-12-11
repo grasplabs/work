@@ -98,9 +98,9 @@ describe("a chat's preview of its draft", { timeout: 60_000 }, () => {
           Object.hasOwn(published.modules, name)
         ),
         development: found(published, [developmentMarker]),
-        compiled: entryOf(published).includes(
-          kitModuleName("react/compiler-runtime")
-        ),
+        compiled:
+          found(published, [kitModuleName("react/compiler-runtime")]).length >
+          0,
       },
       preview: {
         runtime: preview.page.runtime,
