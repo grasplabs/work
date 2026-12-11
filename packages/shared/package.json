@@ -208,6 +208,7 @@
     "./run-file-limits": "./src/run-file-limits.ts",
     "./run-files": "./src/run-files.ts",
     "./runtime": "./src/runtime.ts",
+    "./page-frame-names": "./src/page-frame-names.ts",
     "./page-limits": "./src/page-limits.ts",
     "./sealed-builds": "./src/sealed-builds.ts",
     "./page-port": "./src/page-port.ts",

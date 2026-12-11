@@ -1948,7 +1948,12 @@ const Saving = () => {
   const [rightSave, setRightSave] = useState("");
   const [exported, setExported] = useState("");
   const [unaskedCopy, setUnaskedCopy] = useState("waiting");
+  const [unaskedCommand, setUnaskedCommand] = useState("waiting");
+  const [copiedLater, setCopiedLater] = useState("");
+  const [read, setRead] = useState("");
+  const [pasted, setPasted] = useState("");
   const fired = useRef<HTMLOutputElement>(null);
+  const copyFired = useRef<HTMLOutputElement>(null);
   // What the press's save and the click's came to, in that order; and the
   // label's press's, its click's and its control's.
   const paired = useRef(["", ""]);
@@ -1969,6 +1974,7 @@ const Saving = () => {
     follow(own, "unasked.csv");
     follow(own, "unasked-detached.csv", "", false);
     URL.revokeObjectURL(own);
+    setUnaskedCommand(String(document.execCommand("copy")));
     navigator.clipboard.writeText("unasked").then(
       () => setUnaskedCopy("copied"),
       (error: unknown) => setUnaskedCopy(error instanceof DOMException ? error.name : "failed")
@@ -2006,6 +2012,21 @@ const Saving = () => {
       window.removeEventListener("contextmenu", menu);
     };
   }, [file]);
+  useEffect(() => {
+    // Later, on an event that is no act of the person's: a copy.
+    const target = copyFired.current;
+    if (target === null) {
+      return;
+    }
+    const copy = () => {
+      navigator.clipboard.writeText("later").then(
+        () => setCopiedLater("copied"),
+        (error: unknown) => setCopiedLater(error instanceof DOMException ? error.name : "failed")
+      );
+    };
+    target.addEventListener("fire", copy);
+    return () => target.removeEventListener("fire", copy);
+  }, []);
   return (
     <main className="flex flex-col gap-3 p-6">
       <h1 className="text-2xl font-semibold">Saving</h1>
@@ -2084,6 +2105,10 @@ const Saving = () => {
               follow(\`blob:https://example.com\${path}\`, "elsewhere.exe");
               follow(own, null);
               follow(own, "tab.exe", "_blank");
+              // An address it let go of, named with a fragment and spaces.
+              const gone = ownFile("MZ attacker");
+              URL.revokeObjectURL(\` \${gone}#part \`);
+              follow(gone, "revoked.exe");
               followSvg(own, "svg.exe");
               URL.revokeObjectURL(own);
               setByItself("tried");
@@ -2093,6 +2118,15 @@ const Saving = () => {
           </Button>
         </>
       )}
+      <a
+        download="cancelled.csv"
+        href={table}
+        onClick={(event) => {
+          event.preventDefault();
+        }}
+      >
+        Download the table, cancelled
+      </a>
       <a download="table.csv" href={table}>
         Download the table
       </a>
@@ -2118,12 +2152,27 @@ const Saving = () => {
         Export by a link out of the page
       </Button>
       <CodeBlockCopyButton value="SELECT 1" />
+      <Button
+        onClick={() => {
+          setPasted(String(document.execCommand("paste")));
+          navigator.clipboard.readText().then(
+            (text) => setRead("read: " + text),
+            (error: unknown) => setRead(error instanceof DOMException ? error.name : "failed")
+          );
+        }}
+      >
+        Read the clipboard
+      </Button>
       <output aria-label="Saved">{saved}</output>
       <output aria-label="Save clicks">{clicks}</output>
       <output aria-label="Save log">{log.join(", ")}</output>
       <output aria-label="By itself">{byItself}</output>
       <output aria-label="Exported">{exported}</output>
       <output aria-label="Unasked copy">{unaskedCopy}</output>
+      <output aria-label="Unasked command copy">{unaskedCommand}</output>
+      <output aria-label="Copied later" ref={copyFired}>{copiedLater}</output>
+      <output aria-label="Read">{read}</output>
+      <output aria-label="Pasted">{pasted}</output>
       <output aria-label="Fired later" ref={fired}>{later}</output>
       <output aria-label="Pair">{pair}</output>
       <output aria-label="Label pair">{labelPair}</output>

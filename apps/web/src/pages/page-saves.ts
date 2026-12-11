@@ -1,4 +1,4 @@
-import { fileLimits } from "@grasp-os/shared/app-file-limits";
+import { fileLimits, madeFileNameOf } from "@grasp-os/shared/app-file-limits";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { toast } from "@grasp-os/ui/components/toast";
@@ -178,8 +178,11 @@ const madeFile = z.object({ save: z.instanceof(Blob), name: z.string() });
 /**
  * Saves each file the App's page made itself that the frame's bootstrap
  * hands on `port`, for the person's click in the frame (`take`): one
- * file a click, as a save of the App's files, under the page's name,
- * which the browser makes safe for a file. Answers how it stops.
+ * file a click, as a save of the App's files, no larger than one of them
+ * nor named longer. Its bytes are the page's, never checked: saved as
+ * plain bytes (`application/octet-stream`), so no address of Grasp's own
+ * ever serves them as a page or an image, under the page's name made safe
+ * (`madeFileNameOf`). Answers how it stops.
  */
 export const madeFileSaves = (
   port: EventTarget,
@@ -192,10 +195,20 @@ export const madeFileSaves = (
     if (!made.success) {
       return;
     }
+    // The bootstrap's, whatever it holds: never the bridge's to read.
     event.stopImmediatePropagation();
-    if (take()) {
-      downloadFile(made.data.name, made.data.save);
+    const { save: file, name } = made.data;
+    if (
+      file.size > fileLimits.bytes ||
+      name.length > fileLimits.nameLength ||
+      !take()
+    ) {
+      return;
     }
+    downloadFile(
+      madeFileNameOf(name),
+      file.slice(0, file.size, "application/octet-stream")
+    );
   };
   port.addEventListener("message", handed);
   return () => {

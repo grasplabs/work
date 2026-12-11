@@ -105,6 +105,80 @@ export const savedNameOf = (
 };
 
 /**
+ * Extensions a file an App's page made itself is never saved under
+ * (`madeFileNameOf`): those a system runs on opening, and those a browser
+ * opens as a page of its own.
+ */
+const activeExtensions: ReadonlySet<string> = new Set([
+  "app",
+  "bat",
+  "cjs",
+  "cmd",
+  "com",
+  "command",
+  "dmg",
+  "exe",
+  "hta",
+  "htm",
+  "html",
+  "jar",
+  "js",
+  "jse",
+  "lnk",
+  "mht",
+  "mhtml",
+  "mjs",
+  "msi",
+  "msp",
+  "pif",
+  "pkg",
+  "ps1",
+  "reg",
+  "scr",
+  "sh",
+  "shtml",
+  "svg",
+  "svgz",
+  "vbe",
+  "vbs",
+  "wsf",
+  "wsh",
+  "xht",
+  "xhtml",
+]);
+
+/** What a file an App's page made itself is saved as when it names none. */
+const unnamedFile = "download";
+
+/**
+ * The name a file an App's page made itself is saved under (the
+ * frontend's page-saves.ts), from the name the page gave it: cleaned as
+ * `savedNameOf` cleans one, with no leading dot, at most
+ * `fileLimits.nameLength` long, `download` when nothing is left. Its
+ * bytes were never checked, so one whose extension runs or opens as a
+ * page (`activeExtensions`) ends in `.txt` as well.
+ */
+export const madeFileNameOf = (name: string): string => {
+  const cleaned = name
+    .toWellFormed()
+    .replaceAll(allNotInFileName, "")
+    .trim()
+    .replace(/^\.+/u, "")
+    .trim();
+  // Cut to length first: what is left is the extension saved.
+  const named = (cleaned.length === 0 ? unnamedFile : cleaned)
+    .slice(0, fileLimits.nameLength)
+    .toWellFormed();
+  const dot = named.lastIndexOf(".");
+  const extension = dot === -1 ? "" : named.slice(dot + 1).toLowerCase();
+  if (!activeExtensions.has(extension)) {
+    return named;
+  }
+  const kept = named.slice(0, fileLimits.nameLength - ".txt".length);
+  return `${kept.toWellFormed()}.txt`;
+};
+
+/**
  * The name a file of `type` is saved under, from its stored `name`, the
  * one place both core's `Content-Disposition` and the page's download
  * take it from: without what `notInFileName` refuses, and ending in an

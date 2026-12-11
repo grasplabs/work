@@ -1623,7 +1623,10 @@ test("a page saves a file it made itself, from its own blob:, on the person's cl
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const { appPage, saves, followed } = await uploadedIn(page);
-  const table = appPage.getByRole("link", { name: "Download the table" });
+  const table = appPage.getByRole("link", {
+    name: "Download the table",
+    exact: true,
+  });
   const exportFiles = appPage.getByRole("button", {
     name: "Export",
     exact: true,
@@ -1650,10 +1653,14 @@ test("a page saves a file it made itself, from its own blob:, on the person's cl
     .getByRole("button", { name: "Export by a link out of the page" })
     .click();
   await expect.poll(() => saves.length).toBe(3);
-  // Its link with a key held, which would open it elsewhere, and every
-  // link that saves anything else: nothing. Export once more after, so
-  // anything they saved would be in by the time its file is.
+  // Its link with a key held, which would open it elsewhere, one whose
+  // click the page cancels itself, and every link that saves anything
+  // else, an address it let go of among them: nothing. Export once more
+  // after, so anything they saved would be in by the time its file is.
   await table.click({ modifiers: ["Shift"] });
+  await appPage
+    .getByRole("link", { name: "Download the table, cancelled" })
+    .click();
   await appPage.getByRole("button", { name: "Save by itself" }).click();
   await expect(appPage.getByRole("status", { name: "By itself" })).toHaveText(
     "tried"
@@ -1686,14 +1693,38 @@ test("a page copies on the person's click, and as it opens copies nothing", asyn
     await page.context().grantPermissions(["clipboard-write"]);
   }
   const { appPage } = await uploadedIn(page);
+  // As it opened: by the clipboard's interface, and by the document's
+  // command.
   await expect(
     appPage.getByRole("status", { name: "Unasked copy" })
   ).toHaveText("NotAllowedError");
+  await expect(
+    appPage.getByRole("status", { name: "Unasked command copy" })
+  ).toHaveText("false");
   // app-kit's copy button, as an App draws it.
   await appPage.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(
     appPage.getByRole("button", { name: "Copied", exact: true })
   ).toBeVisible();
+  // It never reads, on a click either: Firefox, which doesn't heed the
+  // frame's delegation, would read it what it just copied, and paste.
+  await appPage.getByRole("button", { name: "Read the clipboard" }).click();
+  await expect(appPage.getByRole("status", { name: "Read" })).toHaveText(
+    "NotAllowedError"
+  );
+  await expect(appPage.getByRole("status", { name: "Pasted" })).toHaveText(
+    "false"
+  );
+  // A click in the App, then one on Grasp's own page: the App then copies
+  // nothing by itself, the person acting on Grasp's page, not in it.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
+  await page.getByRole("heading", { name: "Saving", exact: true }).click();
+  await appPage
+    .getByRole("status", { name: "Copied later" })
+    .dispatchEvent("fire");
+  await expect(
+    appPage.getByRole("status", { name: "Copied later" })
+  ).toHaveText("NotAllowedError");
 });
 
 test("a click on Grasp's own page first, then each click on Save in the App, however quick, saves once", async ({

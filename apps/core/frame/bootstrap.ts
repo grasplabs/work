@@ -11,9 +11,9 @@ import {
   pageNestedInterfaces,
   pagePeerInterfaces,
   pictureMoment,
-} from "@grasp-os/shared/page-limits";
+} from "@grasp-os/shared/page-frame-names";
 
-/* oxlint-disable typescript/unbound-method, typescript/prefer-for-of -- every browser method is taken unbound as this script starts and called through the `apply` taken then, and arrays are walked by index once the page runs: a method, `Function.prototype.call` and an array's iterator are the page's to replace by then (see the top) */
+/* oxlint-disable typescript/unbound-method, typescript/prefer-for-of, eslint/prefer-destructuring, typescript/promise-function-async -- every browser method is taken unbound as this script starts and called through the `apply` taken then, arrays are read by index, and promises go on by the `then` taken then (`after`), never `await`: a method, `Function.prototype.call`, an array's iterator and a promise's `then` are the page's, or another frame's of this address, to replace by then (see the top) */
 
 // The script that starts an App's page in its frame, before any code of
 // the page's (core's page-frame.ts serves it, inline, in every frame's
@@ -224,29 +224,33 @@ import {
 //   or won't reach the document: an element not in it, which WebKit
 //   follows too, or an event kept inside a shadow root) isn't dispatched,
 //   and `click()` and `dispatchEvent` answer as for a cancelled click.
-//   One click is saved all the same, though cancelled: of a file the page
-//   made itself, as a chart's "save as image" or a table's "export to CSV"
-//   saves one (`downloadOf`). It is an HTML `a` with a `download` attribute
-//   whose `href` attribute, as written (no `<base>`, which the frame
-//   refuses, nor a getter's answer), is an address the page made of a file
-//   (`URL.createObjectURL`, which this script keeps the file of: never
-//   `data:`, `javascript:`, `http:` or another document's `blob:`), with no
-//   target but `_self`, no key held, and the person's own click or one made
-//   while the person acts in the frame itself (its transient activation,
-//   after a press, key or click in it since it last lost the focus: Chromium
-//   counts an act on Grasp's page, one site with the frame, as one in the
-//   frame too). The frame itself downloads nothing (no `allow-downloads`),
-//   and Firefox and WebKit would follow such a link as a load of the frame,
-//   which Grasp's page's `frame-src` refuses: so the file, read as the click
-//   starts, goes to Grasp's page, which saves it for the person's act in the
-//   frame, one file for one act, as it saves the App's (the frontend's
-//   page-saves.ts). Nothing the page changes on the click's way changes what
-//   is saved, and it may let go of the address (`URL.revokeObjectURL`) as
-//   soon as its `click()` returns, as many do. So the page's own cancelling
-//   of that click comes too late, as a paste's does on the window. One a
-//   script click passes where these listeners can't cancel it goes as it is
-//   made. The bytes are the page's, which it could show anyway; the name is
-//   the page's, which the browser makes safe for a file. A link to a part of
+//   One click is saved all the same, though cancelled here: of a file the
+//   page made itself, as a chart's "save as image" or a table's "export to
+//   CSV" saves one (`downloadOf`). It is an HTML `a` with a `download`
+//   attribute whose `href` attribute, as written (no `<base>`, which the
+//   frame refuses, nor a getter's answer), is an address the page made of a
+//   file (`URL.createObjectURL`, which this script keeps the file of until
+//   the page lets go of it: never `data:`, `javascript:`, `http:` or another
+//   document's `blob:`), no larger than core lets an App's file be and its
+//   name no longer, with no target but `_self`, no key held, and the
+//   person's own click or one made while the person acts in the frame itself
+//   (its transient activation, after a press, key or click in it since it
+//   last lost the focus: Chromium counts an act on Grasp's page, one site
+//   with the frame, as one in the frame too): one file for each primary
+//   click of the person's (`canSave`), so no page saves again and again
+//   while a click's activation lasts. The frame itself downloads nothing (no
+//   `allow-downloads`), and Firefox and WebKit would follow such a link as a
+//   load of the frame, which Grasp's page's `frame-src` refuses: so the
+//   file, read as the click starts, goes to Grasp's page a task later, once
+//   the page's own listeners heard the click, and only if none cancelled it,
+//   as a browser would follow it. Grasp's page saves it for the person's act
+//   in the frame, one file for one act, as it saves the App's, as plain
+//   bytes under the page's name made safe (the frontend's page-saves.ts).
+//   Nothing the page changes on the click's way changes what is saved, and
+//   it may let go of the address (`URL.revokeObjectURL`) as soon as its
+//   `click()` returns, as many do. One a script click passes where these
+//   listeners can't cancel it goes as it is made. The bytes are the page's,
+//   which it could show anyway. A link to a part of
 //   this document still scrolls there and moves focus as a browser does (to
 //   the part if it takes focus, else away, with the selection at the part,
 //   where Chromium and Firefox start the next Tab), found as a browser finds
@@ -264,13 +268,16 @@ import {
 //   the event crosses), and `dispatchEvent` answers `false` for a
 //   cancelable click it doesn't dispatch, `true` for one that isn't.
 //
-// What the page's code writes on the clipboard (`navigator.clipboard`), it
-// writes only while the person acts in the frame itself, as a download: a
-// copy behind a click, as the kit's code block's button makes. Grasp's
-// page delegates the frame writing alone (`allow="clipboard-write"`, the
-// frontend's page-frame.tsx), never reading, which a browser asks the
-// person for or refuses. A copy can carry what the person doesn't see, but
-// only where they paste it themselves (page-delivery.ts).
+// What the page's code writes on the clipboard (`navigator.clipboard`, a
+// copy or a cut by `execCommand`), it writes only while the person acts in
+// the frame itself, as a download: a copy behind a click, as the kit's
+// code block's button makes. Grasp's page delegates the frame writing
+// alone (`allow="clipboard-write"`, the frontend's page-frame.tsx), and
+// the page's code reads the clipboard by no way at all (`readText`,
+// `read`, a paste by `execCommand`), as Firefox, which doesn't heed the
+// delegation, would let it. What the person pastes, they paste. A copy
+// can carry what the person doesn't see, but only where they paste it
+// themselves (page-delivery.ts).
 //
 // All of it is one closure, so nothing it keeps is reachable from the
 // page's code: core's build bundles this module into one function
@@ -310,6 +317,14 @@ interface Framing {
   readonly mark: string;
   readonly build?: string;
   readonly preload: readonly { address: string; integrity: string }[];
+  /** A file the page made itself, as Grasp's page saves it (`downloadOf`). */
+  readonly madeFiles: MadeFileLimits;
+}
+
+/** How large a file the page made may be, and how long its name. */
+interface MadeFileLimits {
+  readonly bytes: number;
+  readonly nameLength: number;
 }
 
 /** Trusted Types, which TypeScript's DOM types don't declare yet. */
@@ -317,6 +332,7 @@ declare const trustedTypes: {
   createPolicy: (
     name: string,
     rules: {
+      readonly __proto__: null;
       createHTML: (text: string) => string | null;
       createScriptURL: (address: string) => string | null;
     }
@@ -424,6 +440,21 @@ const loose = <Result>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   method as (...args: unknown[]) => Result;
 
+// oxlint-disable-next-line promise/spec-only -- `then` itself, the standard's own
+const promiseThen = Promise.prototype.then;
+/**
+ * `promise.then(fulfilled, rejected)`, by the browser's own `then`, taken
+ * as this script starts, never one read off the promise then.
+ */
+const after = <Value, Result>(
+  promise: Promise<Value>,
+  fulfilled: (value: Value) => Result | PromiseLike<Result>,
+  rejected?: (reason: unknown) => Result | PromiseLike<Result>
+): Promise<Result> =>
+  // SAFETY: Promise.prototype.then on `promise`, as `promise.then` is typed.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  apply(promiseThen, promise, [fulfilled, rejected]) as Promise<Result>;
+
 for (const name of pagePeerInterfaces) {
   lock(window, name, { value: undefined, writable: false });
 }
@@ -530,6 +561,7 @@ const markupAllowed = (text: string): boolean => {
 };
 if (enforced) {
   trustedTypes.createPolicy("default", {
+    __proto__: null,
     createHTML: (text) => (markupAllowed(text) ? text : null),
     // As `worker-src`: a worker from `blob:` alone.
     createScriptURL: (address) =>
@@ -601,20 +633,6 @@ for (const owner of [Document.prototype, globalThis.HTMLDocument?.prototype]) {
     }
   }
 }
-lock(Document.prototype, "execCommand", {
-  writable: false,
-  value: function value(
-    this: unknown,
-    command: unknown,
-    showUI: unknown,
-    argument: unknown
-  ): boolean {
-    const asked = toText(command);
-    return apply(toLower, asked, []) === "inserthtml"
-      ? refuse()
-      : apply(execCommand, this, [asked, showUI, argument]);
-  },
-});
 for (const [name, found, prototype] of nestedInterfaces) {
   for (const member of ["contentWindow", "contentDocument"]) {
     if (member in prototype) {
@@ -765,7 +783,9 @@ const shield = (event: Event): void => {
     __proto__: null,
     get: () => !isCancelled(event),
     set: (value: unknown) => {
-      if (value === false) {
+      // As WebIDL converts a boolean.
+      // oxlint-disable-next-line typescript/strict-boolean-expressions -- any value, as `!` reads it
+      if (!value) {
         cancel();
       }
     },
@@ -912,26 +932,70 @@ const activeNow = (): boolean => activeNowOf(activation);
 // opening the page, or acting beside it: what the page saves and copies
 // by itself waits for an act in the frame.
 let actedHere = false;
+// One file the page made for each primary click of the person's in the
+// frame (`save`): set by the click, spent by the save, and dropped by
+// their next press or key, or the frame losing the focus. So no page
+// saves again and again while one click's activation lasts.
+let canSave = false;
 const targetOf = getterOf(Event.prototype, "target");
-const acted = (event: Event): void => {
+const buttonOf = getterOf(MouseEvent.prototype, "button");
+const pressedHere = (event: Event): void => {
   if (event.isTrusted) {
     actedHere = true;
+    canSave = false;
   }
 };
-apply(listen, window, ["pointerdown", acted, true]);
-apply(listen, window, ["keydown", acted, true]);
-apply(listen, window, ["click", acted, true]);
+apply(listen, window, ["pointerdown", pressedHere, true]);
+apply(listen, window, ["keydown", pressedHere, true]);
+apply(listen, window, [
+  "click",
+  (event: MouseEvent) => {
+    if (event.isTrusted) {
+      actedHere = true;
+      canSave = buttonOf(event) === 0;
+    }
+  },
+  true,
+]);
 apply(listen, window, [
   "blur",
   (event: Event) => {
     if (event.isTrusted && targetOf(event) === window) {
       actedHere = false;
+      canSave = false;
     }
   },
   true,
 ]);
 /** Whether the person acted in this frame itself a moment ago. */
 const actingHere = (): boolean => actedHere && activeNow();
+// `insertHTML` would write markup past the policy; a copy or a cut writes
+// the clipboard, which the page does only while the person acts in the
+// frame itself, as with `navigator.clipboard` (below); a paste would read
+// it, which the page never does (Firefox runs one, past the delegation's
+// `clipboard-write` alone, by its own menu or silently).
+lock(Document.prototype, "execCommand", {
+  writable: false,
+  value: function value(
+    this: unknown,
+    command: unknown,
+    showUI: unknown,
+    argument: unknown
+  ): boolean {
+    const asked = toText(command);
+    const lower = apply(toLower, asked, []);
+    if (lower === "inserthtml") {
+      return refuse();
+    }
+    if (lower === "paste") {
+      return false;
+    }
+    if ((lower === "copy" || lower === "cut") && !actingHere()) {
+      return false;
+    }
+    return apply(execCommand, this, [asked, showUI, argument]);
+  },
+});
 // The files the page made addresses of (`URL.createObjectURL`), by
 // address, until it lets go of one (`revokeObjectURL`), as the browser
 // keeps them: what a download link of the page's saves. A `blob:` address
@@ -942,6 +1006,20 @@ const madeAt: (this: Map<string, Blob>, address: string) => Blob | undefined =
 const keep = Map.prototype.set;
 const drop = Map.prototype.delete;
 const sizeOf = getterOf(Blob.prototype, "size");
+// What core lets a file the page made be (`Framing.madeFiles`), once the
+// page runs: none before.
+let madeLimits: MadeFileLimits = { bytes: 0, nameLength: 0 };
+const { trim, indexOf } = String.prototype;
+const cutText = String.prototype.slice;
+/**
+ * `address` as the browser's store of addresses reads it: with no space
+ * around it, and no fragment.
+ */
+const madeKey = (address: string): string => {
+  const trimmed = apply(trim, address, []);
+  const fragment = apply(indexOf, trimmed, ["#"]);
+  return fragment === -1 ? trimmed : apply(cutText, trimmed, [0, fragment]);
+};
 const Addresses = URL;
 const { createObjectURL, revokeObjectURL } = URL;
 lock(URL, "createObjectURL", {
@@ -960,9 +1038,10 @@ lock(URL, "createObjectURL", {
 });
 lock(URL, "revokeObjectURL", {
   writable: false,
-  value: function value(this: unknown, address: string): void {
-    apply(revokeObjectURL, Addresses, [address]);
-    apply(drop, made, [toText(address)]);
+  value: function value(this: unknown, address: unknown): void {
+    const text = toText(address);
+    apply(revokeObjectURL, Addresses, [text]);
+    apply(drop, made, [madeKey(text)]);
   },
 });
 /**
@@ -971,7 +1050,9 @@ lock(URL, "revokeObjectURL", {
  * attribute, as written, an address the page made of a file (`made`),
  * its target none or `_self`, the click with no key held (`event`, none
  * for `click()`), and the person's (`trusted`, a click the browser made)
- * or made while the person acts in the frame. Null otherwise.
+ * or made while the person acts in the frame, the first since their
+ * click (`canSave`). Within the file limits core set (`madeLimits`). Null
+ * otherwise.
  */
 const downloadOf = (
   link: unknown,
@@ -983,6 +1064,7 @@ const downloadOf = (
       localNameOf(link) !== "a" ||
       namespaceOf(link) !== htmlNamespace ||
       (event !== null && isModified(event)) ||
+      !canSave ||
       !(trusted || actingHere())
     ) {
       return null;
@@ -994,6 +1076,8 @@ const downloadOf = (
     if (
       file === undefined ||
       name === null ||
+      sizeOf(file) > madeLimits.bytes ||
+      name.length > madeLimits.nameLength ||
       !(
         target === null ||
         target === "" ||
@@ -1020,20 +1104,42 @@ const dataOf: (self: unknown) => unknown = getterOf(
 // after the click it came on, through a channel of this script's own, so
 // after that click's act, which a listener of `reportActs` posts as it
 // hears the click, after this script's guard below.
+// The file, read as the click starts, waits here for that task's end,
+// when the page's own listeners have heard the click: one that cancelled
+// it (`isCancelled`) saves nothing.
 let saves: MessagePort | null = null;
+let waiting: {
+  readonly download: Download;
+  readonly event: Event | null;
+} | null = null;
 const { port1: saveLater, port2: savedLater } = new Channel();
 apply(listen, savedLater, [
   "message",
-  (event: MessageEvent) => {
-    if (saves !== null) {
-      apply(post, saves, [dataOf(event)]);
+  () => {
+    const next = waiting;
+    waiting = null;
+    if (
+      next === null ||
+      saves === null ||
+      (next.event !== null && isCancelled(next.event))
+    ) {
+      return;
     }
+    apply(post, saves, [
+      { __proto__: null, save: next.download.file, name: next.download.name },
+    ]);
   },
 ]);
 apply(startPort, savedLater, []);
-/** Hands `download` to Grasp's page, which saves it for the person's act. */
-const save = ({ file, name }: Download): void => {
-  apply(post, saveLater, [{ save: file, name }]);
+/**
+ * Hands `download` to Grasp's page, which saves it for the person's act,
+ * unless the page cancels the click it came on (`event`, none for a click
+ * not dispatched): the click's one save.
+ */
+const save = (download: Download, event: Event | null): void => {
+  canSave = false;
+  waiting = { download, event };
+  apply(post, saveLater, [null]);
 };
 apply(listen, window, [
   "click",
@@ -1046,7 +1152,7 @@ apply(listen, window, [
     const download =
       link === null ? null : downloadOf(link, event.isTrusted, event);
     if (download !== null) {
-      save(download);
+      save(download, event);
     }
   },
   true,
@@ -1186,7 +1292,7 @@ lock(HTMLElement.prototype, "click", {
     // Not dispatched: a file the page made is saved all the same.
     const download = downloadOf(link, false, null);
     if (download !== null) {
-      save(download);
+      save(download, null);
     }
   },
 });
@@ -1207,7 +1313,7 @@ lock(EventTarget.prototype, "dispatchEvent", {
         const download =
           type === "click" ? downloadOf(link, false, event) : null;
         if (download !== null) {
-          save(download);
+          save(download, null);
         }
         return download !== null || !cancelable;
       }
@@ -1216,9 +1322,12 @@ lock(EventTarget.prototype, "dispatchEvent", {
   },
 });
 // What the page's code writes on the clipboard, only while the person acts
-// in the frame itself (`actingHere`): a copy behind a click. Grasp's page
-// delegates the frame no reading of it (`clipboard-write` alone,
-// page-frame.tsx). `Clipboard` is a secure context's alone.
+// in the frame itself (`actingHere`): a copy behind a click. It reads none
+// of it: Grasp's page delegates the frame no reading (`clipboard-write`
+// alone, page-frame.tsx), which Firefox doesn't heed, reading the page
+// what a page of its address wrote, and anything else past its paste menu.
+// What the person pastes reaches the page as a paste (above).
+// `Clipboard` is a secure context's alone.
 const clipboard = "Clipboard" in window ? Clipboard.prototype : undefined;
 if (clipboard !== undefined) {
   const { writeText, write } = clipboard;
@@ -1227,13 +1336,30 @@ if (clipboard !== undefined) {
       "A page writes to the clipboard only on the person's click.",
       "NotAllowedError"
     );
+  // oxlint-disable-next-line eslint/require-await -- async to answer a rejected promise, as the browser's refusal is, by no `Promise` the page could have replaced
+  const unread = async function unread(): Promise<never> {
+    throw new Refusal(
+      "A page doesn't read the clipboard; the person pastes into it.",
+      "NotAllowedError"
+    );
+  };
+  lock(clipboard, "readText", { writable: false, value: unread });
+  lock(clipboard, "read", { writable: false, value: unread });
   lock(clipboard, "writeText", {
     writable: false,
-    value: async function value(this: Clipboard, text: unknown): Promise<void> {
+    value: async function value(
+      this: Clipboard,
+      ...text: [unknown?]
+    ): Promise<void> {
       if (!actingHere()) {
         throw unasked();
       }
-      await apply(writeText, this, [toText(text)]);
+      // Called with nothing, refused as the browser refuses it.
+      await apply(
+        loose(writeText),
+        this,
+        text.length === 0 ? [] : [toText(text[0])]
+      );
     },
   });
   lock(clipboard, "write", {
@@ -1250,7 +1376,6 @@ if (clipboard !== undefined) {
   });
 }
 const repeatOf = getterOf(KeyboardEvent.prototype, "repeat");
-const buttonOf = getterOf(MouseEvent.prototype, "button");
 // A message from any window but the page, or the frame's own (which
 // libraries post to themselves to schedule work), never reaches the
 // page's code: another App's frame on the same page (a side panel)
@@ -1360,12 +1485,21 @@ const isRuntime = (value: unknown): value is FrameRuntime =>
  * hands it (`start`), the entry with its key, and the page's run.
  */
 const run = (bundle: Framing): void => {
+  madeLimits = bundle.madeFiles;
   // What the entry uses, taken before any code of the page's runs: none of
-  // it read through a prototype the page's code could fill.
-  const send = fetch;
+  // it read through a prototype the page's code could fill, nor one
+  // another frame of this address beside it on the page could, which
+  // reaches this window. So no `await`, which reads a promise's `then`,
+  // no iterator, and objects with no prototype, which `fetch` and
+  // `JSON.stringify` read no `toJSON` or field of the page's from.
+  const send = loose(fetch);
   const okOf = getterOf(Response.prototype, "ok");
   const toJson = Response.prototype.json;
   const { stringify } = JSON;
+  const headOf = getterOf(Document.prototype, "head");
+  const appendChild = loose(Node.prototype.appendChild);
+  const removeElement = Element.prototype.remove;
+  const createTextNode = loose(Document.prototype.createTextNode);
   // What this tab kept at the address (`sessionStorage`) is this tab's
   // alone: an entry in another tab, which forgot all the address kept
   // origin-wide, never reached it. So the tab is marked once it forgot it,
@@ -1402,21 +1536,47 @@ const run = (bundle: Framing): void => {
       // No storage of the tab's: nothing kept in it to forget.
     }
   };
-  const posted = async (address: string, body: object): Promise<unknown> => {
-    // Before any code of the page's runs, which is only once let in.
-    const answer = await apply(send, window, [
-      address,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: apply(stringify, JSON, [body]),
-      },
-    ]);
-    if (!okOf(answer)) {
-      throw new Error("The page's frame wasn't let in.");
+  const posted = (address: string, body: object): Promise<unknown> =>
+    after(
+      apply(send, window, [
+        address,
+        {
+          __proto__: null,
+          method: "POST",
+          headers: { __proto__: null, "content-type": "application/json" },
+          body: apply(stringify, JSON, [body]),
+        },
+      ]),
+      (answer): Promise<unknown> => {
+        if (!okOf(answer)) {
+          throw new Error("The page's frame wasn't let in.");
+        }
+        return apply(toJson, answer, []);
+      }
+    );
+  /** Adds `node` to the document's head, or nothing without one. */
+  const toHead = (node: Node): void => {
+    const head = headOf(document);
+    if (head !== null) {
+      apply(appendChild, head, [node]);
     }
-    const json: unknown = await apply(toJson, answer, []);
-    return json;
+  };
+  /** The build's own modules, asked for at once (see `entering`). */
+  const preloaded = (): void => {
+    const { preload } = bundle;
+    for (let at = 0; at < preload.length; at += 1) {
+      const module = preload[at];
+      if (module === undefined) {
+        continue;
+      }
+      const link = apply(createElement, document, ["link"]);
+      apply(setAttribute, link, ["rel", "modulepreload"]);
+      apply(setAttribute, link, ["integrity", module.integrity]);
+      // The browser's own, which the locks above refuse the page.
+      apply(setAttribute, link, ["href", module.address]);
+      toHead(link);
+      apply(removeElement, link, []);
+    }
   };
   // Enters the App's address with the key the page's start handed over
   // (core's app-hosts.ts), unless this document's open was entered
@@ -1426,34 +1586,32 @@ const run = (bundle: Framing): void => {
   // for the cookie. Then the build's own modules are asked for at once, as
   // the document's links ask for the kit's: only now, with the address's
   // cookie.
-  const entering = async (key: string): Promise<void> => {
+  const entering = (key: string): Promise<void> => {
     if (bundle.entered) {
       markTab(!tabMarked());
-    } else {
-      const answer = await posted(pageEnterPath, {
-        key,
-        binding: bundle.binding,
-      });
-      const seal =
-        typeof answer === "object" && answer !== null && "seal" in answer
-          ? answer.seal
-          : undefined;
-      await forgetStorage();
-      markTab(true);
-      await posted(pageEnteredPath, {
-        seal,
-        binding: bundle.binding,
-      });
+      preloaded();
+      return Promise.resolve();
     }
-    for (const { address, integrity } of bundle.preload) {
-      const link = apply(createElement, document, ["link"]);
-      apply(setAttribute, link, ["rel", "modulepreload"]);
-      apply(setAttribute, link, ["integrity", integrity]);
-      // The browser's own, which the locks above refuse the page.
-      apply(setAttribute, link, ["href", address]);
-      document.head.append(link);
-      link.remove();
-    }
+    return after(
+      posted(pageEnterPath, { __proto__: null, key, binding: bundle.binding }),
+      (answer) => {
+        const seal =
+          typeof answer === "object" && answer !== null && "seal" in answer
+            ? answer.seal
+            : undefined;
+        return after(forgetStorage(), () => {
+          markTab(true);
+          return after(
+            posted(pageEnteredPath, {
+              __proto__: null,
+              seal,
+              binding: bundle.binding,
+            }),
+            preloaded
+          );
+        });
+      }
+    );
   };
   // The person's acts, on `port`: `true` for a trusted click of the
   // primary button, at most one a task; `false` for every trusted press,
@@ -1561,36 +1719,48 @@ const run = (bundle: Framing): void => {
     lock(window, "Date", { value: Still, writable: false });
   };
   /** Runs the page, once let in with `key`; the page hears at once if not. */
-  const begin = async (
+  const begin = (
     key: string,
     generation: unknown,
     ports: readonly MessagePort[],
     pictured: boolean
-  ): Promise<void> => {
-    try {
-      await entering(key);
-    } catch {
-      // Not let in: the page hears it now, rather than wait out its time.
-      page.postMessage({ type: pageFrameNotEntered, load }, bundle.host);
-      return;
-    }
-    // Only once let in: its packages' stylesheets, which it imports from
-    // the App's directory, are served only to a frame let in.
-    const style = apply(createElement, document, ["style"]);
-    style.textContent = bundle.css;
-    document.head.append(style);
-    const runtime: unknown = await import(bundle.runtime);
-    const [bridgePort, picturePort] = ports;
-    if (!isRuntime(runtime) || bridgePort === undefined) {
-      return;
-    }
-    await runtime.runPage(
-      relayed(bridgePort, !pictured),
-      bundle.entry,
-      { load, artifact: bundle.artifact, generation, host: bundle.host },
-      bundle.build,
-      // A picture's port, or none: as left out (the runtime's default).
-      pictured ? picturePort : undefined
+  ): void => {
+    // By index: an array's iterator is another frame's to replace.
+    const bridgePort = ports[0];
+    const picturePort = ports[1];
+    void after(
+      entering(key),
+      () => {
+        // Only once let in: its packages' stylesheets, which it imports
+        // from the App's directory, are served only to a frame let in.
+        const style = apply(createElement, document, ["style"]);
+        apply(appendChild, style, [
+          apply(createTextNode, document, [bundle.css]),
+        ]);
+        toHead(style);
+        return after(import(bundle.runtime), (runtime: unknown) =>
+          isRuntime(runtime) && bridgePort !== undefined
+            ? runtime.runPage(
+                relayed(bridgePort, !pictured),
+                bundle.entry,
+                {
+                  load,
+                  artifact: bundle.artifact,
+                  generation,
+                  host: bundle.host,
+                },
+                bundle.build,
+                // A picture's port, or none: as left out (the runtime's
+                // default).
+                pictured ? picturePort : undefined
+              )
+            : undefined
+        );
+      },
+      () => {
+        // Not let in: the page hears it now, rather than wait out its time.
+        page.postMessage({ type: pageFrameNotEntered, load }, bundle.host);
+      }
     );
   };
   const start = (event: MessageEvent): void => {
@@ -1623,12 +1793,12 @@ const run = (bundle: Framing): void => {
       standStill();
     }
     // Nobody acts in a picture.
-    const [acts] = ports;
+    const acts = ports[0];
     if (!pictured && acts !== undefined) {
       reportActs(acts);
       saves = acts;
     }
-    void begin(
+    begin(
       data.key,
       "generation" in data ? data.generation : undefined,
       ports,

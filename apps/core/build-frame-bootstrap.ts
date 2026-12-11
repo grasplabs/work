@@ -63,6 +63,11 @@ export const bundleFrameBootstrap = async (): Promise<string> => {
   if (/<\/script|<!--/iu.test(chunk.code)) {
     throw new Error("The frame's bootstrap holds text that ends a script");
   }
+  // A carriage return the HTML parser turns into a line feed would leave
+  // the script the browser hashes other than the one core hashed.
+  if (chunk.code.includes("\r")) {
+    throw new Error("The frame's bootstrap holds a carriage return");
+  }
   return chunk.code;
 };
 

@@ -5,6 +5,7 @@ import {
   kitPreviewFiles,
   unbrotli,
 } from "@grasp-os/compiler";
+import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import {
   fromBase64Url,
@@ -2855,6 +2856,9 @@ export const pageFrameResponse = async (
     mark: document.mark,
     ...(document.build === undefined ? {} : { build: document.build }),
     preload: document.entered ? [] : [...app, ...entries],
+    // A file the page made itself, which Grasp's page saves for it: held
+    // to an App's file's size and name (frame/bootstrap.ts).
+    madeFiles: { bytes: fileLimits.bytes, nameLength: fileLimits.nameLength },
   });
   // The document's own inline scripts by hash, the App's modules by the
   // directory that holds them and nothing else, and the kit's files by

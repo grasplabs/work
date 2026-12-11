@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { downloadNameOf, imagePixels } from "../src/app-file-limits.ts";
+import {
+  downloadNameOf,
+  fileLimits,
+  imagePixels,
+  madeFileNameOf,
+} from "../src/app-file-limits.ts";
 
 // The name a file is saved under (core's `Content-Disposition` and the
 // page's download both take it from here): its checked type's extension,
@@ -156,5 +161,57 @@ describe("the pixels an image declares", () => {
       64 * 32 * 2,
       2 * 2 * 2,
     ]);
+  });
+});
+
+describe("the name a file an App's page made itself is saved under", () => {
+  it("keeps an export's own name and extension", () => {
+    expect([
+      madeFileNameOf("tasks.csv"),
+      madeFileNameOf("chart.PNG"),
+      madeFileNameOf("Q3 report.pdf"),
+      madeFileNameOf("notes"),
+    ]).toStrictEqual(["tasks.csv", "chart.PNG", "Q3 report.pdf", "notes"]);
+  });
+
+  it("ends in .txt as well where its extension runs or opens as a page", () => {
+    expect([
+      madeFileNameOf("setup.exe"),
+      madeFileNameOf("invoice.HTML"),
+      madeFileNameOf("logo.svg"),
+      madeFileNameOf("run.ps1"),
+      madeFileNameOf("tool.jar"),
+    ]).toStrictEqual([
+      "setup.exe.txt",
+      "invoice.HTML.txt",
+      "logo.svg.txt",
+      "run.ps1.txt",
+      "tool.jar.txt",
+    ]);
+  });
+
+  it("drops bidi overrides, controls, folders and leading dots, and names what is left empty", () => {
+    expect([
+      madeFileNameOf(`invoice${rightToLeft}fdp.exe`),
+      madeFileNameOf("../../.bashrc"),
+      madeFileNameOf(`a${nextLine}b\\c.csv`),
+      madeFileNameOf(` ${zeroWidth}. `),
+      madeFileNameOf(""),
+    ]).toStrictEqual([
+      "invoicefdp.exe.txt",
+      "bashrc",
+      "abc.csv",
+      "download",
+      "download",
+    ]);
+  });
+
+  it("is cut to a file name's length before its extension is read", () => {
+    const long = `${"a".repeat(fileLimits.nameLength - 4)}.exe.csv`;
+    const cut = madeFileNameOf(long);
+    expect({
+      length: cut.length <= fileLimits.nameLength,
+      ending: cut.slice(-8),
+    }).toStrictEqual({ length: true, ending: "aaaa.txt" });
   });
 });
