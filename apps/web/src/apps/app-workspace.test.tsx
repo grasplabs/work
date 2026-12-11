@@ -6,6 +6,7 @@ import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
   ChatQuestion,
   ChatUpdate,
+  ChatWaits,
   ChatWork,
   PreviewBundle,
 } from "@grasp-os/shared/chat";
@@ -3712,5 +3713,287 @@ describe(AppWorkspace, () => {
       preview: document.querySelector("iframe") !== null,
       line: changesLine() !== null,
     }).toStrictEqual({ preview: true, line: false });
+  });
+
+  it("stays in set-up while a new App waits for package approval before any page exists, then resumes calmly on approval", async () => {
+    onTestFinished(() => {
+      forgetActiveChats();
+    });
+    markMade("invoice-desk");
+    const core = new PreviewingCore("page.not_found");
+    socketsTo(core);
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const baseTurn = {
+      messages: [],
+      partial: null,
+      stopped: null,
+      cutOff: false,
+      worked: [],
+    };
+    const waitingPackages: ChatWaits = {
+      at: 1,
+      waiting: [
+        {
+          kind: "packages",
+          item: {
+            id: "req-1",
+            subject: {
+              type: "app",
+              id: "invoice-desk",
+              name: "Invoice desk",
+            },
+            status: "pending",
+            purpose: "Date formatting for invoices",
+            graphHash: "a".repeat(64),
+            lock: {
+              lockfileVersion: 2,
+              registry: "https://registry.npmjs.org",
+              requested: {},
+              direct: {},
+              packages: {},
+            },
+            removed: [],
+            findings: [],
+            requestedBy: { userId: "user-1", name: "Alex" },
+            requestedAt: "2026-10-20T08:00:00.000Z",
+          },
+        },
+      ],
+      more: {},
+      refused: [],
+    };
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-waiting-packages",
+      async (_chat, _after, received) => {
+        send = received;
+        received({
+          ...baseTurn,
+          running: false,
+          waits: waitingPackages,
+        });
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () =>
+        await Promise.resolve(
+          draftOf("invoice-desk", ["schema.ts", "functions/invoices.ts"])
+        ),
+      undefined,
+      async () => await Promise.resolve(changesOf())
+    );
+    await settled();
+
+    const paused = {
+      building:
+        document.querySelector('[aria-label="Grasp is building"]') !== null,
+      busy: document
+        .querySelector('[aria-label="Grasp is building"]')
+        ?.getAttribute("aria-busy"),
+      waitingCopy: says("Waiting for your answer in the chat."),
+      badge: says("Setting up"),
+      notFound: says("This page doesn't exist"),
+      fix: reachable("Fix with Grasp") !== undefined,
+      tip: says("This is your new App."),
+      previews: core.startedFor.length,
+    };
+
+    // Person approves in chat: agent resumes building.
+    await act(async () => {
+      send?.({
+        ...baseTurn,
+        running: true,
+        waits: { at: 2, waiting: [], more: {}, refused: [] },
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    const resumed = {
+      busy: document
+        .querySelector('[aria-label="Grasp is building"]')
+        ?.getAttribute("aria-busy"),
+      buildingCopy: says("It shows here as soon as there is something to see."),
+      badge: says("Setting up"),
+      previews: core.startedFor.length,
+    };
+
+    expect({ paused, resumed }).toStrictEqual({
+      paused: {
+        building: true,
+        busy: "false",
+        waitingCopy: true,
+        badge: true,
+        notFound: false,
+        fix: false,
+        tip: false,
+        previews: 0,
+      },
+      resumed: {
+        busy: "true",
+        buildingCopy: true,
+        badge: true,
+        previews: 0,
+      },
+    });
+  });
+
+  it("shows a calm no-pages state instead of a 404 when a new App only has server or schema files, then previews once a page is added", async () => {
+    onTestFinished(() => {
+      forgetActiveChats();
+    });
+    markMade("invoice-desk");
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    let draft: Draft = draftOf("invoice-desk", [
+      "schema.ts",
+      "functions/invoices.ts",
+    ]);
+    let send: ((update: ChatUpdate) => void) | undefined;
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-backend-only",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft),
+      undefined,
+      async () => await Promise.resolve(changesOf())
+    );
+    await settled();
+
+    const beforePage = {
+      noPages: says("No pages yet"),
+      notFound: says("This page doesn't exist"),
+      fix: reachable("Fix with Grasp") !== undefined,
+      tip: says("This is your new App."),
+      previews: core.startedFor.length,
+    };
+
+    draft = {
+      ...draftOf("invoice-desk", [
+        "schema.ts",
+        "functions/invoices.ts",
+        "src/routes/index.tsx",
+      ]),
+      revision: 2,
+    };
+    await act(async () => {
+      send?.({
+        messages: [],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: wrote(1),
+      });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+
+    expect({
+      beforePage,
+      afterPage: {
+        noPages: says("No pages yet"),
+        frame: document.querySelector("iframe") !== null,
+      },
+    }).toStrictEqual({
+      beforePage: {
+        noPages: true,
+        notFound: false,
+        fix: false,
+        tip: false,
+        previews: 0,
+      },
+      afterPage: {
+        noPages: false,
+        frame: true,
+      },
+    });
+  });
+
+  it("keeps showing an already-running new App when a later package approval waits in chat", async () => {
+    onTestFinished(() => {
+      forgetActiveChats();
+    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const baseTurn = {
+      messages: [],
+      partial: null,
+      stopped: null,
+      cutOff: false,
+      worked: wrote(1),
+    };
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-ran-then-waits",
+      async (_chat, _after, received) => {
+        send = received;
+        received({ ...baseTurn, running: true });
+        return await Promise.resolve(watching());
+      }
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    await startFrame();
+    await settled();
+
+    await act(async () => {
+      send?.({
+        ...baseTurn,
+        running: false,
+        waits: {
+          at: 1,
+          waiting: [
+            {
+              kind: "packages",
+              item: {
+                id: "req-2",
+                subject: {
+                  type: "app",
+                  id: "invoice-desk",
+                  name: "Invoice desk",
+                },
+                status: "pending",
+                purpose: "PDF export",
+                graphHash: "b".repeat(64),
+                lock: {
+                  lockfileVersion: 2,
+                  registry: "https://registry.npmjs.org",
+                  requested: {},
+                  direct: {},
+                  packages: {},
+                },
+                removed: [],
+                findings: [],
+                requestedBy: { userId: "user-1", name: "Alex" },
+                requestedAt: "2026-10-20T08:05:00.000Z",
+              },
+            },
+          ],
+          more: {},
+          refused: [],
+        },
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      settingUp: says("Setting up"),
+      frame: document.querySelector("iframe") !== null,
+    }).toStrictEqual({ settingUp: false, frame: true });
   });
 });

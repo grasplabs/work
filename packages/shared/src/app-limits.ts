@@ -34,6 +34,14 @@ export const appLimits = {
  */
 export const appPathSegmentPattern = /^[\w$()-][\w.$()-]*$/u;
 
+const appPageFilePattern = /^src\/routes\/.*\.tsx?$/u;
+
+/** Whether `path` is one of an App's pages: a non-declaration TypeScript route under `src/routes/`. */
+export const isAppPageFile = (path: string): boolean =>
+  appPageFilePattern.test(path) &&
+  !path.endsWith(".d.ts") &&
+  path.split("/").every((segment) => appPathSegmentPattern.test(segment));
+
 /**
  * The most bytes of an App's manifest's text, as UTF-8, checked before it
  * is parsed: room for the schema's own megabyte and every function's

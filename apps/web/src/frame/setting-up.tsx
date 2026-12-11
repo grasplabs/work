@@ -91,8 +91,15 @@ export const SettingUpBar = ({ back, name }: { back: Crumb; name: string }) => {
   );
 };
 
-/** In place of what is set up: "Setting up {name}…" while Grasp builds it. */
-export const SettingUp = ({ name }: { name: string }) => {
+/** In place of what is set up: "Setting up {name}…" while Grasp builds it or waits on the person. */
+export const SettingUp = ({
+  name,
+  waiting = false,
+}: {
+  name: string;
+  /** Whether Grasp paused setup for the person's approval or answer in the chat. */
+  waiting?: boolean;
+}) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.place)}>
@@ -100,7 +107,11 @@ export const SettingUp = ({ name }: { name: string }) => {
         <EmptyHeader>
           <EmptyMedia icon={LoaderIcon} />
           <EmptyTitle>{t`Setting up ${name}…`}</EmptyTitle>
-          <EmptyDescription>{t`Grasp is building it. This takes a minute or two.`}</EmptyDescription>
+          <EmptyDescription>
+            {waiting
+              ? t`Waiting for your answer in the chat.`
+              : t`Grasp is building it. This takes a minute or two.`}
+          </EmptyDescription>
         </EmptyHeader>
       </Empty>
     </div>

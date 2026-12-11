@@ -119,11 +119,14 @@ const Build = ({
 /** Named cursors building a generic interface; `step` says what is being done now. */
 export const AppBuilding = ({
   "aria-label": label,
+  paused = false,
   step,
   style,
 }: {
   /** Its name, said to a screen reader. */
   "aria-label": string;
+  /** Whether the cursors pause where they stand (e.g. while waiting on the person in chat). */
+  paused?: boolean;
   /** What is being done now, in a line under the stage, said politely to a screen reader. */
   step: string;
   /** Its size and where it sits. */
@@ -140,12 +143,12 @@ export const AppBuilding = ({
   const still = useReducedMotion();
   return (
     <section
-      aria-busy
+      aria-busy={!paused}
       aria-label={label}
       ref={setRoot}
       {...stylex.props(styles.root, style)}
     >
-      <div {...stylex.props(styles.stage, !seen && styles.paused)}>
+      <div {...stylex.props(styles.stage, (!seen || paused) && styles.paused)}>
         <div aria-hidden="true" {...stylex.props(styles.canvas, blocks.ground)}>
           <Build names={names} still={still} />
         </div>

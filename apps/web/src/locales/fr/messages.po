@@ -12153,6 +12153,10 @@ msgstr "Aucune page ne porte ce nom ou cette adresse"
 msgid "No page yet"
 msgstr "Pas encore de page"
 
+#: src/apps/app-workspace.tsx
+msgid "No pages yet"
+msgstr "Aucune page pour l'instant"
+
 #: src/apps/app-card/app-card.tsx
 msgid "No preview yet"
 msgstr "Pas encore d’aperçu"
@@ -19573,6 +19577,10 @@ msgstr "Cette App n'utilise encore aucune connexion."
 msgid "This App has errors, so it can't be published. Ask Grasp in the chat to fix them."
 msgstr "Cette application contient des erreurs : elle ne peut donc pas être publiée. Demandez à Grasp dans le chat de les corriger."
 
+#: src/apps/app-workspace.tsx
+msgid "This App has no pages yet. Tell Grasp in the chat when you're ready to build them."
+msgstr "Cette App n'a pas encore de pages. Dites à Grasp dans le chat quand vous souhaitez les créer."
+
 #: src/apps/app-page.tsx
 msgid "This App has nothing to open yet."
 msgstr "Cette App n'a encore rien à ouvrir."
@@ -21700,6 +21708,11 @@ msgstr "En attente de plus de voix"
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
 msgstr "Vous attend"
+
+#: src/apps/app-workspace.tsx
+#: src/frame/setting-up.tsx
+msgid "Waiting for your answer in the chat."
+msgstr "En attente de votre réponse dans le chat."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"

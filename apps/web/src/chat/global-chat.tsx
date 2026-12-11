@@ -1,3 +1,4 @@
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -349,13 +350,22 @@ export const useChatToggles = (): boolean => {
   return chat !== null && chat.available && !chat.keptOpen;
 };
 
+/** Whether anything in `waits` still waits for the person's decision (not already being sent or decided). */
+const hasWaiting = (waits: ChatWaits | undefined): boolean =>
+  waits?.waiting.some((each) =>
+    each.kind === "step"
+      ? each.item.calls.some(({ state }) => state === "waiting")
+      : true
+  ) ?? false;
+
 /**
  * Has Grasp's chat be about `subject`, called `name`, while the calling
  * page is open: that subject's chat, in its slot (chat-subject.ts); the
  * person's own again after. None for a page about something the person
  * doesn't build (no subject). Answers that chat, once its slot holds it,
  * and nothing of the chat it showed before: its ID,
- * whether its agent works on it (`running`), or checks it too (`busy`),
+ * whether its agent works on it (`running`), checks it too (`busy`), or
+ * waits for the person's approval or answer (`waiting`),
  * how often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
@@ -378,10 +388,13 @@ export const useChatAbout = (
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
   const running = ours && chat.view.running;
+  const waiting =
+    ours && (hasWaiting(chat.view.waits) || chat.asking !== undefined);
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
+    waiting,
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };

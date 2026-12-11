@@ -1,3 +1,4 @@
+import { isAppPageFile } from "@grasp-os/shared/app-limits";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftRead } from "@grasp-os/shared/drafts";
@@ -482,12 +483,19 @@ const PreviewState = ({
  * one calm line, `step`. Only for work under way: a preview that merely
  * opens shows the frame's spinner (frame-cover.tsx).
  */
-const GraspAtWork = ({ step }: { step: string }) => {
+const GraspAtWork = ({
+  paused = false,
+  step,
+}: {
+  paused?: boolean;
+  step: string;
+}) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.building)}>
       <AppBuilding
         aria-label={t`Grasp is building`}
+        paused={paused}
         style={styles.buildingPlace}
         step={step}
       />
@@ -495,12 +503,17 @@ const GraspAtWork = ({ step }: { step: string }) => {
   );
 };
 
-/** The first build, until there is something to see. */
-const FirstBuild = () => {
+/** The first build, until there is something to see — paused while waiting on the person in chat. */
+const FirstBuild = ({ waiting = false }: { waiting?: boolean }) => {
   const { t } = useLingui();
   return (
     <GraspAtWork
-      step={t`It shows here as soon as there is something to see.`}
+      paused={waiting}
+      step={
+        waiting
+          ? t`Waiting for your answer in the chat.`
+          : t`It shows here as soon as there is something to see.`
+      }
     />
   );
 };
@@ -515,9 +528,17 @@ const StillWorking = () => {
   return <GraspAtWork step={t`Grasp is still working on it.`} />;
 };
 
-/** Whether the App has no page to preview yet: nothing written to it and no version. */
+/** Whether the draft contains at least one non-deleted page file under `src/routes/`. */
+const hasDraftPage = (draft: Draft): boolean => {
+  const deleted = new Set(draft.deleted);
+  return draft.changed.some(
+    (path) => !deleted.has(path) && isAppPageFile(path)
+  );
+};
+
+/** Whether an unpublished App has no page files to preview yet. */
 const hasNoPage = (app: App, draft: Draft): boolean =>
-  draft.revision === 0 && app.currentVersion === null;
+  app.currentVersion === null && (draft.revision === 0 || !hasDraftPage(draft));
 
 /**
  * An App with no page yet: Grasp building it, or, before anything was
@@ -525,6 +546,16 @@ const hasNoPage = (app: App, draft: Draft): boolean =>
  */
 const NoPageYet = ({ app, running }: { app: string; running: boolean }) =>
   running ? <FirstBuild /> : <AppStart app={app} />;
+
+/** An unpublished App whose data model or functions exist, with no pages built yet. */
+const NoPagesYet = () => {
+  const { t } = useLingui();
+  return (
+    <PreviewState icon={AppWindowIcon} title={t`No pages yet`}>
+      {t`This App has no pages yet. Tell Grasp in the chat when you're ready to build them.`}
+    </PreviewState>
+  );
+};
 
 /** The label of the App's version `version`, read to name it. */
 const useVersionLabel = (
@@ -734,14 +765,16 @@ const MadeTip = ({ app }: { app: string }) => {
 const coverOf = ({
   settingUp,
   running,
+  waiting,
   failed,
 }: {
   settingUp: boolean;
   running: boolean;
+  waiting: boolean;
   failed: boolean;
 }): ReactNode => {
   if (settingUp) {
-    return <FirstBuild />;
+    return <FirstBuild waiting={waiting} />;
   }
   return running && failed ? <StillWorking /> : null;
 };
@@ -768,6 +801,7 @@ const PreviewArea = ({
   shown,
   running,
   settingUp,
+  waiting,
   onRunning,
   onChanged,
   onMoved,
@@ -794,6 +828,8 @@ const PreviewArea = ({
   running: boolean;
   /** Whether Grasp sets up a new App still: the preview shows once it doesn't. */
   settingUp: boolean;
+  /** Whether Grasp paused setup while waiting on the person's reply or approval in chat. */
+  waiting: boolean;
   /** Told each time its pages run. */
   onRunning: () => void;
   /** Told once the draft changed here. */
@@ -828,13 +864,18 @@ const PreviewArea = ({
     return <DraftPreviewLoading width={width} />;
   }
   const ready = !settingUp;
-  // No page to preview: the App asks what it should do instead.
+  const pageless = hasNoPage(app, draft);
+  // No page to preview: ask what it should do when empty, or stay calm while backend files exist with no pages yet.
   if (
     ready &&
     shown === undefined &&
-    (hasNoPage(app, draft) || (pagelessAt === revision && !hasChanges(draft)))
+    (pageless || (pagelessAt === revision && !hasChanges(draft)))
   ) {
-    return <NoPageYet app={app.id} running={running} />;
+    return pageless && hasChanges(draft) ? (
+      <NoPagesYet />
+    ) : (
+      <NoPageYet app={app.id} running={running} />
+    );
   }
   const fix: FrameFix = (failed, path) => {
     const message =
@@ -870,43 +911,47 @@ const PreviewArea = ({
       {/* Running unseen while Grasp sets it up, so it is there to fade
         in once its first version runs; and broken mid-turn, never the
         error while Grasp still works on it. */}
-      <FrameCover cover={coverOf({ settingUp, running, failed: startFailed })}>
-        <DraftPreview
-          app={app.id}
-          at={at}
-          focused={focused}
-          onCalled={() => {
-            setCalls((before) => before + 1);
-          }}
-          onFocused={onFocused}
-          startWhy={startWhy}
-          told={told}
-          width={width}
-          name={name}
-          onEnded={(end) => {
-            if (end.status === "failed") {
-              setStartFailed(true);
-            }
-            if (
-              end.status === "failed" &&
-              (end.reason === "not-found" || end.reason === "not-running") &&
-              !hasChanges(draft)
-            ) {
-              setPagelessAt(revision);
-            }
-          }}
-          onFix={fix}
-          onMoved={onMoved}
-          onReload={() => {
-            setStartFailed(false);
-          }}
-          onRunning={() => {
-            setStartFailed(false);
-            onRunning();
-          }}
-          onStatus={onStatus}
-          shown={shown}
-        />
+      <FrameCover
+        cover={coverOf({ settingUp, running, waiting, failed: startFailed })}
+      >
+        {shown === undefined && pageless ? null : (
+          <DraftPreview
+            app={app.id}
+            at={at}
+            focused={focused}
+            onCalled={() => {
+              setCalls((before) => before + 1);
+            }}
+            onFocused={onFocused}
+            startWhy={startWhy}
+            told={told}
+            width={width}
+            name={name}
+            onEnded={(end) => {
+              if (end.status === "failed") {
+                setStartFailed(true);
+              }
+              if (
+                end.status === "failed" &&
+                (end.reason === "not-found" || end.reason === "not-running") &&
+                !hasChanges(draft)
+              ) {
+                setPagelessAt(revision);
+              }
+            }}
+            onFix={fix}
+            onMoved={onMoved}
+            onReload={() => {
+              setStartFailed(false);
+            }}
+            onRunning={() => {
+              setStartFailed(false);
+              onRunning();
+            }}
+            onStatus={onStatus}
+            shown={shown}
+          />
+        )}
       </FrameCover>
     </div>
   );
@@ -1123,10 +1168,12 @@ const useSettingUp = ({
   app,
   shown,
   busy,
+  waiting,
 }: {
   app: App;
   shown: ReadOnlyShown | undefined;
   busy: boolean;
+  waiting: boolean;
 }): { settingUp: boolean; onRunning: () => void } => {
   // The App whose preview was seen running on this page.
   const [ranApp, setRanApp] = useState<string>();
@@ -1135,7 +1182,7 @@ const useSettingUp = ({
   };
   return {
     settingUp:
-      busy &&
+      (busy || waiting) &&
       app.currentVersion === null &&
       shown === undefined &&
       ranApp !== app.id,
@@ -1298,7 +1345,7 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
-  const { running, busy, worked } = useChatAbout(
+  const { running, busy, waiting, worked } = useChatAbout(
     { kind: "app", id: app.id },
     app.name
   );
@@ -1319,7 +1366,7 @@ const Building = ({
   const [shares, setShares] = useState(0);
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
   const members = membersRead?.state === "ready" ? membersRead.data : undefined;
-  const { settingUp, onRunning } = useSettingUp({ app, shown, busy });
+  const { settingUp, onRunning } = useSettingUp({ app, shown, busy, waiting });
   const theirs = showsTeams(env, shown);
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
   const { changesLine, previewed } = useChangesLine({
@@ -1428,6 +1475,7 @@ const Building = ({
               running={running}
               settingUp={settingUp}
               shown={shown}
+              waiting={!busy && waiting}
             />
           )
         }
