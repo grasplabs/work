@@ -28,6 +28,7 @@ import { BrainDrawing } from "../brain/brain-drawing.tsx";
 import { DrawingLegend } from "../brain/brain-legend.tsx";
 import { brainMarks } from "../brain/brain-marks.ts";
 import type { RegionMarks } from "../brain/brain-marks.ts";
+import { focusIsFree } from "../brain/focus-free.ts";
 import { useLessMotion } from "../brain/less-motion.ts";
 import { isRegion } from "../brain/region-id.ts";
 import { RegionList } from "../brain/region-list.tsx";
@@ -142,8 +143,8 @@ const stepIn = <T,>(
   return order[(from + (forward ? 1 : -1) + order.length) % order.length];
 };
 
-/** What lit the place lit: an arrow, the pointer or the focus. */
-type LitBy = "keys" | "pointer" | "focus";
+/** What lit the place lit: the pointer or the focus. */
+type LitBy = "pointer" | "focus";
 
 /** The keys that move through what the page holds. */
 const MOVES = new Set([
@@ -393,9 +394,9 @@ const Sampled = ({ marks, atlas }: { marks: RegionMarks[]; atlas: Atlas }) => {
 
 /**
  * The whole brain, a still drawing, with the list of its regions beside it; or a region from inside.
- * The keys: seen whole, the arrows light the regions in the list's order and Enter goes into the one
- * lit; inside a region, the arrows choose its notes in the page's order and Enter opens the one
- * chosen; Escape steps out.
+ * The keys: seen whole, the arrows go from row to row of the list, focus lighting each, and Enter
+ * goes into one; inside a region, the arrows choose its notes in the page's order and Enter opens
+ * the one chosen; Escape steps out.
  */
 const BrainPage = () => {
   const { t } = useLingui();
@@ -421,10 +422,8 @@ const BrainPage = () => {
   const { region, note } = viewOf(search, atlas);
   const view: BrainView = { region: region?.id, note };
   const notes = new Map(brain.notes.map((each) => [each.id, each]));
-  // The regions in the list's order, which the keys step through on the whole brain.
-  const order = inCompanyOrder(atlas).map((each) => each.id);
   // Seen whole, one place is lit on the drawing and in the list, and Enter goes into it: the one the
-  // last event named, an arrow, the pointer or the focus coming onto a region or a row. Letting go
+  // last event named, the pointer or the focus coming onto a region or a row. Letting go
   // of it clears it only where what lit it lets go. Going into a region leaves nothing lit.
   const [lit, setLit] = useState<{ place: Place; by: LitBy }>();
   const [litIn, setLitIn] = useState(region?.id);
@@ -472,11 +471,12 @@ const BrainPage = () => {
   // Focus is where the page's keys are taken (`onKeyDown` on its root): arriving on the whole
   // brain it goes to the page itself, so the arrows work at once; out of a region, to the region's
   // row in the list, the keys' way back in. Coming into a region, the region puts it on its name.
-  // Only a move between the whole brain and a region the person made moves it.
+  // Only a move between the whole brain and a region moves it, and only from nothing or from inside
+  // the page (`focusIsFree`): never out of a dialog, the chat or a search the person is in.
   const own = useRef<HTMLElement>(null);
   const inRegion = region?.id;
   useEffect(() => {
-    if (inRegion !== undefined) {
+    if (inRegion !== undefined || !focusIsFree(own.current)) {
       return;
     }
     const row =
@@ -488,7 +488,7 @@ const BrainPage = () => {
     (row ?? own.current)?.focus({ preventScroll: true });
   }, [inRegion, left]);
 
-  // Enter on the page itself goes into what is lit, or opens the note chosen.
+  // Enter on the whole brain itself goes into what the pointer lit.
   const enter = () => {
     if (litPlace === TOOLS) {
       void navigate({
@@ -497,8 +497,6 @@ const BrainPage = () => {
       });
     } else if (litPlace !== undefined) {
       goInto(litPlace);
-    } else if (note !== undefined) {
-      open(note);
     }
   };
   // Escape steps out: of a thinking to what it is about, of a note to its region, of a region to
@@ -510,12 +508,13 @@ const BrainPage = () => {
       go(out, thought === undefined && view.note !== undefined);
     }
   };
-  // The moving keys: inside a region from note link to note link, focus choosing; seen whole, on
-  // the page itself the regions lit in the list's order, and on a row of the list from row to row.
-  // Whether the key was acted on.
+  // The moving keys, whether acted on. Inside a region, on its name and its notes' links, from
+  // note link to note link, focus choosing; anywhere else in it, the preview say, they scroll. Seen
+  // whole, on the page itself and on a row of the list, from row to row: focus on a row lights its
+  // region and names it, so the keys light nothing of their own.
   const move = (key: string, at: KeyedOn): boolean => {
     if (region !== undefined) {
-      if (at.on === "row" || at.on === "other") {
+      if (at.on !== "name" && at.on !== "note") {
         return false;
       }
       const to = stepBy(
@@ -528,28 +527,31 @@ const BrainPage = () => {
       }
       return true;
     }
-    if (at.on === "row") {
-      const rows = [
-        ...(own.current?.querySelectorAll<HTMLElement>("a[data-row-target]") ??
-          []),
-      ];
-      stepBy(rows, at.row, key)?.focus();
-      return true;
-    }
-    if (at.on !== "page") {
+    if (at.on !== "row" && at.on !== "page") {
       return false;
     }
-    // From none lit (or the tools), forward is the first region and back the last.
-    const next = stepBy(order, litPlace === TOOLS ? undefined : litPlace, key);
-    if (next !== undefined) {
-      setLit({ place: next, by: "keys" });
-    }
+    const rows = [
+      ...(own.current?.querySelectorAll<HTMLElement>("a[data-row-target]") ??
+        []),
+    ];
+    // From the page itself, the row of what the pointer lit; from none, forward is the first row
+    // and back the last.
+    const from =
+      at.on === "row"
+        ? at.row
+        : rows.find(
+            (row) =>
+              litPlace !== undefined &&
+              (row.dataset.region ?? TOOLS) === litPlace
+          );
+    stepBy(rows, from, key)?.focus();
     return true;
   };
   // The page's keys, said by what they act on. Escape anywhere in the page steps out. Enter on the
-  // page itself goes in or opens; on a note's link it opens the note (the link's own way chooses
-  // it); on any other link or button it is the browser's. The moving keys act on the page itself, a
-  // row of the list, the region's name and its notes' links, and not while Grasp's thinking shows.
+  // whole brain itself goes into what the pointer lit; on a note's link it opens the note (the
+  // link's own way chooses it); anywhere else it is the browser's. The moving keys act on the whole
+  // brain itself and its list's rows, or inside a region on its name and its notes' links; and not
+  // while Grasp's thinking shows.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (!plainKey(event)) {
       return;
@@ -557,7 +559,11 @@ const BrainPage = () => {
     const at = keyedOn(event.target, event.currentTarget);
     if (event.key === "Escape") {
       escape();
-    } else if (event.key === "Enter" && at.on === "page") {
+    } else if (
+      event.key === "Enter" &&
+      at.on === "page" &&
+      region === undefined
+    ) {
       enter();
     } else if (event.key === "Enter" && at.on === "note") {
       event.preventDefault();
@@ -575,11 +581,11 @@ const BrainPage = () => {
   const teams = brain.notes.filter((each) => each.kind === "team");
   const heard = teams.some((each) => !isWaiting(each));
   return (
-    // The page takes its keys while focus is in it: a section, named; its keys are its rows', its
-    // notes' links' and its own, each also a control or a link.
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- as the report viewer and the workflow canvas: the keys of what is in it, gathered where they bubble
+    // The page takes its keys while focus is in it: a section, named, that focus can rest on.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from anywhere in it steps out; Enter and the moving keys on itself, its list's rows, its region's name and its notes' links, each a link but itself
     <section
       aria-label={t`The brain`}
+      data-brain-page=""
       onKeyDown={onKeyDown}
       ref={own}
       tabIndex={-1}
@@ -638,6 +644,9 @@ const BrainPage = () => {
           clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
           onFail={fail}
           onOpen={open}
+          onRest={() => {
+            own.current?.focus({ preventScroll: true });
+          }}
           still={reduce}
           thought={thought}
         />

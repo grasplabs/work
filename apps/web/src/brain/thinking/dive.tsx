@@ -10,7 +10,13 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { RefObject } from "react";
 
 import { CLOUD_PITCH } from "./brain-cloud.ts";
@@ -624,8 +630,10 @@ const startDive = (
     });
   };
   clock.raf = requestAnimationFrame(draw);
+  // Stopped, it is never woken again: its painter is gone.
+  let stopped = false;
   const wake = (): void => {
-    if (clock.raf === 0) {
+    if (!stopped && clock.raf === 0) {
       clock.raf = requestAnimationFrame(draw);
     }
   };
@@ -664,7 +672,9 @@ const startDive = (
   holder.addEventListener("click", onClick);
   return {
     stop: () => {
+      stopped = true;
       cancelAnimationFrame(clock.raf);
+      clock.raf = 0;
       holder.removeEventListener("pointermove", onMove);
       holder.removeEventListener("pointerleave", onLeave);
       holder.removeEventListener("click", onClick);
@@ -684,11 +694,14 @@ export const ThinkingDive = ({
   clear,
   still,
   onOpen,
+  onRest,
 }: {
   thought: Thought | undefined;
   clear: DiveClear;
   still: boolean;
   onOpen: (noteId: string) => void;
+  /** Where focus goes when the dive comes to rest with focus on one of its names. */
+  onRest: () => void;
 }) => {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -736,8 +749,28 @@ export const ThinkingDive = ({
             setHovered
           );
     wake.current = drawing?.wake ?? null;
-    return drawing?.stop;
+    return drawing === undefined
+      ? undefined
+      : () => {
+          wake.current = null;
+          drawing.stop();
+        };
   }, []);
+  // At rest, faded, it holds nothing the keys can reach; focus on one of its names goes back to
+  // the page, before the names go inert.
+  const resting = thought === undefined;
+  const rest = useEffectEvent(onRest);
+  useLayoutEffect(() => {
+    const holder = box.current;
+    if (
+      resting &&
+      holder !== null &&
+      document.activeElement !== null &&
+      holder.contains(document.activeElement)
+    ) {
+      rest();
+    }
+  }, [resting]);
   const widest = map === null ? 128 : Math.floor(nameWidth(map.names.width));
   useLayoutEffect(() => {
     box.current?.style.setProperty("--cell", `${widest}px`);
@@ -762,7 +795,8 @@ export const ThinkingDive = ({
   return (
     <div
       {...stylex.props(styles.dive, hovered >= 0 && styles.pointing)}
-      data-shown={thought === undefined ? "false" : "true"}
+      data-shown={resting ? "false" : "true"}
+      inert={resting}
       ref={box}
     >
       <canvas

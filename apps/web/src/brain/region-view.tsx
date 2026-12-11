@@ -23,6 +23,7 @@ import { BrainDrawing } from "./brain-drawing.tsx";
 import { DrawingLegend } from "./brain-legend.tsx";
 import type { RegionMarks } from "./brain-marks.ts";
 import type { Note } from "./brain.ts";
+import { focusIsFree } from "./focus-free.ts";
 import { NotePreview } from "./note-preview.tsx";
 import { Mark, OpenCount, StateLine } from "./region-marks.tsx";
 
@@ -594,6 +595,9 @@ export const RegionView = ({
   const heading = useRef<HTMLHeadingElement>(null);
   const at = chosen?.id;
   useEffect(() => {
+    if (!focusIsFree(column.current?.closest("[data-brain-page]"))) {
+      return;
+    }
     const link = at === undefined ? undefined : noteLinkIn(column.current, at);
     const target = link ?? heading.current;
     if (target !== null && document.activeElement !== target) {

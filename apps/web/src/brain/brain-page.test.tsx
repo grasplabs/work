@@ -264,9 +264,10 @@ describe("the list beside the brain", () => {
     await untilShown("table");
     // Arrived on the page, focus is on it: the arrows work at once, no click first.
     const arrived = document.activeElement === brainPage();
-    // From none lit, back is the last region, and on round to the first.
+    // From none lit, back is the last row, and on round to the first: focus goes to it, which
+    // lights it and names it.
     press("ArrowLeft");
-    const last = litRows();
+    const last = { lit: litRows(), focus: document.activeElement?.textContent };
     press("ArrowRight");
     press("ArrowRight");
     const stepped = litRows();
@@ -305,7 +306,7 @@ describe("the list beside the brain", () => {
       region: router.state.location.search.region,
     }).toStrictEqual({
       arrived: true,
-      last: ["What came in"],
+      last: { lit: ["Tools"], focus: "Tools" },
       stepped: ["Front office"],
       focused: ["Back office"],
       onRow: false,
@@ -761,13 +762,17 @@ describe("the drawing, and a region from inside", () => {
     const end = focusRead();
     await pressedHere("Home");
     const home = focusRead();
-    // In the preview the arrows are the browser's, to scroll it.
-    const preview = document.querySelector(
-      'section[aria-label="The note chosen"]'
-    );
+    // A click on the preview's text, to scroll it, leaves focus on the page itself: there the
+    // moving keys are the browser's, to scroll, and Enter opens nothing.
+    act(() => {
+      brainPage()?.focus();
+    });
     const inPreview = {
-      left: preview === null ? undefined : press("ArrowDown", preview),
-      focus: focusRead(),
+      left: ["ArrowDown", "ArrowUp", "Home", "End", "Enter"].map((key) =>
+        press(key)
+      ),
+      note: router.state.location.search.note,
+      path: router.state.location.pathname,
     };
     await pressedHere("Escape");
     const outOfNote = {
@@ -821,7 +826,11 @@ describe("the drawing, and a region from inside", () => {
       back: "A Finance",
       end: "A Complaint registration",
       home: "A Finance",
-      inPreview: { left: true, focus: "A Finance" },
+      inPreview: {
+        left: [true, true, true, true, true],
+        note: "team-finance",
+        path: "/brain",
+      },
       outOfNote: {
         search: "?region=occipital",
         focus: "H1 Back office",
@@ -919,6 +928,36 @@ describe("the drawing, and a region from inside", () => {
       search: "?region=occipital&note=cand-invoices",
       path: "/brain",
     });
+  });
+
+  it("takes no focus from where the person is when the page comes or Grasp's thinking is played", async () => {
+    // The chat's bar, outside the page, typed in while the Brain loads.
+    const bar = document.createElement("textarea");
+    document.body.append(bar);
+    focusOn(bar);
+    const router = await brainOn(
+      "/brain",
+      withToolQuestion(),
+      coreWithThinking()
+    );
+    await untilShown("table");
+    const arrived = document.activeElement === bar;
+    // In a region with focus in the chat's panel, "See it in the brain" plays the thinking.
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: { region: "occipital" } });
+    });
+    await untilShown("[data-region-view] h1");
+    const panel = document.createElement("button");
+    document.body.append(panel);
+    focusOn(panel);
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: { think: "chat-1:1" } });
+    });
+    await untilShown("table");
+    const played = document.activeElement === panel;
+    bar.remove();
+    panel.remove();
+    expect({ arrived, played }).toStrictEqual({ arrived: true, played: true });
   });
 
   it("takes no key pressed with Shift, Ctrl, Alt or Meta held, nor one that composes text", async () => {
@@ -1132,16 +1171,22 @@ describe("the drawing, and a region from inside", () => {
     }).toStrictEqual({ frames: 0, intervals: 0, waiting: 0 });
   });
 
-  it("asks for no frame once a thought has played and ended, and draws again when one comes", async () => {
+  it("asks for no frame once a thought has played and ended, holds no key there, and draws again when one comes", async () => {
+    // The frames and their clock the test's own from before the dive is drawn.
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
     const router = await brainOn(
       "/brain?think=chat-1:1",
       withToolQuestion(),
       coreWithThinking()
     );
     await untilShown('[data-shown="true"]:has(> canvas)');
-    vi.useFakeTimers({
-      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+    // The thought plays for a while.
+    act(() => {
+      vi.advanceTimersByTime(500);
     });
+    const playing = vi.getTimerCount();
     // The thought put away: the dive fades, and then nothing is left waiting for a frame.
     await act(async () => {
       await router.navigate({ to: "/brain", search: {} });
@@ -1151,13 +1196,23 @@ describe("the drawing, and a region from inside", () => {
       vi.runAllTimers();
     });
     const ended = vi.getTimerCount();
+    const restingInert = document
+      .querySelector('[data-shown="false"]:has(> canvas)')
+      ?.hasAttribute("inert");
     const frames = vi.spyOn(window, "requestAnimationFrame");
     await act(async () => {
       await router.navigate({ to: "/brain", search: { think: "chat-1:1" } });
     });
     await untilShown('[data-shown="true"]:has(> canvas)');
-    expect({ ended, drawsAgain: frames.mock.calls.length > 0 }).toStrictEqual({
+    expect({
+      playing,
+      ended,
+      restingInert,
+      drawsAgain: frames.mock.calls.length > 0,
+    }).toStrictEqual({
+      playing: 1,
       ended: 0,
+      restingInert: true,
       drawsAgain: true,
     });
   });
