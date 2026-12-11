@@ -95,9 +95,19 @@ const Library = v.object({
 });
 
 /**
+ * The code Graph's own 404 names for a drive it doesn't have for the
+ * account: `{ error: { code: "itemNotFound" } }`.
+ * https://learn.microsoft.com/en-us/graph/errors#code-property
+ */
+const libraryNotFound = "itemNotFound";
+
+/**
  * That `place` is a document library the account can open: its drive, of
  * the library kind. Anything else fails the read before any of it is
- * asked for, one Graph answers 404 for as gone (`place_gone`).
+ * asked for, one Graph answers 404 `itemNotFound` for (`libraryNotFound`)
+ * as gone (`place_gone`). Only Graph's own answer says so: a 404 that
+ * names no code or another (an empty or HTML body from something
+ * between, a gateway's) fails the read as any, and drops nothing.
  * https://learn.microsoft.com/en-us/graph/api/drive-get?view=graph-rest-1.0
  */
 const requireLibrary = async (api: Api, place: string): Promise<void> => {
@@ -114,7 +124,11 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
     // what it brought. One it refuses goes on as Graph's refusal, so
     // connect counts the source as refused (`connection.events.refused`)
     // and reads it less often: connecting again may fix that.
-    if (codeOf(error) === "not_found") {
+    if (
+      error instanceof ToolError &&
+      codeOf(error) === "not_found" &&
+      error.reason === libraryNotFound
+    ) {
       throw new ToolError("No such document library for this account", {
         code: "place_gone",
       });

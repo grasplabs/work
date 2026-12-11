@@ -81,8 +81,15 @@ fakeProviders();
 /** Who connects every account here, as an admin: a personal one is theirs. */
 const owner = someone("admin");
 
-/** The account a key signs in to: each connection another. */
+/** The account a key signs in to: each connection another, unless signing in again. */
 let accounts = 0;
+
+/** Whether a key signs in to the account it last did, as signing in again does. */
+let signingInAgain = false;
+
+/** Sites the app answers as failing (500), and as gone for the account (404 `site_gone`). */
+let failingSites = new Set<string>();
+let goneSites = new Set<string>();
 
 /** Whose the account a key signs in to is, by their address. */
 let signingIn = owner.email;
@@ -113,10 +120,28 @@ const otherKey = "b-key";
  */
 let beforeSiteItems: ((site: string) => Promise<void>) | undefined;
 
+/** The account a key signs in to: another each time, unless signing in again. */
+const accountSigningIn = (): Response => {
+  if (!signingInAgain) {
+    accounts += 1;
+  }
+  return Response.json({ id: `account-${accounts}`, email: signingIn });
+};
+
+/** The app's answer to a read of a site's items: failing, gone, or its one item. */
+const siteItems = (site: string): Response => {
+  if (failingSites.has(site)) {
+    return Response.json({ error: { code: "oops" } }, { status: 500 });
+  }
+  if (goneSites.has(site)) {
+    return Response.json({ error: { code: "site_gone" } }, { status: 404 });
+  }
+  return Response.json({ items: [{ id: "i1", title: "Item i1" }] });
+};
+
 const { sent } = fakeInternet(async (request, url) => {
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/me") {
-    accounts += 1;
-    return Response.json({ id: `account-${accounts}`, email: signingIn });
+    return accountSigningIn();
   }
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/notes") {
     if (notesLimited) {
@@ -145,7 +170,7 @@ const { sent } = fakeInternet(async (request, url) => {
     const before = beforeSiteItems;
     beforeSiteItems = undefined;
     await before?.(site);
-    return Response.json({ items: [{ id: "i1", title: "Item i1" }] });
+    return siteItems(site);
   }
   const text =
     /^\/v1\/(?:(?:sites|folders)\/[^/]+\/)?texts\/(?<id>[^/]+)$/u.exec(
@@ -663,6 +688,9 @@ describe("the Brain's sources", () => {
     notePages = someNotes();
     sharedNotes = {};
     notesLimited = false;
+    signingInAgain = false;
+    failingSites = new Set();
+    goneSites = new Set();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
       env.DB.prepare("DELETE FROM connector_events"),
@@ -811,6 +839,67 @@ describe("the Brain's sources", () => {
     }).toStrictEqual({
       reads: [`/v1/sites/${kept[0]}/items`],
       outboxed: [kept[0]],
+    });
+  });
+
+  it("drops nothing of a picked site whose read a sign-in again took the lease from before the app answered it gone, and drops it once, with one event, at the next read, which holds its lease", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const shared = await connected("shared");
+    await pickSites(shared, ["s1"]);
+    // A failing source: a sign-in again moves its next read to now, which
+    // takes the lease from a read under way (events.ts `signedInSources`).
+    failingSites.add("s1");
+    await syncBrain([shared]);
+    failingSites.delete("s1");
+    goneSites.add("s1");
+    /** What connect holds of the pick, and what it recorded of a place gone. */
+    const state = async () => {
+      const version = await env.DB.prepare(
+        "SELECT sync_picks_version AS version FROM connections WHERE id = ?"
+      )
+        .bind(shared)
+        .first("version");
+      const events = await audit.events();
+      return {
+        picks: await heldPicks(shared, "brain-sites"),
+        version,
+        gone: events
+          .filter(({ action }) => action === "connection.sync_place_gone")
+          .map(({ detail }) => detail),
+      };
+    };
+    const before = await state();
+    const due = await env.DB.prepare(
+      "SELECT poll_at AS pollAt FROM event_sources WHERE connection_id = ? AND resource = 's1'"
+    )
+      .bind(shared)
+      .first<number>("pollAt");
+    vi.setSystemTime(Math.max(Date.now(), due ?? 0));
+    let again: string | undefined;
+    beforeSiteItems = async () => {
+      signingInAgain = true;
+      try {
+        again = await connected("shared");
+      } finally {
+        signingInAgain = false;
+      }
+    };
+    try {
+      await syncBrain([shared]);
+    } finally {
+      beforeSiteItems = undefined;
+    }
+    const outlived = await state();
+    await syncBrain([shared]);
+    expect({ again, before, outlived, held: await state() }).toStrictEqual({
+      again: shared,
+      before: { picks: ["s1"], version: before.version, gone: [] },
+      outlived: { picks: ["s1"], version: before.version, gone: [] },
+      held: {
+        picks: [],
+        version: Number(before.version ?? 0) + 1,
+        gone: [{ feed: "brain-sites", place: "s1" }],
+      },
     });
   });
 

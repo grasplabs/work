@@ -196,6 +196,11 @@ export interface Google {
    * Requests of a batch sent one after another never get an answer.
    */
   together: number[];
+  /**
+   * How drives.get answers a drive the account doesn't have, where a test
+   * says: else as Drive does, 404 `notFound`.
+   */
+  missingDrive?: () => Response;
 }
 
 export const google: Google = {
@@ -335,6 +340,7 @@ export const reset = (): void => {
   google.failures = [];
   google.userinfo = undefined;
   google.together = [];
+  google.missingDrive = undefined;
   release();
 };
 
@@ -578,7 +584,7 @@ const drivesCall = (url: URL, address: string | undefined): Response => {
   }
   return google.drives.some((drive) => drive.id === id)
     ? Response.json({ id: google.aliases[id] ?? id })
-    : notFound();
+    : (google.missingDrive ?? notFound)();
 };
 
 /** changes.getStartPageToken and changes.list. */

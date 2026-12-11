@@ -670,26 +670,56 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
-    "drops a picked library once Graph answers the library itself as gone for the account, deleted or out of its reach: its files hidden, then erased, its pick removed, with one event saying so",
+    "drops a picked library once Graph answers the library itself as gone for the account in its own words, deleted or out of its reach: its files hidden, then erased, its pick removed, with one event saying so; a 404 in any other words drops nothing and is read again",
     setUpTime,
     async () => {
       const library = await pickedLibrary();
       const { connectionId, subject, docs, plan, notes } = library;
       await settle(connectionId);
-      const before = await foundBy(library, { plan, notes });
-      // Graph answers 404 for the library's drive.
+      /** What the member finds, what connect holds picked, and how many reads of the library failed in a row. */
+      const state = async () => {
+        const found = await foundBy(library, { plan, notes });
+        const picks = await connectDb()
+          .prepare("SELECT place FROM sync_picks WHERE connection_id = ?")
+          .bind(connectionId)
+          .all();
+        const failures = await connectDb()
+          .prepare(
+            "SELECT failures FROM event_sources WHERE connection_id = ? AND resource = ? AND consumer = 'brain'"
+          )
+          .bind(connectionId, docs)
+          .first("failures");
+        return {
+          found,
+          picks: picks.results.map(({ place }) => place),
+          failures,
+        };
+      };
+      const before = await state();
+      // A 404 for the library's drive in other words than Graph's own:
+      // with no body, an HTML page's, or another code. Each is a read
+      // failed, no more.
+      const readAnswered = async (missing: "bare" | "html" | "other") => {
+        await sharePointHolds(subject, { ...worldOf({}, {}), missing });
+        await runOnce(connectionId);
+        return await state();
+      };
+      const otherwise = {
+        bare: await readAnswered("bare"),
+        html: await readAnswered("html"),
+        other: await readAnswered("other"),
+      };
+      // Graph answers 404 `itemNotFound` for the library's drive.
       await sharePointHolds(subject, worldOf({}, {}));
       await settle(connectionId);
-      const picks = await connectDb()
-        .prepare("SELECT place FROM sync_picks WHERE connection_id = ?")
-        .bind(connectionId)
-        .all();
+      const after = await state();
       const held = await heldOf(connectionId);
 
+      const keptAll = { found: { plan: true, notes: true }, picks: [docs] };
       expect({
         before,
-        after: await foundBy(library, { plan, notes }),
-        picks: picks.results,
+        otherwise,
+        after: { found: after.found, picks: after.picks },
         stored: held.filter(({ store }) => store !== null),
         sources: await env.DB.prepare(
           "SELECT count(*) AS count FROM brain_sync_sources WHERE connection_id = ?"
@@ -698,9 +728,13 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           .first("count"),
         gone: await placesGone(connectionId),
       }).toStrictEqual({
-        before: { plan: true, notes: true },
-        after: { plan: false, notes: false },
-        picks: [],
+        before: { ...keptAll, failures: 0 },
+        otherwise: {
+          bare: { ...keptAll, failures: 1 },
+          html: { ...keptAll, failures: 2 },
+          other: { ...keptAll, failures: 3 },
+        },
+        after: { found: { plan: false, notes: false }, picks: [] },
         stored: [],
         sources: 0,
         gone: [{ actor: { type: "system" }, detail: { feed, place: docs } }],

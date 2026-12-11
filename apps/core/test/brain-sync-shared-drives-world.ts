@@ -16,7 +16,7 @@ import {
   markerOf,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
-import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
+import type { DriveFile, DriveWorld, SharedDrives } from "./drive-sync-fake.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -99,9 +99,13 @@ export const withChanges = (
 /** Has the Google account `subject` be in the shared drives `drives`. */
 export const drivesHeld = async (
   subject: string,
-  drives: Record<string, SharedDrive>
+  drives: Record<string, SharedDrive>,
+  missing?: SharedDrives["missing"]
 ): Promise<void> => {
-  await driveHolds(subject, { drives });
+  await driveHolds(subject, {
+    drives,
+    ...(missing === undefined ? {} : { missing }),
+  });
 };
 
 /**

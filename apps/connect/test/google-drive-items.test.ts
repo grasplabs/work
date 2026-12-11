@@ -196,6 +196,22 @@ const refusalOf = async (
 const failed = { code: "failed", retryAfterSeconds: undefined };
 const restarted = { code: "restart", retryAfterSeconds: undefined };
 const placeGone = { code: "place_gone", retryAfterSeconds: undefined };
+const notFoundRead = { code: "not_found", retryAfterSeconds: undefined };
+
+/** 404s for a drive in other words than Drive's own `notFound`: no body, an HTML page's, Google's newer APIs' status alone. */
+const otherNotFounds = {
+  bare: () => new Response(null, { status: 404 }),
+  html: () =>
+    new Response("<html><body>Not Found</body></html>", {
+      status: 404,
+      headers: { "content-type": "text/html" },
+    }),
+  status: () =>
+    Response.json(
+      { error: { code: 404, status: "NOT_FOUND" } },
+      { status: 404 }
+    ),
+};
 
 /** A drive's items as a reader of the declared sync keeps them, and where it goes on. */
 interface Kept {
@@ -795,6 +811,32 @@ describe("the picked shared drives as the Brain's items", () => {
       asked: [`/drive/v3/drives/${sales.id}`, `/drive/v3/drives/${sales.id}`],
       another: failed,
       refused: { code: "access_denied", retryAfterSeconds: undefined },
+    });
+  });
+
+  it("ends a read as the place gone only on Drive's own 404 for the drive, never on one with no body, an HTML page's or another reason, which fail the read as not found", async () => {
+    const { connectionId } = await sharedConnection();
+    google.drives = [legal];
+    const readAnswered = async (answer: () => Response) => {
+      google.missingDrive = answer;
+      return await refusalOf(connectionId, sales.id, "listing", null);
+    };
+    const otherwise = {
+      bare: await readAnswered(otherNotFounds.bare),
+      html: await readAnswered(otherNotFounds.html),
+      status: await readAnswered(otherNotFounds.status),
+    };
+    google.missingDrive = undefined;
+    expect({
+      otherwise,
+      own: await refusalOf(connectionId, sales.id, "listing", null),
+    }).toStrictEqual({
+      otherwise: {
+        bare: notFoundRead,
+        html: notFoundRead,
+        status: notFoundRead,
+      },
+      own: placeGone,
     });
   });
 

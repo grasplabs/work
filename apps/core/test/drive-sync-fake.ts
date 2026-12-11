@@ -60,6 +60,13 @@ export interface DriveWorld {
  */
 export interface SharedDrives {
   drives: Record<string, DriveWorld & { name: string }>;
+  /**
+   * How drives.get answers a drive the account doesn't have, where a test
+   * says, other than as Drive does (404 `notFound`): a 404 with no body
+   * (`bare`), an HTML page's (`html`, as something between Google and
+   * connect answers), or Google's newer APIs' status alone (`status`).
+   */
+  missing?: "bare" | "html" | "status";
 }
 
 /**
@@ -86,8 +93,36 @@ export const driveSyncFake = () => {
   const contentReads = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
-  const notFound = () =>
-    Response.json({ error: { code: 404 } }, { status: 404 });
+  const notFound = (message = "File not found") =>
+    Response.json(
+      {
+        error: {
+          code: 404,
+          message,
+          errors: [{ domain: "global", reason: "notFound", message }],
+        },
+      },
+      { status: 404 }
+    );
+  /** drives.get's answer for a drive the account doesn't have, as `missing` says. */
+  const driveMissing = (missing: unknown): Response => {
+    if (missing === "bare") {
+      return new Response(null, { status: 404 });
+    }
+    if (missing === "html") {
+      return new Response("<html><body>Not Found</body></html>", {
+        status: 404,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (missing === "status") {
+      return Response.json(
+        { error: { code: 404, status: "NOT_FOUND" } },
+        { status: 404 }
+      );
+    }
+    return notFound("Shared drive not found");
+  };
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const field = (value: unknown, key: string): unknown =>
     typeof value === "object" && value !== null
@@ -210,6 +245,7 @@ export const driveSyncFake = () => {
    */
   const inSharedDrives = (
     drives: object,
+    missing: unknown,
     path: string,
     url: URL
   ): Response | object => {
@@ -226,7 +262,7 @@ export const driveSyncFake = () => {
       const id = decodeURIComponent(path.slice("/drive/v3/drives/".length));
       const drive = held.find(([each]) => each === id)?.[1];
       return drive === undefined
-        ? notFound()
+        ? driveMissing(missing)
         : (failureOf(drive) ?? Response.json({ id }));
     }
     const named = url.searchParams.get("driveId");
@@ -247,7 +283,7 @@ export const driveSyncFake = () => {
   ): Response | object => {
     const drives = field(account, "drives");
     return typeof drives === "object" && drives !== null
-      ? inSharedDrives(drives, path, url)
+      ? inSharedDrives(drives, field(account, "missing"), path, url)
       : account;
   };
   return {

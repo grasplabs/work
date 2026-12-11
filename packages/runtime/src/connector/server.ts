@@ -90,8 +90,9 @@ export interface ToolChange {
  * listing from null. `place_gone` is a read's alone too, of a sync with a
  * place: the place itself is gone for the connection's account, as the
  * vendor answered asked for it alone (a shared drive deleted, or one the
- * account is no longer a member of), never for a request that failed
- * otherwise, so its caller stops reading it. Anywhere else each says only
+ * account is no longer a member of) in its own words (its reason, not a
+ * bare 404), never for a request that failed otherwise, so its caller
+ * stops reading it. Anywhere else each says only
  * that the call failed (`outsideSync`).
  */
 export type ToolErrorCode =

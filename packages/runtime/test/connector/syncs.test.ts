@@ -1384,6 +1384,12 @@ const hostile = shelves({
   }),
 });
 
+/** Throws what a connector throws for a place its vendor no longer has. */
+const vanish = async (): Promise<never> => {
+  await Promise.resolve();
+  throw new ToolError("No such shelf", { code: "place_gone" });
+};
+
 /** A poll of the hostile sync answering `change`, in `mode`, from `cursor`. */
 const pollHostile = async (
   shelf: string,
@@ -1601,6 +1607,79 @@ describe("a sync's page, never taken on the connector's word", () => {
     ]);
     expect(call.result?.structuredContent).toStrictEqual({
       error: { message: "The token is gone", code: "failed" },
+    });
+  });
+
+  it("passes place_gone on only from a sync's read of its place: never from a sync with no place, an event's poll or a tool's call", async () => {
+    const vanishing = defineConnector({
+      name: "shelves",
+      title: "Shelves",
+      hosts: [host],
+      auth: keyAuth,
+      tools: {
+        "items.list": shelfItems,
+        "items.all": allItems,
+        "items.vanished": tool({
+          description: "Lists a shelf the vendor no longer has",
+          readOnly: true,
+          reach: "company",
+          routes: ["GET /items"],
+          args: {},
+          returns: v.object({ items: v.array(Item) }),
+          handler: vanish,
+        }),
+      },
+      events: {
+        placed: sync({
+          description: "A shelf's items",
+          action: "items.list",
+          place: v.string(),
+          record: Item,
+          read: vanish,
+        }),
+        placeless: sync({
+          description: "Every item",
+          action: "items.all",
+          record: Item,
+          read: vanish,
+        }),
+        added: event({
+          description: "An item added to a shelf",
+          action: "items.list",
+          args: { shelf: v.string() },
+          payload: v.object({ id: v.string() }),
+          poll: vanish,
+        }),
+      },
+    });
+    const placeless = await rpc(vanishing, "events/poll", {
+      name: "placeless",
+      arguments: {},
+      cursor: null,
+      _meta: { [syncModeMetaKey]: "listing" },
+    });
+    const polls = await Promise.all([
+      pollOf(vanishing, "placed", "listing", null),
+      pollOf(vanishing, "placed", "changes", "from"),
+      pollOf(vanishing, "added", undefined, "from"),
+    ]);
+    const call = await rpc(vanishing, "tools/call", {
+      name: "items.vanished",
+      arguments: {},
+      _meta: {},
+    });
+    expect({
+      polls: polls.map(({ error }) => error?.data),
+      placeless: placeless.error?.data,
+      call: call.result?.structuredContent,
+    }).toStrictEqual({
+      polls: [
+        { code: "place_gone" },
+        { code: "place_gone" },
+        { code: "failed" },
+      ],
+      placeless: { code: "failed" },
+      call: { error: { message: "No such shelf", code: "failed" } },
     });
   });
 

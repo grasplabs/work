@@ -392,41 +392,63 @@ describe("a shared connection's picked shared drives in the Brain", () => {
   );
 
   it(
-    "drops a picked shared drive once Drive answers the drive itself as gone for the account, as it does for one deleted and one the account left: its files hidden, then erased, its pick removed, with one event saying so; a read that fails or is rate limited drops nothing",
+    "drops a picked shared drive once Drive answers the drive itself as gone for the account, in its own words, as it does for one deleted and one the account left: its files hidden, then erased, its pick removed, with one event saying so; a read that fails, is rate limited or is answered 404 in any other words drops nothing and is read again",
     setUpTime,
     async () => {
       const picked = await pickedDrive();
       const { connectionId, subject, drive, held, plan, notes } = picked;
       await settle(connectionId);
-      /** What the member finds, and what connect holds picked. */
+      /** What the member finds, what connect holds picked, and how many reads of the drive failed in a row. */
       const state = async () => {
         const found = await foundBy(picked, { plan, notes });
-        const { results } = await connectDb()
+        const picks = await connectDb()
           .prepare("SELECT place FROM sync_picks WHERE connection_id = ?")
           .bind(connectionId)
           .all();
-        return { found, picks: results.map(({ place }) => place) };
+        const failures = await connectDb()
+          .prepare(
+            "SELECT failures FROM event_sources WHERE connection_id = ? AND resource = ? AND consumer = 'brain'"
+          )
+          .bind(connectionId, drive)
+          .first("failures");
+        return {
+          found,
+          picks: picks.results.map(({ place }) => place),
+          failures,
+        };
       };
       const before = await state();
       await drivesHeld(subject, { [drive]: { ...held, failing: true } });
-      await settle(connectionId);
+      await runOnce(connectionId);
       const failing = await state();
       await drivesHeld(subject, { [drive]: { ...held, throttle: "unnamed" } });
-      await settle(connectionId);
+      await runOnce(connectionId);
       const throttled = await state();
-
-      // Drive answers 404 for the drive itself, as for a shared drive
-      // deleted and for one the account is no longer a member of; the
-      // rate limit's pause of the connection over.
-      await drivesHeld(subject, {});
+      // The rate limit's pause of the connection over.
       await connectDb()
         .prepare(
           "UPDATE connection_tokens SET paused_until = NULL WHERE connection_id = ?"
         )
         .bind(connectionId)
         .run();
-      // Connect drops the pick at its read, core hides the place at the
-      // run that learns of it.
+      // A 404 for the drive in other words than Drive's own: with no body,
+      // an HTML page's, or a status alone. Each is a read failed, no more.
+      const readAnswered = async (missing: "bare" | "html" | "status") => {
+        await drivesHeld(subject, {}, missing);
+        await runOnce(connectionId);
+        return await state();
+      };
+      const otherwise = {
+        bare: await readAnswered("bare"),
+        html: await readAnswered("html"),
+        status: await readAnswered("status"),
+      };
+
+      // Drive answers 404 `notFound` for the drive itself, as for a
+      // shared drive deleted and for one the account is no longer a
+      // member of. Connect drops the pick at its read, core hides the
+      // place at the run that learns of it.
+      await drivesHeld(subject, {});
       await runOnce(connectionId);
       await runOnce(connectionId);
       const hidden = await state();
@@ -434,18 +456,25 @@ describe("a shared connection's picked shared drives in the Brain", () => {
       const after = await state();
       const kept = await heldOf(connectionId);
 
+      const keptAll = { found: { plan: true, notes: true }, picks: [drive] };
       expect({
         before,
         failing,
         throttled,
-        hidden,
-        after,
+        otherwise,
+        hidden: { found: hidden.found, picks: hidden.picks },
+        after: { found: after.found, picks: after.picks },
         stored: kept.filter(({ store }) => store !== null),
         gone: await placesGone(connectionId),
       }).toStrictEqual({
-        before: { found: { plan: true, notes: true }, picks: [drive] },
-        failing: { found: { plan: true, notes: true }, picks: [drive] },
-        throttled: { found: { plan: true, notes: true }, picks: [drive] },
+        before: { ...keptAll, failures: 0 },
+        failing: { ...keptAll, failures: 1 },
+        throttled: { ...keptAll, failures: 1 },
+        otherwise: {
+          bare: { ...keptAll, failures: 2 },
+          html: { ...keptAll, failures: 3 },
+          status: { ...keptAll, failures: 4 },
+        },
         hidden: { found: { plan: false, notes: false }, picks: [] },
         after: { found: { plan: false, notes: false }, picks: [] },
         stored: [],

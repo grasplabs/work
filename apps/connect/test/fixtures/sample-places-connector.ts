@@ -12,7 +12,9 @@
  * the Brain's items for test/brain-sources.test.ts: `brain-notes`, the
  * account's notes, a page of the app's at a time, each note's text read
  * by its ID (`GET /texts/{item}`); `brain-sites`, the items of the
- * sites an admin picked, each item's text read by its ID too;
+ * sites an admin picked, each item's text read by its ID too, and a
+ * site the app answers 404 `site_gone` for ended as that place gone
+ * (`place_gone`);
  * `brain-folders`, the items of each folder the account lists (from a
  * cursor the app answers 410 for, its listing starts again), read by
  * the folder's own route, but at the folder `probe`, whose read first
@@ -349,10 +351,22 @@ export default defineConnector({
       choices: siteChoices,
       record: brainItem,
       read: async ({ args: { place } }, api) => {
-        const { items } = await api.get("/sites/{site}/items", {
-          path: { site: place },
-          returns: Items,
-        });
+        let items: { id: string; title: string }[];
+        try {
+          ({ items } = await api.get("/sites/{site}/items", {
+            path: { site: place },
+            returns: Items,
+          }));
+        } catch (error) {
+          if (
+            error instanceof ToolError &&
+            error.details?.code === "not_found" &&
+            error.reason === "site_gone"
+          ) {
+            throw new ToolError("No such site", { code: "place_gone" });
+          }
+          throw error;
+        }
         return {
           records: items.map(({ id, title }) => brainRecord(id, title)),
           checkpoint: "end",

@@ -26,6 +26,7 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -2508,12 +2509,16 @@ const nextQuietPoll = async (
  * brought, as for an un-pick (its brain-sync.ts `hideUnpickedPlaces`).
  * Nothing else is taken for gone: a failed or refused read, a rate limit
  * or an outage fails the read as any (`failSyncRead`), and drops nothing.
+ * Only while the read still holds its lease (`leased`), as every
+ * statement of the batch says: a read that outlived it, one a reconnect
+ * took the lease from (`signedInSources`), drops nothing.
  * Whether it was such a read.
  */
 const dropGonePick = async (
   env: Env,
   source: EventSource,
-  error: unknown
+  error: unknown,
+  leased: SQL
 ): Promise<boolean> => {
   const sync = declaredSyncOf(source.type);
   if (
@@ -2525,6 +2530,9 @@ const dropGonePick = async (
     return false;
   }
   const db = drizzle(env.DB);
+  const holds = exists(
+    db.select({ id: eventSources.id }).from(eventSources).where(leased)
+  );
   const picked = sql`EXISTS (SELECT 1 FROM ${syncPicks} WHERE ${syncPicks.connectionId} = ${source.connectionId} AND ${syncPicks.feed} = ${sync.name} AND ${syncPicks.place} = ${source.resource})`;
   const { recorded } = await recordEventWith(
     env,
@@ -2534,14 +2542,15 @@ const dropGonePick = async (
         .set({
           syncPicksVersion: sql`coalesce(${connections.syncPicksVersion}, 0) + 1`,
         })
-        .where(and(eq(connections.id, source.connectionId), picked)),
+        .where(and(eq(connections.id, source.connectionId), picked, holds)),
       db
         .delete(syncPicks)
         .where(
           and(
             eq(syncPicks.connectionId, source.connectionId),
             eq(syncPicks.feed, sync.name),
-            eq(syncPicks.place, source.resource)
+            eq(syncPicks.place, source.resource),
+            holds
           )
         ),
     ],
@@ -2551,7 +2560,7 @@ const dropGonePick = async (
       target: { type: "connection", id: source.connectionId },
       detail: { feed: sync.name, place: source.resource },
     },
-    { from: oneRow, where: picked, read: "before" }
+    { from: oneRow, where: and(picked, holds) ?? sql`0`, read: "before" }
   );
   if (recorded) {
     log.warn("events.sync_place_gone", { type: source.type });
@@ -2584,7 +2593,7 @@ const syncReadFailed = async (
 ): Promise<void> => {
   const { source } = polled;
   const { refusals, leased, began, readAt } = read;
-  if (await dropGonePick(env, source, error)) {
+  if (await dropGonePick(env, source, error, leased)) {
     return;
   }
   if (await waitedOutLimit(env, source, error, leased)) {

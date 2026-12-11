@@ -34,6 +34,13 @@ export interface SharePointWorld {
   feeds: Record<string, Record<string, LibraryFeedPage>>;
   /** Each file's text, by ID. */
   contents: Record<string, string>;
+  /**
+   * How a drive the account doesn't have is answered, where a test says,
+   * other than as Graph does (404 `itemNotFound`): a 404 with no body
+   * (`bare`), an HTML page's (`html`, as something between Microsoft and
+   * connect answers), or one naming another code (`other`).
+   */
+  missing?: "bare" | "html" | "other";
 }
 
 /** Graph's clock, as its `Date` header gives it. */
@@ -62,7 +69,29 @@ export const sharePointLibrariesFake = () => {
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const notFound = () =>
-    Response.json({ error: { code: "itemNotFound" } }, { status: 404 });
+    Response.json(
+      { error: { code: "itemNotFound", message: "Item not found" } },
+      { status: 404 }
+    );
+  /** A drive's answer when the account doesn't have it, as `missing` says. */
+  const driveMissing = (missing: unknown): Response => {
+    if (missing === "bare") {
+      return new Response(null, { status: 404 });
+    }
+    if (missing === "html") {
+      return new Response("<html><body>Not Found</body></html>", {
+        status: 404,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (missing === "other") {
+      return Response.json(
+        { error: { code: "Request_ResourceNotFound" } },
+        { status: 404 }
+      );
+    }
+    return notFound();
+  };
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const field = (value: unknown, key: string): unknown =>
     typeof value === "object" && value !== null
@@ -132,7 +161,7 @@ export const sharePointLibrariesFake = () => {
       .flatMap(listOf)
       .find((each) => field(each, "id") === drive);
     if (library === undefined) {
-      return notFound();
+      return driveMissing(field(world, "missing"));
     }
     if (rest === "") {
       return Response.json({
