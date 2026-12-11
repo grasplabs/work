@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as ChatLinkRouteImport } from './routes/chat-link'
 import { Route as GuestRouteImport } from './routes/guest'
-import { Route as InterviewRouteImport } from './routes/interview'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as WaitingRouteImport } from './routes/waiting'
@@ -31,6 +30,7 @@ import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
 import { Route as ShellBrainIndexRouteImport } from './routes/_shell.brain.index'
 import { Route as ShellBrainNoteIdRouteImport } from './routes/_shell.brain.$noteId'
 import { Route as ShellBrainActivityRouteImport } from './routes/_shell.brain.activity'
+import { Route as ShellBrainInterviewsRouteImport } from './routes/_shell.brain.interviews'
 import { Route as ShellBrainMemoriesRouteImport } from './routes/_shell.brain.memories'
 import { Route as ShellBrainOpportunitiesRouteImport } from './routes/_shell.brain.opportunities'
 import { Route as ShellBrainSkillsRouteImport } from './routes/_shell.brain.skills'
@@ -44,9 +44,7 @@ import { Route as ShellSettingsAppearanceRouteImport } from './routes/_shell.set
 import { Route as ShellSettingsAuditRouteImport } from './routes/_shell.settings.audit'
 import { Route as ShellSettingsBillingRouteImport } from './routes/_shell.settings.billing'
 import { Route as ShellSettingsInstructionsRouteImport } from './routes/_shell.settings.instructions'
-import { Route as ShellSettingsInterviewsRouteImport } from './routes/_shell.settings.interviews'
 import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settings.members'
-import { Route as ShellSettingsOnboardingRouteImport } from './routes/_shell.settings.onboarding'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
@@ -76,11 +74,6 @@ const ChatLinkRoute = ChatLinkRouteImport.update({
 const GuestRoute = GuestRouteImport.update({
   id: '/guest',
   path: '/guest',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InterviewRoute = InterviewRouteImport.update({
-  id: '/interview',
-  path: '/interview',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetupRoute = SetupRouteImport.update({
@@ -173,6 +166,11 @@ const ShellBrainActivityRoute = ShellBrainActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => ShellBrainRoute,
 } as any)
+const ShellBrainInterviewsRoute = ShellBrainInterviewsRouteImport.update({
+  id: '/interviews',
+  path: '/interviews',
+  getParentRoute: () => ShellBrainRoute,
+} as any)
 const ShellBrainMemoriesRoute = ShellBrainMemoriesRouteImport.update({
   id: '/memories',
   path: '/memories',
@@ -241,19 +239,9 @@ const ShellSettingsInstructionsRoute =
     path: '/instructions',
     getParentRoute: () => ShellSettingsRoute,
   } as any)
-const ShellSettingsInterviewsRoute = ShellSettingsInterviewsRouteImport.update({
-  id: '/interviews',
-  path: '/interviews',
-  getParentRoute: () => ShellSettingsRoute,
-} as any)
 const ShellSettingsMembersRoute = ShellSettingsMembersRouteImport.update({
   id: '/members',
   path: '/members',
-  getParentRoute: () => ShellSettingsRoute,
-} as any)
-const ShellSettingsOnboardingRoute = ShellSettingsOnboardingRouteImport.update({
-  id: '/onboarding',
-  path: '/onboarding',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
 const ShellSettingsProfileRoute = ShellSettingsProfileRouteImport.update({
@@ -343,7 +331,6 @@ export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
   '/chat-link': typeof ChatLinkRoute
   '/guest': typeof GuestRoute
-  '/interview': typeof InterviewRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
@@ -358,6 +345,7 @@ export interface FileRoutesByFullPath {
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
   '/brain/activity': typeof ShellBrainActivityRoute
+  '/brain/interviews': typeof ShellBrainInterviewsRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
   '/brain/opportunities': typeof ShellBrainOpportunitiesRoute
   '/brain/skills': typeof ShellBrainSkillsRoute
@@ -369,9 +357,7 @@ export interface FileRoutesByFullPath {
   '/settings/audit': typeof ShellSettingsAuditRoute
   '/settings/billing': typeof ShellSettingsBillingRoute
   '/settings/instructions': typeof ShellSettingsInstructionsRoute
-  '/settings/interviews': typeof ShellSettingsInterviewsRoute
   '/settings/members': typeof ShellSettingsMembersRoute
-  '/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
@@ -397,7 +383,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/chat-link': typeof ChatLinkRoute
   '/guest': typeof GuestRoute
-  '/interview': typeof InterviewRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
@@ -411,6 +396,7 @@ export interface FileRoutesByTo {
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
   '/brain/activity': typeof ShellBrainActivityRoute
+  '/brain/interviews': typeof ShellBrainInterviewsRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
   '/brain/opportunities': typeof ShellBrainOpportunitiesRoute
   '/brain/skills': typeof ShellBrainSkillsRoute
@@ -422,9 +408,7 @@ export interface FileRoutesByTo {
   '/settings/audit': typeof ShellSettingsAuditRoute
   '/settings/billing': typeof ShellSettingsBillingRoute
   '/settings/instructions': typeof ShellSettingsInstructionsRoute
-  '/settings/interviews': typeof ShellSettingsInterviewsRoute
   '/settings/members': typeof ShellSettingsMembersRoute
-  '/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
@@ -452,7 +436,6 @@ export interface FileRoutesById {
   '/_shell': typeof ShellRouteWithChildren
   '/chat-link': typeof ChatLinkRoute
   '/guest': typeof GuestRoute
-  '/interview': typeof InterviewRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
@@ -468,6 +451,7 @@ export interface FileRoutesById {
   '/_shell/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/_shell/brain/$noteId': typeof ShellBrainNoteIdRoute
   '/_shell/brain/activity': typeof ShellBrainActivityRoute
+  '/_shell/brain/interviews': typeof ShellBrainInterviewsRoute
   '/_shell/brain/memories': typeof ShellBrainMemoriesRoute
   '/_shell/brain/opportunities': typeof ShellBrainOpportunitiesRoute
   '/_shell/brain/skills': typeof ShellBrainSkillsRoute
@@ -479,9 +463,7 @@ export interface FileRoutesById {
   '/_shell/settings/audit': typeof ShellSettingsAuditRoute
   '/_shell/settings/billing': typeof ShellSettingsBillingRoute
   '/_shell/settings/instructions': typeof ShellSettingsInstructionsRoute
-  '/_shell/settings/interviews': typeof ShellSettingsInterviewsRoute
   '/_shell/settings/members': typeof ShellSettingsMembersRoute
-  '/_shell/settings/onboarding': typeof ShellSettingsOnboardingRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
@@ -510,7 +492,6 @@ export interface FileRouteTypes {
     | '/'
     | '/chat-link'
     | '/guest'
-    | '/interview'
     | '/setup'
     | '/sign-in'
     | '/waiting'
@@ -525,6 +506,7 @@ export interface FileRouteTypes {
     | '/apps/$app'
     | '/brain/$noteId'
     | '/brain/activity'
+    | '/brain/interviews'
     | '/brain/memories'
     | '/brain/opportunities'
     | '/brain/skills'
@@ -536,9 +518,7 @@ export interface FileRouteTypes {
     | '/settings/audit'
     | '/settings/billing'
     | '/settings/instructions'
-    | '/settings/interviews'
     | '/settings/members'
-    | '/settings/onboarding'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/teams'
@@ -564,7 +544,6 @@ export interface FileRouteTypes {
   to:
     | '/chat-link'
     | '/guest'
-    | '/interview'
     | '/setup'
     | '/sign-in'
     | '/waiting'
@@ -578,6 +557,7 @@ export interface FileRouteTypes {
     | '/apps/$app'
     | '/brain/$noteId'
     | '/brain/activity'
+    | '/brain/interviews'
     | '/brain/memories'
     | '/brain/opportunities'
     | '/brain/skills'
@@ -589,9 +569,7 @@ export interface FileRouteTypes {
     | '/settings/audit'
     | '/settings/billing'
     | '/settings/instructions'
-    | '/settings/interviews'
     | '/settings/members'
-    | '/settings/onboarding'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/teams'
@@ -618,7 +596,6 @@ export interface FileRouteTypes {
     | '/_shell'
     | '/chat-link'
     | '/guest'
-    | '/interview'
     | '/setup'
     | '/sign-in'
     | '/waiting'
@@ -634,6 +611,7 @@ export interface FileRouteTypes {
     | '/_shell/apps/$app'
     | '/_shell/brain/$noteId'
     | '/_shell/brain/activity'
+    | '/_shell/brain/interviews'
     | '/_shell/brain/memories'
     | '/_shell/brain/opportunities'
     | '/_shell/brain/skills'
@@ -645,9 +623,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/audit'
     | '/_shell/settings/billing'
     | '/_shell/settings/instructions'
-    | '/_shell/settings/interviews'
     | '/_shell/settings/members'
-    | '/_shell/settings/onboarding'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
     | '/_shell/settings/teams'
@@ -675,7 +651,6 @@ export interface RootRouteChildren {
   ShellRoute: typeof ShellRouteWithChildren
   ChatLinkRoute: typeof ChatLinkRoute
   GuestRoute: typeof GuestRoute
-  InterviewRoute: typeof InterviewRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
   WaitingRoute: typeof WaitingRoute
@@ -705,13 +680,6 @@ declare module '@tanstack/react-router' {
       path: '/guest'
       fullPath: '/guest'
       preLoaderRoute: typeof GuestRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/interview': {
-      id: '/interview'
-      path: '/interview'
-      fullPath: '/interview'
-      preLoaderRoute: typeof InterviewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/setup': {
@@ -840,6 +808,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellBrainActivityRouteImport
       parentRoute: typeof ShellBrainRoute
     }
+    '/_shell/brain/interviews': {
+      id: '/_shell/brain/interviews'
+      path: '/interviews'
+      fullPath: '/brain/interviews'
+      preLoaderRoute: typeof ShellBrainInterviewsRouteImport
+      parentRoute: typeof ShellBrainRoute
+    }
     '/_shell/brain/memories': {
       id: '/_shell/brain/memories'
       path: '/memories'
@@ -931,25 +906,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsInstructionsRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
-    '/_shell/settings/interviews': {
-      id: '/_shell/settings/interviews'
-      path: '/interviews'
-      fullPath: '/settings/interviews'
-      preLoaderRoute: typeof ShellSettingsInterviewsRouteImport
-      parentRoute: typeof ShellSettingsRoute
-    }
     '/_shell/settings/members': {
       id: '/_shell/settings/members'
       path: '/members'
       fullPath: '/settings/members'
       preLoaderRoute: typeof ShellSettingsMembersRouteImport
-      parentRoute: typeof ShellSettingsRoute
-    }
-    '/_shell/settings/onboarding': {
-      id: '/_shell/settings/onboarding'
-      path: '/onboarding'
-      fullPath: '/settings/onboarding'
-      preLoaderRoute: typeof ShellSettingsOnboardingRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
     '/_shell/settings/profile': {
@@ -1070,6 +1031,7 @@ declare module '@tanstack/react-router' {
 interface ShellBrainRouteChildren {
   ShellBrainNoteIdRoute: typeof ShellBrainNoteIdRoute
   ShellBrainActivityRoute: typeof ShellBrainActivityRoute
+  ShellBrainInterviewsRoute: typeof ShellBrainInterviewsRoute
   ShellBrainMemoriesRoute: typeof ShellBrainMemoriesRoute
   ShellBrainOpportunitiesRoute: typeof ShellBrainOpportunitiesRoute
   ShellBrainSkillsRoute: typeof ShellBrainSkillsRoute
@@ -1081,6 +1043,7 @@ interface ShellBrainRouteChildren {
 const ShellBrainRouteChildren: ShellBrainRouteChildren = {
   ShellBrainNoteIdRoute: ShellBrainNoteIdRoute,
   ShellBrainActivityRoute: ShellBrainActivityRoute,
+  ShellBrainInterviewsRoute: ShellBrainInterviewsRoute,
   ShellBrainMemoriesRoute: ShellBrainMemoriesRoute,
   ShellBrainOpportunitiesRoute: ShellBrainOpportunitiesRoute,
   ShellBrainSkillsRoute: ShellBrainSkillsRoute,
@@ -1099,9 +1062,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsAuditRoute: typeof ShellSettingsAuditRoute
   ShellSettingsBillingRoute: typeof ShellSettingsBillingRoute
   ShellSettingsInstructionsRoute: typeof ShellSettingsInstructionsRoute
-  ShellSettingsInterviewsRoute: typeof ShellSettingsInterviewsRoute
   ShellSettingsMembersRoute: typeof ShellSettingsMembersRoute
-  ShellSettingsOnboardingRoute: typeof ShellSettingsOnboardingRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
   ShellSettingsTeamsRoute: typeof ShellSettingsTeamsRoute
@@ -1116,9 +1077,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsAuditRoute: ShellSettingsAuditRoute,
   ShellSettingsBillingRoute: ShellSettingsBillingRoute,
   ShellSettingsInstructionsRoute: ShellSettingsInstructionsRoute,
-  ShellSettingsInterviewsRoute: ShellSettingsInterviewsRoute,
   ShellSettingsMembersRoute: ShellSettingsMembersRoute,
-  ShellSettingsOnboardingRoute: ShellSettingsOnboardingRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
   ShellSettingsTeamsRoute: ShellSettingsTeamsRoute,
@@ -1217,7 +1176,6 @@ const rootRouteChildren: RootRouteChildren = {
   ShellRoute: ShellRouteWithChildren,
   ChatLinkRoute: ChatLinkRoute,
   GuestRoute: GuestRoute,
-  InterviewRoute: InterviewRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
   WaitingRoute: WaitingRoute,

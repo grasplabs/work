@@ -1,4 +1,3 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import type {
   InterviewFact,
   InterviewProgress,
@@ -20,8 +19,8 @@ import {
   eachAloneInTheStore,
   interviewModels,
   modelOf,
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   signedInAs,
 } from "./interview-link.ts";
@@ -100,12 +99,9 @@ const team = async () => {
   return ids;
 };
 
-/** Someone's link opened signed in as them: its secret and the session. */
+/** Someone's interview opened signed in as them: the session. */
 const openLink = async (person: string): Promise<Device> => {
-  const link = await onboardingStore(env).linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: opened } = await openLinkAs(
-    secret,
+  const { link: opened } = await openedAs(
     await signedInAs(`${person}@acme.test`)
   );
   return opened;
@@ -147,8 +143,10 @@ const agree = async (
   };
   // They take part before anything they say is kept, as their page has them.
   await participate(link);
-  const response = await onLink({ action: "save", ...link, version, progress });
-  const saved: InterviewSaved = await response.json();
+  const saved: InterviewSaved = await interviewOf(link).save({
+    version,
+    progress,
+  });
   await approveAgreed(link, facts);
   return saved.version;
 };
@@ -302,10 +300,7 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
     const noor = await openLink(ids.noor);
     await participate(noor);
     const contextOf = async () => {
-      const context = await store.turnContext(
-        await sha256Hex(noor.secret),
-        await accountOf(noor)
-      );
+      const context = await store.turnContext(await accountOf(noor));
       return context.ok ? context.value.known : "";
     };
     const before = await contextOf();

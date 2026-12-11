@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewDeleted,
+  InterviewProgress,
+  InterviewSession,
+  InterviewWithdrawal,
+} from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -15,12 +20,14 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { OpenSession } from "./api.ts";
+import { leaveInterview } from "./api.ts";
 import { holdInterview, releaseInterview } from "./kept.ts";
 import { InterviewPage } from "./page.tsx";
+import { askedNames, reachFakeInterview } from "./test-interview.ts";
+import type { Asked } from "./test-interview.ts";
 
 // Deleting and withdrawing on the interview page (GRA-329, GRA-1790),
-// against core's route faked as `fetch` answers it: each is done at once,
+// against core's interview faked as it answers the page: each is done at once,
 // and the page says exactly what is true then. While what the Brain kept
 // of the interview is still being removed (core's answer says
 // `removing`), it says so, never that nothing is kept or used. Someone
@@ -49,7 +56,7 @@ const finished: InterviewProgress = {
   addedAt: 0,
 };
 
-const session: OpenSession = {
+const session: InterviewSession = {
   state: "open",
   name: "Oli",
   team: "Ops",
@@ -103,39 +110,38 @@ const yes = (): HTMLElement | null =>
     '[data-agent-confirm="Delete my interview"]'
   );
 
-/** What the page asked core to do, in turn: its calls' actions. */
-const asked: unknown[] = [];
+/** What the page asked core to do, in turn: its calls. */
+let asked: Asked[] = [];
 
 /**
- * The page, on a faked core whose delete or withdrawal answers `removed`,
+ * The page, on a faked core whose delete or withdrawal answers `removed`
+ * (neither, without one),
  * opened as `opened` says (the link's session, as core answered it), once
  * `ready` says it stands.
  */
 const shown = async (
-  removed: object,
-  opened: OpenSession = session,
+  removed: InterviewDeleted | InterviewWithdrawal | null,
+  opened: InterviewSession = session,
   ready: () => boolean = () => buttonNamed("Delete my interview") !== undefined
 ): Promise<void> => {
+  // Nothing else the page asks for reaches a network.
   vi.stubGlobal(
     "fetch",
-    vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async (_input, init) => {
-        await Promise.resolve();
-        const sent = typeof init?.body === "string" ? init.body : "{}";
-        const body: unknown = JSON.parse(sent);
-        const action =
-          typeof body === "object" && body !== null && "action" in body
-            ? body.action
-            : null;
-        asked.push(action);
-        return action === "withdraw" || action === "delete"
-          ? Response.json(removed)
-          : Response.json({ saved: true, version: 2 });
-      }
-    )
+    vi.fn<typeof fetch>(async () => {
+      await Promise.resolve();
+      throw new TypeError("Failed to fetch");
+    })
   );
+  ({ asked } = reachFakeInterview({
+    ...(removed !== null && "deleted" in removed
+      ? { delete: async () => await Promise.resolve(removed) }
+      : {}),
+    ...(removed !== null && "withdrawn" in removed
+      ? { withdraw: async () => await Promise.resolve(removed) }
+      : {}),
+    save: async () => await Promise.resolve({ saved: true, version: 2 }),
+  }));
   holdInterview({
-    secret: "s".repeat(43),
     kind: "own",
     version: 1,
     progress: finished,
@@ -166,7 +172,7 @@ const shown = async (
 
 /** Opened again, as a reload does, after they withdrew: as core says now. */
 const reopened = async (removing: boolean): Promise<void> => {
-  await shown({}, { ...session, withdrawn: true, removing });
+  await shown(null, { ...session, withdrawn: true, removing });
 };
 
 /** Holds the delete button for its four seconds, then presses `choice`. */
@@ -192,7 +198,7 @@ const choose = async (
 };
 
 const deletes = (): number =>
-  asked.filter((action) => action === "delete").length;
+  askedNames(asked).filter((method) => method === "delete").length;
 
 describe("deleting and withdrawing on the interview page", () => {
   afterEach(() => {
@@ -201,7 +207,8 @@ describe("deleting and withdrawing on the interview page", () => {
     });
     root = undefined;
     releaseInterview();
-    asked.length = 0;
+    leaveInterview();
+    asked = [];
     document.body.replaceChildren();
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -313,7 +320,7 @@ describe("deleting and withdrawing on the interview page", () => {
   });
 
   it("only reads once its 7 days are over: nothing to add, rate or delete, and a calm note saying so", async () => {
-    await shown({}, { ...session, readOnly: true }, () =>
+    await shown(null, { ...session, readOnly: true }, () =>
       text().includes("The 7 days to add something or delete it have passed.")
     );
     expect({
@@ -324,7 +331,7 @@ describe("deleting and withdrawing on the interview page", () => {
   });
 
   it("no longer offers deleting after a withdrawal once its 7 days are over", async () => {
-    await shown({}, { ...session, withdrawn: true, readOnly: true }, () =>
+    await shown(null, { ...session, withdrawn: true, readOnly: true }, () =>
       text().includes("You withdrew.")
     );
     expect({

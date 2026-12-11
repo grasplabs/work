@@ -1,5 +1,4 @@
 import { addDays } from "@grasp-os/shared/admin/org-record";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   erasedFact,
   interviewProgressSchema,
@@ -23,16 +22,21 @@ import { mockIdp } from "./idp.ts";
 import {
   accountOf,
   approve,
-  codeOf,
   holdAlarm,
+  interviewOf,
   noRegionsOwed,
-  onLink,
   openedFor,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import { d1ColumnsWith, onboardingTablesWith } from "./kept-where.ts";
 import { carrying, plan, release } from "./platform-providers.ts";
-import { auditedDuring, routed, signedInWithRole, unique } from "./sign-in.ts";
+import {
+  auditedDuring,
+  outcome,
+  routed,
+  signedInWithRole,
+  unique,
+} from "./sign-in.ts";
 import { sayForAdmin, sayOnLink, stillKept } from "./spoken.ts";
 
 // Someone removes a line of their own interview (GRA-1897): only they
@@ -106,18 +110,11 @@ const savedSchema = z.object({ saved: z.boolean(), version: z.number() });
 const save = async (
   device: Device,
   version: number,
-  progress: unknown
-): Promise<z.output<typeof savedSchema>> => {
-  const response = await onLink({
-    action: "save",
-    ...device,
-    version,
-    progress,
-  });
-  return savedSchema.parse(await response.json());
-};
+  progress: InterviewProgress
+): Promise<z.output<typeof savedSchema>> =>
+  savedSchema.parse(await interviewOf(device).save({ version, progress }));
 
-/** Asks for a line to be said on `link`, as the page does. */
+/** Asks for a line to be said in `link`'s interview, as the page does. */
 const speak = async ({
   link,
   ...body
@@ -129,7 +126,10 @@ const speak = async ({
       "sec-fetch-site": "same-origin",
       cookie: link.cookie,
     },
-    body: JSON.stringify({ ...body, link: { secret: link.secret } }),
+    body: JSON.stringify({
+      ...body,
+      interview: link.link === undefined ? {} : { link: link.link },
+    }),
   });
 
 /**
@@ -426,24 +426,24 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
       markerOf(),
       theirs
     );
-    const [, line] = progress.lines;
-
-    const response = await onLink({
-      action: "save",
-      ...link,
-      version,
-      progress: {
-        ...progress,
-        lines: progress.lines.map((each, at) =>
-          at === 1 ? { ...line, text: "Still here.", removed: true } : each
-        ),
-      },
-    });
+    const refused = await outcome(
+      interviewOf(link).save({
+        version,
+        progress: {
+          ...progress,
+          lines: progress.lines.map((each, at) =>
+            at === 1
+              ? { ...each, text: "Still here.", removed: true as const }
+              : each
+          ),
+        },
+      })
+    );
 
     expect({
-      refused: await codeOf(response),
+      refused,
       kept: JSON.stringify(await keptOf(person)).includes(theirs),
-    }).toStrictEqual({ refused: [400, "interview.invalid"], kept: true });
+    }).toStrictEqual({ refused: "interview.invalid", kept: true });
   });
 
   it("refuses the device's older copy, so the words don't come back", async () => {
@@ -482,8 +482,7 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
         ...progress,
         lines: [...progress.lines, { from: "stephen", text: "And then?" }],
       };
-      const secretMark = await sha256Hex(link.secret);
-      const keyMark = await accountOf(link);
+      const account = await accountOf(link);
 
       // Both inside the store at once: the removal waits on hashing the
       // voice's line, and the other save may land meanwhile.
@@ -493,7 +492,7 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
           await Promise.all(
             (firstly === "removal" ? [removal, other] : [other, removal]).map(
               async (copy) =>
-                await instance.saveInterview(secretMark, keyMark, version, copy)
+                await instance.saveInterview(account, version, copy)
             )
           )
       );
@@ -526,8 +525,7 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
     };
     const closing = removing(earlier, 0);
     const page = crypto.randomUUID();
-    const secretMark = await sha256Hex(link.secret);
-    const keyMark = await accountOf(link);
+    const account = await accountOf(link);
 
     // Both read the same version, the page's own save first; the closing
     // one waits on hashing the voice's line, and the other lands meanwhile.
@@ -535,11 +533,11 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
       onboardingStore(env),
       async (instance) =>
         await Promise.all([
-          instance.saveInterview(secretMark, keyMark, version, earlier, {
+          instance.saveInterview(account, version, earlier, {
             id: page,
             save: 1,
           }),
-          instance.saveInterview(secretMark, keyMark, version, closing, {
+          instance.saveInterview(account, version, closing, {
             id: page,
             save: 2,
           }),

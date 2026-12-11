@@ -1,10 +1,11 @@
+import { pageAt } from "@grasp-os/shared/page-paths";
 import type { Plugin } from "vite-plus";
 
-import { bootOf } from "./src/boot-path.ts";
+import { leanPaths } from "./src/lean-pages.ts";
 
-// The page's routes (src/app-routes.tsx, or src/interview-routes.tsx at an
-// interview link) are chunks of their own, imported once main.tsx runs
-// (src/boot-path.ts): without help, a second round trip before the page
+// The page's routes (src/app-routes.tsx, or src/interview-routes.tsx at the
+// interviews' page) are chunks of their own, imported once main.tsx runs
+// (src/lean-pages.ts `routesAt`): without help, a second round trip before the page
 // can show anything. This adds a small script to index.html that
 // preloads the routes the page will load, with every file they import,
 // so they come alongside main.tsx's own code.
@@ -22,13 +23,17 @@ type Boot = keyof typeof routesFile;
 
 /**
  * The script, given the files each way in needs: it chooses the way in as
- * main.tsx does, with the same function (src/boot-path.ts), from the
- * page's address.
+ * main.tsx does (src/lean-pages.ts `routesAt`), with the same function
+ * (`pageAt`), from the page's address.
  */
 export const preloadScript = (files: Record<Boot, string[]>): string => `{
   const files = ${JSON.stringify(files)};
-  const bootOf = ${bootOf.toString()};
-  for (const href of files[bootOf(location.pathname)]) {
+  const pageAt = ${pageAt.toString()};
+  const boot =
+    pageAt(location.pathname, ${JSON.stringify(leanPaths)}) === "interview"
+      ? "interview"
+      : "app";
+  for (const href of files[boot]) {
     const link = document.createElement("link");
     link.rel = "modulepreload";
     link.crossOrigin = "";

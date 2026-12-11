@@ -1,6 +1,9 @@
+import { interviewLinkParam } from "@grasp-os/shared/interview-links";
+import { clientDomain } from "@grasp-os/shared/names";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { mailAbout, mailsByAbout } from "../src/mail-outbox.ts";
 import type { MailToQueue } from "../src/mail-outbox.ts";
@@ -15,7 +18,7 @@ import {
   setStoreEnv,
 } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { signInConfig } from "./sign-in-config.ts";
 import { auditedDuring } from "./sign-in.ts";
 
 // The mail outbox (src/mail-outbox.ts), in the onboarding's store, with
@@ -31,13 +34,23 @@ import { auditedDuring } from "./sign-in.ts";
 //   told of either.
 // - A mail that can never go retried for nothing, or failing unseen: a
 //   suppressed recipient, a sender not verified, no sender at all.
-// - Someone's link in a log or the audit log, rather than only in their
-//   mail.
+// - A link's secret, where it alone opens an interview, in a log or the
+//   audit log, rather than only in their mail.
 
 const minuteMs = 60 * 1000;
 
-/** Someone's link, as their mail has it. */
-const linkPattern = new RegExp(`${clientOrigin}/interview#[A-Za-z0-9_-]+`, "u");
+/**
+ * A staging test company's own origin, where a link's secret alone opens
+ * an interview once `INTERVIEW_LINK_OPEN` is set (onboarding/
+ * interview-caller.ts `linkOpenEnabled`): its mails carry the secret.
+ */
+const linkOpenOrigin = `https://testco.${clientDomain("staging")}`;
+
+/** Someone's link, as their mail has it where its secret alone opens it. */
+const linkPattern = new RegExp(
+  `${linkOpenOrigin}${interviewPagePath}\\?${interviewLinkParam}=([A-Za-z0-9_-]+)`,
+  "u"
+);
 
 /** A store of its own, apart from the deployment's. */
 const newStore = () => env.ONBOARDING.getByName(`mail-${crypto.randomUUID()}`);
@@ -503,8 +516,15 @@ describe("the mail outbox", () => {
     });
   });
 
-  it("puts someone's link in their mail only: never in the logs or the audit log", async () => {
+  it("puts the secret of someone's link, where it alone opens their interview, in their mail only: never in the logs or the audit log", async () => {
     const store = newStore();
+    const was = await setStoreEnv(store, {
+      SIGN_IN: { ...signInConfig, origin: linkOpenOrigin },
+      INTERVIEW_LINK_OPEN: "true",
+    });
+    onTestFinished(async () => {
+      await setStoreEnv(store, was);
+    });
     const by = { type: "system" } as const;
     const yesterday = new Date(Date.now() - 86_400_000).toISOString();
     await store.saveRoster(
@@ -542,11 +562,9 @@ describe("the mail outbox", () => {
       await store.deliverMail(Date.now() + 6 * minuteMs);
     });
     const [sent] = mail.sent;
-    const link = linkPattern.exec(sent?.text ?? "")?.[0] ?? "";
-    const secret = link.split("#")[1] ?? "";
+    const [link = "", secret = ""] = linkPattern.exec(sent?.text ?? "") ?? [];
     const logs = JSON.stringify(logged.flatMap((spy) => spy.mock.calls));
     expect({
-      link: link.startsWith(`${clientOrigin}/interview#`),
       secret: secret.length,
       // The link is the button's whole href; its characters need no escaping.
       html: sent?.html?.includes(`<a href="${link}" `),
@@ -556,7 +574,6 @@ describe("the mail outbox", () => {
       retried: logs.includes("mail.retry"),
       log: await mailLog(store),
     }).toStrictEqual({
-      link: true,
       secret: 43,
       html: true,
       inLogs: false,

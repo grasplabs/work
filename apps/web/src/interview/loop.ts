@@ -13,7 +13,7 @@ import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
-import { isRefused } from "./api.ts";
+import { interviewCall, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import type { DotSign } from "./dot-signs.ts";
 import { openEar } from "./ear.ts";
@@ -22,7 +22,7 @@ import {
   approveWhenKept,
   keepNow,
   kindNow,
-  linkNow,
+  isHeld,
   onRefusedForGood,
   progressNow,
   update,
@@ -458,11 +458,10 @@ const openingFor = (
 
 /** Where the interview stands, as core is told it with each call. */
 /** Where the interview stands for a conversation opened now, as core is told it. */
-const standingAt = (told: LoopWords, secret: string) => {
+const standingAt = (told: LoopWords) => {
   const at = heldSince ?? Date.now();
   const now = progressNow();
   return {
-    secret,
     locale: told.locale,
     facts: now.facts
       .filter(({ out }) => out !== true)
@@ -474,14 +473,13 @@ const standingAt = (told: LoopWords, secret: string) => {
 };
 
 const standingOf = (told: LoopWords) => {
-  const link = linkNow();
-  if (link === null) {
+  if (!isHeld()) {
     return null;
   }
   // The clock moves on to this call first: the minutes core is told leave
   // out what was time away since the last one.
   update(clocked);
-  return standingAt(told, link.secret);
+  return standingAt(told);
 };
 
 /** What a new conversation doesn't know: the conversation before, as core is sent it. */
@@ -500,11 +498,10 @@ const beforeOf = (lines: InterviewProgress["lines"]) =>
  */
 export const warmConversation = (): void => {
   const told = words;
-  const link = linkNow();
   const now = progressNow();
   if (
     told === null ||
-    link === null ||
+    !isHeld() ||
     now.mode !== "talk" ||
     openingEvent(now) !== "start"
   ) {
@@ -512,9 +509,8 @@ export const warmConversation = (): void => {
   }
   warmLive(
     {
-      action: "open",
       event: "start",
-      ...standingAt(told, link.secret),
+      ...standingAt(told),
       before: beforeOf(now.lines),
     },
     false
@@ -1277,13 +1273,13 @@ const stillTalking = (session: Live): void => {
  */
 const overhearLive = async (session: Live, count: number): Promise<void> => {
   const { overheard } = session;
-  const link = linkNow();
-  if (words === null || link === null) {
+  const interview = interviewCall();
+  if (words === null || interview === null) {
     return;
   }
   const opened = await openEar({
     locale: words.locale,
-    link,
+    interview,
     // While he speaks, only a voice that stays is theirs: his own, from the speaker, never.
     wary: () => state.doing === "speaking",
     // It only shows their words: the session hears their answer, so nothing is written down from a recording.
@@ -1316,12 +1312,9 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
   });
 };
 
-/** Whether asking core again can help: nothing came back, our side failed (or is busy, or still closing the conversation before), too much came at once, or the interview is open in another window, which they can close. Not a budget spent, a link that doesn't work or an interview withdrawn. */
-const worthAgain = ({ status, code }: Refused): boolean =>
-  status === 0 ||
-  status >= 500 ||
-  code === "interview.limited" ||
-  code === "interview.voice_elsewhere";
+/** Whether asking core again can help: nothing came back, our side failed (or is busy, or still closing the conversation before), too much came at once, or the interview is open in another window, which they can close. Not a budget spent, an interview that isn't theirs or one withdrawn. */
+const worthAgain = ({ why, code }: Refused): boolean =>
+  why !== "refused" || code === "interview.voice_elsewhere";
 
 /** How often, and how far apart, a refusal that settles by itself is asked again before it is shown (`settlingSoon`). */
 const quietTries = 4;
@@ -1571,7 +1564,7 @@ const readyToJoin = (textOnly: boolean): void => {
 /** No conversation came of it: why, or, spoken, on typed by itself. */
 const notJoined = (told: LoopWords, joined: Refused | null): void => {
   if (joined !== null) {
-    // Why core opened none, as core said it: a budget spent for today, not set up, withdrawn, a link that doesn't work.
+    // Why core opened none, as core said it: a budget spent for today, not set up, withdrawn, an interview that isn't theirs.
     notOpened(joined.message, worthAgain(joined));
     return;
   }
@@ -1639,7 +1632,6 @@ const converse = async (): Promise<void> => {
   const join = async (): Promise<Live | Refused | null> =>
     await joinLive(
       {
-        action: "open",
         event,
         ...standing,
         // What a new session doesn't know: the conversation before.
@@ -1773,12 +1765,11 @@ let tabs: BroadcastChannel | null = null;
  * with the way to take it back. In a stale tab what was sent vanished unsaid (2026-11-29).
  */
 const claimTab = (): void => {
-  const link = linkNow();
-  if (link === null || typeof BroadcastChannel === "undefined") {
+  if (!isHeld() || typeof BroadcastChannel === "undefined") {
     return;
   }
   if (tabs === null) {
-    tabs = new BroadcastChannel(`grasp-interview-${link.secret.slice(0, 12)}`);
+    tabs = new BroadcastChannel("grasp-interview");
     tabs.addEventListener("message", (event: MessageEvent<unknown>) => {
       const from =
         typeof event.data === "object" &&

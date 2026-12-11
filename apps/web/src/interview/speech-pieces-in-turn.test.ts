@@ -9,8 +9,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { leaveInterview } from "./api.ts";
 import { holdInterview, releaseInterview } from "./kept.ts";
 import { sayInPieces, setSound, stopSpeaking } from "./speech.ts";
+import { reachFakeInterview } from "./test-interview.ts";
 
 // A line said a sentence at a time (speech.ts `sayInPieces`) asks the
 // voice for its pieces in turn, as lines fetched ahead are: the piece about
@@ -68,8 +70,9 @@ describe("a line said in pieces", () => {
         return await answer.promise;
       })
     );
+    // The voice speaks only for an interview the page reaches.
+    reachFakeInterview({});
     holdInterview({
-      secret: "p".repeat(43),
       kind: "own",
       version: 1,
       progress: {
@@ -97,6 +100,7 @@ describe("a line said in pieces", () => {
     await settled();
     setSound(false);
     releaseInterview();
+    leaveInterview();
     vi.unstubAllGlobals();
   });
 

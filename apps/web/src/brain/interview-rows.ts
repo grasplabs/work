@@ -6,7 +6,7 @@ import type {
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-// Settings › Interviews: what its two tables list, read from what core
+// Brain › Interviews: what its two tables list, read from what core
 // tells the admin (`onboarding.campaign`, `onboarding.links`). Pure.
 
 /** Words as the page says them: a message translated, core's data as it is. */

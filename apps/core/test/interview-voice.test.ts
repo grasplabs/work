@@ -1,6 +1,8 @@
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
-import type { VoiceSessionJoin } from "@grasp-os/shared/interview-voice";
+import type {
+  VoiceOpen,
+  VoiceSessionJoin,
+} from "@grasp-os/shared/interview-voice";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -11,22 +13,22 @@ import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
 import {
-  codeOf,
   holdAlarm,
-  onLink,
+  interviewOf,
   opened,
+  openedAs,
   openedFor,
-  openLinkAs,
   participate,
-  postedOnLink,
+  refusalOf,
   signedInAs,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import { carrying, plan } from "./platform-providers.ts";
-import { unique } from "./sign-in.ts";
+import { outcome, routed, unique } from "./sign-in.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs agent
-// (src/onboarding/voice.ts), over its endpoint, as the page asks for it.
+// (src/onboarding/voice.ts), opened and closed over core's connection
+// (`InterviewApi.openVoice`, `closeVoice`), as the page asks for it.
 // ElevenLabs is the outside system, answered by the providers' fake behind
 // connect with Grasp's key. The agent writes down what was said itself,
 // through a tool of the page's: core calls no model for it. The ways it
@@ -34,27 +36,28 @@ import { unique } from "./sign-in.ts";
 //
 // - Grasp's key reaching the page: the page gets a conversation token and
 //   a pass.
-// - One link running up Grasp's bill: each conversation is charged at the
+// - One interview running up Grasp's bill: each conversation is charged at the
 //   agent's longest before ElevenLabs is asked, and what it didn't use is
 //   given back only as ElevenLabs reports it: over, held by Grasp's agent,
 //   and how long it ran. Never on the page's close alone, never while it
 //   still runs, never twice, also side by side.
-// - One link or one deployment holding too much of the agent: a link has
-//   one conversation at a time, a deployment its share, both checked as
-//   it is held; one ended, or never started, holds nothing. Open and hang
-//   up loops: each is charged at least a minute. A close is counted
-//   within the link's calls a minute.
+// - One interview or one deployment holding too much of the agent: an
+//   interview has one conversation at a time, a deployment its share,
+//   both checked as it is held; one ended, or never started, holds
+//   nothing. Open and hang up loops: each is charged at least a minute. A
+//   close is counted within the interview's calls a minute.
 // - Reopening refused for the day while the one before is still worked
-//   up: the link holds two whole ones and live transcription's hold, and
-//   a link that only waits on its holds is told to try again.
+//   up: an interview holds two whole ones and live transcription's hold,
+//   and one that only waits on its holds is told to try again.
 // - The page steering the agent: core sends it no dynamic variables, only
 //   what is known of the person, as context; what others set goes quoted.
 // - Someone closing another person's conversation: a pass from another
-//   link, or one changed, gives nothing back; nor does a link that opens
-//   nothing, nobody signed in, anyone else, someone who didn't agree to
-//   take part or withdrew open one.
-// - The page saying who it is: the request takes no such field.
-// - Core still writing down what an older page sends: an answer is refused.
+//   interview, or one changed, gives nothing back; nor does nobody signed
+//   in, anyone else, someone who didn't agree to take part or withdrew
+//   open one.
+// - The page saying who it is: the call takes no such field.
+// - Core still writing down what an older page sends: an answer is
+//   refused, and the routes an older page called are gone.
 // - A conversation opened unrecorded, or recorded with what was said.
 
 /** Grasp's agent, as the audit log names it. */
@@ -63,7 +66,7 @@ const { agent } = platformAi;
 /** The longest one conversation runs, which each is charged at as it opens. */
 const longest = agent.maxConversationSeconds;
 
-/** What a link may hold of conversations a day: two whole ones and live transcription's hold. */
+/** What an interview may hold of conversations a day: two whole ones and live transcription's hold. */
 const room = 2 * longest + maxSessionSeconds;
 
 /** ElevenLabs knows no such conversation: one never joined. */
@@ -81,8 +84,8 @@ const standing = {
 } as const;
 
 /**
- * Two people of one team, each with their own link open, signed in as
- * themselves, and taking part: their links as their pages hold them.
+ * Two people of one team, each with their own interview open, signed in as
+ * themselves, and taking part: their interviews as their pages hold them.
  */
 const openedTwo = async (): Promise<[Device, Device]> => {
   const store = onboardingStore(env);
@@ -113,19 +116,14 @@ const openedTwo = async (): Promise<[Device, Device]> => {
   await store.releaseDue();
   const devices = await Promise.all(
     people.map(async (id, at) => {
-      const sent = await store.linkOf(id);
-      const secret = sent?.split("#")[1] ?? "";
-      const { link } = await openLinkAs(
-        secret,
-        await signedInAs(emails[at] ?? "")
-      );
+      const { link } = await openedAs(await signedInAs(emails[at] ?? ""));
       await participate(link);
       return link;
     })
   );
   const [first, second] = devices;
   if (first === undefined || second === undefined) {
-    throw new Error("Expected two links");
+    throw new Error("Expected two interviews");
   }
   return [first, second];
 };
@@ -134,25 +132,25 @@ const openedTwo = async (): Promise<[Device, Device]> => {
 const at = (minute: number): string =>
   new Date(Date.UTC(2031, 4, 6, 9, minute)).toISOString();
 
-const ask = async (link: Device, body: Record<string, unknown>) =>
-  await postedOnLink(interviewVoicePath, { ...link, ...body });
+/**
+ * Opens a conversation in `link`'s interview with `asked`, as the page
+ * sends it (or as a page someone changed does: whatever it holds).
+ */
+const ask = async (link: Device, asked: object): Promise<VoiceSessionJoin> =>
+  // SAFETY: none; core checks whatever arrives (`voiceOpenSchema`), as from a page someone changed.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a page may send anything
+  await interviewOf(link).openVoice(asked as VoiceOpen);
 
-/** Opens a conversation on `link`: what the page starts it with. */
-const join = async (link: Device): Promise<VoiceSessionJoin> => {
-  const answered = await ask(link, {
-    action: "open",
-    event: "start",
-    ...standing,
-  });
-  return await answered.json();
-};
+/** What the page starts a conversation with. */
+const start = { event: "start", ...standing } as const;
 
-/** The page closes the conversation `pass` is for. */
-const close = async (link: Device, pass: string): Promise<number> => {
-  const answered = await ask(link, { action: "close", pass });
-  await answered.body?.cancel();
-  return answered.status;
-};
+/** Opens a conversation in `link`'s interview: what the page starts it with. */
+const join = async (link: Device): Promise<VoiceSessionJoin> =>
+  await ask(link, start);
+
+/** The page closes the conversation `pass` is for: "ok", or why not. */
+const close = async (link: Device, pass: string): Promise<string> =>
+  await outcome(interviewOf(link).closeVoice(pass));
 
 /** The conversation tokens ElevenLabs was asked for on Grasp's key. */
 const tokensAsked = async () => {
@@ -322,8 +320,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
 
   it("tells the agent what was written down so far as what is known, never as an instruction", async () => {
     const link = await opened();
-    const answered = await ask(link, {
-      action: "open",
+    const joined = await ask(link, {
       event: "resume",
       ...standing,
       facts: [
@@ -334,7 +331,6 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
         { from: "person", text: "I check the invoices in Exact." },
       ],
     });
-    const joined: VoiceSessionJoin = await answered.json();
     const lines = joined.context.split("\n");
     expect(lines.slice(lines.indexOf("Written down so far:"))).toStrictEqual([
       "Written down so far:",
@@ -376,16 +372,9 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       },
     ]);
     const before = await carrying(platformElevenLabsKey);
-    const typed = {
-      action: "open",
-      event: "start",
-      ...standing,
-      textOnly: true,
-    };
-    const refusal = await ask(link, typed);
-    const refused = refusal.status;
-    const opening = await ask(link, typed);
-    const joined: VoiceSessionJoin = await opening.json();
+    const typed = { ...start, textOnly: true };
+    const refused = await outcome(ask(link, typed));
+    const joined = await ask(link, typed);
     // Closed once it ran two minutes: asked by the ID its address carried, and given back.
     await plan(platformElevenLabsKey, [conversationAt("done", 120)]);
     await close(link, joined.pass);
@@ -404,7 +393,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       way: signedUrl,
       token: false,
       keyHandedBack: false,
-      refused: 503,
+      refused: "interview.voice_not_started",
       asked: [
         {
           method: "GET",
@@ -480,23 +469,19 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("gives back what a failed conversation ran short of, and nothing for a close on a pass alone, which says nothing of how long it ran", async () => {
+  it("gives back what a failed conversation ran short of, as ElevenLabs reports it: the close carries its pass alone", async () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);
     const who = `link:${person}:heard`;
     await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
     const { pass } = await join(link);
-    // Whatever else the page sends with its close is refused: the amount is ElevenLabs's.
-    const told = await ask(link, { action: "close", pass, seconds: 1 });
-    await told.body?.cancel();
-    const afterTold = await store.voiceSaid(who);
+    const held = await store.voiceSaid(who);
     await plan(platformElevenLabsKey, [conversationAt("failed", 400)]);
     await close(link, pass);
     expect({
-      told: told.status,
-      afterTold,
+      held,
       failed: await store.voiceSaid(who),
-    }).toStrictEqual({ told: 400, afterTold: longest, failed: 400 });
+    }).toStrictEqual({ held: longest, failed: 400 });
   });
 
   it("charges a conversation at least a minute, however short it ran, in the link's listening and in the onboarding's use", async () => {
@@ -517,7 +502,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     }).toStrictEqual({ held: 60, usedOpen: longest, used: 60 });
   });
 
-  it("refuses a close past the link's calls a minute, so a page can't have ElevenLabs asked without end", async () => {
+  it("refuses a close past the interview's calls a minute, so a page can't have ElevenLabs asked without end", async () => {
     const link = await opened();
     await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
     const { pass } = await join(link);
@@ -527,9 +512,11 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       Array.from({ length: 121 }, async () => await close(link, pass))
     );
     expect({
-      closed: answers.includes(204),
-      limited: answers.includes(429),
-      other: answers.filter((status) => status !== 204 && status !== 429),
+      closed: answers.includes("ok"),
+      limited: answers.includes("interview.limited"),
+      other: answers.filter(
+        (answer) => answer !== "ok" && answer !== "interview.limited"
+      ),
     }).toStrictEqual({ closed: true, limited: true, other: [] });
   });
 
@@ -546,18 +533,13 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     await plan(platformElevenLabsKey, [conversationAt("processing", 90)]);
     await close(link, pass);
     await store.countHeard(who, "interviews", 1);
-    // The next one at once: the first, still processing, is over and holds the link no more.
+    // The next one at once: the first, still processing, is over and holds the interview no more.
     const readsBefore = await conversationsRead();
     await plan(platformElevenLabsKey, [
       conversationAt("processing", 90),
       tokenFor(second),
     ]);
-    const switched = await ask(link, {
-      action: "open",
-      event: "resume",
-      ...standing,
-    });
-    const switchedJoin: VoiceSessionJoin = await switched.json();
+    const switchedJoin = await ask(link, { event: "resume", ...standing });
     const heldBoth = await store.voiceSaid(who);
     // The second closed done; the first is done too by the time the one after opens, before it is held.
     await plan(platformElevenLabsKey, [
@@ -569,12 +551,10 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const reads = await conversationsRead();
     await join(link);
     expect({
-      switched: switched.status,
       heldBoth,
       asked: reads.slice(readsBefore.length),
       held: await store.voiceSaid(who),
     }).toStrictEqual({
-      switched: 200,
       heldBoth: 2 * longest + 1,
       asked: [
         { method: "GET", path: `/v1/convai/conversations/${first}` },
@@ -584,7 +564,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("opens one conversation at a time on a link: a second while the first still runs at ElevenLabs is refused, and opens once the first is over", async () => {
+  it("opens one conversation at a time in an interview: a second while the first still runs at ElevenLabs is refused, and opens once the first is over", async () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);
     const who = `link:${person}:heard`;
@@ -594,12 +574,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const tokensBefore = await tokensAsked();
     // Open in another window: refused, and ElevenLabs asked for no token.
     await plan(platformElevenLabsKey, [conversationAt("in-progress", 30)]);
-    const elsewhere = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
-    const refusal = await elsewhere.json();
+    const refusal = await refusalOf(join(link));
     const tokensRefused = await tokensAsked();
     const heldRefused = await store.voiceSaid(who);
     // The first ended there: ElevenLabs works it up, and the second opens.
@@ -607,12 +582,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       conversationAt("processing", 30),
       tokenFor(`conv_${unique()}`),
     ]);
-    const second = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
-    await second.body?.cancel();
+    const second = await outcome(join(link));
     const held = await store.voiceSaid(who);
     // An older pass's close gives back only its own hold.
     const readsBefore = await conversationsRead();
@@ -623,27 +593,26 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       refusal,
       tokens: tokensRefused.length - tokensBefore.length,
       heldRefused,
-      second: second.status,
+      second,
       held,
       afterOlderClose: await store.voiceSaid(who),
       asked: reads.slice(readsBefore.length),
     }).toStrictEqual({
       refusal: {
-        error:
+        message:
           "Your interview is already open in another window. Close it there, then try again.",
-        status: 409,
         code: "interview.voice_elsewhere",
       },
       tokens: 0,
       heldRefused: longest,
-      second: 200,
+      second: "ok",
       held: 2 * longest,
       afterOlderClose: 60 + longest,
       asked: [{ method: "GET", path: `/v1/convai/conversations/${older}` }],
     });
   });
 
-  it("lets a link hold a conversation ElevenLabs doesn't know yet beside one more, as a spoken join that failed goes on typed, and no third while the first's token may still join it", async () => {
+  it("lets an interview hold a conversation ElevenLabs doesn't know yet beside one more, as a spoken join that failed goes on typed, and no third while the first's token may still join it", async () => {
     const { link, person } = await openedFor();
     const who = `link:${person}:heard`;
     await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
@@ -651,28 +620,19 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const tokensBefore = await tokensAsked();
     // The first token was never used: ElevenLabs knows nothing of its conversation yet.
     await plan(platformElevenLabsKey, [notFound, tokenFor(`conv_${unique()}`)]);
-    const second = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
-    await second.body?.cancel();
-    // Neither joined: the link's room holds no third.
+    const second = await outcome(join(link));
+    // Neither joined: the interview's room holds no third.
     await plan(platformElevenLabsKey, [notFound, notFound]);
-    const third = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
+    const third = await outcome(join(link));
     const tokens = await tokensAsked();
     expect({
-      second: second.status,
-      third: third.status,
+      second,
+      third,
       tokens: tokens.length - tokensBefore.length,
       held: await onboardingStore(env).voiceSaid(who),
     }).toStrictEqual({
-      second: 200,
-      third: 503,
+      second: "ok",
+      third: "interview.voice_closing",
       tokens: 1,
       held: 2 * longest,
     });
@@ -685,17 +645,12 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
     await join(link);
     await plan(platformElevenLabsKey, [notFound, tokenFor(`conv_${unique()}`)]);
-    const typed = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
-    await typed.body?.cancel();
+    const typed = await outcome(join(link));
     expect({
-      typed: typed.status,
+      typed,
       // Just opened: its token may still join it, so it stays held.
       held: await store.voiceSaid(who),
-    }).toStrictEqual({ typed: 200, held: 2 * longest });
+    }).toStrictEqual({ typed: "ok", held: 2 * longest });
   });
 
   it("gives back a conversation ElevenLabs knows nothing of only once it is older than a join can take, in the listening and the onboarding's use", async () => {
@@ -720,7 +675,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     }).toStrictEqual({ young: longest, usedYoung: longest, old: 0, used: 0 });
   });
 
-  it("holds one conversation of a link side by side, settles each once, and tells a link that only waits on its holds from one whose day is spent", async () => {
+  it("holds one conversation of an interview side by side, settles each once, and tells one that only waits on its holds from one whose day is spent", async () => {
     const store = onboardingStore(env);
     const who = `link:hold-${unique()}:heard`;
     const held = { seconds: longest, budget: room };
@@ -820,7 +775,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("holds at most the deployment's share of the agent's conversations at once, counted across links, and none that can't still run", async () => {
+  it("holds at most the deployment's share of the agent's conversations at once, counted across interviews, and none that can't still run", async () => {
     const store = onboardingStore(env);
     const held = { seconds: longest, budget: room };
     const share = agent.deploymentConversations;
@@ -948,20 +903,15 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       )
     );
     const before = await tokensAsked();
-    const busy = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
+    const busy = await refusalOf(join(link));
     const after = await tokensAsked();
     expect({
-      busy: await busy.json(),
+      busy,
       asked: after.length - before.length,
     }).toStrictEqual({
       busy: {
-        error:
+        message:
           "Too many interviews are running right now. Try again in a few minutes.",
-        status: 503,
         code: "interview.voice_busy",
       },
       asked: 0,
@@ -974,37 +924,27 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const who = `link:${person}:heard`;
     await store.countHeard(who, "interviews", room - longest + 1);
     const before = await tokensAsked();
-    const spent = await ask(link, {
-      action: "open",
-      event: "start",
-      ...standing,
-    });
+    const spent = await outcome(join(link));
     const after = await tokensAsked();
     expect({
-      spent: spent.status,
+      spent,
       asked: after.length - before.length,
-    }).toStrictEqual({ spent: 429, asked: 0 });
+    }).toStrictEqual({ spent: "interview.voice_spent", asked: 0 });
   });
 
-  it("gives nothing back for a pass from another link, nor one changed", async () => {
+  it("gives nothing back for a pass from another interview, nor one changed", async () => {
     const [own, other] = await openedTwo();
     const { pass } = await join(own);
     const [payload = "", mac = ""] = pass.split(".");
     const changed = `${payload.slice(0, -2)}AA.${mac}`;
     const readsBefore = await conversationsRead();
-    const refusals = [
-      await codeOf(await ask(other, { action: "close", pass })),
-      await codeOf(await ask(own, { action: "close", pass: changed })),
-    ];
+    const refusals = [await close(other, pass), await close(own, changed)];
     const reads = await conversationsRead();
     expect({
       refusals,
       read: reads.length - readsBefore.length,
     }).toStrictEqual({
-      refusals: [
-        [400, "interview.invalid"],
-        [400, "interview.invalid"],
-      ],
+      refusals: ["interview.invalid", "interview.invalid"],
       read: 0,
     });
   });
@@ -1021,23 +961,14 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       { status: 200, body: { token: "conversation-token" } },
     ]);
     const refused = [
-      await codeOf(
-        await ask(link, { action: "open", event: "start", ...standing })
-      ),
-      await codeOf(
-        await ask(link, { action: "open", event: "start", ...standing })
-      ),
-      await codeOf(
-        await ask(link, { action: "open", event: "start", ...standing })
-      ),
+      await outcome(join(link)),
+      await outcome(join(link)),
+      await outcome(join(link)),
     ];
     const auditedAll = await conversationsAudited();
     const used = await conversationsUsed();
     // The hour is whole again: two still fit.
-    const joins = [
-      await ask(link, { action: "open", event: "start", ...standing }),
-      await ask(link, { action: "open", event: "start", ...standing }),
-    ];
+    const joins = [await outcome(join(link)), await outcome(join(link))];
     expect({
       refused,
       audited: auditedAll
@@ -1049,12 +980,12 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
           cost: cost?.amount,
         })),
       used: used - usedBefore,
-      afterwards: joins.map(({ status }) => status),
+      afterwards: joins,
     }).toStrictEqual({
       refused: [
-        [503, null],
-        [503, null],
-        [503, null],
+        "interview.voice_not_started",
+        "interview.voice_not_started",
+        "interview.voice_not_started",
       ],
       audited: [
         { outcome: "failed", status: 503, seconds: 0, cost: 0 },
@@ -1063,7 +994,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
         { outcome: "answered", status: 200, seconds: longest, cost: 3 },
       ],
       used: 0,
-      afterwards: [200, 200],
+      afterwards: ["ok", "ok"],
     });
   });
 
@@ -1071,33 +1002,26 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const link = await opened();
     const { pass } = await join(link);
     const open = await close(link, pass);
-    await onLink({ action: "withdraw", ...link });
+    await interviewOf(link).withdraw();
     const withdrawn = await close(link, pass);
-    expect([open, withdrawn]).toStrictEqual([204, 204]);
+    expect([open, withdrawn]).toStrictEqual(["ok", "ok"]);
   });
 
-  it("opens no conversation for a link that opens nothing, nobody signed in, anyone else, or a page that says who it is", async () => {
+  it("opens no conversation for nobody signed in, anyone else, or a page that says who it is", async () => {
     const link = await opened();
     const someoneElse = await signedInAs(`someone-${unique()}@acme.test`);
     const before = await tokensAsked();
-    const open = { action: "open", event: "start", ...standing };
     const result = {
-      unknown: await codeOf(
-        await ask({ ...link, secret: "a".repeat(43) }, open)
-      ),
-      signedOut: await codeOf(await ask({ ...link, cookie: "" }, open)),
-      someoneElse: await codeOf(
-        await ask({ ...link, cookie: someoneElse }, open)
-      ),
+      signedOut: await outcome(join({ cookie: "" })),
+      someoneElse: await outcome(join({ cookie: someoneElse })),
       // The page can't say who it is with.
-      named: await codeOf(await ask(link, { ...open, name: "Someone else" })),
+      named: await outcome(ask(link, { ...start, name: "Someone else" })),
     };
     const after = await tokensAsked();
     expect({ ...result, opened: after.length - before.length }).toStrictEqual({
-      unknown: [404, "interview.link_invalid"],
-      signedOut: [401, "interview.sign_in"],
-      someoneElse: [404, "interview.link_invalid"],
-      named: [400, "interview.invalid"],
+      signedOut: "interview.sign_in",
+      someoneElse: "interview.not_found",
+      named: "interview.invalid",
       opened: 0,
     });
   });
@@ -1105,19 +1029,18 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
   it("opens no conversation for someone who didn't agree to take part, or withdrew (GRA-329, T1, T5)", async () => {
     const { link } = await openedFor({ participating: false });
     const before = await tokensAsked();
-    const open = { action: "open", event: "start", ...standing };
-    const unagreed = await codeOf(await ask(link, open));
+    const unagreed = await outcome(join(link));
     await participate(link);
-    await onLink({ action: "withdraw", ...link });
-    const withdrawn = await codeOf(await ask(link, open));
+    await interviewOf(link).withdraw();
+    const withdrawn = await outcome(join(link));
     const after = await tokensAsked();
     expect({
       unagreed,
       withdrawn,
       opened: after.length - before.length,
     }).toStrictEqual({
-      unagreed: [403, "interview.not_participating"],
-      withdrawn: [410, "interview.withdrawn"],
+      unagreed: "interview.not_participating",
+      withdrawn: "interview.withdrawn",
       opened: 0,
     });
   });
@@ -1129,39 +1052,31 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       { from: "person", text: "I check the invoices in Exact every morning." },
     ];
     const refusals = [
-      await codeOf(
-        await ask(link, {
-          action: "answer",
-          ...standing,
-          pass,
-          noted: 0,
-          said,
-        })
-      ),
-      await codeOf(
-        await ask(link, { action: "answer", ...standing, noted: 0, said })
-      ),
+      await outcome(ask(link, { ...start, pass, noted: 0, said })),
+      await outcome(ask(link, { ...start, noted: 0, said })),
     ];
-    expect(refusals).toStrictEqual([
-      [400, "interview.invalid"],
-      [400, "interview.invalid"],
-    ]);
+    expect(refusals).toStrictEqual(["interview.invalid", "interview.invalid"]);
   });
 
-  it("answers a link no turn any more: the turn-by-turn endpoint is gone", async () => {
+  it("answers no turn any more: the turn-by-turn endpoint is gone", async () => {
     const link = await opened();
-    const answered = await postedOnLink("/api/interview/turn", {
-      ...link,
-      event: "start",
-      locale: "en",
-      lines: [],
-      facts: [],
-      phase: "open",
-      minutes: 0,
-    });
-    expect([
-      answered.status,
-      errorPayloadSchema.safeParse(await answered.json()).data?.code,
-    ]).toStrictEqual([404, "request.not_found"]);
+    const posted = async (path: string, body: object) => {
+      const answered = await routed(path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "sec-fetch-site": "same-origin",
+          cookie: link.cookie,
+        },
+        body: JSON.stringify(body),
+      });
+      return [
+        answered.status,
+        errorPayloadSchema.safeParse(await answered.json()).data?.code,
+      ];
+    };
+    await expect(
+      posted("/api/interview/turn", { ...standing, lines: [] })
+    ).resolves.toStrictEqual([404, "request.not_found"]);
   });
 });

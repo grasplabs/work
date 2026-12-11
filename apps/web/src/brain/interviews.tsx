@@ -38,6 +38,7 @@ import { useState } from "react";
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { SettingsGroup } from "../settings/section.tsx";
 import { InterviewLinks } from "./interview-links.tsx";
 import type { LinksFilter } from "./interview-links.tsx";
 import { linkRows, needsAdmin, todayIndex } from "./interview-rows.ts";
@@ -46,9 +47,8 @@ import { InterviewTeams } from "./interview-teams.tsx";
 import { useFigureNames } from "./interviews-loading.tsx";
 import type { InterviewsData } from "./interviews-read.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";
-import { SettingsGroup } from "./section.tsx";
 
-// Settings › Interviews, for the company's own admins: where the
+// Brain › Interviews, for the company's own admins: where the
 // onboarding's interviews stand, on one page. The figures and, in one
 // line, what needs the admin; the teams in one table, with the reminder
 // to those ticked (interview-teams.tsx); the links in another, with what
@@ -418,7 +418,7 @@ const Activity = ({
   );
 };
 
-/** The section once read: nothing to show before the list and the plan are in. */
+/** The page once read: nothing to show before the list and the plan are in. */
 const Interviews = ({
   view,
   campaign,
@@ -470,7 +470,7 @@ const Interviews = ({
 };
 
 /**
- * Settings › Interviews, as its route read it (`readInterviews`);
+ * Brain › Interviews, as its route read it (`readInterviews`);
  * `reread` has the route read it again after each change, and waits for
  * that.
  */

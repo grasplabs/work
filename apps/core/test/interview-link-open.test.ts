@@ -1,15 +1,20 @@
 import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewFact,
+  InterviewProgress,
+} from "@grasp-os/shared/interview-links";
 import {
-  interviewApiPath,
+  interviewLinkParam,
   participationNotice,
 } from "@grasp-os/shared/interview-links";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
-import type { VoiceSessionJoin } from "@grasp-os/shared/interview-voice";
+import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
 import { clientDomain } from "@grasp-os/shared/names";
 import type { Roster } from "@grasp-os/shared/onboarding";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
+import type { CoreApi } from "@grasp-os/shared/rpc";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
+import type { RpcStub } from "capnweb";
 import {
   createExecutionContext,
   runInDurableObject,
@@ -30,26 +35,20 @@ import { emailHashOf } from "../src/erased-people.ts";
 import {
   interviewCaller,
   linkCallerFor,
-  linkHolder,
   linkOpenEnabled,
+  sessionCaller,
 } from "../src/onboarding/interview-caller.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { writtenText } from "./ai-providers-fake.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
-import {
-  approve,
-  codeOf,
-  holdAlarm,
-  onLink,
-  postedOnLink,
-} from "./interview-link.ts";
+import { codeOf, holdAlarm, revisionsOf } from "./interview-link.ts";
 import { setStoreEnv } from "./mail-capture.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import { plan } from "./platform-providers.ts";
 import { signInConfig } from "./sign-in-config.ts";
-import { routed, unique, uniqueLetters } from "./sign-in.ts";
+import { openRpc, outcome, routed, unique, uniqueLetters } from "./sign-in.ts";
 
 // An interview link opened by its secret alone, with no sign-in, on a
 // staging test company that set `INTERVIEW_LINK_OPEN` to "true"
@@ -60,8 +59,9 @@ import { routed, unique, uniqueLetters } from "./sign-in.ts";
 //   custom domain, a deployment without sign-in, or the flag set to
 //   anything but "true".
 // - A call on a link opened by its secret alone missing on one of the
-//   link's endpoints: the interview itself, its voice, its speech, a
-//   recording, and live transcription, also as it checks again.
+//   interview's ways in: its calls over core's connection
+//   (`CoreApi.interview`), its voice, its speech, a recording, and live
+//   transcription, also as it checks again.
 // - What else guards a link going with the sign-in: another site, a
 //   secret that opens nothing, a person taken off the list, the
 //   interviews paused, someone who didn't agree to take part.
@@ -124,7 +124,8 @@ const progress = (): InterviewProgress => ({
 
 /**
  * An onboarding running since yesterday, with one person in Ops whose
- * link is out, never opened: who they are, and their link's secret.
+ * link is out, never opened: who they are, and their link's secret, read
+ * from the link the store sends them (`?link=`).
  */
 const linkOut = async () => {
   const store = onboardingStore(env);
@@ -151,28 +152,100 @@ const linkOut = async () => {
     by
   );
   await store.releaseDue();
-  const link = await store.linkOf(person);
-  return { person, roster, secret: link?.split("#")[1] ?? "" };
+  const link = new URL((await store.linkOf(person)) ?? "", "https://link.test");
+  return {
+    person,
+    roster,
+    path: link.pathname,
+    secret: link.searchParams.get(interviewLinkParam) ?? "",
+  };
 };
 
-/** The link opened, with no cookie, as the page opens it first. */
-const openedBare = async (secret: string) =>
-  await onLink({ action: "session", secret });
+/** The interview core's connection hands out for `secret`. */
+type LinkInterview = ReturnType<RpcStub<CoreApi>["interview"]>;
 
-/** They agree to take part, with no cookie. */
-const takePart = async (secret: string) =>
-  await onLink({
-    action: "participate",
-    secret,
-    notice: participationNotice.version,
-  });
+/**
+ * `call` on the interview `secret` opens, over a connection with no
+ * cookie that the page at `origin` opened, as a page loads it.
+ */
+const onLink = async <T>(
+  secret: string,
+  call: (interview: LinkInterview) => Promise<T>,
+  origin = stagingOrigin
+): Promise<T> => {
+  const { core } = await openRpc(undefined, { origin });
+  try {
+    return await call(core.interview(secret));
+  } finally {
+    core[Symbol.dispose]();
+  }
+};
+
+/** The link opened, with no cookie, as the page opens it first: "ok", or its refusal's code. */
+const openedBare = async (secret: string, origin = stagingOrigin) =>
+  await outcome(
+    onLink(secret, async (interview) => await interview.open(), origin)
+  );
+
+/** They agree to take part, with no cookie: "ok", or its refusal's code. */
+const takePart = async (secret: string, origin = stagingOrigin) =>
+  await outcome(
+    onLink(
+      secret,
+      async (interview) =>
+        await interview.participate(participationNotice.version),
+      origin
+    )
+  );
+
+/** A save of `sent`, with no cookie: "ok", or its refusal's code. */
+const saveOn = async (
+  secret: string,
+  version: number,
+  sent: InterviewProgress = progress()
+) =>
+  await outcome(
+    onLink(
+      secret,
+      async (interview) => await interview.save({ version, progress: sent })
+    )
+  );
+
+/** They approve `facts` as they stand, with no cookie: "ok", or its refusal's code. */
+const approveOn = async (secret: string, facts: readonly InterviewFact[]) => {
+  const approved = await revisionsOf(facts);
+  return await outcome(
+    onLink(secret, async (interview) => await interview.approve(approved))
+  );
+};
+
+/** A live conversation opened at the start, as the page asks for it. */
+const voiceStart: VoiceOpen = {
+  event: "start",
+  locale: "en",
+  facts: [],
+  phase: "week",
+  minutes: 1,
+};
+
+/** A live conversation opened with no cookie: "ok", or its refusal's code. */
+const voiceOn = async (secret: string, origin = stagingOrigin) =>
+  await outcome(
+    onLink(
+      secret,
+      async (interview) => await interview.openVoice(voiceStart),
+      origin
+    )
+  );
 
 /** A link out, opened and agreed to, all with no cookie: who and its secret. */
 const takingPart = async () => {
   const out = await linkOut();
-  const session = await openedBare(out.secret);
-  const agreed = await takePart(out.secret);
-  return { ...out, statuses: [session.status, agreed.status] };
+  const opened = [await openedBare(out.secret), await takePart(out.secret)];
+  if (opened.some((answer) => answer !== "ok")) {
+    throw new Error(`Not taking part: ${opened.join(", ")}`);
+  }
+  return out;
 };
 
 /** A line asked to be said on a link, with no cookie. */
@@ -183,13 +256,17 @@ const speak = async (secret: string, text: string) =>
       "content-type": "application/json",
       "sec-fetch-site": "same-origin",
     },
-    body: JSON.stringify({ text, language: "en", link: { secret } }),
+    body: JSON.stringify({
+      text,
+      language: "en",
+      interview: { link: secret },
+    }),
   });
 
 /** A recording sent to be written down on a link, with no cookie. */
 const hear = async (secret: string) => {
   const form = new FormData();
-  form.set("secret", secret);
+  form.set("link", secret);
   form.set("locale", "en");
   form.set("seconds", "2.4");
   form.set(
@@ -248,7 +325,7 @@ const listenOn = async (secret: string, origin = stagingOrigin) => {
       type: "start",
       language: "en",
       sampleRate: 16_000,
-      link: { secret },
+      interview: { link: secret },
     })
   );
   return {
@@ -439,32 +516,43 @@ describe(
         });
       });
 
-      it("names the link as its caller only for a call on a link, and never from another site", async () => {
+      it("names the link as its caller only for a call naming a secret, and never from another site", async () => {
         await deployedAt(stagingOrigin, "true");
         const own = new Headers({ "sec-fetch-site": "same-origin" });
         const elsewhere = new Headers({ "sec-fetch-site": "cross-site" });
-        const mark = await sha256Hex(`secret-${unique()}`);
+        const secret = randomToken();
+        const mark = await sha256Hex(secret);
         expect({
-          onLink: await interviewCaller(env, own, { allowLinkOpen: true }),
+          onLink: await interviewCaller(env, own, secret),
           notOnLink: await interviewCaller(env, own),
-          crossSite: await interviewCaller(env, elsewhere, {
-            allowLinkOpen: true,
-          }),
-          holder: linkHolder("link_open", mark),
-          signedIn: linkHolder(
-            { account: "user-1", address: "a@acme.test" },
-            mark
-          ),
+          notASecret: await interviewCaller(env, own, "short"),
+          crossSite: await interviewCaller(env, elsewhere, secret),
+          connection: await sessionCaller(env, new Headers(), secret),
+          caller: linkCallerFor(mark),
         }).toStrictEqual({
-          onLink: "link_open",
+          onLink: { account: `link:${mark}`, address: "" },
           notOnLink: "sign_in",
+          notASecret: "sign_in",
           crossSite: "cross_site",
-          holder: { account: `link:${mark}`, address: "" },
-          signedIn: { account: "user-1", address: "a@acme.test" },
+          connection: { account: `link:${mark}`, address: "" },
+          caller: { account: `link:${mark}`, address: "" },
         });
-        expect(linkCallerFor(mark)).toStrictEqual(
-          linkHolder("link_open", mark)
-        );
+      });
+
+      it("sends each person the interviews' page with their link's secret in it only where it alone opens it", async () => {
+        await deployedAt(stagingOrigin, "true");
+        const open = await linkOut();
+        await setStoreEnv(onboardingStore(env), {
+          INTERVIEW_LINK_OPEN: "false",
+        });
+        const signingIn = await onboardingStore(env).linkOf(open.person);
+        expect({
+          open: [open.path, open.secret.length],
+          signingIn,
+        }).toStrictEqual({
+          open: [interviewPagePath, 43],
+          signingIn: interviewPagePath,
+        });
       });
     });
 
@@ -474,23 +562,20 @@ describe(
       });
 
       it("opens the link, takes part, and saves, held by the link itself", async () => {
-        const { secret, person, statuses } = await takingPart();
-        const saved = await onLink({
-          action: "save",
+        const { secret, person } = await takingPart();
+        const saved = await onLink(
           secret,
-          version: 0,
-          progress: progress(),
-        });
+          async (interview) =>
+            await interview.save({ version: 0, progress: progress() })
+        );
         const again = await openedBare(secret);
         expect({
-          statuses,
-          saved: saved.status,
-          again: again.status,
+          saved,
+          again,
           account: await accountHolding(person),
         }).toStrictEqual({
-          statuses: [200, 200],
-          saved: 200,
-          again: 200,
+          saved: { saved: true, version: 1 },
+          again: "ok",
           account: `link:${await sha256Hex(secret)}`,
         });
       });
@@ -531,16 +616,10 @@ describe(
             },
           },
         ]);
-        const opening = await postedOnLink(interviewVoicePath, {
+        const joined = await onLink(
           secret,
-          action: "open",
-          event: "start",
-          locale: "en",
-          facts: [],
-          phase: "week",
-          minutes: 1,
-        });
-        const joined: VoiceSessionJoin = await opening.json();
+          async (interview) => await interview.openVoice(voiceStart)
+        );
         const held = await onboardingStore(env).voiceSaid(who);
         await plan(platformElevenLabsKey, [
           {
@@ -554,23 +633,20 @@ describe(
             },
           },
         ]);
-        const closing = await postedOnLink(interviewVoicePath, {
-          secret,
-          action: "close",
-          pass: joined.pass,
-        });
-        await closing.body?.cancel();
+        const closed = await outcome(
+          onLink(secret, async (interview) => {
+            await interview.closeVoice(joined.pass);
+          })
+        );
         expect({
-          opened: opening.status,
           token:
             "conversationToken" in joined ? joined.conversationToken : null,
-          closed: closing.status,
+          closed,
           held: held >= platformAi.agent.maxConversationSeconds,
           after: await onboardingStore(env).voiceSaid(who),
         }).toStrictEqual({
-          opened: 200,
           token: "conversation-token",
-          closed: 204,
+          closed: "ok",
           held: true,
           after: held - platformAi.agent.maxConversationSeconds + 60,
         });
@@ -629,12 +705,7 @@ describe(
         await deployedAt(stagingOrigin, "true");
         const { secret, person, roster } = await takingPart();
         const record = `I check invoices ${uniqueLetters()}.`;
-        await onLink({
-          action: "save",
-          secret,
-          version: 0,
-          progress: progressWith(record),
-        });
+        await saveOn(secret, 0, progressWith(record));
         const before = await keptOf(person);
         const email = roster.people[0]?.email ?? "";
         const found = await onboardingStore(env).eraseEntries(
@@ -648,27 +719,10 @@ describe(
           before: { ...before, account: before.account?.split(":")[0] },
           found,
           after,
-          session: await codeOf(await openedBare(secret)),
-          saved: await codeOf(
-            await onLink({
-              action: "save",
-              secret,
-              version: 1,
-              progress: progress(),
-            })
-          ),
+          session: await openedBare(secret),
+          saved: await saveOn(secret, 1),
           heard: await codeOf(await hear(secret)),
-          voice: await codeOf(
-            await postedOnLink(interviewVoicePath, {
-              secret,
-              action: "open",
-              event: "start",
-              locale: "en",
-              facts: [],
-              phase: "week",
-              minutes: 1,
-            })
-          ),
+          voice: await voiceOn(secret),
           listened: rest,
         }).toStrictEqual({
           before: {
@@ -688,11 +742,11 @@ describe(
             participations: 0,
             approvals: 0,
           },
-          session: [404, "interview.link_invalid"],
-          saved: [404, "interview.link_invalid"],
-          heard: [404, "interview.link_invalid"],
-          voice: [404, "interview.link_invalid"],
-          listened: ["interview.link_invalid"],
+          session: "interview.not_found",
+          saved: "interview.not_found",
+          heard: [404, "interview.not_found"],
+          voice: "interview.not_found",
+          listened: ["interview.not_found"],
         });
       });
 
@@ -724,19 +778,17 @@ describe(
         const mark = await sha256Hex(secret);
         const store = onboardingStore(env);
         const whileOpen = await store.transcriptionStill(
-          mark,
           linkCallerFor(mark).account
         );
         // A Worker isolate that still reads the flag as on asks the store,
         // whose env no longer has it.
         await setStoreEnv(store, { INTERVIEW_LINK_OPEN: "false" });
         const still = await store.transcriptionStill(
-          mark,
           linkCallerFor(mark).account
         );
-        const opened = await store.openLink(mark, linkCallerFor(mark));
+        const opened = await store.openInterview(linkCallerFor(mark));
         // Not even naming the address the link went to, as a sign-in would.
-        const withAddress = await store.openLink(mark, {
+        const withAddress = await store.openInterview({
           ...linkCallerFor(mark),
           address: roster.people[0]?.email ?? "",
         });
@@ -747,20 +799,19 @@ describe(
           withAddress: withAddress.ok ? "ok" : withAddress.code,
         }).toStrictEqual({
           whileOpen: true,
-          still: "interview.link_invalid",
-          opened: "interview.link_invalid",
-          withAddress: "interview.link_invalid",
+          still: "interview.not_found",
+          opened: "interview.not_found",
+          withAddress: "interview.not_found",
         });
       });
 
       it("never takes a link from the person whose account holds it, and puts the interview in their Brain alone", async () => {
         await deployedAt(stagingOrigin, "true");
         const { secret, person, roster } = await linkOut();
-        const mark = await sha256Hex(secret);
         const email = roster.people[0]?.email ?? "";
         const owner = personAccount();
         const store = onboardingStore(env);
-        const signedIn = await store.openLink(mark, {
+        const signedIn = await store.openInterview({
           account: owner,
           address: email,
         });
@@ -768,36 +819,28 @@ describe(
         const bySecret = await openedBare(secret);
         const agreed = await takePart(secret);
         const record = `I file the claims ${uniqueLetters()}.`;
-        await onLink({
-          action: "save",
-          secret,
-          version: 0,
-          progress: progressWith(record),
-        });
-        const approved = await approve(
-          { secret, cookie: "" },
-          progressWith(record).facts
-        );
+        await saveOn(secret, 0, progressWith(record));
+        const approved = await approveOn(secret, progressWith(record).facts);
         // Held as it was, and in their Brain alone, before they open it again.
         const held = await accountHolding(person);
         const brain = await inBrainOf(person);
-        const again = await store.openLink(mark, {
+        const again = await store.openInterview({
           account: owner,
           address: email,
         });
         expect({
           signedIn: signedIn.ok,
-          bySecret: bySecret.status,
-          agreed: agreed.status,
-          approved: approved.status,
+          bySecret,
+          agreed,
+          approved,
           held,
           again: again.ok,
           brain,
         }).toStrictEqual({
           signedIn: true,
-          bySecret: 200,
-          agreed: 200,
-          approved: 200,
+          bySecret: "ok",
+          agreed: "ok",
+          approved: "ok",
           held: owner,
           again: true,
           brain: [owner],
@@ -810,33 +853,25 @@ describe(
         const mark = await sha256Hex(secret);
         const email = roster.people[0]?.email ?? "";
         const record = `I plan the routes ${uniqueLetters()}.`;
-        await onLink({
-          action: "save",
-          secret,
-          version: 0,
-          progress: progressWith(record),
-        });
-        const approved = await approve(
-          { secret, cookie: "" },
-          progressWith(record).facts
-        );
+        await saveOn(secret, 0, progressWith(record));
+        const approved = await approveOn(secret, progressWith(record).facts);
         const byLinkOnly = await inBrainOf(person);
         await setStoreEnv(onboardingStore(env), {
           INTERVIEW_LINK_OPEN: "false",
         });
         const store = onboardingStore(env);
-        const stranger = await store.openLink(mark, {
+        const stranger = await store.openInterview({
           account: personAccount(),
           address: `someone-${unique()}@acme.test`,
         });
         const owner = personAccount();
-        const claimed = await store.openLink(mark, {
+        const claimed = await store.openInterview({
           account: owner,
           address: email,
         });
-        const bySecret = await store.openLink(mark, linkCallerFor(mark));
+        const bySecret = await store.openInterview(linkCallerFor(mark));
         expect({
-          approved: approved.status,
+          approved,
           byLinkOnly,
           stranger: stranger.ok ? "ok" : stranger.code,
           claimed: claimed.ok,
@@ -844,12 +879,12 @@ describe(
           bySecret: bySecret.ok ? "ok" : bySecret.code,
           brain: await inBrainOf(person),
         }).toStrictEqual({
-          approved: 200,
+          approved: "ok",
           byLinkOnly: [],
-          stranger: "interview.link_invalid",
+          stranger: "interview.not_found",
           claimed: true,
           account: owner,
-          bySecret: "interview.link_invalid",
+          bySecret: "interview.not_found",
           brain: [owner],
         });
       });
@@ -858,87 +893,70 @@ describe(
         await deployedAt(stagingOrigin, "true");
         const { secret } = await linkOut();
         const unopened = {
-          agreed: await codeOf(await takePart(secret)),
-          saved: await codeOf(
-            await onLink({
-              action: "save",
-              secret,
-              version: 0,
-              progress: progress(),
-            })
-          ),
+          agreed: await takePart(secret),
+          saved: await saveOn(secret, 0),
           heard: await codeOf(await hear(secret)),
         };
-        const session = await openedBare(secret);
-        const agreed = await takePart(secret);
-        const saved = await onLink({
-          action: "save",
-          secret,
-          version: 0,
-          progress: progress(),
-        });
-        expect({
-          unopened,
-          opened: [session.status, agreed.status, saved.status],
-        }).toStrictEqual({
+        const opened = [
+          await openedBare(secret),
+          await takePart(secret),
+          await saveOn(secret, 0),
+        ];
+        expect({ unopened, opened }).toStrictEqual({
           unopened: {
-            agreed: [404, "interview.link_invalid"],
-            saved: [404, "interview.link_invalid"],
-            heard: [404, "interview.link_invalid"],
+            agreed: "interview.not_found",
+            saved: "interview.not_found",
+            heard: [404, "interview.not_found"],
           },
-          opened: [200, 200, 200],
+          opened: ["ok", "ok", "ok"],
         });
       });
     });
 
     describe("what still guards it", () => {
       it("asks a production client to sign in, flag or not", async () => {
-        await deployedAt(productionOrigin, "true");
+        // A secret a staging test company sent, on a production client.
+        await deployedAt(stagingOrigin, "true");
         const { secret } = await linkOut();
+        await deployedAt(productionOrigin, "true");
+        const called = [
+          await openedBare(secret, productionOrigin),
+          await takePart(secret, productionOrigin),
+          await voiceOn(secret, productionOrigin),
+        ];
         const asked = [
-          await codeOf(await openedBare(secret)),
-          await codeOf(await takePart(secret)),
           await codeOf(await speak(secret, "Hello there.")),
           await codeOf(await hear(secret)),
-          await codeOf(
-            await postedOnLink(interviewVoicePath, {
-              secret,
-              action: "open",
-              event: "start",
-              locale: "en",
-              facts: [],
-              phase: "week",
-              minutes: 1,
-            })
-          ),
         ];
         const page = await listenOn(secret, productionOrigin);
         const { rest } = await page.ended();
-        expect({ asked, listened: rest }).toStrictEqual({
-          asked: Array.from({ length: 5 }, () => [401, "interview.sign_in"]),
+        expect({ called, asked, listened: rest }).toStrictEqual({
+          called: Array.from({ length: 3 }, () => "interview.sign_in"),
+          asked: Array.from({ length: 2 }, () => [401, "interview.sign_in"]),
           listened: ["interview.sign_in"],
         });
       });
 
       it('asks a staging client to sign in with the flag at anything but "true"', async () => {
-        await deployedAt(stagingOrigin, "1");
+        await deployedAt(stagingOrigin, "true");
         const { secret } = await linkOut();
-        await expect(codeOf(await openedBare(secret))).resolves.toStrictEqual([
-          401,
-          "interview.sign_in",
-        ]);
+        await deployedAt(stagingOrigin, "1");
+        await expect(openedBare(secret)).resolves.toBe("interview.sign_in");
       });
 
       it("refuses another site, a secret that opens nothing, someone taken off the list, and the interviews paused", async () => {
         await deployedAt(stagingOrigin, "true");
         const { secret, person, roster } = await takingPart();
-        const crossSite = await routed(interviewApiPath, {
+        // The connection another site's page opens, and its recording.
+        const crossSite = await routed("/rpc", {
+          headers: { Upgrade: "websocket", Origin: "https://elsewhere.test" },
+        });
+        const form = new FormData();
+        form.set("link", secret);
+        const crossSiteHeard = await routed(interviewHearPath, {
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "sec-fetch-site": "cross-site",
-          },
-          body: JSON.stringify({ action: "session", secret }),
+          headers: { "sec-fetch-site": "cross-site" },
+          body: form,
         });
         const unknown = await openedBare(randomToken());
         const store = onboardingStore(env);
@@ -955,14 +973,16 @@ describe(
         const gone = await openedBare(secret);
         expect({
           crossSite: await codeOf(crossSite),
-          unknown: await codeOf(unknown),
-          paused: await codeOf(paused),
-          gone: await codeOf(gone),
+          crossSiteHeard: await codeOf(crossSiteHeard),
+          unknown,
+          paused,
+          gone,
         }).toStrictEqual({
           crossSite: [403, "request.forbidden"],
-          unknown: [404, "interview.link_invalid"],
-          paused: [423, "interview.paused"],
-          gone: [404, "interview.link_invalid"],
+          crossSiteHeard: [403, "request.forbidden"],
+          unknown: "interview.not_found",
+          paused: "interview.paused",
+          gone: "interview.not_found",
         });
       });
 
@@ -970,20 +990,15 @@ describe(
         await deployedAt(stagingOrigin, "true");
         const { secret } = await linkOut();
         const session = await openedBare(secret);
-        const saved = await onLink({
-          action: "save",
-          secret,
-          version: 0,
-          progress: progress(),
-        });
+        const saved = await saveOn(secret, 0);
         const heard = await hear(secret);
         expect({
-          session: session.status,
-          saved: await codeOf(saved),
+          session,
+          saved,
           heard: await codeOf(heard),
         }).toStrictEqual({
-          session: 200,
-          saved: [403, "interview.not_participating"],
+          session: "ok",
+          saved: "interview.not_participating",
           heard: [403, "interview.not_participating"],
         });
       });

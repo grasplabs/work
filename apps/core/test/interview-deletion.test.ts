@@ -7,7 +7,6 @@ import type {
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
@@ -21,7 +20,7 @@ import {
   answeringWith,
   approve,
   eachAloneInTheStore,
-  onLink,
+  interviewOf,
   participate,
 } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -46,7 +45,7 @@ import {
   ticketsReply,
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
-import { auditedDuring, signedInApi, unique } from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { sayOnLink, stillKept } from "./spoken.ts";
 
 // Deleting an interview (GRA-368, the store's `#forget` and `#forgetFallen`):
@@ -285,14 +284,9 @@ const brainOf = async (ids: Ids) => {
   };
 };
 
-/** Deletes Max's interview from his link, signed in as him. */
-const deleteOnLink = async (person: string): Promise<number> => {
-  const response = await onLink({
-    action: "delete",
-    ...(await openLink(person)),
-  });
-  return response.status;
-};
+/** Deletes someone's interview from their page, signed in as them: "ok", or the refusal's code. */
+const deleteOnLink = async (person: string): Promise<string> =>
+  await outcome(interviewOf(await openLink(person)).delete());
 
 /** The ways someone's interview goes, each for Max, and what the audit log has of it. */
 const ways: {
@@ -377,13 +371,8 @@ const putRight = async (ids: Ids, said: Said, words: string, version = 1) => {
     addedAt: 0,
   };
   const link = await openLink(ids.max);
-  const response = await onLink({
-    action: "save",
-    ...link,
-    version,
-    progress,
-  });
-  return { status: response.status, link, facts };
+  const status = await outcome(interviewOf(link).save({ version, progress }));
+  return { status, link, facts };
 };
 
 describe("deleting an interview", { timeout: 180_000 }, () => {
@@ -540,17 +529,9 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     const anew = await openLink(ids.lea);
     const facts = [fact("l1", "work", "Max, Mia and Mo handle new tickets.")];
     // A new start saves at the version the link's session gives now.
-    const begun = await onLink({ action: "session", ...anew });
-    const { version } = z
-      .object({ version: z.number() })
-      .parse(await begun.json());
+    const { version } = await interviewOf(anew).open();
     await participate(anew);
-    await onLink({
-      action: "save",
-      ...anew,
-      version,
-      progress: leaSaves(facts),
-    });
+    await interviewOf(anew).save({ version, progress: leaSaves(facts) });
     await approve(anew, facts);
     // Her map can't be drawn again, until it is given up.
     const failing: ProviderReply = {
@@ -576,7 +557,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     const said = sentinels();
     await mapped(ids);
     await toldWith(ids, said);
-    let deleted: number | undefined;
+    let deleted: string | undefined;
     const { result: drew } = await answeringWith(
       async () => {
         // Max deletes his interview while his work is drawn.
@@ -603,7 +584,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
       restsOn: await store.sentFor(ids.max),
     }).toStrictEqual({
       drew: true,
-      deleted: 200,
+      deleted: "ok",
       thrown: null,
       drawnFrom: [ids.mia, ids.mo, ids.noor, ids.pim, ids.rik].toSorted(),
       left: { words: [], person: [] },
@@ -625,7 +606,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
       0,
       linesWith(said.lea)
     );
-    let deleted: number | undefined;
+    let deleted: string | undefined;
     const { result: drew } = await answeringWith(
       async () => {
         // Lea deletes her interview while her team's map is drawn from it.
@@ -645,7 +626,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
       left: await leftOf(ids.lea, said.lea),
     }).toStrictEqual({
       drew: `team:${ids.team}`,
-      deleted: 200,
+      deleted: "ok",
       works: [],
       does: { words: [], person: [] },
       left: { words: [], person: [] },
@@ -667,7 +648,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     await drawAll(ids);
     // Max deletes his interview as the model puts the team's claims
     // together from what he told: once its request holds his words.
-    let deleting: Promise<number> | undefined;
+    let deleting: Promise<string> | undefined;
     const respond = async (
       requests: readonly SentRequest[]
     ): Promise<ProviderReply | undefined> => {
@@ -701,7 +682,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
       restsOn: await store.sentFor(ids.max),
     }).toStrictEqual({
       gave: `brain:${ids.team}`,
-      deleted: 200,
+      deleted: "ok",
       landed: false,
       left: { words: [], person: [] },
       after: {
@@ -798,10 +779,9 @@ describe(
       const said = sentinels();
       await inTheBrain(ids, said);
       const before = await brainOf(ids);
-      const response = await onLink({
-        action: "withdraw",
-        ...(await openLink(ids.max)),
-      });
+      const withdrawn = await outcome(
+        interviewOf(await openLink(ids.max)).withdraw()
+      );
       const after = await brainOf(ids);
       expect({
         // The claim Max is one of those behind, and his drawing.
@@ -809,7 +789,7 @@ describe(
           before.statements.includes("Tickets arrive in Zendesk."),
           before.drawings,
         ],
-        withdrawn: response.status,
+        withdrawn,
         // Gone as the withdrawal committed (GRA-1946, GRA-1748), and
         // nothing of his left resting on anything, nor waiting for the
         // alarm as someone gone.
@@ -821,7 +801,7 @@ describe(
         gone: await store.sentFor(`gone:${ids.max}`),
       }).toStrictEqual({
         before: [true, 1],
-        withdrawn: 200,
+        withdrawn: "ok",
         after: [false, null],
         restsOn: [],
         gone: [],
@@ -838,7 +818,7 @@ describe(
         await sayOnLink(await openLink(ids.mia), stephenSays(said.mia)),
         await stillKept(stephenSays(said.max)),
       ];
-      await onLink({ action: "withdraw", ...(await openLink(ids.max)) });
+      await interviewOf(await openLink(ids.max)).withdraw();
       expect({
         voiced,
         max: await stillKept(stephenSays(said.max)),
@@ -851,7 +831,7 @@ describe(
       const ids = await sevenTeam();
       const said = sentinels();
       await inTheBrain(ids, said);
-      await onLink({ action: "withdraw", ...(await openLink(ids.lea)) });
+      await interviewOf(await openLink(ids.lea)).withdraw();
       const redrawn = await drawAll(ids);
       await intakeAlike();
       const brain = await brainOf(ids);
@@ -912,7 +892,7 @@ describe(
       const said = sentinels();
       await inTheBrain(ids, said);
       const before = await brainOf(ids);
-      await onLink({ action: "withdraw", ...(await openLink(ids.lea)) });
+      await interviewOf(await openLink(ids.lea)).withdraw();
       await drawAll(ids);
       await givenToBrain(ids);
       const after = await brainOf(ids);
@@ -954,7 +934,7 @@ describe(
         adding: false,
         addedAt: 0,
       };
-      await onLink({ action: "save", ...lea, version: 1, progress });
+      await interviewOf(lea).save({ version: 1, progress });
       const edited = await brainOf(ids);
       await approve(lea, facts);
       await answering([mapReply(ids)], async () => await store.drawNext());
@@ -984,12 +964,7 @@ describe(
       try {
         // Lea puts a line right and approves it: the map is drawn again
         // from that, in this millisecond.
-        await onLink({
-          action: "save",
-          ...lea,
-          version: 1,
-          progress: leaSaves(once),
-        });
+        await interviewOf(lea).save({ version: 1, progress: leaSaves(once) });
         await approve(lea, once);
         await answering([mapReply(ids)], async () => await store.drawNext());
         // She puts the same line right again, in the same millisecond:
@@ -998,12 +973,7 @@ describe(
           once[0] ?? fact("l1", "work", ""),
           fact("l2", "system", "The team lives in Zendesk alone."),
         ];
-        await onLink({
-          action: "save",
-          ...lea,
-          version: 2,
-          progress: leaSaves(twice),
-        });
+        await interviewOf(lea).save({ version: 2, progress: leaSaves(twice) });
       } finally {
         vi.useRealTimers();
       }
@@ -1030,7 +1000,7 @@ describe(
         .spyOn(files, "delete")
         .mockRejectedValue(new Error("The cache can't be reached."));
       try {
-        await onLink({ action: "withdraw", ...(await openLink(ids.max)) });
+        await interviewOf(await openLink(ids.max)).withdraw();
       } finally {
         spy.mockRestore();
       }
@@ -1057,7 +1027,7 @@ describe(
       await inTheBrain(ids, said);
       const link = await openLink(ids.max);
       const events = await auditedDuring(async () => {
-        await onLink({ action: "withdraw", ...link });
+        await interviewOf(link).withdraw();
       });
       const redrawn = await drawAll(ids);
       await givenToBrain(ids);
@@ -1129,7 +1099,7 @@ describe(
         drawnBefore: drawnBefore?.facts.map(({ record }) => record),
         approved: approved.statements,
       }).toStrictEqual({
-        status: 200,
+        status: "ok",
         // His line, put right, counts nowhere until it is approved; then
         // it is the team's rule, in its new words.
         unapproved: ["Tickets arrive in Zendesk."],
@@ -1161,7 +1131,7 @@ describe(
       ]);
       // Max puts his queue right as the model puts the team's claims
       // together from what he told: once its request holds his words.
-      let fixing: Promise<{ status: number }> | undefined;
+      let fixing: Promise<{ status: string }> | undefined;
       const respond = async (
         requests: readonly SentRequest[]
       ): Promise<ProviderReply | undefined> => {
@@ -1193,7 +1163,7 @@ describe(
         fixed: fixed?.status,
         landed: JSON.stringify(landed).includes(said.max),
         after: JSON.stringify(after).includes(said.max),
-      }).toStrictEqual({ fixed: 200, landed: false, after: false });
+      }).toStrictEqual({ fixed: "ok", landed: false, after: false });
     });
   }
 );
@@ -1208,7 +1178,7 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
     const ids = await sevenTeam();
     const said = sentinels();
     await inTheBrain(ids, said);
-    await onLink({ action: "withdraw", ...(await openLink(ids.max)) });
+    await interviewOf(await openLink(ids.max)).withdraw();
     // What still rests on him, noted as resting on someone gone, for the
     // alarm: nothing, as his team's claims and drawings left as he
     // withdrew (GRA-1946, GRA-1748).

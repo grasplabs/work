@@ -1,6 +1,7 @@
 import { addDays } from "@grasp-os/shared/admin/org-record";
 import { interviewLocales } from "@grasp-os/shared/onboarding";
 import type { RosterInput } from "@grasp-os/shared/onboarding";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -14,7 +15,7 @@ import {
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
-import { holdAlarm, onLink, participate } from "./interview-link.ts";
+import { holdAlarm, interviewOf, participate } from "./interview-link.ts";
 import { captureMail, deliverUntil, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { openLink } from "./onboarding-team.ts";
@@ -206,7 +207,7 @@ describe("the interview link emails", () => {
     ]);
   });
 
-  it("are from Grasp, in the language Stephen interviews in, naming the company, with the link in the mail alone", async () => {
+  it("are from Grasp, in the language Stephen interviews in, naming the company, with the link to the interviews' page", async () => {
     const { api } = await signedInApi(idp, "admin");
     await api.organization.update({ name: "Acme Werke" });
     const start = startMonday();
@@ -219,8 +220,10 @@ describe("the interview link emails", () => {
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
     const [sent] = mail.sent;
+    // The interviews' page, where they sign in: no secret in it where a
+    // link's secret alone opens no interview.
     const link = new RegExp(
-      `${clientOrigin}/interview#[A-Za-z0-9_-]{43}`,
+      `${clientOrigin}${interviewPagePath}(?![?#\\w/])`,
       "u"
     ).exec(sent?.text ?? "")?.[0];
     expect({
@@ -566,7 +569,7 @@ describe("the interview link emails", () => {
     const piaLink = await openLink(pia);
     const pipLink = await openLink(pip);
     await participate(pipLink);
-    await onLink({ action: "withdraw", ...pipLink });
+    await interviewOf(pipLink).withdraw();
     const remindOn = `${addDays(today, 5)}T08:00:00.000Z`;
     const reminded = await store.remindDue(remindOn);
     await store.deliverMail(Date.parse(remindOn));
@@ -583,8 +586,8 @@ describe("the interview link emails", () => {
       startedAt: now,
       completedAt: now,
     });
-    await onLink({ action: "withdraw", ...patLink });
-    await onLink({ action: "delete", ...piaLink });
+    await interviewOf(patLink).withdraw();
+    await interviewOf(piaLink).delete();
     const notOwed = [
       await outcome(adminCommands().sendMailAgain(pam)),
       await outcome(adminCommands().sendMailAgain(pat)),

@@ -7,7 +7,7 @@ import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
-import { openLinkAs, signedInAs } from "./interview-link.ts";
+import { interviewOf, signedInAs } from "./interview-link.ts";
 import { membershipRead, membershipWritten, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -25,10 +25,11 @@ import {
 // threat model, the ways it can fail, tried here:
 //
 // - Someone in the company coming in early on the strength of anyone's
-//   link: only an address an interview link went to comes in, and anyone
+//   invitation: only an address an interview went to comes in, and anyone
 //   else is still refused before a user is made.
-// - The interview's session reaching anything but the interview: every
-//   route that asks who it is finds nobody (`/rpc`), Better Auth's own
+// - The interview's session reaching anything but the interview: its
+//   connection hands out the interview (`CoreApi.interview`) and nothing
+//   else, every route that asks who it is finds nobody, Better Auth's own
 //   organization routes refuse it, and it makes no membership. Also for
 //   someone who already is a member, whose membership must not count.
 // - The session outliving the gate: opening it ends every interview's
@@ -42,8 +43,7 @@ const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * An onboarding running since yesterday, its gate closed, with one person
- * whose link went out to their own address: who, the address, and the
- * link's secret.
+ * whose interview went out to their own address: who, and the address.
  */
 const invited = async () => {
   const store = onboardingStore(env);
@@ -72,9 +72,15 @@ const invited = async () => {
   );
   await store.releaseDue();
   await adminCommands().close();
-  const secret = ((await store.linkOf(person)) ?? "").split("#")[1] ?? "";
-  return { person, address, secret };
+  return { person, address };
 };
+
+/**
+ * The interview of whoever `cookie` signs in, opened over core's
+ * connection as the page opens it: "ok", or the code it was refused with.
+ */
+const opening = async (cookie: string): Promise<string> =>
+  await outcome(interviewOf({ cookie }).open());
 
 /** How many memberships the user signed in as `address` has. */
 const membershipsOf = async (address: string): Promise<number> => {
@@ -168,21 +174,21 @@ describe("signing in for an interview while the gate is closed", () => {
     await adminCommands().open();
   });
 
-  it("lets in the address a link went to, for that interview alone: no membership, nobody to every other route", async () => {
-    const { address, secret } = await invited();
+  it("lets in the address an interview went to, for that interview alone: no membership, nobody to every other route", async () => {
+    const { address } = await invited();
     const cookie = await signedInAs(address);
-    const { response } = await openLinkAs(secret, cookie);
+    const interview = await opening(cookie);
     const teams = await callAuth("/organization/create-team", cookie, {
       name: "Interviews",
       organizationId,
     });
     expect({
-      interview: response.status,
+      interview,
       rpc: await outcome(whoami(cookie)),
       organization: teams.status,
       memberships: await membershipsOf(address),
     }).toStrictEqual({
-      interview: 200,
+      interview: "ok",
       rpc: "auth.unauthenticated",
       organization: 403,
       memberships: 0,
@@ -212,8 +218,8 @@ describe("signing in for an interview while the gate is closed", () => {
     });
   });
 
-  it("still refuses anyone no link went to, before a user is made for them", async () => {
-    const { secret } = await invited();
+  it("still refuses anyone no interview went to, before a user is made for them", async () => {
+    await invited();
     const stranger = entraPerson(acmeTenant);
     const refused = await signIn(idp, "microsoft", stranger);
     const users = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
@@ -225,25 +231,22 @@ describe("signing in for an interview while the gate is closed", () => {
         "error"
       ),
       users: users.results.length,
-      // Holding the link changes nothing for them.
-      secret: secret.length,
     }).toStrictEqual({
       session: undefined,
       error: "not_open_yet",
       users: 0,
-      secret: 43,
     });
   });
 
   it("gives a member of the company no more than their interview while the gate is closed", async () => {
-    const { address, secret } = await invited();
+    const { address } = await invited();
     // A member from before the gate closed: closing it ended their session.
     await adminCommands().open();
     const before = await signedInAs(address);
     const wasMember = await membershipsOf(address);
     await adminCommands().close();
     const cookie = await signedInAs(address);
-    const { response } = await openLinkAs(secret, cookie);
+    const interview = await opening(cookie);
     // Made an admin while holding the interview's session: the role, which
     // would let them make a team, still reaches nothing from it.
     await env.DB.prepare(
@@ -258,35 +261,35 @@ describe("signing in for an interview while the gate is closed", () => {
     expect({
       wasMember,
       before: await outcome(whoami(before)),
-      interview: response.status,
+      interview,
       rpc: await outcome(whoami(cookie)),
       organization: teams.status,
     }).toStrictEqual({
       wasMember: 1,
       before: "auth.unauthenticated",
-      interview: 200,
+      interview: "ok",
       rpc: "auth.unauthenticated",
       organization: 403,
     });
   });
 
   it("ends as the gate opens; signed in again, they are a member, and their interview still opens for them", async () => {
-    const { address, secret } = await invited();
+    const { address } = await invited();
     const cookie = await signedInAs(address);
-    await openLinkAs(secret, cookie);
+    await opening(cookie);
     await adminCommands().open();
-    const ended = await openLinkAs(secret, cookie);
+    const ended = await opening(cookie);
     const again = await signedInAs(address);
-    const { response } = await openLinkAs(secret, again);
+    const interview = await opening(again);
     const { userId } = await whoami(again);
     expect({
-      ended: ended.response.status,
-      interview: response.status,
+      ended,
+      interview,
       member: userId !== "",
       memberships: await membershipsOf(address),
     }).toStrictEqual({
-      ended: 401,
-      interview: 200,
+      ended: "interview.sign_in",
+      interview: "ok",
       member: true,
       memberships: 1,
     });
@@ -379,7 +382,7 @@ describe("signing in for an interview while the gate is closed", () => {
   });
 
   it("adopts no member the directory made when they sign in for their interview, and records nothing of it; once the gate opens they are that member, and their interview is theirs", async () => {
-    const { address, secret } = await invited();
+    const { address } = await invited();
     const oid = `entra-oid-${address}`;
     const member = await memberFromDirectory(env, oid, {
       id: oid,
@@ -389,31 +392,28 @@ describe("signing in for an interview while the gate is closed", () => {
       title: "",
       manager: null,
     });
-    let opened = 0;
+    let opened = "";
     const events = await auditedDuring(async () => {
-      const cookie = await signedInAs(address);
-      const { response } = await openLinkAs(secret, cookie);
-      opened = response.status;
+      opened = await opening(await signedInAs(address));
     });
     await adminCommands().open();
     const again = await signedInAs(address);
     const { userId } = await whoami(again);
-    const { response: reopened } = await openLinkAs(secret, again);
     expect({
       opened,
       events: events.map(({ action }) => action),
       member: userId === member,
-      reopened: reopened.status,
+      reopened: await opening(again),
     }).toStrictEqual({
-      opened: 200,
+      opened: "ok",
       events: [],
       member: true,
-      reopened: 200,
+      reopened: "ok",
     });
   });
 
   it("keeps their interview theirs when moving it to the member the directory made fails at their first sign-in once the gate opens: signed in again, they are that member, and it opens", async () => {
-    const { address, secret } = await invited();
+    const { address } = await invited();
     const oid = `entra-oid-${address}`;
     const member = await memberFromDirectory(env, oid, {
       id: oid,
@@ -423,7 +423,7 @@ describe("signing in for an interview while the gate is closed", () => {
       title: "",
       manager: null,
     });
-    await openLinkAs(secret, await signedInAs(address));
+    await opening(await signedInAs(address));
     await adminCommands().open();
     // The onboarding's object fails the move, once, as they sign in.
     const failing = {
@@ -433,16 +433,15 @@ describe("signing in for an interview while the gate is closed", () => {
     const first = await signedInAs(address, failing).catch(() => null);
     const again = await signedInAs(address);
     const { userId } = await whoami(again);
-    const { response: reopened } = await openLinkAs(secret, again);
     expect({
       first,
       member: userId === member,
-      reopened: reopened.status,
-    }).toStrictEqual({ first: null, member: true, reopened: 200 });
+      reopened: await opening(again),
+    }).toStrictEqual({ first: null, member: true, reopened: "ok" });
   });
 
   it("moves their interview back to the user their sign-in made when adopting the member the directory made fails after it moved, and adopts at their next sign-in", async () => {
-    const { person, address, secret } = await invited();
+    const { person, address } = await invited();
     const oid = `entra-oid-${address}`;
     const member = await memberFromDirectory(env, oid, {
       id: oid,
@@ -452,8 +451,7 @@ describe("signing in for an interview while the gate is closed", () => {
       title: "",
       manager: null,
     });
-    const cookie = await signedInAs(address);
-    await openLinkAs(secret, cookie);
+    await opening(await signedInAs(address));
     const fresh = await signedInUserOf(oid);
     await adminCommands().open();
     const store = onboardingStore(env);
@@ -469,22 +467,21 @@ describe("signing in for an interview while the gate is closed", () => {
     const held = await store.personOfAccount(fresh);
     const again = await signedInAs(address);
     const { userId } = await whoami(again);
-    const { response: reopened } = await openLinkAs(secret, again);
     expect({
       adopting,
       held: held === person,
       member: userId === member,
-      reopened: reopened.status,
+      reopened: await opening(again),
     }).toStrictEqual({
       adopting: null,
       held: true,
       member: true,
-      reopened: 200,
+      reopened: "ok",
     });
   });
 
   it("moves their interview back to the user their sign-in made when the member the directory made isn't adopted after all", async () => {
-    const { person, address, secret } = await invited();
+    const { person, address } = await invited();
     const oid = `entra-oid-${address}`;
     const member = await memberFromDirectory(env, oid, {
       id: oid,
@@ -494,8 +491,7 @@ describe("signing in for an interview while the gate is closed", () => {
       title: "",
       manager: null,
     });
-    const cookie = await signedInAs(address);
-    await openLinkAs(secret, cookie);
+    await opening(await signedInAs(address));
     const fresh = await signedInUserOf(oid);
     await adminCommands().open();
     // Another sign-in of theirs made them a member meanwhile, so the batch
@@ -522,11 +518,10 @@ describe("signing in for an interview while the gate is closed", () => {
   });
 
   it("records nothing of who signed in for an interview, or opened one, in the company's audit log", async () => {
-    const { person, address, secret } = await invited();
+    const { person, address } = await invited();
     let account = "";
     const events = await auditedDuring(async () => {
-      const cookie = await signedInAs(address);
-      await openLinkAs(secret, cookie);
+      await opening(await signedInAs(address));
       const users = await env.DB.prepare(
         "SELECT id FROM users WHERE lower(email) = lower(?)"
       )

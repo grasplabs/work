@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import { participationNotice } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewProgress,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -22,12 +26,18 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { OpenSession } from "./api.ts";
+import { leaveInterview } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
+import {
+  askedNames,
+  coreFailing,
+  reachFakeInterview,
+} from "./test-interview.ts";
+import type { Asked } from "./test-interview.ts";
 
 // Opened again on a spoken interview under way, nothing on the page was
 // pressed yet, so the browser holds sound back: Stephen's voice played to
@@ -85,7 +95,7 @@ const atItsEnd: InterviewProgress = {
   wants: "end",
 };
 
-const session: OpenSession = {
+const session: InterviewSession = {
   state: "open",
   name: "Oli",
   team: "Ops",
@@ -102,13 +112,12 @@ const session: OpenSession = {
   removing: false,
 };
 
-/** Where the page called core, in turn, and what it asked there. */
-const called: string[] = [];
-const asked: string[] = [];
+/** What the page asked of core's interview, in turn. */
+let asked: Asked[] = [];
 
-/** Whether the page opened a conversation with core. */
+/** Whether the page asked core for a conversation. */
 const conversationOpened = (): boolean =>
-  called.some((url) => url.includes("/voice"));
+  askedNames(asked).includes("openVoice");
 
 const button = (name: string): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>("button")].find(
@@ -129,28 +138,38 @@ const opened = async (
   progress: InterviewProgress,
   hasBeenActive: boolean
 ): Promise<void> => {
+  // Nothing else the page asks for reaches a network.
   vi.stubGlobal(
     "fetch",
-    vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async (input, init) => {
-        await Promise.resolve();
-        called.push(input);
-        if (typeof init?.body === "string") {
-          asked.push(init.body);
-        }
-        return Response.json(
-          typeof init?.body === "string" && init.body.includes('"approve"')
-            ? { approved: true, receipt: "receipt", at: "2026-12-04T10:01:00Z" }
-            : { saved: true, version: 2 }
-        );
-      }
-    )
+    vi.fn<typeof fetch>(async () => {
+      await Promise.resolve();
+      throw new TypeError("Failed to fetch");
+    })
   );
+  ({ asked } = reachFakeInterview({
+    save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    approve: async () =>
+      await Promise.resolve({
+        approved: true,
+        receipt: "receipt",
+        at: "2026-12-04T10:01:00Z",
+      }),
+    participate: async () =>
+      await Promise.resolve({
+        notice: participationNotice.version,
+        at: "2026-12-04T10:01:00Z",
+      }),
+    // No conversation joins here: whether the page asked for one is what counts.
+    openVoice: async () => {
+      await Promise.resolve();
+      throw coreFailing();
+    },
+  }));
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
     value: { hasBeenActive, isActive: false },
   });
-  holdInterview({ secret: "s".repeat(43), kind: "own", version: 1, progress });
+  holdInterview({ kind: "own", version: 1, progress });
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -188,8 +207,8 @@ describe("opening a spoken interview again before anything was pressed", () => {
     });
     root = undefined;
     releaseInterview();
-    called.length = 0;
-    asked.length = 0;
+    leaveInterview();
+    asked = [];
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
     vi.useRealTimers();
@@ -270,8 +289,8 @@ describe("opening a spoken interview again before anything was pressed", () => {
       button("Let’s start")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(asked.filter((body) => body.includes('"participate"'))).toHaveLength(
-      1
-    );
+    expect(
+      askedNames(asked).filter((method) => method === "participate")
+    ).toHaveLength(1);
   });
 });

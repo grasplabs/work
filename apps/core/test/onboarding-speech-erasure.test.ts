@@ -18,8 +18,8 @@ import {
 import { mockIdp } from "./idp.ts";
 import {
   holdAlarm,
+  interviewOf,
   noRegionsOwed,
-  onLink,
   openedFor,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
@@ -113,8 +113,9 @@ const interviewSaying = async (text: string) => {
     adding: false,
     addedAt: 0,
   };
-  const saved = await onLink({ action: "save", ...link, version: 0, progress });
-  const { version } = savedSchema.parse(await saved.json());
+  const { version } = savedSchema.parse(
+    await interviewOf(link).save({ version: 0, progress })
+  );
   return { link, person, progress, version };
 };
 
@@ -126,12 +127,12 @@ const erasures: {
   ) => Promise<unknown>;
 }[] = [
   {
-    way: "a delete from their link",
-    erase: async ({ link }) => await onLink({ action: "delete", ...link }),
+    way: "a delete from their interview",
+    erase: async ({ link }) => await interviewOf(link).delete(),
   },
   {
     way: "a withdrawal",
-    erase: async ({ link }) => await onLink({ action: "withdraw", ...link }),
+    erase: async ({ link }) => await interviewOf(link).withdraw(),
   },
   {
     way: "a new start Grasp's staff give",
@@ -140,9 +141,7 @@ const erasures: {
   {
     way: "removing the line",
     erase: async ({ link, progress, version }) =>
-      await onLink({
-        action: "save",
-        ...link,
+      await interviewOf(link).save({
         version,
         progress: {
           ...progress,
@@ -421,9 +420,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     await expect(sayOnLink(taken.link, text)).resolves.toBe(200);
 
     const result = await erasedWithCacheDown(text, async () => {
-      await onLink({
-        action: "save",
-        ...taken.link,
+      await interviewOf(taken.link).save({
         version: taken.version,
         progress: {
           ...taken.progress,

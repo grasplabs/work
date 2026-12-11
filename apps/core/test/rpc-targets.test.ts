@@ -263,6 +263,8 @@ const holding = <T extends Disposable>(held: Disposable[], value: T): T => {
  */
 const calls = {
   authenticate: (core) => core.authenticate(),
+  // Handed out to anyone: its calls read the session again (src/onboarding/interview-rpc.ts).
+  interview: async (core) => await core.interview(),
   "authenticate.chats.watch": async (chats, { held }) => {
     const { id } = await startedThrough(chats, "Walked");
     const page = pageStub();
@@ -674,11 +676,14 @@ const walkConnection = async (
 };
 
 describe("what a browser reaches over core's connection", () => {
-  it("is bounded signed out: nothing past the sign-in", async () => {
+  it("is bounded signed out: nothing past the sign-in and one's own interview", async () => {
     const walked = await walkConnection();
 
     expect(walked.unbounded).toStrictEqual([]);
-    expect(walked.targets).toStrictEqual(["(root): CoreRpc"]);
+    expect(walked.targets).toStrictEqual([
+      "(root): CoreRpc",
+      "interview: InterviewRpc",
+    ]);
     expect(walked.refused).toStrictEqual(["authenticate"]);
   });
 
@@ -708,6 +713,7 @@ describe("what a browser reaches over core's connection", () => {
     expect(walked.targets).toStrictEqual(
       expect.arrayContaining([
         "authenticate: SessionRpc",
+        "interview: InterviewRpc",
         "authenticate.drafts: DraftsRpc",
         "authenticate.drafts.watch: Subscription",
         "authenticate.chats.watch: Subscription",

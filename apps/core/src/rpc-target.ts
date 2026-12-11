@@ -50,6 +50,20 @@ export const signedOutRpcAccounting: RpcAccountingLimits = {
 };
 
 /**
+ * What a connection signed in for an interview alone may hold, or any
+ * connection where a link's secret alone opens one (onboarding/
+ * interview-rpc.ts): its API is `signedOutRpcAccounting`'s and the
+ * interview's, whose largest call is a long interview's save (some
+ * hundreds of KB; 768 KiB was its request's limit when it was one). Room
+ * for a few such calls on their way, and no message past 1 MiB.
+ */
+export const interviewRpcAccounting: RpcAccountingLimits = {
+  ...rpcCopyNodeBounds,
+  maxMessageBytes: 1024 * 1024,
+  maxSessionBytes: 4 * 1024 * 1024,
+};
+
+/**
  * What an App frame's connection (app-frame-rpc.ts) may spend: what the
  * frame's port to its page may (`pageLimits.rpc`, `pageLimits.rpcHeldBytes`),
  * since a frame's calls are the same calls, now on its own socket. Nothing

@@ -124,7 +124,7 @@ describe("a command that can't be undone", () => {
     });
   });
 
-  const people = "/organizations/acme/interviews?tab=people";
+  const people = "/organizations/acme/interviews/people";
   /** Ana, sent her link in the snapshot: one the menu can give a new start. */
   const sent = { id: "p-ana", name: "Ana Smit" };
 

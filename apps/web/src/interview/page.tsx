@@ -1,4 +1,7 @@
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewProgress,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
@@ -26,7 +29,6 @@ import {
   remindLater,
   withdrawInterview,
 } from "./api.ts";
-import type { OpenSession } from "./api.ts";
 import { Page, Words } from "./calm.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
 import { besideQuery, Conversation } from "./conversation.tsx";
@@ -43,7 +45,7 @@ import {
   forgetInterview,
   keepNow,
   keptCompleted,
-  linkNow,
+  isHeld,
   onTaken,
   progressNow,
   update,
@@ -176,12 +178,11 @@ const useDeleting = () => {
   const [removingDeleted, setRemovingDeleted] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState<string | null>(null);
   const remove = async (): Promise<void> => {
-    const link = linkNow();
-    if (link === null) {
+    if (!isHeld()) {
       return;
     }
     setDeleted("deleting");
-    const answer = await deleteInterview(link.secret);
+    const answer = await deleteInterview();
     if (isRefused(answer)) {
       setDeleted("no");
       setDeleteFailed(answer.message);
@@ -196,17 +197,16 @@ const useDeleting = () => {
 };
 
 /** Withdrawing: whether they did, and why it didn't work when it didn't. */
-const useWithdrawing = (session: OpenSession) => {
+const useWithdrawing = (session: InterviewSession) => {
   const [withdrawn, setWithdrawn] = useState(session.withdrawn);
   // Still being removed, as core said when the page opened, until it isn't.
   const [removing, setRemoving] = useState(session.removing);
   const [withdrawFailed, setWithdrawFailed] = useState<string | null>(null);
   const withdraw = async (): Promise<void> => {
-    const link = linkNow();
-    if (link === null) {
+    if (!isHeld()) {
       return;
     }
-    const answer = await withdrawInterview(link.secret);
+    const answer = await withdrawInterview();
     if (isRefused(answer)) {
       setWithdrawFailed(answer.message);
       return;
@@ -362,7 +362,7 @@ const BeforeTalk = ({
   closes,
   onLanguage,
 }: {
-  session: OpenSession;
+  session: InterviewSession;
   closes: string;
   /** The language is chosen: from now on the header offers to change it. */
   onLanguage: () => void;
@@ -402,8 +402,7 @@ const BeforeTalk = ({
   const agree = async (): Promise<void> => {
     // Their press lets his voice be heard: asked for now, not once core answered.
     unlockAudio();
-    const link = linkNow();
-    if (link === null || agreeing.current) {
+    if (!isHeld() || agreeing.current) {
       return;
     }
     // Without the guide the conversation opens once core answered: the microphone is asked for on
@@ -416,7 +415,7 @@ const BeforeTalk = ({
     }
     agreeing.current = true;
     setAsking(true);
-    const answer = await participate(link.secret);
+    const answer = await participate();
     agreeing.current = false;
     setAsking(false);
     if (isRefused(answer)) {
@@ -438,12 +437,11 @@ const BeforeTalk = ({
   const times = session.reminds ? remindTimes(now, session.closes) : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
-    const link = linkNow();
-    if (link === null || asking) {
+    if (!isHeld() || asking) {
       return;
     }
     setAsking(true);
-    const answer = await remindLater(link.secret, picked.at.toISOString());
+    const answer = await remindLater(picked.at.toISOString());
     setAsking(false);
     if (isRefused(answer)) {
       setRefusal(answer.message);
@@ -593,8 +591,7 @@ const Thanks = ({
         onFeedback={async (words) => {
           // Each press is said anew: what it says next shows, though it says the same.
           setProblem(null);
-          const link = linkNow();
-          if (link === null) {
+          if (!isHeld()) {
             return false;
           }
           // Core takes their words only once it keeps the interview completed,
@@ -608,10 +605,7 @@ const Thanks = ({
             );
             return false;
           }
-          const answer = await giveFeedback(
-            link.secret,
-            feedbackWords(words) ?? ""
-          );
+          const answer = await giveFeedback(feedbackWords(words) ?? "");
           if (isRefused(answer)) {
             setProblem(answer.message);
             return false;
@@ -887,7 +881,7 @@ const useTalkingAt = (progress: InterviewProgress, talking: boolean) => {
  * and not past its 7 days, after which it only reads (core refuses the
  * rest), so no talking, adding or deleting is offered.
  */
-const stillTakes = (session: OpenSession, withdrawn: boolean): boolean =>
+const stillTakes = (session: InterviewSession, withdrawn: boolean): boolean =>
   !(withdrawn || session.closed || session.readOnly);
 
 /** Whether they are in the conversation now: not held (paused, or it ended), and the link takes it. */
@@ -918,7 +912,7 @@ const opensPaused = (progress: InterviewProgress): boolean =>
   soundHeldBack();
 
 /** The interview on the link, held on this device. */
-export const InterviewPage = ({ session }: { session: OpenSession }) => {
+export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const progress = useProgress();
   const gone = useGone();
   // Opening paused is a pause like one pressed: the clock stops from now, so Continue counts only the wait.

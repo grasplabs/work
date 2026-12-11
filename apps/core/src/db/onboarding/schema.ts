@@ -234,8 +234,9 @@ export const links = sqliteTable("links", {
 
 /**
  * What each person's link is made from: a random id of its own, which
- * core's key turns into the link's secret (onboarding/links.ts), and the
- * SHA-256 (hex) of that secret, which a request's is looked up by. The
+ * core's key turns into the link's secret (onboarding/store.ts `linkOf`),
+ * and the SHA-256 (hex) of that secret, which a request's is looked up by
+ * where the secret alone opens an interview (`linkOpenEnabled`). The
  * secret itself is kept nowhere. Made when someone is added to the
  * roster, gone when they leave it, so someone added back gets a new link.
  */
@@ -794,7 +795,7 @@ export const mailOutbox = sqliteTable(
   },
   (table) => [
     index("mail_outbox_due").on(table.state, table.nextAt),
-    // Someone's mails, read per person by Settings › Interviews and staff.
+    // Someone's mails, read per person by Brain › Interviews and staff.
     index("mail_outbox_about").on(table.about),
   ]
 );

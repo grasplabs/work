@@ -1,4 +1,4 @@
-import { randomToken, toBase64 } from "@grasp-os/shared/encoding";
+import { toBase64 } from "@grasp-os/shared/encoding";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { transcriptionPath } from "@grasp-os/shared/voice";
 import type { TranscriptionStart } from "@grasp-os/shared/voice";
@@ -19,8 +19,8 @@ import { platformMistralKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
   accountOf,
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   signedInAs,
 } from "./interview-link.ts";
@@ -53,21 +53,21 @@ import {
 // default (@grasp-os/shared/platform-ai), reached through connect, is the
 // outside system: a fake behind connect's fetch that answers the first
 // audio of a stretch with a delta, and each commit with a transcript
-// (test/ai-providers-fake.ts). Connect, the store, the link checks and the
-// audit log are real. The ways it can fail, tried here (GRA-361, C4 and
+// (test/ai-providers-fake.ts). Connect, the store, the interview's checks
+// and the audit log are real. The ways it can fail, tried here (GRA-361, C4 and
 // A1):
 //
-// - A socket on a link that isn't one, on another person's link, on the
-//   link of someone who didn't agree to take part (GRA-329, T1), for
+// - A socket in an interview for someone signed in who has none, in the
+//   interview of someone who didn't agree to take part (GRA-329, T1), for
 //   nobody signed in, for Grasp's staff who aren't admins, from another
 //   site, or one that sends audio before it says who it is for.
 // - One side closing and the other left open, holding the upstream (and
 //   its bill) or the page's microphone.
 // - Audio kept anywhere: the store, the database, the audit log.
-// - Listening on after the link or the member no longer may: the person
+// - Listening on after the interview or the member no longer may: the person
 //   taken off the list, the onboarding paused, the person withdrawing
 //   (GRA-329, T5) or signing out, the member removed.
-// - Sockets opened side by side on one link, or by one member, each
+// - Sockets opened side by side in one interview, or by one member, each
 //   hearing a day's budget; a member hearing more than an admin did, or an
 //   admin twice; one member's dictation spending another's budget.
 // - Sockets opened and closed with nothing said, each an upstream session
@@ -142,8 +142,9 @@ const upstreamClosed = async (): Promise<number | null> =>
 
 /**
  * An onboarding running since yesterday with two people in Ops, each
- * link out and opened on a device of their own, who agreed to take part
- * unless `participating` is false: their secrets and keys.
+ * interview out and opened on a device of their own, who agreed to take
+ * part unless `participating` is false: their interviews as their pages
+ * hold them.
  */
 const openedTwo = async (participating = true) => {
   const store = onboardingStore(env);
@@ -170,10 +171,7 @@ const openedTwo = async (participating = true) => {
   await store.releaseDue();
   const [ada, bo] = await Promise.all(
     ids.map(async (person) => {
-      const link = await store.linkOf(person);
-      const secret = link?.split("#")[1] ?? "";
-      const { link: device } = await openLinkAs(
-        secret,
+      const { link: device } = await openedAs(
         await signedInAs(`${person}@acme.test`)
       );
       if (participating) {
@@ -183,7 +181,7 @@ const openedTwo = async (participating = true) => {
     })
   );
   if (ada === undefined || bo === undefined) {
-    throw new Error("Expected two links");
+    throw new Error("Expected two interviews");
   }
   return { ada, bo, roster };
 };
@@ -244,20 +242,23 @@ const listen = async (headers: Record<string, string> = {}, coreEnv = env) => {
     socket,
     closed: closed.promise,
     /**
-     * Sends the first frame: a link in it is its secret alone, as the page
-     * sends it; its session went with the upgrade (`listen`'s cookie).
+     * Sends the first frame: in the interview `link` holds, as the page
+     * sends it, its session gone with the upgrade (`listen`'s cookie).
      */
     start: ({
       link,
       ...start
     }: (TranscriptionStart | Record<string, unknown>) & {
-      link?: { secret: string };
+      link?: Partial<Device>;
     }) => {
       socket.send(
         JSON.stringify(
           link === undefined
             ? start
-            : { ...start, link: { secret: link.secret } }
+            : {
+                ...start,
+                interview: link.link === undefined ? {} : { link: link.link },
+              }
         )
       );
     },
@@ -320,7 +321,7 @@ const graspSpend = async (month: string) =>
   await spentMicros(month, { credential: "platform" });
 
 /**
- * Holds `seconds` of a link's day as a socket opened elsewhere would,
+ * Holds `seconds` of an interview's day as a socket opened elsewhere would,
  * so the next socket on it holds only what is left.
  */
 const holdOfDay = async (personId: string, seconds: number) => {
@@ -431,7 +432,7 @@ const everythingStored = async (): Promise<string> => {
 };
 
 describe("live transcription relayed through core", { timeout: 60_000 }, () => {
-  it("relays a link's audio, resampled for the session, and hears it back as partial and final transcripts", async () => {
+  it("relays an interview's audio, resampled for the session, and hears it back as partial and final transcripts", async () => {
     const { ada } = await openedTwo();
     const before = await heardCounted("interviews");
 
@@ -538,26 +539,25 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   });
 
   it.each([
-    ["a link that isn't one", "unknown", "interview.link_invalid"],
     [
-      "another person's link, signed in as this one",
+      "an interview, signed in as someone who has none",
       "other",
-      "interview.link_invalid",
+      "interview.not_found",
     ],
-    ["a link, signed in as nobody", "signedOut", "interview.sign_in"],
+    ["an interview, signed in as nobody", "signedOut", "interview.sign_in"],
     [
-      "a link whose person didn't agree to take part",
+      "an interview whose person didn't agree to take part",
       "unagreed",
       "interview.not_participating",
     ],
-    ["nobody signed in, without a link", "none", "auth.unauthenticated"],
+    ["nobody signed in, outside an interview", "none", "auth.unauthenticated"],
     [
-      "a session for an interview alone, without a link",
+      "a session for an interview alone, outside it",
       "interviewOnly",
       "auth.unauthenticated",
     ],
     [
-      "Grasp's staff while the organization keeps them out, no link",
+      "Grasp's staff while the organization keeps them out, no interview",
       "staff",
       "auth.unauthenticated",
     ],
@@ -566,7 +566,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   ] as const)(
     "refuses a socket for %s, opening nothing upstream",
     async (_, kind, refusal) => {
-      const { ada, bo } = await openedTwo(kind !== "unagreed");
+      const { ada } = await openedTwo(kind !== "unagreed");
       const headers: Record<string, string> = {};
       const coreEnv = env;
       if (kind === "staff") {
@@ -583,6 +583,8 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
           .bind(member.userId)
           .run();
         headers.cookie = member.session;
+      } else if (kind === "other") {
+        headers.cookie = await signedInAs(`someone-${unique()}@acme.test`);
       } else if (kind !== "none" && kind !== "signedOut") {
         headers.cookie = ada.cookie;
       }
@@ -600,8 +602,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
           });
         } else {
           const link = {
-            unknown: { secret: randomToken() },
-            other: { secret: bo.secret },
+            other: ada,
             signedOut: ada,
             unagreed: ada,
             none: undefined,
@@ -688,7 +689,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     expect(result).toStrictEqual(closes);
   });
 
-  it("shares one budget between sockets opened side by side on a link, and gives back what a socket didn't hear", async () => {
+  it("shares one budget between sockets opened side by side in an interview, and gives back what a socket didn't hear", async () => {
     const { ada } = await openedTwo();
     const start = {
       type: "start",
@@ -740,7 +741,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   });
 
   it.each([
-    ["the person is taken off the list", "removed", "interview.link_invalid"],
+    ["the person is taken off the list", "removed", "interview.not_found"],
     ["the onboarding is paused", "paused", "interview.paused"],
     ["the person withdraws", "withdrawn", "interview.withdrawn"],
     ["the person signs out", "signed_out", "interview.sign_in"],
@@ -777,7 +778,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
         } else if (change === "paused") {
           await store.setPaused(true, by);
         } else if (change === "withdrawn") {
-          await onLink({ action: "withdraw", ...ada });
+          await interviewOf(ada).withdraw();
         } else if (change === "signed_out") {
           await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
             .bind(await accountOf(ada))

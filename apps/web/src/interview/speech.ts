@@ -7,12 +7,12 @@ import { z } from "zod";
 
 import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { linkNow } from "./kept.ts";
+import { interviewCall } from "./api.ts";
 import { scheduleOf, wordsOf } from "./spoken.tsx";
 
-// The interviewer's voice on the link (prototype `data/voice.ts`): lines
-// said through core's `POST /api/speech` with the link's secret and the
-// session, in Stephen's voice or Claire's, their words lighting up as
+// The interviewer's voice in the interview (prototype `data/voice.ts`):
+// lines said through core's `POST /api/speech` for the session's
+// interview, in Stephen's voice or Claire's, their words lighting up as
 // they are said. A line of the interview is said a sentence at a time,
 // each its own clip (`sayInPieces`): a short clip is ready much sooner
 // than a whole line, so he is heard sooner, and the rest is made while
@@ -309,9 +309,9 @@ const streamedClip = async (
 /** Has core say a line; without an answer to play, it is read at the pace of speech. */
 const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
   const reading = readingClip(text);
-  const link = linkNow();
+  const interview = interviewCall();
   const made = audio();
-  if (!soundOn || link === null || made === null) {
+  if (!soundOn || interview === null || made === null) {
     return reading;
   }
   try {
@@ -323,7 +323,7 @@ const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
         language: languageNow(),
         speaker: voicing.speaker,
         ...(voicing.tone === null ? {} : { tone: voicing.tone }),
-        link: { secret: link.secret },
+        interview,
         stream: true,
       }),
       signal: AbortSignal.timeout(fetchTimeoutMs),

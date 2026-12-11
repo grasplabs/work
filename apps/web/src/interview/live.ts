@@ -4,8 +4,8 @@ import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import type {
-  InterviewVoiceRequest,
   VoiceLine,
+  VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 
@@ -78,14 +78,14 @@ export interface LiveHandlers {
   /** Stephen ended it himself after his summary and goodbye: the interview is through. */
   finished: () => void;
   /**
-   * Stephen heard it isn't the person the link is for, said so, and the
+   * Stephen heard it isn't the person the interview is for, said so, and the
    * conversation ended (`notThemFunction`): nothing of it is theirs to keep.
    */
   notThem: () => void;
   /**
    * They want to stop for now (ill, called away, had enough): Stephen asked
    * whether they are sure, heard yes, said they can carry on any time with
-   * the same link, and the conversation ended (`stopFunction`). What was
+   * the same interview, and the conversation ended (`stopFunction`). What was
    * said is theirs and kept; the interview waits, paused.
    */
   stopped: () => void;
@@ -153,7 +153,7 @@ const tookIt = "ok";
  */
 export const noteFunction = "note";
 /**
- * The agent's client tool for whoever isn't the person the link is for:
+ * The agent's client tool for whoever isn't the person the interview is for:
  * it calls it, says it can't go on with them, and ends the call.
  */
 export const notThemFunction = "not_the_person";
@@ -438,7 +438,7 @@ export const joinAgent = async (
           }
           return tookIt;
         },
-        // Not the person the link is for: he says so, and it ends, never as a failure.
+        // Not the person the interview is for: he says so, and it ends, never as a failure.
         [notThemFunction]: () => {
           if (!closed && ending === null) {
             ending = "notThem";
@@ -785,10 +785,7 @@ export const joinAgent = async (
 };
 
 /** What opens a conversation, as the page asks core for it. */
-type OpenRequest = Omit<
-  Extract<InterviewVoiceRequest, { action: "open" }>,
-  "textOnly"
->;
+type OpenRequest = Omit<VoiceOpen, "textOnly">;
 
 /**
  * A conversation's opening asked of core ahead (`warmLive`), for the one
@@ -799,7 +796,6 @@ type OpenRequest = Omit<
 interface Warm {
   /** What it was asked for: the conversation it opens, but the minutes, which move on meanwhile. */
   key: string;
-  secret: string;
   /** When it was asked for, on the page's clock. */
   at: number;
   opened: Promise<VoiceSessionJoin | null>;
@@ -808,25 +804,24 @@ interface Warm {
 /** How long an opening asked ahead is taken, in ms: well inside the token's few minutes. */
 const warmMs = 50_000;
 /**
- * The links an opening asked ahead was let go of on, on this page: none is
- * asked ahead on them again. One let go of holds a whole conversation's
- * minutes against the link's day until core finds it never started (10
- * minutes on), and the link has room for two at once (core's voice.ts
+ * Whether an opening asked ahead was let go of on this page: none is asked
+ * ahead again. One let go of holds a whole conversation's minutes against
+ * the interview's day until core finds it never started (10 minutes on),
+ * and an interview has room for two at once (core's voice.ts
  * `conversationsRoom`): with the one it then opens, never more.
  */
-const letGoOn = new Set<string>();
+let letGoOnce = false;
 let warm: Warm | null = null;
 /**
- * Openings asked ahead being let go of, by link: until core was told, a
- * conversation opened on the link could find the one let go of still held
- * there (409 `interview.voice_elsewhere`), so it waits for them.
+ * The openings asked ahead being let go of: until core was told, a
+ * conversation opened could find the one let go of still held
+ * (`interview.voice_elsewhere`), so it waits for them.
  */
-const lettingGo = new Map<string, Promise<void>>();
+let lettingGo: Promise<void> | null = null;
 
 /** What a conversation is opened for, as far as an opening asked ahead must match it. */
 const warmKeyOf = (request: OpenRequest, textOnly: boolean): string =>
   JSON.stringify([
-    request.secret,
     request.locale,
     textOnly,
     request.event,
@@ -839,32 +834,25 @@ const warmKeyOf = (request: OpenRequest, textOnly: boolean): string =>
 /**
  * Lets go of an opening asked ahead: core is told, if it opened one, so it
  * settles it. Resolves once it was told, with whatever else was let go of
- * on the link before.
+ * before.
  */
 const letGo = async (left: Warm): Promise<void> => {
-  letGoOn.add(left.secret);
-  const before = lettingGo.get(left.secret);
+  letGoOnce = true;
+  const before = lettingGo;
   const told = (async (): Promise<void> => {
     await before;
     const opened = await left.opened;
     if (opened !== null) {
-      try {
-        await closeVoice({
-          action: "close",
-          secret: left.secret,
-          pass: opened.pass,
-        });
-      } catch {
-        // Core finds it never started and gives back what it held.
-      }
+      // Not told, core finds it never started and gives back what it held.
+      await closeVoice(opened.pass);
     }
   })();
-  lettingGo.set(left.secret, told);
+  lettingGo = told;
   try {
     await told;
   } finally {
-    if (lettingGo.get(left.secret) === told) {
-      lettingGo.delete(left.secret);
+    if (lettingGo === told) {
+      lettingGo = null;
     }
   }
 };
@@ -882,8 +870,8 @@ export const forgetWarmLive = (): void => {
  * Asks core ahead for the conversation `request` opens, so that joining
  * it (`joinLive`) doesn't wait for core and ElevenLabs: once, while one
  * asked for the same stands; another one asked for lets the one before go.
- * Spoken only where the browser can join it, and never again on a link
- * one was let go of on (`letGoOn`).
+ * Spoken only where the browser can join it, and never again once one
+ * was let go of (`letGoOnce`).
  */
 export const warmLive = (request: OpenRequest, textOnly = false): void => {
   if (!textOnly && typeof RTCPeerConnection === "undefined") {
@@ -898,7 +886,7 @@ export const warmLive = (request: OpenRequest, textOnly = false): void => {
     return;
   }
   forgetWarmLive();
-  if (letGoOn.has(request.secret)) {
+  if (letGoOnce) {
     return;
   }
   const opened = (async (): Promise<VoiceSessionJoin | null> => {
@@ -910,10 +898,10 @@ export const warmLive = (request: OpenRequest, textOnly = false): void => {
       return null;
     }
   })();
-  warm = { key, secret: request.secret, at: performance.now(), opened };
+  warm = { key, at: performance.now(), opened };
   // Its code too, as it will be needed.
   warmAgent();
-  // The page goes before it is taken: core is told, kept alive.
+  // The page goes before it is taken: core is told, as the page goes.
   window.addEventListener("pagehide", forgetWarmLive, { once: true });
 };
 
@@ -930,7 +918,7 @@ const takeWarm = async (
   const found = warm;
   if (found === null) {
     // One let go of a moment ago (the loop stopped and started again): core is told first.
-    await lettingGo.get(request.secret);
+    await lettingGo;
     return null;
   }
   warm = null;
@@ -981,11 +969,8 @@ export const joinLive = async (
       return;
     }
     told = true;
-    try {
-      await closeVoice({ action: "close", secret: request.secret, pass });
-    } catch {
-      // Core holds nothing open for it: nothing is lost.
-    }
+    // Not told, core holds nothing open for it: nothing is lost.
+    await closeVoice(pass);
   };
   const live = await joinAgent(opened, on, textOnly, undefined, opening);
   if (live === null) {
@@ -993,7 +978,7 @@ export const joinLive = async (
     return null;
   }
   // The page goes (a reload, a closed tab, Back) with the conversation
-  // still on: it is ended and core told, kept alive (the close is small),
+  // still on: it is ended and core told as the page goes,
   // so the page that comes back isn't told it is open in another window.
   // The loop is told too, as of one that dropped: its clock holds from
   // now, and a page brought back by Back (the back/forward cache) opens

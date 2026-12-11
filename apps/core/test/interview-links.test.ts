@@ -8,10 +8,10 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import {
   factRevision,
-  interviewApiPath,
   participationNotice,
 } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
@@ -29,15 +29,17 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  interviewOf,
   onTestDay,
+  refusalOf,
   signedInAs,
   testDay,
   testDayStartsAt,
 } from "./interview-link.ts";
 import { captureMail, setStoreEnv } from "./mail-capture.ts";
-import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
+  outcome,
   routed,
   signedIn,
   staffPerson,
@@ -45,42 +47,43 @@ import {
   whoami,
 } from "./sign-in.ts";
 
-// Everyone's own interview link (src/onboarding/links.ts): it opens one
-// person's interview, for the account signed in with the company's
-// sign-in whose address it was sent to, while the interviews run, and
-// nothing else. The link cases of the threat model (GRA-307, GRA-1790),
-// each tried here:
+// Everyone's own interview (src/onboarding/interview-rpc.ts), over core's
+// connection (`CoreApi.interview`): it opens one person's interview, for
+// the account signed in with the company's sign-in whose address it was
+// sent to, while the interviews run, and nothing else. The cases of the
+// threat model (GRA-307, GRA-1790), each tried here:
 //
-// - L1: a made-up or malformed link opens nothing; no secret or session is
-//   kept as it is.
-// - L2: the secret is in no answer or log, and no answer gives a referrer.
-// - L3: anyone else with the link, signed in or not, the admin among them,
+// - L1: an account with no interview opens nothing; no session is kept as
+//   it is.
+// - L2: the interviews' page gives no referrer and is kept by no cache.
+// - L3: anyone else signed in, the admin among them, or nobody signed in,
 //   gets nothing that was said, can neither save nor delete, and learns
-//   nothing a link that never was wouldn't tell them; the interview
-//   belongs to its account from the first opening, so a list edited
-//   afterwards, a resend to another address or a forwarded link opened
-//   first changes nothing; a link with no address, or one shared by two on
-//   the list, opens for nobody; staff and another site drive nothing.
+//   nothing an account with no interview wouldn't; the interview belongs
+//   to its account from the first opening, so a list edited afterwards, a
+//   resend to another address or an account that opened first under
+//   another address changes nothing; an interview sent to no address, or
+//   to one shared by two on the list, opens for nobody; staff and another
+//   site drive nothing.
 // - L4: two tabs on the device never lose a save.
-// - L5, L8: nothing opens before the link went out, before the agreements,
-//   or while the interviews are paused.
+// - L5, L8: nothing opens before it went out, before the agreements, or
+//   while the interviews are paused.
 // - L6: after the last day nothing more is taken; deleting still works.
-// - L7, L10: someone taken off the list has a link like one that never
-//   was, and what they said is gone.
+// - L7, L10: someone taken off the list has no interview, as an account
+//   that never had one, and what they said is gone.
 // - L9: a lost device costs nothing: they sign in on another one; staff
-//   give a new start, after which the link's address opens it again.
-// - L11: the store counts calls per link.
+//   give a new start, after which their address opens it again.
+// - L11: the store counts calls per interview.
 // - P3: a save with anything but an interview in it is refused.
 // - D3: a copy left open can't save a deleted interview back.
 // - W7, and the company not learning who talked: the audit log gets
-//   nothing of what anyone did on their link.
+//   nothing of what anyone did in their interview.
 //
-// And the link's side of read-back approval (GRA-329):
+// And the interview's side of read-back approval (GRA-329):
 //
 // - T1: taking part is kept with the notice it was for, its purpose and
 //   audience; an older notice is refused.
-// - T4: anyone else signed in with the link, the admin too, can't take
-//   part, approve or withdraw for them.
+// - T4: anyone else signed in, the admin too, can't take part, approve or
+//   withdraw for them.
 // - T5: withdrawing works whenever deleting does, and nobody takes part
 //   again after it: not after a delete, nor a new start from staff.
 // - T6: after the last day nothing is approved any more.
@@ -117,8 +120,8 @@ const emailOf = (person: string): string => `${person}@acme.test`;
 /**
  * A fresh onboarding in the deployment's one store, running since
  * yesterday: Sales led by its lead, with one more; Ops, without a lead,
- * with two. Every link due is out: the lead's and Ops's, not the other
- * Sales person's. Returns everyone's ids and secrets.
+ * with two. Every interview due is out: the lead's and Ops's, not the
+ * other Sales person's. Returns everyone's ids, and Oli signed in.
  */
 const running = async () => {
   const store = onboardingStore(env);
@@ -155,46 +158,15 @@ const running = async () => {
     by
   );
   await store.releaseDue();
-  const secretOf = async (person: string): Promise<string> => {
-    const link = await store.linkOf(person);
-    return link?.split("#")[1] ?? "";
-  };
   return {
     store,
     ids,
     roster,
-    secrets: {
-      lead: await secretOf(ids.lead),
-      member: await secretOf(ids.member),
-      oli: await secretOf(ids.oli),
-    },
-    // Oli, signed in with the company's sign-in as the address their link
-    // went to: what most of these tests open it as.
+    // Oli, signed in with the company's sign-in as the address their
+    // interview went to: what most of these tests open it as.
     me: await signedInAs(emailOf(ids.oli)),
   };
 };
-
-/** One of the link's calls, as the page makes it, with `cookie` as its session. */
-const post = async (
-  body: unknown,
-  cookie: string,
-  headers: Record<string, string> = {},
-  coreEnv: Env = env
-): Promise<Response> =>
-  await routed(
-    interviewApiPath,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "sec-fetch-site": "same-origin",
-        cookie,
-        ...headers,
-      },
-      body: JSON.stringify(body),
-    },
-    coreEnv
-  );
 
 /**
  * Core's bindings, with every call to the onboarding's object and to the
@@ -246,69 +218,69 @@ const watchedEnv = (): { env: Env; calls: string[] } => {
   };
 };
 
-/** A refusal's code, or the answer when it wasn't one. */
-const codeOf = async (response: Response): Promise<string> => {
-  const body: unknown = await response.json();
-  const parsed = errorPayloadSchema.safeParse(body);
-  return parsed.success ? parsed.data.code : JSON.stringify(body);
-};
+/** The interview whoever `cookie` signs in has, as the page reaches it. */
+const interviewAs = (cookie: string, coreEnv: Env = env) =>
+  interviewOf({ cookie }, coreEnv);
 
-/** A session, as the endpoint answers it. */
-const sessionOf = async (response: Response): Promise<InterviewSession> =>
-  await response.json<InterviewSession>();
+/** Opens the interview of whoever `cookie` signs in: what it opened. */
+const opened = async (cookie: string): Promise<InterviewSession> =>
+  await interviewAs(cookie).open();
 
-/** A save's answer, as the endpoint gives it. */
-const savedOf = async (response: Response): Promise<InterviewSaved> =>
-  await response.json<InterviewSaved>();
+/** Opening it, as `outcome` reads it: "ok", or the refusal's code. */
+const openOutcome = async (cookie: string): Promise<string> =>
+  await outcome(interviewAs(cookie).open());
 
-const session = async (secret: string, cookie: string) =>
-  await post({ action: "session", secret }, cookie);
+/** Whatever a page someone changed sends as where its interview is: core reads it, not the test. */
+const anyProgress = z.custom<InterviewProgress>();
 
-/** Opens a link as whoever `cookie` signs in: what it opened. */
-const opened = async (
-  secret: string,
-  cookie: string
-): Promise<InterviewSession> => await sessionOf(await session(secret, cookie));
-
+/**
+ * A save as the page sends it, `sent` whatever it holds: the page is the
+ * browser's, and core reads what it sends as it would anything.
+ */
 const save = async (
-  secret: string,
+  cookie: string,
+  version: number,
+  sent: unknown = progress(),
+  page?: { id: string; save: number }
+): Promise<InterviewSaved> =>
+  await interviewAs(cookie).save({
+    version,
+    progress: anyProgress.parse(sent),
+    ...(page === undefined ? {} : { page }),
+  });
+
+/** A save's answer when it was taken: kept or not (`saved`), or else its refusal's code. */
+const saveOutcome = async (
   cookie: string,
   version: number,
   sent: unknown = progress()
-) => await post({ action: "save", secret, version, progress: sent }, cookie);
+): Promise<string> => await outcome(save(cookie, version, sent));
 
-const remove = async (secret: string, cookie: string) =>
-  await post({ action: "delete", secret }, cookie);
+const remove = async (cookie: string) => await interviewAs(cookie).delete();
 
 const takePart = async (
-  secret: string,
   cookie: string,
   notice: number = participationNotice.version
-) => await post({ action: "participate", secret, notice }, cookie);
+) => await interviewAs(cookie).participate(notice);
 
-const withdraw = async (secret: string, cookie: string) =>
-  await post({ action: "withdraw", secret }, cookie);
+const withdraw = async (cookie: string) => await interviewAs(cookie).withdraw();
+
+/** The approval of the fact `progress()` writes down, as it stands. */
+const approvedFact = async () => [
+  {
+    id: "f1",
+    revision: await factRevision({
+      id: "f1",
+      tag: "step",
+      text: sentinel,
+      record: sentinel,
+    }),
+  },
+];
 
 /** An approval of the fact `progress()` writes down, as it stands. */
-const approveFact = async (secret: string, cookie: string) =>
-  await post(
-    {
-      action: "approve",
-      secret,
-      facts: [
-        {
-          id: "f1",
-          revision: await factRevision({
-            id: "f1",
-            tag: "step",
-            text: sentinel,
-            record: sentinel,
-          }),
-        },
-      ],
-    },
-    cookie
-  );
+const approveFact = async (cookie: string) =>
+  await interviewAs(cookie).approve(await approvedFact());
 
 /** A line marked as shared as how the team works, its words read back and kept the same. */
 const sharedLine = (
@@ -345,75 +317,47 @@ const staffLog = async (person: string): Promise<string[]> =>
       .map(({ what }) => what)
   );
 
-/** A refusal, read from its status and its body's text. */
-const shapeOf = (status: number, text: string) => {
-  const { code, message } = errorPayloadSchema.parse(JSON.parse(text));
-  return { status, code, message };
-};
+/** Someone signed in with the company's sign-in to whom no interview was sent. */
+const nobodysAccount = async (): Promise<string> =>
+  await signedInAs(`nobody-${unique()}@acme.test`);
 
-/** A refusal as someone without the link's secret would compare it. */
-const shape = async (response: Response) => {
-  const { code, message } = errorPayloadSchema.parse(await response.json());
-  return { status: response.status, code, message };
-};
-
-const randomSecret = () =>
-  btoa(String.fromCodePoint(...crypto.getRandomValues(new Uint8Array(32))))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/[=]+$/u, "");
-
-describe("a made-up link", () => {
+describe("an account with no interview", () => {
   beforeEach(onTestDay);
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("opens nothing, and the store keeps no secret or session as it is (L1, L2)", async () => {
-    const { secrets, me } = await running();
-    const warned = vi.spyOn(console, "warn");
-    const made = randomSecret();
-    const unknown = await session(made, me);
-    const malformed = await post({ action: "session", secret: "short" }, me);
-    await opened(secrets.oli, me);
+  it("opens nothing, the page gives no referrer and is kept by no cache, and the store keeps no session as it is (L1, L2)", async () => {
+    const { me } = await running();
+    const nobody = await nobodysAccount();
+    const refused = await openOutcome(nobody);
+    await opened(me);
+    const page = await routed(interviewPagePath);
     expect({
-      unknown: unknown.status,
-      unknownCode: await codeOf(unknown),
-      malformed: await codeOf(malformed),
-      referrer: unknown.headers.get("referrer-policy"),
-      cache: unknown.headers.get("cache-control"),
+      refused,
+      referrer: page.headers.get("referrer-policy"),
+      cache: page.headers.get("cache-control"),
     }).toStrictEqual({
-      unknown: 404,
-      unknownCode: "interview.link_invalid",
-      malformed: "interview.invalid",
+      refused: "interview.not_found",
       referrer: "no-referrer",
       cache: "no-store",
     });
-    expect(JSON.stringify(warned.mock.calls)).not.toContain(made);
-    const page = await routed("/interview");
-    expect([
-      page.headers.get("referrer-policy"),
-      page.headers.get("cache-control"),
-    ]).toStrictEqual(["no-referrer", "no-store"]);
     const kept = await storeText();
     const token = me.split("=")[1]?.split(".")[0] ?? me;
-    expect([kept.includes(secrets.oli), kept.includes(token)]).toStrictEqual([
-      false,
-      false,
-    ]);
+    expect(kept.includes(token)).toBeFalsy();
   });
 });
 
-describe("someone's own link", () => {
+describe("someone's own interview", () => {
   beforeEach(onTestDay);
   afterEach(() => {
     vi.useRealTimers();
   });
 
   it("opens for the account its address signs in, keeps what they say, and gives it back on another device they sign in on", async () => {
-    const { ids, secrets, me } = await running();
-    const first = await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { ids, me } = await running();
+    const first = await opened(me);
+    await takePart(me);
     expect(first).toMatchObject({
       state: "open",
       name: "Oli",
@@ -424,14 +368,13 @@ describe("someone's own link", () => {
       progress: null,
       version: 0,
     });
-    const saved = await save(secrets.oli, me, 0);
-    await expect(saved.json()).resolves.toStrictEqual({
+    await expect(save(me, 0)).resolves.toStrictEqual({
       saved: true,
       version: 1,
     });
     // Signed in again, as on their phone: the same person, a new session.
     const phone = await signedInAs(emailOf(ids.oli));
-    const back = await opened(secrets.oli, phone);
+    const back = await opened(phone);
     expect({
       newSession: phone !== me,
       version: back.version,
@@ -440,16 +383,16 @@ describe("someone's own link", () => {
   });
 
   it("gives back their place in the read-back only when it was kept under the order its parts are read in now: otherwise it starts over", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
     const reading = { ...progress(), wants: "readback", confirmed: 1 };
     // Kept by a page from before the order changed: it names no order.
-    await save(secrets.oli, me, 0, reading);
-    const before = await opened(secrets.oli, me);
+    await save(me, 0, reading);
+    const before = await opened(me);
     // Kept again by the page as it holds it now.
-    await save(secrets.oli, me, 1, { ...before.progress, confirmed: 1 });
-    const now = await opened(secrets.oli, me);
+    await save(me, 1, { ...before.progress, confirmed: 1 });
+    const now = await opened(me);
     expect({
       before: before.progress?.confirmed,
       now: now.progress?.confirmed,
@@ -458,88 +401,79 @@ describe("someone's own link", () => {
   });
 
   it("keeps the clock that leaves time away out of the minutes, and gives it back (GRA-1468)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
     const withClock = {
       ...progress(),
       seenAt: Date.now(),
       awayMs: 20 * 60 * 60_000,
     };
-    const saved = await save(secrets.oli, me, 0, withClock);
-    await expect(saved.json()).resolves.toStrictEqual({
+    await expect(save(me, 0, withClock)).resolves.toStrictEqual({
       saved: true,
       version: 1,
     });
-    const back = await opened(secrets.oli, me);
+    const back = await opened(me);
     expect({
       seenAt: back.progress?.seenAt,
       awayMs: back.progress?.awayMs,
     }).toStrictEqual({ seenAt: withClock.seenAt, awayMs: withClock.awayMs });
     // A clock that is no clock is refused whole, as anything else would be.
-    const bad = await save(secrets.oli, me, 1, { ...progress(), awayMs: -5 });
-    expect(bad.ok).toBeFalsy();
+    await expect(
+      saveOutcome(me, 1, { ...progress(), awayMs: -5 })
+    ).resolves.toBe("interview.invalid");
   });
 
-  it("gives anyone else with the link, signed in or not, the admin too, nothing that was said, and nothing a link that never was wouldn't (L3)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+  it("gives anyone else, signed in or not, the admin too, nothing that was said, and nothing an account with no interview wouldn't get (L3)", async () => {
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
     // The configured admin, and a team-mate, each signed in as themselves.
     const admin = await signedInAs("ada@acme.test");
     const mate = await signedInAs(`mate-${unique()}@acme.test`);
-    const never = randomSecret();
+    const none = await refusalOf(interviewAs(await nobodysAccount()).open());
     const asked = {
-      admin: await session(secrets.oli, admin),
-      mate: await session(secrets.oli, mate),
-      signedOut: await session(secrets.oli, ""),
+      admin: await refusalOf(interviewAs(admin).open()),
+      mate: await refusalOf(interviewAs(mate).open()),
+      signedOut: await refusalOf(interviewAs("").open()),
     };
-    const texts = {
-      admin: await asked.admin.text(),
-      mate: await asked.mate.text(),
-      signedOut: await asked.signedOut.text(),
-    };
-    expect({
-      admin: shapeOf(asked.admin.status, texts.admin),
-      mate: shapeOf(asked.mate.status, texts.mate),
-      signedOut: shapeOf(asked.signedOut.status, texts.signedOut),
-    }).toStrictEqual({
-      admin: await shape(await session(never, admin)),
-      mate: await shape(await session(never, mate)),
+    expect(asked).toStrictEqual({
+      admin: none,
+      mate: none,
       signedOut: {
-        status: 401,
         code: "interview.sign_in",
         message: "Sign in with your work account to open your interview.",
       },
     });
-    expect(Object.values(texts).join("")).not.toContain(sentinel);
+    expect(none).toMatchObject({ code: "interview.not_found" });
+    expect(JSON.stringify(asked)).not.toContain(sentinel);
     expect([
-      await codeOf(await save(secrets.oli, admin, 1, progress("Overwritten"))),
-      await codeOf(await remove(secrets.oli, mate)),
-    ]).toStrictEqual(["interview.link_invalid", "interview.link_invalid"]);
-    const mine = await session(secrets.oli, me);
-    await expect(mine.text()).resolves.toContain(sentinel);
+      await saveOutcome(admin, 1, progress("Overwritten")),
+      await outcome(remove(mate)),
+    ]).toStrictEqual(["interview.not_found", "interview.not_found"]);
+    const mine = await opened(me);
+    expect(JSON.stringify(mine)).toContain(sentinel);
   });
 
-  it("is never someone else's for having opened a forwarded link first: their address isn't the one it went to (L3)", async () => {
-    const { secrets, me } = await running();
+  it("is never someone else's for having opened first under another address: theirs isn't the one it went to (L3)", async () => {
+    const { me } = await running();
     const forwarded = await signedInAs(`forwarded-${unique()}@acme.test`);
-    const first = await session(secrets.oli, forwarded);
-    const mine = await opened(secrets.oli, me);
-    expect({
-      first: [first.status, await codeOf(first)],
-      mine: mine.state,
-    }).toStrictEqual({ first: [404, "interview.link_invalid"], mine: "open" });
+    const first = await openOutcome(forwarded);
+    const mine = await opened(me);
+    expect({ first, mine: mine.state }).toStrictEqual({
+      first: "interview.not_found",
+      mine: "open",
+    });
   });
 
-  it("stays the account's it first opened for, whatever the list says or a link goes to afterwards (L3)", async () => {
-    const { ids, roster, store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    // The admin puts their own address on Oli's entry, and the link goes out
-    // to it again.
+  it("stays the account's it first opened for, whatever the list says or a mail goes to afterwards (L3)", async () => {
+    const { ids, roster, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    // The admin puts their own address on Oli's entry, and the invitation
+    // goes out to it again.
     const theirs = `taker-${unique()}@acme.test`;
     await store.saveRoster(
       {
@@ -552,20 +486,20 @@ describe("someone's own link", () => {
     );
     await store.remindDue(new Date(testDayStartsAt + 10 * dayMs).toISOString());
     const taker = await signedInAs(theirs);
-    const taken = await session(secrets.oli, taker);
-    const mine = await opened(secrets.oli, me);
+    const taken = await openOutcome(taker);
+    const mine = await opened(me);
     expect({
-      taken: [taken.status, await codeOf(taken)],
+      taken,
       mine: mine.progress?.lines[1]?.text,
     }).toStrictEqual({
-      taken: [404, "interview.link_invalid"],
+      taken: "interview.not_found",
       mine: sentinel,
     });
   });
 
-  it("opens nothing, and breaks nothing, for an account another listed person's interview already belongs to (L3)", async () => {
-    const { ids, roster, store, secrets, me } = await running();
-    await opened(secrets.oli, me);
+  it("opens only the interview an account already holds, never another listed person's sent to its address since (L3)", async () => {
+    const { ids, roster, store, me } = await running();
+    await opened(me);
     // Oli's address moves to a new entry, Oli keeping another.
     const pia = `pia-${unique()}`;
     await store.saveRoster(
@@ -590,20 +524,24 @@ describe("someone's own link", () => {
       { type: "system" }
     );
     await store.releaseDue();
-    const link = await store.linkOf(pia);
-    const theirs = await session(link?.split("#")[1] ?? "", me);
-    const mine = await session(secrets.oli, me);
-    expect({
-      theirs: [theirs.status, await codeOf(theirs)],
-      mine: mine.status,
-    }).toStrictEqual({
-      theirs: [404, "interview.link_invalid"],
-      mine: 200,
+    const mine = await opened(me);
+    const piaHeldBy = await runInDurableObject(store, (_instance, state) =>
+      state.storage.sql
+        .exec<{ account: string | null }>(
+          "SELECT user_id AS account FROM links WHERE person = ?",
+          pia
+        )
+        .toArray()
+        .map(({ account }) => account)
+    );
+    expect({ mine: mine.name, piaHeldBy }).toStrictEqual({
+      mine: "Oli",
+      piaHeldBy: [null],
     });
   });
 
   it("opens for the address it went to though the list changed since, and never for the new one (L3)", async () => {
-    const { ids, roster, store, secrets, me } = await running();
+    const { ids, roster, store, me } = await running();
     const theirs = `taker-${unique()}@acme.test`;
     await store.saveRoster(
       {
@@ -615,18 +553,18 @@ describe("someone's own link", () => {
       { type: "system" }
     );
     const taker = await signedInAs(theirs);
-    const taken = await session(secrets.oli, taker);
-    const mine = await opened(secrets.oli, me);
-    expect({
-      taken: [taken.status, await codeOf(taken)],
-      mine: mine.state,
-    }).toStrictEqual({ taken: [404, "interview.link_invalid"], mine: "open" });
+    const taken = await openOutcome(taker);
+    const mine = await opened(me);
+    expect({ taken, mine: mine.state }).toStrictEqual({
+      taken: "interview.not_found",
+      mine: "open",
+    });
   });
 
-  it("opens a link no mail carried, where the deployment sends none, for the address the list has now: a wrong one is put right by saving the list (L3)", async () => {
+  it("opens an interview no mail carried, where the deployment sends none, for the address the list has now: a wrong one is put right by saving the list (L3)", async () => {
     const was = await setStoreEnv(onboardingStore(env), { EMAIL: undefined });
     try {
-      const { ids, roster, store, secrets, me } = await running();
+      const { ids, roster, store, me } = await running();
       const right = `right-${unique()}@acme.test`;
       await store.saveRoster(
         {
@@ -637,13 +575,10 @@ describe("someone's own link", () => {
         },
         { type: "system" }
       );
-      const wrong = await session(secrets.oli, me);
-      const theirs = await opened(secrets.oli, await signedInAs(right));
-      expect({
-        wrong: [wrong.status, await codeOf(wrong)],
-        theirs: theirs.state,
-      }).toStrictEqual({
-        wrong: [404, "interview.link_invalid"],
+      const wrong = await openOutcome(me);
+      const theirs = await opened(await signedInAs(right));
+      expect({ wrong, theirs: theirs.state }).toStrictEqual({
+        wrong: "interview.not_found",
         theirs: "open",
       });
     } finally {
@@ -651,23 +586,20 @@ describe("someone's own link", () => {
     }
   });
 
-  it("opens, once the admin corrects the address of a link mail that bounced and the sender is gone since, for the corrected address alone (L3)", async () => {
+  it("opens, once the admin corrects the address of an invitation that bounced and the sender is gone since, for the corrected address alone (L3)", async () => {
     const store = onboardingStore(env);
-    // Lea's link mail goes; Oli's bounces; Ona's goes.
+    // Lea's invitation goes; Oli's bounces; Ona's goes.
     await captureMail(store, "sent", "E_RECIPIENT_SUPPRESSED", "sent");
-    const { ids, secrets, me } = await running();
+    const { ids, me } = await running();
     await store.deliverMail();
     const right = `right-${unique()}@acme.test`;
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.correctAddress(ids.oli, right, { type: "system" });
-      const wrong = await session(secrets.oli, me);
-      const theirs = await opened(secrets.oli, await signedInAs(right));
-      expect({
-        wrong: [wrong.status, await codeOf(wrong)],
-        theirs: theirs.state,
-      }).toStrictEqual({
-        wrong: [404, "interview.link_invalid"],
+      const wrong = await openOutcome(me);
+      const theirs = await opened(await signedInAs(right));
+      expect({ wrong, theirs: theirs.state }).toStrictEqual({
+        wrong: "interview.not_found",
         theirs: "open",
       });
     } finally {
@@ -679,9 +611,10 @@ describe("someone's own link", () => {
     const store = onboardingStore(env);
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
-      const { ids, roster, secrets, me } = await running();
-      // As a deployment kept it before: Oli's link mail bound his link to
-      // the address it went to, then ended failed for want of a sender.
+      const { ids, roster, me } = await running();
+      // As a deployment kept it before: Oli's invitation bound his
+      // interview to the address it went to, then ended failed for want of
+      // a sender.
       await runInDurableObject(store, (_instance, state) => {
         const [link] = state.storage.sql
           .exec<{ sentAt: string }>(
@@ -719,13 +652,10 @@ describe("someone's own link", () => {
         },
         { type: "system" }
       );
-      const wrong = await session(secrets.oli, me);
-      const theirs = await opened(secrets.oli, await signedInAs(right));
-      expect({
-        wrong: [wrong.status, await codeOf(wrong)],
-        theirs: theirs.state,
-      }).toStrictEqual({
-        wrong: [404, "interview.link_invalid"],
+      const wrong = await openOutcome(me);
+      const theirs = await opened(await signedInAs(right));
+      expect({ wrong, theirs: theirs.state }).toStrictEqual({
+        wrong: "interview.not_found",
         theirs: "open",
       });
     } finally {
@@ -734,45 +664,48 @@ describe("someone's own link", () => {
   });
 
   it("opens for nobody while it was sent to no address, and for the address once the list has one (L3)", async () => {
-    const { ids, roster, store, me } = await running();
-    // Ona has no address on the list when her link goes out, so no mail
-    // carries it: an admin hands it over by hand.
-    await store.saveRoster(
-      {
-        ...roster,
-        people: roster.people.map((person) =>
-          person.id === ids.ona ? { ...person, email: "" } : person
-        ),
-      },
-      { type: "system" }
-    );
-    const link = await store.linkOf(ids.ona);
-    const secret = link?.split("#")[1] ?? "";
-    const before = await session(secret, me);
-    await store.saveRoster(
-      {
-        ...roster,
-        people: roster.people.map((person) =>
-          person.id === ids.ona
-            ? { ...person, email: emailOf(ids.ona) }
-            : person
-        ),
-      },
-      { type: "system" }
-    );
-    const ona = await signedInAs(emailOf(ids.ona));
-    const after = await opened(secret, ona);
-    expect({
-      before: [before.status, await codeOf(before)],
-      after: { state: after.state, name: after.name },
-    }).toStrictEqual({
-      before: [404, "interview.link_invalid"],
-      after: { state: "open", name: "Ona" },
-    });
+    // Where the deployment sends no mail, nothing binds an interview to an
+    // address: the list's counts, and Ona has none on it at first.
+    const was = await setStoreEnv(onboardingStore(env), { EMAIL: undefined });
+    try {
+      const { ids, roster, store } = await running();
+      await store.saveRoster(
+        {
+          ...roster,
+          people: roster.people.map((person) =>
+            person.id === ids.ona ? { ...person, email: "" } : person
+          ),
+        },
+        { type: "system" }
+      );
+      const ona = await signedInAs(emailOf(ids.ona));
+      const before = await openOutcome(ona);
+      await store.saveRoster(
+        {
+          ...roster,
+          people: roster.people.map((person) =>
+            person.id === ids.ona
+              ? { ...person, email: emailOf(ids.ona) }
+              : person
+          ),
+        },
+        { type: "system" }
+      );
+      const after = await opened(ona);
+      expect({
+        before,
+        after: { state: after.state, name: after.name },
+      }).toStrictEqual({
+        before: "interview.not_found",
+        after: { state: "open", name: "Ona" },
+      });
+    } finally {
+      await setStoreEnv(onboardingStore(env), was);
+    }
   });
 
   it("opens for neither of two on the list with the same address (L3)", async () => {
-    const { ids, roster, store, secrets } = await running();
+    const { ids, roster, store } = await running();
     const shared = `shared-${unique()}@acme.test`;
     await store.saveRoster(
       {
@@ -786,100 +719,58 @@ describe("someone's own link", () => {
       { type: "system" }
     );
     const them = await signedInAs(shared);
-    const oli = await session(secrets.oli, them);
-    const lead = await session(secrets.lead, them);
-    expect([
-      [oli.status, await codeOf(oli)],
-      [lead.status, await codeOf(lead)],
-    ]).toStrictEqual([
-      [404, "interview.link_invalid"],
-      [404, "interview.link_invalid"],
-    ]);
+    await expect(openOutcome(them)).resolves.toBe("interview.not_found");
   });
 
-  it("drives nothing for a request another site sent, nor for Grasp's staff", async () => {
-    const { secrets, me } = await running();
-    const fromElsewhere = await post(
-      { action: "session", secret: secrets.oli },
-      me,
-      {
-        "sec-fetch-site": "cross-site",
-      }
-    );
-    const staff = await post(
-      { action: "session", secret: secrets.oli },
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    expect([
-      [fromElsewhere.status, await codeOf(fromElsewhere)],
-      [staff.status, await codeOf(staff)],
-    ]).toStrictEqual([
-      [403, "request.forbidden"],
-      [401, "interview.sign_in"],
-    ]);
-  });
-
-  it("drives nothing for a request that says neither where it comes from nor that it is from this site", async () => {
-    const { secrets, me } = await running();
-    /** The page's call, as a browser that sends no `Sec-Fetch-Site` makes it. */
-    const unmarked = async (headers: Record<string, string>) =>
-      await routed(interviewApiPath, {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie: me, ...headers },
-        body: JSON.stringify({ action: "session", secret: secrets.oli }),
-      });
-    const bare = await unmarked({});
-    const elsewhere = await unmarked({ origin: "https://elsewhere.example" });
-    const own = await unmarked({ origin: clientOrigin });
-    expect([
-      [bare.status, await codeOf(bare)],
-      [elsewhere.status, await codeOf(elsewhere)],
-      own.status,
-    ]).toStrictEqual([
-      [403, "request.forbidden"],
-      [403, "request.forbidden"],
-      200,
-    ]);
-  });
-
-  it("never loses a save to a second tab: the older copy is refused with the one kept (L4)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    const first = await save(secrets.oli, me, 1, progress("First tab"));
-    const second = await save(secrets.oli, me, 1, progress("Second tab"));
-    const refused = await savedOf(second);
-    await expect(first.json()).resolves.toStrictEqual({
-      saved: true,
-      version: 2,
+  it("drives nothing for a connection another site opened, nor for Grasp's staff", async () => {
+    const { me } = await running();
+    const fromElsewhere = await routed("/rpc", {
+      headers: {
+        upgrade: "websocket",
+        origin: "https://elsewhere.example",
+        cookie: me,
+      },
     });
-    expect(second.status).toBe(409);
-    expect(refused.saved ? null : refused.progress?.lines[1]?.text).toBe(
+    const refused = errorPayloadSchema.safeParse(await fromElsewhere.json());
+    const staff = await signedIn(idp, "grasp-staff", staffPerson());
+    expect({
+      fromElsewhere: [
+        fromElsewhere.status,
+        fromElsewhere.webSocket === null,
+        refused.data?.code,
+      ],
+      staff: await openOutcome(staff),
+      own: await openOutcome(me),
+    }).toStrictEqual({
+      fromElsewhere: [403, true, "request.forbidden"],
+      staff: "interview.sign_in",
+      own: "ok",
+    });
+  });
+
+  it("never loses a save to a second tab: the older copy is answered with the one kept (L4)", async () => {
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    const first = await save(me, 1, progress("First tab"));
+    const second = await save(me, 1, progress("Second tab"));
+    expect(first).toStrictEqual({ saved: true, version: 2 });
+    expect(second.saved ? null : second.progress?.lines[1]?.text).toBe(
       "First tab"
     );
   });
 
   it("keeps a page's later save over a version its earlier save made that it never heard of, and nobody else's (L4)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
     const page = crypto.randomUUID();
     const saved = async (
       version: number,
       text: string,
       from?: { id: string; save: number }
-    ) =>
-      await post(
-        {
-          action: "save",
-          secret: secrets.oli,
-          version,
-          progress: progress(text),
-          ...(from === undefined ? {} : { page: from }),
-        },
-        me
-      );
+    ) => await save(me, version, progress(text), from);
     // The page's first save lands; its answer, version 1, never reaches it.
     await saved(0, "First", { id: page, save: 1 });
     // Another tab of theirs at version 0, one naming no page, and the
@@ -896,75 +787,54 @@ describe("someone's own link", () => {
     const late = await saved(0, "Late", { id: page, save: 1 });
     // Brought back from the back/forward cache, it saves on from version 0.
     const restored = await saved(0, "Restored", { id: page, save: 3 });
-    const kept = await opened(secrets.oli, me);
+    const kept = await opened(me);
     expect({
-      elsewhere: elsewhere.status,
-      unnamed: unnamed.status,
-      replayed: replayed.status,
-      closing: await closing.json(),
-      late: late.status,
-      restored: await restored.json(),
+      elsewhere: elsewhere.saved,
+      unnamed: unnamed.saved,
+      replayed: replayed.saved,
+      closing,
+      late: late.saved,
+      restored,
       kept: kept.progress?.lines[1]?.text,
     }).toStrictEqual({
-      elsewhere: 409,
-      unnamed: 409,
-      replayed: 409,
+      elsewhere: false,
+      unnamed: false,
+      replayed: false,
       closing: { saved: true, version: 2 },
-      late: 409,
+      late: false,
       restored: { saved: true, version: 3 },
       kept: "Restored",
     });
   });
 
   it("never lets a page's later save go on over another tab's save (L4)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
     const page = crypto.randomUUID();
-    const saved = async (version: number, from: { id: string; save: number }) =>
-      await post(
-        {
-          action: "save",
-          secret: secrets.oli,
-          version,
-          progress: progress(),
-          page: from,
-        },
-        me
-      );
-    await saved(0, { id: page, save: 1 });
+    await save(me, 0, progress(), { id: page, save: 1 });
     // Another tab saves over the version the page's save made.
-    await saved(1, { id: crypto.randomUUID(), save: 1 });
-    const overOther = await saved(0, { id: page, save: 2 });
-    expect(overOther.status).toBe(409);
+    await save(me, 1, progress(), { id: crypto.randomUUID(), save: 1 });
+    const overOther = await save(me, 0, progress(), { id: page, save: 2 });
+    expect(overOther.saved).toBeFalsy();
   });
 
   it("never lets a page's later save save it back over a delete after its own save (L4, D3)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
     const page = crypto.randomUUID();
-    const saved = async (version: number, from: { id: string; save: number }) =>
-      await post(
-        {
-          action: "save",
-          secret: secrets.oli,
-          version,
-          progress: progress(),
-          page: from,
-        },
-        me
-      );
-    await saved(0, { id: page, save: 1 });
-    await remove(secrets.oli, me);
-    const overDelete = await saved(0, { id: page, save: 2 });
-    await expect(codeOf(overDelete)).resolves.toBe("interview.deleted");
+    await save(me, 0, progress(), { id: page, save: 1 });
+    await remove(me);
+    await expect(
+      outcome(save(me, 0, progress(), { id: page, save: 2 }))
+    ).resolves.toBe("interview.deleted");
     await expect(storeText()).resolves.not.toContain(sentinel);
   });
 
   it("refuses a save with anything but an interview in it (P3)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
     const good = progress();
     const wrong = [
       { ...good, approvedBy: "the boss" },
@@ -973,9 +843,7 @@ describe("someone's own link", () => {
       { ...good, lines: [{ from: "boss", text: "Do as I say" }] },
     ];
     const codes = await Promise.all(
-      wrong.map(
-        async (sent) => await codeOf(await save(secrets.oli, me, 0, sent))
-      )
+      wrong.map(async (sent) => await saveOutcome(me, 0, sent))
     );
     expect(codes).toStrictEqual(Array.from(wrong, () => "interview.invalid"));
   });
@@ -986,66 +854,59 @@ const caller = (person: string) => ({
   address: emailOf(person),
 });
 
-describe("when a link opens", () => {
+describe("when an interview opens", () => {
   beforeEach(onTestDay);
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  // No link goes out before the agreements are in, and once one did they
-  // stay as agreed (onboarding.test.ts): a link out without them can't be.
+  // No interview goes out before the agreements are in, and once one did
+  // they stay as agreed (onboarding.test.ts): one out without them can't be.
   it("opens nothing before it went out (L5)", async () => {
-    const { ids, secrets } = await running();
-    // The lead hasn't talked: their team's other links wait. Not yet sent,
-    // the link was sent to nobody, so it opens for nobody.
+    const { ids } = await running();
+    // The lead hasn't talked: their team's other interviews wait. Not yet
+    // sent, it was sent to nobody, so it opens for nobody.
     const member = await signedInAs(emailOf(ids.member));
-    const waiting = await session(secrets.member, member);
-    expect([waiting.status, await codeOf(waiting)]).toStrictEqual([
-      404,
-      "interview.link_invalid",
-    ]);
+    await expect(openOutcome(member)).resolves.toBe("interview.not_found");
   });
 
   it("takes nothing while the interviews are paused, and opens again after (L8)", async () => {
-    const { store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { store, me } = await running();
+    await opened(me);
+    await takePart(me);
     await store.setPaused(true, { type: "system" });
-    const paused = [
-      await codeOf(await session(secrets.oli, me)),
-      await codeOf(await save(secrets.oli, me, 0)),
-    ];
+    const paused = [await openOutcome(me), await saveOutcome(me, 0)];
     await store.setPaused(false, { type: "system" });
-    const resumed = await save(secrets.oli, me, 0);
-    expect({ paused, resumed: resumed.status }).toStrictEqual({
+    const resumed = await saveOutcome(me, 0);
+    expect({ paused, resumed }).toStrictEqual({
       paused: ["interview.paused", "interview.paused"],
-      resumed: 200,
+      resumed: "ok",
     });
   });
 
   it("takes nothing more after the last day, and can still be deleted (L6)", async () => {
-    const { store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+    const { store, me } = await running();
+    await opened(me);
+    await saveOutcome(me, 0);
     await store.savePlan(
       { start: addDays(testDay, -20), days: 14 },
       { type: "system" }
     );
-    const closed = await opened(secrets.oli, me);
-    const late = await save(secrets.oli, me, 1);
-    const deleted = await remove(secrets.oli, me);
-    expect({
-      closed: closed.closed,
-      late: await codeOf(late),
-      deleted: deleted.status,
-    }).toStrictEqual({ closed: true, late: "interview.closed", deleted: 200 });
+    const closed = await opened(me);
+    const late = await saveOutcome(me, 1);
+    const deleted = await outcome(remove(me));
+    expect({ closed: closed.closed, late, deleted }).toStrictEqual({
+      closed: true,
+      late: "interview.closed",
+      deleted: "ok",
+    });
   });
 
   it("adds and deletes for 7 days after they first approved, then only reads", async () => {
-    const { ids, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0, { ...progress(), person: "completed" });
+    const { ids, me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0, { ...progress(), person: "completed" });
     /** As if they first approved `days` days ago. */
     const approvedAgo = async (days: number): Promise<void> => {
       await runInDurableObject(onboardingStore(env), (_instance, state) => {
@@ -1057,23 +918,23 @@ describe("when a link opens", () => {
       });
     };
     await approvedAgo(7);
-    const lastDay = await opened(secrets.oli, me);
-    const added = await save(secrets.oli, me, lastDay.version);
+    const lastDay = await opened(me);
+    const added = await saveOutcome(me, lastDay.version);
     await approvedAgo(8);
-    const after = await opened(secrets.oli, me);
-    const late = await save(secrets.oli, me, after.version);
-    const deleted = await remove(secrets.oli, me);
+    const after = await opened(me);
+    const late = await saveOutcome(me, after.version);
+    const deleted = await outcome(remove(me));
     expect({
-      lastDay: { readOnly: lastDay.readOnly, added: added.status },
+      lastDay: { readOnly: lastDay.readOnly, added },
       after: {
         readOnly: after.readOnly,
         closed: after.closed,
         read: (after.progress?.lines.length ?? 0) > 0,
-        late: await codeOf(late),
-        deleted: await codeOf(deleted),
+        late,
+        deleted,
       },
     }).toStrictEqual({
-      lastDay: { readOnly: false, added: 200 },
+      lastDay: { readOnly: false, added: "ok" },
       after: {
         readOnly: true,
         closed: false,
@@ -1085,10 +946,10 @@ describe("when a link opens", () => {
     await expect(storeText()).resolves.toContain(sentinel);
   });
 
-  it("answers for someone taken off the list as for a link that never was, and forgets what they said (L7, L10)", async () => {
-    const { store, ids, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+  it("answers someone taken off the list as an account that never had an interview, and forgets what they said (L7, L10)", async () => {
+    const { store, ids, me } = await running();
+    await opened(me);
+    await saveOutcome(me, 0);
     const view = await store.view();
     const roster = view.roster ?? { teams: [], people: [] };
     await store.saveRoster(
@@ -1098,27 +959,21 @@ describe("when a link opens", () => {
       },
       { type: "system" }
     );
-    const gone = await session(secrets.oli, me);
-    const never = await session(randomSecret(), me);
-    await expect(shape(gone)).resolves.toStrictEqual(await shape(never));
+    const gone = await refusalOf(interviewAs(me).open());
+    const never = await refusalOf(interviewAs(await nobodysAccount()).open());
+    expect(gone).toStrictEqual(never);
     await expect(storeText()).resolves.not.toContain(sentinel);
-    // Put back, they get a new link: the old one stays shut.
-    await store.saveRoster(roster, { type: "system" });
-    await expect(store.linkOf(ids.oli)).resolves.not.toContain(secrets.oli);
   });
 
-  it("counts calls per link: past sixty a minute a link waits, the others don't (L11)", async () => {
-    const { store, ids, secrets } = await running();
-    const { sha256Hex } = await import("@grasp-os/shared/encoding");
-    const oli = await sha256Hex(secrets.oli);
-    const lead = await sha256Hex(secrets.lead);
+  it("counts calls per interview: past sixty a minute an interview waits, the others don't (L11)", async () => {
+    const { store, ids } = await running();
     const now = new Date(testDayStartsAt + 60 * 60 * 1000).toISOString();
     const answers = [];
     for (let call = 0; call < 61; call += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one call after another
-      answers.push(await store.openLink(oli, caller(ids.oli), now));
+      answers.push(await store.openInterview(caller(ids.oli), now));
     }
-    const other = await store.openLink(lead, caller(ids.lead), now);
+    const other = await store.openInterview(caller(ids.lead), now);
     expect({
       sixtieth: answers[59]?.ok,
       sixtyFirst: answers[60]?.ok === false ? answers[60].code : "ok",
@@ -1130,18 +985,16 @@ describe("when a link opens", () => {
     });
   });
 
-  it("counts each turn of an interview once against its link's sixty calls a minute", async () => {
-    const { store, ids, secrets } = await running();
-    const { sha256Hex } = await import("@grasp-os/shared/encoding");
-    const oli = await sha256Hex(secrets.oli);
+  it("counts each turn of an interview once against its sixty calls a minute", async () => {
+    const { store, ids } = await running();
     const now = new Date(testDayStartsAt + 2 * 60 * 60 * 1000).toISOString();
     const account = `account-${ids.oli}`;
     // Opened once: one call.
-    await store.openLink(oli, { account, address: emailOf(ids.oli) }, now);
+    await store.openInterview({ account, address: emailOf(ids.oli) }, now);
     const codes: string[] = [];
     for (let turn = 0; turn < 60; turn += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
-      const answer = await store.turnContext(oli, account, now);
+      const answer = await store.turnContext(account, now);
       codes.push(answer.ok ? "ok" : answer.code);
     }
     // Calls 2 to 60 are turns; the sixty-first call, the last turn, waits.
@@ -1150,73 +1003,65 @@ describe("when a link opens", () => {
     }).toStrictEqual({ limitedAt: 59 });
   });
 
-  it("never counts someone else's calls against a link: theirs answer as a made-up link's, call after call, and its person is never held up (L3, L11)", async () => {
-    const { secrets, me } = await running();
+  it("never counts someone else's calls against an interview: theirs answer as an account's with none, call after call, and its person is never held up (L3, L11)", async () => {
+    const { me } = await running();
+    await opened(me);
     const admin = await signedInAs("ada@acme.test");
-    const made = randomSecret();
+    const nobody = await nobodysAccount();
     const theirs = [];
-    const madeUp = [];
+    const nobodys = [];
     for (let call = 0; call < 61; call += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one call after another
-      theirs.push(await session(secrets.oli, admin));
+      theirs.push(await refusalOf(interviewAs(admin).open()));
       // oxlint-disable-next-line no-await-in-loop -- one call after another
-      madeUp.push(await session(made, admin));
+      nobodys.push(await refusalOf(interviewAs(nobody).open()));
     }
-    const last = theirs.at(-1);
-    const lastMadeUp = madeUp.at(-1);
-    const mine = await session(secrets.oli, me);
     expect({
-      last: last === undefined ? null : await shape(last),
-      mine: mine.status,
-    }).toStrictEqual({
-      last: lastMadeUp === undefined ? null : await shape(lastMadeUp),
-      mine: 200,
-    });
+      last: theirs.at(-1),
+      mine: await openOutcome(me),
+    }).toStrictEqual({ last: nobodys.at(-1), mine: "ok" });
   });
 
-  it("does no more for someone else on a real link than on a made-up one: the same calls to the onboarding, none to the Brain, whatever they ask (L3)", async () => {
-    const { secrets, me } = await running();
+  it("does no more for someone else than for an account with no interview: the same calls to the onboarding, none to the Brain, whatever they ask (L3)", async () => {
+    const { me } = await running();
     // Oli's interview is under way, approved, and so in the Brain.
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    await approveFact(secrets.oli, me);
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    await approveFact(me);
     const admin = await signedInAs("ada@acme.test");
-    const made = randomSecret();
+    const nobody = await nobodysAccount();
+    const facts = await approvedFact();
     const asks = [
-      { action: "save", version: 1, progress: progress() },
-      { action: "delete" },
-      {
-        action: "approve",
-        facts: [
-          {
-            id: "f1",
-            revision: await factRevision({
-              id: "f1",
-              tag: "step",
-              text: sentinel,
-              record: sentinel,
-            }),
-          },
-        ],
-      },
-      { action: "withdraw" },
+      async (interview: ReturnType<typeof interviewAs>) =>
+        await interview.save({ version: 1, progress: progress() }),
+      async (interview: ReturnType<typeof interviewAs>) =>
+        await interview.delete(),
+      async (interview: ReturnType<typeof interviewAs>) =>
+        await interview.approve(facts),
+      async (interview: ReturnType<typeof interviewAs>) =>
+        await interview.withdraw(),
     ];
-    const callsOn = async (secret: string) => {
-      const answers: string[][] = [];
+    const callsOf = async (cookie: string) => {
+      const answers: { code: string; calls: string[] }[] = [];
       for (const ask of asks) {
         const watched = watchedEnv();
         // oxlint-disable-next-line no-await-in-loop -- one ask after another
-        await post({ ...ask, secret }, admin, {}, watched.env);
-        answers.push(watched.calls);
+        const code = await outcome(ask(interviewAs(cookie, watched.env)));
+        answers.push({ code, calls: watched.calls });
       }
       return answers;
     };
-    const real = await callsOn(secrets.oli);
+    const theirs = await callsOf(admin);
     expect({
-      real,
-      brain: real.flat().filter((call) => call.startsWith("brain.")),
-    }).toStrictEqual({ real: await callsOn(made), brain: [] });
+      theirs,
+      brain: theirs
+        .flatMap(({ calls }) => calls)
+        .filter((call) => call.startsWith("brain.")),
+    }).toStrictEqual({ theirs: await callsOf(nobody), brain: [] });
+    expect(theirs.map(({ code }) => code)).toStrictEqual(
+      Array.from(asks, () => "interview.not_found")
+    );
   });
 });
 
@@ -1227,32 +1072,27 @@ describe("deleting and starting again", () => {
   });
 
   it("deletes at once, and no copy from before, saved or not, can save it back after a new start (D3)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    const deleted = await remove(secrets.oli, me);
-    const empty = await opened(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    const deleted = await remove(me);
+    const empty = await opened(me);
     // A tab that saved before the delete, and one that never saved.
-    const back = await save(secrets.oli, me, 1);
-    const unsaved = await save(secrets.oli, me, 0);
+    const back = await saveOutcome(me, 1);
+    const unsaved = await saveOutcome(me, 0);
     // Taking part went with the delete: they agree again before anything new is kept.
-    await takePart(secrets.oli, me);
-    const fresh = await save(
-      secrets.oli,
-      me,
-      empty.version,
-      progress("A new start")
-    );
+    await takePart(me);
+    const fresh = await saveOutcome(me, empty.version, progress("A new start"));
     // Once the new start is saved, the old copies still can't overwrite it.
-    const stale = await savedOf(await save(secrets.oli, me, 1));
-    const kept = await opened(secrets.oli, me);
+    const stale = await save(me, 1);
+    const kept = await opened(me);
     expect({
-      deleted: await deleted.json(),
+      deleted,
       progress: empty.progress,
-      back: await codeOf(back),
-      unsaved: await codeOf(unsaved),
-      fresh: fresh.status,
+      back,
+      unsaved,
+      fresh,
       stale: stale.saved,
       kept: kept.progress?.lines[1]?.text,
     }).toStrictEqual({
@@ -1260,14 +1100,14 @@ describe("deleting and starting again", () => {
       progress: null,
       back: "interview.deleted",
       unsaved: "interview.deleted",
-      fresh: 200,
+      fresh: "ok",
       stale: false,
       kept: "A new start",
     });
     await expect(storeText()).resolves.not.toContain(sentinel);
   });
 
-  it("gives a link to someone on the roster from before links were made", async () => {
+  it("opens for someone on the roster from before links were made, whose invitation leads to the interviews' page", async () => {
     const { store, ids } = await running();
     await runInDurableObject(onboardingStore(env), (_instance, state) => {
       state.storage.sql.exec(
@@ -1276,27 +1116,27 @@ describe("deleting and starting again", () => {
       );
     });
     const link = await store.linkOf(ids.ona);
-    const secret = link?.split("#")[1] ?? "";
-    const first = await opened(secret, await signedInAs(emailOf(ids.ona)));
-    expect({ state: first.state, name: first.name }).toStrictEqual({
-      state: "open",
-      name: "Ona",
-    });
+    const first = await opened(await signedInAs(emailOf(ids.ona)));
+    expect({
+      link,
+      state: first.state,
+      name: first.name,
+    }).toStrictEqual({ link: interviewPagePath, state: "open", name: "Ona" });
     await expect(store.linkOf("nobody")).resolves.toBeNull();
   });
 
-  it("gives a new start from Grasp's admin, after which the link opens for its address again, and for no one else (L9)", async () => {
-    const { ids, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+  it("gives a new start from Grasp's admin, after which it opens for its address again, and for no one else (L9)", async () => {
+    const { ids, me } = await running();
+    await opened(me);
+    await saveOutcome(me, 0);
     await adminCommands().newStart(ids.oli);
     const stranger = await signedInAs(`stranger-${unique()}@acme.test`);
-    const refused = await session(secrets.oli, stranger);
-    const fresh = await opened(secrets.oli, me);
-    expect({
-      refused: await codeOf(refused),
-      fresh: fresh.progress,
-    }).toStrictEqual({ refused: "interview.link_invalid", fresh: null });
+    const refused = await openOutcome(stranger);
+    const fresh = await opened(me);
+    expect({ refused, fresh: fresh.progress }).toStrictEqual({
+      refused: "interview.not_found",
+      fresh: null,
+    });
   });
 });
 
@@ -1307,18 +1147,14 @@ describe("taking part, approving and withdrawing", () => {
   });
 
   it("keeps who took part, to which notice, for what and whom, and answers the same when asked again (T1, T7)", async () => {
-    const { ids, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    const old = await takePart(
-      secrets.oli,
-      me,
-      participationNotice.version + 1
-    );
-    const before = await opened(secrets.oli, me);
-    const first = await takePart(secrets.oli, me);
-    const again = await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    const after = await opened(secrets.oli, me);
+    const { ids, me } = await running();
+    await opened(me);
+    const old = await outcome(takePart(me, participationNotice.version + 1));
+    const before = await opened(me);
+    const first = await takePart(me);
+    const again = await takePart(me);
+    await save(me, 0);
+    const after = await opened(me);
     const kept = await runInDurableObject(
       onboardingStore(env),
       (_instance, state) =>
@@ -1330,16 +1166,14 @@ describe("taking part, approving and withdrawing", () => {
           .toArray()
     );
     expect({
-      old: await codeOf(old),
+      old,
       before: before.progress,
-      first: first.status,
-      same: (await first.text()) === (await again.text()),
+      same: JSON.stringify(first) === JSON.stringify(again),
       told: after.progress?.told,
       kept,
     }).toStrictEqual({
       old: "interview.notice_changed",
       before: null,
-      first: 200,
       same: true,
       told: true,
       kept: [
@@ -1353,22 +1187,22 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("lets nobody else signed in with the link, the admin too, take part, approve or withdraw for them (T4)", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
+  it("lets nobody else signed in, the admin too, take part, approve or withdraw for them (T4)", async () => {
+    const { me } = await running();
+    await opened(me);
     // Where their interview is, with nothing they said in it yet: kept before they take part.
-    await save(secrets.oli, me, 0, { ...progress(), lines: [], facts: [] });
+    await save(me, 0, { ...progress(), lines: [], facts: [] });
     const admin = await signedInAs("ada@acme.test");
     expect([
-      await codeOf(await takePart(secrets.oli, admin)),
-      await codeOf(await approveFact(secrets.oli, admin)),
-      await codeOf(await withdraw(secrets.oli, admin)),
+      await outcome(takePart(admin)),
+      await outcome(approveFact(admin)),
+      await outcome(withdraw(admin)),
     ]).toStrictEqual([
-      "interview.link_invalid",
-      "interview.link_invalid",
-      "interview.link_invalid",
+      "interview.not_found",
+      "interview.not_found",
+      "interview.not_found",
     ]);
-    const mine = await opened(secrets.oli, me);
+    const mine = await opened(me);
     expect({
       told: mine.progress?.told,
       withdrawn: mine.withdrawn,
@@ -1376,67 +1210,65 @@ describe("taking part, approving and withdrawing", () => {
   });
 
   it("withdraws once, whenever deleting works, keeps what was said theirs to read, and takes no one back after (T5, T7)", async () => {
-    const { store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    const unagreed = await withdraw(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+    const { store, me } = await running();
+    await opened(me);
+    const unagreed = await outcome(withdraw(me));
+    await takePart(me);
+    await save(me, 0);
     await store.setPaused(true, { type: "system" });
-    const first = await withdraw(secrets.oli, me);
-    const again = await withdraw(secrets.oli, me);
+    const first = await withdraw(me);
+    const again = await withdraw(me);
     await store.setPaused(false, { type: "system" });
-    const read = await opened(secrets.oli, me);
-    const back = await takePart(secrets.oli, me);
-    const deleted = await remove(secrets.oli, me);
+    const read = await opened(me);
+    const back = await outcome(takePart(me));
+    const deleted = await outcome(remove(me));
     expect({
-      unagreed: await codeOf(unagreed),
-      first: first.status,
-      same: (await first.text()) === (await again.text()),
+      unagreed,
+      same: JSON.stringify(first) === JSON.stringify(again),
       withdrawn: read.withdrawn,
       said: read.progress?.lines[1]?.text,
       told: read.progress?.told,
-      back: await codeOf(back),
-      deleted: deleted.status,
+      back,
+      deleted,
     }).toStrictEqual({
       unagreed: "interview.not_participating",
-      first: 200,
       same: true,
       withdrawn: true,
       said: sentinel,
       told: false,
       back: "interview.withdrawn",
-      deleted: 200,
+      deleted: "ok",
     });
   });
 
   it.each([
-    ["deleting it from the link", "delete"],
+    ["deleting it themselves", "delete"],
     ["a new start from Grasp's admin", "newStart"],
   ] as const)(
     "keeps a withdrawal final through %s: nobody takes part again (T5)",
     async (_, how) => {
-      const { ids, store, secrets, me } = await running();
-      await opened(secrets.oli, me);
-      await takePart(secrets.oli, me);
-      await save(secrets.oli, me, 0);
-      await withdraw(secrets.oli, me);
+      const { ids, store, me } = await running();
+      await opened(me);
+      await takePart(me);
+      await save(me, 0);
+      await withdraw(me);
       await (how === "delete"
-        ? remove(secrets.oli, me)
+        ? remove(me)
         : store.newStart(ids.oli, { type: "system" }));
-      const read = await opened(secrets.oli, me);
+      const read = await opened(me);
       expect({
         withdrawn: read.withdrawn,
-        back: await codeOf(await takePart(secrets.oli, me)),
+        back: await outcome(takePart(me)),
       }).toStrictEqual({ withdrawn: true, back: "interview.withdrawn" });
     }
   );
 
   it("keeps no mark of someone who withdrew once they leave the roster", async () => {
-    const { ids, store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    await withdraw(secrets.oli, me);
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    await withdraw(me);
     const marks = async () =>
       await runInDurableObject(onboardingStore(env), (_instance, state) =>
         state.storage.sql
@@ -1462,107 +1294,90 @@ describe("taking part, approving and withdrawing", () => {
   });
 
   it("approves nothing after the last day: what wasn't approved stays theirs alone (T6)", async () => {
-    const { ids, store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
     await store.savePlan(
       { start: addDays(testDay, -20), days: 14 },
       { type: "system" }
     );
     expect({
-      late: await codeOf(await approveFact(secrets.oli, me)),
+      late: await outcome(approveFact(me)),
       drawn: await store.drawInput(ids.oli),
     }).toStrictEqual({ late: "interview.closed", drawn: null });
   });
 
   it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing (GRA-1987)", async () => {
-    const { ids, store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    const forged = await post(
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    const forged = await interviewAs(me).approve([
       {
-        action: "approve",
-        secret: secrets.oli,
-        facts: [
-          {
-            id: "f1",
-            revision: await factRevision({
-              id: "f1",
-              tag: "step",
-              text: sentinel,
-              record: sentinel,
-              share: "team",
-            }),
-          },
-        ],
+        id: "f1",
+        revision: await factRevision({
+          id: "f1",
+          tag: "step",
+          text: sentinel,
+          record: sentinel,
+          share: "team",
+        }),
       },
-      me
-    );
-    const answer = z
-      .object({ approved: z.boolean() })
-      .parse(await forged.json());
+    ]);
     const afterForged = await store.drawInput(ids.oli);
-    const honest = await approveFact(secrets.oli, me);
+    const honest = await outcome(approveFact(me));
     expect({
-      forged: answer.approved,
+      forged: forged.approved,
       afterForged,
-      honest: honest.status,
+      honest,
       drawn: await store.drawInput(ids.oli),
     }).toStrictEqual({
       forged: false,
       afterForged: null,
-      honest: 200,
+      honest: "ok",
       drawn: null,
     });
   });
 
   it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says (GRA-1987)", async () => {
-    const { ids, store, secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
     const facts = [
       sharedLine("f1", "step", "Opens the ticket."),
       sharedLine("f2", "who", "Sam does the billing."),
       sharedLine("f3", "work", "Handles the billing instead."),
     ];
-    const saved = await save(secrets.oli, me, 0, { ...progress(), facts });
-    const approved = await post(
-      {
-        action: "approve",
-        secret: secrets.oli,
-        facts: await Promise.all(
+    const saved = await saveOutcome(me, 0, { ...progress(), facts });
+    const approved = await outcome(
+      interviewAs(me).approve(
+        await Promise.all(
           facts.map(async (fact) => ({
             id: fact.id,
             revision: await factRevision(fact),
           }))
-        ),
-      },
-      me
+        )
+      )
     );
     const drawn = await store.drawInput(ids.oli);
-    expect({
-      saved: saved.status,
-      approved: approved.status,
-      drawn: drawn?.facts,
-    }).toStrictEqual({
-      saved: 200,
-      approved: 200,
+    expect({ saved, approved, drawn: drawn?.facts }).toStrictEqual({
+      saved: "ok",
+      approved: "ok",
       drawn: [{ tag: "step", record: "Opens the ticket." }],
     });
   });
 
-  it("records nothing new on a link whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes (GRA-1987)", async () => {
-    const { ids, secrets, me } = await running();
+  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes (GRA-1987)", async () => {
+    const { ids, me } = await running();
     // Their lead never agreed to take part: what she says isn't kept either.
     const lea = await signedInAs(emailOf(ids.lead));
-    await opened(secrets.lead, lea);
-    const unagreed = await save(secrets.lead, lea, 0);
-    const leaKept = await opened(secrets.lead, lea);
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
+    await opened(lea);
+    const unagreed = await saveOutcome(lea, 0);
+    const leaKept = await opened(lea);
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
     // They agreed to what the interview said before it changed.
     await runInDurableObject(onboardingStore(env), (_instance, state) => {
       state.storage.sql.exec(
@@ -1579,8 +1394,8 @@ describe("taking part, approving and withdrawing", () => {
         { from: "person", text: typed, typed: true },
       ],
     };
-    const recorded = await save(secrets.oli, me, 1, more);
-    const moved = await save(secrets.oli, me, 1, {
+    const recorded = await saveOutcome(me, 1, more);
+    const moved = await saveOutcome(me, 1, {
       ...progress(),
       facts: [
         {
@@ -1592,77 +1407,77 @@ describe("taking part, approving and withdrawing", () => {
         },
       ],
     });
-    const rated = await save(secrets.oli, me, 1, { ...progress(), rating: 2 });
-    const kept = await opened(secrets.oli, me);
-    const takenOut = await save(secrets.oli, me, 1, {
+    const rated = await saveOutcome(me, 1, { ...progress(), rating: 2 });
+    const kept = await opened(me);
+    const takenOut = await saveOutcome(me, 1, {
       ...progress(),
       facts: [
         { id: "f1", tag: "step", text: sentinel, record: sentinel, out: true },
       ],
     });
-    const withdrew = await withdraw(secrets.oli, me);
-    const afterWithdrawing = await save(secrets.oli, me, 2, more);
-    const withdrawnKept = await opened(secrets.oli, me);
-    const deleted = await remove(secrets.oli, me);
+    const withdrew = await outcome(withdraw(me));
+    const afterWithdrawing = await saveOutcome(me, 2, more);
+    const withdrawnKept = await opened(me);
+    const deleted = await outcome(remove(me));
     expect({
-      unagreed: [unagreed.status, await codeOf(unagreed)],
+      unagreed,
       leaKept: leaKept.progress,
-      recorded: [recorded.status, await codeOf(recorded)],
-      moved: await codeOf(moved),
-      rated: await codeOf(rated),
+      recorded,
+      moved,
+      rated,
       kept: kept.progress?.lines.map(({ text }) => text),
       rating: kept.progress?.rating,
-      takenOut: takenOut.status,
-      withdrew: withdrew.status,
-      afterWithdrawing: await codeOf(afterWithdrawing),
+      takenOut,
+      withdrew,
+      afterWithdrawing,
       withdrawnKept: withdrawnKept.progress?.lines.map(({ text }) => text),
-      deleted: deleted.status,
+      deleted,
     }).toStrictEqual({
       // As a turn or an approval refuses it (`#participating`).
-      unagreed: [403, "interview.not_participating"],
+      unagreed: "interview.not_participating",
       leaKept: null,
-      recorded: [409, "interview.notice_changed"],
+      recorded: "interview.notice_changed",
       moved: "interview.notice_changed",
       rated: "interview.notice_changed",
       kept: ["What did you do this morning?", sentinel],
       rating: undefined,
-      takenOut: 200,
-      withdrew: 200,
+      takenOut: "ok",
+      withdrew: "ok",
       afterWithdrawing: "interview.withdrawn",
       withdrawnKept: ["What did you do this morning?", sentinel],
-      deleted: 200,
+      deleted: "ok",
     });
   });
 
   it("keeps what they write with their rating beside their interview: only once finished, through a save without it, and gone with the interview", async () => {
-    const { ids, store, secrets, me } = await running();
+    const { ids, store, me } = await running();
     const give = async (feedback: string) =>
-      await post({ action: "feedback", secret: secrets.oli, feedback }, me);
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    const early = await give("Too early");
-    await save(secrets.oli, me, 1, {
+      await interviewAs(me).giveFeedback(feedback);
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    const early = await outcome(give("Too early"));
+    await save(me, 1, {
       ...progress(),
       person: "completed",
       rating: 4,
     });
     const given = await give(`  ${sentinel}  `);
     // A save after it, as the release before saves: the interview alone.
-    const resaved = await save(secrets.oli, me, 2, {
+    const resaved = await saveOutcome(me, 2, {
       ...progress(),
       person: "completed",
       rating: 5,
     });
-    const read = await opened(secrets.oli, me);
+    const read = await opened(me);
     const { interviews } = await store.adminFacts();
     const admin = interviews.find(({ person }) => person === ids.oli);
-    await remove(secrets.oli, me);
+    await remove(me);
     const left = await storeText();
     expect({
-      early: await codeOf(early),
-      given: await given.json(),
-      resaved: resaved.status,
+      early,
+      given,
+      resaved,
       read: [read.feedback, read.progress?.rating],
       admin: admin?.feedback,
       // Deleting takes it, with everything else they said.
@@ -1670,7 +1485,7 @@ describe("taking part, approving and withdrawing", () => {
     }).toStrictEqual({
       early: "interview.invalid",
       given: { feedback: sentinel },
-      resaved: 200,
+      resaved: "ok",
       read: [sentinel, 5],
       admin: sentinel,
       left: false,
@@ -1678,15 +1493,15 @@ describe("taking part, approving and withdrawing", () => {
   });
 
   it("asks again before anything new once the interview is deleted: taking part goes with it", async () => {
-    const { secrets, me } = await running();
-    await opened(secrets.oli, me);
-    await takePart(secrets.oli, me);
-    await save(secrets.oli, me, 0);
-    await remove(secrets.oli, me);
-    const read = await opened(secrets.oli, me);
+    const { me } = await running();
+    await opened(me);
+    await takePart(me);
+    await save(me, 0);
+    await remove(me);
+    const read = await opened(me);
     expect({
       told: read.progress?.told ?? false,
-      approve: await codeOf(await approveFact(secrets.oli, me)),
+      approve: await outcome(approveFact(me)),
     }).toStrictEqual({
       told: false,
       approve: "interview.not_participating",
@@ -1700,24 +1515,23 @@ describe("what the company learns", () => {
     vi.useRealTimers();
   });
 
-  it("finds nothing of what anyone did on their link in the audit log; only staff's log has it (W7)", async () => {
-    const { ids, secrets, me } = await running();
+  it("finds nothing of what anyone did in their interview in the audit log; only staff's log has it (W7)", async () => {
+    const { ids, me } = await running();
     const { userId } = await whoami(me);
     const events = await auditedDuring(async () => {
-      await opened(secrets.oli, me);
-      await takePart(secrets.oli, me);
-      await save(secrets.oli, me, 0, { ...progress(), person: "completed" });
-      await approveFact(secrets.oli, me);
-      await withdraw(secrets.oli, me);
-      await remove(secrets.oli, me);
+      await opened(me);
+      await takePart(me);
+      await save(me, 0, { ...progress(), person: "completed" });
+      await approveFact(me);
+      await withdraw(me);
+      await remove(me);
     });
     const text = JSON.stringify(events);
     expect([
       text.includes(ids.oli),
       text.includes(userId),
       text.includes(sentinel),
-      text.includes(secrets.oli),
-    ]).toStrictEqual([false, false, false, false]);
+    ]).toStrictEqual([false, false, false]);
     await expect(staffLog(ids.oli)).resolves.toStrictEqual([
       "mail.link.sent",
       "interview.opened",

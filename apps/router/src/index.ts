@@ -10,8 +10,6 @@ import {
 } from "@grasp-os/shared/http";
 import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
-import { interviewApiPath } from "@grasp-os/shared/interview-links";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   mailIngressHeaders,
@@ -271,12 +269,12 @@ const withinLimitOf = async (
  * Whether a request is within `limiter`'s limit for its hostname and
  * client address: core's sign-in routes (Better Auth's own limiter is off
  * in core, as behind the router every request comes from the router's
- * address), and the endpoints of an interview link, which have no
- * session to limit by. Keyed by the client's IPv4 address or IPv6 /64 (`clientAddress`),
+ * address), and the interview's and the voice's endpoints, limited
+ * before core reads a session. Keyed by the client's IPv4 address or IPv6 /64 (`clientAddress`),
  * so rotating through a /64 buys no fresh budget, and by hostname too, so
  * one office behind one address counts separately for each client. When
  * the limiter itself fails, the request goes through (and is logged):
- * sign-in and interviews stay up.
+ * sign-in, interviews and the voice stay up.
  */
 const withinLimit = async (
   limiter: RateLimit,
@@ -335,18 +333,14 @@ const rateLimited = (url: URL, host: string): Response => {
 };
 
 /**
- * An interview link's endpoints: core's src/onboarding/links.ts, its
- * live conversation (src/onboarding/voice.ts), where its lines are said
- * (src/onboarding/speech.ts), and where what is said is written down
- * (src/onboarding/transcription.ts, once per socket opened, or from a
- * recording, src/onboarding/hear.ts).
+ * The voice's endpoints: where a line is said (core's
+ * src/onboarding/speech.ts), and where what someone says is written down
+ * (src/onboarding/transcription.ts, once per socket opened), in an
+ * interview or a member's dictation.
  */
-const interviewLinkPaths: ReadonlySet<string> = new Set([
-  interviewApiPath,
-  interviewVoicePath,
+const voicePaths: ReadonlySet<string> = new Set([
   speechPath,
   transcriptionPath,
-  interviewHearPath,
 ]);
 
 /** The rate limiter bindings, in wrangler.jsonc. */
@@ -354,6 +348,7 @@ type LimitBinding =
   | "AUTH_RATE_LIMIT"
   | "CHANNELS_RATE_LIMIT"
   | "INTERVIEW_RATE_LIMIT"
+  | "VOICE_RATE_LIMIT"
   | "WEBHOOK_RATE_LIMIT"
   | "WEBHOOK_SOURCE_RATE_LIMIT";
 
@@ -374,10 +369,15 @@ const limitFor = (pathname: string): LimitBinding | undefined => {
   if (pathname.startsWith(`${channelsApiPath}/`)) {
     return "CHANNELS_RATE_LIMIT";
   }
-  // An interview link's endpoints (`interviewLinkPaths`), the same, from
-  // one budget; core counts per link too.
-  if (interviewLinkPaths.has(pathname)) {
+  // An interview's recording, written down (core's src/onboarding/hear.ts),
+  // the same; core checks the session of the account it belongs to.
+  if (pathname === interviewHearPath) {
     return "INTERVIEW_RATE_LIMIT";
+  }
+  // The voice's endpoints (`voicePaths`), the same, from a budget of their
+  // own.
+  if (voicePaths.has(pathname)) {
+    return "VOICE_RATE_LIMIT";
   }
   // An event source's URL (core's workflows/source-events.ts), which
   // anyone can post to; core checks each delivery is signed with its

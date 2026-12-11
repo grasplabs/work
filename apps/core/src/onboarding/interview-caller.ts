@@ -1,3 +1,5 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { interviewSecretSchema } from "@grasp-os/shared/interview-links";
 import { clientDomain } from "@grasp-os/shared/names";
 import { loopbackHosts, newClientIdSchema } from "@grasp-os/shared/router";
 
@@ -15,28 +17,31 @@ import type { LinkCaller } from "./store.ts";
  */
 export const linkAnswerTokens = 4000;
 
-// Who calls a route of someone's interview (GRA-1790): `/api/interview`,
-// its turns, stories and recordings, a line said on it, and its live
-// transcription. Every one of them needs a session from the company's
-// sign-in, and the store opens an interview only to the account it belongs
-// to, or, the first time, to an account whose verified address the link
-// went to (the store's `#heldAt`). From the threat model:
+// Who calls on someone's interview (GRA-1790): its calls on core's
+// connection (interview-rpc.ts), a line said on it, a recording written
+// down, and its live transcription. Every one of them needs a session from
+// the company's sign-in, and the store opens an interview only to the
+// account it belongs to, or, the first time, to an account whose verified
+// address the interview went to (the store's `#heldAt`). From the threat
+// model:
 //
-// - Someone else holding the link (forwarded, or handed out by the admin):
-//   their session's account isn't the interview's, nor their address the
-//   one it went to; the store answers as for a link that never was.
+// - Someone else signed in (handed the address by a colleague, or the
+//   admin): their session's account isn't the interview's, nor their
+//   address the one it went to; the store answers that they have none.
 // - Another site making a signed-in person's browser drive their
 //   interview: a request another site sent is refused before anything is
-//   read. The browser says where it comes from (`Sec-Fetch-Site`); one
-//   that doesn't (a browser from before 2023, a tool) must name the
-//   deployment's own origin (`Origin`, which every browser sends with a
-//   POST and a WebSocket upgrade), or it is refused as from elsewhere:
-//   the session's cookie being `SameSite=Lax` is not all that holds.
+//   read. The connection's upgrade must name the deployment's own origin
+//   (rpc.ts `isOwnOrigin`); a plain request must say where it comes from
+//   (`Sec-Fetch-Site`), or, from a browser that doesn't (one from before
+//   2023, a tool), name the deployment's own origin (`Origin`, which every
+//   browser sends with a POST and a WebSocket upgrade), or it is refused as
+//   from elsewhere: the session's cookie being `SameSite=Lax` is not all
+//   that holds.
 // - Grasp's staff: a staff session opens no interview here. Staff read
 //   interviews only through their own audited views.
 // - A session for someone's interview alone reaching anything else: this
 //   is the only place it is read (identity.ts `sessionIdentity` answers
-//   nobody for it).
+//   nobody for it), and its connection reaches no member's API (rpc.ts).
 // - A guest (roles.ts `guestRole`), or anyone else who may no longer act
 //   (removed, suspended): no interview opens for them, whatever address
 //   their account holds. Someone signed in for their interview alone is
@@ -72,11 +77,6 @@ export const fromOwnSite = (
 
 /** Why a request names nobody who may open an interview. */
 export type NoCaller = "cross_site" | "sign_in";
-
-/** Whether `caller` is nobody who may open an interview, and why. */
-export const isNoCaller = (
-  caller: LinkCaller | NoCaller | "link_open"
-): caller is NoCaller => caller === "cross_site" || caller === "sign_in";
 
 /**
  * Whether a link's secret alone opens its interview here: only where
@@ -130,36 +130,47 @@ export const linkCallerFor = (secretMark: string): LinkCaller => ({
   address: "",
 });
 
-/** Who holds the link whose secret's hash is `secretMark`, as `caller` asks. */
-export const linkHolder = (
-  caller: LinkCaller | "link_open",
-  secretMark: string
-): LinkCaller => (caller === "link_open" ? linkCallerFor(secretMark) : caller);
-
 /**
- * Who calls: the account behind the request's session cookie and the
- * address the company's sign-in verified for it; `cross_site` for a request
- * another site sent; `sign_in` with no session, Grasp staff's, or one of
- * someone who may not act. For a call on a link (`allowLinkOpen`), where
- * its secret alone opens it (`linkOpenEnabled`), `link_open` instead of
- * any session: the link's secret then names who holds it (`linkHolder`).
+ * Who calls, for a request whose site was checked already (a connection's
+ * upgrade, rpc.ts): where a link's secret alone opens its interview
+ * (`linkOpenEnabled`) and `link` is one, the link itself (`linkCallerFor`);
+ * otherwise the account behind the session `headers` carry and the
+ * address the company's sign-in verified for it. Undefined with no
+ * session, Grasp staff's, or one of someone who may not act.
  */
-export const interviewCaller = async (
+export const sessionCaller = async (
   env: Env,
   headers: Headers,
-  { allowLinkOpen = false }: { allowLinkOpen?: boolean } = {}
-): Promise<LinkCaller | NoCaller | "link_open"> => {
+  link?: string
+): Promise<LinkCaller | undefined> => {
   const config = signInConfig(env);
-  if (!fromOwnSite(headers, config?.origin)) {
-    return "cross_site";
-  }
-  if (allowLinkOpen && linkOpenEnabled(env, config)) {
-    return "link_open";
+  if (
+    link !== undefined &&
+    linkOpenEnabled(env, config) &&
+    interviewSecretSchema.safeParse(link).success
+  ) {
+    return linkCallerFor(await sha256Hex(link));
   }
   const auth = await authFor(env, config);
   const found = await auth?.api.getSession({ headers });
   if (!found || found.session.staff || (await mayNotAct(env, found.user.id))) {
-    return "sign_in";
+    return undefined;
   }
   return { account: found.user.id, address: found.user.email };
+};
+
+/**
+ * Who calls, for a plain request: as `sessionCaller` says, once the
+ * request is of the deployment's own pages (`fromOwnSite`); `cross_site`
+ * for one another site sent, `sign_in` for one that names nobody.
+ */
+export const interviewCaller = async (
+  env: Env,
+  headers: Headers,
+  link?: string
+): Promise<LinkCaller | NoCaller> => {
+  if (!fromOwnSite(headers, signInConfig(env)?.origin)) {
+    return "cross_site";
+  }
+  return (await sessionCaller(env, headers, link)) ?? "sign_in";
 };

@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewApproval,
+  InterviewProgress,
+  InterviewSave,
+  InterviewSaved,
+} from "@grasp-os/shared/interview-links";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -12,6 +17,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { leaveInterview } from "./api.ts";
 import {
   approveWhenKept,
   beforeLeave,
@@ -26,36 +32,29 @@ import {
   useSaveState,
 } from "./kept.ts";
 import { freshProgress, withoutLine } from "./progress.ts";
+import {
+  coreFailing,
+  dropped,
+  reachFakeInterview,
+  refusedWith,
+} from "./test-interview.ts";
 
-// What the interview page keeps in core (kept.ts), against core's route
-// faked as `fetch`: a change made while a save is on its way is never lost
-// when the page goes, whether or not that save landed.
+// What the interview page keeps in core (kept.ts), against core's
+// interview faked over the tab's connection (test-interview.ts): a change
+// made while a save is on its way is never lost when the page goes,
+// whether or not that save landed.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-/** What the page sent core, as JSON, and whether it was kept alive. */
+/** What the page asked core to do: save what it holds, or approve the facts read back. */
 interface Sent {
-  readonly body: Record<string, unknown>;
-  readonly keepalive: boolean;
+  readonly action: "save" | "approve";
+  /** The save sent; none for an approval. */
+  readonly body: InterviewSave | undefined;
 }
 
-/** A request's JSON body, as an object. */
-const bodyOf = (init: RequestInit): Record<string, unknown> => {
-  const parsed: unknown = JSON.parse(
-    typeof init.body === "string" ? init.body : "{}"
-  );
-  return typeof parsed === "object" && parsed !== null
-    ? Object.fromEntries(Object.entries(parsed))
-    : {};
-};
-
 /** The page a save named, by its id. */
-const pageOf = (sent: Sent | undefined): unknown => {
-  const page = sent?.body.page;
-  return typeof page === "object" && page !== null
-    ? Reflect.get(page, "id")
-    : undefined;
-};
+const pageOf = (sent: Sent | undefined): unknown => sent?.body?.page?.id;
 
 /** Where saving stands, as the page reads it. */
 const SaveStateProbe = () => useSaveState().state;
@@ -77,18 +76,37 @@ const saveStateShown = (): (() => string) => {
   return () => host.textContent ?? "";
 };
 
-const savedBodySchema = z.object({
+const savedSchema = z.object({
   version: z.number(),
   progress: z.unknown(),
   page: z.object({ id: z.string(), save: z.number() }),
 });
 
+/** What core answers a save or an approval with: its value, or what it throws. */
+type Answer = InterviewSaved | InterviewApproval | Error;
+
 /**
- * Core's interview route faked as `fetch`, keeping the copy as core does
- * (store.ts `goesOnFromKept`): a save goes on from the version it keeps,
- * or from what an earlier save of the same page kept, which nothing moved
- * since. Each request lands when the test says (`land`), in any order, or
- * never arrives (`lose`).
+ * Core's interview, noting each save the page sends and answering none:
+ * every one is still on its way, or its answer never reaches the page.
+ */
+const noAnswers = (): Sent[] => {
+  const sent: Sent[] = [];
+  const { promise: never } = Promise.withResolvers<never>();
+  reachFakeInterview({
+    save: async (save) => {
+      sent.push({ action: "save", body: save });
+      return await never;
+    },
+  });
+  return sent;
+};
+
+/**
+ * Core's interview faked, keeping the copy as core does (store.ts
+ * `goesOnFromKept`): a save goes on from the version it keeps, or from
+ * what an earlier save of the same page kept, which nothing moved since.
+ * Each call lands when the test says (`land`), in any order, with what
+ * core answers or what the test gives, or never reaches core (`lose`).
  */
 const fakeCore = (version: number, progress: InterviewProgress) => {
   const core: {
@@ -99,54 +117,66 @@ const fakeCore = (version: number, progress: InterviewProgress) => {
     savedVersion: number | null;
   } = { version, progress, page: null, save: null, savedVersion: null };
   const sent: (Sent & {
-    land: (answer?: Response) => void;
+    land: (answer?: Answer) => void;
     lose: () => void;
   })[] = [];
-  vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-    const { promise, resolve, reject } = Promise.withResolvers<Response>();
-    const body = bodyOf(init);
+  /** A call that lands when the test says, answered as `kept` does unless the test gives the answer. */
+  const asked = async <T>(
+    action: Sent["action"],
+    body: InterviewSave | undefined,
+    kept: () => T
+  ): Promise<T> => {
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
     sent.push({
+      action,
       body,
-      keepalive: init.keepalive === true,
       land: (answer) => {
-        if (answer !== undefined) {
-          resolve(answer);
+        if (answer instanceof Error) {
+          reject(answer);
           return;
         }
-        if (body.action === "approve") {
-          resolve(
-            Response.json({ approved: true, receipt: "receipt", at: "now" })
-          );
-          return;
-        }
-        const asked = savedBodySchema.parse(body);
-        const goesOn =
-          asked.version === core.version ||
-          (asked.page.id === core.page &&
-            core.save !== null &&
-            asked.page.save > core.save &&
-            core.savedVersion === core.version);
-        if (!goesOn) {
-          resolve(
-            Response.json(
-              { saved: false, version: core.version, progress: core.progress },
-              { status: 409 }
-            )
-          );
-          return;
-        }
-        core.version += 1;
-        core.progress = asked.progress;
-        core.page = asked.page.id;
-        core.save = asked.page.save;
-        core.savedVersion = core.version;
-        resolve(Response.json({ saved: true, version: core.version }));
+        // SAFETY: the test gives what core answers this call with.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        resolve(answer === undefined ? kept() : (answer as T));
       },
       lose: () => {
-        reject(new TypeError("Failed to fetch"));
+        reject(dropped());
       },
     });
     return await promise;
+  };
+  reachFakeInterview({
+    approve: async () =>
+      await asked<InterviewApproval>("approve", undefined, () => ({
+        approved: true,
+        receipt: "receipt",
+        at: "now",
+      })),
+    save: async (save) =>
+      await asked<InterviewSaved>("save", save, () => {
+        const saved = savedSchema.parse(save);
+        const goesOn =
+          saved.version === core.version ||
+          (saved.page.id === core.page &&
+            core.save !== null &&
+            saved.page.save > core.save &&
+            core.savedVersion === core.version);
+        if (!goesOn) {
+          return {
+            saved: false,
+            version: core.version,
+            // SAFETY: what an earlier save kept, or the copy core started with.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            progress: core.progress as InterviewProgress,
+          };
+        }
+        core.version += 1;
+        core.progress = saved.progress;
+        core.page = saved.page.id;
+        core.save = saved.page.save;
+        core.savedVersion = core.version;
+        return { saved: true, version: core.version };
+      }),
   });
   /** Another tab keeps its copy. */
   const otherTab = (theirs: InterviewProgress): void => {
@@ -236,7 +266,7 @@ const hashingAtOnce = (): void => {
 
 /** What the page asked core to do, in order. */
 const actions = (sent: readonly Sent[]): unknown[] =>
-  sent.map(({ body }) => body.action);
+  sent.map(({ action }) => action);
 
 /** The page goes (closed, reloaded, or kept for Back), or is brought back. */
 const pageHides = (): void => {
@@ -249,6 +279,7 @@ const pageShows = (): void => {
 describe("what the interview page keeps", () => {
   afterEach(() => {
     releaseInterview();
+    leaveInterview();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -256,15 +287,9 @@ describe("what the interview page keeps", () => {
 
   it("sends a change made while a save is on its way, as the page goes, on from that save", async () => {
     vi.useFakeTimers();
-    const sent: Sent[] = [];
     // Core takes the first save, but its answer never reaches the page.
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      return await never;
-    });
+    const sent = noAnswers();
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -276,16 +301,18 @@ describe("what the interview page keeps", () => {
     update((now) => withoutLine(now, 1));
     keepNow();
     window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
 
     const [first, last] = sent;
     expect({
       sent: sent.length,
-      first: { version: first?.body.version, page: first?.body.page },
+      first: { version: first?.body?.version, page: first?.body?.page },
       last: {
-        version: last?.body.version,
-        page: last?.body.page,
-        keepalive: last?.keepalive,
-        removed: JSON.stringify(last?.body.progress).includes('"removed":true'),
+        version: last?.body?.version,
+        page: last?.body?.page,
+        removed: JSON.stringify(last?.body?.progress).includes(
+          '"removed":true'
+        ),
       },
     }).toStrictEqual({
       sent: 2,
@@ -293,7 +320,6 @@ describe("what the interview page keeps", () => {
       last: {
         version: 3,
         page: { id: pageOf(first), save: 2 },
-        keepalive: true,
         removed: true,
       },
     });
@@ -303,7 +329,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { core, sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -318,17 +343,16 @@ describe("what the interview page keeps", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect({
-      sends: sent.map(({ keepalive }) => keepalive),
+      sends: sent.length,
       kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
       shown: shown(),
-    }).toStrictEqual({ sends: [false], kept: true, shown: "saved" });
+    }).toStrictEqual({ sends: 1, kept: true, shown: "saved" });
   });
 
   it("sends a change made while a save is on its way after that save, as the page is hidden", async () => {
     vi.useFakeTimers();
     const { core, sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -346,16 +370,15 @@ describe("what the interview page keeps", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect({
       whileOnItsWay,
-      sends: sent.map(({ keepalive }) => keepalive),
+      sends: sent.length,
       kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
-    }).toStrictEqual({ whileOnItsWay: 1, sends: [false, false], kept: true });
+    }).toStrictEqual({ whileOnItsWay: 1, sends: 2, kept: true });
   });
 
   it("keeps saving what is said in a hidden tab, as a voice interview goes on there", async () => {
     vi.useFakeTimers();
     const { core, sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -370,16 +393,15 @@ describe("what the interview page keeps", () => {
       await vi.advanceTimersByTimeAsync(0);
     }
     expect({
-      sends: sent.map(({ keepalive }) => keepalive),
+      sends: sent.length,
       kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
-    }).toStrictEqual({ sends: [false, false], kept: true });
+    }).toStrictEqual({ sends: 2, kept: true });
   });
 
-  it("sends what is kept alive once, though the page is hidden and then goes at once", async () => {
+  it("sends the save as the page is hidden, and one farewell after it as the page then goes at once", async () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -388,14 +410,13 @@ describe("what the interview page keeps", () => {
     shownAs("hidden");
     window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false, true]);
+    expect(sent.map(({ body }) => body?.page?.save)).toStrictEqual([1, 2]);
   });
 
   it("sends one farewell as the page goes, then acts on no answer and saves nothing, whatever comes", async () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -417,17 +438,16 @@ describe("what the interview page keeps", () => {
     update((now) => ({ ...now, phase: "steps" }));
     await vi.advanceTimersByTimeAsync(5000);
     expect({
-      sends: sent.map(({ keepalive }) => keepalive),
+      sends: sent.length,
       taken,
       phase: progressNow().phase,
-    }).toStrictEqual({ sends: [false, true], taken: 0, phase: "steps" });
+    }).toStrictEqual({ sends: 2, taken: 0, phase: "steps" });
   });
 
   it("saves once brought back from the back/forward cache, over the farewell core kept", async () => {
     vi.useFakeTimers();
     const { core, sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -442,18 +462,17 @@ describe("what the interview page keeps", () => {
     sent.at(1)?.land();
     await vi.advanceTimersByTimeAsync(0);
     expect({
-      sends: sent.map(({ keepalive }) => keepalive),
+      sends: sent.length,
       // From the version it knew: core takes it over its farewell.
-      back: sent.at(1)?.body.version,
+      back: sent.at(1)?.body?.version,
       kept: JSON.stringify(core.progress) === JSON.stringify(progressNow()),
-    }).toStrictEqual({ sends: [true, false], back: 3, kept: true });
+    }).toStrictEqual({ sends: 2, back: 3, kept: true });
   });
 
   it("saves once brought back, though the farewell never arrived", async () => {
     vi.useFakeTimers();
     const { core, sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -477,7 +496,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { core, sent, otherTab } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -511,23 +529,13 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(1000);
-    sent.at(0)?.land(
-      Response.json(
-        {
-          error: "The notice changed.",
-          status: 409,
-          code: "interview.notice_changed",
-        },
-        { status: 409 }
-      )
-    );
+    sent.at(0)?.land(refusedWith("interview.notice_changed"));
     await vi.advanceTimersByTimeAsync(0);
     window.dispatchEvent(new Event("pagehide"));
     await vi.advanceTimersByTimeAsync(0);
@@ -538,7 +546,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -554,14 +561,7 @@ describe("what the interview page keeps", () => {
     await vi.advanceTimersByTimeAsync(0);
     window.dispatchEvent(new Event("pageshow"));
     await vi.advanceTimersByTimeAsync(0);
-    sent
-      .at(1)
-      ?.land(
-        Response.json(
-          { error: "This interview is closed.", status: 410 },
-          { status: 410 }
-        )
-      );
+    sent.at(1)?.land(refusedWith("interview.closed"));
     await vi.advanceTimersByTimeAsync(0);
     update((now) => ({ ...now, phase: "readback" }));
     await vi.advanceTimersByTimeAsync(5000);
@@ -571,52 +571,21 @@ describe("what the interview page keeps", () => {
     });
   });
 
-  it("sends a save too big to keep alive as a plain request as the page goes, as browsers refuse one past 64 KiB without a word", () => {
-    vi.useFakeTimers();
-    const sent: Sent[] = [];
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      return await never;
-    });
-    holdInterview({
-      secret: "s".repeat(43),
-      kind: "own",
-      version: 3,
-      progress: said,
-    });
-    // A long interview: what was said runs past what a kept-alive request may carry.
-    update((now) => ({
-      ...now,
-      lines: [
-        ...now.lines,
-        ...Array.from({ length: 200 }, () => ({
-          from: "person" as const,
-          text: "x".repeat(400),
-          typed: true as const,
-        })),
-      ],
-    }));
-    window.dispatchEvent(new Event("pagehide"));
-    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false]);
-  });
-
   it("sends a change made after a save whose answer was lost, as the page goes, and its next save, on from that save", async () => {
     vi.useFakeTimers();
     const sent: Sent[] = [];
     // Core takes the first save, but its answer is lost on the way.
-    let calls = 0;
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      calls += 1;
-      if (calls === 1) {
-        throw new TypeError("Failed to fetch");
-      }
-      return await never;
+    const { promise: never } = Promise.withResolvers<never>();
+    reachFakeInterview({
+      save: async (save) => {
+        sent.push({ action: "save", body: save });
+        if (sent.length === 1) {
+          throw dropped();
+        }
+        return await never;
+      },
     });
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -629,15 +598,16 @@ describe("what the interview page keeps", () => {
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(5000);
     window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
 
     const [lost, again, closing] = sent;
     expect({
       sent: sent.length,
-      again: { version: again?.body.version, page: again?.body.page },
+      again: { version: again?.body?.version, page: again?.body?.page },
       closing: {
-        version: closing?.body.version,
-        page: closing?.body.page,
-        removed: JSON.stringify(closing?.body.progress).includes(
+        version: closing?.body?.version,
+        page: closing?.body?.page,
+        removed: JSON.stringify(closing?.body?.progress).includes(
           '"removed":true'
         ),
       },
@@ -654,16 +624,10 @@ describe("what the interview page keeps", () => {
 
   it("goes on from the save it sent as it went, once the page is brought back from the back/forward cache", async () => {
     vi.useFakeTimers();
-    const sent: Sent[] = [];
     // Nothing core answers reaches the page: the save it sends as it goes
     // lands, and the page never hears of it.
-    const { promise: never } = Promise.withResolvers<Response>();
-    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
-      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
-      return await never;
-    });
+    const sent = noAnswers();
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -678,10 +642,10 @@ describe("what the interview page keeps", () => {
 
     const [went, next] = sent;
     expect({
-      went: { keepalive: went?.keepalive, page: went?.body.page },
-      next: { version: next?.body.version, page: next?.body.page },
+      went: { page: went?.body?.page },
+      next: { version: next?.body?.version, page: next?.body?.page },
     }).toStrictEqual({
-      went: { keepalive: true, page: { id: pageOf(went), save: 1 } },
+      went: { page: { id: pageOf(went), save: 1 } },
       next: { version: 3, page: { id: pageOf(went), save: 2 } },
     });
   });
@@ -690,7 +654,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -708,7 +671,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -725,7 +687,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -735,18 +696,14 @@ describe("what the interview page keeps", () => {
     pageHides();
     pageShows();
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([
-      false,
-      true,
-      false,
-    ]);
+    // The save before it went, its farewell, and the save once back.
+    expect(sent.map(({ body }) => body?.page?.save)).toStrictEqual([1, 2, 3]);
   });
 
   it("tries a failed approval again only after its back-off, though a change came meanwhile", async () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -755,7 +712,7 @@ describe("what the interview page keeps", () => {
     approveWhenKept();
     await sentCount(sent, 1);
     update((now) => ({ ...now, phase: "result" }));
-    sent.at(0)?.land(new Response(null, { status: 503 }));
+    sent.at(0)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(1500);
     const beforeBackOff = sent.length;
     await vi.advanceTimersByTimeAsync(1000);
@@ -770,7 +727,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -779,7 +735,7 @@ describe("what the interview page keeps", () => {
     approveWhenKept();
     await sentCount(sent, 1);
     update((now) => ({ ...now, phase: "result" }));
-    sent.at(0)?.land(new Response(null, { status: 503 }));
+    sent.at(0)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(0);
     releaseInterview();
     await vi.advanceTimersByTimeAsync(60_000);
@@ -790,7 +746,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent, otherTab } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -815,7 +770,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -824,7 +778,7 @@ describe("what the interview page keeps", () => {
     hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
-    sent.at(0)?.land(new Response(null, { status: 503 }));
+    sent.at(0)?.land(coreFailing());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -848,7 +802,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -876,14 +829,13 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(1000);
-    sent.at(0)?.land(new Response(null, { status: 503 }));
+    sent.at(0)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(0);
     shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
@@ -900,7 +852,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -916,7 +867,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -927,14 +877,7 @@ describe("what the interview page keeps", () => {
     pageShows();
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(1000);
-    sent
-      .at(0)
-      ?.land(
-        Response.json(
-          { error: "This interview is closed.", status: 410 },
-          { status: 410 }
-        )
-      );
+    sent.at(0)?.land(refusedWith("interview.closed"));
     await vi.advanceTimersByTimeAsync(0);
     update((now) => ({ ...now, phase: "readback" }));
     pageHides();
@@ -949,7 +892,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -963,23 +905,13 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(1000);
-    sent.at(0)?.land(
-      Response.json(
-        {
-          error: "Not taking part.",
-          status: 403,
-          code: "interview.not_participating",
-        },
-        { status: 403 }
-      )
-    );
+    sent.at(0)?.land(refusedWith("interview.not_participating"));
     await vi.advanceTimersByTimeAsync(0);
     pageHides();
     pageShows();
@@ -995,7 +927,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -1013,7 +944,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -1024,16 +954,11 @@ describe("what the interview page keeps", () => {
     await sentCount(sent, 1);
     // A second agreement while core is asked: it waits for the first.
     approveWhenKept();
-    sent.at(0)?.land(
-      Response.json(
-        {
-          approved: false,
-          version: 4,
-          progress: { ...agreed, phase: "steps" },
-        },
-        { status: 409 }
-      )
-    );
+    sent.at(0)?.land({
+      approved: false,
+      version: 4,
+      progress: { ...agreed, phase: "steps" },
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
@@ -1052,7 +977,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -1062,16 +986,11 @@ describe("what the interview page keeps", () => {
     approveWhenKept();
     await sentCount(sent, 1);
     update((now) => ({ ...now, phase: "result" }));
-    sent.at(0)?.land(
-      Response.json(
-        {
-          approved: false,
-          version: 4,
-          progress: { ...agreed, phase: "steps" },
-        },
-        { status: 409 }
-      )
-    );
+    sent.at(0)?.land({
+      approved: false,
+      version: 4,
+      progress: { ...agreed, phase: "steps" },
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
@@ -1085,7 +1004,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -1093,7 +1011,7 @@ describe("what the interview page keeps", () => {
     hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
-    sent.at(0)?.land(new Response(null, { status: 503 }));
+    sent.at(0)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(0);
     shownAs("hidden");
     await vi.advanceTimersByTimeAsync(0);
@@ -1104,7 +1022,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -1124,8 +1041,14 @@ describe("what the interview page keeps", () => {
   it("sends its farewell as the page goes and asks what else holds something, though one of those fails, and reports the failure", async () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
+    const reported: unknown[] = [];
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      reported.push(
+        JSON.parse(typeof init.body === "string" ? init.body : "{}")
+      );
+      return await Promise.resolve(new Response(null, { status: 204 }));
+    });
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -1146,15 +1069,15 @@ describe("what the interview page keeps", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect({
       asked,
-      farewell: sent
-        .filter(({ body }) => body.action === "save")
-        .map(({ keepalive }) => keepalive),
-      reported: sent
-        .filter(({ body }) => body.kind === "uncaught")
-        .map(({ body }) => body.message),
+      farewell: actions(sent),
+      reported: z
+        .array(z.looseObject({ kind: z.string(), message: z.string() }))
+        .parse(reported)
+        .filter(({ kind }) => kind === "uncaught")
+        .map(({ message }) => message),
     }).toStrictEqual({
       asked: 1,
-      farewell: [true],
+      farewell: ["save"],
       reported: ["The conversation could not end."],
     });
   });
@@ -1163,7 +1086,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -1182,26 +1104,18 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(1000);
-    sent
-      .at(0)
-      ?.land(
-        Response.json(
-          { saved: false, version: 7, progress: null },
-          { status: 409 }
-        )
-      );
+    sent.at(0)?.land({ saved: false, version: 7, progress: null });
     await vi.advanceTimersByTimeAsync(1000);
     expect({
       sends: sent.length,
-      again: sent.at(1)?.body.version,
-      removed: JSON.stringify(sent.at(1)?.body.progress).includes(
+      again: sent.at(1)?.body?.version,
+      removed: JSON.stringify(sent.at(1)?.body?.progress).includes(
         '"removed":true'
       ),
     }).toStrictEqual({ sends: 2, again: 7, removed: true });
@@ -1211,29 +1125,26 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
     });
     update((now) => withoutLine(now, 1));
     await vi.advanceTimersByTimeAsync(1000);
-    sent.at(0)?.land(new Response(null, { status: 503 }));
+    sent.at(0)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(2000);
-    sent.at(1)?.land(new Response(null, { status: 503 }));
+    sent.at(1)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(0);
     pageHides();
     pageShows();
     await vi.advanceTimersByTimeAsync(0);
     // The save once back fails too: tried again after a second, not four.
-    sent.at(3)?.land(new Response(null, { status: 503 }));
+    sent.at(3)?.land(coreFailing());
     await vi.advanceTimersByTimeAsync(2000);
-    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([
-      false,
-      false,
-      true,
-      false,
-      false,
+    // Two failed before it went, its farewell, the save once back that
+    // failed, and that one again a second on.
+    expect(sent.map(({ body }) => body?.page?.save)).toStrictEqual([
+      1, 2, 3, 4, 5,
     ]);
   });
 
@@ -1241,7 +1152,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -1269,7 +1179,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, said);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: said,
@@ -1281,12 +1190,10 @@ describe("what the interview page keeps", () => {
     update((now) => ({ ...now, phase: "readback" }));
     pageHides();
     await vi.advanceTimersByTimeAsync(0);
-    expect(
-      sent.map(({ keepalive, body }) => ({ keepalive, page: body.page }))
-    ).toStrictEqual([
-      { keepalive: true, page: { id: pageOf(sent.at(0)), save: 1 } },
-      { keepalive: false, page: { id: pageOf(sent.at(0)), save: 2 } },
-      { keepalive: true, page: { id: pageOf(sent.at(0)), save: 3 } },
+    expect(sent.map(({ body }) => ({ page: body?.page }))).toStrictEqual([
+      { page: { id: pageOf(sent.at(0)), save: 1 } },
+      { page: { id: pageOf(sent.at(0)), save: 2 } },
+      { page: { id: pageOf(sent.at(0)), save: 3 } },
     ]);
   });
 
@@ -1294,7 +1201,6 @@ describe("what the interview page keeps", () => {
     vi.useFakeTimers();
     const { sent } = fakeCore(3, agreed);
     holdInterview({
-      secret: "s".repeat(43),
       kind: "own",
       version: 3,
       progress: agreed,
@@ -1302,16 +1208,7 @@ describe("what the interview page keeps", () => {
     hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
-    sent.at(0)?.land(
-      Response.json(
-        {
-          error: "The notice changed.",
-          status: 409,
-          code: "interview.notice_changed",
-        },
-        { status: 409 }
-      )
-    );
+    sent.at(0)?.land(refusedWith("interview.notice_changed"));
     await vi.advanceTimersByTimeAsync(0);
     pageHides();
     pageShows();

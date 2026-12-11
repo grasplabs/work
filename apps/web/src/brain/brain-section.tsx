@@ -9,6 +9,7 @@ import {
   ChartColumnIcon,
   FolderIcon,
   InboxIcon,
+  MessageCircleIcon,
   RocketIcon,
   SparklesIcon,
   StickyNoteIcon,
@@ -131,8 +132,8 @@ const InTheBrain = ({
 
 /**
  * The Brain's pages and parts, as the sidebar's section; undefined outside
- * the Brain. Opportunities are an admin's (GRA-1750): nobody else gets
- * the row.
+ * the Brain. Opportunities (GRA-1750) and the onboarding's interviews are
+ * an admin's: nobody else gets their rows.
  */
 export const useBrainSection = (
   identity: Identity,
@@ -163,6 +164,7 @@ export const useBrainSection = (
     icon: IconData,
     to:
       | "/brain/activity"
+      | "/brain/interviews"
       | "/brain/memories"
       | "/brain/opportunities"
       | "/brain/skills"
@@ -275,6 +277,7 @@ export const useBrainSection = (
                   SparklesIcon,
                   "/brain/opportunities"
                 ),
+                page(t`Interviews`, MessageCircleIcon, "/brain/interviews"),
               ]
             : []),
         ],

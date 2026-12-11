@@ -1,7 +1,7 @@
 import { frontendAssets } from "@grasp-os/shared/content-security-policy";
 import { entryBuild } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
-import { interviewPagePath } from "@grasp-os/shared/interview-links";
+import { isInterviewPagePath } from "@grasp-os/shared/page-paths";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 
@@ -146,7 +146,7 @@ const pageResponse = async (
   env: Env
 ): Promise<Response> => {
   const page = await env.ASSETS.fetch(request);
-  if (pathname !== interviewPagePath) {
+  if (!isInterviewPagePath(pathname)) {
     const cacheControl = cacheControlOf(pathname, page);
     if (cacheControl === null) {
       return page;
@@ -155,8 +155,8 @@ const pageResponse = async (
     cached.headers.set("cache-control", cacheControl);
     return cached;
   }
-  // The interview's page carries its link's secret: no referrer, whatever
-  // it links to, and no copy kept.
+  // The interview's page: no referrer, whatever it links to (where a link's
+  // secret alone opens it, the secret is in its address), and no copy kept.
   const kept = new Response(page.body, page);
   kept.headers.set("referrer-policy", "no-referrer");
   kept.headers.set("cache-control", "no-store");

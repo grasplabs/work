@@ -23,7 +23,11 @@ import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { platformMistralKey, platformOpenAiKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
+import {
+  answering,
+  eachAloneInTheStore,
+  interviewOf,
+} from "./interview-link.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import {
@@ -487,10 +491,7 @@ describe("the opportunity map", { timeout: 180_000 }, () => {
       BRAIN_STORE: erasuresFailing().BRAIN_STORE,
     });
     try {
-      await onLink(
-        { action: "withdraw", ...(await openLink(ids.rik)) },
-        erasuresFailing()
-      );
+      await interviewOf(await openLink(ids.rik), erasuresFailing()).withdraw();
     } finally {
       await restore();
     }
@@ -805,13 +806,13 @@ const deckErasures: { what: string; erase: (ids: Ids) => Promise<void> }[] = [
   {
     what: "someone withdraws",
     erase: async (ids) => {
-      await onLink({ action: "withdraw", ...(await openLink(ids.rik)) });
+      await interviewOf(await openLink(ids.rik)).withdraw();
     },
   },
   {
     what: "someone deletes their interview",
     erase: async (ids) => {
-      await onLink({ action: "delete", ...(await openLink(ids.rik)) });
+      await interviewOf(await openLink(ids.rik)).delete();
     },
   },
   {

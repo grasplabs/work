@@ -19,7 +19,7 @@ import {
 } from "./guide-said.ts";
 import {
   keepNow,
-  linkNow,
+  isHeld,
   progressNow,
   update,
   useInterviewer,
@@ -273,52 +273,43 @@ const told = () => {
   }
 };
 
-/** The link, as a name it can be kept under without keeping the link itself. */
-const keyOf = (secret: string): string => {
-  let hash = 7;
-  for (const letter of secret) {
-    hash = (hash * 31 + (letter.codePointAt(0) ?? 0)) % 4_294_967_291;
-  }
-  return `grasp.interview.guided.${hash.toString(36)}`;
-};
+/** Where this browser keeps that the guide was shown. */
+const guidedKey = "grasp.interview.guided";
 
 let guidedThisVisit = false;
 /** The step the guide reached on this visit: a language change opens the page again, and it goes on from there. */
 let reachedThisVisit = 0;
 
 const guidedNow = (): boolean => {
-  const link = linkNow();
-  if (link === null) {
+  if (!isHeld()) {
     return true;
   }
   try {
-    return localStorage.getItem(keyOf(link.secret)) !== null;
+    return localStorage.getItem(guidedKey) !== null;
   } catch {
     // Nothing can be kept here: shown, and not again for as long as the page stays.
     return guidedThisVisit;
   }
 };
 
-const setGuided = (on: boolean, secret = linkNow()?.secret): void => {
+const setGuided = (on: boolean): void => {
   guidedThisVisit = on;
   reachedThisVisit = 0;
-  if (secret !== undefined) {
-    try {
-      if (on) {
-        localStorage.setItem(keyOf(secret), "1");
-      } else {
-        localStorage.removeItem(keyOf(secret));
-      }
-    } catch {
-      // Kept for this visit only.
+  try {
+    if (on) {
+      localStorage.setItem(guidedKey, "1");
+    } else {
+      localStorage.removeItem(guidedKey);
     }
+  } catch {
+    // Kept for this visit only.
   }
   told();
 };
 
-/** The guide shows again on this link (the dev jump's start and guide). */
-export const forgetGuided = (secret?: string): void => {
-  setGuided(false, secret);
+/** The guide shows again (the dev jump's start and guide). */
+export const forgetGuided = (): void => {
+  setGuided(false);
   // Shown again from the start: none of what he said the time before stands in the transcript.
   guideForget();
 };

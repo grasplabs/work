@@ -1,20 +1,21 @@
 /**
  * Someone's interview on the e2e stack (e2e/interview.e2e.ts and the
- * journeys): their link sent, signed in as the address it went to, where
+ * journeys): their interview sent, signed in as the address it went to, where
  * it stands as Grasp's admin reads it, Stephen's voice outside the
  * conversation refused, as a stack without one does, and the guide before
  * it read through on the page's clock. The conversation
  * itself is with Grasp's agent, which a journey plays in the browser
  * (e2e/interview-agent.ts).
  */
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { expect } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
-import { interviewLinkOf } from "./interview-link.ts";
-import { apiOf, signInAs, signInTo } from "./people.ts";
+import { apiOf, coreOf, sessionCookie, signInAs, signInTo } from "./people.ts";
 import type { Person } from "./people.ts";
 import { readInto, readPast } from "./speech.ts";
+import { origin } from "./stack.ts";
 
 /** Today, as core's plan reads it (UTC). */
 export const today = (): string => new Date().toISOString().slice(0, 10);
@@ -31,20 +32,24 @@ export const personIn = async (person: string): Promise<string | undefined> => {
   return links.find((link) => link.person === person)?.state;
 };
 
-/** The address `person`'s link goes to on the list: the one they sign in with. */
+/** The address `person`'s interview goes to on the list: the one they sign in with. */
 export const addressOf = (person: string): string => `${person}@acme.test`;
 
 /**
  * Gives `page` the session of `email` signed in with the company's sign-in,
- * as someone opening their link after signing in once (GRA-1790); the one
- * journey that signs in on the interview's own page does it there.
+ * as someone opening their interview after signing in once (GRA-1790); the
+ * one journey that signs in on the interview's own page does it there.
  */
 export const signedInFor = async (page: Page, email: string): Promise<void> => {
   const cookie = await signInAs(email);
   await signInTo(page.context(), { userId: "", email, role: "user", cookie });
 };
 
-/** Someone in a team of their own, with their interview link out; their link's path. */
+/**
+ * Someone in a team of their own, with their interview out; the path their
+ * invitation leads to: the interviews' page, where their account opens
+ * theirs (the stack runs without `INTERVIEW_LINK_OPEN`, so no secret).
+ */
 export const invited = async (
   staff: Person,
   person: string,
@@ -68,7 +73,22 @@ export const invited = async (
   } finally {
     core[Symbol.dispose]();
   }
-  return await interviewLinkOf(person);
+  return interviewPagePath;
+};
+
+/**
+ * The interview core keeps for whoever `page` is signed in as, read over
+ * core's connection as their page reads it (`CoreApi.interview`), as JSON.
+ */
+export const keptFor = async (page: Page): Promise<string> => {
+  const cookies = await page.context().cookies(origin);
+  const session = cookies.find(({ name }) => name === sessionCookie);
+  const core = coreOf({ cookie: decodeURIComponent(session?.value ?? "") });
+  try {
+    return JSON.stringify(await core.interview().open());
+  } finally {
+    core[Symbol.dispose]();
+  }
 };
 
 /**

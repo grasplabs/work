@@ -242,15 +242,12 @@ const accountFor = async (address: string): Promise<string> =>
     .first<string>("id")) ?? `account-${address.toLowerCase()}`;
 
 /**
- * What a link's page gets opening it with `secret`, signed in as the
- * account of `address`, the one it was sent to: open, or the refusal. Asked
- * of the store, as the link's endpoint asks it (onboarding/links.ts).
+ * What the interviews' page gets opening, signed in as the account of
+ * `address`, the one an interview was sent to: open, or the refusal. Asked
+ * of the store, as core's connection asks it (onboarding/interview-rpc.ts).
  */
-const sessionWith = async (
-  secret: string,
-  address: string
-): Promise<string> => {
-  const answer = await onboardingStore(env).openLink(await sha256Hex(secret), {
+const sessionWith = async (address: string): Promise<string> => {
+  const answer = await onboardingStore(env).openInterview({
     account: await accountFor(address),
     address,
   });
@@ -259,7 +256,7 @@ const sessionWith = async (
 
 /**
  * Someone with `email` and someone else on the onboarding's list, both
- * sent their links: their IDs and their links' secrets.
+ * sent their links: their IDs, and the list.
  */
 const onTheList = async (email: string) => {
   const ids = { team: `ops-${crypto.randomUUID().slice(0, 8)}` };
@@ -303,13 +300,7 @@ const onTheList = async (email: string) => {
     by
   );
   await store.releaseDue();
-  const secretOf = async (id: string) => {
-    const link = await store.linkOf(id);
-    return link?.split("#")[1] ?? "";
-  };
-  const theirSecret = await secretOf(theirs);
-  const otherSecret = await secretOf(others);
-  return { theirs, others, theirSecret, otherSecret, roster };
+  return { theirs, others, roster };
 };
 
 /** A save of an interview as the page sends one. */
@@ -657,8 +648,8 @@ const listedAs = async (id: string): Promise<unknown> => {
 const erasedUnderAnother = async () => {
   const { admin, person } = await removedPerson();
   const listed = `dir-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-  const { theirs, theirSecret, roster } = await onTheList(listed);
-  await onboardingStore(env).openLink(await sha256Hex(theirSecret), {
+  const { theirs, roster } = await onTheList(listed);
+  await onboardingStore(env).openInterview({
     account: person.userId,
     address: listed,
   });
@@ -679,9 +670,9 @@ const erasedUnderAnother = async () => {
 const leftBeforeErasure = async (account?: string) => {
   const { admin, person } = await removedPerson();
   const listed = `dir-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-  const { theirs, theirSecret, roster } = await onTheList(listed);
+  const { theirs, roster } = await onTheList(listed);
   const store = onboardingStore(env);
-  await store.openLink(await sha256Hex(theirSecret), {
+  await store.openInterview({
     account: account ?? person.userId,
     address: listed,
   });
@@ -2001,9 +1992,10 @@ describe("erasing a person", () => {
       vi.restoreAllMocks();
     });
     const { admin, person } = await removedPerson();
-    const { theirs, others, theirSecret, otherSecret, roster } =
-      await onTheList(String(person.person.email));
-    const before = await sessionWith(theirSecret, String(person.person.email));
+    const { theirs, others, roster } = await onTheList(
+      String(person.person.email)
+    );
+    const before = await sessionWith(String(person.person.email));
     await queue(theirs);
     await queue(others);
     // A referral each, still to be drawn: who does what put right from what
@@ -2023,8 +2015,8 @@ describe("erasing a person", () => {
     expect({
       before,
       // Their old link opens nothing any more, so nothing new is saved.
-      after: await sessionWith(theirSecret, String(person.person.email)),
-      other: await sessionWith(otherSecret, roster.people[1]?.email ?? ""),
+      after: await sessionWith(String(person.person.email)),
+      other: await sessionWith(roster.people[1]?.email ?? ""),
       theirEntry: await listedCount(theirs),
       otherEntry: await listedCount(others),
       theirMail: await queuedFor(theirs),
@@ -2033,7 +2025,7 @@ describe("erasing a person", () => {
       otherReferral: await referralsBy(others),
     }).toStrictEqual({
       before: "open",
-      after: "interview.link_invalid",
+      after: "interview.not_found",
       other: "open",
       // Their entry is the company's: it stays, for an admin to remove.
       theirEntry: 1,
@@ -2173,8 +2165,8 @@ describe("erasing a person", () => {
     // they opened their link under it, then the list's was corrected.
     const opened = `dir-${crypto.randomUUID().slice(0, 8)}@acme.test`;
     const corrected = `fixed-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-    const { theirs, theirSecret } = await onTheList(opened);
-    await onboardingStore(env).openLink(await sha256Hex(theirSecret), {
+    const { theirs } = await onTheList(opened);
+    await onboardingStore(env).openInterview({
       account: person.userId,
       address: opened,
     });
@@ -2532,8 +2524,8 @@ describe("erasing a person", () => {
     });
     const { admin, person } = await removedPerson();
     const listed = `dir-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-    const { theirSecret } = await onTheList(listed);
-    await onboardingStore(env).openLink(await sha256Hex(theirSecret), {
+    await onTheList(listed);
+    await onboardingStore(env).openInterview({
       account: person.userId,
       address: listed,
     });
@@ -2564,9 +2556,9 @@ describe("erasing a person", () => {
   it("releases nothing an erasure keeps out only after the release looked, and asking again waits for that erasure", async () => {
     const { admin, person } = await removedPerson();
     const listed = `dir-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-    const { theirSecret, roster } = await onTheList(listed);
+    const { roster } = await onTheList(listed);
     const store = onboardingStore(env);
-    await store.openLink(await sha256Hex(theirSecret), {
+    await store.openInterview({
       account: person.userId,
       address: listed,
     });
@@ -2979,10 +2971,10 @@ describe("erasing a person", () => {
   it("leaves a colleague's interview when an old staff file gives their entry the erased address: it only loses the address", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
-    const { roster, others, otherSecret } = await onTheList(email);
+    const { roster, others } = await onTheList(email);
     const store = onboardingStore(env);
     const colleague = await signedInApi(idp, "user");
-    await store.openLink(await sha256Hex(otherSecret), {
+    await store.openInterview({
       account: colleague.userId,
       address: String(roster.people[1]?.email),
     });
@@ -3062,8 +3054,8 @@ describe("erasing a person", () => {
     const { admin, person } = await removedPerson();
     const listed = `dir-${crypto.randomUUID().slice(0, 8)}@acme.test`;
     const changed = `new-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-    const { theirs, theirSecret, roster } = await onTheList(listed);
-    await onboardingStore(env).openLink(await sha256Hex(theirSecret), {
+    const { theirs, roster } = await onTheList(listed);
+    await onboardingStore(env).openInterview({
       account: person.userId,
       address: listed,
     });
@@ -3210,7 +3202,7 @@ describe("erasing a person", () => {
 
   it("makes their link no new code once they are erased, as the admin lists the links or saves the list again", async () => {
     const { admin, person } = await removedPerson();
-    const { theirs, others, theirSecret, roster } = await onTheList(
+    const { theirs, others, roster } = await onTheList(
       String(person.person.email)
     );
 
@@ -3230,24 +3222,22 @@ describe("erasing a person", () => {
       again: theirsIn(again),
       other: typeof pathOf(again, others),
       codes: codes.length,
-      link: await sessionWith(theirSecret, String(person.person.email)),
+      link: await sessionWith(String(person.person.email)),
     }).toStrictEqual({
       // Not on the admin's links at all: theirs is closed for good.
       listed: false,
       again: false,
       other: "string",
       codes: 0,
-      link: "interview.link_invalid",
+      link: "interview.not_found",
     });
   });
 
   it("refuses a save to their interview while its deletion is still cleaning up, and keeps nothing of one", async () => {
     const { person } = await removedPerson();
-    const { theirs, theirSecret } = await onTheList(
-      String(person.person.email)
-    );
+    const { theirs } = await onTheList(String(person.person.email));
     const address = String(person.person.email);
-    await sessionWith(theirSecret, address);
+    await sessionWith(address);
     // A record the Brain was given from their interview: deleting the
     // interview takes it out of the Brain after, as the voice's lines.
     await onList(
@@ -3255,7 +3245,6 @@ describe("erasing a person", () => {
       `record-${crypto.randomUUID()}`,
       theirs
     );
-    const secretMark = await sha256Hex(theirSecret);
     const keyMark = await accountFor(address);
 
     // Their page keeps saving for as long as core erases their interview
@@ -3277,14 +3266,13 @@ describe("erasing a person", () => {
           save += 1
         ) {
           // The page reads its version anew, then saves on it.
-          const read = store.openLink(secretMark, {
+          const read = store.openInterview({
             account: keyMark,
             address,
           });
           const version = read.ok ? read.value.version : 0;
           // oxlint-disable-next-line no-await-in-loop -- one save after another
           const answer = await store.saveInterview(
-            secretMark,
             keyMark,
             version,
             interviewProgressSchema.parse(progress)
@@ -3304,12 +3292,12 @@ describe("erasing a person", () => {
       kept: kept.length,
       // Once refused for the erasure, every one after: a save before its
       // transaction (refused here as they never agreed) is taken with it.
-      saves: [...new Set(saves.slice(saves.indexOf("interview.link_invalid")))],
-      link: await sessionWith(theirSecret, String(person.person.email)),
+      saves: [...new Set(saves.slice(saves.indexOf("interview.not_found")))],
+      link: await sessionWith(String(person.person.email)),
     }).toStrictEqual({
       kept: 0,
-      saves: ["interview.link_invalid"],
-      link: "interview.link_invalid",
+      saves: ["interview.not_found"],
+      link: "interview.not_found",
     });
   });
 
@@ -3391,9 +3379,9 @@ describe("erasing a person", () => {
   it("records one deletion of their interview when both their account and the list's address find it", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
-    const { theirSecret } = await onTheList(email);
+    await onTheList(email);
     // Their link held by their account, the list still has their address.
-    const opened = await sessionWith(theirSecret, email);
+    const opened = await sessionWith(email);
     const head = await logHead();
     await admin.api.members.erase(person.userId, String(person.person.name));
     const events = await eventsAfter(head);
@@ -3410,17 +3398,17 @@ describe("erasing a person", () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
     // The entry had someone else's address, who opened the link with it.
-    const { theirs, theirSecret } = await onTheList(
+    const { theirs } = await onTheList(
       `holder-${crypto.randomUUID().slice(0, 8)}@acme.test`
     );
     const holder = `account-holder-${crypto.randomUUID().slice(0, 8)}`;
     const { roster } = await onboardingStore(env).view();
     const listed = roster?.people.find(({ id }) => id === theirs)?.email ?? "";
     const openAs = async () => {
-      const answer = await onboardingStore(env).openLink(
-        await sha256Hex(theirSecret),
-        { account: holder, address: listed }
-      );
+      const answer = await onboardingStore(env).openInterview({
+        account: holder,
+        address: listed,
+      });
       return answer.ok ? "open" : answer.code;
     };
     const before = await openAs();
@@ -3483,10 +3471,8 @@ describe("erasing a person", () => {
       );
       return row?.work ?? null;
     };
-    const pimLink = await store.linkOf(ids.pim);
-    // As whoever holds Pim's link: them.
+    // As whoever holds Pim's interview: them.
     const pimAddress = String(person.person.email);
-    const pimSecret = pimLink?.split("#")[1] ?? "";
     const queuedToPim = async () => {
       const rows = await onList(
         "SELECT key FROM mail_outbox WHERE about = ? AND state = 'queued'",
@@ -3499,7 +3485,7 @@ describe("erasing a person", () => {
       const after = await store.teamWorks(ids.team);
       return {
         pimAsked: await askedOf(ids.pim),
-        pimLink: await sessionWith(pimSecret, pimAddress),
+        pimLink: await sessionWith(pimAddress),
         pimMail: await queuedToPim(),
         maxAsked: await askedOf(ids.max),
         maxOnRota: after
@@ -3531,7 +3517,7 @@ describe("erasing a person", () => {
         // What asked them goes with their interview, and so does their link
         // with any mail still to go to it.
         pimAsked: null,
-        pimLink: "interview.link_invalid",
+        pimLink: "interview.not_found",
         pimMail: 0,
         // The referrer's own stays.
         maxAsked: rota.id,
@@ -3601,9 +3587,7 @@ describe("erasing a person", () => {
 
   it("closes a link sent to their entry as their erasure ran: its address can't be released before their entry is erased", async () => {
     const { admin, person } = await removedPerson();
-    const { theirs, theirSecret } = await onTheList(
-      String(person.person.email)
-    );
+    const { theirs } = await onTheList(String(person.person.email));
     // A link sent to the entry again as the erasure ran: after it was
     // asked for, to the address that was still theirs.
     await onList(
@@ -3619,10 +3603,10 @@ describe("erasing a person", () => {
 
     expect({
       interview: erased.areas.find(({ area }) => area === "interview")?.state,
-      link: await sessionWith(theirSecret, String(person.person.email)),
+      link: await sessionWith(String(person.person.email)),
     }).toStrictEqual({
       interview: "complete",
-      link: "interview.link_invalid",
+      link: "interview.not_found",
     });
   });
 

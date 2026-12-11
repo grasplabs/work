@@ -16,7 +16,7 @@ import {
   answeringWith,
   eachAloneInTheStore,
   noRegionsOwed,
-  onLink,
+  interviewOf,
 } from "./interview-link.ts";
 import {
   agree,
@@ -689,7 +689,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     if (tickets === undefined) {
       throw new Error("The tickets were never listed.");
     }
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     const withdrawn = await ticketsOf(api, ids);
     await eraseOwedOnboardingSources(env);
     expect({
@@ -709,7 +709,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
         // runs before the answer is kept.
         if (!withdrew) {
           withdrew = true;
-          await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+          await interviewOf(await openLink(ids.pim)).withdraw();
           await eraseOwedOnboardingSources(env);
         }
         return proposing({ form: "workflow", systems: ["Zendesk"] });
@@ -747,7 +747,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           // Pim withdraws while the model answers, and the drawing's
           // erasure runs before the answer is written; then the store
           // stops as it goes to erase what it wrote.
-          await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+          await interviewOf(await openLink(ids.pim)).withdraw();
           await eraseOwedOnboardingSources(env);
           Reflect.set(
             database,

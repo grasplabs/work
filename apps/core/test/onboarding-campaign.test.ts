@@ -10,14 +10,12 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  codeOf,
   holdAlarm,
-  onLink,
+  interviewOf,
   onTestDay,
   openedFor,
   testDay,
@@ -504,14 +502,13 @@ describe("a reminder someone asks for on their own link", () => {
     const at = new Date(testDayStartsAt + 20 * 60 * 60 * 1000).toISOString();
     let answer: unknown = null;
     const audited = await auditedDuring(async () => {
-      const asked = await onLink({ action: "later", ...link, at });
-      answer = await asked.json();
+      answer = await interviewOf(link).remindLater(at);
     });
-    const past = await onLink({
-      action: "later",
-      ...link,
-      at: new Date(testDayStartsAt - 60 * 1000).toISOString(),
-    });
+    const past = await outcome(
+      interviewOf(link).remindLater(
+        new Date(testDayStartsAt - 60 * 1000).toISOString()
+      )
+    );
     const early = await store.remindAsked(
       new Date(testDayStartsAt).toISOString()
     );
@@ -529,7 +526,7 @@ describe("a reminder someone asks for on their own link", () => {
       startedAt: at,
       completedAt: at,
     });
-    const after = await onLink({ action: "later", ...link, at });
+    const after = await outcome(interviewOf(link).remindLater(at));
     expect({
       answer,
       early,
@@ -539,8 +536,8 @@ describe("a reminder someone asks for on their own link", () => {
       own,
       log: await onboardingLog("interview.remind_asked"),
       audited: JSON.stringify(audited).includes(person),
-      past: await codeOf(past),
-      after: await codeOf(after),
+      past,
+      after,
     }).toStrictEqual({
       answer: { at },
       early: [],
@@ -557,8 +554,8 @@ describe("a reminder someone asks for on their own link", () => {
         },
       ],
       audited: false,
-      past: [400, "interview.invalid"],
-      after: [409, "interview.finished"],
+      past: "interview.invalid",
+      after: "interview.finished",
     });
   });
 
@@ -566,11 +563,10 @@ describe("a reminder someone asks for on their own link", () => {
     const { link } = await openedFor({ participating: false });
     const store = onboardingStore(env);
     const at = new Date(testDayStartsAt + 20 * 60 * 60 * 1000).toISOString();
-    /** Whether the page offers "Not now", as the link's session says. */
+    /** Whether the page offers "Not now", as their interview opened says. */
     const offered = async (): Promise<boolean> => {
-      const session = await onLink({ action: "session", ...link });
-      return z.object({ reminds: z.boolean() }).parse(await session.json())
-        .reminds;
+      const { reminds } = await interviewOf(link).open();
+      return reminds;
     };
     const withMail = await offered();
     const was = await setStoreEnv(store, { EMAIL: undefined });
@@ -578,11 +574,11 @@ describe("a reminder someone asks for on their own link", () => {
       expect({
         withMail,
         offered: await offered(),
-        asked: await codeOf(await onLink({ action: "later", ...link, at })),
+        asked: await outcome(interviewOf(link).remindLater(at)),
       }).toStrictEqual({
         withMail: true,
         offered: false,
-        asked: [409, "interview.no_mail"],
+        asked: "interview.no_mail",
       });
     } finally {
       await setStoreEnv(store, was);

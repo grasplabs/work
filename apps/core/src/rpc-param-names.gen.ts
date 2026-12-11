@@ -249,6 +249,7 @@ export const rpcParamNames: ParamNames = {
     "authenticate": [],
     "frontendBuild": [],
     "guestSignIn": [],
+    "interview": ["link"],
     "ping": [],
     "signInOptions": [],
   },
@@ -304,6 +305,18 @@ export const rpcParamNames: ParamNames = {
   "InstructionsRpc": {
     "read": ["file"],
     "save": ["saved"],
+  },
+  "InterviewRpc": {
+    "approve": ["facts"],
+    "closeVoice": ["pass"],
+    "delete": [],
+    "giveFeedback": ["feedback"],
+    "open": [],
+    "openVoice": ["open"],
+    "participate": ["notice"],
+    "remindLater": ["at"],
+    "save": ["save"],
+    "withdraw": [],
   },
   "MembersRpc": {
     "directoryPlacement": [],

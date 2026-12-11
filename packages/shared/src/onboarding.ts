@@ -428,7 +428,7 @@ export interface LinkToSend {
   team: string;
   /** Empty when they have none. */
   email: string;
-  /** The link's path, its secret after the `#`; null while it isn't out. */
+  /** The link's path (`interviewPagePath`, with its secret where it alone opens the interview); null while it isn't out. */
   path: string | null;
   /**
    * Out, and still the admin's to send: no mail of Grasp's carried it (it

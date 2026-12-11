@@ -1,6 +1,4 @@
-import { interviewApiPath } from "@grasp-os/shared/interview-links";
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
 
 import { adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
@@ -8,6 +6,7 @@ import { notes, playAgent, sumsUp } from "./interview-agent.ts";
 import {
   addressOf,
   invited,
+  keptFor,
   personIn,
   signedInFor,
   throughTheGuide,
@@ -16,19 +15,18 @@ import {
 import { fakeModelRequests } from "./model-fake.ts";
 import { signInStaff } from "./people.ts";
 import { installReadingClock } from "./speech.ts";
-import { origin } from "./stack.ts";
 
 // Someone's own interview, end to end (GRA-345, GRA-346, GRA-382,
-// GRA-1790): they open their link, sign in with the company's sign-in and
-// are back on it, choose their language, agree to take part, choose to
+// GRA-1790): they open the interviews' page their invitation leads to,
+// sign in with the company's sign-in and are back on it, choose their language, agree to take part, choose to
 // type in the guide, and talk with Grasp's agent: it writes down what
 // they said as it talks, they stop for now and carry on, it sums the
 // interview up, they put something in it right and agree, and core keeps
 // it agreed to. The agent is played in the browser on the conversation's
 // own socket (e2e/interview-agent.ts), opened by core on Grasp's key at
 // the stack's fake ElevenLabs. Its own Playwright project, after the
-// onboarding's (playwright.config.ts): sending a link tells the team, and
-// nothing undoes that.
+// onboarding's (playwright.config.ts): sending an invitation tells the
+// team, and nothing undoes that.
 
 /** The conversations core read back from ElevenLabs' fake, by their IDs. */
 const conversationsRead = async (): Promise<Set<string>> => {
@@ -236,15 +234,6 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   });
 });
 
-/** The interview core keeps on `link`, read as `page`'s person, as JSON. */
-const keptOn = async (page: Page, link: string): Promise<string> => {
-  const response = await page.request.post(`${origin}${interviewApiPath}`, {
-    data: { action: "session", secret: link.split("#")[1] ?? "" },
-    headers: { origin, "sec-fetch-site": "same-origin" },
-  });
-  return await response.text();
-};
-
 /** What `context` tells the agent of the conversation before, if anything. */
 const conversationBefore = (context: string | undefined): string =>
   context?.split("The conversation before:")[1] ?? "";
@@ -329,7 +318,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await expect(transcript.getByText(run)).toHaveCount(0);
   // Core keeps it removed: after a reload, the transcript shows it so.
   await expect
-    .poll(async () => await keptOn(page, link))
+    .poll(async () => await keptFor(page))
     .toContain('"removed":true');
   await page.reload();
   await expect(transcript.getByText("Removed.")).toBeVisible();

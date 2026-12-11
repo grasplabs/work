@@ -1,5 +1,4 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -63,8 +62,7 @@ import {
   answeringWith,
   approveAgreed,
   eachAloneInTheStore,
-  onLink,
-  openLinkAs,
+  interviewOf,
   participate,
   sentToOf,
   signedInAs,
@@ -84,7 +82,7 @@ import {
   zendeskSaid,
 } from "./onboarding-team.ts";
 import type { Key } from "./onboarding-team.ts";
-import { openRpc, signedInApi, unique } from "./sign-in.ts";
+import { openRpc, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Interviews in the new Brain and the team claims made of them
 // (brain-next-interviews-harness.ts tells the ways it can fail, tried
@@ -185,7 +183,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     ).toStrictEqual([expect.stringContaining(marker)]);
     // She withdraws: her interview is gone from the Brain as the
     // withdrawal answers.
-    await onLink({ action: "withdraw", ...(await openLink(ids.lea)) });
+    await interviewOf(await openLink(ids.lea)).withdraw();
     expect({
       recalled: await recalled(lea, marker),
       owed: await store.owedErasures({ person: ids.lea }),
@@ -265,7 +263,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
       personId: lea,
       reason: "person_erased",
     });
-    await onLink({ action: "withdraw", ...(await openLink(ids.lea)) });
+    await interviewOf(await openLink(ids.lea)).withdraw();
     expect({
       erased,
       owed: await onboardingStore(env).owedErasures({ person: ids.lea }),
@@ -311,22 +309,22 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     );
     await store.newStart(ids.max, { type: "system" });
     await eraseOwedOnboardingSources(env);
-    const secret = ((await store.linkOf(ids.max)) ?? "").split("#")[1] ?? "";
-    const { response: again } = await openLinkAs(
-      secret,
-      await signedInAs(wrong)
+    const again = await outcome(
+      interviewOf({ cookie: await signedInAs(wrong) }).open()
     );
-    const { response: his } = await openLinkAs(secret, await signedInAs(own));
+    const his = await outcome(
+      interviewOf({ cookie: await signedInAs(own) }).open()
+    );
     expect({
       theirs,
       after: await recalled(colleague, marker),
-      again: again.status,
-      his: his.status,
+      again,
+      his,
     }).toStrictEqual({
       theirs: [expect.stringContaining(marker)],
       after: [],
-      again: 404,
-      his: 200,
+      again: "interview.not_found",
+      his: "ok",
     });
   });
 
@@ -359,8 +357,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     )
       .bind(lea)
       .first<number | null>("completed_at");
-    const secret = ((await store.linkOf(ids.lea)) ?? "").split("#")[1] ?? "";
-    const reopened = await store.openLink(await sha256Hex(secret), {
+    const reopened = await store.openInterview({
       account: `other-${unique()}`,
       address,
     });
@@ -373,7 +370,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
       done: true,
       // Her own store erased whole holds nothing: its keys read `free`.
       kept: { shared: "erased", own: "free" },
-      reopened: "interview.link_invalid",
+      reopened: "interview.not_found",
       owed: [],
     });
   });
@@ -514,38 +511,28 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     // The right person opens the same link and says something of their
     // own, while the Brain fails every erasure: the wrong recipient's copy
     // is still owed one when they are erased.
-    const secret = ((await store.linkOf(ids.lea)) ?? "").split("#")[1] ?? "";
     const cookie = await signedInAs(right);
     const failing = erasuresFailing();
-    const first = await onLink({ action: "session", secret, cookie }, failing);
-    const { version } = z
-      .object({ version: z.number() })
-      .parse(await first.json());
+    const { version } = await interviewOf({ cookie }, failing).open();
     const own = `own${unique()}`;
     // They take part before anything they say is kept, as their page has them.
-    await participate({ secret, cookie });
-    await onLink(
-      {
-        action: "save",
-        secret,
-        cookie,
-        version,
-        progress: {
-          person: "progress",
-          told: false,
-          mode: "type",
-          lines: [{ from: "person", text: `I start with ${own}.` }],
-          facts: [],
-          phase: "you",
-          wants: "answer",
-          startedAt: Date.now(),
-          confirmed: 0,
-          adding: false,
-          addedAt: 0,
-        },
+    await participate({ cookie });
+    await interviewOf({ cookie }, failing).save({
+      version,
+      progress: {
+        person: "progress",
+        told: false,
+        mode: "type",
+        lines: [{ from: "person", text: `I start with ${own}.` }],
+        facts: [],
+        phase: "you",
+        wants: "answer",
+        startedAt: Date.now(),
+        confirmed: 0,
+        adding: false,
+        addedAt: 0,
       },
-      failing
-    );
+    });
     const owedThen = await store.owedErasures({ person: ids.lea });
     // Then the wrong recipient is erased.
     const admin = await signedInApi(idp, "admin");
@@ -556,21 +543,13 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     await admin.api.members.erase(wrong, name ?? "");
     await ageOwnErasure(wrong);
     await retryErasures(env);
-    const { response: reopened } = await openLinkAs(secret, cookie);
+    const reopened = await interviewOf({ cookie }).open();
     const { shared } = await keptIn(key, wrong);
-    const kept = z
-      .object({
-        progress: z.object({
-          lines: z.array(z.object({ text: z.string() })),
-        }),
-      })
-      .safeParse(await reopened.json());
     expect({
       owedThen: owedThen.flatMap((owed) =>
         owed.kind === "interview" ? [owed.account] : []
       ),
-      reopened: reopened.status,
-      theirs: kept.data?.progress.lines.map(({ text }) => text) ?? [],
+      theirs: reopened.progress?.lines.map(({ text }) => text) ?? [],
       wrongCopy: shared,
       area: await env.DB.prepare(
         "SELECT state FROM person_erasure_areas WHERE user_id = ? AND area = 'interview'"
@@ -579,7 +558,6 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
         .first<string>("state"),
     }).toStrictEqual({
       owedThen: [wrong],
-      reopened: 200,
       theirs: [`I start with ${own}.`],
       wrongCopy: "erased",
       area: "complete",
@@ -596,21 +574,18 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     await settled();
     const key = await interviewKeyOf(lea);
     // She deletes her interview while the Brain fails every erasure.
-    const answer = await onLink(
-      { action: "delete", ...(await openLink(ids.lea)) },
+    const said = await interviewOf(
+      await openLink(ids.lea),
       erasuresFailing()
-    );
-    const said = await answer.json();
+    ).delete();
     await settled();
     const { own } = await keptIn(key, lea);
     expect({
-      status: answer.status,
       removing: z.object({ removing: z.literal(true) }).safeParse(said).success,
       owed: await onboardingStore(env).owedErasures({ person: ids.lea }),
       kept: own,
       recalled: await recalled(lea, marker),
     }).toStrictEqual({
-      status: 200,
       removing: true,
       owed: [],
       kept: "erased",
@@ -630,15 +605,14 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     // (auth.ts): her interview moves to that account, and its copy there
     // waits for the clock's add, which is held in flight.
     const cookie = await signedInAs(`moved-${unique()}@acme.test`);
-    const moved = await accountOf({ secret: "", cookie });
+    const moved = await accountOf({ cookie });
     await onboardingStore(env).accountMoved(lea, moved);
     const held = holdingAdds((source) => source.startsWith("interview:"));
     const adding = addOwedInterviews(held.env);
     const key = await held.arrived;
     // She withdraws while that add is in flight, before her own store was
     // written with it: the withdrawal erases it, and the add lands after.
-    const { secret } = await openLink(ids.lea);
-    await onLink({ action: "withdraw", secret, cookie });
+    await interviewOf({ cookie }).withdraw();
     held.release();
     await adding;
     await settled();
@@ -808,7 +782,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
     // Pim, whom it rests on, withdraws. Core's clock erases it:
     // no recall, no listing, no version of it, as history or otherwise.
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     await eraseOwedOnboardingSources(env);
     const [claim] = listed;
     if (claim === undefined) {
@@ -1041,9 +1015,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
     const held = await heldIntake(ids);
-    // Rik, who backs none of them, takes back the one fact he approved:
-    // seven of the team are still interviewed, five behind the claim.
-    await agree(
+    // Rik, who backs none of them, takes back the one fact he approved
+    // (a fact taken out needs no approval): seven of the team are still
+    // interviewed, five behind the claim.
+    await saveAgreed(
       ids.rik,
       [{ ...fact("r1", "step", "Checks the queue at noon."), out: true }],
       1
@@ -1083,7 +1058,9 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       // Each waits on the Brain's work once its own transaction landed.
       let acting: Promise<unknown>;
       if (change === "withdraw" || change === "delete") {
-        acting = onLink({ action: change, ...(await openLink(ids.pim)) });
+        const interview = interviewOf(await openLink(ids.pim));
+        acting =
+          change === "withdraw" ? interview.withdraw() : interview.delete();
       } else if (change === "new_start") {
         acting = adminCommands().newStart(ids.pim);
       } else {
@@ -1174,7 +1151,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     const { ids, max } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
-    await onLink({ action: "withdraw", ...(await openLink(ids.rik)) });
+    await interviewOf(await openLink(ids.rik)).withdraw();
     await expect(recalled(max, "Zendesk", "claim")).resolves.toStrictEqual([
       zendeskClaim.text,
     ]);
@@ -1186,7 +1163,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await handOverNow();
     const before = await recalled(max, "Zendesk", "claim");
     // Pim backs the claim: four are left behind it, seven still told.
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     expect({ before, now: await readableBy(max) }).toStrictEqual({
       before: [zendeskClaim.text],
       now: { recalled: [], listed: [] },
@@ -1209,15 +1186,14 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await held.arrived;
     // Pim, who backs the claim, withdraws, and the request's own erasures
     // fail: what the Brain still has of it is the store's doing alone.
-    const answer = await onLink(
-      { action: "withdraw", ...(await openLink(ids.pim)) },
-      erasuresFailing()
+    const answer = await outcome(
+      interviewOf(await openLink(ids.pim), erasuresFailing()).withdraw()
     );
     held.release();
     const { items } = await reading;
     expect({
       before,
-      withdrew: answer.ok,
+      withdrew: answer === "ok",
       during: items
         .filter(({ source }) => source.producer === "claim")
         .map(({ text }) => text),
@@ -1320,10 +1296,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
         Date.now()
       );
     });
-    const refused = await onLink({ action: "withdraw", ...device });
+    const refused = await outcome(interviewOf(device).withdraw());
     const owed = await onboardingStore(env).owedErasures({ claims: true });
     const whileRestoring = {
-      ok: refused.ok,
+      ok: refused === "ok",
       owed: owed.some(
         (each) => each.kind === "claim" && each.team === ids.team
       ),
@@ -1333,10 +1309,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await runInDurableObject(shared, (_, state) => {
       state.storage.sql.exec("DELETE FROM restores WHERE export = ?", restore);
     });
-    const answer = await onLink({ action: "withdraw", ...device });
+    const answer = await outcome(interviewOf(device).withdraw());
     expect({
       whileRestoring,
-      withdrew: answer.ok,
+      withdrew: answer === "ok",
       after: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
       whileRestoring: { ok: false, owed: true, read: [zendeskClaim.text] },
@@ -1354,13 +1330,12 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await restartOnboarding();
     for (let call = 1; call < linkCallsPerMinute; call += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one call after another
-      await onLink({ action: "session", ...device });
+      await interviewOf(device).open();
     }
-    const answer = await onLink({ action: "withdraw", ...device });
+    const answer = await interviewOf(device).withdraw();
     expect({
-      withdrew: z
-        .object({ withdrawn: z.literal(true) })
-        .safeParse(await answer.json()).success,
+      withdrew: z.object({ withdrawn: z.literal(true) }).safeParse(answer)
+        .success,
       after: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({ withdrew: true, after: [] });
   });
@@ -1371,14 +1346,13 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await handOverNow();
     const before = await recalled(max, "Zendesk", "claim");
     const copy = await copyOfStore();
-    const answer = await onLink(
-      { action: "withdraw", ...(await openLink(ids.pim)) },
-      erasuresFailing()
+    const answer = await outcome(
+      interviewOf(await openLink(ids.pim), erasuresFailing()).withdraw()
     );
     await restoreStore(copy);
     expect({
       before,
-      withdrew: answer.ok,
+      withdrew: answer === "ok",
       afterRestore: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
       before: [zendeskClaim.text],
@@ -1411,15 +1385,14 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
     const before = await recalled(max, "Zendesk", "claim");
     // Pim backs it, and withdraws: four are left behind it.
-    const answer = await onLink({
-      action: "withdraw",
-      ...(await openLink(ids.pim)),
-    });
+    const answer = await outcome(
+      interviewOf(await openLink(ids.pim)).withdraw()
+    );
     const owed = await onboardingStore(env).owedErasures({ claims: true });
     const { shared } = await keptIn(`claim:${held.source}`, max);
     expect({
       before,
-      withdrew: answer.ok,
+      withdrew: answer === "ok",
       shared,
       owed: owed.some(({ source }) => source === held.source),
     }).toStrictEqual({
@@ -1503,10 +1476,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
         Date.now()
       );
     });
-    const refused = await saveAgreed(ids.pim, moved, 1);
+    const refused = await outcome(saveAgreed(ids.pim, moved, 1));
     const stillTold = await onboardingStore(env).drawInput(ids.pim);
     const whileRestoring = {
-      ok: refused.ok,
+      ok: refused === "ok",
       told: stillTold?.facts,
       read: await recalled(max, "Zendesk", "claim"),
     };
@@ -1532,7 +1505,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     expect({
       before,
       whileRestoring,
-      saved: saved.ok,
+      saved: saved.saved,
       atCommit,
       afterApproval,
       beforeIntake,
@@ -1570,9 +1543,9 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
         Date.now()
       );
     });
-    const refused = await onLink({ action: "withdraw", ...device });
+    const refused = await outcome(interviewOf(device).withdraw());
     const whileRestoring = {
-      ok: refused.ok,
+      ok: refused === "ok",
       withdrawn: await runInDurableObject(
         onboardingStore(env),
         (_, state) =>
@@ -1588,10 +1561,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await runInDurableObject(shared, (_, state) => {
       state.storage.sql.exec("DELETE FROM restores WHERE export = ?", restore);
     });
-    const answer = await onLink({ action: "withdraw", ...device });
+    const answer = await outcome(interviewOf(device).withdraw());
     expect({
       whileRestoring,
-      withdrew: answer.ok,
+      withdrew: answer === "ok",
       after: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
       whileRestoring: {
@@ -1613,11 +1586,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     // Pim backs the claim, and withdraws while the request's own erasures
     // all fail: four are left behind it. The claim was erased by the
     // withdrawal itself, before it committed; their interview is owed.
-    const answer = await onLink(
-      { action: "withdraw", ...(await openLink(ids.pim)) },
+    const said = await interviewOf(
+      await openLink(ids.pim),
       erasuresFailing()
-    );
-    const said = await answer.json();
+    ).withdraw();
     const store = onboardingStore(env);
     const owedThen = await store.owedErasures({
       person: ids.pim,
@@ -1625,20 +1597,13 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
     // Opened again, as a reload does: still being removed, until it is.
     const removingOf = async () => {
-      const opened = await onLink({
-        action: "session",
-        ...(await openLink(ids.pim)),
-      });
-      const { removing } = z
-        .object({ removing: z.boolean() })
-        .parse(await opened.json());
+      const { removing } = await interviewOf(await openLink(ids.pim)).open();
       return removing;
     };
     const reopened = await removingOf();
     await settled();
     const { own } = await keptIn(key, pim);
     expect({
-      status: answer.status,
       removing: z.object({ removing: z.literal(true) }).safeParse(said).success,
       reopened,
       reopenedAfter: await removingOf(),
@@ -1647,7 +1612,6 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       kept: own,
       claims: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
-      status: 200,
       removing: true,
       reopened: true,
       reopenedAfter: false,
@@ -1780,7 +1744,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       }
     );
     await eraseOwedOnboardingSources(erasuresFailing());
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     const owed = await onboardingStore(env).owedErasures();
     expect({
       owed: owed.some(

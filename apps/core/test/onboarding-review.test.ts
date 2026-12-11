@@ -16,8 +16,8 @@ import {
   answeringWith,
   approveAgreed,
   eachAloneInTheStore,
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   signedInAs,
 } from "./interview-link.ts";
@@ -109,19 +109,16 @@ const team = async () => {
 
 type Ids = Awaited<ReturnType<typeof team>>;
 
-/** Each person's link as their page holds it, once opened: signed in once. */
+/** Each person's interview as their page holds it, once opened: signed in once. */
 const devices = new Map<string, Device>();
 
-/** Someone's link, opened signed in as them the first time. */
+/** Someone's interview, opened signed in as them the first time. */
 const deviceOf = async (person: string): Promise<Device> => {
   const known = devices.get(person);
   if (known !== undefined) {
     return known;
   }
-  const link = await onboardingStore(env).linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: device } = await openLinkAs(
-    secret,
+  const { link: device } = await openedAs(
     await signedInAs(`${person}@acme.test`)
   );
   devices.set(person, device);
@@ -159,8 +156,9 @@ const agree = async (
   };
   // They take part before anything they say is kept, as their page has them.
   await participate(device);
-  const saved = await onLink({ action: "save", ...device, version, progress });
-  const { version: savedVersion }: InterviewSaved = await saved.json();
+  const { version: savedVersion }: InterviewSaved = await interviewOf(
+    device
+  ).save({ version, progress });
   await approveAgreed(device, agreed);
   return savedVersion;
 };
@@ -268,9 +266,10 @@ const checkedOf = async (work: string) =>
       .toArray()
   );
 
-/** Someone's `action` on their own link (`withdraw`, `delete`). */
-const onLinkOf = async (person: string, action: string) => {
-  await onLink({ action, ...(await deviceOf(person)) });
+/** Someone's `action` on their own interview (`withdraw`, `delete`). */
+const onLinkOf = async (person: string, action: "withdraw" | "delete") => {
+  const interview = interviewOf(await deviceOf(person));
+  await (action === "withdraw" ? interview.withdraw() : interview.delete());
 };
 
 // Between the intake's read and its write: while it checks who told

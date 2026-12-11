@@ -17,8 +17,8 @@ import {
   answering,
   approveAgreed,
   eachAloneInTheStore,
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   signedInAs,
 } from "./interview-link.ts";
@@ -57,15 +57,12 @@ const fact = (id: string, record: string): InterviewFact => ({
   share: "team",
 });
 
-/** Opens `person`'s link and saves their interview as agreed to, with `facts`. */
+/** Opens `person`'s interview and saves it as agreed to, with `facts`. */
 const agreeAs = async (
   person: string,
   facts: InterviewFact[]
 ): Promise<void> => {
-  const link = await onboardingStore(env).linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: device } = await openLinkAs(
-    secret,
+  const { link: device } = await openedAs(
     await signedInAs(`${person}@acme.test`)
   );
   const progress: InterviewProgress = {
@@ -83,7 +80,7 @@ const agreeAs = async (
   };
   // They take part before anything they say is kept, as their page has them.
   await participate(device);
-  await onLink({ action: "save", ...device, version: 0, progress });
+  await interviewOf(device).save({ version: 0, progress });
   await approveAgreed(device, facts);
 };
 

@@ -14,7 +14,7 @@ import {
   answering,
   answeringWith,
   eachAloneInTheStore,
-  onLink,
+  interviewOf,
 } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -908,13 +908,7 @@ describe(
       linkReplaced(ids.max);
       // The page learns where the interview stands now, as it does on a
       // version it didn't know.
-      const { version } = z
-        .object({ version: z.int() })
-        .parse(
-          await saveAgreed(ids.max, sharedLines("max")).then(
-            async (answer) => await answer.json()
-          )
-        );
+      const { version } = await saveAgreed(ids.max, sharedLines("max"));
       await agree(ids.max, sharedLines("max"), version);
       await drawAll(ticketsBy([ids.max]));
       await givenToBrain(billing.team);
@@ -946,12 +940,12 @@ describe(
       {
         way: "its teller withdraws",
         drop: async (ids) =>
-          await onLink({ action: "withdraw", ...(await openLink(ids.max)) }),
+          await interviewOf(await openLink(ids.max)).withdraw(),
       },
       {
         way: "its teller deletes their interview",
         drop: async (ids) =>
-          await onLink({ action: "delete", ...(await openLink(ids.max)) }),
+          await interviewOf(await openLink(ids.max)).delete(),
       },
       {
         way: "staff give its teller a new start",

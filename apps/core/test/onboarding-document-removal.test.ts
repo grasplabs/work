@@ -22,8 +22,8 @@ import {
   answeringWith as answeringWithRequests,
   approveAgreed,
   eachAloneInTheStore,
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   signedInAs,
 } from "./interview-link.ts";
@@ -163,12 +163,9 @@ const team = async ({ seven = false } = {}) => {
 
 type Ids = Awaited<ReturnType<typeof team>>;
 
-/** Someone's link opened signed in as them: its secret and the session. */
+/** Someone's interview opened signed in as them: the session. */
 const openLink = async (person: string) => {
-  const link = await onboardingStore(env).linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: device } = await openLinkAs(
-    secret,
+  const { link: device } = await openedAs(
     await signedInAs(`${person}@acme.test`)
   );
   return device;
@@ -206,13 +203,10 @@ const agree = async (
   };
   // They take part before anything they say is kept, as their page has them.
   await participate(link);
-  const response = await onLink({
-    action: "save",
-    ...link,
+  const saved: InterviewSaved = await interviewOf(link).save({
     version: 0,
     progress,
   });
-  const saved: InterviewSaved = await response.json();
   await approveAgreed(link, facts);
   return saved.version;
 };

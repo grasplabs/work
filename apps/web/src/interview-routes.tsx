@@ -8,30 +8,21 @@ import { TopError } from "./frame/top-error.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
 import { Actions, Page as Calm, Words } from "./interview/calm.tsx";
 import { Frame } from "./interview/frame.tsx";
+import { interviewsRoute } from "./interview/route.tsx";
 import { fromTheTop } from "./onboarding/field/poses.ts";
 import { useRouteErrorReason } from "./route-error-reason.ts";
 import { Route as rootRoute } from "./routes/__root.tsx";
-import { Route as interviewRoute } from "./routes/interview.tsx";
 
-// Someone's own interview (`/interview#<secret>`), loaded by main.tsx
-// without the rest of the app (boot-path.ts): the people who open it are
+// Someone's own interview (`/interviews`), loaded by main.tsx without the
+// rest of the app (lean-pages.ts `routesAt`): the people who open it are
 // employees, often on a phone, who see nothing of Grasp but this page.
 // The app's route tree (routeTree.gen.ts) imports what every route checks
 // before it loads, and much of the app comes with it; this tree holds the
-// root and the interview alone, wired as the generated one wires them.
-// The interview leads nowhere else in the app: signing in leaves for
-// core's sign-in and comes back here, and signing out loads the page anew.
+// root and the interview alone. The interview leads nowhere else in the
+// app: signing in leaves for core's sign-in and comes back here, and
+// signing out loads the page anew.
 
-// Where the interview sits under the root, set on its options as
-// routeTree.gen.ts sets it (the route's `update`, whose type leaves out
-// what only the generated tree sets).
-Object.assign(interviewRoute.options, {
-  id: "/interview",
-  path: "/interview",
-  getParentRoute: () => rootRoute,
-});
-
-const routeTree = rootRoute.addChildren([interviewRoute]);
+const routeTree = rootRoute.addChildren([interviewsRoute]);
 
 // Its own connection to core, as the app's: when the session ends, the
 // Apps' addresses forget what they kept and the page loads again, asking
@@ -66,10 +57,26 @@ const InterviewError = ({ error }: ErrorComponentProps) => {
   );
 };
 
+/** An address under the interview's page that is none of it, laid out as the interview's own notices. */
+const InterviewNotFound = () => {
+  const { t } = useLingui();
+  return (
+    <Frame pose={fromTheTop}>
+      <Calm>
+        <Words
+          line={t`The address may be wrong, or the page was moved or removed.`}
+          title={t`This page is not here`}
+        />
+      </Calm>
+    </Frame>
+  );
+};
+
 const router = createRouter({
   routeTree,
   context: { core },
   defaultErrorComponent: InterviewError,
+  defaultNotFoundComponent: InterviewNotFound,
 });
 
 /**

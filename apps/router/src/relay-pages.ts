@@ -2,8 +2,8 @@ import { strictTransportSecurity } from "@grasp-os/shared/http";
 
 /**
  * The limits' window, as `AUTH_RATE_LIMIT`, `INTERVIEW_RATE_LIMIT`,
- * `CHANNELS_RATE_LIMIT` and `WEBHOOK_RATE_LIMIT` all have it in
- * wrangler.jsonc.
+ * `VOICE_RATE_LIMIT`, `CHANNELS_RATE_LIMIT` and `WEBHOOK_RATE_LIMIT` all
+ * have it in wrangler.jsonc.
  */
 export const limitPeriodS = 60;
 

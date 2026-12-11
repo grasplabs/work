@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewProgress,
+  InterviewSaved,
+} from "@grasp-os/shared/interview-links";
+import type {
+  VoiceOpen,
+  VoiceSessionJoin,
+} from "@grasp-os/shared/interview-voice";
 import { i18n } from "@lingui/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,6 +23,7 @@ import {
 import { z } from "zod";
 
 import { agentSockets } from "./agent-socket.ts";
+import { leaveInterview } from "./api.ts";
 import {
   holdInterview,
   progressNow,
@@ -32,10 +40,15 @@ import {
 } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
+import {
+  coreFailing,
+  reachFakeInterview,
+  refusedWith,
+} from "./test-interview.ts";
 import type { LoopWords } from "./words.ts";
 
-// The interview as it runs (loop.ts), against core faked as `fetch`
-// answers it. No conversation with the agent is joined here: what is
+// The interview as it runs (loop.ts), against core's interview faked
+// (test-interview.ts). No conversation with the agent is joined here: what is
 // tried is what the page does around one. When core opens none, the page
 // says why, as core said it, offers to try again only where that can
 // help, and asks for nothing else in its place. One kept at the old
@@ -111,9 +124,8 @@ const reading: InterviewProgress = {
   wants: "readback",
 };
 
-/** What the page asked of the live conversation's endpoint, as far as it is read here. */
-const voiceAsked = z.looseObject({ action: z.string() });
-type VoiceAsked = z.output<typeof voiceAsked>;
+/** How core answers the page's asking to open a conversation: one to join, or why not. */
+type VoiceAnswer = (asked: VoiceOpen) => VoiceSessionJoin | Error;
 
 let root: Root | undefined;
 
@@ -149,54 +161,61 @@ const doing = async (what: () => void, ms = 0): Promise<void> => {
 };
 
 /** Core keeping each save. */
-const keeping = (version: number): Response =>
-  Response.json({ saved: true, version });
+const keeping = (version: number): InterviewSaved => ({ saved: true, version });
+
+/** What `answer` holds, or thrown, as core refuses. */
+const answered = <T,>(answer: T | Error): T => {
+  if (answer instanceof Error) {
+    throw answer;
+  }
+  return answer;
+};
 
 /**
- * The interview running from `progress`, on a core whose live
- * conversation endpoint answers each request as `voice` says, and that
- * answers each save as `saved` does: every request it got, and every
- * other address asked.
+ * The interview running from `progress`, on a core that answers each
+ * opening of a live conversation as `voice` says, and each save as
+ * `saved` does: the event of each opening it was asked for, and every
+ * address asked besides core's interview.
  */
 const running = async (
   progress: InterviewProgress,
-  voice: (asked: VoiceAsked) => Response,
-  saved: (version: number) => Response = keeping
+  voice: VoiceAnswer,
+  saved: (version: number) => InterviewSaved | Error = keeping
 ) => {
-  const asked: VoiceAsked[] = [];
+  const asked: { event: VoiceOpen["event"] }[] = [];
   const others: string[] = [];
   let version = 1;
   vi.stubGlobal(
     "fetch",
-    vi.fn<typeof fetch>(async (input, init) => {
+    vi.fn<typeof fetch>(async (input) => {
       const url = new URL(
         input instanceof Request ? input.url : input,
         "https://acme.test"
       );
-      const body: unknown = JSON.parse(
-        typeof init?.body === "string" ? init.body : "{}"
-      );
-      if (url.pathname === "/api/interview/voice") {
-        const request = voiceAsked.parse(body);
-        asked.push(request);
-        return await Promise.resolve(voice(request));
-      }
-      if (url.pathname === "/api/interview") {
-        const { action } = voiceAsked.parse(body);
-        version += 1;
-        return action === "approve"
-          ? Response.json({
-              approved: true,
-              receipt: "receipt",
-              at: "2026-11-26T10:00:00Z",
-            })
-          : saved(version);
-      }
       others.push(url.pathname);
-      return new Response(null, { status: 404 });
+      return await Promise.resolve(new Response(null, { status: 404 }));
     })
   );
-  holdInterview({ secret: "s".repeat(43), kind: "own", version: 1, progress });
+  reachFakeInterview({
+    openVoice: async (open) => {
+      asked.push({ event: open.event });
+      return answered(await Promise.resolve(voice(open)));
+    },
+    closeVoice: async () => {
+      await Promise.resolve();
+    },
+    save: async () => {
+      version += 1;
+      return answered(await Promise.resolve(saved(version)));
+    },
+    approve: async () =>
+      await Promise.resolve({
+        approved: true as const,
+        receipt: "receipt",
+        at: "2026-11-26T10:00:00Z",
+      }),
+  });
+  holdInterview({ kind: "own", version: 1, progress });
   const mount = document.createElement("div");
   document.body.append(mount);
   root = createRoot(mount);
@@ -211,17 +230,14 @@ const running = async (
   return { asked, others };
 };
 
-/** Core opening a typed conversation with the agent, and taking its close. */
-const opening = (asked: VoiceAsked): Response =>
-  asked.action === "open"
-    ? Response.json({
-        signedUrl:
-          "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
-        location: "eu-residency",
-        context: "You are talking with Tim.",
-        pass: "pass",
-      })
-    : new Response(null, { status: 204 });
+/** Core opening a typed conversation with the agent. */
+const opening = (): VoiceSessionJoin => ({
+  signedUrl:
+    "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+  location: "eu-residency",
+  context: "You are talking with Tim.",
+  pass: "pass",
+});
 
 /** His summary, as he says it without going to it first: long, naming itself one, asking whether it is right. */
 const summaryLine = `Based on our conversation, I made a summary. ${"You check every invoice, then it waits two days for approval. ".repeat(5)}Does that sound right?`;
@@ -255,10 +271,6 @@ const typedTo = (heard: readonly { type: string }[]): string[] =>
     return typed.success ? [typed.data.text] : [];
   });
 
-/** Why core opened no conversation, as its voice endpoint says it. */
-const refusal = (error: string, status: number, code?: string): Response =>
-  Response.json({ error, status, code }, { status });
-
 describe("the interview as it runs", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -278,6 +290,7 @@ describe("the interview as it runs", () => {
     });
     root = undefined;
     releaseInterview();
+    leaveInterview();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     document.body.replaceChildren();
@@ -287,16 +300,16 @@ describe("the interview as it runs", () => {
     const spent =
       "That is as long as the interview can run today. Come back tomorrow to go on.";
     const { asked, others } = await running(starting, () =>
-      refusal(spent, 429)
+      refusedWith("interview.voice_spent")
     );
     expect({
-      asked: asked.map(({ action, event }) => ({ action, event })),
+      asked,
       trouble: seen().trouble,
       doing: seen().doing,
       // Nothing else is asked in its place.
       others,
     }).toStrictEqual({
-      asked: [{ action: "open", event: "start" }],
+      asked: [{ event: "start" }],
       trouble: { message: spent, again: false },
       doing: "idle",
       others: [],
@@ -305,37 +318,32 @@ describe("the interview as it runs", () => {
 
   it("offers to try again when the conversation could not start, and opens it again when they do", async () => {
     const { asked } = await running(starting, () =>
-      refusal("The interview could not start. Try again.", 503)
+      refusedWith("interview.voice_not_started")
     );
     const first = seen().trouble;
     await doing(goOn);
     expect({
       first,
-      asked: asked.map(({ action, event }) => ({ action, event })),
+      asked,
       still: seen().trouble?.again,
     }).toStrictEqual({
       first: {
         message: "The interview could not start. Try again.",
         again: true,
       },
-      asked: [
-        { action: "open", event: "start" },
-        { action: "open", event: "start" },
-      ],
+      asked: [{ event: "start" }, { event: "start" }],
       still: true,
     });
   });
 
   it("opens the conversation again for one kept at the old read-back, to sum it up there, with no second summary of its own", async () => {
-    const { asked, others } = await running(reading, () =>
-      refusal("The interview could not start. Try again.", 503)
-    );
+    const { asked, others } = await running(reading, () => coreFailing());
     expect({
-      asked: asked.map(({ action, event }) => ({ action, event })),
+      asked,
       wants: progressNow().wants,
       others,
     }).toStrictEqual({
-      asked: [{ action: "open", event: "resume" }],
+      asked: [{ event: "resume" }],
       wants: "answer",
       others: [],
     });
@@ -345,7 +353,7 @@ describe("the interview as it runs", () => {
     const closing =
       "Your last conversation is still closing. Try again in a minute.";
     const { asked } = await running(starting, () =>
-      refusal(closing, 503, "interview.voice_closing")
+      refusedWith("interview.voice_closing")
     );
     const quiet = { asked: asked.length, trouble: seen().trouble };
     await doing(() => {
@@ -364,16 +372,7 @@ describe("the interview as it runs", () => {
 
   it("stops the conversation and says why once core refuses for good to keep what is said", async () => {
     const agents = agentSockets();
-    await running(starting, opening, () =>
-      Response.json(
-        {
-          error: "The interviews are paused.",
-          status: 403,
-          code: "interview.paused",
-        },
-        { status: 403 }
-      )
-    );
+    await running(starting, opening, () => refusedWith("interview.paused"));
     await joinedTo(agents);
     const joined = agents.length;
     await doing(() => {
@@ -454,19 +453,13 @@ describe("the interview as it runs", () => {
   it("holds one conversation when they press Try again while it opens again by itself after a drop", async () => {
     const agents = agentSockets();
     let opens = 0;
-    await running(starting, (asked) => {
-      if (asked.action === "open") {
-        opens += 1;
-        // The one before is still closing, a moment, as it opens again by itself.
-        if (opens === 2) {
-          return refusal(
-            "Your last conversation is still closing.",
-            503,
-            "interview.voice_closing"
-          );
-        }
+    await running(starting, () => {
+      opens += 1;
+      // The one before is still closing, a moment, as it opens again by itself.
+      if (opens === 2) {
+        return refusedWith("interview.voice_closing");
       }
-      return opening(asked);
+      return opening();
     });
     await joinedTo(agents);
     await doing(() => {

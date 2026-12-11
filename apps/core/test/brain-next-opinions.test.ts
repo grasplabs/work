@@ -23,9 +23,8 @@ import {
   answeringWith,
   approveAgreed,
   eachAloneInTheStore,
+  interviewOf,
   noRegionsOwed,
-  onLink,
-  openLinkAs,
   participate,
 } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -38,7 +37,7 @@ import {
   openLink,
   saveAgreed,
 } from "./onboarding-team.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // The company's opinions from the interviews (GRA-1987, rule 2): what
 // people left only counted anonymously stands once five across the
@@ -790,19 +789,19 @@ describe(
       const before = await opinionsRecalled(reader, "invoices");
       const device = await openLink(backers[0] ?? "");
       const undo = await restoring();
-      const refused = await onLink({ action: "withdraw", ...device });
+      const refused = await outcome(interviewOf(device).withdraw());
       const whileRestoring = {
-        ok: refused.ok,
+        ok: refused === "ok",
         read: await recalledCount(reader, "invoices"),
         page: await pageOpinions(),
       };
       await undo();
-      const withdrawn = await onLink({ action: "withdraw", ...device });
+      const withdrawn = await outcome(interviewOf(device).withdraw());
       // Read the moment the withdrawal answers, before core's clock.
       expect({
         before: before.length,
         whileRestoring,
-        withdrew: withdrawn.ok,
+        withdrew: withdrawn === "ok",
         after: await opinionsRecalled(reader, "invoices"),
         page: await pageOpinions(),
       }).toStrictEqual({
@@ -831,7 +830,7 @@ describe(
       await approveAgreed(await openLink(mover), moved);
       expect({
         before: before.length,
-        saved: saved.ok,
+        saved: saved.saved,
         atCommit,
         page: await pageOpinions(),
       }).toStrictEqual({ before: 1, saved: true, atCommit: [], page: [] });
@@ -1005,14 +1004,13 @@ describe(
         await handOverNow();
         const leaving = backers[0] ?? "";
         const before = await backerCount();
-        const withdrew = await onLink({
-          action: "withdraw",
-          ...(await openLink(leaving)),
-        });
+        const withdrew = await outcome(
+          interviewOf(await openLink(leaving)).withdraw()
+        );
         const after = await backersOf(invoices.text);
         expect({
           before,
-          withdrew: withdrew.ok,
+          withdrew: withdrew === "ok",
           page: await pageOpinions(),
           after: after.length,
           theirs: await rowsNaming(leaving),
@@ -1108,8 +1106,9 @@ describe(
             dataOf(requests.at(-1), "views") !== undefined
           ) {
             const kept = [sharedInvoice(), said("v2", "meeting")];
-            const saved = await saveAgreed(racer, kept, 1);
-            moved = saved.ok;
+            moved = await saveAgreed(racer, kept, 1)
+              .then(({ saved }) => saved)
+              .catch(() => false);
             await approveAgreed(await openLink(racer), kept);
           }
           return invoicesModel(requests);
@@ -1145,7 +1144,7 @@ describe(
       {
         way: "their delete",
         erase: async (person) => {
-          await onLink({ action: "delete", ...(await openLink(person)) });
+          await interviewOf(await openLink(person)).delete();
         },
       },
       {
@@ -1225,14 +1224,14 @@ describe(
         undo: async (person) => {
           await onboardingStore(env).newStart(person, by);
           const device = await openLink(person);
-          await openLinkAs(device.secret, device.cookie);
+          await interviewOf(device).open();
           // They take part again before anything they say is kept.
           await participate(device);
           const line = [said("v1", "invoice")];
           const saved = await saveAgreed(person, line, 2);
-          if (!saved.ok) {
+          if (!saved.saved) {
             throw new Error(
-              `The save after a new start: ${await saved.text()}`
+              `The save after a new start: ${JSON.stringify(saved)}`
             );
           }
           await approveAgreed(device, line);

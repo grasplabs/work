@@ -61,7 +61,7 @@ const eachPage = async () =>
 
 const interviewWith = async (setting: string) =>
   policyOf(
-    await routedIn({ ...env, PLATFORM_AI_USUAL_HOSTS: setting }, "/interview")
+    await routedIn({ ...env, PLATFORM_AI_USUAL_HOSTS: setting }, "/interviews")
   ).get("connect-src");
 
 describe("security headers on the frontend", () => {
@@ -121,12 +121,15 @@ describe("security headers on the frontend", () => {
 
   it("lets the interview page alone reach its voice conversation, at ElevenLabs's EU residency hosts alone", async () => {
     const interview = await Promise.all(
-      ["/interview", "/Interview/", "/interview?lang=nl"].map(
-        async (path) => await routed(path)
-      )
+      [
+        "/interviews",
+        "/Interviews/",
+        "/interviews?lang=nl",
+        "/interviews/later",
+      ].map(async (path) => await routed(path))
     );
     const elsewhere = await Promise.all(
-      ["/interviews", "/interview/other", "/apps/interview"].map(
+      ["/interview", "/interviewsother", "/apps/interviews"].map(
         async (path) => await routed(path)
       )
     );
@@ -145,7 +148,7 @@ describe("security headers on the frontend", () => {
 
   it("lets the interview page alone reach ElevenLabs's usual hosts, whatever the deployment's setting", async () => {
     // Pages whose policy no setting changes.
-    const others = [...pages, "/interviews"];
+    const others = [...pages, "/interview"];
     const othersWith = async (setting: string) =>
       await Promise.all(
         others.map(async (path) => {

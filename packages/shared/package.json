@@ -212,6 +212,7 @@
     "./page-limits": "./src/page-limits.ts",
     "./sealed-builds": "./src/sealed-builds.ts",
     "./page-port": "./src/page-port.ts",
+    "./page-paths": "./src/page-paths.ts",
     "./pages": "./src/pages.ts",
     "./shared-runs": "./src/shared-runs.ts",
     "./sign-in": "./src/sign-in.ts",

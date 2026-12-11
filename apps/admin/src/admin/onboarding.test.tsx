@@ -209,9 +209,7 @@ describe("an organization's onboarding in the admin", () => {
       // What was agreed is the Contract's; the leads and the interviews are Interviews'.
       elsewhere: [
         stepOf(html, "Agreed").includes(`href="${base}/details?tab=contract"`),
-        stepOf(html, "Team leads").includes(
-          `href="${base}/interviews?tab=people"`
-        ),
+        stepOf(html, "Team leads").includes(`href="${base}/interviews/people"`),
         stepOf(html, "Interviews").includes(`href="${base}/interviews"`),
       ],
       // The others open themselves underneath.

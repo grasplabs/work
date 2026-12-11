@@ -1,3 +1,5 @@
+import type { InterviewCall } from "@grasp-os/shared/voice";
+
 import type { Locale } from "../i18n.ts";
 import { hearRecording } from "./api.ts";
 import { openLiveLine } from "./live-line.ts";
@@ -31,8 +33,8 @@ import { joined, resampler, transcriptionRate } from "./pcm.ts";
 export interface EarOptions {
   /** The language spoken. */
   locale: Locale;
-  /** The interview link it listens for: the live line and the recordings go by it. */
-  link: { secret: string };
+  /** The interview it listens for: the live line and the recordings go by it. */
+  interview: InterviewCall;
   /** How long a silence ends a stretch, in ms, asked every moment: it can change while they talk. `pauseMs` without it. */
   pause?: () => number;
   /**
@@ -63,7 +65,7 @@ export type EarEvent =
       text: string;
       via: "live" | "recording";
     }
-  /** A closed stretch couldn't be written down: it failed, or the link heard all it may today. */
+  /** A closed stretch couldn't be written down: it failed, or the interview heard all it may today. */
   | { type: "unheard"; stretch: number; reason: "failed" | "limited" }
   /** The live line came up or went down; meanwhile stretches are written down from their recordings. */
   | { type: "line"; live: boolean }
@@ -220,7 +222,7 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
   } | null = null;
   const line: LiveLine = openLiveLine({
     locale: options.locale,
-    link: options.link,
+    interview: options.interview,
     onPartial: (text) => {
       if (stretch.live && stretch.talking) {
         tell({ type: "partial", stretch: stretch.number, text });
@@ -288,7 +290,7 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
       return;
     }
     const heard = await hearRecording({
-      ...options.link,
+      ...options.interview,
       locale: options.locale,
       audio: blob,
       seconds: (closing.ended - closing.began) / 1000,

@@ -1,0 +1,64 @@
+import { requestErrors } from "@grasp-os/shared/errors";
+import { interviewErrors } from "@grasp-os/shared/interview-links";
+
+import { errorResponse } from "../errors.ts";
+import type { NoCaller } from "./interview-caller.ts";
+import type { LinkRefusal } from "./store.ts";
+
+// What the interview's plain routes answer: a recording written down
+// (hear.ts), a line said (speech.ts) and its live transcription
+// (transcription.ts). Everything else of an interview goes over core's
+// connection (interview-rpc.ts).
+
+/** The HTTP status of each refusal. */
+const statusFor: Record<LinkRefusal | "interview.sign_in", number> = {
+  "interview.not_found": 404,
+  "interview.sign_in": 401,
+  "interview.not_yet": 403,
+  "interview.paused": 423,
+  "interview.closed": 410,
+  "interview.deleted": 410,
+  "interview.limited": 429,
+  "interview.invalid": 400,
+  "interview.not_participating": 403,
+  "interview.notice_changed": 409,
+  "interview.withdrawn": 410,
+  "interview.finished": 409,
+  "interview.no_address": 409,
+  "interview.no_mail": 409,
+};
+
+/** Every answer of an interview's: never a referrer, never kept by a cache. */
+export const interviewHeaders = {
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+} as const;
+
+/** `response`, with `interviewHeaders`. */
+const withInterviewHeaders = (response: Response): Response => {
+  for (const [name, value] of Object.entries(interviewHeaders)) {
+    response.headers.set(name, value);
+  }
+  return response;
+};
+
+/** Why someone's interview refused a request, as its answer. */
+export const interviewRefusal = (
+  code: LinkRefusal | "interview.sign_in",
+  requestId: string
+): Response =>
+  withInterviewHeaders(
+    errorResponse(statusFor[code], interviewErrors.create(code), requestId)
+  );
+
+/**
+ * The answer to a request that names nobody who may open an interview
+ * (interview-caller.ts): one another site sent is forbidden; one with no
+ * session of the company's sign-in is asked to sign in.
+ */
+export const noCallerRefusal = (why: NoCaller, requestId: string): Response =>
+  why === "sign_in"
+    ? interviewRefusal("interview.sign_in", requestId)
+    : withInterviewHeaders(
+        errorResponse(403, requestErrors.create("request.forbidden"), requestId)
+      );

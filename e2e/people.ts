@@ -468,11 +468,15 @@ const openingTransport = (opening: Promise<WebSocket>): RpcTransport => {
   };
 };
 
-/** The person's API over `/rpc`, from Node, as their browser would open it. */
-export const apiOf = (person: Pick<Person, "cookie">) => {
-  const core = new RpcSession<CoreApi>(
+/** Core's API over `/rpc` with the person's session, from Node, as their browser would open it. */
+export const coreOf = (person: Pick<Person, "cookie">) =>
+  new RpcSession<CoreApi>(
     openingTransport(openRpcSocket(person))
   ).getRemoteMain();
+
+/** The person's API over `/rpc`, from Node, as their browser would open it. */
+export const apiOf = (person: Pick<Person, "cookie">) => {
+  const core = coreOf(person);
   return { core, api: core.authenticate() };
 };
 

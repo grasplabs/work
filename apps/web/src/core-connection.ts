@@ -22,7 +22,6 @@ import {
   withTimeout,
 } from "./core.ts";
 import type { Session } from "./core.ts";
-import { forgetKeptWhileSigningIn } from "./interview/signing-in.ts";
 import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
@@ -50,11 +49,10 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 //   anyone else's, unless it merely ran out, when it stays for them to
 //   find once they sign in again; a sign-in keeps only the signed-in
 //   person's (as every connection answers; the
-//   interview's page, which opens none, forgets everyone's as it is back
-//   from signing in: interview/api.ts `linkSecret`, and so does the
+//   interview's page forgets everyone's as it leaves to sign in: interview/route.tsx `SignIn`, and so does the
 //   sign-in page for a session that is no member's: routes/sign-in.tsx).
-// - The rest (open chats, a chat link or an interview link this tab
-//   kept for a sign-in, which Apps they made or closed a notice of): gone
+// - The rest (open chats, a chat link this tab kept for a sign-in, which
+//   Apps they made or closed a notice of): gone
 //   however the session ends, ran out too.
 //
 // A page whose session ended (`end`) forgets at once, before anything it
@@ -73,8 +71,8 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
  * Forgets what a page left signed out forgets of whoever was signed in:
  * their open chats and which Apps they made or closed a notice of. Not
  * what they typed and didn't send (`forgetTyped`), nor what the tab
- * keeps for a sign-in under way (a chat link, an interview's link), which
- * the next sign-in needs.
+ * keeps for a sign-in under way (a chat link), which the next sign-in
+ * needs.
  */
 const forgetSignedOut = (): void => {
   forgetActiveChats();
@@ -105,7 +103,6 @@ const forgetEnded = (
 ): void => {
   forgetSignedOut();
   forgetChatLink();
-  forgetKeptWhileSigningIn();
   if (signingOut) {
     forgetTyped();
   } else if (why !== "expired" && person !== undefined) {

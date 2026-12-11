@@ -6,6 +6,7 @@ import type {
   CampaignTeam,
 } from "@grasp-os/shared/onboarding-campaign";
 import { noContext } from "@grasp-os/shared/onboarding-context";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -21,10 +22,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
-import { Route } from "../routes/_shell.settings.interviews.tsx";
+import { Route } from "../routes/_shell.brain.interviews.tsx";
 import { untilShown } from "../test-dom.ts";
 
-// Settings › Interviews, on what core answers the company's admin
+// Brain › Interviews, on what core answers the company's admin
 // (`onboarding.campaign`, `links` and `view`): where the interviews stand,
 // per team in numbers, and what the admin does from here: a
 // reminder to the teams ticked, a corrected address, a link marked as
@@ -147,7 +148,7 @@ const link = (
   name,
   team: "Sales",
   email: `${person}@acme.test`,
-  path: `/interview/${person}#secret`,
+  path: interviewPagePath,
   // Emailed by Grasp, unless a test says it went out without mail.
   fresh: false,
   mailFailed: false,
@@ -189,10 +190,10 @@ const settled = async (): Promise<void> => {
 };
 
 /**
- * The section, on a core that answers from `fake`, its reads once
- * `answered` resolves. Until core answers, the section stands as its
+ * The page, on a core that answers from `fake`, its reads once
+ * `answered` resolves. Until core answers, the page stands as its
  * route's pending view, which shows at once (`defaultPendingMs` 0).
- * `loaded` ends once the section is read.
+ * `loaded` ends once the page is read.
  */
 const opened = (
   fake: Fake,
@@ -259,8 +260,8 @@ const opened = (
     beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
   });
   const pageAt = {
-    id: "/settings/interviews",
-    path: "/settings/interviews",
+    id: "/brain/interviews",
+    path: "/brain/interviews",
     getParentRoute: () => shell,
   };
   // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
@@ -268,7 +269,7 @@ const opened = (
   const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page])]),
-    history: createMemoryHistory({ initialEntries: ["/settings/interviews"] }),
+    history: createMemoryHistory({ initialEntries: ["/brain/interviews"] }),
     context: { core },
     defaultPendingMs: 0,
     defaultPendingMinMs: 0,
@@ -285,7 +286,7 @@ const opened = (
     );
     loaded = router.load();
   });
-  /** The section read again, as the route does after a change: once it has. */
+  /** The page read again, as the route does after a change: once it has. */
   const readAgain = async (): Promise<boolean> => {
     const resolved = Promise.withResolvers<boolean>();
     const stop = router.subscribe("onResolved", () => {
@@ -297,7 +298,7 @@ const opened = (
   return { loaded, router, readAgain };
 };
 
-/** The section on a core that answers from `fake`, once read. */
+/** The page on a core that answers from `fake`, once read. */
 const shown = async (fake: Fake): Promise<void> => {
   const { loaded } = opened(fake);
   await act(async () => {
@@ -461,7 +462,7 @@ const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
   };
 };
 
-describe("Settings › Interviews", () => {
+describe("Brain › Interviews", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -473,7 +474,7 @@ describe("Settings › Interviews", () => {
   it("stands as its figures' skeleton until core answers, then says where the interviews stand", async () => {
     const { promise: answered, resolve } = Promise.withResolvers<boolean>();
     const { loaded, router } = opened(fakeOf(), answered);
-    // The section's skeleton, as it shows: the router waits for its reads.
+    // The page's skeleton, as it shows: the router waits for its reads.
     await untilShown('[aria-busy="true"]');
     const waiting = {
       figures: pageText().includes("Colleagues talked"),

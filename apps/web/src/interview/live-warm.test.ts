@@ -7,13 +7,13 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { z } from "zod";
 
 import { agentSockets } from "./agent-socket.ts";
 import type { AgentSide } from "./agent-socket.ts";
 import type * as LiveModule from "./live.ts";
 import type { Live, LiveHandlers } from "./live.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
+import type * as TestInterview from "./test-interview.ts";
 
 // A conversation's opening asked of core ahead (live.ts `warmLive`), as
 // they press "I'm ready" at the guide's end, and taken as the page joins it
@@ -23,14 +23,15 @@ import { agentSdkLoaded } from "./test-agent-sdk.ts";
 // - Core asked again as the page joins, so pressing "I'm ready" still waits
 //   for core and ElevenLabs.
 // - An opening taken twice, or one asked for another conversation (another
-//   language, another link) taken for this one.
+//   language) taken for this one.
 // - One taken past its time, when its token may no longer join.
 // - One let go of without telling core, so it holds the minutes it took.
 // - Asked again after one was let go of, each holding a conversation's
-//   minutes against the link's day, so its next conversation is refused.
-// - Another conversation opened on the link while the one let go of is
-//   still held there, core not yet told: refused as one held elsewhere
-//   (409 `interview.voice_elsewhere`).
+//   minutes against the interview's day, so its next conversation is
+//   refused.
+// - Another conversation opened while the one let go of is still held,
+//   core not yet told: refused as one held elsewhere
+//   (`interview.voice_elsewhere`).
 // Each test loads live.ts afresh: what it holds lives as long as the page.
 // Each also leaves nothing behind, passed or failed: what it joined is
 // closed and what it asked ahead let go of after it, its timers run out on
@@ -44,9 +45,7 @@ await Promise.all([import("./live.ts"), agentSdkLoaded()]);
 
 /** What opens a conversation, as the loop asks for it. */
 const request = {
-  action: "open" as const,
   event: "start" as const,
-  secret: "s".repeat(43),
   locale: "en" as const,
   facts: [],
   phase: "open" as const,
@@ -55,59 +54,50 @@ const request = {
   before: [],
 };
 
-const bodySchema = z.looseObject({
-  action: z.string(),
-  locale: z.string().optional(),
-  pass: z.string().optional(),
-});
+/**
+ * The fake of core's interview, loaded beside this test's live.ts
+ * (`beforeEach`), so it reaches the interview through that page's own
+ * api.ts.
+ */
+let testing: typeof TestInterview;
 
 /** What the page asked core, in turn: opens and closes, with what tells them apart. */
 let posted: {
-  action: string;
+  action: "open" | "close";
   locale?: string | undefined;
   pass?: string | undefined;
-  keepalive: boolean;
 }[] = [];
 
 /**
- * Core as faked: each conversation it opens told apart by its pass and
- * context. What `held` names (`open 1`, `close 1`: the action, and which
- * of them) is answered only once its promise settles.
+ * Core's interview as faked, reached through this test's own api.ts
+ * (`testing`): each conversation it opens told apart by its pass and
+ * context. What `held` names (`open 1`, `close 1`: the call, and which of
+ * them) is answered only once its promise settles.
  */
 const core = (held: Record<string, Promise<unknown>> = {}) => {
   posted = [];
   let opens = 0;
   let closes = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof fetch>(async (_input, init) => {
-      const body = bodySchema.parse(
-        JSON.parse(typeof init?.body === "string" ? init.body : "{}")
-      );
-      posted.push({
-        action: body.action,
-        ...(body.locale === undefined ? {} : { locale: body.locale }),
-        ...(body.pass === undefined ? {} : { pass: body.pass }),
-        keepalive: init?.keepalive === true,
-      });
-      if (body.action !== "open") {
-        closes += 1;
-        await held[`${body.action} ${closes}`];
-        return await Promise.resolve(new Response(null, { status: 204 }));
-      }
+  testing.reachFakeInterview({
+    openVoice: async ({ locale }) => {
+      posted.push({ action: "open", locale });
       opens += 1;
-      await held[`open ${opens}`];
-      return await Promise.resolve(
-        Response.json({
-          signedUrl:
-            "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
-          location: "eu-residency",
-          context: `Opened ${opens}.`,
-          pass: `pass-${opens}`,
-        })
-      );
-    })
-  );
+      const count = opens;
+      await held[`open ${count}`];
+      return {
+        signedUrl:
+          "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+        location: "eu-residency",
+        context: `Opened ${count}.`,
+        pass: `pass-${count}`,
+      };
+    },
+    closeVoice: async (pass) => {
+      posted.push({ action: "close", pass });
+      closes += 1;
+      await held[`close ${closes}`];
+    },
+  });
 };
 
 /** What the conversation told the page: these tests look at core and the socket instead. */
@@ -183,7 +173,11 @@ describe("a conversation's opening asked ahead", () => {
   // it went on unseen once it loaded, asking the next test's core.
   beforeEach(async () => {
     vi.resetModules();
-    [page] = await Promise.all([import("./live.ts"), agentSdkLoaded()]);
+    [page, testing] = await Promise.all([
+      import("./live.ts"),
+      import("./test-interview.ts"),
+      agentSdkLoaded(),
+    ]);
     // Every clock live.ts reads, its 5 s watch for quiet included: none
     // runs on real time beside the test's.
     vi.useFakeTimers({
@@ -213,6 +207,8 @@ describe("a conversation's opening asked ahead", () => {
     );
     page.forgetWarmLive();
     await vi.runOnlyPendingTimersAsync();
+    const { leaveInterview } = await import("./api.ts");
+    leaveInterview();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -235,7 +231,7 @@ describe("a conversation's opening asked ahead", () => {
     }).toStrictEqual({
       askedAhead: 1,
       joined: true,
-      posted: [{ action: "open", locale: "en", keepalive: false }],
+      posted: [{ action: "open", locale: "en" }],
       openedWith: "Opened 1.",
     });
   });
@@ -269,9 +265,9 @@ describe("a conversation's opening asked ahead", () => {
       openedWith: openedWith(sides[0]),
     }).toStrictEqual({
       posted: [
-        { action: "open", locale: "en", keepalive: false },
-        { action: "close", pass: "pass-1", keepalive: true },
-        { action: "open", locale: "nl", keepalive: false },
+        { action: "open", locale: "en" },
+        { action: "close", pass: "pass-1" },
+        { action: "open", locale: "nl" },
       ],
       openedWith: "Opened 2.",
     });
@@ -349,21 +345,17 @@ describe("a conversation's opening asked ahead", () => {
     });
   });
 
-  it("is let go of as the page goes, core told, and never asked ahead again on that link", async () => {
+  it("is let go of as the page goes, core told, and never asked ahead again on the page", async () => {
     page.warmLive(request, true);
     await settled();
     window.dispatchEvent(new Event("pagehide"));
     await settled();
     page.warmLive({ ...request, locale: "nl" }, true);
     await settled();
-    // Another link's is asked for as before.
-    page.warmLive({ ...request, secret: "t".repeat(43) }, true);
-    await settled();
 
     expect(posted).toStrictEqual([
-      { action: "open", locale: "en", keepalive: false },
-      { action: "close", pass: "pass-1", keepalive: true },
-      { action: "open", locale: "en", keepalive: false },
+      { action: "open", locale: "en" },
+      { action: "close", pass: "pass-1" },
     ]);
   });
 });

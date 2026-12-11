@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewProgress,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -25,15 +28,16 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import type { OpenSession } from "./api.ts";
+import { leaveInterview } from "./api.ts";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { noteFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
+import { coreFailing, reachFakeInterview } from "./test-interview.ts";
 
-// The interview page in its live conversation: core faked as `fetch`
-// answers it, and ElevenLabs faked at its conversation's socket, an outside
+// The interview page in its live conversation: core's interview faked as
+// it answers the page, and ElevenLabs faked at its conversation's socket, an outside
 // system. The page joins with ElevenLabs's own SDK, and this answers as its
 // protocol does (as e2e/interview-agent.ts plays it). Someone types.
 //
@@ -189,7 +193,7 @@ const underWay: InterviewProgress = {
   addedAt: 0,
 };
 
-const session: OpenSession = {
+const session: InterviewSession = {
   state: "open",
   name: "Oli",
   team: "Finance",
@@ -211,11 +215,6 @@ const core: { down: boolean; minutesTold: number[] } = {
   down: false,
   minutesTold: [],
 };
-
-const openSchema = z.looseObject({
-  action: z.literal("open"),
-  minutes: z.number(),
-});
 
 let root: Root | undefined;
 
@@ -358,45 +357,44 @@ const opened = async (
   { paused = false }: { paused?: boolean } = {}
 ): Promise<void> => {
   let version = 1;
+  // Nothing else the page asks for reaches a network.
   vi.stubGlobal(
     "fetch",
-    vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async (input, init) => {
-        await Promise.resolve();
-        const body: unknown = JSON.parse(
-          typeof init?.body === "string" ? init.body : "{}"
-        );
-        if (input.includes("/voice")) {
-          const opening = openSchema.safeParse(body);
-          if (!opening.success) {
-            return Response.json({});
-          }
-          if (core.down) {
-            return Response.json(
-              { error: "Grasp couldn't do this just now.", status: 503 },
-              { status: 503 }
-            );
-          }
-          core.minutesTold.push(opening.data.minutes);
-          return Response.json({
-            location: "eu-residency",
-            context: "You are talking with Oli.",
-            pass: "pass",
-            signedUrl:
-              "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation",
-          });
-        }
-        version += 1;
-        return Response.json({ saved: true, version });
-      }
-    )
+    vi.fn<typeof fetch>(async () => {
+      await Promise.resolve();
+      throw new TypeError("Failed to fetch");
+    })
   );
+  reachFakeInterview({
+    openVoice: async ({ minutes }) => {
+      await Promise.resolve();
+      if (core.down) {
+        throw coreFailing();
+      }
+      core.minutesTold.push(minutes);
+      return {
+        location: "eu-residency",
+        context: "You are talking with Oli.",
+        pass: "pass",
+        signedUrl:
+          "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation",
+      };
+    },
+    closeVoice: async () => {
+      await Promise.resolve();
+    },
+    save: async () => {
+      await Promise.resolve();
+      version += 1;
+      return { saved: true, version };
+    },
+  });
   vi.stubGlobal("WebSocket", AgentSocket);
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
     value: { hasBeenActive: true, isActive: false },
   });
-  holdInterview({ secret: "s".repeat(43), kind: "own", version: 1, progress });
+  holdInterview({ kind: "own", version: 1, progress });
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -445,6 +443,7 @@ describe("the interview page in its live conversation", () => {
     });
     root = undefined;
     releaseInterview();
+    leaveInterview();
     sockets.length = 0;
     core.down = false;
     core.minutesTold = [];

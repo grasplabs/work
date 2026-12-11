@@ -5,8 +5,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { importedFrom, preloadScript } from "./boot-preload.ts";
 
 // The script index.html runs to preload the routes main.tsx then loads
-// (src/boot-path.ts): run in a page of its own, it asks for the
-// interview's files at an interview link, and the app's anywhere else.
+// (src/lean-pages.ts `routesAt`): run in a page of its own, it asks for the
+// interview's files at or under the interviews' page, whatever its case
+// and trailing slash, as the router matches it, and the app's anywhere
+// else.
 
 const files = {
   app: ["/assets/app-routes.js", "/assets/shell.js"],
@@ -32,13 +34,20 @@ const preloaded = (pathname: string): unknown[] => {
 };
 
 describe("the routes preload", () => {
-  it("preloads the interview's files at an interview link", () => {
-    expect(preloaded("/interview")).toStrictEqual(files.interview);
+  it("preloads the interview's files at or under the interviews' page", () => {
+    for (const pathname of [
+      "/interviews",
+      "/Interviews/",
+      "/interviews/no/such/page",
+    ]) {
+      expect(preloaded(pathname)).toStrictEqual(files.interview);
+    }
   });
 
   it("preloads the app's files anywhere else", () => {
-    expect(preloaded("/")).toStrictEqual(files.app);
-    expect(preloaded("/setup")).toStrictEqual(files.app);
+    for (const pathname of ["/", "/setup", "/interview", "/brain/interviews"]) {
+      expect(preloaded(pathname)).toStrictEqual(files.app);
+    }
   });
 });
 
