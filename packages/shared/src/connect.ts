@@ -3810,6 +3810,16 @@ export const connectionErrors = defineErrorFamily({
     "This account isn't from your company. Connect your work account.",
   "connection.refresh_failed":
     "The service didn't renew Grasp's access. Try again in a few minutes.",
+  /**
+   * The provider refused Grasp a token, at sign-in or at a renewal,
+   * because the company's own settings there don't allow Grasp (a
+   * Microsoft 365 tenant that disabled Grasp's app, or whose Conditional
+   * Access rule blocks it: its sign-in's `orgBlockedCodes`). Not the
+   * connection's, so never fixed by connecting again, and the connection
+   * stays as it was: a sync read says `sync.org_blocked`.
+   */
+  "connection.org_blocked":
+    "Your company's settings for this service don't allow Grasp to use it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.",
   /** The directory stays connected as it was. */
   "connection.directory_unreadable":
     "This account can't read your company directory, so nothing changed. Connect it again with an admin account.",

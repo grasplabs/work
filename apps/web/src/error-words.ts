@@ -341,6 +341,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.provider_not_answering": msg`The service isn't responding, so nothing was connected. Try again in a minute.`,
   "connection.wrong_account": msg`This account isn't from your company. Connect your work account.`,
   "connection.refresh_failed": msg`The service didn't renew Grasp's access. Try again in a few minutes.`,
+  "connection.org_blocked": msg`Your company's settings for this service don't allow Grasp to use it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.`,
   "connection.directory_unreadable": msg`This account can't read your company directory, so nothing changed. Connect it again with an admin account.`,
   "connection.directory_unchecked": msg`Grasp couldn't check this account just now, so nothing changed. Try again in a moment.`,
   "connection.already_connected": msg`That account is already connected here. Disconnect it first to connect it again.`,

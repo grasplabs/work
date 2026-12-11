@@ -498,6 +498,16 @@ const oauth2SignInSchema = z
     scopeAliases: z.record(scopeSchema, scopeListSchema).optional(),
     /** Scopes a renewal must hold, or its connection is asked to reconnect. */
     renewalRequires: scopeListSchema.optional(),
+    /**
+     * The codes of the token endpoint's `error_codes` (Entra's) by which
+     * the company's own settings at the vendor refuse Grasp a token: such a
+     * sign-in or renewal fails as `org_blocked`, not as one to connect again.
+     */
+    orgBlockedCodes: z
+      .array(z.number().int().positive())
+      .min(1)
+      .max(32)
+      .optional(),
     /** `account`: revoking one token revokes the account's whole grant. */
     grant: z.literal("account").optional(),
     /**
