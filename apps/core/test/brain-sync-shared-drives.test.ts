@@ -43,6 +43,7 @@ import {
   withChanges,
 } from "./brain-sync-shared-drives-world.ts";
 import {
+  connectSharedGoogle,
   driveContentReads,
   finds,
   idp,
@@ -50,6 +51,7 @@ import {
   markerOf,
   ownSourcesOnly,
   parkWorkerSources,
+  placesGone,
   setUpTime,
   signInShared,
   syncEvents,
@@ -390,6 +392,119 @@ describe("a shared connection's picked shared drives in the Brain", () => {
   );
 
   it(
+    "drops a picked shared drive once Drive answers the drive itself as gone for the account, as it does for one deleted and one the account left: its files hidden, then erased, its pick removed, with one event saying so; a read that fails or is rate limited drops nothing",
+    setUpTime,
+    async () => {
+      const picked = await pickedDrive();
+      const { connectionId, subject, drive, held, plan, notes } = picked;
+      await settle(connectionId);
+      /** What the member finds, and what connect holds picked. */
+      const state = async () => {
+        const found = await foundBy(picked, { plan, notes });
+        const { results } = await connectDb()
+          .prepare("SELECT place FROM sync_picks WHERE connection_id = ?")
+          .bind(connectionId)
+          .all();
+        return { found, picks: results.map(({ place }) => place) };
+      };
+      const before = await state();
+      await drivesHeld(subject, { [drive]: { ...held, failing: true } });
+      await settle(connectionId);
+      const failing = await state();
+      await drivesHeld(subject, { [drive]: { ...held, throttle: "unnamed" } });
+      await settle(connectionId);
+      const throttled = await state();
+
+      // Drive answers 404 for the drive itself, as for a shared drive
+      // deleted and for one the account is no longer a member of; the
+      // rate limit's pause of the connection over.
+      await drivesHeld(subject, {});
+      await connectDb()
+        .prepare(
+          "UPDATE connection_tokens SET paused_until = NULL WHERE connection_id = ?"
+        )
+        .bind(connectionId)
+        .run();
+      // Connect drops the pick at its read, core hides the place at the
+      // run that learns of it.
+      await runOnce(connectionId);
+      await runOnce(connectionId);
+      const hidden = await state();
+      await settle(connectionId);
+      const after = await state();
+      const kept = await heldOf(connectionId);
+
+      expect({
+        before,
+        failing,
+        throttled,
+        hidden,
+        after,
+        stored: kept.filter(({ store }) => store !== null),
+        gone: await placesGone(connectionId),
+      }).toStrictEqual({
+        before: { found: { plan: true, notes: true }, picks: [drive] },
+        failing: { found: { plan: true, notes: true }, picks: [drive] },
+        throttled: { found: { plan: true, notes: true }, picks: [drive] },
+        hidden: { found: { plan: false, notes: false }, picks: [] },
+        after: { found: { plan: false, notes: false }, picks: [] },
+        stored: [],
+        gone: [{ actor: { type: "system" }, detail: { feed, place: drive } }],
+      });
+    }
+  );
+
+  it(
+    "hides a picked shared drive from everyone while Google refuses the connection's grant, erases nothing, and shows it again once the same account signs in again",
+    setUpTime,
+    async () => {
+      const picked = await pickedDrive();
+      const { admin, connectionId, subject, plan, notes } = picked;
+      await settle(connectionId);
+      const before = await foundBy(picked, { plan, notes });
+      // Google refused the grant: connect lets its tokens go and marks the
+      // connection as needing someone to sign in again (connect's
+      // tokens.ts `markDead`).
+      await connectDb().batch([
+        connectDb()
+          .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
+          .bind(connectionId),
+        connectDb()
+          .prepare(
+            "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+          )
+          .bind(connectionId),
+      ]);
+      const whileRefused = await foundBy(picked, { plan, notes });
+      await settle(connectionId);
+      const settledRefused = await foundBy(picked, { plan, notes });
+      const againId = await connectSharedGoogle(admin, subject);
+      const listed = await admin.api.connections.list();
+      const again = listed
+        .filter(({ id }) => id === againId)
+        .map(({ id, status }) => ({ id, status }));
+      await settle(connectionId);
+      const held = await heldOf(connectionId);
+
+      expect({
+        before,
+        whileRefused,
+        settledRefused,
+        again,
+        after: await foundBy(picked, { plan, notes }),
+        stored: held.filter(({ store }) => store !== null).length,
+      }).toStrictEqual({
+        before: { plan: true, notes: true },
+        whileRefused: { plan: false, notes: false },
+        settledRefused: { plan: false, notes: false },
+        again: [{ id: connectionId, status: "active" }],
+        after: { plan: true, notes: true },
+        stored: 2,
+      });
+    }
+  );
+
+  it(
     "reads again a page whose content Drive answers at a version before the one the page names, keeping what the Brain holds meanwhile, and takes each file, held or new, once Drive catches up",
     setUpTime,
     async () => {
@@ -588,7 +703,81 @@ describe("a shared connection's picked shared drives in the Brain", () => {
   );
 
   it(
-    "keeps the shared drives the native sync kept through the cut-over to connect's sync: each file held under its key at the version the native sync read, only one changed since read again, and what the drive lost meanwhile taken out",
+    "has connect hand again a file whose content read answers no version, reading it once each time it is handed, and takes it once Drive answers its version",
+    setUpTime,
+    async () => {
+      const picked = await pickedDrive();
+      const { connectionId, subject, drive, held, notesId, notes } = picked;
+      await settle(connectionId);
+      const edited = markerOf();
+      const notesAgain = fileOf(drive, notesId, "2");
+      const contents = {
+        ...picked.contents,
+        [notesId]: `The notes, again: ${edited}`,
+      };
+      /** The feed naming the notes, as edited, `times` times, as the daily relist names a file again. */
+      const named = (times: number) => {
+        const changes: Record<string, Record<string, unknown>> = {};
+        for (let at = 0; at < times; at += 1) {
+          changes[String(10 + at)] = {
+            changes: [changed(notesAgain)],
+            newStartPageToken: String(11 + at),
+          };
+        }
+        changes[String(10 + times)] = {
+          changes: [],
+          newStartPageToken: String(10 + times),
+        };
+        return { [drive]: { ...held, contents, changes } };
+      };
+      // Connect's answers, each without the version it was read at.
+      const unversioned = connectWith({
+        readSyncContent: async (request) => {
+          const answer = await env.CONNECT.readSyncContent(request);
+          return {
+            ...answer,
+            contents: answer.contents.map(({ id, content }) => ({
+              id,
+              content,
+            })),
+          };
+        },
+      });
+      const readsBefore = await driveContentReads(subject);
+      await drivesHeld(subject, named(1));
+      await settleOn(connectionId, unversioned);
+      const once = {
+        found: await foundBy(picked, { notes, edited }),
+        reads: (await driveContentReads(subject)) - readsBefore,
+      };
+      // Named again, still answered without its version: read once more.
+      await drivesHeld(subject, named(2));
+      await settleOn(connectionId, unversioned);
+      const twice = {
+        found: await foundBy(picked, { notes, edited }),
+        reads: (await driveContentReads(subject)) - readsBefore,
+      };
+      // Named again, answered at its version.
+      await drivesHeld(subject, named(3));
+      await settle(connectionId);
+
+      expect({
+        once,
+        twice,
+        after: {
+          found: await foundBy(picked, { notes, edited }),
+          reads: (await driveContentReads(subject)) - readsBefore,
+        },
+      }).toStrictEqual({
+        once: { found: { notes: true, edited: false }, reads: 1 },
+        twice: { found: { notes: true, edited: false }, reads: 2 },
+        after: { found: { notes: false, edited: true }, reads: 3 },
+      });
+    }
+  );
+
+  it(
+    "keeps the shared drives the native sync kept through the cut-over to connect's sync: each file held under its key at the version the native sync read, only one changed since read again, what the drive lost meanwhile taken out, an erase the native sync owed finished, and a drive it was erasing erased",
     setUpTime,
     async () => {
       const [admin, seller, outsider] = await Promise.all([
@@ -597,46 +786,54 @@ describe("a shared connection's picked shared drives in the Brain", () => {
         signedInApi(idp, "user"),
       ]);
       const sales = await newTeam(seller.userId);
-      const [plan, notes, old, edited] = [
+      const [plan, notes, old, edited, draft, memo] = [
+        markerOf(),
+        markerOf(),
         markerOf(),
         markerOf(),
         markerOf(),
         markerOf(),
       ];
-      const docs = `drive-${unique()}`;
-      const [planId, notesId, oldId] = [
+      // Named so the archive's row sorts first.
+      const [docs, archive] = [`drive-${unique()}`, `archive-${unique()}`];
+      const [planId, notesId, oldId, draftId, memoId] = [
         `plan-${unique()}`,
         `notes-${unique()}`,
         `old-${unique()}`,
+        `draft-${unique()}`,
+        `memo-${unique()}`,
       ];
       const contents = {
         [planId]: `The plan: ${plan}`,
         [notesId]: `The notes: ${notes}`,
         [oldId]: `The old file: ${old}`,
+        [draftId]: `The draft: ${draft}`,
       };
-      const files = [fileOf(docs, planId), fileOf(docs, notesId)];
+      const archiveDrive = sharedDrive([fileOf(archive, memoId)], {
+        [memoId]: `The memo: ${memo}`,
+      });
       const { connectionId, subject } = await connectSharedDrives(admin, {
-        [docs]: sharedDrive([...files, fileOf(docs, oldId)], contents),
+        [docs]: sharedDrive(
+          [
+            fileOf(docs, planId),
+            fileOf(docs, notesId),
+            fileOf(docs, oldId),
+            fileOf(docs, draftId),
+          ],
+          contents
+        ),
+        [archive]: archiveDrive,
       });
       await chooseAudience(admin.api, connectionId, {
         kind: "team",
         teamId: sales,
       });
-      await pick(admin, connectionId, [docs]);
+      await pick(admin, connectionId, [docs, archive]);
       await settle(connectionId);
+      const markers = { plan, notes, old, edited, draft, memo };
       const seen = async () => ({
-        seller: {
-          plan: await finds(seller.userId, plan),
-          notes: await finds(seller.userId, notes),
-          old: await finds(seller.userId, old),
-          edited: await finds(seller.userId, edited),
-        },
-        outsider: {
-          plan: await finds(outsider.userId, plan),
-          notes: await finds(outsider.userId, notes),
-          old: await finds(outsider.userId, old),
-          edited: await finds(outsider.userId, edited),
-        },
+        seller: await foundBy({ member: seller }, markers),
+        outsider: await foundBy({ member: outsider }, markers),
       });
       const before = {
         held: await versionsOf(connectionId),
@@ -645,25 +842,44 @@ describe("a shared connection's picked shared drives in the Brain", () => {
       // The native sync kept each file's marker as the SHA-256 of Drive's
       // `version` it read the file's text at: here "1".
       const nativeMarker = await sha256Hex("1");
-      const told = await syncEvents(connectionId);
 
-      // The deployment before the cut-over, the old file deleted and the
-      // notes edited after the native sync last read the drive.
+      // The deployment before the cut-over: the archive un-picked, its
+      // place dropped and its copies not yet erased; the old file and the
+      // draft deleted and the notes edited after the native sync last read
+      // the drive, the draft's erase owed by a run that stopped, a relist
+      // of the drive under way, and a run's lease on it still live.
+      await pick(admin, connectionId, [docs]);
+      const told = await syncEvents(connectionId);
       await asNativeKeptIt(connectionId);
+      const now = Date.now();
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE brain_sync_sources SET listing_open = 1, relisting = 1, relist_cursor = 'c.7.0', relist_catch_up = 1, relist_since = ?, seen_in = 3, lease_id = 'native-run', lease_until = ?, leaves_owed = 1 WHERE connection_id = ? AND place = ?"
+        ).bind(now, now + 86_400_000, connectionId, docs),
+        env.DB.prepare(
+          "UPDATE brain_sync_items SET leaving = key, leaving_store = store, key = ?, generation = generation + 1, store = NULL, change = NULL, version = NULL, marker = NULL WHERE connection_id = ? AND item_id = ?"
+        ).bind(await keyOf(connectionId, draftId, 2), connectionId, draftId),
+      ]);
       const notesAgain = fileOf(docs, notesId, "2");
       await drivesHeld(subject, {
         [docs]: sharedDrive([fileOf(docs, planId), notesAgain], {
           ...contents,
           [notesId]: `The notes, again: ${edited}`,
         }),
+        [archive]: archiveDrive,
       });
+      const native = await seen();
       const readsBefore = await driveContentReads(subject);
       await cutOver();
-      const migrated = await env.DB.prepare(
-        "SELECT place, kind, cursor, listing_open AS listingOpen, due_at AS dueAt, added, changed, removed, throttled FROM brain_sync_sources WHERE connection_id = ? ORDER BY place"
-      )
-        .bind(connectionId)
-        .all();
+      const sourcesOf = async () => {
+        const { results } = await env.DB.prepare(
+          "SELECT place, kind, cursor, listing_open AS listingOpen, relisting, relist_cursor AS relistCursor, relist_catch_up AS relistCatchUp, relist_since AS relistSince, seen_in AS seenIn, lease_id AS leaseId, lease_until AS leaseUntil, leaves_owed AS leavesOwed, dropped, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled FROM brain_sync_sources WHERE connection_id = ? ORDER BY place"
+        )
+          .bind(connectionId)
+          .all();
+        return results;
+      };
+      const migrated = await sourcesOf();
       const notedAfter = await env.DB.prepare(
         "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
       )
@@ -671,16 +887,22 @@ describe("a shared connection's picked shared drives in the Brain", () => {
         .first("count");
       await settle(connectionId);
       const toldAfter = await syncEvents(connectionId);
+      const held = await versionsOf(connectionId);
+      const ofDocs = new Set<unknown>([planId, notesId, oldId, draftId]);
       const after = {
-        held: await versionsOf(connectionId),
+        held: held.filter(({ itemId }) => ofDocs.has(itemId)).length,
+        archiveHeld: held.filter(({ itemId }) => itemId === memoId).length,
         seen: await seen(),
         contentReads: (await driveContentReads(subject)) - readsBefore,
-        events: toldAfter.slice(told.length),
-        listingOpen: await env.DB.prepare(
-          "SELECT listing_open FROM brain_sync_sources WHERE connection_id = ?"
+        events: toldAfter
+          .slice(told.length)
+          .filter(({ action }) => action === "brain.sync.applied"),
+        sources: await sourcesOf(),
+        leaving: await env.DB.prepare(
+          "SELECT count(*) AS count FROM brain_sync_items WHERE connection_id = ? AND leaving IS NOT NULL"
         )
           .bind(connectionId)
-          .first("listing_open"),
+          .first("count"),
       };
 
       const rowOf = (itemId: string) =>
@@ -696,47 +918,88 @@ describe("a shared connection's picked shared drives in the Brain", () => {
       const planRow = rowOf(planId);
       const notesRow = rowOf(notesId);
       const oldRow = rowOf(oldId);
-      const afterNotes = after.held.find(({ itemId }) => itemId === notesId);
+      const afterNotes = held.find(({ itemId }) => itemId === notesId);
+      const noneFound = {
+        plan: false,
+        notes: false,
+        old: false,
+        edited: false,
+        draft: false,
+        memo: false,
+      };
+      /** A row as the cut-over leaves it: a declared sync's, never due, nothing under way. */
+      const declaredRow = {
+        kind: null,
+        cursor: null,
+        listingOpen: 0,
+        relisting: 0,
+        relistCursor: null,
+        relistCatchUp: 0,
+        relistSince: null,
+        seenIn: null,
+        leaseId: null,
+        leaseUntil: null,
+        dueAt: 8_640_000_000_000_000,
+        relistAt: 8_640_000_000_000_000,
+        added: 0,
+        changed: 0,
+        removed: 0,
+        throttled: 0,
+      };
       expect({
         markers: [planRow.marker, notesRow.marker, oldRow.marker],
-        migrated: migrated.results,
+        migrated,
         notedAfter,
         before: before.seen,
-        after: { ...after, held: after.held.length },
-        plan: after.held.find(({ itemId }) => itemId === planId),
+        native,
+        after,
+        plan: held.find(({ itemId }) => itemId === planId),
         notes: {
           key: afterNotes?.key,
           version: afterNotes?.version,
           marker: afterNotes?.marker,
         },
-        old: after.held.find(({ itemId }) => itemId === oldId),
+        old: held.find(({ itemId }) => itemId === oldId),
+        draft: held.find(({ itemId }) => itemId === draftId),
       }).toStrictEqual({
         markers: [nativeMarker, nativeMarker, nativeMarker],
-        // Its place's row a declared sync's; the native listing of places
-        // gone, and what a relist noted to fetch.
+        // Each place's row a declared sync's, the archive still dropped and
+        // the draft's erase still owed; the native listing of places gone,
+        // and what a relist noted to fetch.
         migrated: [
-          {
-            place: docs,
-            kind: null,
-            cursor: null,
-            listingOpen: 0,
-            dueAt: 8_640_000_000_000_000,
-            added: 0,
-            changed: 0,
-            removed: 0,
-            throttled: 0,
-          },
+          { place: archive, ...declaredRow, leavesOwed: 0, dropped: 1 },
+          { place: docs, ...declaredRow, leavesOwed: 1, dropped: 0 },
         ],
         notedAfter: 0,
         before: {
-          seller: { plan: true, notes: true, old: true, edited: false },
-          outsider: { plan: false, notes: false, old: false, edited: false },
+          seller: {
+            ...noneFound,
+            plan: true,
+            notes: true,
+            old: true,
+            draft: true,
+            memo: true,
+          },
+          outsider: noneFound,
+        },
+        // The archive hidden since its un-pick; the draft's old key still
+        // held, owed.
+        native: {
+          seller: {
+            ...noneFound,
+            plan: true,
+            notes: true,
+            old: true,
+            draft: true,
+          },
+          outsider: noneFound,
         },
         after: {
-          held: 3,
+          held: 4,
+          archiveHeld: 0,
           seen: {
-            seller: { plan: true, notes: false, old: false, edited: true },
-            outsider: { plan: false, notes: false, old: false, edited: false },
+            seller: { ...noneFound, plan: true, edited: true },
+            outsider: noneFound,
           },
           // The edited notes alone: the plan is held at its version.
           contentReads: 1,
@@ -746,8 +1009,11 @@ describe("a shared connection's picked shared drives in the Brain", () => {
               detail: { feed, added: 0, changed: 1, removed: 1, skipped: 0 },
             },
           ],
-          // Closed by the end of its first complete listing.
-          listingOpen: 0,
+          // The archive's row erased with what it held; the drive's listing
+          // closed by the end of its first complete listing, the erase it
+          // owed done, no lease left.
+          sources: [{ place: docs, ...declaredRow, leavesOwed: 0, dropped: 0 }],
+          leaving: 0,
         },
         plan: before.held.find(({ itemId }) => itemId === planId),
         notes: {
@@ -758,6 +1024,15 @@ describe("a shared connection's picked shared drives in the Brain", () => {
         old: {
           itemId: oldId,
           key: await keyOf(connectionId, oldId, 2),
+          generation: 2,
+          store: null,
+          version: null,
+          change: null,
+          marker: null,
+        },
+        draft: {
+          itemId: draftId,
+          key: await keyOf(connectionId, draftId, 2),
           generation: 2,
           store: null,
           version: null,

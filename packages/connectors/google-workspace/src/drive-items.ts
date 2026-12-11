@@ -104,8 +104,10 @@ const driveId = v.string().min(1).max(256).segment();
 
 /**
  * That `place` is a shared drive the account sees: Drive answers 404 for
- * one it doesn't, or for an ID that is no shared drive, which fails the
- * page before any of it is asked for. One it refuses goes on as Drive's
+ * one it doesn't (deleted, or one the account is no longer a member of),
+ * or for an ID that is no shared drive, which ends the page before any of
+ * it is asked for as a place gone (`place_gone`): connect drops its pick,
+ * and the Brain erases what it brought. One it refuses goes on as Drive's
  * refusal, so connect counts the source as refused.
  * https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/get
  */
@@ -120,7 +122,7 @@ const requireDrive = async (api: Api, place: string): Promise<void> => {
   } catch (error) {
     if (codeOf(error) === "not_found") {
       throw new ToolError("No such shared drive for this account", {
-        code: "failed",
+        code: "place_gone",
       });
     }
     throw error;

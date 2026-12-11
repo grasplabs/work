@@ -855,7 +855,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("passes Graph's refusal of a library on as a refusal, and fails one Graph doesn't have", async () => {
+  it("passes Graph's refusal of a library on as a refusal, and ends a read of one Graph doesn't have as that place gone", async () => {
     const { connectionId } = await sharedConnection();
     sharePoint.refused.add(salesDocs.id);
     const refused = await refusalOf(
@@ -872,7 +872,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     );
     expect({ refused, missing }).toStrictEqual({
       refused: { code: "access_denied", retryAfterSeconds: undefined },
-      missing: { code: "failed", retryAfterSeconds: undefined },
+      missing: { code: "place_gone", retryAfterSeconds: undefined },
     });
   });
 

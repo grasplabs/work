@@ -300,7 +300,7 @@ export const notesEdited = async (picked: PickedDrive): Promise<string> => {
 
 /** Whether `picked`'s member finds each of `markers`. */
 export const foundBy = async (
-  picked: PickedDrive,
+  picked: Pick<PickedDrive, "member">,
   markers: Record<string, string>
 ): Promise<Record<string, boolean>> =>
   Object.fromEntries(

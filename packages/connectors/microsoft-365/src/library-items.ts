@@ -97,7 +97,8 @@ const Library = v.object({
 /**
  * That `place` is a document library the account can open: its drive, of
  * the library kind. Anything else fails the read before any of it is
- * asked for. https://learn.microsoft.com/en-us/graph/api/drive-get?view=graph-rest-1.0
+ * asked for, one Graph answers 404 for as gone (`place_gone`).
+ * https://learn.microsoft.com/en-us/graph/api/drive-get?view=graph-rest-1.0
  */
 const requireLibrary = async (api: Api, place: string): Promise<void> => {
   let library: Infer<typeof Library>;
@@ -108,12 +109,14 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
       returns: Library,
     });
   } catch (error) {
-    // A drive Graph doesn't have is no library: the page fails. One it
-    // refuses goes on as Graph's refusal, so connect counts the source as
-    // refused (`connection.events.refused`) and reads it less often.
+    // A drive Graph doesn't have for the account, deleted or out of its
+    // reach, is a place gone: connect drops its pick, and the Brain erases
+    // what it brought. One it refuses goes on as Graph's refusal, so
+    // connect counts the source as refused (`connection.events.refused`)
+    // and reads it less often: connecting again may fix that.
     if (codeOf(error) === "not_found") {
       throw new ToolError("No such document library for this account", {
-        code: "failed",
+        code: "place_gone",
       });
     }
     throw error;

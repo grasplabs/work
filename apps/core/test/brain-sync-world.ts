@@ -576,6 +576,19 @@ export const syncEvents = async (connectionId: string) => {
     .map(({ action, detail }) => ({ action, detail }));
 };
 
+/** What the audit log says connect dropped of `connectionId`'s picks, its places gone. */
+export const placesGone = async (connectionId: string) => {
+  const events = await allEvents();
+  return events
+    .filter(
+      (event: AuditEvent) =>
+        event.action === "connection.sync_place_gone" &&
+        event.target?.type === "connection" &&
+        event.target.id === connectionId
+    )
+    .map(({ actor, detail }) => ({ actor, detail }));
+};
+
 /** The time the clock's next run of the sync is at, `ms` from the last. */
 let at = Date.now();
 

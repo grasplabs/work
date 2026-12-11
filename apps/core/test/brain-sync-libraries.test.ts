@@ -46,6 +46,7 @@ import {
   overlappingRun,
   ownSourcesOnly,
   parkWorkerSources,
+  placesGone,
   setUpTime,
   sharePointHolds,
   signInShared,
@@ -54,6 +55,7 @@ import {
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -663,6 +665,45 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
         after: { plan: false, notes: false, changed: false },
         held: [],
         sources: 0,
+      });
+    }
+  );
+
+  it(
+    "drops a picked library once Graph answers the library itself as gone for the account, deleted or out of its reach: its files hidden, then erased, its pick removed, with one event saying so",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, subject, docs, plan, notes } = library;
+      await settle(connectionId);
+      const before = await foundBy(library, { plan, notes });
+      // Graph answers 404 for the library's drive.
+      await sharePointHolds(subject, worldOf({}, {}));
+      await settle(connectionId);
+      const picks = await connectDb()
+        .prepare("SELECT place FROM sync_picks WHERE connection_id = ?")
+        .bind(connectionId)
+        .all();
+      const held = await heldOf(connectionId);
+
+      expect({
+        before,
+        after: await foundBy(library, { plan, notes }),
+        picks: picks.results,
+        stored: held.filter(({ store }) => store !== null),
+        sources: await env.DB.prepare(
+          "SELECT count(*) AS count FROM brain_sync_sources WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first("count"),
+        gone: await placesGone(connectionId),
+      }).toStrictEqual({
+        before: { plan: true, notes: true },
+        after: { plan: false, notes: false },
+        picks: [],
+        stored: [],
+        sources: 0,
+        gone: [{ actor: { type: "system" }, detail: { feed, place: docs } }],
       });
     }
   );

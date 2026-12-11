@@ -277,6 +277,14 @@ export class SourceError extends Error {
    * rights (events.ts `markIfRefusedForRights`).
    */
   readonly accessDenied: boolean;
+  /**
+   * The place a sync's read asked for is gone for the connection's
+   * account, as its connector said (`place_gone`: a shared drive deleted,
+   * or one the account is no longer a member of), never read from a
+   * status. Only a read of a picked place acts on it: its pick is dropped
+   * (events.ts `dropGonePick`). Anywhere else it is a failure as any.
+   */
+  readonly placeGone: boolean;
 
   constructor(
     message: string,
@@ -291,6 +299,7 @@ export class SourceError extends Error {
       failsSource?: boolean;
       orgBlocked?: boolean;
       accessDenied?: boolean;
+      placeGone?: boolean;
     } = {}
   ) {
     super(message);
@@ -305,6 +314,7 @@ export class SourceError extends Error {
     this.failsSource = options.failsSource ?? false;
     this.orgBlocked = options.orgBlocked ?? false;
     this.accessDenied = options.accessDenied ?? false;
+    this.placeGone = options.placeGone ?? false;
   }
 
   /**

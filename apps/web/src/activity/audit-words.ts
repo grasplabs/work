@@ -33,6 +33,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Changed which connectors are offered`,
   },
   {
+    action: "connection.sync_place_gone",
+    text: msg`Stopped copying a place into the Brain, as the connected account can no longer open it`,
+  },
+  {
     action: "connection.needs_reauth",
     text: msg`A connection needs signing in again`,
   },

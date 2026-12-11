@@ -238,7 +238,9 @@ export const rateLimitWait = (data: unknown): number => {
  * (`accessDenied`) for its connection to be weighed as a refused call's
  * is (events.ts `markIfRefusedForRights`); a sync's checkpoint it
  * can't go on from (`restart`) as one the source has lost, which lists
- * again from the start (declared-syncs.ts); a host that is unavailable
+ * again from the start (declared-syncs.ts); a sync's place gone for the
+ * account (`place_gone`) as one whose pick is dropped (events.ts
+ * `dropGonePick`); a host that is unavailable
  * and says for how long (`unavailable`, which a rate limit from a host the
  * connection's credential doesn't go to is too) as a failure that waits as
  * asked, held as a rate limit is; and anything else, an error the isolate
@@ -270,6 +272,12 @@ const pollFailure = (error: unknown): unknown => {
   if (named === "restart") {
     return new SourceError("The sync can't read on from its checkpoint", {
       resync: true,
+    });
+  }
+  // Passed on only from a read of a sync's place (the runtime's event.ts).
+  if (named === "place_gone") {
+    return new SourceError("The place the sync reads is gone", {
+      placeGone: true,
     });
   }
   if (

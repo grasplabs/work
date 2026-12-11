@@ -195,6 +195,7 @@ const refusalOf = async (
 
 const failed = { code: "failed", retryAfterSeconds: undefined };
 const restarted = { code: "restart", retryAfterSeconds: undefined };
+const placeGone = { code: "place_gone", retryAfterSeconds: undefined };
 
 /** A drive's items as a reader of the declared sync keeps them, and where it goes on. */
 interface Kept {
@@ -765,7 +766,7 @@ describe("the picked shared drives as the Brain's items", () => {
     });
   });
 
-  it("fails a drive the account no longer sees, or one Drive answers as another, before asking for any of its files, and passes Drive's refusal of it on as a refusal", async () => {
+  it("ends a read of a drive the account no longer sees as that place gone, fails one Drive answers as another, each before asking for any of its files, and passes Drive's refusal of it on as a refusal", async () => {
     const { connectionId } = await sharedConnection();
     google.drives = [legal];
     const before = sentToGoogle().length;
@@ -789,8 +790,8 @@ describe("the picked shared drives as the Brain's items", () => {
       another,
       refused,
     }).toStrictEqual({
-      missing: failed,
-      missingChanges: failed,
+      missing: placeGone,
+      missingChanges: placeGone,
       asked: [`/drive/v3/drives/${sales.id}`, `/drive/v3/drives/${sales.id}`],
       another: failed,
       refused: { code: "access_denied", retryAfterSeconds: undefined },

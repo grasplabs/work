@@ -48,10 +48,13 @@ import { useChange } from "./use-change.ts";
 // nothing about when a copy is made or taken away.
 //
 // A save changes only what the admin ticked or unticked: it starts from
-// every place picked now (`picks`), those the listing doesn't show too,
-// and connect refuses it (`sync.picks_changed`) once another change
-// landed meanwhile, as the audience beside it does. The page then shows
-// what is picked now, and says so.
+// every place picked now (`picks`), and connect refuses it
+// (`sync.picks_changed`) once another change landed meanwhile, as the
+// audience beside it does. The page then shows what is picked now, and
+// says so. A picked place the listing doesn't show (the account can no
+// longer open it, and connect hasn't found it gone yet) is shown ticked,
+// as no longer available, for the admin to untick: never kept out of
+// sight and sent again with every save.
 
 const styles = stylex.create({
   // The section's name in the card's flush rows, on their inset, as the
@@ -262,13 +265,11 @@ const PlacesForm = ({
   // would be lost when the form starts again from what is picked now.
   const [rereading, setRereading] = useState(false);
   const busy = saving || rereading;
-  const before = places.choices
-    .filter(({ picked }) => picked)
-    .map(({ place }) => place);
+  const before = places.picks;
   const [picked, setPicked] = useState<string[]>(before);
   const shown = new Set(places.choices.map(({ place }) => place));
-  // A picked place this listing doesn't show stays picked: only what the
-  // admin unticked here goes.
+  // A picked place this listing doesn't show: shown as no longer
+  // available, ticked until the admin unticks it.
   const unshown = places.picks.filter((place) => !shown.has(place));
   // Picking a place asks for the tick, for the audience it was ticked
   // for: another audience, chosen meanwhile, asks again.
@@ -306,6 +307,23 @@ const PlacesForm = ({
             </FieldContent>
           </Field>
         ))}
+        {unshown.map((place) => (
+          <Field key={place} orientation="horizontal">
+            <Checkbox value={place} />
+            <FieldContent>
+              <FieldLabel>
+                <Trans>A place that is no longer available</Trans>
+              </FieldLabel>
+              <FieldDescription>
+                <Trans>
+                  The account connected as {label} can no longer open it (
+                  {place}). Untick it and save the places to stop copying it
+                  into the Brain.
+                </Trans>
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        ))}
       </CheckboxGroup>
       {picksMore ? (
         <Field orientation="horizontal">
@@ -336,7 +354,7 @@ const PlacesForm = ({
                 connectionId: connection.id,
                 feed: places.feed,
                 from: places.picks,
-                places: [...unshown, ...picked],
+                places: picked,
                 ...(picksMore ? { acknowledged: audience } : {}),
               });
               changed = outcome === "changed";
@@ -455,7 +473,7 @@ export const SyncPlaces = ({
         </>
       );
     }
-    if (read.places.choices.length === 0) {
+    if (read.places.choices.length + read.places.picks.length === 0) {
       return <NothingToPick connection={connection} label={label} />;
     }
     // Read again after a save: the form starts from what core holds now.

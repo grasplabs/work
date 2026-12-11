@@ -4015,10 +4015,11 @@ const behindWaitMs = 30 * 60_000;
 /**
  * Applies one read of content, `contents`, of the records `asked`: each
  * answered, at the version the page names, with its content; at another,
- * with none, what the Brain holds of it left as it is (`withheld`). One
- * read behind the version named isn't applied (`behind`), unless the page
- * has waited for it long enough (`waited`): then it is withheld too, and
- * given up (`givenUp`).
+ * with none, what the Brain holds of it left as it is (`withheld`), and
+ * named (`elsewhere`) for connect to hand again. One read behind the
+ * version named isn't applied (`behind`), unless the page has waited for
+ * it long enough (`waited`): then it is withheld too, and given up
+ * (`givenUp`).
  */
 const applyRead = async (
   applying: Applying,
@@ -4029,11 +4030,12 @@ const applyRead = async (
     ordered,
     waited,
   }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
-): Promise<{ behind: string[]; givenUp: string[] }> => {
+): Promise<{ behind: string[]; givenUp: string[]; elsewhere: string[] }> => {
   const items: Extract<SyncItem, { gone: false }>[] = [];
   const withheld = new Set<string>();
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const elsewhere: string[] = [];
   for (const record of asked) {
     const read = contents.get(record.id);
     const at =
@@ -4049,14 +4051,18 @@ const applyRead = async (
     if (at !== "at") {
       withheld.add(record.id);
     }
+    if (at === "elsewhere") {
+      elsewhere.push(record.id);
+    }
     items.push(recordItem(record, at === "at" ? read.content : null));
   }
   await apply(applying, { items, more: true, narrowed, withheld });
-  return { behind, givenUp };
+  return { behind, givenUp, elsewhere };
 };
 
 /**
- * Has connect commit `ids` of `page`, content given up on, with no hash
+ * Has connect commit `ids` of `page`, content given up on or read at
+ * another version than the page's, with no hash
  * (connect's `withholdSyncRecords`), so the next page that names them,
  * the daily relist's at the latest, hands them again: a call for each
  * request's worth of IDs, as a content read takes. Whether it did; false
@@ -4103,7 +4109,12 @@ const withholdRecords = async (
  * the page waits, and connect hands it again a minute or more later
  * (its wait after a failed take), when only what is left is read; once
  * the page has waited `behindWaitMs`, it goes on without those items,
- * whose records connect commits with no hash (`withholdRecords`).
+ * whose records connect commits with no hash (`withholdRecords`), as it
+ * does those read at another version (`elsewhere`: past it, or named by
+ * no version where one must be): else connect, having sent each with its
+ * hash, never hands it again until it changes, and the Brain never gets
+ * text it withheld. A file that keeps answering so is read again only
+ * when connect hands it again, its daily relist at the latest.
  * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
@@ -4164,6 +4175,7 @@ const applyPageItems = async (
   const waited = applying.readAt.getTime() - page.createdAt >= behindWaitMs;
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const elsewhere: string[] = [];
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -4184,6 +4196,7 @@ const applyPageItems = async (
     });
     behind.push(...read.behind);
     givenUp.push(...read.givenUp);
+    elsewhere.push(...read.elsewhere);
     left = left.filter(({ id }) => !contents.has(id));
   }
   if (givenUp.length > 0) {
@@ -4191,9 +4204,19 @@ const applyPageItems = async (
       connectionId: page.connectionId,
       items: givenUp.length,
     });
-    if (!(await withholdRecords(applying, page, givenUp))) {
-      return false;
-    }
+  }
+  if (elsewhere.length > 0) {
+    log.warn("brain.sync.content_elsewhere", {
+      connectionId: page.connectionId,
+      items: elsewhere.length,
+    });
+  }
+  const withheldNow = [...givenUp, ...elsewhere];
+  if (
+    withheldNow.length > 0 &&
+    !(await withholdRecords(applying, page, withheldNow))
+  ) {
+    return false;
   }
   if (behind.length > 0) {
     log.warn("brain.sync.content_behind", {

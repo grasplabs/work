@@ -87,8 +87,12 @@ export interface ToolChange {
  * (`ToolError.reason`), so nothing turns `gone` into `restart` for it.
  * `restart` is a sync's read's alone (event.ts `sync`): its checkpoint can never be read
  * again (the vendor expired its change token), so its caller starts a new
- * listing from null. Anywhere else it says only that the call failed
- * (`outsideSync`).
+ * listing from null. `place_gone` is a read's alone too, of a sync with a
+ * place: the place itself is gone for the connection's account, as the
+ * vendor answered asked for it alone (a shared drive deleted, or one the
+ * account is no longer a member of), never for a request that failed
+ * otherwise, so its caller stops reading it. Anywhere else each says only
+ * that the call failed (`outsideSync`).
  */
 export type ToolErrorCode =
   | "invalid"
@@ -107,7 +111,8 @@ export type ToolErrorCode =
   | "not_text"
   | "not_a_file"
   | "conflict"
-  | "restart";
+  | "restart"
+  | "place_gone";
 
 /** What a caller may act on in a tool's error, besides its message. */
 export interface ToolErrorDetails {
@@ -118,15 +123,17 @@ export interface ToolErrorDetails {
 }
 
 /**
- * `details` as a failure passes them on where no listing can start over:
- * a tool's call, an event's poll, the first page of a sync's listing,
- * read from `null`. There `restart` (`ToolErrorCode`) says only that it
- * failed.
+ * `details` as a failure passes them on where no listing can start over
+ * and no place is read: a tool's call, an event's poll, the first page of
+ * a sync's listing, read from `null` (for `restart`). There `restart` and
+ * `place_gone` (`ToolErrorCode`) say only that it failed.
  */
 export const outsideSync = (
   details: ToolErrorDetails | undefined
 ): ToolErrorDetails | undefined =>
-  details?.code === "restart" ? { ...details, code: "failed" } : details;
+  details?.code === "restart" || details?.code === "place_gone"
+    ? { ...details, code: "failed" }
+    : details;
 
 /** The code for a call that isn't valid: the tool or the provider refused its input. */
 export const invalidCode: ToolErrorCode = "invalid";
