@@ -621,30 +621,42 @@ describe("native sync", () => {
     }
   );
 
-  it(
-    "reads a feed its provider refuses for a block nobody at Grasp can lift again only an hour later",
+  it.each([
+    // A service not switched on for Grasp's app.
+    {
+      code: "sync.service_off",
+      reason: "accessNotConfigured",
+      text: "The Sample API has not been used in project 123 before or it is disabled.",
+    },
+    // The company's own settings at the provider refuse Grasp.
+    {
+      code: "sync.org_blocked",
+      reason: "domainPolicy",
+      text: "The domain administrators have disabled Sample apps.",
+    },
+  ])(
+    "reads a feed its provider refuses for a block nobody at Grasp can lift ($code) again only an hour later",
     setUpTime,
-    async () => {
+    async ({ code, reason, text }) => {
       const person = await signedInApi(idp, "user");
       const fed = await connectSampleFeed(person, memoFeed(markerOf()));
-      // A service not switched on for Grasp's app (`sync.service_off`); a
-      // block of the company's own settings (`sync.org_blocked`) waits the
-      // same, as connect's own readers wait both.
-      await fed.world({
-        filesRefused: {
-          status: 403,
-          reason: "accessNotConfigured",
-          text: "The Sample API has not been used in project 123 before or it is disabled.",
-        },
-      });
+      await fed.world({ filesRefused: { status: 403, reason, text } });
       later(pollMs);
       const time = clockAt();
       await readAt(time, fed);
+      const recorded = await env.DB.prepare(
+        "SELECT last_error AS lastError FROM brain_sync_sources WHERE connection_id = ?"
+      )
+        .bind(fed.connectionId)
+        .all();
       await relistsAt(fed.connectionId, clockAt() + dayMs);
       const waited = await waitedUntil(time + 60 * minuteMs, fed);
       later(time + 60 * minuteMs - clockAt());
 
-      expect(waited).toStrictEqual({ early: false, due: true });
+      expect({ recorded: recorded.results, waited }).toStrictEqual({
+        recorded: [{ lastError: code }],
+        waited: { early: false, due: true },
+      });
     }
   );
 
