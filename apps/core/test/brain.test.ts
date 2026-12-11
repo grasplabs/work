@@ -922,6 +922,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     const hidden = await hubspot();
 
     // A shared HubSpot connection, as connect keeps one, made before it was hidden.
+    // A Composio catalog entry's: stays until the Composio path is removed.
     const now = Date.now();
     await connectDb()
       .prepare(

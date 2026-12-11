@@ -75,11 +75,7 @@ import { openTab, settled } from "./chat-scenarios.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import {
-  keptReadsErasedAtEnd,
-  appConnection,
-  mailWithSearch,
-} from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
@@ -2420,7 +2416,6 @@ describe("what a chat shows of what it read from the Brain", () => {
         [{ name: "MAIL_READ", read: true }],
         { audience: "everyone" }
       );
-      keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
       const tools: ToolkitServer = {
         list: [
           {

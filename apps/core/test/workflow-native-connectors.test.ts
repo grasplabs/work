@@ -417,19 +417,36 @@ describe("a workflow binding a native connector's operation", () => {
       "microsoft-365.users@1"
     );
     // A vendor's MCP server lists a reviewed read whose schema carries a
-    // catastrophic pattern. Connect serves no vendor schema with a pattern,
-    // so the read isn't served; the schema can only reach core published
-    // as it was listed.
+    // catastrophic pattern, beside a plain one. Connect serves no vendor
+    // schema with a pattern, so its contract serves the plain read alone;
+    // the schema can only reach core published as it was listed.
     const listed = {
       type: "object",
       properties: { attachment: { type: "string", pattern: "^(a+)+$" } },
       required: ["attachment"],
     };
-    const vendor = await appConnection([], [{ name: "mail.read", read: true }]);
-    await vendor.serves([{ name: "mail.read", inputSchema: listed }]);
+    // Names an action may have, so only its schema decides.
+    const vendor = await appConnection(
+      [],
+      [
+        { name: "read_attachment", read: true, inputSchema: listed },
+        {
+          name: "search_mail",
+          read: true,
+          inputSchema: {
+            type: "object",
+            properties: { query: { type: "string" } },
+          },
+        },
+      ]
+    );
+    const vendorContract = `connector.${vendor.connector}@1`;
     await expect(
-      servedAction(vendor.id, "mail.read", "composio.mail@1")
-    ).rejects.toThrow("doesn't serve that contract");
+      servedAction(vendor.id, "search_mail", vendorContract)
+    ).resolves.toBeDefined();
+    await expect(
+      servedAction(vendor.id, "read_attachment", vendorContract)
+    ).rejects.toThrow("Expected read_attachment in the contract");
     const publish = async (
       operations: Record<
         string,

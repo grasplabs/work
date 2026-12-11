@@ -11,13 +11,10 @@ import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
 import { classByRules, mcpServerKey } from "@grasp-os/runtime/connector";
 import type { ToolChoice } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
-import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { completeOwedErasures, eraseBrainReads } from "../src/shared-reads.ts";
 import {
   appServerKeyHeader,
   appServerUrl,
@@ -68,7 +65,7 @@ export const mailForApps = [
  * changing the company's things and reaching others. The classes' defaults
  * are tested in tool-classes.test.ts and app-pointers.test.ts.
  */
-export const agentMayUse = async (connectionId: string): Promise<void> => {
+const agentMayUse = async (connectionId: string): Promise<void> => {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
@@ -300,23 +297,6 @@ const serverControls = (
 });
 
 /**
- * What the Brain kept of reads through the shared connection
- * `connectionId` erased once the test ends, as an admin's "Erase what the
- * Brain kept" does (`by`, an admin's identity), the erasure stepped to its
- * end: what one test read through a company-wide mailbox is read by no
- * later test.
- */
-export const keptReadsErasedAtEnd = (
-  connectionId: string,
-  by: Identity
-): void => {
-  onTestFinished(async () => {
-    await eraseBrainReads(env, by, connectionId);
-    await completeOwedErasures(env);
-  });
-};
-
-/**
  * A mail connection in connect's registry, shared unless `owner` is
  * given, as a Composio toolkit's, for Composio's own tests: allowing
  * `tools`, to a mail server of its own that answers its next calls as
@@ -398,7 +378,9 @@ const connectingPerson = (owner: string | undefined) => ({
 const addedConnector = async (name: string, title: string): Promise<string> => {
   const id = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
   const url = appServerUrl(name);
-  const mcp = { url, registration: { header: appServerKeyHeader } };
+  // In lower case, as `connectorKeyHeaderSchema` keeps an admin's.
+  const header = appServerKeyHeader.toLowerCase();
+  const mcp = { url, registration: { header } };
   const version = `${id}+${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const now = Date.now();
   await connectDb().batch([
@@ -431,14 +413,7 @@ const addedConnector = async (name: string, title: string): Promise<string> => {
       .prepare(
         "INSERT INTO connectors (id, url, server, version, auth, header, created_by, created_at) VALUES (?, ?, ?, ?, 'header', ?, 'test-admin', ?)"
       )
-      .bind(
-        id,
-        url,
-        mcpServerKey(url),
-        version,
-        appServerKeyHeader.toLowerCase(),
-        now
-      ),
+      .bind(id, url, mcpServerKey(url), version, header, now),
   ]);
   return id;
 };
@@ -458,11 +433,12 @@ const listRunsOut = async (id: string): Promise<void> => {
  * A connection to a company app's server of its own, which an admin added
  * as a connector by its URL under the name `name` and connected with a key
  * (shared unless `owner` is given, whose own it is then), allowing in chats
- * `tools` as its admin or owner chooses each on its page (`choose`). The server answers its next calls as `plan` says (then sends
- * mail) and tells what it did. The chat's agent may use it (`agentMayUse`).
- * A shared one is for nobody, as one no admin chose an audience for
- * (connection-audiences.ts), unless `audience` is everyone in the company
- * or one team.
+ * `tools` as its admin or owner chooses each on its page (`choose`): the
+ * gate a chat's agent goes by for a connector, which no pointer or class
+ * switch narrows. The server answers its next calls as `plan` says (then
+ * sends mail) and tells what it did. A shared one is for nobody, as one no
+ * admin chose an audience for (connection-audiences.ts), unless `audience`
+ * is everyone in the company or one team.
  */
 export const appConnection = async (
   plan: MailAnswer[] = [],
@@ -547,7 +523,6 @@ export const appConnection = async (
     }
   };
   await choose();
-  await agentMayUse(id);
   if (owner === undefined && audience !== "nobody") {
     await env.DB.prepare(
       "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, ?, 'test-admin', ?)"

@@ -27,7 +27,7 @@ import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { keptReadsErasedAtEnd, appConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -1375,9 +1375,6 @@ const mailGranted = async (): Promise<void> => {
     ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
     { audience: "everyone" }
   );
-  // What the Brain keeps of reads through it is the whole company's:
-  // erased once the test ends, so no later test reads it.
-  keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
   await mail.serve(mailTools);
   await requestGranted(idp, admin, {
     subject: { type: "agent", agentId: chatAgentId },

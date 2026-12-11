@@ -50,11 +50,7 @@ import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import {
-  keptReadsErasedAtEnd,
-  appConnection,
-  mailWithSearch,
-} from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -745,9 +741,6 @@ describe("what a chat writes for others once it used something only its person m
       const company = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
-      // What the Brain keeps of what is read through it is the whole
-      // company's: erased once the test ends, so no later test reads it.
-      keptReadsErasedAtEnd(company.id, await shared.admin.api.whoami());
       await requestGranted(idp, shared.admin, {
         subject: shared.chats.agent,
         object: { type: "connection", connectionId: company.id },

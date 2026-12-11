@@ -33,7 +33,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl } from "./linear-service.ts";
-import { agentMayUse, appConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -446,7 +446,6 @@ describe("a chat app's writes", setUpTime, () => {
       new URL(back.headers.get("location") ?? "").searchParams.get(
         "connection"
       ) ?? "";
-    await agentMayUse(connectionId);
     // Its read allowed in chats by its admin (GRA-2383).
     await admin.api.connections.setToolChoices({
       connectionId,

@@ -37,11 +37,7 @@ import {
   linearVersionsUrl,
 } from "./linear-service.ts";
 import { objectIn } from "./loaded-object.ts";
-import {
-  agentMayUse,
-  appConnection,
-  mailConnection,
-} from "./mail-connection.ts";
+import { appConnection, mailConnection } from "./mail-connection.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
@@ -337,7 +333,6 @@ const heldIssue = async () => {
     new URL(back.headers.get("location") ?? "").searchParams.get(
       "connection"
     ) ?? "";
-  await agentMayUse(connectionId);
   await admin.api.connections.setToolChoices({
     connectionId,
     choices: [{ tool: "save_issue", choice: "write" }],

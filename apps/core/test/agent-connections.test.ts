@@ -465,14 +465,8 @@ describe("a chat's connections", setUpTime, () => {
     );
     // Someone else's personal connection, granted to the agent anyway.
     const theirs = await appConnection([], mailWithSearch, {
-      audience: "everyone",
+      owner: admin.userId,
     });
-    await connectDb()
-      .prepare(
-        "UPDATE connections SET scope = 'personal', owner_user_id = ? WHERE id = ?"
-      )
-      .bind(admin.userId, theirs.id)
-      .run();
     // Its account's name is the provider's, not Grasp's words.
     await connectDb()
       .prepare("UPDATE connections SET account_name = ? WHERE id = ?")
