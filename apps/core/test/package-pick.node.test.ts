@@ -32,12 +32,14 @@ const picked = (
   usable: readonly TestRelease[],
   latest: string,
   range: string
-): string | undefined =>
-  pickVersion(
-    { usable, tagged: latestOf(usable, latest) },
+): string | undefined => {
+  const matcher = createRangeMatcher();
+  return pickVersion(
+    { usable, tagged: latestOf(usable, latest, matcher) },
     [range],
-    createRangeMatcher()
+    matcher
   )?.version;
+};
 
 const quotaCode = (fn: () => unknown): string | undefined => {
   try {

@@ -87,7 +87,7 @@ export interface BuilderFilesEnv extends BuilderEnv {
  * minutes (packages/builder's `buildMs`), and a minute for a container to
  * start and the answer's way back.
  */
-export const builderWaitMs = 6 * 60 * 1000;
+const builderWaitMs = 6 * 60 * 1000;
 
 /**
  * How long one shared run of a build or of types may take before a
@@ -119,7 +119,7 @@ const versionSchema = z.object({
 export type PackageTarget = "browser" | "worker";
 
 /** What a build request or a types request asks of the builder's lock. */
-export type BuildRequest =
+type BuildRequest =
   | { lock: GraspLock; target: PackageTarget; imports: PackageImports }
   | { lock: GraspLock; types: PackageTypesLock };
 

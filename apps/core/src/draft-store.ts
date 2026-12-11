@@ -182,7 +182,7 @@ const checkpointsPerPage = 50;
  * Most checkpoints kept since the last publish: past it, the oldest go
  * (but one kept aside, `kept`), with the contents only they held.
  */
-export const checkpointsSincePublish = 100;
+const checkpointsSincePublish = 100;
 
 /**
  * Most chats of one workspace kept as having worked on the draft, and so
@@ -261,7 +261,7 @@ const withinRow = (text: string): string => {
  * another base (the first, or the first after a publish) touched every
  * path it changes.
  */
-export const touchedPaths = (
+const touchedPaths = (
   before:
     | { base: number | null; files: ReadonlyMap<string, string | null> }
     | undefined,
@@ -280,7 +280,7 @@ export const touchedPaths = (
  * `files` as changes over `over`: each path whose content differs, and
  * null for each path `over` has that `files` hasn't.
  */
-export const changesOver = (
+const changesOver = (
   files: ReadonlyMap<string, string>,
   over: ReadonlyMap<string, string>
 ): Map<string, string | null> => {
@@ -299,7 +299,7 @@ export const changesOver = (
 };
 
 /** The SHA-256 of what a checkpoint holds: its base, files and definition. */
-export const contentHashOf = async (
+const contentHashOf = async (
   baseVersion: number | null,
   files: Readonly<Record<string, string | null>>,
   /** The definition's SHA-256, or null. */

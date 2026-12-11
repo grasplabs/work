@@ -1,8 +1,8 @@
 /**
- * The connector builder as a release has it (build.ts builds it into
- * each), and, run on its own, only the builder:
+ * The bundler as a release has it (build.ts builds it into
+ * each), and, run on its own, only the bundler:
  *
- *   node build-connector-builder.ts <dir>
+ *   node build-bundler.ts <dir>
  *
  * writes its module and esbuild's WebAssembly into `<dir>` under the names
  * a release gives them, as a whole release takes half a minute of CPU to
@@ -41,18 +41,18 @@ export const chunksOf = (
     .flatMap((output) => ("output" in output ? output.output : []))
     .filter((file) => file.type === "chunk");
 
-/** Where the connector builder's code imports the SDK's connector modules. */
+/** Where the bundler's code imports the SDK's connector modules. */
 const connectorSdkImport = "#connector-sdk";
 const connectorSdkId = "\0connector-sdk-module";
 
 /**
- * The connector builder's module (src/connector-builder.ts), which core runs
+ * The bundler's module (src/bundler.ts), which core runs
  * in an isolate of its own for each use. It runs without Node.js
  * compatibility: nothing it bundles may import Node's built-ins. It
  * carries the SDK's connector entries as their modules, which it builds a
  * connector with (`buildConnectorSdk`).
  */
-export const buildConnectorBuilder = async (): Promise<string> => {
+export const buildBundler = async (): Promise<string> => {
   const sdkModules = await buildConnectorSdk();
   const config: InlineConfig = {
     configFile: false,
@@ -76,7 +76,7 @@ export const buildConnectorBuilder = async (): Promise<string> => {
     ssr: { noExternal: true, target: "webworker" },
     define: production,
     build: {
-      ssr: "src/connector-builder.ts",
+      ssr: "src/bundler.ts",
       write: false,
       minify: true,
       target: "es2022",
@@ -89,24 +89,21 @@ export const buildConnectorBuilder = async (): Promise<string> => {
   };
   const [chunk, ...rest] = chunksOf(await build(config));
   if (chunk === undefined || rest.length > 0) {
-    throw new Error("The connector builder should build to one module");
+    throw new Error("The bundler should build to one module");
   }
   return chunk.code;
 };
 
-/** esbuild's WebAssembly, which the builder's esbuild runs, as the package ships it. */
+/** esbuild's WebAssembly, which the bundler's esbuild runs, as the package ships it. */
 export const esbuildWasm = (): Buffer =>
   readFileSync(require.resolve("esbuild-wasm/esbuild.wasm"));
 
 if (import.meta.main) {
   const [out] = process.argv.slice(2);
   if (out === undefined) {
-    throw new Error("Usage: node build-connector-builder.ts <dir>");
+    throw new Error("Usage: node build-bundler.ts <dir>");
   }
   mkdirSync(out, { recursive: true });
-  writeFileSync(
-    path.join(out, compilerAssets.connectorBuilder),
-    await buildConnectorBuilder()
-  );
+  writeFileSync(path.join(out, compilerAssets.bundler), await buildBundler());
   writeFileSync(path.join(out, compilerAssets.esbuildWasm), esbuildWasm());
 }

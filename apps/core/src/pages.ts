@@ -63,7 +63,7 @@ import type {
 } from "./packages/build.ts";
 import type { PackageTarget } from "./packages/builder.ts";
 import { packageFilesKeepMs, packageFilesPrefix } from "./packages/files.ts";
-import type { FrameCode, SealedCode } from "./page-frame.ts";
+import type { ArtifactCode, FrameCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformEnv, PlatformRunner } from "./platform-sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
@@ -146,7 +146,7 @@ interface FailedBuild {
  * What building reads from core's env: the sandbox, the cache (in R2, in
  * the EU), and what bundles an App's approved packages (packages/build.ts).
  */
-export type BuildEnv = PackageBuildEnv & PlatformEnv;
+type BuildEnv = PackageBuildEnv & PlatformEnv;
 
 /**
  * Which build profile a build is for (spec 19.2.1): `production`, what a
@@ -1303,12 +1303,25 @@ const kitOfClosure = async (
   };
 };
 
+/** `modules`, a build's App modules, by the SHA-256 of their bytes, as a release seals them (page-frame.ts `SealedPages`). */
+const moduleHashes = async (
+  modules: Readonly<Record<string, string>>
+): Promise<Record<string, string>> =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(modules).map(
+        async ([name, code]) => [name, await sha256Hex(code)] as const
+      )
+    )
+  );
+
 /**
  * The hash of a page's code built for `profile`: what an admin
- * approves, and what its frame is staged under. The profile is part of
- * it, so a preview's artifact never passes for production's. The kit's
- * files are in it by name, the hash of their bytes (`kitCode` is checked
- * against it as it is staged).
+ * approves, and what its frame is kept under. The profile is part of
+ * it, so a preview's artifact never passes for production's. Its App
+ * modules are in it by the SHA-256 of their bytes (`moduleHashes`), as a
+ * release seals them, and the kit's files by name, the hash of theirs
+ * (`kitCode` is checked against it as it is archived).
  */
 export const pageArtifact = async (
   profile: BuildProfile,
@@ -1322,7 +1335,7 @@ export const pageArtifact = async (
     kit,
     lazyKit,
     css,
-  }: SealedCode
+  }: ArtifactCode
 ): Promise<string> =>
   await sha256Hex(
     canonicalJson({
@@ -1379,8 +1392,97 @@ export const framedPages = async (
   // mounted (page-host.ts).
   return {
     code,
-    artifact: await pageArtifact(profile, code),
+    artifact: await pageArtifact(profile, {
+      ...code,
+      modules: await moduleHashes(code.modules),
+    }),
     packagesManifest: build.packagesManifest ?? null,
+  };
+};
+
+/** What the bundler answers for a release's pages (@grasp-os/compiler's page-bundle.ts `PageBundle`). */
+const bundledSchema = z.discriminatedUnion("ok", [
+  z.strictObject({
+    ok: z.literal(true),
+    modules: z.record(z.string(), z.string()),
+    addresses: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
+    entry: z.string(),
+  }),
+  z.strictObject({ ok: z.literal(false), refusals: z.array(z.string()) }),
+]);
+
+/**
+ * `built`, App `app`'s pages built for a release (at `version`), bundled
+ * as Vite builds for production (@grasp-os/compiler's page-bundle.ts):
+ * the modules its frame loads, the entry's chunk, one per lazy route and
+ * what they share, in place of one per file, so an open asks for a few
+ * files rather than every one of the App's. A preview stays one module
+ * per file, so a write loads only what it changed. Bundled in the
+ * bundler's isolate, where the runner bounds it as it bounds a compile: a
+ * stop at its own bounds fails the build (`page.build_failed`), any
+ * other is `page.build_slow`, to try again. Pages esbuild fails fail the
+ * build too, with its messages, which name the pages' modules by their
+ * flat names.
+ */
+const bundledPages = async (
+  env: Env,
+  app: string,
+  version: number | null,
+  built: PageBuild & { ok: true; packagesManifest?: string | null }
+): Promise<PageBuild & { ok: true; packagesManifest?: string | null }> => {
+  const { closure } = built;
+  let answer: unknown;
+  try {
+    answer = await platformRunner(env, app).run("bundler", "pages", [
+      {
+        modules: pick(built.modules, closure.modules),
+        addresses: pick(built.addresses, closure.modules),
+        entry: built.entry,
+      },
+    ]);
+  } catch (error) {
+    if (!(error instanceof PlatformBoundError)) {
+      throw error;
+    }
+    if (!error.own) {
+      throw pageErrors.create("page.build_slow");
+    }
+    throw pageErrors.create(
+      "page.build_failed",
+      buildFailed(version, {
+        ok: false,
+        diagnostics: [
+          {
+            rule: "compile",
+            severity: "error",
+            message: `The pages couldn't be bundled within the bundler's bounds: ${error.message}`,
+          },
+        ],
+      })
+    );
+  }
+  const bundled = bundledSchema.parse(answer);
+  if (!bundled.ok) {
+    throw pageErrors.create(
+      "page.build_failed",
+      buildFailed(version, {
+        ok: false,
+        diagnostics: bundled.refusals.map((message) => ({
+          rule: "compile",
+          severity: "error",
+          message: `The pages couldn't be bundled: ${message}`,
+        })),
+      })
+    );
+  }
+  if (bundled.entry !== built.entry) {
+    throw new Error("The bundler answered pages of another entry.");
+  }
+  return {
+    ...built,
+    modules: bundled.modules,
+    addresses: bundled.addresses,
+    closure: { ...closure, modules: Object.keys(bundled.modules).toSorted() },
   };
 };
 
@@ -1395,8 +1497,9 @@ export const framedPages = async (
  * App's version in place of its draft, app-preview.ts). They build
  * together, one single page app from their route tree, with what it
  * loads and nothing else: the App's and the kit's modules the routes
- * reach. Files with no page build nothing (the compiler would refuse
- * them): `page.not_found`.
+ * reach, a release's bundled within the same wait (`bundledPages`).
+ * Files with no page build
+ * nothing (the compiler would refuse them): `page.not_found`.
  */
 export const versionPages = async (
   env: Env,
@@ -1412,10 +1515,12 @@ export const versionPages = async (
   if (!Object.keys(files).some((path) => isPageFile(path))) {
     throw pageErrors.create("page.not_found");
   }
-  const built = await withinBuildWait(
-    env,
-    async () => await buildPages(env, files, app, { profile, ...options })
-  );
+  const built = await withinBuildWait(env, async () => {
+    const page = await buildPages(env, files, app, { profile, ...options });
+    return profile === "production" && page.ok
+      ? await bundledPages(env, app, version, page)
+      : page;
+  });
   if (built === "late" || (!built.ok && "stopped" in built)) {
     throw pageErrors.create("page.build_slow");
   }

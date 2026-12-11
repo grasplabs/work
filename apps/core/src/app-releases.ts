@@ -103,7 +103,12 @@ import {
 } from "./migration-run.ts";
 import { forgetManifests } from "./packages/build.ts";
 import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
-import type { SealedCode } from "./page-frame.ts";
+import {
+  sealedChunkPath,
+  sealedPagesPath,
+  openingAddresses,
+} from "./page-frame.ts";
+import type { PublishedPages, SealedPages } from "./page-frame.ts";
 import {
   buildAppCode,
   buildAppTests,
@@ -191,8 +196,8 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   so the sweep of the builder's files (packages/files.ts) never reaches
 //   a release. A load keeps none of their text (`verified`): its server
 //   code's are read and checked before a call, where the core isolate
-//   doesn't hold them already (server-packages.ts), its pages' staged by stream as a frame opens
-//   (`sealedPages`).
+//   doesn't hold them already (server-packages.ts), its pages' served by
+//   stream from their artifacts as a frame asks for them (`sealedPages`).
 
 const encoder = new TextEncoder();
 
@@ -504,17 +509,16 @@ const artifactText = async (
   );
 
 /**
- * Where a release's sealed pages are among its artifacts: one build of
- * them all, named by its artifact (`pageArtifact`, what an admin
- * approves and its frame is staged under). The manifest names it so, in
- * the text its hash covers, so whoever reads the manifest, as every open
- * does, knows which build the pages are without reading them.
+ * Where a release's sealed pages are among its artifacts (page-frame.ts
+ * `sealedPagesPath`): one build of them all, named by its artifact
+ * (`pageArtifact`, what an admin approves and its frame's scope), each of
+ * its App modules, bundled, an artifact of its own (`sealedChunkPath`),
+ * served from there as its frame asks for it.
  */
-const sealedPagesPath = (artifact: string): string =>
-  `addressed-pages/${artifact}.json`;
+const sealedPagesPattern = /^page-builds\/(?<artifact>[0-9a-f]{64})\.json$/u;
 
-const sealedPagesPattern =
-  /^addressed-pages\/(?<artifact>[0-9a-f]{64})\.json$/u;
+/** Where a release keeps its pages' bundled App modules (`sealedChunkPath`). */
+const sealedChunksDir = "page-chunks/";
 
 /**
  * Where a release keeps each kit file its pages load, by its name, the
@@ -522,39 +526,39 @@ const sealedPagesPattern =
  * sealed by every App and version is stored once, and kept while any
  * release names it (sealed-artifacts.ts). Their pages' frame loads it
  * from where core archives it, put back from here when it is gone
- * (page-frame.ts `stageSealedFrame`).
+ * (page-frame.ts `publishedFrameResponse`).
  */
 const kitArtifactPath = (file: string): string => `kit/${file}.js`;
 
 /**
- * Where releases sealed before kept their pages: before their pages were
- * named by their build (`pages.json`, the kit's code in them), and before
- * they called their App's own address, their runtime reaching the App
- * through Grasp's page alone (`pages/<artifact>.json`). A runtime a
- * release seals stays the one its pages load, so a format this release
- * doesn't run, refused as such (`version.format_unsupported`): the App's
- * builders publish it again, which seals the runtime of now. Its server
- * code still runs.
+ * Where releases sealed before kept their pages, in a format this release
+ * doesn't run, refused as such (`version.format_unsupported`): every
+ * module in one artifact, unbundled (`addressed-pages/<artifact>.json`),
+ * and older ones still. The App's builders publish it again, which seals
+ * its pages as they are now. Its server code still runs.
  */
-const olderPagesPattern = /^pages(?:\.json|\/[0-9a-f]{64}\.json)$/u;
+const olderPagesPattern =
+  /^(?:pages\.json|pages\/[0-9a-f]{64}\.json|addressed-pages\/[0-9a-f]{64}\.json)$/u;
 
-/** Whether `path` is of a release's sealed pages: their build, or its kit files. */
+/** Whether `path` is of a release's sealed pages: their build, its modules, or its kit files. */
 const isPagesPath = (path: string): boolean =>
   sealedPagesPattern.test(path) ||
   olderPagesPattern.test(path) ||
+  path.startsWith(sealedChunksDir) ||
   path.startsWith("kit/");
 
 const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
- * Sealed pages, as their artifact holds them: core's own build of them,
- * the App's alone; the kit's files they load are artifacts of their own
- * (`kitArtifactPath`).
+ * Sealed pages, as their artifact holds them (page-frame.ts
+ * `SealedPages`): core's own build of them, the App's alone, each module
+ * by the SHA-256 of its bytes; those modules and the kit's files they
+ * load are artifacts of their own (`sealedChunkPath`, `kitArtifactPath`).
  */
 const sealedPagesSchema = z.strictObject({
   entry: z.string(),
   runtime: z.string(),
-  modules: z.record(z.string(), z.string()),
+  modules: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)),
   addresses: z.record(z.string(), z.string()),
   packages: z.record(
     z.string().regex(/^[0-9a-f]{64}$/u),
@@ -575,6 +579,7 @@ const sealedPagesSchema = z.strictObject({
   kit: z.record(z.string(), kitFileSchema),
   lazyKit: z.array(kitFileSchema),
   css: z.string(),
+  preload: z.array(z.string().regex(/^[0-9a-f]{64}$/u)),
 });
 
 /** Where a release's sealed SDK modules are among its artifacts. */
@@ -605,7 +610,7 @@ const sealedTestsSchema = z.union([
 ]);
 
 /** A release's tests as sealed (`sealedTestsSchema`). */
-export type SealedTests = z.infer<typeof sealedTestsSchema>;
+type SealedTests = z.infer<typeof sealedTestsSchema>;
 
 /** A manifest's whole release, every artifact read back and checked. */
 const verifiedRelease = async (
@@ -622,7 +627,8 @@ const verifiedRelease = async (
   const texts = new Map<string, string>();
   for (const entry of manifest.artifacts) {
     // Its packages' files are never read here: an isolate's start reads
-    // its server code's (server-packages.ts), a frame stages its pages'.
+    // its server code's (server-packages.ts), a published frame serves its
+    // pages' from the release's own (page-frame.ts).
     if (
       packagePattern.test(entry.path) ||
       (!pages && (isPagesPath(entry.path) || entry.path === testsPath))
@@ -1059,35 +1065,27 @@ export const sealedTests = async (
 };
 
 /**
- * The sealed pages of `app`'s `version`, not read yet: the build they
- * are (`artifact`), as the release's manifest names them, how to read
- * that build (`read`) and each kit file it loads (`kitFile`): the very
- * bytes its release sealed, read back and checked against the manifest's
- * hash of them, the build against its name too, never built;
- * `version.artifact_corrupt` when their bytes are missing or changed.
- * Undefined when the release seals no pages; `version.format_unsupported`
- * for pages sealed in an older format (`olderPagesPattern`), and the
- * refusals of a release that can't load or is out of force
- * (`requireInForceIn`), read now. A page's open reads this every time,
- * and the pages only when their frame isn't staged (page-frame.ts
- * `stageSealedFrame`).
+ * The sealed pages of `app`'s `version`, not read yet (page-frame.ts
+ * `PublishedPages`): the build they are (`artifact`), as the release's
+ * manifest names them, how to read that build (`read`), each kit file it
+ * loads (`kitFile`), and where the release keeps each of its modules and
+ * package files (`generation`): the very bytes its release sealed, read
+ * back and checked against the manifest's hash of them, the build against
+ * its name too, never built; `version.artifact_corrupt` when their bytes
+ * are missing or changed. Undefined when the release seals no pages;
+ * `version.format_unsupported` for pages sealed in an older format
+ * (`olderPagesPattern`), and the refusals of a release that can't load or
+ * is out of force (`requireInForceIn`), read now. A page's open reads
+ * this, and its frame's document reads the build
+ * (`publishedFrameResponse`).
  */
 export const sealedPages = async (
   env: Env,
   app: AppId,
   version: number
-): Promise<
-  | {
-      artifact: string;
-      read: () => Promise<SealedCode>;
-      kitFile: (file: string) => Promise<ArrayBuffer | Uint8Array>;
-      /** Where it keeps the file of an approved package its pages load, of `sha256`: its artifact's generation (page-frame.ts `stageSealedFrame`). */
-      packageGeneration: (sha256: string) => Promise<string>;
-    }
-  | undefined
-> => {
+): Promise<PublishedPages | undefined> => {
   const rows = await manifestRowsOf(env, app, version);
-  // Out of force, none of its pages is opened or staged.
+  // Out of force, none of its pages is opened.
   requireInForceIn(rows[0]);
   const { manifest } = await manifestFrom({ app, version }, rows);
   if (manifest.artifacts.some(({ path }) => olderPagesPattern.test(path))) {
@@ -1100,22 +1098,22 @@ export const sealedPages = async (
   if (entry === undefined || artifact === undefined) {
     return undefined;
   }
-  // One read of the artifacts' generations, for the pages, each kit file
-  // and each package file a cold frame names.
+  // One read of the artifacts' generations, for the pages, each kit file,
+  // module and package file a frame names.
   const generations = lazyPromise(
     async () => await artifactGenerations(env, manifest)
   );
   const stored = lazyPromise(async () => artifactsAt(env, await generations()));
-  const read = async (): Promise<SealedCode> => {
+  const read = async (): Promise<SealedPages> => {
     const text = await artifactText(await stored(), entry);
     try {
-      const code = sealedPagesSchema.parse(JSON.parse(text));
+      const { preload, ...code } = sealedPagesSchema.parse(JSON.parse(text));
       // Sealed releases hold production's builds alone: a preview's
       // artifact never passes for one.
       if ((await pageArtifact("production", code)) !== artifact) {
         throw new Error("The page doesn't match its build");
       }
-      return code;
+      return { ...code, preload };
     } catch (error) {
       log.error("release.page_corrupt", {
         app,
@@ -1139,27 +1137,28 @@ export const sealedPages = async (
     }
     return await artifactBytes(await stored(), named);
   };
-  const packageGeneration = async (sha256: string): Promise<string> => {
+  const generation = async (sha256: string): Promise<string> => {
     const named = manifest.artifacts.find(
       (each) =>
         each.sha256 === sha256 &&
-        packagePattern.exec(each.path)?.groups?.kind === "page-packages"
+        (each.path.startsWith(sealedChunksDir) ||
+          packagePattern.exec(each.path)?.groups?.kind === "page-packages")
     );
     const known = named === undefined ? undefined : await generations();
-    const generation = known?.get(sha256);
-    if (named === undefined || generation === undefined) {
+    const kept = known?.get(sha256);
+    if (named === undefined || kept === undefined) {
       log.error("release.artifact_corrupt", { path: named?.path, sha256 });
       throw versionErrors.create("version.artifact_corrupt", {
-        path: named?.path ?? `page-packages/${sha256}`,
+        path: named?.path ?? `page-chunks/${sha256}`,
       });
     }
-    return generation;
+    return kept;
   };
-  return { artifact, read, kitFile, packageGeneration };
+  return { artifact, read, kitFile, generation };
 };
 
 /** A draft release as its sealed entry keeps it (draft-seals.ts). */
-export interface StoredDraft {
+interface StoredDraft {
   /** Its manifest's canonical text. */
   readonly manifest: string;
   /** The SHA-256 of that text, as it was sealed. */
@@ -1215,7 +1214,7 @@ const functionManifestHash = async (app: AppManifest): Promise<string> =>
   await sha256Hex(canonicalText(app.functions));
 
 /** Whether `version` of `app` has a sealed release. */
-export const isSealed = async (
+const isSealed = async (
   env: Env,
   app: AppId,
   version: number
@@ -1555,21 +1554,43 @@ const builtPages = async (
 };
 
 /**
- * The artifacts of `pages`, as a release seals them: their own build,
- * named by its artifact (`sealedPagesPath`), each kit file it loads apart
+ * The artifacts of `pages`, as a release seals them (page-frame.ts
+ * `SealedPages`): their build, named by its artifact (`sealedPagesPath`),
+ * each of its App modules apart (`sealedChunkPath`), named in it by the
+ * SHA-256 of its bytes, and each kit file it loads apart
  * (`kitArtifactPath`).
  */
-const pagesArtifacts = (pages: BuiltPage): Promise<Artifact>[] => {
-  const { kitCode, ...own } = pages.code;
-  return [
-    artifactOf(sealedPagesPath(pages.artifact), canonicalText(own)),
-    ...Object.entries(kitCode).map(async ([file, text]) => {
+const pagesArtifacts = async (pages: BuiltPage): Promise<Artifact[]> => {
+  const { kitCode, modules, ...own } = pages.code;
+  const chunks = await Promise.all(
+    Object.entries(modules).map(async ([name, code]) => {
+      const address = own.addresses[name];
+      if (address === undefined) {
+        throw new Error(`Bundled page module ${name} is missing its address.`);
+      }
+      return [name, await artifactOf(sealedChunkPath(address), code)] as const;
+    })
+  );
+  const sealed: SealedPages = {
+    ...own,
+    modules: Object.fromEntries(
+      chunks.map(([name, { entry }]) => [name, entry.sha256])
+    ),
+    preload: openingAddresses({ ...own, modules }, own.packages),
+  };
+  const kit = await Promise.all(
+    Object.entries(kitCode).map(async ([file, text]) => {
       const kept = await artifactOf(kitArtifactPath(file), text);
       if (kept.entry.sha256 !== file) {
         throw new Error(`The kit's file ${file} holds other bytes.`);
       }
       return kept;
-    }),
+    })
+  );
+  return [
+    await artifactOf(sealedPagesPath(pages.artifact), canonicalText(sealed)),
+    ...chunks.map(([, chunk]) => chunk),
+    ...kit,
   ];
 };
 
@@ -1757,20 +1778,24 @@ const packaged = async (
     { manifest, modules: final, sdk: sdk.modules },
     inspection
   );
-  const artifacts = await Promise.all([
-    ...Object.entries(final).map(
-      async ([name, code]) => await artifactOf(`modules/${name}`, code)
-    ),
-    ...Object.entries(generated).map(
-      async ([path, text]) => await artifactOf(path, text)
-    ),
-    ...Object.entries(sdk.modules).map(
-      async ([name, code]) => await artifactOf(`${sdkArtifactDir}${name}`, code)
-    ),
-    ...(pages === null ? [] : pagesArtifacts(pages)),
-    ...(tests === null ? [] : [artifactOf(testsPath, tests.text)]),
-    artifactOf(checkEvidencePath, report),
+  const [own, pageArtifacts] = await Promise.all([
+    Promise.all([
+      ...Object.entries(final).map(
+        async ([name, code]) => await artifactOf(`modules/${name}`, code)
+      ),
+      ...Object.entries(generated).map(
+        async ([path, text]) => await artifactOf(path, text)
+      ),
+      ...Object.entries(sdk.modules).map(
+        async ([name, code]) =>
+          await artifactOf(`${sdkArtifactDir}${name}`, code)
+      ),
+      ...(tests === null ? [] : [artifactOf(testsPath, tests.text)]),
+      artifactOf(checkEvidencePath, report),
+    ]),
+    pages === null ? [] : pagesArtifacts(pages),
   ]);
+  const artifacts = [...own, ...pageArtifacts];
   const copies = [
     ...copiesOf(
       "packages",
@@ -1889,7 +1914,7 @@ const copiedPackages = async (
 };
 
 /** A draft release, sealed: its manifest, and every artifact's bytes by hash. */
-export interface SealedDraft extends StoredDraft {
+interface SealedDraft extends StoredDraft {
   readonly artifacts: readonly { sha256: string; bytes: Uint8Array }[];
   /** The key of the manifest of its server code's packages, as its build read it (pages.ts `WithManifest`): null for none. */
   readonly packagesManifest: string | null;

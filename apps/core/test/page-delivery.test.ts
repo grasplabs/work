@@ -683,9 +683,8 @@ describe("page delivery", { timeout: 60_000 }, () => {
       firstAnswer,
       delivery: await builder.api.pages.delivery(app, markedBuild(firstFrame)),
       // The build names the hash of everything the frame runs, as core
-      // serves it to the frame: its modules, the kit's it loads, its CSS,
-      // built for production. Its modules' imports of each other carry
-      // the frame's token as core serves them, which is no part of it.
+      // serves it to the frame: its modules by the SHA-256 of their bytes,
+      // the kit's it loads, its CSS, built for production.
       markedIsWhatRuns:
         first.artifact === markedBuild(firstFrame).artifact &&
         first.artifact ===
@@ -696,13 +695,15 @@ describe("page delivery", { timeout: 60_000 }, () => {
                 entry: frame.entry,
                 runtime: frame.page.runtime,
                 modules: Object.fromEntries(
-                  appModulesOf(frame).map((name) => [
-                    name,
-                    frame.modules[name]?.replaceAll(
-                      new URL(frame.page.entry).search,
-                      ""
-                    ),
-                  ])
+                  await Promise.all(
+                    appModulesOf(frame).map(
+                      async (name) =>
+                        [
+                          name,
+                          await sha256Hex(frame.modules[name] ?? ""),
+                        ] as const
+                    )
+                  )
                 ),
                 addresses: Object.fromEntries(
                   appModulesOf(frame).map((name) => [

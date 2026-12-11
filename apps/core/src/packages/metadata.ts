@@ -27,8 +27,8 @@ import type { RangeMatcher } from "./pick.ts";
  * Next.js's.
  */
 const metadataConcurrency = 3;
-const emptyMap: Record<string, string> = {};
-const emptyArr: readonly string[] = [];
+const noRanges: Record<string, string> = {};
+const noNames: readonly string[] = [];
 
 // Calibrated against measured V8 retained heap across the 545 real packuments
 // and synthetic stress shapes (unique keys, unique/repeated optional peers,
@@ -64,11 +64,12 @@ export interface MetadataSource {
 
 export interface MetadataReader {
   tagged: (name: string) => string | undefined;
-  read: (name: string, wave?: readonly string[]) => Promise<PackageMeta>;
+  read: (name: string, wave: readonly string[]) => Promise<PackageMeta>;
   drain: () => Promise<void>;
 }
 
-export interface ParedEntry {
+/** A package's usable releases (`usableReleasesOf`), its `latest` tag, and the bytes they hold. */
+interface UsableReleases {
   readonly usable: readonly ParedRelease[];
   readonly latest: string | null;
   readonly bytes: number;
@@ -104,45 +105,45 @@ const mapBytes = (
   return bytes > 0 ? mapBaseBytes + bytes : 0;
 };
 
-/** Pares a packument to mature SHA-512 releases and estimates its retained V8 bytes. */
-export const pareMeta = (
+/** A packument's mature SHA-512 releases, with an estimate of its retained V8 bytes. */
+export const usableReleasesOf = (
   raw: NpmMetadata,
   matureBefore: number
-): ParedEntry => {
+): UsableReleases => {
   const interned = new Map<string, string>();
   const usable: ParedRelease[] = [];
   let bytes = stringBytes(raw.name);
-  for (const v of raw.versions) {
+  for (const release of raw.versions) {
     if (
-      v.integrity === null ||
-      v.publishedAt === null ||
-      Date.parse(v.publishedAt) > matureBefore
+      release.integrity === null ||
+      release.publishedAt === null ||
+      Date.parse(release.publishedAt) > matureBefore
     ) {
       continue;
     }
-    const deps = mapBytes(v.dependencies, interned);
-    const opt = mapBytes(v.optionalDependencies, interned);
-    const peer = mapBytes(v.peerDependencies, interned);
+    const dependencyBytes = mapBytes(release.dependencies, interned);
+    const optionalBytes = mapBytes(release.optionalDependencies, interned);
+    const peerBytes = mapBytes(release.peerDependencies, interned);
     bytes +=
       releaseFixedBytes +
-      v.version.length +
-      v.integrity.length +
-      v.publishedAt.length +
-      (v.license === null ? 0 : stringBytes(v.license)) +
-      deps +
-      opt +
-      peer;
-    let optionalPeers: readonly string[] = emptyArr;
-    if (v.optionalPeers.length > 0) {
+      release.version.length +
+      release.integrity.length +
+      release.publishedAt.length +
+      (release.license === null ? 0 : stringBytes(release.license)) +
+      dependencyBytes +
+      optionalBytes +
+      peerBytes;
+    let optionalPeers: readonly string[] = noNames;
+    if (release.optionalPeers.length > 0) {
       bytes += optionalPeerArrayBytes;
       const peers: string[] = [];
-      for (const op of v.optionalPeers) {
+      for (const peer of release.optionalPeers) {
         bytes += optionalPeerSlotBytes;
-        const existing = interned.get(op);
+        const existing = interned.get(peer);
         if (existing === undefined) {
-          interned.set(op, op);
-          bytes += distinctKeyBytes + stringBytes(op);
-          peers.push(op);
+          interned.set(peer, peer);
+          bytes += distinctKeyBytes + stringBytes(peer);
+          peers.push(peer);
         } else {
           peers.push(existing);
         }
@@ -150,15 +151,16 @@ export const pareMeta = (
       optionalPeers = peers;
     }
     usable.push({
-      version: v.version,
-      integrity: v.integrity,
-      publishedAt: v.publishedAt,
-      license: v.license,
-      deprecated: v.deprecated,
-      typed: v.typed,
-      dependencies: deps === 0 ? emptyMap : v.dependencies,
-      optionalDependencies: opt === 0 ? emptyMap : v.optionalDependencies,
-      peerDependencies: peer === 0 ? emptyMap : v.peerDependencies,
+      version: release.version,
+      integrity: release.integrity,
+      publishedAt: release.publishedAt,
+      license: release.license,
+      deprecated: release.deprecated,
+      typed: release.typed,
+      dependencies: dependencyBytes === 0 ? noRanges : release.dependencies,
+      optionalDependencies:
+        optionalBytes === 0 ? noRanges : release.optionalDependencies,
+      peerDependencies: peerBytes === 0 ? noRanges : release.peerDependencies,
       optionalPeers,
     });
   }
@@ -169,13 +171,14 @@ export const pareMeta = (
 export const createMetadataReader = (
   connect: MetadataSource,
   matureBefore: number,
-  matcher?: RangeMatcher
+  matcher: RangeMatcher
 ): MetadataReader => {
   const cached = new Map<string, PackageMeta>();
-  const pending = new Map<string, Promise<ParedEntry>>();
+  const pending = new Map<string, Promise<UsableReleases>>();
   let reads = 0;
   let retainedBytes = 0;
 
+  /** Starts fetching `name`'s metadata, unless it is kept or under way already. */
   const startFetch = (name: string): void => {
     if (cached.has(name) || pending.has(name)) {
       return;
@@ -186,9 +189,9 @@ export const createMetadataReader = (
       });
     }
     reads += 1;
-    const task = (async (): Promise<ParedEntry> => {
+    const task = (async (): Promise<UsableReleases> => {
       const raw = await whenFree(async () => await connect.npmMetadata(name));
-      return pareMeta(raw, matureBefore);
+      return usableReleasesOf(raw, matureBefore);
     })();
     // Attach a handler so read-ahead rejections never fire unhandled before
     // `read()` awaits `task` or `drain()` settles it.
@@ -199,7 +202,7 @@ export const createMetadataReader = (
 
   const read = async (
     name: string,
-    wave: readonly string[] = []
+    wave: readonly string[]
   ): Promise<PackageMeta> => {
     const existing = cached.get(name);
     if (existing !== undefined) {
@@ -208,7 +211,8 @@ export const createMetadataReader = (
     startFetch(name);
     const task = pending.get(name);
     if (task === undefined) {
-      throw new Error(`Missing pending metadata fetch for ${name}`);
+      // `startFetch` keeps every fetch it starts until `read` takes it.
+      throw new Error(`No fetch of ${name}'s metadata under way`);
     }
     // Keep up to `metadataConcurrency` fetches in flight without charging bytes
     // until each name is consumed in canonical `read()` order.
@@ -224,7 +228,7 @@ export const createMetadataReader = (
         startFetch(next);
       }
     }
-    let entry: ParedEntry;
+    let entry: UsableReleases;
     try {
       entry = await task;
     } finally {

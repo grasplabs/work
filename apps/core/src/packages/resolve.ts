@@ -42,7 +42,7 @@ export const resolveDependencies = async (
     input
   );
   const subject = subjectOfRef(intent);
-  await builtSubject(env, by, subject, true);
+  await builtSubject(env, by, subject, { change: true });
   // A request adds to what is approved, and takes out only what it names:
   // the lock it proposes covers both.
   const approved = await latestApprovedLock(env, subject);

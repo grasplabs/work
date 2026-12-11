@@ -18,7 +18,7 @@
  * Whatever the call says, the isolate gets no network and an empty env:
  * this module sets both, and the sandbox host's settings, with one flag a
  * call may add: `nodejs_compat`, for core's own App compiler. Core's
- * platform modules (the compiler, the connector builder: JavaScript, JSON
+ * platform modules (the compiler, the bundler: JavaScript, JSON
  * and WebAssembly, far larger than a message) come as their sizes, and
  * this module reads each through a reader core passed with the call, a
  * chunk at a time and in order, before the isolate loads; a call may
@@ -134,7 +134,7 @@ const maxChunkedModules = 8;
 
 /**
  * The most bytes a call's chunked modules may have together: the page
- * compiler and what it knows of the kit, or the connector builder and
+ * compiler and what it knows of the kit, or the bundler and
  * esbuild's WebAssembly, with room to grow.
  */
 const maxChunkedBytes = 64 * 1024 * 1024;

@@ -30,6 +30,7 @@ import {
   pageKitPath,
   pageModulePath,
   pageLivePath,
+  pageErrors,
   pageOpenPath,
   pageProblemsPath,
   pageRenewPath,
@@ -48,6 +49,7 @@ import { z } from "zod";
 
 import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
 import { appAddress, appAtHost } from "./app-addresses.ts";
+import { sealedPages } from "./app-releases.ts";
 import { signInConfig } from "./auth/config.ts";
 import { memberFrom, memberReads, sessionPerson } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
@@ -71,12 +73,13 @@ import {
   forgetDocument,
   kitFileResponse,
   pageFrameResponse,
+  publishedFrameResponse,
   pageModuleResponse,
 } from "./page-frame.ts";
-import type { ModuleGate } from "./page-frame.ts";
+import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 import { RecentChecks } from "./recent-checks.ts";
 import { servedStandingRead, standingOf } from "./release-in-force.ts";
-import type { Standing } from "./release-in-force.ts";
+import type { ServedFrom, Standing } from "./release-in-force.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
@@ -721,7 +724,8 @@ const openResponse = async (
   // The key enters for this document alone: its start-up script is handed
   // the value the entry must show, which leaves it no further.
   const binding = entered ? undefined : await bindFrameKey(env, key);
-  const response = await pageFrameResponse(env, {
+  const document: FrameDocument = {
+    app,
     origin: url.origin,
     host,
     frame: grant.frame,
@@ -735,7 +739,22 @@ const openResponse = async (
       ? {}
       : { build: await frameMarkOf(env, url.host, grant.run) }),
     language: url.searchParams.get("lang") ?? "",
-  });
+  };
+  const { run } = grant;
+  // A published build's document is made from its release, as its version
+  // is now (app-releases.ts `sealedPages`); a preview's from its staging.
+  const response = draft
+    ? await pageFrameResponse(env, document)
+    : await publishedFrameResponse(env, document, async () => {
+        const sealed =
+          run?.kind === "release"
+            ? await sealedPages(env, app, run.build.version)
+            : undefined;
+        if (sealed === undefined) {
+          throw pageErrors.create("page.not_found");
+        }
+        return sealed;
+      });
   if (!response.ok) {
     // No document: nothing enters with its key.
     await dropFrameKey(env, key);
@@ -1488,11 +1507,12 @@ const kitAnswer = async (
 // `moduleCheckMs`, by exactly what it decided: who asks (their session,
 // person, the App's host, App and address) and, apart, where a file
 // stands (its App, address, graph and, for a release's, its SHA-256 and
-// generation). Invariant: a module or package file of the App, which
-// never changes at its address and which the gate let this very session
-// load at most `moduleCheckMs` before, may be served once more for up to
-// that long after the session signed out, its role in the App went, or
-// its graph was revoked. Nothing else: a refusal is never kept, so the
+// generation, or the page build and paths of a published build's
+// asset). Invariant: a module or package file of the App, which never
+// changes at its address and which the gate let this very session load
+// at most `moduleCheckMs` before, may be served once more for up to that
+// long after the session signed out, its role in the App went, or its
+// graph or release was revoked. Nothing else: a refusal is never kept, so the
 // next ask reads again; no other session, person, App or address ever
 // finds a check another passed; and nothing but module GETs reads these
 // (the open, the entry, the renewal, the socket and every call of the
@@ -1500,9 +1520,11 @@ const kitAnswer = async (
 // `moduleChecksMax`, the oldest let go first: a busy isolate reads again,
 // never keeps more. A read of who asks, and a file found gone letting go
 // of its build's manifest, each count as one of the person's requests of
-// the App's pages (`AppHost.admitRequest`): an asker refused, whose
-// refusal is never kept, or one asking for files that aren't there, is
-// stopped there, while a frame's loads, its asker kept, count nothing.
+// the App's pages (`AppHost.admitRequest`). A published build's asset is
+// named with no MAC, so uncached asset reads are bounded in concurrency per
+// caller and any unserved miss charges `admitRequest` and gates further
+// uncached asset reads for that caller up front for the next check window,
+// while a frame's valid asset loads spend no request budget.
 
 /** How long a module GET's check that passed stands in this isolate. */
 export const moduleCheckMs = 10_000;
@@ -1511,6 +1533,107 @@ export const moduleCheckMs = 10_000;
 const moduleChecksMax = 2000;
 
 const moduleChecks = new RecentChecks(moduleChecksMax, moduleCheckMs);
+
+/** Max concurrent uncached published-asset D1 checks per `(app, userId)` without upfront throttling. */
+const assetCheckConcurrency = 6;
+
+const assetInFlight = new Map<string, number>();
+
+const withAssetInFlight = async <T>(
+  key: string | undefined,
+  work: () => Promise<T>
+): Promise<T> => {
+  if (key === undefined) {
+    return await work();
+  }
+  assetInFlight.set(key, (assetInFlight.get(key) ?? 0) + 1);
+  try {
+    return await work();
+  } finally {
+    const left = (assetInFlight.get(key) ?? 1) - 1;
+    if (left <= 0) {
+      assetInFlight.delete(key);
+    } else {
+      assetInFlight.set(key, left);
+    }
+  }
+};
+
+/** Where a module check of App `app`'s file served as of `from` is kept (`moduleChecks`). */
+const standingKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
+  canonicalJson([
+    "standing",
+    app,
+    draft,
+    from.graph ?? null,
+    from.released?.sha256 ?? null,
+    from.released?.generation ?? null,
+    from.released?.pages ?? null,
+    from.asset?.sha256 ?? null,
+    from.asset?.pages ?? null,
+    from.asset?.paths ?? null,
+  ]);
+
+/** Reads caller and/or file standing in one D1 batch, returning `"refused"` if the caller may not act. */
+const readGateStanding = async (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  at: { app: AppId; draft: boolean },
+  from: ServedFrom | undefined,
+  known: { caller: boolean; standing: boolean }
+): Promise<Standing | "refused"> => {
+  const db = drizzle(env.DB);
+  if (from === undefined || known.standing) {
+    const rows = await db.batch(callerReads(env, db, caller, at.app));
+    return typeof (await callerFrom(env, caller, at, rows)) === "object"
+      ? "served"
+      : "refused";
+  }
+  if (known.caller) {
+    return standingOf(await servedStandingRead(db, at.app, from));
+  }
+  const [read, ...rows] = await db.batch([
+    servedStandingRead(db, at.app, from),
+    ...callerReads(env, db, caller, at.app),
+  ]);
+  if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
+    return "refused";
+  }
+  return standingOf(read);
+};
+
+/** Records passing caller/standing checks and flags callers who probed an unserved published asset. */
+const recordGateChecks = (
+  now: number,
+  keys: { caller?: string; standing?: string; assetProbe?: string },
+  standing: Standing
+): boolean => {
+  if (keys.caller !== undefined) {
+    moduleChecks.passed(keys.caller, now);
+  }
+  if (keys.standing !== undefined && standing === "served") {
+    moduleChecks.passed(keys.standing, now);
+  }
+  if (keys.assetProbe !== undefined && standing !== "served") {
+    moduleChecks.passed(keys.assetProbe, now);
+    return true;
+  }
+  return false;
+};
+
+/** Whether an uncached check must charge `AppHost.admitRequest` before reading D1. */
+const upfrontAdmit = (
+  callerKnown: boolean,
+  assetProbeKey: string | undefined,
+  now: number
+): { admitting: boolean; probed: boolean } => {
+  if (assetProbeKey === undefined) {
+    return { admitting: !callerKnown, probed: false };
+  }
+  const probed = moduleChecks.holds(assetProbeKey, now);
+  const busy = (assetInFlight.get(assetProbeKey) ?? 0) >= assetCheckConcurrency;
+  return { admitting: !callerKnown || probed || busy, probed };
+};
 
 /**
  * Who asks for App `app`'s modules on its address `host` (its draft's,
@@ -1524,73 +1647,79 @@ const moduleGate = (
   env: Env,
   caller: Pick<FrameGrant, "userId" | "sessionId">,
   { app, draft, host }: { app: AppId; draft: boolean; host: string }
-): ModuleGate => ({
-  mayDrop: async () => await appHost(env, app).admitRequest(caller.userId),
-  ask: async (from) => {
-    const now = Date.now();
-    const callerKey = canonicalJson([
-      "caller",
-      host,
-      app,
-      draft,
-      caller.userId,
-      caller.sessionId,
-    ]);
-    const standingKey =
-      from === undefined
-        ? undefined
-        : canonicalJson([
-            "standing",
-            app,
-            draft,
-            from.graph,
-            from.released?.sha256 ?? null,
-            from.released?.generation ?? null,
-          ]);
-    const callerKnown = moduleChecks.holds(callerKey, now);
-    const standingKnown =
-      standingKey === undefined || moduleChecks.holds(standingKey, now);
-    if (callerKnown && standingKnown) {
-      return "served";
-    }
-    if (
-      !callerKnown &&
-      !(await appHost(env, app).admitRequest(caller.userId))
-    ) {
-      return "limited";
-    }
-    const db = drizzle(env.DB);
-    const at = { app, draft };
-    let standing: Standing = "served";
-    if (from === undefined || standingKnown) {
-      const rows = await db.batch(callerReads(env, db, caller, app));
-      if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
-        return "refused";
-      }
-    } else if (callerKnown) {
-      standing = standingOf(await servedStandingRead(db, app, from));
-    } else {
-      const [read, ...rows] = await db.batch([
-        servedStandingRead(db, app, from),
-        ...callerReads(env, db, caller, app),
+): ModuleGate => {
+  const admit = async (): Promise<boolean> =>
+    await appHost(env, app).admitRequest(caller.userId);
+  return {
+    mayDrop: admit,
+    ask: async (from) => {
+      const now = Date.now();
+      const callerKey = canonicalJson([
+        "caller",
+        host,
+        app,
+        draft,
+        caller.userId,
+        caller.sessionId,
       ]);
-      if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
+      const standingKey =
+        from === undefined ? undefined : standingKeyOf(app, draft, from);
+      const callerKnown = moduleChecks.holds(callerKey, now);
+      const standingKnown =
+        standingKey === undefined || moduleChecks.holds(standingKey, now);
+      if (callerKnown && standingKnown) {
+        return "served";
+      }
+      // A published build's asset is named by its SHA-256 alone, with no MAC
+      // of core's. Legitimate Apps load many fonts/images on open, so uncached
+      // asset hits spend no request budget up to `assetCheckConcurrency`; once
+      // a caller hits an unserved asset (or exceeds the concurrency cap),
+      // subsequent uncached asset checks are charged up front before D1.
+      const assetProbeKey =
+        from?.asset !== undefined && !standingKnown
+          ? canonicalJson(["asset-probe", app, caller.userId])
+          : undefined;
+      const { admitting, probed } = upfrontAdmit(
+        callerKnown,
+        assetProbeKey,
+        now
+      );
+      if (admitting && !(await admit())) {
+        if (probed && assetProbeKey !== undefined) {
+          moduleChecks.passed(assetProbeKey, now);
+        }
+        return "limited";
+      }
+      const standing = await withAssetInFlight(
+        assetProbeKey,
+        async () =>
+          await readGateStanding(env, caller, { app, draft }, from, {
+            caller: callerKnown,
+            standing: standingKnown,
+          })
+      );
+      if (standing === "refused") {
         return "refused";
       }
-      standing = standingOf(read);
-    }
-    // Each kept from when it was read, never from a pass of the other: a
-    // check kept and not read again here is not renewed, so a revocation
-    // or a sign-out reaches every ask within `moduleCheckMs`, however busy.
-    if (!callerKnown) {
-      moduleChecks.passed(callerKey, now);
-    }
-    if (standingKey !== undefined && !standingKnown && standing === "served") {
-      moduleChecks.passed(standingKey, now);
-    }
-    return standing;
-  },
-});
+      // Each kept from when it was read, never from a pass of the other: a
+      // check kept and not read again here is not renewed, so a revocation
+      // or a sign-out reaches every ask within `moduleCheckMs`, however busy.
+      const missedAsset = recordGateChecks(
+        now,
+        {
+          caller: callerKnown ? undefined : callerKey,
+          standing: standingKnown ? undefined : standingKey,
+          assetProbe: assetProbeKey,
+        },
+        standing
+      );
+      if (missedAsset && !admitting && !(await admit())) {
+        return "limited";
+      }
+      return standing;
+    },
+  };
+};
 
 /**
  * One of the App's modules, for someone its cookie names who may use it

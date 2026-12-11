@@ -75,12 +75,7 @@ export const serverSdkImports = [
 ] as const;
 
 /** The kinds of an App's server code, and its tests. */
-export type AppCodeKind =
-  | "schema"
-  | "server"
-  | "migration"
-  | "generated"
-  | "test";
+type AppCodeKind = "schema" | "server" | "migration" | "generated" | "test";
 
 /**
  * The modules generated for an App, by the specifier its code imports
@@ -147,7 +142,7 @@ export const isServerModule = (path: string): boolean =>
  * `server/`: its modules, its migrations and the modules the host
  * generates there, and nothing else.
  */
-export const serverFolder: CodeFolder = {
+const serverFolder: CodeFolder = {
   folder: "server/",
   isFile: (path) =>
     path === schemaPath ||
@@ -217,7 +212,7 @@ ${entries}  },
 };
 
 /** Where an App's tests are: suites and their helpers. */
-export const appTestsFolder = "tests/";
+const appTestsFolder = "tests/";
 
 /** Whether `path` is under `tests/`, whatever it is. */
 export const isUnderAppTests = (path: string): boolean =>
@@ -463,7 +458,7 @@ const isAppKitModule = (specifier: string): boolean =>
  * platform's scope is an npm package, which the rules of each kind of
  * file decide.
  */
-export const platformImportError = (specifier: string): string | undefined =>
+const platformImportError = (specifier: string): string | undefined =>
   !specifier.startsWith(platformScope) ||
   sdkEntrySet.has(specifier) ||
   isAppKitModule(specifier)

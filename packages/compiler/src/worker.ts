@@ -342,7 +342,7 @@ const compileFile = (
     bundled?: BundledPackages;
   },
   { unparsed, untyped }: { unparsed: Set<string>; untyped: Set<string> },
-  refresh = false
+  refresh: boolean
 ):
   | {
       code: string;
@@ -861,7 +861,7 @@ const pagesCheck = (
  * says what it checks (`Unchecked`), and core puts the two together
  * (checked-build.ts `withTypeCheck`).
  */
-export const buildPagesIncrementally = async (
+const buildPagesIncrementally = async (
   files: Record<string, string>,
   {
     preview = false,
@@ -1605,7 +1605,7 @@ export type CompileTarget =
   | "generated-workflow";
 
 /** What a build of each target answers, once its type check is in (`Unchecked`). */
-export interface TargetBuilds {
+interface TargetBuilds {
   pages: PageBuild;
   "preview-pages": PageBuild;
   "preview-frame": PageBuild;
@@ -1642,7 +1642,7 @@ const targetBuilds: {
 };
 
 /** The targets contract inspection loads, and what it builds of each. */
-export interface TargetInspections {
+interface TargetInspections {
   app: AppCodeBuild;
 }
 
@@ -1692,7 +1692,7 @@ const incrementalTargets = {
 } as const;
 
 /** What `buildIncrementally` builds. */
-export type IncrementalTarget = keyof typeof incrementalTargets;
+type IncrementalTarget = keyof typeof incrementalTargets;
 
 /**
  * What core handed over of earlier builds, as records by key: anything

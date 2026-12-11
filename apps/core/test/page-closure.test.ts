@@ -183,21 +183,14 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
           new URL(small.addresses[name] ?? "").pathname
       ),
     }).toStrictEqual({
+      // Its pages bundled at release: the route tree with the routes it
+      // imports, in one chunk.
       small: {
-        modules: [
-          "app~src~routeTree.gen.js",
-          "app~src~routes~__root.js",
-          "app~src~routes~index.js",
-        ],
+        modules: ["app~src~routeTree.gen.js"],
         specialist: specialist.map(() => false),
       },
       heavy: {
-        modules: [
-          "app~src~routeTree.gen.js",
-          "app~src~routes~__root.js",
-          "app~src~routes~heavy.js",
-          "app~src~routes~index.js",
-        ],
+        modules: ["app~src~routeTree.gen.js"],
         specialist: specialist.map(() => true),
       },
       empty: [],

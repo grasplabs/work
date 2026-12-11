@@ -951,68 +951,6 @@ describe(
       });
     });
 
-    it("empties and forgets the stores named before one store per seed, starting the preview on an empty store", async () => {
-      const { builder, app, storeId, titles } = await withNote();
-      // As a preview kept them before: stores named by seed and schema, and
-      // no record of the store it holds now.
-      await runInDurableObject(previewOf(app), (_instance, state) => {
-        state.storage.kv.delete("testStore");
-        state.storage.kv.put("seed", "an old seed");
-      });
-      const after = await titles();
-      await vi.waitFor(
-        async () => {
-          await expect(storeEmptied(storeId)).resolves.toBeTruthy();
-        },
-        { timeout: 10_000, interval: 100 }
-      );
-      const named = await previewStores(app);
-      const oldSeed = await runInDurableObject(
-        previewOf(app),
-        (_instance, state) => state.storage.kv.get("seed") ?? null
-      );
-      expect({
-        after,
-        named: named.length,
-        fresh: !named.includes(storeId),
-        oldSeed,
-        titles: await titlesOf(builder, app),
-      }).toStrictEqual({
-        after: [],
-        named: 1,
-        fresh: true,
-        oldSeed: null,
-        titles: [],
-      });
-    });
-
-    it("empties an old store its first try left on the next call, erasure reaching it meanwhile", async () => {
-      const { builder, app } = await withNote();
-      // One the emptying of the stores named before left: still named.
-      const leftover = storeIdSchema.parse(
-        `throwaway-leftover-${crypto.randomUUID()}`
-      );
-      await keepThrowawayStore(env, leftover);
-      await runInDurableObject(previewOf(app), (_instance, state) => {
-        const stores = state.storage.kv.get<string[]>("stores") ?? [];
-        state.storage.kv.put("stores", [...stores, leftover]);
-        state.storage.kv.put("oldStores", [leftover]);
-      });
-      await titlesOf(builder, app);
-      await vi.waitFor(
-        async () => {
-          await expect(storeEmptied(leftover)).resolves.toBeTruthy();
-        },
-        { timeout: 10_000, interval: 100 }
-      );
-      await vi.waitFor(
-        async () => {
-          await expect(previewStores(app)).resolves.not.toContain(leftover);
-        },
-        { timeout: 10_000, interval: 100 }
-      );
-    });
-
     it("moves the store again when its answer to a move never came, so the draft going back works", async () => {
       const { builder, app, revision, write } = await withNote();
       const atNotes = await heldSchema(app);

@@ -64,6 +64,18 @@ const noBuilds: WorkerLoader = {
   },
 };
 
+/**
+ * A Worker Loader that fails the test if anything is built, but starts the
+ * bundler, in a fresh isolate of its own: what a release's pages are
+ * bundled in once built (pages.ts `bundledPages`), never cached.
+ */
+const bundlesOnly: WorkerLoader = {
+  get: () => {
+    throw new Error("Built again");
+  },
+  load: (code) => env.LOADER.load(code),
+};
+
 /** The cache's keys now. */
 const cacheKeys = async (): Promise<Set<string>> => {
   const keys = new Set<string>();
@@ -405,7 +417,13 @@ export default class extends WorkerEntrypoint {
       await buildPages(built, files, "app-test", { profile: "preview" });
     }, landing);
     const artifacts = {
-      production: await versionPages(built, files, 1, "app-test", "production"),
+      production: await versionPages(
+        { ...env, LOADER: bundlesOnly },
+        files,
+        1,
+        "app-test",
+        "production"
+      ),
       preview: await versionPages(built, files, null, "app-test", "preview"),
     };
 

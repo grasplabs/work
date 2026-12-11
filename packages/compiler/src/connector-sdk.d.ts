@@ -1,6 +1,6 @@
 // The SDK's connector entries as their modules (build-connectors.ts), which
-// the connector builder builds connectors with: written into its module by
-// build-connector-builder.ts.
+// the bundler builds connectors with: written into its module by
+// build-bundler.ts.
 
 import type { SdkModules } from "./connector.ts";
 

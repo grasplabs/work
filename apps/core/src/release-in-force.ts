@@ -130,49 +130,141 @@ export type Standing = "revoked" | "unheld" | "moved" | "served";
 
 /**
  * What a frame's file is served as of (page-frame.ts): the package graph
- * its build is of, and, for a file of a published build's packages, its
- * SHA-256 and the generation of the release's artifact it is read from.
+ * its build is of, none for a published build's own module, whose
+ * release's graphs stand for it (`releaseRevocationSql`); for a file a
+ * release keeps among its artifacts (a published build's module or
+ * package file), its SHA-256 and the generation of the artifact it is
+ * read from; and for a published build's package file that is no module
+ * (`asset`), which its address names by its SHA-256 alone, the path of
+ * the release's page build it is served for (`pages`) and a GLOB pattern
+ * of the paths a release keeps such a file at, of its type (`paths`).
  */
 export interface ServedFrom {
-  readonly graph: string;
-  readonly released?: { readonly sha256: string; readonly generation: string };
+  readonly graph?: string;
+  /** A published build's App module, of the page build its release keeps at `pages`. */
+  readonly released?: {
+    readonly sha256: string;
+    readonly generation: string;
+    readonly pages: string;
+  };
+  readonly asset?: {
+    readonly sha256: string;
+    readonly pages: string;
+    readonly paths: string;
+  };
 }
+
+/** Whether `manifest` (SQL, a release's manifest text) names an artifact for which `test` (SQL over `named.value`) holds. */
+const namesArtifact = (manifest: SQL, test: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM json_each(${manifest}, '$.artifacts') AS named
+    WHERE ${test})`;
+
+/** That a release of App `app` in force holds artifact `sha256` (`sdk_artifact_refs`), and `also` of its row `sealed`, as SQL. */
+const heldInForceSql = (app: string, sha256: string, also: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${sdkArtifactRefs} AS held
+    JOIN ${sdkReleaseManifests} AS sealed
+      ON sealed.seal_id = held.seal AND sealed.app_id = ${app}
+    WHERE held.sha256 = ${sha256}
+      AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL
+      AND ${also})`;
+
+/**
+ * That the page build App `app`'s releases keep at `pages` is out of force
+ * for a package graph, as SQL: a release of the App revoked for a graph it
+ * records seals it (`releaseRevocationSql`), and none in force does. Each
+ * release's revocation is read before its manifest's artifacts are, so an
+ * App none of whose releases was revoked for a graph reads no manifest.
+ */
+const pagesRevokedSql = (app: string, pages: string): SQL => {
+  const sealsPages = namesArtifact(
+    sql.raw("sealed.manifest"),
+    sql`json_extract(named.value, '$.path') = ${pages}`
+  );
+  return sql`(EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
+      WHERE sealed.app_id = ${app}
+        AND ${releaseRevocationSql(sql.raw("sealed"))} = 'dependency'
+        AND ${sealsPages})
+    AND NOT EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
+      WHERE sealed.app_id = ${app}
+        AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL
+        AND ${sealsPages}))`;
+};
+
+/**
+ * Whether the file `from` names is out of force for a package graph
+ * (`servedStandingRead`), as SQL: once its graph is in force for nobody,
+ * and a published build's file, its packages' too, once its page build is.
+ */
+const revokedSql = (
+  app: string,
+  { graph, released, asset }: ServedFrom
+): SQL<number> => {
+  const pages = released?.pages ?? asset?.pages;
+  if (graph === undefined) {
+    return pages === undefined
+      ? sql<number>`0`
+      : sql<number>`${pagesRevokedSql(app, pages)}`;
+  }
+  const graphRevoked = graphRevokedSql(sql`${graph}`);
+  return pages === undefined
+    ? sql<number>`${graphRevoked}`
+    : sql<number>`(${graphRevoked} OR ${pagesRevokedSql(app, pages)})`;
+};
+
+/** Whether a release of App `app` in force holds the file `from` names (`servedStandingRead`), as SQL. */
+const heldSql = (app: string, { released, asset }: ServedFrom): SQL<number> => {
+  if (released !== undefined) {
+    return sql<number>`${heldInForceSql(app, released.sha256, sql`1`)}`;
+  }
+  if (asset === undefined) {
+    return sql<number>`1`;
+  }
+  return sql<number>`${heldInForceSql(
+    app,
+    asset.sha256,
+    sql`${namesArtifact(
+      sql.raw("sealed.manifest"),
+      sql`json_extract(named.value, '$.path') = ${asset.pages}`
+    )} AND ${namesArtifact(
+      sql.raw("sealed.manifest"),
+      sql`json_extract(named.value, '$.sha256') = ${asset.sha256}
+        AND json_extract(named.value, '$.path') GLOB ${asset.paths}`
+    )}`
+  )}`;
+};
 
 /**
  * Where a file of App `app` served as of `from` stands now, as one
  * statement to batch with others (app-hosts.ts reads it with who asks):
- * `revoked` once its graph is in force for nobody (`bundlesRevoked`);
- * for a file of a published build's packages, `unheld` unless a release
- * of the App in force (`releaseRevocationSql`) holds it among its
- * artifacts (`sdk_artifact_refs`), `moved` when one does but the
- * artifact is at another generation now (`sdk_artifacts`: its releases'
- * artifacts went, and a later release sealed it again); else `served`.
- * Decided by `standingOf`. A release's artifacts stay for good, revoked or
- * not, so this, not their presence, ends what a revoked release served.
+ * `revoked` once its graph is in force for nobody (`bundlesRevoked`), or
+ * a published build's file once its page build is (`pagesRevokedSql`);
+ * for a file a release keeps, `unheld` unless a release of the App in
+ * force (`releaseRevocationSql`) holds it among its artifacts
+ * (`sdk_artifact_refs`), `moved` when one does but the artifact is at
+ * another generation now (`sdk_artifacts`: its releases' artifacts went,
+ * and a later release sealed it again); for a published build's asset,
+ * `unheld` unless such a release seals the very page build it is asked
+ * for and keeps it at a path of its type, as its manifest names them;
+ * else `served`. Decided by `standingOf`. A release's artifacts stay for
+ * good, revoked or not, so this, not their presence, ends what a revoked
+ * release served.
  */
 export const servedStandingRead = (
   db: DrizzleD1Database,
   app: string,
-  { graph, released }: ServedFrom
+  from: ServedFrom
 ) =>
   db
     .select({
       // Each named apart: a batch reads a row's columns by their names, and
       // a draft's file's two `1`s would be one.
-      revoked: sql<number>`${graphRevokedSql(sql`${graph}`)}`.as("revoked"),
-      held: (released === undefined
-        ? sql<number>`1`
-        : sql<number>`EXISTS (SELECT 1 FROM ${sdkArtifactRefs} AS held
-        JOIN ${sdkReleaseManifests} AS sealed
-          ON sealed.seal_id = held.seal AND sealed.app_id = ${app}
-        WHERE held.sha256 = ${released.sha256}
-          AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL)`
-      ).as("held"),
-      current: (released === undefined
+      revoked: revokedSql(app, from).as("revoked"),
+      held: heldSql(app, from).as("held"),
+      current: (from.released === undefined
         ? sql<number>`1`
         : sql<number>`EXISTS (SELECT 1 FROM ${sdkArtifacts} AS stored
-        WHERE stored.sha256 = ${released.sha256}
-          AND stored.generation = ${released.generation})`
+        WHERE stored.sha256 = ${from.released.sha256}
+          AND stored.generation = ${from.released.generation})`
       ).as("current"),
     })
     .from(sql`(SELECT 1)`);

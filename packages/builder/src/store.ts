@@ -76,7 +76,7 @@ const refusal = (message: string): StoreError =>
   new StoreError(message, "refused");
 
 /** What one build's store is held to (settings.ts). */
-export type StoreLimits = Pick<
+type StoreLimits = Pick<
   BuilderLimits,
   | "progressBytes"
   | "progressMs"
@@ -97,18 +97,11 @@ export const isDeclaration = (file: string): boolean =>
  * that: the declarations are half the files of some packages (21,502 of
  * the MUI icons' 43,010).
  */
-export type StorePurpose = "build" | "types";
+type StorePurpose = "build" | "types";
 
 /** A version's folder in a lock's layout: a scope's `/` as `+`. */
-export const versionFolder = (name: string, version: string): string =>
+const versionFolder = (name: string, version: string): string =>
   `${name.replace("/", "+")}@${version}`;
-
-/** The SHA-512 of `integrity` (an SRI string, `sha512-<base64>` among others), in base64. */
-export const sha512Of = (integrity: string): string | undefined =>
-  integrity
-    .split(/\s+/u)
-    .find((part) => part.startsWith("sha512-"))
-    ?.slice("sha512-".length);
 
 /**
  * The segments of `inner`, a path inside a package, its `..` and `.`
@@ -157,7 +150,7 @@ const bundlingSchema = z.object({
  * own `node_modules` (`bundleDependencies`, or `bundledDependencies`), of
  * those that may be (`bundlable`); none where it isn't JSON of that shape.
  */
-export const bundledBy = (text: string): ReadonlySet<string> => {
+const bundledBy = (text: string): ReadonlySet<string> => {
   const parsed = bundlingSchema.safeParse(jsonOf(text));
   if (!parsed.success) {
     return new Set();
@@ -474,11 +467,8 @@ export const storeAt = (
         `${who} doesn't match its approved version.`,
         "refusedForNow"
       );
-    const sha512 = sha512Of(locked.integrity);
-    if (sha512 === undefined) {
-      // The lock's own integrity names no SHA-512: the same every time.
-      throw refusal(`${who} doesn't match its approved version.`);
-    }
+    // A lock's integrity is one SHA-512 (`integritySchema`), in base64.
+    const sha512 = locked.integrity.slice("sha512-".length);
     const into = filesOf(locked);
     await mkdir(into, { recursive: true });
     const tarball = path.join(

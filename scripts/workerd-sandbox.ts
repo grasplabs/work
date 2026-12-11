@@ -23,7 +23,7 @@
  *   whole group (`SIGKILL`) and starts another.
  * - A call allocates without end. Its process's resident memory is read
  *   while it runs; past `memoryLimitBytes` it's killed and the App refused.
- *   Core's own platform code (the page compiler, the connector builder)
+ *   Core's own platform code (the page compiler, the bundler)
  *   may ask for more, up to `maxMemoryLimitBytes`, never App code: only
  *   a top-level session of an owner in `platformOwners` may ask, and only
  *   core reaches this supervisor.
@@ -256,7 +256,7 @@ export interface SandboxSupervisorOptions {
   memoryLimitBytes?: number;
   /**
    * The most a session may ask for (`memoryHeader`): core's platform code
-   * (the page compiler, the connector builder) needs more than App code.
+   * (the page compiler, the bundler) needs more than App code.
    */
   maxMemoryLimitBytes?: number;
   /**

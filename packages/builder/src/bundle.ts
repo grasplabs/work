@@ -690,7 +690,7 @@ const bundleOnce = async (
  * address, whether they are too large together, and how many Rolldown
  * builds it took (`bundles`), for the log.
  */
-export interface BuildOutcome {
+interface BuildOutcome {
   manifest: PackageManifest;
   files: Map<string, Uint8Array>;
   tooLarge: boolean;

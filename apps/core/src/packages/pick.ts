@@ -162,7 +162,7 @@ export const pickable = (
 export const latestOf = <T extends ReleaseLike>(
   usable: readonly T[],
   latest: string | null,
-  matcher?: RangeMatcher
+  matcher: RangeMatcher
 ): T | undefined => {
   if (latest === null) {
     return undefined;
@@ -171,7 +171,7 @@ export const latestOf = <T extends ReleaseLike>(
   if (exact !== undefined) {
     return exact;
   }
-  const parseOne = matcher ? matcher.parse : parse;
+  const parseOne = matcher.parse;
   const latestSv = parseOne(latest);
   if (latestSv === null) {
     return undefined;

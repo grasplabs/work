@@ -58,7 +58,7 @@ import { tookTooLong, tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
 
 /** Where a builder runs its builds and fetches their packages from. */
-export interface BuilderPlace {
+interface BuilderPlace {
   /** Where each build's own folder is made, and deleted after its answer. */
   workDir: string;
   packagesUrl: string;

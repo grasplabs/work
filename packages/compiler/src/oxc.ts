@@ -70,7 +70,7 @@ const transformedSchema = z.strictObject({
 export type Transformed = z.infer<typeof transformedSchema>;
 
 /** How `transform` transforms a file. */
-export interface TransformConfig {
+interface TransformConfig {
   /**
    * React code: the React Compiler (React 19, every error fails the
    * file), then types removed and JSX turned into calls to
@@ -107,7 +107,7 @@ const exportsSchema = z.object({
 });
 
 /** oxc's parser and transform, which need no config. */
-export interface OxcSyntax {
+interface OxcSyntax {
   /**
    * `source` (`path`, which picks the language) parsed by oxc's parser:
    * JSON of TS-ESTree's program and its comments, every offset in UTF-16
@@ -128,7 +128,7 @@ export interface OxcSyntax {
 }
 
 /** What a configured instance adds: oxlint and oxfmt. */
-export interface Oxc extends OxcSyntax {
+interface Oxc extends OxcSyntax {
   /**
    * What oxlint says of `source` (`path`); null if it doesn't parse.
    * Throws if oxc.wasm can't lint it, even in a fresh instance.
@@ -142,7 +142,7 @@ export interface Oxc extends OxcSyntax {
 }
 
 /** oxlint's and oxfmt's config: an `.oxlintrc.json` with no `extends`, and oxfmt's. */
-export interface OxcConfig {
+interface OxcConfig {
   lint: unknown;
   format: unknown;
 }

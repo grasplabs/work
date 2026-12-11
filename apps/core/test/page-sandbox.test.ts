@@ -4,10 +4,10 @@ import {
   isolateSettings,
   loadAppCompiler,
   loadUltracite,
-  connectorBuilderCode,
-  connectorBuilderSettings,
+  bundlerCode,
+  bundlerSettings,
   startAppCompiler,
-  startConnectorBuilder,
+  startBundler,
   typeCheckerCode,
 } from "@grasp-os/compiler";
 import type { PlatformCode, Diagnostic } from "@grasp-os/compiler";
@@ -247,7 +247,7 @@ const loaderCode = (
 
 /**
  * Core's static assets, answering `probeModule` in place of the program at
- * `program` (`/compiler.js`, `/connector-builder.js`): what a loader reads
+ * `program` (`/compiler.js`, `/bundler.js`): what a loader reads
  * as that program is then the probe, loaded as the program is.
  */
 const probingAssets = (program: string): Fetcher => ({
@@ -293,12 +293,9 @@ describe(
           await loadAppCompiler(env.LOADER, probingAssets("/compiler.js")),
       ],
       [
-        "the connector builder's code, as a connector's build loads it,",
+        "the bundler's code, as a connector's build loads it,",
         async () =>
-          await startConnectorBuilder(
-            env.LOADER,
-            probingAssets("/connector-builder.js")
-          ),
+          await startBundler(env.LOADER, probingAssets("/bundler.js")),
       ],
     ])("give %s no bindings and no network", async (_case, load) => {
       await expect(callStub(await load(), "report")).resolves.toStrictEqual({
@@ -432,7 +429,7 @@ describe(
       expect([
         isolateSettings.globalOutbound,
         checkerSettings.globalOutbound,
-        connectorBuilderSettings.globalOutbound,
+        bundlerSettings.globalOutbound,
       ]).toStrictEqual([null, null, null]);
     });
 
@@ -472,9 +469,9 @@ describe(
         [{ files: {}, options: {} }],
       ],
       [
-        "the connector builder's build",
-        connectorBuilderCode,
-        connectorBuilderSettings,
+        "the bundler's build",
+        bundlerCode,
+        bundlerSettings,
         "connector",
         [{}, "src/index.ts"],
       ],

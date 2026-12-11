@@ -1091,7 +1091,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     try {
       built = connectorBuildSchema.safeParse(
         await platformRunner(this.#env, `connector:${person.userId}`).run(
-          "connector-builder",
+          "bundler",
           "connector",
           [{ [mcpConnectorEntry]: source }, mcpConnectorEntry]
         )

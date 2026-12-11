@@ -132,8 +132,8 @@ export const compilerAssets = {
    * runtime: it freezes JavaScript's built-ins once the App has loaded.
    */
   hardening: "hardening.js",
-  /** The connector builder's module (src/connector-builder.ts). */
-  connectorBuilder: "connector-builder.js",
+  /** The bundler's module (src/bundler.ts). */
+  bundler: "bundler.js",
   /** The spec reader's module (src/spec-reader.ts). */
   specReader: "spec-reader.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
@@ -144,7 +144,7 @@ export const compilerAssets = {
    * Ultracite's isolate lints and formats with.
    */
   oxcWasm: "oxc.wasm",
-  /** esbuild's WebAssembly, which the connector builder runs. */
+  /** esbuild's WebAssembly, which the bundler runs. */
   esbuildWasm: "esbuild.wasm",
   /** The type checker's module (src/checker.ts). */
   checker: "checker.js",

@@ -1,8 +1,6 @@
 import {
-  appModuleName,
   compilerVersion,
   kitModuleName,
-  pageIcons,
   pageRuntime,
 } from "@grasp-os/compiler";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
@@ -20,7 +18,6 @@ import { appHost } from "../src/durable-objects.ts";
 import {
   deleteExpired,
   frameKey,
-  publishedFrame,
   stageFrame,
   sweepPageFrames,
 } from "../src/page-frame.ts";
@@ -379,13 +376,13 @@ describe("pages", { timeout: 60_000 }, () => {
       scripts: [
         ...frame.inline,
         `${origin}${pageKitPath}/`,
-        `${origin}/_app/${await publishedFrame(app, bundle.artifact)}/`,
+        `${origin}/_app/${bundle.artifact}/`,
         "'wasm-unsafe-eval'",
       ].toSorted(),
       workers: [
         "blob:",
         `${origin}${pageKitPath}/`,
-        `${origin}/_app/${await publishedFrame(app, bundle.artifact)}/`,
+        `${origin}/_app/${bundle.artifact}/`,
       ].toSorted(),
       kit: true,
       served: true,
@@ -419,12 +416,10 @@ describe("pages", { timeout: 60_000 }, () => {
     const files = [...new Set(Object.values(kitAddressesOf(large)))];
     const { origin } = new URL(large.page.entry);
     expect({
-      // Every icon in one module of the build's own, none a file.
-      icons: [
-        ...(large.modules[appModuleName(pageIcons.path)] ?? "").matchAll(
-          /i\d+ as \w+/gu
-        ),
-      ].length,
+      // Every icon bundled into the build's own modules, none a kit file.
+      icons: Object.keys(kitAddressesOf(large)).filter((name) =>
+        name.includes("~icons~")
+      ).length,
       served: files.every((address) => allowsScript(large, address)),
       // The same sources as a page of one button, and far under what
       // proxies (4 KB) and Node (16 KB) take of a header.
@@ -434,7 +429,7 @@ describe("pages", { timeout: 60_000 }, () => {
         ?.filter((source) => source.startsWith(`${origin}${pageKitPath}`)),
       bounded: header.length < 1024,
     }).toStrictEqual({
-      icons: 400,
+      icons: 0,
       served: true,
       scripts: small.policy.get("script-src")?.length,
       kit: [`${origin}${pageKitPath}/`],
@@ -641,8 +636,22 @@ export const Route = createFileRoute("/")({ component: Notes });
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const by = await sessionOf(builder.session);
-    const bundle = await builder.api.pages.open(app);
-    const frame = await loadFrame(bundle);
+    // Staged as a version opened read-only is, at each open: in a scope of
+    // its own build, held by no preview, so the sweep takes it once past
+    // its days.
+    const { code } = await versionPages(
+      env,
+      sampleFiles,
+      1,
+      "app-test",
+      "preview"
+    );
+    const staged = "5".repeat(64);
+    const opened = async (): Promise<Framed> => {
+      await stageFrame(env, staged, code, { app });
+      return await openedStaged(by, app, staged);
+    };
+    const frame = await loadFrame(await opened());
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
@@ -650,8 +659,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     if (module === undefined) {
       throw new Error("The page loads modules");
     }
-    const staged = await publishedFrame(app, bundle.artifact);
-    /** The build as staged now, opened without the open's staging. */
+    /** The build as staged now, opened without staging it. */
     const asStaged = async (): Promise<number> =>
       await frameStatus(await openedStaged(by, app, staged));
 
@@ -666,19 +674,12 @@ export const Route = createFileRoute("/")({ component: Notes });
       module: await statusFrom(frame, module),
     };
     // Opened again, it is staged again and loads.
-    const reopened = await loadFrame(await builder.api.pages.open(app));
+    const reopened = await loadFrame(await opened());
 
     // The sweep's race: it lists, an open stages the build again, then
     // the sweep deletes what it listed as old, fresh modules included (R2
     // deletes take no condition). The clock the sweep goes by is moved on,
     // so what was staged again still looks old to it.
-    const { code } = await versionPages(
-      env,
-      sampleFiles,
-      1,
-      "app-test",
-      "production"
-    );
     const listedBefore = await env.FILES.list({ prefix: "page-modules/" });
     await stageFrame(env, staged, code, {
       app,
@@ -691,10 +692,10 @@ export const Route = createFileRoute("/")({ component: Notes });
     );
     // The frame finds its module gone: the build's manifest goes with it,
     // so the next open stages it all again.
-    const raced = await loadFrame(await builder.api.pages.open(app));
+    const raced = await loadFrame(await openedStaged(by, app, staged));
     const racedModule = (raced === null ? [] : appAddresses(raced))[0] ?? "";
     const racedStatus = await statusFrom(raced, racedModule);
-    const healed = await loadFrame(await builder.api.pages.open(app));
+    const healed = await loadFrame(await opened());
     const healedModule =
       (healed === null ? undefined : appAddresses(healed)[0]) ?? "";
 

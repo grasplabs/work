@@ -129,22 +129,27 @@ export const artifactKey = async (sha256: string): Promise<string> => {
 
 /**
  * Stores `body` as the artifact `sha256`, under its live generation or a
- * new one referenced by a seal of its own, whatever its bytes hash to: for
- * tests that forge or swap artifacts.
+ * new one referenced by the seal `heldBy`, or a seal of its own, whatever its bytes
+ * hash to: for tests that forge or swap artifacts. Recorded as a SHA-256
+ * only where `options` says one, as a seal records it.
  */
 export const putArtifact = async (
   sha256: string,
-  body: string | Uint8Array
+  body: string | Uint8Array,
+  {
+    heldBy = crypto.randomUUID(),
+    ...options
+  }: R2PutOptions & { heldBy?: string } = {}
 ): Promise<void> => {
   await env.DB.batch([
     env.DB.prepare(
       "INSERT INTO sdk_artifacts (sha256, generation, created_at) VALUES (?, lower(hex(randomblob(16))), ?) ON CONFLICT (sha256) DO NOTHING"
     ).bind(sha256, Date.now()),
     env.DB.prepare(
-      "INSERT INTO sdk_artifact_refs (seal, sha256, created_at) VALUES (?, ?, ?)"
-    ).bind(crypto.randomUUID(), sha256, Date.now()),
+      "INSERT INTO sdk_artifact_refs (seal, sha256, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING"
+    ).bind(heldBy, sha256, Date.now()),
   ]);
-  await env.FILES.put(await artifactKey(sha256), body);
+  await env.FILES.put(await artifactKey(sha256), body, options);
 };
 
 /** The first version of the stand-in releases `newerReleases` writes. */

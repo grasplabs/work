@@ -34,7 +34,7 @@ export type Resolution =
   | undefined;
 
 /** How an import is made: by `import` (static or as it runs), or by `require`. */
-export type ImportKind = "import" | "require";
+type ImportKind = "import" | "require";
 
 /** Whether `at`, an absolute path, is `root` or inside it, for one of `roots`. */
 const insideOf = (roots: readonly string[], at: string): boolean =>

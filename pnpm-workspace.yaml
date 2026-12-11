@@ -140,8 +140,8 @@ catalog:
   # dereferenced, without fetching anything) for the connector generator
   # (packages/compiler/src/openapi.ts).
   "@scalar/openapi-parser": 0.29.26
-  # Bundles a connector in the connector builder's isolate
-  # (packages/compiler/src/connector-builder.ts), run on workerd.
+  # Bundles a connector, and a release's pages, in the bundler's isolate
+  # (packages/compiler/src/bundler.ts), run on workerd.
   esbuild-wasm: 0.28.2
   # Unpacks an approved package's tarball (gzipped ustar, PAX and the ustar
   # prefix included) in the package builder (packages/builder).

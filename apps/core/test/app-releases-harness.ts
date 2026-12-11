@@ -14,6 +14,11 @@ import {
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
+import {
+  sealedChunkPath,
+  sealedPagesPath,
+  openingAddresses,
+} from "../src/page-frame.ts";
 import type { FrameCode } from "../src/page-frame.ts";
 import {
   buildAppCode,
@@ -286,11 +291,13 @@ export const rewrite = async (
     .where(eq(sdkResourceBindings.resourceId, app));
 };
 
-/** Whether `path` is of sealed pages: their build, a kit file, or an older format's. */
+/** Whether `path` is of sealed pages: their build, a chunk, a kit file, or an older format's. */
 const isPagesPath = (path: string): boolean =>
   path === "pages.json" ||
   path.startsWith("pages/") ||
   path.startsWith("addressed-pages/") ||
+  path.startsWith("page-builds/") ||
+  path.startsWith("page-chunks/") ||
   path.startsWith("kit/");
 
 /**
@@ -304,11 +311,27 @@ const rewritePagesArtifacts = async (
   artifacts: Record<string, string>
 ): Promise<void> => {
   const release = await loadRelease(env, app, 1);
+  const [sealed] = await drizzle(env.DB)
+    .select({ seal: sdkReleaseManifests.sealId })
+    .from(sdkReleaseManifests)
+    .where(
+      and(
+        eq(sdkReleaseManifests.appId, app),
+        eq(sdkReleaseManifests.version, 1)
+      )
+    );
   const written = await Promise.all(
     Object.entries(artifacts).map(async ([path, text]) => {
       const bytes = new TextEncoder().encode(text);
       const sha256 = await sha256Hex(text);
-      await putArtifact(sha256, bytes);
+      // Held by the release and recorded as their SHA-256, as its seal
+      // stores them.
+      await putArtifact(sha256, bytes, {
+        sha256,
+        ...(sealed?.seal === null || sealed?.seal === undefined
+          ? {}
+          : { heldBy: sealed.seal }),
+      });
       return { path, sha256, bytes: bytes.byteLength };
     })
   );
@@ -332,9 +355,16 @@ const rewritePagesArtifacts = async (
     .where(and(eq(appVersions.appId, app), eq(appVersions.version, 1)));
 };
 
+/** The text of artifact `sha256`, as R2 keeps it. */
+const artifactText = async (sha256: string): Promise<string> => {
+  const object = await env.FILES.get(await artifactKey(sha256));
+  return (await object?.text()) ?? "";
+};
+
 /**
  * The pages `app`'s `version` sealed, read as an open reads them: the
- * build they are, and its code, with each kit file it loads.
+ * build they are, and its code, each chunk and kit file it loads read
+ * from its artifact.
  */
 export const sealedPagesOf = async (
   app: AppId,
@@ -344,33 +374,70 @@ export const sealedPagesOf = async (
   if (sealed === undefined) {
     throw new Error("The App's version seals no pages");
   }
-  const code = await sealed.read();
+  const { preload: _preload, modules: hashes, ...code } = await sealed.read();
   const decoder = new TextDecoder();
-  const kitCode = Object.fromEntries(
-    await Promise.all(
+  const [modules, kitCode] = await Promise.all([
+    Promise.all(
+      Object.entries(hashes).map(
+        async ([name, sha256]) => [name, await artifactText(sha256)] as const
+      )
+    ),
+    Promise.all(
       [...new Set(Object.values(code.kit))].map(
         async (file) =>
           [file, decoder.decode(await sealed.kitFile(file))] as const
       )
+    ),
+  ]);
+  return {
+    artifact: sealed.artifact,
+    code: {
+      ...code,
+      modules: Object.fromEntries(modules),
+      kitCode: Object.fromEntries(kitCode),
+    },
+  };
+};
+
+/** `code` as this release seals it: its build, each chunk by the SHA-256 of its bytes. */
+const sealedForm = async (code: FrameCode) => {
+  const { kitCode, modules, ...own } = code;
+  const hashes = Object.fromEntries(
+    await Promise.all(
+      Object.entries(modules).map(
+        async ([name, text]) => [name, await sha256Hex(text)] as const
+      )
     )
   );
-  return { artifact: sealed.artifact, code: { ...code, kitCode } };
+  const artifact = await pageArtifact("production", {
+    ...own,
+    modules: hashes,
+  });
+  return { artifact, own, hashes, modules, kitCode };
 };
 
 /**
  * Seals `code` as the pages of `app`'s version 1, as this release seals
- * pages: their build, named by its artifact, and each kit file of
- * `code.kitCode` apart (`rewritePagesArtifacts`). Answers that build.
+ * pages: their build, named by its artifact, each chunk and each kit file
+ * of `code.kitCode` apart (`rewritePagesArtifacts`). Answers that build.
  */
 export const rewritePages = async (
   app: AppId,
-  code: FrameCode,
-  folder = "addressed-pages"
+  code: FrameCode
 ): Promise<string> => {
-  const { kitCode, ...own } = code;
-  const artifact = await pageArtifact("production", own);
+  const { artifact, own, hashes, modules, kitCode } = await sealedForm(code);
   await rewritePagesArtifacts(app, {
-    [`${folder}/${artifact}.json`]: canonicalText(own),
+    [sealedPagesPath(artifact)]: canonicalText({
+      ...own,
+      modules: hashes,
+      preload: openingAddresses({ ...own, modules }, own.packages),
+    }),
+    ...Object.fromEntries(
+      Object.entries(modules).map(([name, text]) => [
+        sealedChunkPath(own.addresses[name] ?? ""),
+        text,
+      ])
+    ),
     ...Object.fromEntries(
       Object.entries(kitCode).map(([file, text]) => [`kit/${file}.js`, text])
     ),
@@ -381,11 +448,23 @@ export const rewritePages = async (
 /**
  * The formats releases sealed their pages in before this one: before
  * their pages were named by their build (`unnamed`: one `pages.json` of
- * their code, the kit's code in it, and its build), and before they called
+ * their code, the kit's code in it, and its build), before they called
  * their App's own address (`page-reached`: `pages/<artifact>.json`, their
- * runtime reaching the App through Grasp's page alone).
+ * runtime reaching the App through Grasp's page alone), and before each
+ * module was an artifact of its own (`inline-modules`:
+ * `addressed-pages/<artifact>.json`, every module's code in it).
  */
-export const olderPageFormats = ["unnamed", "page-reached"] as const;
+export const olderPageFormats = [
+  "unnamed",
+  "page-reached",
+  "inline-modules",
+] as const;
+
+/** The folder each format of `olderPageFormats` but `unnamed` sealed pages in. */
+const olderFolders = {
+  "page-reached": "pages",
+  "inline-modules": "addressed-pages",
+} as const;
 
 /**
  * Seals the pages of `app`'s version 1 again in `format`, one of the
@@ -397,12 +476,18 @@ export const sealInOlderFormat = async (
   format: (typeof olderPageFormats)[number] = "unnamed"
 ): Promise<void> => {
   const { artifact, code } = await sealedPagesOf(app);
-  if (format === "page-reached") {
-    await rewritePages(app, code, "pages");
+  if (format === "unnamed") {
+    await rewritePagesArtifacts(app, {
+      "pages.json": canonicalText({ code, artifact }),
+    });
     return;
   }
+  const { kitCode, ...own } = code;
   await rewritePagesArtifacts(app, {
-    "pages.json": canonicalText({ code, artifact }),
+    [`${olderFolders[format]}/${artifact}.json`]: canonicalText(own),
+    ...Object.fromEntries(
+      Object.entries(kitCode).map(([file, text]) => [`kit/${file}.js`, text])
+    ),
   });
 };
 

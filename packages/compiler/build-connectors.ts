@@ -1,7 +1,7 @@
 /**
  * The `connector` target (src/connector.ts) as it runs in Node: for
  * connect's build, which builds the release's connectors with it, and for
- * the connector builder's build (build-connector-builder.ts), which carries
+ * the bundler's build (build-bundler.ts), which carries
  * the SDK modules it builds connectors with in core.
  */
 import { build, defaultClientConditions } from "vite-plus";

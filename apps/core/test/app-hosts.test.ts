@@ -1479,16 +1479,14 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       previewFrame?.cookie ?? ""
     );
     // Read before anyone opens again, which would stage a dropped one anew.
-    const publishedKept = (await env.FILES.head(frameKey(scope))) !== null;
     const previewKept =
       (await env.FILES.head(frameKey(preview.artifact))) !== null;
-    // Someone else opens it all the same, from the build as it was staged.
+    // Someone else opens it all the same.
     const theirs = await loadFrame(await someoneElse.api.pages.open(app));
 
     expect({
       asked,
       askedOfPreview,
-      published: publishedKept,
       preview: previewKept,
       theirs: await statusFromFrame(
         theirs?.page.entry ?? "",
@@ -1497,7 +1495,6 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       asked: 404,
       askedOfPreview: 404,
-      published: true,
       preview: true,
       theirs: 200,
     });
