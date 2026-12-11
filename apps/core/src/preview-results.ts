@@ -497,6 +497,9 @@ export class PreviewResults<Said> {
         } while (this.#again && !this.#discarded);
       } finally {
         this.#running = undefined;
+        // What is left to let go of, past the pass: the alarm set while it
+        // ran only stood by (app-preview.ts `#letGoDue`).
+        this.#noted();
         // Asks no build answered: the App removed, or a build that threw.
         for (const answer of [...asked, ...this.#asking.splice(0)]) {
           answer();

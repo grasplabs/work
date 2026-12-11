@@ -427,7 +427,10 @@ export class AppPreview extends CoreObject {
    * time to the other's.
    */
   #wake(): void {
-    wakeFor(this.ctx, [() => this.#store().nextWake(), () => this.#letGoDue()]);
+    wakeFor(this.ctx, [
+      () => (this.#draft ??= this.#newStore()).nextWake(),
+      () => this.#letGoDue(),
+    ]);
   }
 
   /**
@@ -462,27 +465,32 @@ export class AppPreview extends CoreObject {
    */
   #store(): DraftStore {
     if (this.#draft === undefined) {
-      const app = this.#app;
-      this.#draft = new DraftStore(
-        this.ctx,
-        this.#env,
-        { kind: "app", id: app },
-        {
-          files: async (version) =>
-            await appKind.versionFiles(this.#env, app, version),
-          definition: async (version) =>
-            await appKind.versionDefinition(this.#env, app, version),
-        },
-        (revision) => {
-          this.ctx.waitUntil(this.#revised(revision));
-        },
-        () => {
-          this.#wake();
-        }
-      );
+      this.#draft = this.#newStore();
       this.#wake();
     }
     return this.#draft;
+  }
+
+  /** The App's draft's store, opened (`#store`), its duty not yet woken for. */
+  #newStore(): DraftStore {
+    const app = this.#app;
+    return new DraftStore(
+      this.ctx,
+      this.#env,
+      { kind: "app", id: app },
+      {
+        files: async (version) =>
+          await appKind.versionFiles(this.#env, app, version),
+        definition: async (version) =>
+          await appKind.versionDefinition(this.#env, app, version),
+      },
+      (revision) => {
+        this.ctx.waitUntil(this.#revised(revision));
+      },
+      () => {
+        this.#wake();
+      }
+    );
   }
 
   /**
@@ -640,13 +648,16 @@ export class AppPreview extends CoreObject {
 
   /**
    * Deletes the builds let go of that may go, between passes
-   * (preview-results.ts `tidy`), however long ago the draft last changed;
-   * and hands what the draft audited to the log, while any is left. Each
-   * sets the alarm again for what it has left (`#deleteLetGo`, object-
-   * outbox.ts `drain`).
+   * (preview-results.ts `tidy`), however long ago the draft last changed,
+   * unless their deletes failed lately (`letGoRetryMs`): an alarm of the
+   * audit's tries them no sooner; and hands what the draft audited to the
+   * log, while any is left. Each sets the alarm again for what it has
+   * left (`#deleteLetGo`, object-outbox.ts `drain`).
    */
   override async alarm(): Promise<void> {
-    await this.#results.tidy();
+    if (Date.now() >= this.#letGoRetryAt) {
+      await this.#results.tidy();
+    }
     await this.#store().drainAudit(loneNotesPerDrain);
   }
 

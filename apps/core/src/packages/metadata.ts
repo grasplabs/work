@@ -16,15 +16,17 @@ import type { RangeMatcher } from "./pick.ts";
 /**
  * Most metadata reads in flight at once, the names after the one read
  * read ahead. A packument is tens of MiB in the registry, but connect
- * pares it as it reads it, within its own isolate's budget, and answers
- * at most its `metadataKeptBytes` (24 MiB as it counts, which V8 holds in
- * about half that): Next.js's, the largest measured, holds 7 MiB, most a
- * few KiB. An answer read ahead is held here uncounted until the walk
- * reads it, when `resolveMetadataMaxBytes` counts it: so read-ahead holds
- * at most five answers beside that budget, about 35 MiB were all five
- * the size of Next.js's, more only for packages larger than any measured.
+ * pares it as it reads it, each read within a share of its 40 MiB budget
+ * that grows to 4 MiB as the answer is read, and answers at most its
+ * `metadataKeptBytes` (24 MiB as it counts, which V8 holds in about
+ * half that): Next.js's, the largest measured, holds 7 MiB, most a few
+ * KiB. Three at once are 12 MiB of that budget, so two resolutions at
+ * once stay within it; and an answer read ahead is held here uncounted
+ * until the walk reads it, when `resolveMetadataMaxBytes` counts it: at
+ * most two beside that budget, about 14 MiB were both the size of
+ * Next.js's.
  */
-const metadataConcurrency = 6;
+const metadataConcurrency = 3;
 const emptyMap: Record<string, string> = {};
 const emptyArr: readonly string[] = [];
 

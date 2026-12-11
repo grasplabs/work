@@ -485,15 +485,22 @@ export const packageKitModules = (
 ];
 
 /**
- * The classes `bundled`'s stylesheets declare, as the package builder
- * named them (`PackageFile`'s `classes`): classes a page of the App has,
- * as it imports them, beside Tailwind's (classes.ts).
+ * The classes the stylesheets of `bundled` a build loads declare, as the
+ * package builder named them (`PackageFile`'s `classes`): those of the
+ * entries `imported` names and every file they load in turn
+ * (`packageFilesFor`), classes a page of the App has beside Tailwind's
+ * (classes.ts). Never a stylesheet's the App no longer imports, though
+ * the build it reuses holds it (core's packages/build.ts `covers`): its
+ * classes would pass with no CSS loaded for them.
  */
 export const packageClassesOf = (
-  bundled: BundledPackages | undefined
+  bundled: BundledPackages | undefined,
+  imported: Iterable<string>
 ): ReadonlySet<string> =>
   new Set(
-    [...(bundled?.files.values() ?? [])].flatMap((file) => file.classes ?? [])
+    Object.keys(packageFilesFor(bundled, imported)).flatMap(
+      (address) => bundled?.files.get(address)?.classes ?? []
+    )
   );
 
 /**

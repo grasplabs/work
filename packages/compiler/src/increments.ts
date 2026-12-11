@@ -47,7 +47,7 @@ import type { BundledPackages } from "./kit.ts";
  * Part of every key: a change to what a record holds or means, or to how
  * its key is formed, misses every one.
  */
-export const incrementSchema = "i6";
+export const incrementSchema = "i7";
 
 /**
  * A name a module's compile looks up in its build: a module it imports,

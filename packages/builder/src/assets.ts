@@ -604,7 +604,10 @@ export const stylesheetClasses = (code: string): string[] => {
     return [];
   }
   return [...found].filter(
-    (name) => name.length <= stylesheetClassChars && !/\s/u.test(name)
+    (name) =>
+      name.length > 0 &&
+      name.length <= stylesheetClassChars &&
+      !/\s/u.test(name)
   );
 };
 

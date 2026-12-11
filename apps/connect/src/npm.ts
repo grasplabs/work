@@ -798,18 +798,28 @@ const cacheDirectivesOf = (
   return directives;
 };
 
+/** The most delta-seconds a cache counts (RFC 9111 §1.2.2): 2^31. */
+const deltaSecondsMost = 2_147_483_648;
+
 /** Delta-seconds (RFC 9111 §1.2.2), or undefined for anything else. */
-const deltaSeconds = (text: string | null | undefined): number | undefined =>
-  text !== null && text !== undefined && /^\d+$/u.test(text)
-    ? Number(text)
-    : undefined;
+const deltaSeconds = (text: string | null | undefined): number | undefined => {
+  if (text === null || text === undefined || !/^\d+$/u.test(text)) {
+    return undefined;
+  }
+  // One past what a cache represents is 2^31 (RFC 9111 §1.2.2), so no
+  // number of digits makes it Infinity, nor what it is taken from NaN.
+  const seconds = Number(text);
+  return Number.isSafeInteger(seconds)
+    ? Math.min(seconds, deltaSecondsMost)
+    : deltaSecondsMost;
+};
 
 /**
  * How long `response`, the registry's answer, may be kept here, as a
  * shared cache (RFC 9111 §4.2): its `s-maxage`, or else its `max-age`,
  * less its `Age`, at most `metadataKeepSeconds`; none where it says it
  * may not be (`no-store`, `no-cache`, `private`), says neither, or says
- * it in no way the grammar reads.
+ * it, or its age, in no way the grammar reads.
  */
 const keepSecondsOf = (response: Response): number => {
   const field = response.headers.get("cache-control");
@@ -823,8 +833,9 @@ const keepSecondsOf = (response: Response): number => {
   const fresh = deltaSeconds(
     directives.get("s-maxage") ?? directives.get("max-age")
   );
-  const age = deltaSeconds(response.headers.get("age")) ?? 0;
-  return fresh === undefined
+  const ageField = response.headers.get("age");
+  const age = ageField === null ? 0 : deltaSeconds(ageField);
+  return fresh === undefined || age === undefined
     ? 0
     : Math.max(0, Math.min(fresh - age, metadataKeepSeconds));
 };
@@ -872,12 +883,14 @@ const keptMetadata = async (name: string): Promise<NpmMetadata | undefined> => {
     return undefined;
   }
   let reservation: Reservation | undefined;
+  let kept: Response | undefined;
   try {
-    const kept = await cache.match(metadataCacheKey(name));
+    kept = await cache.match(metadataCacheKey(name));
     if (kept === undefined) {
       return undefined;
     }
-    reservation = reserveMetadata(metadataReadBytes, name);
+    // Grown as the text is read, as the registry's answer's share is.
+    reservation = reserveMetadata(0, name);
     const text = await readTextCapped(
       kept,
       cachedMetadataMostBytes,
@@ -888,8 +901,16 @@ const keptMetadata = async (name: string): Promise<NpmMetadata | undefined> => {
     return metadata.success && metadata.data.name === name
       ? metadata.data
       : undefined;
-  } catch {
-    // Read from the registry instead, whatever stopped this one.
+  } catch (error) {
+    if (kept?.body !== null && kept?.body.locked === false) {
+      await kept.body.cancel();
+    }
+    // Busy: the registry's answer would be refused too, so core waits
+    // and asks again (`package.registry_busy`) rather than read it now.
+    if (packageErrors.codeOf(error) === "package.registry_busy") {
+      throw error;
+    }
+    // Read from the registry instead, whatever else stopped this one.
     return undefined;
   } finally {
     reservation?.release();
@@ -907,7 +928,7 @@ const keepMetadata = async (
   kept: number,
   seconds: number
 ): Promise<void> => {
-  if (seconds === 0 || kept > cachedMetadataMostBytes) {
+  if (!(seconds > 0) || kept > cachedMetadataMostBytes) {
     return;
   }
   const cache = await metadataCache();

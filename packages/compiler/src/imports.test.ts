@@ -1,4 +1,5 @@
 import { tooLargeSentence } from "@grasp-os/shared/packages";
+import type { PackageFile } from "@grasp-os/shared/packages";
 import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
@@ -6,6 +7,7 @@ import { iconsModuleCode, pageIconsModule, rewriteImports } from "./imports.ts";
 import {
   iconFactory,
   kitModuleName,
+  packageClassesOf,
   packageModuleName,
   packageRefusal,
 } from "./kit.ts";
@@ -205,6 +207,70 @@ describe("why an approved package's entry can't build", () => {
         "dates is too large for an App right now. Choose a smaller package, or one that does less.",
       chart:
         '"chart" is approved, but it can\'t run in a page. The package builder said: "chart imports fs, which a page doesn\'t have."',
+    });
+  });
+});
+
+/** A file of a package build, by its address, as the package builder lists it. */
+const fileOf = (
+  address: string,
+  type: "js" | "css",
+  imports: string[],
+  classes?: string[]
+): [string, PackageFile] => [
+  address,
+  {
+    address,
+    sha256: address,
+    size: 1,
+    type,
+    imports,
+    kit: [],
+    ...(classes === undefined ? {} : { classes }),
+  },
+];
+
+describe("the classes an App's approved packages give its pages", () => {
+  it("are those the stylesheets its imported entries load declare, never one of an entry it no longer imports", () => {
+    const [map, styles, mapCss, grid, gridCss] = ["a", "b", "c", "d", "e"].map(
+      (letter) => letter.repeat(64)
+    );
+    // A build of more entries than the App imports now (core's `covers`):
+    // the map's stylesheet entry, its import dropped since, and a grid
+    // whose module loads its own stylesheet.
+    const bundled: BundledPackages = {
+      graphHash: "f".repeat(64),
+      entries: new Map([
+        ["leaflet", entryOf(map ?? "", ["map"])],
+        ["leaflet/dist/leaflet.css", entryOf(styles ?? "", [])],
+        ["grid", entryOf(grid ?? "", ["Grid"])],
+      ]),
+      files: new Map([
+        fileOf(map ?? "", "js", []),
+        fileOf(styles ?? "", "js", [mapCss ?? ""]),
+        fileOf(mapCss ?? "", "css", [], ["leaflet-container"]),
+        fileOf(grid ?? "", "js", [gridCss ?? ""]),
+        fileOf(gridCss ?? "", "css", [], ["ag-theme-alpine"]),
+      ]),
+      refused: {},
+    };
+
+    expect({
+      dropped: [
+        ...packageClassesOf(bundled, [
+          packageModuleName("leaflet"),
+          packageModuleName("grid"),
+        ]),
+      ],
+      imported: [
+        ...packageClassesOf(bundled, [
+          packageModuleName("leaflet"),
+          packageModuleName("leaflet/dist/leaflet.css"),
+        ]),
+      ],
+    }).toStrictEqual({
+      dropped: ["ag-theme-alpine"],
+      imported: ["leaflet-container"],
     });
   });
 });

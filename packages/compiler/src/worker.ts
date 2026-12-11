@@ -102,6 +102,7 @@ import {
   pagesFolder,
   routeTreePath,
 } from "./inputs.ts";
+import { KeptCss } from "./kept-css.ts";
 import {
   appModuleName,
   bundledPackagesOf,
@@ -583,9 +584,10 @@ const pageClosure = (
 /**
  * Adds to `errors` what the classes and inline styles `records` write
  * break, by the design system's checks (classes.ts), every file looked
- * through in one build, the classes `bundled`'s stylesheets declare
- * among those a page has: each on its own, never spread into one call,
- * as an App can hold more findings than a call takes arguments.
+ * through in one build, the classes the stylesheets of `bundled` its
+ * modules import declare among those a page has: each on its own, never
+ * spread into one call, as an App can hold more findings than a call
+ * takes arguments.
  */
 const addClassErrors = async (
   records: readonly ModuleRecord[],
@@ -594,7 +596,12 @@ const addClassErrors = async (
 ): Promise<void> => {
   const check = {
     looked: new Set<string>(),
-    packageClasses: packageClassesOf(bundled),
+    packageClasses: packageClassesOf(
+      bundled,
+      records.flatMap(({ app }) =>
+        app.filter((name) => name.startsWith(packageModulePrefix))
+      )
+    ),
   };
   for (const record of records) {
     // oxlint-disable-next-line no-await-in-loop -- the design system loads once, then each is quick
@@ -606,22 +613,15 @@ const addClassErrors = async (
 
 /**
  * The CSS of the isolate's latest builds (`buildCss`), by a digest of the
- * classes each was made for, the least recently asked for first. Of one
- * set of classes it is the same whichever App's build asks, as the kit's
- * stylesheet is the release's. Tailwind's compiler itself is never kept
- * for a later build: its `build` adds the classes it is given to all it
- * was given before and answers the CSS of them all, and its design system
- * keeps the theme's variables any of them used (tailwindcss 4,
- * `compileAst`), so one build's CSS would hold an earlier one's classes.
+ * classes each was made for (kept-css.ts). Of one set of classes it is
+ * the same whichever App's build asks, as the kit's stylesheet is the
+ * release's. Tailwind's compiler itself is never kept for a later build:
+ * its `build` adds the classes it is given to all it was given before and
+ * answers the CSS of them all, and its design system keeps the theme's
+ * variables any of them used (tailwindcss 4, `compileAst`), so one
+ * build's CSS would hold an earlier one's classes.
  */
-const builtCss = new Map<string, string>();
-
-/**
- * How many builds' CSS the isolate keeps (`builtCss`): enough for a few
- * Apps' next builds that change no class, each 50 kB (the kit's font and
- * theme alone) to 300 kB (every kit module's classes; December 2026).
- */
-const keptCss = 8;
+const builtCss = new KeptCss();
 
 /**
  * The CSS for the kit's theme and every class used by the App and by the
@@ -638,10 +638,7 @@ const buildCss = async (
   ];
   const key = await sha256Hex(JSON.stringify(classes));
   const kept = builtCss.get(key);
-  // Asked for again, it is the most recent.
-  builtCss.delete(key);
   if (kept !== undefined) {
-    builtCss.set(key, kept);
     return kept;
   }
   const tailwind = await compile(kit.stylesheets[kitStylesheet] ?? "", {
@@ -656,13 +653,7 @@ const buildCss = async (
     },
   });
   const css = tailwind.build(classes);
-  builtCss.set(key, css);
-  for (const oldest of builtCss.keys()) {
-    if (builtCss.size <= keptCss) {
-      break;
-    }
-    builtCss.delete(oldest);
-  }
+  builtCss.keep(key, css);
   return css;
 };
 

@@ -69,14 +69,23 @@ export class Timeout {
   }
 }
 
-/** Clears `timer`, Node.js's handle or the platform's own. */
-const clear = (timer: Timeout | PlatformTimer | undefined): void => {
-  if (timer instanceof Timeout) {
-    timer.close();
-  } else {
-    globalThis.clearTimeout(timer);
-  }
-};
+/**
+ * Clears a timer, Node.js's handle or the platform's own, the latter as
+ * `platform` does (the platform's `clearTimeout` or `clearInterval`).
+ */
+const clearing =
+  (platform: (timer: PlatformTimer | undefined) => void) =>
+  (timer: Timeout | PlatformTimer | undefined): void => {
+    if (timer instanceof Timeout) {
+      timer.close();
+    } else {
+      platform(timer);
+    }
+  };
+
+const clear = clearing((timer) => {
+  globalThis.clearTimeout(timer);
+});
 
 export const setTimeout = <T extends unknown[]>(
   task: (...args: T) => void,
@@ -108,7 +117,9 @@ export const setInterval = <T extends unknown[]>(
   );
 };
 
-export const clearInterval = clear;
+export const clearInterval = clearing((timer) => {
+  globalThis.clearInterval(timer);
+});
 
 export const setImmediate = <T extends unknown[]>(
   task: (...args: T) => void,

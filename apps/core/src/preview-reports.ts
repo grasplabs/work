@@ -161,6 +161,8 @@ export class PreviewReports {
     }
     const fresh = { revision, problems: [], logs: [], seen: false };
     this.#reports = fresh;
+    // A check of the revision before waits no more: nothing will report on it.
+    this.#wake();
     return fresh;
   }
 
@@ -186,7 +188,6 @@ export class PreviewReports {
       return;
     }
     reports.seen = true;
-    this.#wake();
     const warning = problem.kind === "warning";
     const kept = reports.problems.filter(
       ({ kind }) => (kind === "warning") === warning
@@ -194,6 +195,7 @@ export class PreviewReports {
     if (kept < (warning ? maxWarnings : maxProblems)) {
       reports.problems.push(problem);
     }
+    this.#wake();
   }
 
   /**
@@ -219,26 +221,33 @@ export class PreviewReports {
    * What the preview of the draft at `revision` reported, once it
    * reported on it at all (`seen`), or as it is after `waitMs`, or while
    * nobody has the preview open (`opened`): at once, or as soon as it
-   * stops being open while it waits. Woken by each report, never polled.
+   * stops being open while it waits, or a newer revision's reports
+   * started, as nothing reports on this one any more. Woken by each
+   * report, never polled; its timer ends with its wait.
    */
   async reported(revision: number, waitMs: number): Promise<Reports> {
     const until = Date.now() + waitMs;
     for (;;) {
       const now = this.read(revision);
       const left = Math.min(until, this.#openUntil()) - Date.now();
-      if (now.seen || left <= 0) {
+      if (now.seen || left <= 0 || (this.#reports?.revision ?? 0) > revision) {
         return now;
       }
-      const { promise, resolve } = Promise.withResolvers<null>();
+      const woken = Promise.withResolvers<null>();
       const wake = (): void => {
-        resolve(null);
+        woken.resolve(null);
       };
+      const timer = new AbortController();
       this.#waiting.add(wake);
       try {
         // oxlint-disable-next-line no-await-in-loop -- until it reported, or the wait ends
-        await Promise.race([promise, scheduler.wait(left)]);
+        await Promise.race([
+          woken.promise,
+          scheduler.wait(left, { signal: timer.signal }),
+        ]);
       } finally {
         this.#waiting.delete(wake);
+        timer.abort();
       }
     }
   }

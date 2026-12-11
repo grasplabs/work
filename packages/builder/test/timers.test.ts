@@ -84,4 +84,24 @@ describe("a timer of Node.js's `timers` in a package's bundle", () => {
 
     expect(fired).toStrictEqual(["immediate", "interval"]);
   });
+
+  it("clears the platform's own handle as its clear does, an interval's by clearInterval", () => {
+    const fired: string[] = [];
+    const interval = globalThis.setInterval(() => {
+      fired.push("interval");
+    }, 4);
+    const timeout = globalThis.setTimeout(() => {
+      fired.push("timeout");
+    }, 10);
+    const clears = vi.spyOn(globalThis, "clearInterval");
+
+    clearInterval(interval);
+    clearTimeout(timeout);
+    vi.advanceTimersByTime(20);
+
+    expect({ fired, clears: clears.mock.calls }).toStrictEqual({
+      fired: [],
+      clears: [[interval]],
+    });
+  });
 });

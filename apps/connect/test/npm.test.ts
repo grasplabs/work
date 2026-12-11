@@ -943,6 +943,8 @@ describe("keeping metadata a while", () => {
       "plain-pad",
       "private-pad",
       "other-pad",
+      "huge-pad",
+      "unaged-pad",
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await registry.publish({ ...leftPad, name });
@@ -962,6 +964,13 @@ describe("keeping metadata a while", () => {
       "/aged-pad": { "cache-control": "max-age=300", age: "290" },
       "/private-pad": { "cache-control": 'private="x, y", max-age=300' },
       "/other-pad": { "cache-control": "max-age=300" },
+      // Past what a cache counts, as old as that, and an age not given
+      // as delta-seconds: none of them kept.
+      "/huge-pad": {
+        "cache-control": `max-age=${"9".repeat(400)}`,
+        age: "9".repeat(400),
+      },
+      "/unaged-pad": { "cache-control": "max-age=300", age: "soon" },
       "/wide-pad": { "cache-control": "max-age=300" },
       "/no-such-package": { "cache-control": "max-age=300" },
     };
@@ -1003,6 +1012,8 @@ describe("keeping metadata a while", () => {
       private: await twice("private-pad"),
       wide: await twice("wide-pad"),
       missing: await twice("no-such-package"),
+      huge: await twice("huge-pad"),
+      unaged: await twice("unaged-pad"),
     };
     const other = await connect.npmMetadata("other-pad");
 
@@ -1019,6 +1030,8 @@ describe("keeping metadata a while", () => {
           "wide-pad",
           "no-such-package",
           "other-pad",
+          "huge-pad",
+          "unaged-pad",
         ].map((name) => [name, asks(name)])
       ),
       keptFor: {
@@ -1034,6 +1047,8 @@ describe("keeping metadata a while", () => {
         private: ["ok", "ok"],
         wide: ["ok", "ok"],
         missing: ["package.not_found", "package.not_found"],
+        huge: ["ok", "ok"],
+        unaged: ["ok", "ok"],
       },
       other: ["1.3.0"],
       asks: {
@@ -1044,6 +1059,8 @@ describe("keeping metadata a while", () => {
         "wide-pad": 2,
         "no-such-package": 2,
         "other-pad": 1,
+        "huge-pad": 2,
+        "unaged-pad": 2,
       },
       keptFor: { left: "max-age=300", aged: "max-age=10", plain: null },
     });
@@ -1074,6 +1091,29 @@ describe("refusing metadata as busy", () => {
       cancelled: true,
       ended: new Set(["package.registry_unavailable"]),
       after: "ok",
+    });
+  });
+
+  it("refuses as busy what it kept, too, cancelling it, never reading the registry in its place", async () => {
+    const held = await heldReads(metadataBudgetBytes / metadataReadBytes);
+    const kept = streamed(4, 1024);
+    const cache = await caches.open(metadataCacheName);
+    vi.spyOn(cache, "match").mockResolvedValue(kept.respond());
+    vi.spyOn(caches, "open").mockResolvedValue(cache);
+    await registry.publish(leftPad);
+    const refused = await outcome(connect.npmMetadata("left-pad"));
+    held.holds.letGo = true;
+    await Promise.all(held.ending);
+    expect({
+      expired: held.holds.expired,
+      refused,
+      cancelled: kept.state.cancelled,
+      asked: registry.asked.filter(({ path }) => path === "/left-pad").length,
+    }).toStrictEqual({
+      expired: false,
+      refused: "package.registry_busy",
+      cancelled: true,
+      asked: 0,
     });
   });
 

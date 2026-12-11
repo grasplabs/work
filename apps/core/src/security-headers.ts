@@ -151,9 +151,10 @@ export const isDocsPath = (pathname: string): boolean =>
  * - Nothing to connect to but its own address (`'self'`: fetch,
  *   WebSocket, beacons, EventSource), no frames, no form targets and no
  *   `<base>`. `Connection-Allowlist` (app-hosts.ts) holds it to its own
- *   origin in Chromium, WebRTC included, and, where Chromium enforces
- *   it, the images, sounds and videos of other addresses above too, as
- *   that header names its own origin alone.
+ *   origin and https addresses in Chromium, so the images, sounds and
+ *   videos above load there too, while plain `http:`, WebSockets and
+ *   WebRTC don't; what it fetches of an https address `connect-src`
+ *   refuses all the same.
  *
  * A sandboxed frame may still load another address in its own place. This
  * policy says nothing about that; Grasp's page's does (`frame-src`, the

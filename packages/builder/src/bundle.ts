@@ -303,7 +303,10 @@ const withClasses = (files: readonly BuiltFile[]): BuiltFile[] => {
       return each;
     }
     const classes: string[] = [];
-    for (const name of stylesheetClasses(decoder.decode(each.bytes))) {
+    // Once the budget is spent, the rest name none: not parsed at all.
+    for (const name of left === 0
+      ? []
+      : stylesheetClasses(decoder.decode(each.bytes))) {
       // Its JSON and the comma after it.
       const bytes = Buffer.byteLength(JSON.stringify(name)) + 1;
       if (bytes > left) {
