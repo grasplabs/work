@@ -11453,6 +11453,10 @@ msgid "Most characters"
 msgstr "Höchstens Zeichen"
 
 #: src/onboarding/plan-story.tsx
+msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon."
+msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den größten Unterschied machen. Grasp ist bald für Sie und Ihr Team geöffnet."
+
+#: src/onboarding/plan-story.tsx
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den größten Unterschied machen. Bis dahin gehört Grasp ganz Ihnen."
 
@@ -23564,6 +23568,10 @@ msgstr "Ihr Unternehmen bietet diese App nicht an."
 #: src/error-words.ts
 msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Ihr Unternehmen bietet diese Verbindung nicht an. Ein Admin kann sie anbieten."
+
+#: src/sign-in-errors.ts
+msgid "Your company has finished setting up Grasp, and it opens for everyone soon. If you were invited to an interview, open the link you were sent."
+msgstr "Ihr Unternehmen hat Grasp fertig eingerichtet, und es ist bald für alle geöffnet. Wenn Sie zu einem Interview eingeladen wurden, öffnen Sie den Link, den Sie bekommen haben."
 
 #: src/apps/apps-overview.tsx
 msgid "Your company has no other Apps yet."

@@ -65,7 +65,12 @@ import {
   subjectsOf,
 } from "../erased-people.ts";
 import { identityChanged } from "../identity-changes.ts";
-import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
+import {
+  adminsMayComeIn,
+  mayComeIn,
+  memberMayBeIn,
+  waitsForGo,
+} from "../onboarding/gate.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import { keepSignInAddress } from "../source-readers.ts";
 import { staffAccessOn } from "../staff-access.ts";
@@ -450,8 +455,9 @@ const gateLetsIn = async (
   const email = await emailOf(env, userId);
   return (
     (await mayComeIn(env, config, email)) ||
-    (await invitedAsAdmin(env, email)) ||
-    (await directoryAdmin(env, await entraOidOf(env, userId)))
+    (((await invitedAsAdmin(env, email)) ||
+      (await directoryAdmin(env, await entraOidOf(env, userId)))) &&
+      (await adminsMayComeIn(env)))
   );
 };
 
@@ -967,9 +973,9 @@ const tieAtSignIn = async (env: Env, userId: string): Promise<void> => {
  * Why someone whose ID token passed its checks may not come in now:
  * Grasp's staff while the organization keeps them out (staff-access.ts);
  * anyone else while the company is onboarding, but for its admins (and
- * whoever an admin invited as one) and those an interview link went to,
- * for their interview alone (onboarding/gate.ts). Before any user or
- * membership is made.
+ * whoever an admin invited as one) until it waits for Grasp's go, and
+ * those an interview link went to, for their interview alone
+ * (onboarding/gate.ts). Before any user or membership is made.
  */
 const comingInRefusal = async (
   env: Env,
@@ -983,10 +989,14 @@ const comingInRefusal = async (
   }
   const mayCome =
     (await mayComeIn(env, config, email)) ||
-    (await invitedAsAdmin(env, email)) ||
-    (provider === providerIds.entra && (await directoryAdmin(env, oid))) ||
+    (((await invitedAsAdmin(env, email)) ||
+      (provider === providerIds.entra && (await directoryAdmin(env, oid)))) &&
+      (await adminsMayComeIn(env))) ||
     (await interviewInvites(env, email));
-  return mayCome ? undefined : "not_open_yet";
+  if (mayCome) {
+    return undefined;
+  }
+  return (await waitsForGo(env)) ? "opens_soon" : "not_open_yet";
 };
 
 /**

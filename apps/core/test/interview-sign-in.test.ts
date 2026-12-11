@@ -1,4 +1,6 @@
 import type { Roster } from "@grasp-os/shared/onboarding";
+import { defaultFlow, flowScreens } from "@grasp-os/shared/onboarding-flow";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -39,6 +41,8 @@ import {
 //   someone who already is a member, whose membership must not count.
 // - The session outliving the gate: opening it ends every interview's
 //   session; signing in again then makes them a member as anyone.
+// - The interviews stopping where the company waits for Grasp's go: its
+//   admins held out, an interview's session stays, and a new one is made.
 // - The company's audit log learning who opened their interview, and when.
 
 const idp = mockIdp();
@@ -223,6 +227,26 @@ describe("signing in for an interview while the gate is closed", () => {
         interviewRpcAccounting.maxMessageBytes + 1
       ),
     }).toStrictEqual({ interview: true, signedOut: false, tooLong: false });
+  });
+
+  it("keeps the interviews going where the company's Grasp opens only on Grasp's go and its admins finished: their sessions end, an interview's stays", async () => {
+    const { address } = await invited();
+    const commands = adminCommands();
+    const onGo = { ...defaultFlow, opens: "go" as const };
+    await commands.setFlow(onGo);
+    const before = await signedInAs(address);
+    await onboardingStore(env).finishSteps(flowScreens(onGo), {
+      type: "system",
+    });
+    // Staff setting the flow again on the finished onboarding holds its admins out.
+    await commands.setFlow(onGo);
+    const kept = await opening(before);
+    const fresh = await opening(await signedInAs(address));
+    await commands.setFlow(null);
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.sql.exec("UPDATE onboarding SET place = NULL");
+    });
+    expect({ kept, fresh }).toStrictEqual({ kept: "ok", fresh: "ok" });
   });
 
   it("ends an interview's session twelve hours after it starts", async () => {

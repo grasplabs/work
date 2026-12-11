@@ -5874,7 +5874,8 @@ export class Onboarding extends CoreObject {
    * what they said is part of what Grasp knows. Checked and saved in one
    * transaction, so no link can go out between the two. Nothing a step
    * kept is removed when it is switched off. In the log and the audit log
-   * by which steps are on, in order, and which of Grasp's own.
+   * by which steps are on, in order, which of Grasp's own, and how its
+   * Grasp opens.
    */
   setFlow(flow: OnboardingFlow | null, by: AuditActor): boolean {
     const next = flow ?? defaultFlow;
@@ -5906,6 +5907,7 @@ export class Onboarding extends CoreObject {
               agreements: flowAgreements
                 .filter((agreement) => flow.grasp.agreements[agreement])
                 .join(" "),
+              opens: flow.opens,
             }
       );
       return true;

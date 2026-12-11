@@ -1,6 +1,10 @@
 import { STAGES } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Stage } from "@grasp-os/shared/admin/onboarding-admin";
-import { flowInterviews } from "@grasp-os/shared/onboarding-flow";
+import {
+  flowInterviews,
+  flowOpening,
+  flowWaitsForGo,
+} from "@grasp-os/shared/onboarding-flow";
 import {
   Tabs,
   TabsContent,
@@ -38,6 +42,11 @@ const Steps = () => {
   const { snapshot } = admin;
   const { stage, tab = "steps" } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  // Its admins finished a flow that opens only on Grasp's go: closing it
+  // holds them out too. A Grasp that says no flow opens as they finish.
+  const waits =
+    snapshot.flow !== undefined &&
+    flowWaitsForGo(snapshot.flow.flow, snapshot.place?.done ?? []);
   return (
     <Tabs
       onValueChange={(value) => {
@@ -56,6 +65,10 @@ const Steps = () => {
             clientId={admin.client.id}
             facts={{
               gate: snapshot.gate,
+              onGo:
+                snapshot.flow !== undefined &&
+                flowOpening(snapshot.flow.flow) === "go",
+              waits,
               admins: snapshot.company.admins,
               // A Grasp that says no flow goes through all of it.
               interviews:
@@ -75,6 +88,7 @@ const Steps = () => {
             paused={admin.snapshot.paused}
             stage={stage ?? view.stage}
             view={view}
+            waits={waits}
           />
         </div>
       </TabsContent>

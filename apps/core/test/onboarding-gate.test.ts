@@ -6,6 +6,7 @@ import {
   flowPresets,
   flowScreens,
 } from "@grasp-os/shared/onboarding-flow";
+import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -512,7 +513,7 @@ const asAdmin = async () => {
   return await core.authenticate();
 };
 
-// How a company's Grasp opens by its flow (`openAsFlowSays`). The ways it
+// How a company's Grasp opens by its flow (`gateAsFlowSays`). The ways it
 // can go wrong, tried here:
 //
 // - Opening to the whole company before its admin finished every screen
@@ -720,3 +721,230 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 });
+
+/** Why a sign-in was refused, as the page it is sent back to reads it; none when it wasn't. */
+const refusedWith = (attempt: { location: string | null }) =>
+  new URL(attempt.location ?? "", "https://x.test").searchParams.get("error");
+
+/** The flow of an onboarding with no interviews, opening only on Grasp's go. */
+const onGo: OnboardingFlow = { ...flowPresets.setup, opens: "go" };
+
+/** Every screen of `flow` kept as finished, as the last screen does, without what the gate then does. */
+const finishedOnly = async (flow: OnboardingFlow) => {
+  await runInDurableObject(onboardingStore(env), (store: Onboarding) => {
+    store.finishSteps(flowScreens(flow), { type: "person", userId: "admin" });
+  });
+};
+
+// A company whose Grasp opens only on Grasp's go (`opens: "go"`): its
+// admins finishing every screen opens nothing, and holds them out with
+// everyone else until the go (gate.ts `waitsForGo`). The ways it can go
+// wrong, from the threat model, tried here:
+//
+// - An admin who finished keeping the session they finished on, or one
+//   from before; another admin keeping theirs.
+// - An admin signing in again, a second admin, one the directory made
+//   and an admin promoted, one invited as one: each refused, and told
+//   Grasp opens soon, as everyone else then is.
+// - Staff switching the mode under a finished onboarding, closing the
+//   gate again after the go, or adding a screen.
+// - Ending the sessions failing after the screens were kept.
+// - Grasp's staff, or someone's interview, held out with them
+//   (interview-sign-in.test.ts tries the interview).
+describe(
+  "a company's Grasp that opens only on Grasp's go",
+  { timeout: 60_000 },
+  () => {
+    beforeEach(async () => {
+      await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    });
+
+    afterEach(async () => {
+      await adminCommands().setFlow(null);
+      await unfinished();
+      await reopen();
+    });
+
+    it("holds every admin out once its admin finished the last screen, opens nothing, and lets everyone in on the go", async () => {
+      const commands = adminCommands();
+      // Admins other than the one the config names: a member already, one
+      // the directory made and an admin promoted, one invited as one.
+      const second = await signedInWithRole(idp, "admin");
+      const promoted = await fromDirectory("admin");
+      const inviter = await signedInApi(idp, "admin");
+      const invited = entraPerson(acmeTenant);
+      await inviter.api.members.invite(String(invited.email), "admin");
+      await commands.close();
+      await commands.setFlow(onGo);
+      const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
+      const { core } = await openRpc(adminSession);
+      const admin = core.authenticate();
+      const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
+      const screens = flowScreens(onGo);
+      await admin.onboarding.finishSteps(screens.slice(0, -1));
+      const halfWay = [
+        await signedInStill(adminSession),
+        await signedInStill(second.session),
+      ];
+
+      const events = await auditedDuring(async () => {
+        // Its own session ends with it: whether the answer gets back is the page's.
+        await outcome(admin.onboarding.finishSteps(screens));
+      });
+      const gate = await gateNow();
+      const kept = {
+        admin: await signedInStill(adminSession),
+        second: await signedInStill(second.session),
+        inviter: await signedInStill(inviter.session),
+        staff: await signedInStill(staffSession),
+      };
+      const refused = {
+        again: refusedWith(await signIn(idp, "microsoft", configuredAdmin())),
+        second: refusedWith(await signIn(idp, "microsoft", second.person)),
+        promoted: refusedWith(await signIn(idp, "microsoft", promoted.person)),
+        invited: refusedWith(await signIn(idp, "microsoft", invited)),
+        member: refusedWith(
+          await signIn(idp, "microsoft", entraPerson(acmeTenant))
+        ),
+      };
+      const staffAgain = await signIn(idp, "grasp-staff", staffPerson());
+      await commands.open();
+      const afterGo = {
+        admin: await signIn(idp, "microsoft", configuredAdmin()),
+        member: await signIn(idp, "microsoft", entraPerson(acmeTenant)),
+      };
+
+      expect({
+        halfWay,
+        gate: gate.open,
+        openings: openings(events),
+        finished: actionsOf(events).includes("onboarding.place.set"),
+        kept,
+        refused,
+        staffAgain: staffAgain.session !== undefined,
+        afterGo: [
+          afterGo.admin.session !== undefined,
+          afterGo.member.session !== undefined,
+        ],
+      }).toStrictEqual({
+        halfWay: [true, true],
+        gate: false,
+        openings: [],
+        finished: true,
+        kept: { admin: false, second: false, inviter: false, staff: true },
+        refused: {
+          again: "opens_soon",
+          second: "opens_soon",
+          promoted: "opens_soon",
+          invited: "opens_soon",
+          member: "opens_soon",
+        },
+        staffAgain: true,
+        afterGo: [true, true],
+      });
+    });
+
+    it("holds the admins at once where staff set it on an onboarding its admin finished, and opens to everyone where they set it back", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      const asTheyFinish = flowPresets.setup;
+      await commands.setFlow(asTheyFinish);
+      await finishedOnly(asTheyFinish);
+      const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
+
+      const set = await auditedDuring(async () => {
+        await commands.setFlow(onGo);
+      });
+      const gate = await gateNow();
+      const held = {
+        session: await signedInStill(adminSession),
+        again: refusedWith(await signIn(idp, "microsoft", configuredAdmin())),
+        gate: gate.open,
+      };
+      const back = await auditedDuring(async () => {
+        await commands.setFlow(asTheyFinish);
+      });
+      const admin = await signIn(idp, "microsoft", configuredAdmin());
+
+      expect({
+        kept: set
+          .filter(({ action }) => action === "onboarding.flow.set")
+          .map(({ detail }) => detail.opens),
+        held,
+        openings: openings(back),
+        admin: admin.session !== undefined,
+      }).toStrictEqual({
+        kept: ["go"],
+        held: {
+          session: false,
+          again: "opens_soon",
+          gate: false,
+        },
+        openings: [["staff", "finished"]],
+        admin: true,
+      });
+    });
+
+    it("holds the admins again where staff close it after the go, and lets them back in for a screen staff add", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      await finishedOnly(onGo);
+      await commands.open();
+      const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
+      const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
+
+      await commands.close();
+      const closedAgain = {
+        admin: await signedInStill(adminSession),
+        staff: await signedInStill(staffSession),
+        again: refusedWith(await signIn(idp, "microsoft", configuredAdmin())),
+      };
+      // The story of what happens next, switched on: one more screen to do.
+      await commands.setFlow({
+        ...onGo,
+        steps: onGo.steps.map((step) =>
+          step.id === "about" ? { ...step, on: true } : step
+        ),
+      });
+      const oneMore = await signIn(idp, "microsoft", configuredAdmin());
+      const oneMoreApi =
+        oneMore.session === undefined
+          ? undefined
+          : await openRpc(oneMore.session);
+      const behind = await oneMoreApi?.core.authenticate().onboarding.behind();
+
+      expect({
+        closedAgain,
+        oneMore: oneMore.session !== undefined,
+        behind,
+      }).toStrictEqual({
+        closedAgain: { admin: false, staff: true, again: "opens_soon" },
+        oneMore: true,
+        behind: false,
+      });
+    });
+
+    it("ends the admin's session, as they ask whether it is behind them, where ending it with the last screen failed", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
+      const { core } = await openRpc(adminSession);
+      const admin = core.authenticate();
+      await finishedOnly(onGo);
+      const before = await signedInStill(adminSession);
+
+      const behind = await admin.onboarding.behind();
+      const after = await signedInStill(adminSession);
+      const gate = await gateNow();
+
+      expect({ before, behind, after, gate: gate.open }).toStrictEqual({
+        before: true,
+        behind: false,
+        after: false,
+        gate: false,
+      });
+    });
+  }
+);

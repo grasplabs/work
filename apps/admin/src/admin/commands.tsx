@@ -239,9 +239,23 @@ export interface GateState {
   openedAt: string | null;
 }
 
+/**
+ * Asking before the company's Grasp closes: who is signed out. Its admins
+ * too where the company `waits` for Grasp's go (`flowWaitsForGo`): they
+ * finished their steps of a flow that opens only on it.
+ */
+export const closeConfirm = (waits: boolean): Confirm => ({
+  title: "Close the company’s Grasp?",
+  description: waits
+    ? "Everyone but Grasp’s staff is signed out, its admins too: they finished their steps, and wait for Grasp’s go like everyone else."
+    : "Everyone but its admins and Grasp’s staff is signed out, and nobody else comes in until Grasp gives its go.",
+  action: "Close it",
+});
+
 /** The go, or taking it back: what the gate allows now. */
 const goCommand = (
-  gate: GateState
+  gate: GateState,
+  waits: boolean
 ): { command: AdminCommand; words: string; confirm?: Confirm } | null => {
   if (gate.open) {
     return {
@@ -250,12 +264,7 @@ const goCommand = (
         gate.openedAt === null
           ? "Close it for the onboarding"
           : "Take the go back",
-      confirm: {
-        title: "Close the company’s Grasp?",
-        description:
-          "Everyone but its admins and Grasp’s staff is signed out, and nobody else comes in until Grasp gives its go again.",
-        action: "Close it",
-      },
+      confirm: closeConfirm(waits),
     };
   }
   const given = gate.openedAt !== null;
@@ -304,13 +313,16 @@ export const GateControls = ({
   clientId,
   gate,
   paused,
+  waits,
 }: {
   clientId: string;
   gate: GateState;
   paused: boolean;
+  /** Whether the company waits for Grasp's go once it is closed (`flowWaitsForGo`). */
+  waits: boolean;
 }) => {
   const threshold = useCommand(clientId);
-  const go = goCommand(gate);
+  const go = goCommand(gate, waits);
   return (
     <div {...stylex.props(styles.given)}>
       <div {...stylex.props(styles.controls)}>

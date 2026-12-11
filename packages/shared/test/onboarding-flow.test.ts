@@ -9,6 +9,7 @@ import {
   flowInterviews,
   flowProblemOf,
   flowSteps,
+  flowWaitsForGo,
   onboardingBehind,
   onboardingFlowSchema,
   setupSteps,
@@ -309,6 +310,58 @@ describe("an onboarding flow", () => {
       keptFromBefore: true,
       memberOpen: true,
       noScreens: true,
+    });
+  });
+
+  it("where it opens only on Grasp's go, has the onboarding behind nobody while the gate is closed, not even an admin who finished, and everyone once it is open", () => {
+    const onGo: OnboardingFlow = { ...defaultFlow, opens: "go" };
+    const screens = flowScreens(onGo);
+    const closed = { flow: onGo, open: false };
+    expect({
+      opening: flowOpening(onGo),
+      adminHalfWay: onboardingBehind({
+        ...closed,
+        done: screens.slice(0, -1),
+        admin: true,
+      }),
+      adminFinished: onboardingBehind({
+        ...closed,
+        done: screens,
+        admin: true,
+      }),
+      memberFinished: onboardingBehind({ ...closed, done: screens }),
+      open: onboardingBehind({ flow: onGo, done: screens, open: true }),
+      // Nothing to go through: it opens at once, however staff set it.
+      noScreens: flowOpening({ ...flowPresets.none, opens: "go" }),
+    }).toStrictEqual({
+      opening: "go",
+      adminHalfWay: false,
+      adminFinished: false,
+      memberFinished: false,
+      open: true,
+      noScreens: "at_once",
+    });
+  });
+
+  it("waits for Grasp's go once every screen of a flow that opens on it is finished, and never on one that opens as the admin finishes", () => {
+    const onGo: OnboardingFlow = { ...defaultFlow, opens: "go" };
+    const screens = flowScreens(onGo);
+    expect({
+      halfWay: flowWaitsForGo(onGo, screens.slice(0, -1)),
+      finished: flowWaitsForGo(onGo, screens),
+      // A screen staff switch on later is one more to finish.
+      screenAdded: flowWaitsForGo(
+        { ...onGo, steps: stepsOf(flowSteps) },
+        screens.filter((screen) => screen !== "documents")
+      ),
+      asTheyFinish: flowWaitsForGo(defaultFlow, screens),
+      noOnboarding: flowWaitsForGo({ ...flowPresets.none, opens: "go" }, []),
+    }).toStrictEqual({
+      halfWay: false,
+      finished: true,
+      screenAdded: false,
+      asTheyFinish: false,
+      noOnboarding: false,
     });
   });
 

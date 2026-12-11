@@ -29,6 +29,10 @@ export interface StartItem {
 export interface StartFacts {
   /** The gate: open to the company's people now, and when Grasp gave its go. */
   gate: { open: boolean; openedAt: string | null };
+  /** Whether its Grasp opens only on Grasp's go, not as its admin finishes. */
+  onGo: boolean;
+  /** Whether its admins finished their steps of such a flow, and wait for the go too. */
+  waits: boolean;
   /** Who the deployment makes its admins when they first sign in. */
   admins: readonly string[];
   /** Whether the company's flow interviews its people. */
@@ -41,14 +45,28 @@ export interface StartFacts {
   paused: boolean;
 }
 
-const closedItem = ({ open, openedAt }: StartFacts["gate"]): StartItem => {
+/** Who comes in while it is closed, by how it opens. */
+const closedDetail = ({
+  onGo,
+  waits,
+}: Pick<StartFacts, "onGo" | "waits">): string => {
+  if (waits) {
+    return "Only Grasp’s staff come in until Grasp gives its go: its admins finished their steps, and wait for it too.";
+  }
+  return onGo
+    ? "Only its admins and Grasp’s staff come in until Grasp gives its go, its admins until they finish their steps."
+    : "Only its admins and Grasp’s staff come in until it opens.";
+};
+
+const closedItem = ({ gate, onGo, waits }: StartFacts): StartItem => {
+  const { open, openedAt } = gate;
   const title = "Closed for the onboarding";
   if (!open) {
     return {
       id: "closed",
       state: "done",
       title,
-      detail: "Only its admins and Grasp’s staff come in until it opens.",
+      detail: closedDetail({ onGo, waits }),
     };
   }
   // Opened since, on Grasp's go or as its flow says: nothing left to close.
@@ -111,7 +129,7 @@ const linksDetail = ({
 export const startItems = (facts: StartFacts): StartItem[] => {
   const { admins } = facts;
   const always: StartItem[] = [
-    closedItem(facts.gate),
+    closedItem(facts),
     {
       id: "admin",
       state: admins.length > 0 ? "done" : "todo",

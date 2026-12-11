@@ -3,9 +3,10 @@ import { z } from "zod";
 // How much onboarding one company goes through, as Grasp's staff set it
 // from the admin (`onboarding.flow`, admin-command.ts) and core keeps it:
 // whether there is an onboarding at all, the admin's steps in order with
-// each on or off, and which of Grasp's own steps are asked of this
-// company. A company whose flow nobody set goes through all of it, in the
-// order below (`defaultFlow`).
+// each on or off, which of Grasp's own steps are asked of this company,
+// and how its Grasp opens. A company whose flow nobody set goes through
+// all of it, in the order below, and opens as its admin finishes
+// (`defaultFlow`).
 
 /**
  * The admin's steps a flow orders and switches. The interviews are one
@@ -74,6 +75,14 @@ const flowStepSchema = z.strictObject({
   on: z.boolean(),
 });
 
+/**
+ * How the company's Grasp opens where it goes through an onboarding: once
+ * its admin `finished` the last screen, or only on Grasp's `go`, given by
+ * staff from the admin (core's onboarding/gate.ts).
+ */
+export const flowOpenings = ["finished", "go"] as const;
+export type FlowOpens = (typeof flowOpenings)[number];
+
 /** Why a flow can't work, by what is wrong with it. */
 export type FlowProblem =
   /** A step is listed twice, or one is missing. */
@@ -125,6 +134,12 @@ export const onboardingFlowSchema = z
         council: z.boolean(),
       }),
     }),
+    /**
+     * How its Grasp opens once there is an onboarding. With `go`, the
+     * admin finishing every screen opens nothing, and holds the company's
+     * admins out too until Grasp's go.
+     */
+    opens: z.enum(flowOpenings),
   })
   .refine(({ steps }) => flowProblemOf(steps) === null, {
     message: "The steps can't come in this order.",
@@ -140,6 +155,7 @@ export const defaultFlow: OnboardingFlow = {
     kickoff: true,
     agreements: { processing: true, assessment: true, council: true },
   },
+  opens: "finished",
 };
 
 /**
@@ -195,6 +211,7 @@ export const flowPresets = {
     on: true,
     steps: without(["about", "sources", "documents"]),
     grasp: defaultFlow.grasp,
+    opens: defaultFlow.opens,
   },
   setup: {
     on: true,
@@ -203,6 +220,7 @@ export const flowPresets = {
       kickoff: false,
       agreements: { processing: false, assessment: false, council: false },
     },
+    opens: defaultFlow.opens,
   },
   none: { ...defaultFlow, on: false },
 } as const satisfies Record<string, OnboardingFlow>;
@@ -254,11 +272,13 @@ export const flowScreens = (flow: OnboardingFlow): SetupStepId[] => {
 /**
  * Whether the company has its onboarding behind it, by its flow: at once
  * where it has no screens; for everyone once the gate is open, which the
- * admin finishing every screen opens (core's onboarding/gate.ts); and
- * while it is closed, only for an admin who finished every screen. So a
- * member never passes a closed gate, and an admin who finished stays
- * through, should staff close it again. The interviews run on inside the
- * platform, so nobody waits for them.
+ * admin finishing every screen opens where the flow opens as they finish
+ * (core's onboarding/gate.ts); and while it is closed, only for an admin
+ * who finished every screen of such a flow. So a member never passes a
+ * closed gate, an admin who finished stays through should staff close it
+ * again, and where the flow opens only on Grasp's go, nobody passes it
+ * before that go. The interviews run on inside the platform, so nobody
+ * waits for them.
  */
 export const onboardingBehind = ({
   flow,
@@ -277,13 +297,32 @@ export const onboardingBehind = ({
   if (screens.length === 0) {
     return true;
   }
-  return open || (admin && screens.every((screen) => done.includes(screen)));
+  return (
+    open ||
+    (admin &&
+      flow.opens === "finished" &&
+      screens.every((screen) => done.includes(screen)))
+  );
 };
 
 /**
  * How the platform opens to the company in this flow: once the admin
  * `finished` the last screen, whether or not its people are interviewed;
- * or `at_once`, where there is nothing to go through.
+ * only on Grasp's `go`; or `at_once`, where there is nothing to go
+ * through.
  */
-export const flowOpening = (flow: OnboardingFlow): "finished" | "at_once" =>
-  flowScreens(flow).length > 0 ? "finished" : "at_once";
+export const flowOpening = (flow: OnboardingFlow): FlowOpens | "at_once" =>
+  flowScreens(flow).length > 0 ? flow.opens : "at_once";
+
+/**
+ * Whether the company waits for Grasp's go by this flow, with the screens
+ * its admins finished (`done`): its Grasp opens only on that go, and every
+ * screen is finished. While its gate is closed, its admins then stay out
+ * with everyone else (core's onboarding/gate.ts).
+ */
+export const flowWaitsForGo = (
+  flow: OnboardingFlow,
+  done: readonly string[]
+): boolean =>
+  flowOpening(flow) === "go" &&
+  flowScreens(flow).every((screen) => done.includes(screen));

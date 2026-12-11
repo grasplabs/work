@@ -328,7 +328,10 @@ const useParts = (data: SetupData): Part[] => {
     },
     {
       scene: "rest",
-      text: t`Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours.`,
+      // Where Grasp opens only on its go, it isn't theirs yet.
+      text: data.onGo
+        ? t`Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon.`
+        : t`Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours.`,
     },
   ];
 };
@@ -554,7 +557,7 @@ export const PlanStory = ({
   path,
 }: {
   data: SetupData;
-  /** Past the setup's last screen: into the platform. Over once it is there. */
+  /** Past the setup's last screen: into the platform, or to wait for Grasp's go. Over once it is there. */
   onward: () => Promise<void>;
   /** The screens of the company's flow, all finished as the admin goes in. */
   path: SetupPath;
@@ -582,6 +585,11 @@ export const PlanStory = ({
     }
     setEntering(true);
     stopSpeaking();
+    // Where Grasp opens only on its go, there is no platform to go into yet.
+    if (data.onGo) {
+      await onward();
+      return;
+    }
     await enterPlatform({
       facts,
       ready: async () => {

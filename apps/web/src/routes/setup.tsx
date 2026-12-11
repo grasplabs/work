@@ -11,7 +11,7 @@ import type {
 } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
-import { flowScreens } from "@grasp-os/shared/onboarding-flow";
+import { flowOpening, flowScreens } from "@grasp-os/shared/onboarding-flow";
 import type {
   OnboardingFlow,
   SetupPlace,
@@ -121,6 +121,32 @@ const notePlace = async (
   } catch {
     // Said again with the next screen.
   }
+};
+
+/**
+ * Where the admin who finished waits for Grasp's go: the sign-in page,
+ * saying they are done and Grasp opens soon (`opens_soon`), as it says to
+ * anyone who signs in meanwhile. Into the platform from there once Grasp
+ * is open.
+ */
+const waitingHref = `/sign-in?${new URLSearchParams({ returnTo: "/", error: "opens_soon" }).toString()}`;
+
+/**
+ * Past the last screen of a flow that opens only on Grasp's go: core,
+ * hearing every screen is finished, ends the admin's session (unless
+ * Grasp gave its go already), and the page loads again where it is as it
+ * finds the session gone. So the address is the waiting page's before
+ * core hears it, and the page loads it again itself after: whichever load
+ * comes first, it is that page. Should Grasp be open already, it sends
+ * them on into the platform.
+ */
+const waitForGo = async (
+  core: ReturnType<typeof useCore>,
+  finished: SetupPath
+): Promise<void> => {
+  window.history.replaceState(null, "", waitingHref);
+  await notePlace(core, [...finished]);
+  window.location.reload();
 };
 
 /**
@@ -240,12 +266,17 @@ const Setup = () => {
   const go = (next: SetupStep) => {
     void turnTo(next);
   };
+  const onGo = data !== null && flowOpening(data.flow) === "go";
   // The screen after this one; past the last, every screen is finished
-  // and the admin is in the platform.
+  // and the admin is in the platform, or waits for Grasp's go.
   const onward = async (): Promise<void> => {
     const next = path[index + 1];
     if (next !== undefined) {
       await turnTo(next);
+      return;
+    }
+    if (onGo) {
+      await waitForGo(core, path);
       return;
     }
     await notePlace(core, [...path]);
@@ -287,6 +318,7 @@ const Setup = () => {
             ...data,
             admin: identity.name.trim().split(/\s+/u)[0] ?? "",
             sendingDomain: data.view.mailDomain,
+            onGo,
             signIn,
             // The sign-ins the kickoff named, where it named any.
             suites: suitesFor(suites, data.view.context),

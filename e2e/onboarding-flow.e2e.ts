@@ -5,6 +5,7 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { expect } from "@playwright/test";
 
+import { localAdmin } from "../apps/core/test/sign-in-config.ts";
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
@@ -32,6 +33,7 @@ const flowWithOnly = (on: readonly FlowStep[]): OnboardingFlow => ({
     kickoff: false,
     agreements: { processing: false, assessment: false, council: false },
   },
+  opens: "finished",
 });
 
 test("an admin whose company's flow is the AI step alone makes that one choice and is in, and so is the company", async ({
@@ -67,6 +69,46 @@ test("an admin whose company's flow is the AI step alone makes that one choice a
     await expect(signInAs(waiting)).resolves.toBeTruthy();
   } finally {
     // All of it again, and open, for the tests after this one.
+    await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
+    await adminCommand({ type: "onboarding.gate.open", payload: {} });
+  }
+});
+
+test("an admin whose company's Grasp opens only on Grasp's go finishes, is told it opens soon, and comes in on the go", async ({
+  page,
+}) => {
+  const admin = await signInConfiguredAdmin();
+  await adminCommand({ type: "onboarding.gate.close", payload: {} });
+  await adminCommand({
+    type: "onboarding.flow",
+    payload: { flow: { ...flowWithOnly(["ai"]), opens: "go" } },
+  });
+  try {
+    await signInTo(page.context(), admin);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/setup");
+    await expect(
+      page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Continue" }).click();
+
+    // The last screen opens nothing: the admin is signed out and told why.
+    await page.waitForURL((url) => url.pathname === "/sign-in");
+    await expect(
+      page.getByText(
+        "Your company has finished setting up Grasp, and it opens for everyone soon."
+      )
+    ).toBeVisible();
+    const { gate } = await adminSnapshot();
+    expect(gate.open).toBe(false);
+    await expect(signInAs(localAdmin)).rejects.toThrow(/opens_soon/u);
+
+    // On Grasp's go, they sign in to the platform like everyone else.
+    await adminCommand({ type: "onboarding.gate.open", payload: {} });
+    await signInTo(page.context(), await signInConfiguredAdmin());
+    await page.goto("/");
+    await expect(page).toHaveURL((url) => url.pathname === "/");
+  } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
   }

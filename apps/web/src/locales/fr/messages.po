@@ -11453,6 +11453,10 @@ msgid "Most characters"
 msgstr "Nombre maximal de caractères"
 
 #: src/onboarding/plan-story.tsx
+msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon."
+msgstr "La plupart du temps, ce sont les petites choses qui s’accumulent et qui finissent par faire la plus grande différence. Grasp sera bientôt ouvert pour vous et votre équipe."
+
+#: src/onboarding/plan-story.tsx
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "La plupart du temps, ce sont les petites choses qui s’accumulent et qui finissent par faire la plus grande différence. D’ici là, Grasp est à vous."
 
@@ -23564,6 +23568,10 @@ msgstr "Votre entreprise ne propose pas cette application."
 #: src/error-words.ts
 msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Votre entreprise ne propose pas cette connexion. Un administrateur peut la proposer."
+
+#: src/sign-in-errors.ts
+msgid "Your company has finished setting up Grasp, and it opens for everyone soon. If you were invited to an interview, open the link you were sent."
+msgstr "Votre entreprise a fini de configurer Grasp, et il sera bientôt ouvert à tous. Si vous avez été invité à un entretien, ouvrez le lien que vous avez reçu."
 
 #: src/apps/apps-overview.tsx
 msgid "Your company has no other Apps yet."

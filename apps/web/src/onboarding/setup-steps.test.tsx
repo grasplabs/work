@@ -158,6 +158,7 @@ const drawn = (
     links: [],
     documents,
     sendingDomain: mailDomain,
+    onGo: false,
     review: { differences: [], mapped: 0 },
     directory: null,
     suites: [],
