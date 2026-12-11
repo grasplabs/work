@@ -187,6 +187,10 @@ export const serverOf = (row: ConnectorRow): ConnectorServer => ({
   url: row.url,
   auth: row.auth,
   header: row.header,
+  issuer: row.issuer,
+  authorizationEndpoint: row.authorizationEndpoint,
+  tokenEndpoint: row.tokenEndpoint,
+  revocationEndpoint: row.revocationEndpoint,
   registration: row.registration,
   clientId: row.clientId,
   secretKept: row.clientSecret !== null,
@@ -200,6 +204,10 @@ export const sameServer = (
   row?.url === server.url &&
   row.auth === server.auth &&
   row.header === server.header &&
+  row.issuer === server.issuer &&
+  row.authorizationEndpoint === server.authorizationEndpoint &&
+  row.tokenEndpoint === server.tokenEndpoint &&
+  row.revocationEndpoint === server.revocationEndpoint &&
   row.registration === server.registration &&
   row.clientId === server.clientId &&
   (row.clientSecret !== null) === server.secretKept;
@@ -217,7 +225,7 @@ export const stillServes = async (
 
 /** Connector row `server` as it was read, as SQL: none moved or replaced since. */
 const asIs = (server: ConnectorServer): SQL =>
-  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.registration} IS ${server.registration} AND ${connectors.clientId} IS ${server.clientId} AND (${connectors.clientSecret} IS NOT NULL) = ${server.secretKept ? 1 : 0}`;
+  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.issuer} IS ${server.issuer} AND ${connectors.authorizationEndpoint} IS ${server.authorizationEndpoint} AND ${connectors.tokenEndpoint} IS ${server.tokenEndpoint} AND ${connectors.revocationEndpoint} IS ${server.revocationEndpoint} AND ${connectors.registration} IS ${server.registration} AND ${connectors.clientId} IS ${server.clientId} AND (${connectors.clientSecret} IS NOT NULL) = ${server.secretKept ? 1 : 0}`;
 
 /** That the connector's row still holds `server`, as SQL, for a write. */
 export const serverStands = (server: ConnectorServer): SQL =>
@@ -398,7 +406,9 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
  * one that takes the company's client, with a client an admin entered;
  * one that signs in with Grasp's app, with that or with the company's,
  * which it keeps: Grasp's only while it is `grasp`, the deployment's now,
- * at the sign-in the release pins.
+ * at the sign-in the release pins. A row Grasp's app signed in for holds
+ * it only so: once the release signs the connector in another way, it
+ * moves, as its connections could use no client of Grasp's.
  */
 export const holdsServer = (
   row: HeldRow,
@@ -415,7 +425,8 @@ export const holdsServer = (
   return (
     atServer(row, mcp) &&
     (registration !== "client" || companys) &&
-    (registration !== "grasp" || companys || graspsNow)
+    (registration !== "grasp" || companys || graspsNow) &&
+    (row.registration !== "grasp" || graspsNow)
   );
 };
 

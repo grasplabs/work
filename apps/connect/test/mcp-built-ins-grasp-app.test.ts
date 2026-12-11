@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { catalog } from "../src/catalog.ts";
-import { finishConnection, startConnection } from "../src/oauth.ts";
+import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
@@ -18,13 +18,16 @@ import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
   admin,
   builtConnector,
+  connectLinear,
   dns,
+  linearItself,
   mcpInternet,
   sent,
   servers,
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 import { appClients } from "./provider-config.ts";
+import { racingDb } from "./racing-db.ts";
 
 // A built-in serving its vendor's MCP server that signs in with Grasp's
 // own app at the vendor (`registration: "grasp"`): Sample notes, its
@@ -315,13 +318,19 @@ const notesEvents = async (
 describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   /**
    * Forgets what the file's earlier tests kept of Sample notes: its
-   * connections, their tokens and its flows (its row goes before each test),
+   * connections, their tokens and owed revokes, and its flows (its row goes before each test),
    * so a test counts its own.
    */
   beforeEach(async () => {
     const ofNotes =
       "SELECT id FROM connections WHERE server_kind = 'connector' AND server = 'sample-notes'";
     await env.DB.batch([
+      env.DB.prepare(
+        `DELETE FROM token_revocations WHERE connection_id IN (${ofNotes})`
+      ),
+      env.DB.prepare(
+        `DELETE FROM given_up_revocations WHERE connection_id IN (${ofNotes})`
+      ),
       env.DB.prepare(
         `DELETE FROM connection_tokens WHERE connection_id IN (${ofNotes})`
       ),
@@ -644,11 +653,26 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     const annas = await connect(server, anna);
     // A member gives no client.
     const memberGives = await outcome(start(anna, { client }));
-    await start(ada, { client, direct: true });
+    const switched = sent.length;
+    const adas = await start(ada, { client, direct: true });
     const entered = await notesEvents("connector.client_entered");
+    const annasBefore = await stateOf(annas);
+    // Both sign in through the company's client, end to end.
+    await finish(ada, server.consent(adas.url));
+    const again = await connect(server, anna, { direct: true });
+    const since = sent.slice(switched);
     expect({
       memberGives,
-      annas: await stateOf(annas),
+      annas: annasBefore,
+      again: await stateOf(again),
+      graspsSecretSent: since.filter((each) => carriesSecret(each)),
+      companysSecretTo: [
+        ...new Set(
+          since
+            .filter((each) => carriesSecret(each, client))
+            .map(({ url }) => url)
+        ),
+      ],
       row: await registrationNow(),
       entered: entered.map(
         ({ actor, clientId, needsReauth, tokensDropped }) => ({
@@ -661,6 +685,9 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     }).toStrictEqual({
       memberGives: "role.forbidden",
       annas: { status: "needs_reauth", tokens: 0 },
+      again: { status: "active", tokens: 1 },
+      graspsSecretSent: [],
+      companysSecretTo: [`${sampleNotesOrigin}/token`],
       row: "preregistered",
       entered: [
         {
@@ -760,6 +787,30 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       }),
     ],
     [
+      "its token endpoint with its host in capitals",
+      "/.well-known/oauth-authorization-server",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        token_endpoint: "https://MCP.SAMPLE-NOTES.TEST/token",
+      }),
+    ],
+    [
+      "its token endpoint with its port",
+      "/.well-known/oauth-authorization-server",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        token_endpoint: `${sampleNotesOrigin}:443/token`,
+      }),
+    ],
+    [
+      "its token endpoint with a closing slash",
+      "/.well-known/oauth-authorization-server",
+      (metadata: Record<string, unknown>) => ({
+        ...metadata,
+        token_endpoint: `${sampleNotesOrigin}/token/`,
+      }),
+    ],
+    [
       "no revocation endpoint",
       "/.well-known/oauth-authorization-server",
       ({
@@ -768,7 +819,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       }: Record<string, unknown>) => metadata,
     ],
   ])(
-    "GA8: refuses metadata naming %s off the sign-in its manifest pins, before anything is sent with Grasp's app",
+    "GA8: refuses metadata naming %s, off the sign-in its manifest pins as written, before anything is sent with Grasp's app",
     async (_, path, change) => {
       const server = notesServer();
       answeringMetadata(server, path, change);
@@ -845,6 +896,96 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       });
     }
   );
+
+  it("GA8: sends nothing with Grasp's app to revoke at a revocation endpoint its row names off the pin", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const annas = await connect(server, anna);
+    await env.DB.prepare(
+      "UPDATE connectors SET revocation_endpoint = ? WHERE id = 'sample-notes'"
+    )
+      .bind(`${offPin}/revoke`)
+      .run();
+    const before = sent.length;
+    const disconnected = await outcome(
+      disconnect(env, { person: anna, connectionId: annas })
+    );
+    expect({
+      disconnected,
+      sent: sent.slice(before),
+      annas: await stateOf(annas),
+    }).toStrictEqual({
+      disconnected: "ok",
+      sent: [],
+      annas: { status: "disconnected", tokens: 0 },
+    });
+  });
+
+  it("GA8: moves a row whose pin a release changed once, when two people connect at once, and keeps the first one's sign-in", async () => {
+    const server = notesServer();
+    const anna = someone();
+    const annas = await connect(server, anna);
+    // As written under the pin of the release before: same server, same client.
+    await env.DB.prepare(
+      "UPDATE connectors SET token_endpoint = ? WHERE id = 'sample-notes'"
+    )
+      .bind(`${offPin}/token`)
+      .run();
+    const ben = someone();
+    const cara = someone();
+    let caras = { url: "", relayed: false };
+    // Cara's connect moves the row as Ben's has read it and is about to.
+    let raced = false;
+    const racing: Env = {
+      ...env,
+      DB: racingDb(async () => {
+        if (!raced) {
+          raced = true;
+          caras = await start(cara);
+        }
+      }),
+    };
+    const bens = await start(ben, { at: racing });
+    const carasId = await outcome(finish(cara, server.consent(caras.url)));
+    const bensId = await outcome(finish(ben, server.consent(bens.url)));
+    const moved = await notesEvents("connector.moved");
+    expect({
+      raced,
+      carasId,
+      bensId,
+      annas: await stateOf(annas),
+      moves: moved.map(({ actor, needsReauth }) => ({ actor, needsReauth })),
+    }).toStrictEqual({
+      raced: true,
+      carasId: "ok",
+      bensId: "ok",
+      annas: { status: "needs_reauth", tokens: 0 },
+      moves: [{ actor: "system", needsReauth: 1 }],
+    });
+  });
+
+  it("GA6: moves a row Grasp's app signed in for once the release signs its connector in another way, rather than leave it with no client", async () => {
+    const anna = someone();
+    await connectLinear("linear", anna, "personal", linearItself);
+    const registered = await env.DB.prepare(
+      "SELECT registration FROM connectors WHERE id = 'linear'"
+    ).first("registration");
+    // As written while a release had Linear sign in with Grasp's app.
+    await env.DB.prepare(
+      "UPDATE connectors SET registration = 'grasp', client_id = ?, client_secret = NULL, client_authentication = 'client_secret_basic' WHERE id = 'linear'"
+    )
+      .bind(grasp.id)
+      .run();
+    const bens = await outcome(
+      connectLinear("linear", someone(), "personal", linearItself)
+    );
+    expect({
+      bens,
+      registration: await env.DB.prepare(
+        "SELECT registration FROM connectors WHERE id = 'linear'"
+      ).first("registration"),
+    }).toStrictEqual({ bens: "ok", registration: registered });
+  });
 
   it("GA7: is no connector an admin makes from a URL", async () => {
     const own = linearMcpFake("https://mcp.own-notes.test");

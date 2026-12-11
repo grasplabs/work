@@ -1435,6 +1435,66 @@ describe("a connector's definition", () => {
     });
   });
 
+  it("takes a pinned sign-in only as the URLs its vendor's metadata names, as written, on a DNS name", () => {
+    const url = "https://mcp.tracker.test/mcp";
+    const oauth = {
+      issuer: "https://auth.tracker.test",
+      authorizationEndpoint: "https://auth.tracker.test/authorize",
+      tokenEndpoint: "https://auth.tracker.test/token",
+      revocationEndpoint: "https://auth.tracker.test/revoke",
+    };
+    const takes = (pinned: Partial<typeof oauth>): boolean =>
+      mcpManifestSchema.safeParse({
+        url,
+        registration: "grasp",
+        oauth: { ...oauth, ...pinned },
+      }).success;
+    const endpoints = [
+      "authorizationEndpoint",
+      "tokenEndpoint",
+      "revocationEndpoint",
+    ] as const;
+    const each = (value: string): boolean[] =>
+      endpoints.map((name) => takes({ [name]: value }));
+    expect({
+      written: takes({}),
+      issuerWithSlash: takes({ issuer: "https://auth.tracker.test/" }),
+      issuerWithPath: takes({ issuer: "https://auth.tracker.test/oauth" }),
+      issuerUserinfo: takes({ issuer: "https://me@auth.tracker.test" }),
+      issuerPort: takes({ issuer: "https://auth.tracker.test:8443" }),
+      issuerQuery: takes({ issuer: "https://auth.tracker.test/?a=1" }),
+      issuerFragment: takes({ issuer: "https://auth.tracker.test/#a" }),
+      issuerIp: takes({ issuer: "https://203.0.113.7" }),
+      issuerBareName: takes({ issuer: "auth.tracker.test" }),
+      userinfo: each("https://me:pw@auth.tracker.test/token"),
+      port: each("https://auth.tracker.test:8443/token"),
+      defaultPort: each("https://auth.tracker.test:443/token"),
+      query: each("https://auth.tracker.test/token?a=1"),
+      fragment: each("https://auth.tracker.test/token#a"),
+      ipv4: each("https://203.0.113.7/token"),
+      ipv6: each("https://[2001:db8::7]/token"),
+      capitals: each("https://AUTH.tracker.test/token"),
+    }).toStrictEqual({
+      written: true,
+      issuerWithSlash: true,
+      issuerWithPath: true,
+      issuerUserinfo: false,
+      issuerPort: false,
+      issuerQuery: false,
+      issuerFragment: false,
+      issuerIp: false,
+      issuerBareName: false,
+      userinfo: [false, false, false],
+      port: [false, false, false],
+      defaultPort: [false, false, false],
+      query: [false, false, false],
+      fragment: [false, false, false],
+      ipv4: [false, false, false],
+      ipv6: [false, false, false],
+      capitals: [false, false, false],
+    });
+  });
+
   it("refuses, beside its vendor's MCP server, a name that isn't an app's, tools, hosts, scopes or syncs of its own, and a URL that isn't a server's", () => {
     const { manifest } = tracker("tracker");
     const withOwn = (own: Partial<typeof manifest>) =>
