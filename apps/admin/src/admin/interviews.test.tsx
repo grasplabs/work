@@ -101,8 +101,6 @@ describe("an organization's interviews", () => {
           "Minutes",
           "Facts agreed",
           ">0 of 2<",
-          // And how it went, as core reviewed it, under where it stands.
-          "Mixed · Covered part of the work · Went in circles in Step by step · Left open: volume",
           "What anyone said stays in the company’s own Grasp.",
           // Everyone still without their one reminder, to mark at once.
           "people can still be reminded, once each.",
@@ -112,11 +110,11 @@ describe("an organization's interviews", () => {
           "1 of 1 said how it was",
           "5.0 of 5",
           "1 of 3",
-          // How the interviews went, as core reviewed them.
+          // How the interviews went, as core totals their reviews.
           "How the interviews went",
-          "0 of 1",
+          "3 of 5",
           "Went in circles",
-          "1 of 1 reviewed interviews had trouble.",
+          "2 of 5 rated interviews had trouble.",
         ]),
         setup: missingIn(setup.html, [
           "How Stephen is set up here",
@@ -190,5 +188,22 @@ describe("an organization's interviews", () => {
 
     // None of the two who started.
     expect(figureOf("Finished")).toContain("0 of 2");
+  });
+
+  it("says too few interviews are rated while the company's core sends no totals", async () => {
+    const acme = await liveClient();
+    // Fewer than five rated: core sends none.
+    acme.core.admin = { ...interviewingSnapshot(), reviews: null };
+
+    const { html } = await page(
+      `/organizations/${acme.clientId}/interviews/stephen`
+    );
+
+    expect({
+      tooFew: html.includes(
+        "Too few interviews are rated to show yet. The totals show once 5 or more are rated, so none points at one person."
+      ),
+      totals: html.includes("Went well"),
+    }).toStrictEqual({ tooFew: true, totals: false });
   });
 });

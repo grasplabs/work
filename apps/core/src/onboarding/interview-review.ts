@@ -8,23 +8,46 @@ import { interviewPhases } from "@grasp-os/shared/interview-links";
 import {
   canonicalReview,
   interviewReviewSchema,
+  wentWell,
 } from "@grasp-os/shared/interview-review";
-import type { InterviewReview } from "@grasp-os/shared/interview-review";
+import type {
+  InterviewReview,
+  ReviewProblem,
+  ReviewTotals,
+} from "@grasp-os/shared/interview-review";
+import { minTeamShown } from "@grasp-os/shared/onboarding";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
 import { defaultModelOf, modelSettings, models } from "../models.ts";
 import type { Took } from "./store.ts";
 
-// How one interview did its job, for Grasp's staff (GRA-2604): once
-// someone agreed to theirs, the store asks the careful model to read the
-// conversation and grade it (the store's `reviewNext`). Staff read the
-// review in the admin beside the person's name. Everyone who talks agreed
-// that their shared lines are read as how their team works and their views
-// are counted anonymously (`participationNotice`): Grasp's staff are not
-// among the readers of what they said. So a review says how the interview
-// went and nothing of what was said in it. How it could carry what someone
-// said to staff all the same, and what stops each:
+// How one interview did its job (GRA-2604): once someone agreed to theirs,
+// the store asks the careful model to read the conversation and grade it
+// (the store's `reviewNext`), and keeps the review. Grasp's staff read
+// only what a company's reviews come to (`reviewTotalsOf`), in the admin.
+// Everyone who talks agreed, under the participation notice from version
+// 3 (`participationNotice`, `reviewedFromNotice`), that their shared lines
+// are read as how their team works, their views are counted anonymously,
+// and an automated check rates how the interview did its job, in fixed
+// categories, which Grasp sees for the company as a whole and never what
+// anyone said. So a review says how the interview went and nothing of what
+// was said, and no one review leaves core. How it could reach staff all
+// the same, or reach further than the notice says, and what stops each:
 //
+// - Reviewing someone who wasn't told: only an interview whose person
+//   agreed to take part under notice 3 or later, before it began, is ever
+//   read (`#reviewsDue`, and again as the review is written,
+//   `#reviewMark`). One agreed under an older notice never is, even after
+//   they agree to the new one to add something.
+// - Staff reading one person's review, or anything beside their name: no
+//   review leaves the store. The admin's snapshot carries the company's
+//   totals alone, and none while fewer than `minTeamShown` interviews are
+//   reviewed, the floor every count of what was said goes by: with one or
+//   two, a total would be theirs. What remains: staff who read the totals
+//   before and after one more review, and know whose interview it was
+//   from when each finished (the admin shows that, for support), can tell
+//   how that one went. Accepted: it says how the interviewer did, in
+//   fixed categories, never what was said.
 // - The model quoting them, or retelling a detail of theirs (a tool, a
 //   customer, a number, a complaint about their manager): a review has no
 //   field that holds words. It is three grades, problem kinds with the
@@ -33,14 +56,15 @@ import type { Took } from "./store.ts";
 //   answer is read with that schema alone: a field it doesn't name (a
 //   note, a reason, a quote) is dropped and never stored, and a value
 //   outside a list is refused whole, so that review is absent and tried
-//   again (`reviewNext`).
+//   again (`reviewNext`). And only counts of it leave core.
 // - The model naming a colleague: there is no text a name could be in,
 //   and the model is told nobody's name (the person is "them").
 // - Words smuggled through the choices (what someone said steering which
 //   grades and kinds come out): at most a few bits, of one interview, and
-//   the same choices whatever was said; nothing that says what. Nor
-//   through their order or repeats: a review is kept and shown in its one
-//   form (`canonicalReview`), whatever order the model answered in.
+//   counted with at least four others before staff see any; nothing that
+//   says what. Nor through their order or repeats: a review is kept in
+//   its one form (`canonicalReview`), whatever order the model answered
+//   in.
 // - A review outliving what it was of: it goes with its interview in the
 //   same transaction, on a delete, a new start, a removal from the list or
 //   an erasure (the store's `#erase`), when its person withdraws, when
@@ -52,11 +76,46 @@ import type { Took } from "./store.ts";
 //   to, `agreedAt`) of someone taking part who hasn't withdrawn is read,
 //   and of it only the lines they kept: a line they removed holds nothing
 //   (`removedLine`).
-// - The company's own admin reading it: it leaves the store only in the
-//   admin's snapshot (admin-snapshot.ts), which only Grasp's signed
+// - The company's own admin reading the totals: they leave the store only
+//   in the admin's snapshot (admin-snapshot.ts), which only Grasp's signed
 //   request reads, never `/rpc` or any session.
 // - What was said reaching a log: a failure is logged by its kind of
 //   error alone, never the answer.
+
+/**
+ * The first participation notice that tells people their interview is
+ * reviewed (`participationNotice`): one agreed under an older one never
+ * is.
+ */
+export const reviewedFromNotice = 3;
+
+/**
+ * What `reviews` come to, for Grasp's staff: how many, how many went
+ * well, and how many had each kind of problem; or null while there are
+ * fewer than `minTeamShown`, as no count of what was said stands for
+ * fewer people, so no total is one person's.
+ */
+export const reviewTotalsOf = (
+  reviews: readonly InterviewReview[]
+): ReviewTotals | null => {
+  if (reviews.length < minTeamShown) {
+    return null;
+  }
+  const had = (kind: ReviewProblem): number =>
+    reviews.filter((review) =>
+      review.problems.some((problem) => problem.kind === kind)
+    ).length;
+  return {
+    reviewed: reviews.length,
+    well: reviews.filter(wentWell).length,
+    problems: {
+      stalled: had("stalled"),
+      circled: had("circled"),
+      misunderstood: had("misunderstood"),
+      cut_short: had("cut_short"),
+    },
+  };
+};
 
 /** What a review is written from: one agreed interview, as kept. */
 export interface ReviewInput {

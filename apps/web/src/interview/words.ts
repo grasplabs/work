@@ -100,7 +100,7 @@ export const useLoopWords = (locale: Locale): LoopWords => {
  */
 export const usePromise = (): string => {
   const { t } = useLingui();
-  return t`How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team.`;
+  return t`How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team. An automated check rates how the interviewer did its job, in fixed categories: Grasp sees those ratings only for your company as a whole, never what anyone said.`;
 };
 
 /** What Stephen marks in a line, in words: each mark's hover names its kind. */

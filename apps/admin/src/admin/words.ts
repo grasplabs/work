@@ -7,11 +7,7 @@
  * its leads' and its works'), never anything someone wrote or said.
  */
 import { VISION_FIELDS } from "@grasp-os/shared/admin/interviews";
-import type {
-  Phase,
-  RecordField,
-  WorkflowState,
-} from "@grasp-os/shared/admin/interviews";
+import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
 import {
   dateOn,
   listenDays,
@@ -26,12 +22,7 @@ import type {
   Settler,
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
-import { wentWell } from "@grasp-os/shared/interview-review";
-import type {
-  InterviewReview,
-  ReviewGrade,
-  ReviewProblem,
-} from "@grasp-os/shared/interview-review";
+import type { ReviewProblem } from "@grasp-os/shared/interview-review";
 
 import { interviewDay } from "./standing.ts";
 
@@ -536,78 +527,6 @@ export const reviewProblemWords: Record<ReviewProblem, string> = {
   circled: "Went in circles",
   misunderstood: "Misunderstood them",
   cut_short: "Cut short",
-};
-
-/** The parts of the record an interview brings, as its review says one was left open. */
-export const recordFieldWords: Record<RecordField, string> = {
-  trigger: "what starts one",
-  done: "when one is done",
-  steps: "the steps",
-  handoffs: "handoffs",
-  waits: "waits",
-  exceptions: "exceptions",
-  decisions: "decisions",
-  workarounds: "workarounds",
-  volume: "volume",
-  time: "time",
-  rework: "rework",
-  result: "the result",
-  cases: "a real case",
-  terms: "their terms",
-  next: "who gets it next",
-};
-
-/** Each side of an interview its review grades, when it wasn't good. */
-const weakGradeWords: Record<
-  "coverage" | "flow" | "understanding",
-  Record<Exclude<ReviewGrade, "good">, string>
-> = {
-  coverage: {
-    mixed: "Covered part of the work",
-    poor: "Covered little of the work",
-  },
-  flow: { mixed: "Moved unevenly", poor: "Hardly moved" },
-  understanding: {
-    mixed: "Understood them in part",
-    poor: "Understood them poorly",
-  },
-};
-
-/**
- * How an interview went, as its review says it: in a word, then what
- * went wrong (each side that wasn't good, each problem in the part it was
- * in) and what it left open. Fixed words only, as the review is.
- */
-export const reviewWords = (review: InterviewReview): string => {
-  const sides = (["coverage", "flow", "understanding"] as const).flatMap(
-    (side) => {
-      const grade = review[side];
-      return grade === "good" ? [] : [weakGradeWords[side][grade]];
-    }
-  );
-  let verdict = "Went well";
-  if (!wentWell(review)) {
-    verdict = [review.coverage, review.flow, review.understanding].includes(
-      "poor"
-    )
-      ? "Went poorly"
-      : "Mixed";
-  }
-  const open =
-    review.open.length === 0
-      ? []
-      : [
-          `Left open: ${review.open.map((field) => recordFieldWords[field]).join(", ")}`,
-        ];
-  return [
-    verdict,
-    ...sides,
-    ...review.problems.map(
-      ({ kind, part }) =>
-        `${reviewProblemWords[kind]} in ${interviewPhaseWords[part]}`
-    ),
-    ...open,
-  ].join(" · ");
 };
 
 /** So many of so many have had their interview: "3 of 9 talked". */

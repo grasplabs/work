@@ -51,7 +51,8 @@ import { staffAccessOn } from "./staff-access.ts";
 //   staff member the admin names, before anything is answered; when the
 //   log can't take it, nothing is.
 // - What anyone said reaching the admin: interviews leave the store as
-//   numbers (`Onboarding.adminFacts`), and their reviews as fixed words
+//   numbers (`Onboarding.adminFacts`), their reviews only as the
+//   company's totals, none while too few are reviewed
 //   (onboarding/interview-review.ts), and the answer is only what the
 //   schema names. Nobody at Grasp reads what anyone said (GRA-329).
 //
@@ -98,7 +99,7 @@ const linkStateOf = (
   return link.openedAt === null ? "invited" : "opened";
 };
 
-/** An interview as the admin reads it: its numbers, where it stopped, and its review. */
+/** An interview as the admin reads it: its numbers, and where it stopped. */
 const interviewOf = (facts: AdminInterviewFacts): AdminInterview => {
   const { startedAt, completedAt, updatedAt, phase } = facts;
   const agreed = completedAt !== null;
@@ -129,7 +130,6 @@ const interviewOf = (facts: AdminInterviewFacts): AdminInterview => {
     feedback: facts.feedback,
     typed: facts.typed,
     interviewer: facts.interviewer,
-    review: facts.review,
   };
 };
 
@@ -339,6 +339,7 @@ export const snapshotOf = async (
     asked,
     usage: usageOf(usage),
     stephen,
+    reviews: facts.reviews,
   };
 };
 

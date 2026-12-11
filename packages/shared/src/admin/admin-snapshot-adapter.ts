@@ -3,7 +3,6 @@ import type {
   AdminLink,
   AdminSnapshot,
 } from "../admin-snapshot.ts";
-import { canonicalReview } from "../interview-review.ts";
 import { setupSteps } from "../onboarding-flow.ts";
 import type { Role } from "../roles.ts";
 import { stateWith } from "./admin-state.ts";
@@ -43,11 +42,11 @@ const clientOf = (snapshot: AdminSnapshot): typeof NEW_CLIENT => {
  * prototype's Worker kept an organization (`StaffSnapshot`), so the admin reads a real client the
  * way it reads every organization (`orgOfSnapshot`). Pure.
  *
- * Core keeps back what anyone said: an interview comes as numbers and its review in fixed words,
- * a link without its code. So nothing here is made up to fill the prototype's shape. Where core
- * has no source, the record is as the model has it for "nothing yet" (`NEW_CLIENT`,
- * `NOTHING_SAID`, empty lists, no link code), and where the model needs a number core has but its
- * own records would count from what was said, the number travels as one (`HeldInterview.counted`, `StaffSnapshot.known`). The only words that
+ * Core keeps back what anyone said: an interview comes as numbers, a link without its code. So
+ * nothing here is made up to fill the prototype's shape. Where core has no source, the record is
+ * as the model has it for "nothing yet" (`NEW_CLIENT`, `NOTHING_SAID`, empty lists, no link code),
+ * and where the model needs a number core has but its own records would count from what was said,
+ * the number travels as one (`HeldInterview.counted`, `StaffSnapshot.known`). The only words that
  * come along are names: the company's, its teams' with what each does, its people's with their
  * titles, and its members'.
  *
@@ -155,11 +154,6 @@ const interviewOf = (
         : { at: interview.updatedAt, phase: interview.stoppedAt },
     // Core counts the facts kept apart from those taken out; the admin counts every one written.
     counted: { facts: interview.facts + interview.out, out: interview.out },
-    // In its one form, whatever order core sent it in.
-    review:
-      interview.review === undefined || interview.review === null
-        ? null
-        : canonicalReview(interview.review),
   };
 };
 
@@ -314,6 +308,7 @@ export const staffSnapshotOf = (
     members: membersOf(snapshot),
     known: snapshot.gate.known,
     paused: snapshot.paused,
+    reviews: snapshot.reviews ?? null,
     unknown: {
       contract: snapshot.contract === null,
       // Core sends the work as it draws it, none before a lead named any.

@@ -3,10 +3,10 @@
  * (grasplabs/prototype `components/admin/org-stephen.tsx`): two of the
  * Interviews section's tabs. How he did there, as the model counts it
  * (`stephenOf`): what the people who talked to him thought of it, how
- * many who started also finished, and what core's review of each agreed
- * interview found (GRA-2604): how many went well, and how many had each
- * kind of problem. Counts only: a review says how an interview went in
- * fixed words, never what was said. And how he is set up for the company.
+ * many who started also finished, and what the company's core totals of
+ * its interview reviews (GRA-2604): how many went well, and how many had
+ * each kind of problem, never one interview's and none while too few are
+ * rated, never what was said. And how he is set up for the company.
  *
  * His setup is changed from here (stephen-setup.tsx), kept in the
  * company's Grasp.
@@ -16,6 +16,7 @@ import { stephenOf } from "@grasp-os/shared/admin/onboarding-admin-record";
 import type { StephenStats } from "@grasp-os/shared/admin/onboarding-admin-record";
 import { RATINGS } from "@grasp-os/shared/admin/org-record";
 import { reviewProblems } from "@grasp-os/shared/interview-review";
+import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { ChartBarList } from "@grasp-os/ui/components/chart";
@@ -78,38 +79,33 @@ const ratingWords = (rating: number): string => {
 };
 
 /**
- * How the agreed interviews went, as core's review of each found: how
- * many went well of those reviewed, and how many had each kind of
- * problem, the most common first. Counts only.
+ * How the interviews went, as the company's core totals their reviews:
+ * how many went well, and how many had each kind of problem. Totals only,
+ * and none while too few are reviewed (`minTeamShown`), so none is one
+ * person's.
  */
-const HowTheyWent = ({
-  reviewed,
-  held,
-}: {
-  reviewed: StephenStats["reviewed"];
-  held: number;
-}) => (
+const HowTheyWent = ({ reviewed }: { reviewed: StephenStats["reviewed"] }) => (
   <Part aria-labelledby="went">
     <SectionHeader
-      description="Once someone agrees to their interview, the company’s Grasp reviews how it did its job: how it went, never what was said."
+      description="An automated check rates how each interview did its job, once the person agrees to it, if they were told of the check. Grasp sees only the company’s totals, never one person’s, and never what was said."
       id="went"
       title="How the interviews went"
       variant="group"
     />
-    {reviewed.count === 0 ? (
-      <Quiet>No interview is reviewed yet.</Quiet>
+    {reviewed === null ? (
+      <Quiet>{`Too few interviews are rated to show yet. The totals show once ${minTeamShown} or more are rated, so none points at one person.`}</Quiet>
     ) : (
       <div {...stylex.props(styles.part)}>
         <StatGroup aria-label="How the interviews went" columns={2}>
           <Stat
-            change="of the interviews reviewed"
+            change="of the interviews rated"
             label="Went well"
-            value={`${reviewed.well} of ${reviewed.count}`}
+            value={`${reviewed.well} of ${reviewed.reviewed}`}
           />
           <Stat
-            change="of the interviews agreed to"
-            label="Reviewed"
-            value={`${reviewed.count} of ${held}`}
+            change="interviews agreed to since people were told of the check"
+            label="Rated"
+            value={String(reviewed.reviewed)}
           />
         </StatGroup>
         <ChartBarList
@@ -123,7 +119,7 @@ const HowTheyWent = ({
             .toSorted((a, b) => b.interviews - a.interviews)}
           nameKey="problem"
           sortOrder="none"
-          summary={`${reviewed.count - reviewed.well} of ${reviewed.count} reviewed interviews had trouble.`}
+          summary={`${reviewed.reviewed - reviewed.well} of ${reviewed.reviewed} rated interviews had trouble.`}
         />
       </div>
     )}
@@ -134,7 +130,7 @@ const HowTheyWent = ({
  * How Stephen did in this company's interviews, in short: what people
  * thought of it and how many who started also finished, as two figures,
  * then how many gave each rating; and how the interviews went, as core
- * reviewed them. Counts only.
+ * totals their reviews. Counts only.
  */
 export const InterviewersDoing = ({ view }: { view: OrgView }) => {
   const stats = stephenOf(view);
@@ -183,7 +179,7 @@ export const InterviewersDoing = ({ view }: { view: OrgView }) => {
           ) : null}
         </div>
       </Part>
-      <HowTheyWent held={stats.held} reviewed={stats.reviewed} />
+      <HowTheyWent reviewed={stats.reviewed} />
     </div>
   );
 };

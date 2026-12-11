@@ -1,4 +1,4 @@
-import type { InterviewReview } from "../interview-review.ts";
+import type { ReviewTotals } from "../interview-review.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
   needsSplit,
@@ -451,6 +451,11 @@ export interface Org {
   adminStep?: string;
   /** How Stephen is set up there to begin with. */
   stephen: StephenSetup;
+  /**
+   * What its interview reviews come to, as its core totals them (`@grasp-os/shared/interview-review`):
+   * never one interview's, and none while too few are reviewed to show.
+   */
+  reviews?: ReviewTotals;
   /** A language people there need that Stephen does not speak yet, as it was said. */
   wanted?: string;
   /** The company as its papers have it, who Grasp deals with there, and the contract. */
@@ -885,8 +890,6 @@ export interface Interview {
   filled: RecordField[];
   facts: number;
   out: number;
-  /** How it did its job, as the company's core reviewed it once it was agreed to; none before (`@grasp-os/shared/interview-review`). */
-  review: InterviewReview | null;
   /** What they could not say when asked: each becomes a question for the next person. */
   followUps: number;
   /** One in five is read by a person at Grasp. */

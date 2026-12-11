@@ -1,5 +1,4 @@
-import { reviewProblems, wentWell } from "../interview-review.ts";
-import type { ReviewProblem } from "../interview-review.ts";
+import type { ReviewTotals } from "../interview-review.ts";
 import { PHASES, RECORD_FIELDS } from "./interviews.ts";
 import type { Phase } from "./interviews.ts";
 import {
@@ -254,14 +253,11 @@ export interface StephenStats {
   stopped: number;
   stops: Record<Phase, number>;
   /**
-   * What the reviews of the agreed interviews found (`Interview.review`): how many have one, how
-   * many of those went well, and how many had each kind of problem, in any part.
+   * What the reviews of the interviews come to, as the company's core totals them (`Org.reviews`):
+   * how many are reviewed, how many of those went well, and how many had each kind of problem.
+   * None while too few are reviewed to show: never one interview's.
    */
-  reviewed: {
-    count: number;
-    well: number;
-    problems: Record<ReviewProblem, number>;
-  };
+  reviewed: ReviewTotals | null;
   /** How many of the people who started finished: agreed to what was read back. */
   started: number;
   /** What the people who talked to him said of it, from 1 to 5: how many said so, the average, and how many gave each. */
@@ -334,9 +330,6 @@ export const stephenOf = (view: OrgView): StephenStats => {
       stops[interview.stoppedAt] += 1;
     }
   }
-  const reviews = finished.flatMap((interview) =>
-    interview.review === null ? [] : [interview.review]
-  );
   return {
     held: finished.length,
     minutes: view.interviews.reduce(
@@ -358,20 +351,7 @@ export const stephenOf = (view: OrgView): StephenStats => {
     followUps: average((interview) => interview.followUps, employees),
     stopped: halfway.length,
     stops,
-    reviewed: {
-      count: reviews.length,
-      well: reviews.filter(wentWell).length,
-      // SAFETY: one entry for every kind.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      problems: Object.fromEntries(
-        reviewProblems.map((kind) => [
-          kind,
-          reviews.filter((review) =>
-            review.problems.some((problem) => problem.kind === kind)
-          ).length,
-        ])
-      ) as Record<ReviewProblem, number>,
-    },
+    reviewed: view.org.reviews ?? null,
     started: view.interviews.length,
     rating: ratingsOf(finished),
     length: {

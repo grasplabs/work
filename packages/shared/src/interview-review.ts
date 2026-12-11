@@ -3,14 +3,15 @@ import { z } from "zod";
 import { RECORD_FIELDS } from "./admin/interviews.ts";
 import { interviewPhases } from "./interview-links.ts";
 
-// How one interview did its job, for Grasp's staff (GRA-2604): a review
-// the company's own core writes once someone agreed to theirs (core's
-// onboarding/interview-review.ts), and the admin reads in its snapshot.
-// It says how the interview went, never what was said: it is made only
-// of the fixed words below, a grade for each of three things, the kinds
-// of problem it had and the part each was in, and the parts of the record
-// it left open. There is no field for words of its own, so nothing anyone
-// said can ride along in one.
+// How one interview did its job (GRA-2604): a review the company's own
+// core writes once someone agreed to theirs, under a notice that tells
+// them so (core's onboarding/interview-review.ts), and keeps. It says how
+// the interview went, never what was said: it is made only of the fixed
+// words below, a grade for each of three things, the kinds of problem it
+// had and the part each was in, and the parts of the record it left open.
+// There is no field for words of its own, so nothing anyone said can ride
+// along in one. No review leaves core: Grasp's staff read only the totals
+// of a company's reviews (`ReviewTotals`), once there are enough of them.
 
 /** How well one side of an interview went. */
 export const reviewGrades = ["good", "mixed", "poor"] as const;
@@ -87,3 +88,22 @@ export const wentWell = (review: InterviewReview): boolean =>
   review.flow === "good" &&
   review.understanding === "good" &&
   review.problems.length === 0;
+
+/**
+ * What a company's reviews come to, as Grasp's staff read them in the
+ * admin's snapshot: how many interviews are reviewed, how many of those
+ * went well (`wentWell`), and how many had each kind of problem, in any
+ * part. Never one interview's: core sends none while fewer than
+ * `minTeamShown` are reviewed. Read with `z.object`, as the snapshot is.
+ */
+export const reviewTotalsSchema = z.object({
+  reviewed: z.int().nonnegative(),
+  well: z.int().nonnegative(),
+  problems: z.object({
+    stalled: z.int().nonnegative(),
+    circled: z.int().nonnegative(),
+    misunderstood: z.int().nonnegative(),
+    cut_short: z.int().nonnegative(),
+  }),
+});
+export type ReviewTotals = z.output<typeof reviewTotalsSchema>;

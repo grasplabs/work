@@ -358,8 +358,9 @@ export const Consent = ({
   // One sentence for translators; it stands on two lines where the window has room for both.
   const lines = t`Hi ${name}, got a few minutes
 to talk about your work?`.split("\n");
-  // Five short points with a lead each, to take in at a glance (Ruben, 2026-11-30); the same
-  // promise as words.ts `usePromise`, split in two.
+  // Short points with a lead each, to take in at a glance (Ruben, 2026-11-30); the same
+  // promise as words.ts `usePromise`, split up. The last is the notice's version 3
+  // (`participationNotice`, GRA-2604): the check of how the interview did.
   const promises: Pledge[] = [
     {
       lead: t`How you work:`,
@@ -380,6 +381,10 @@ to talk about your work?`.split("\n");
     {
       lead: t`Change it later:`,
       text: t`You can change or delete everything up to 7 days after the conversation.`,
+    },
+    {
+      lead: t`How the interview did:`,
+      text: t`An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said.`,
     },
   ];
   return (

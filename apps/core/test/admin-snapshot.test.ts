@@ -365,8 +365,6 @@ describe("the admin snapshot", () => {
           feedback: null,
           typed: true,
           interviewer: null,
-          // Not agreed to: not reviewed.
-          review: null,
           started: true,
           updated: today,
         },

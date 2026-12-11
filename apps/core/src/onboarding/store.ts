@@ -44,7 +44,7 @@ import type {
   InterviewWithdrawal,
 } from "@grasp-os/shared/interview-links";
 import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
-import type { InterviewReview } from "@grasp-os/shared/interview-review";
+import type { ReviewTotals } from "@grasp-os/shared/interview-review";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
@@ -258,7 +258,11 @@ import type { CompanyTeam } from "./company-teams.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
-import { reviewInterview } from "./interview-review.ts";
+import {
+  reviewedFromNotice,
+  reviewInterview,
+  reviewTotalsOf,
+} from "./interview-review.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -896,6 +900,22 @@ const intakeTriesMax = drawRetryMs.length + mapRetriesLater + 1;
 const proposeClaimMs = 5 * 60_000;
 /** When a proposal given up is due: never. */
 const givenUpAt = "9999-12-31T00:00:00.000Z";
+/**
+ * Whose interview may be reviewed (GRA-2604, interview-review.ts), over
+ * `interview_states` joined with `participations`: one that counts
+ * (`agreedAt`), of someone taking part who hasn't withdrawn, who agreed
+ * to take part under a notice that tells them of the review
+ * (`reviewedFromNotice`) before the interview began. One begun under an
+ * older notice never is, though they agree to the new one later to add
+ * something.
+ */
+const reviewable = and(
+  isNotNull(interviewStates.agreedAt),
+  isNull(participations.withdrawnAt),
+  gte(participations.notice, reviewedFromNotice),
+  isNotNull(interviewStates.startedAt),
+  lte(participations.at, interviewStates.startedAt)
+);
 /** What a run of the company's opinions is noted as among the failures (`draw_failures`). */
 const opinionsItem = "opinions";
 /**
@@ -1381,8 +1401,6 @@ export interface AdminInterviewFacts {
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they chose to share with their team (GRA-1987). */
   shared: number;
-  /** How the interview did its job, once reviewed (`reviewNext`): fixed words only. */
-  review: InterviewReview | null;
 }
 
 /** `text` as JSON, or undefined when it isn't JSON, for a schema to refuse. */
@@ -3935,8 +3953,7 @@ export class Onboarding extends CoreObject {
       )
       .where(
         and(
-          isNotNull(interviewStates.agreedAt),
-          isNull(participations.withdrawnAt),
+          reviewable,
           isNull(interviewReviews.person),
           or(isNull(drawFailures.after), ne(drawFailures.after, givenUpAt))
         )
@@ -3954,7 +3971,7 @@ export class Onboarding extends CoreObject {
    * agreement, how often something they approved stopped counting, and
    * the version of what is kept of it, which every save and every erasure
    * in it moves on (`links.version`); or null when none may be reviewed
-   * (it doesn't count, or they withdrew). A review written while it
+   * (`reviewable`). A review written while it
    * changed (a delete, a new start, a withdrawal, a line taken out, a
    * fact edited or revoked) is of another, and is thrown away.
    */
@@ -3964,7 +3981,6 @@ export class Onboarding extends CoreObject {
         startedAt: interviewStates.startedAt,
         agreedAt: interviewStates.agreedAt,
         revocations: interviewStates.revocations,
-        withdrawnAt: participations.withdrawnAt,
         version: links.version,
       })
       .from(interviewStates)
@@ -3973,13 +3989,9 @@ export class Onboarding extends CoreObject {
         eq(participations.person, interviewStates.person)
       )
       .leftJoin(links, eq(links.person, interviewStates.person))
-      .where(eq(interviewStates.person, person))
+      .where(and(eq(interviewStates.person, person), reviewable))
       .all();
-    if (
-      row === undefined ||
-      row.agreedAt === null ||
-      row.withdrawnAt !== null
-    ) {
+    if (row === undefined) {
       return null;
     }
     return `${row.startedAt ?? ""}|${row.agreedAt}|${row.revocations}|${String(row.version ?? "")}`;
@@ -7942,6 +7954,8 @@ export class Onboarding extends CoreObject {
       | "laterAt"
     >[];
     interviews: AdminInterviewFacts[];
+    /** What the reviews come to, for staff: totals only, none while too few (`#reviewTotals`). */
+    reviews: ReviewTotals | null;
   } {
     // Only the counts are kept, read a page of interviews at a time, so a
     // read of a large roster never holds every conversation at once. One
@@ -8009,20 +8023,6 @@ export class Onboarding extends CoreObject {
       })
       .from(links)
       .all();
-    // Each review as its schema reads it; one this core can't read is none.
-    const reviews = new Map(
-      this.#db
-        .select({
-          person: interviewReviews.person,
-          review: interviewReviews.review,
-        })
-        .from(interviewReviews)
-        .all()
-        .flatMap(({ person, review }) => {
-          const read = interviewReviewSchema.safeParse(parsedJson(review));
-          return read.success ? [[person, read.data] as const] : [];
-        })
-    );
     return {
       told: (row?.toldAt ?? null) !== null || sent.length > 0,
       mapped: this.#db
@@ -8039,9 +8039,28 @@ export class Onboarding extends CoreObject {
         .map((state) => ({
           ...state,
           ...(countsBy.get(state.person) ?? noCounts),
-          review: reviews.get(state.person) ?? null,
         })),
+      reviews: this.#reviewTotals(),
     };
+  }
+
+  /**
+   * What the interviews' reviews come to, for Grasp's staff (GRA-2604):
+   * totals only, never whose, and none while too few are reviewed
+   * (`reviewTotalsOf`). Each review as its schema reads it; one this core
+   * can't read counts as none.
+   */
+  #reviewTotals(): ReviewTotals | null {
+    return reviewTotalsOf(
+      this.#db
+        .select({ review: interviewReviews.review })
+        .from(interviewReviews)
+        .all()
+        .flatMap(({ review }) => {
+          const read = interviewReviewSchema.safeParse(parsedJson(review));
+          return read.success ? [read.data] : [];
+        })
+    );
   }
 
   /**

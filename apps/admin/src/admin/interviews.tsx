@@ -8,12 +8,10 @@
  *
  * Core sends an interview as numbers only, so what was said is nowhere
  * here: someone's interview is its minutes and how much they agreed to,
- * beside their name, for support, as it always was, and how it went as
- * core's review grades it, in fixed words that say nothing of what was
- * said (GRA-2604); nothing more is derived about anyone. The one
- * exception is how they rated talking to Stephen and what they wrote with
- * it: feedback meant for Grasp, about the interview, never about their
- * work (Ruben: to track and measure it). Staff act from here as from the company's Grasp
+ * beside their name, for support, as it always was; nothing more is
+ * derived about anyone. The one exception is how they rated talking to
+ * Stephen and what they wrote with it: feedback meant for Grasp, about the
+ * interview, never about their work (Ruben: to track and measure it). Staff act from here as from the company's Grasp
  * before (commands.tsx): marking the one reminder, asking a team in,
  * sending a failed mail again and giving someone a new start. The
  * invitation and the list of links to send aren't here: a link is a
@@ -33,7 +31,6 @@ import type {
   OrgView,
   PersonView,
 } from "@grasp-os/shared/admin/onboarding-admin";
-import type { InterviewReview } from "@grasp-os/shared/interview-review";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   ChartBar,
@@ -72,12 +69,7 @@ import { CommandButton } from "./commands.tsx";
 import { Dot, markOf } from "./interview-parts.tsx";
 import { interviewDay } from "./standing.ts";
 import { NoTeams, OneTeam, TeamList } from "./teams.tsx";
-import {
-  formatDate,
-  interviewPhaseWords,
-  linkWords,
-  reviewWords,
-} from "./words.ts";
+import { formatDate, interviewPhaseWords, linkWords } from "./words.ts";
 
 const styles = stylex.create({
   // The page's parts, a step further apart than the lines within each.
@@ -287,11 +279,7 @@ const lastOf = (view: OrgView, each: PersonView): string => {
 };
 
 /** What goes with where someone's link stands, on a second line. */
-const besideOf = (
-  each: PersonView,
-  link: AdminLink | undefined,
-  review: InterviewReview | null
-): string => {
+const besideOf = (each: PersonView, link: AdminLink | undefined): string => {
   const failed = link?.failedMail ?? null;
   if (failed !== null) {
     const mail = failed.kind === "reminder" ? "reminder" : "link";
@@ -302,9 +290,6 @@ const besideOf = (
   }
   if (each.stoppedAt !== null) {
     return interviewPhaseWords[each.stoppedAt];
-  }
-  if (review !== null) {
-    return reviewWords(review);
   }
   return each.out ? "Team does not take part" : "";
 };
@@ -550,7 +535,7 @@ export const InterviewPeople = ({
       link,
       stands:
         each.out && each.state === "away" ? "Not asked" : linkWords[each.state],
-      beside: besideOf(each, link, interview?.review ?? null),
+      beside: besideOf(each, link),
       last: lastOf(view, each),
       minutes: interview === undefined ? "–" : String(interview.minutes),
       facts:

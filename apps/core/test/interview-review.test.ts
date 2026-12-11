@@ -1,10 +1,17 @@
 import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
-import { removedLine } from "@grasp-os/shared/interview-links";
+import {
+  participationNotice,
+  removedLine,
+} from "@grasp-os/shared/interview-links";
 import type {
   InterviewFact,
   InterviewLine,
 } from "@grasp-os/shared/interview-links";
-import type { InterviewReview } from "@grasp-os/shared/interview-review";
+import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
+import type {
+  InterviewReview,
+  ReviewTotals,
+} from "@grasp-os/shared/interview-review";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,12 +38,17 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 
-// How each agreed interview did its job, for Grasp's staff (GRA-2604,
+// How each agreed interview did its job (GRA-2604,
 // src/onboarding/interview-review.ts): the company's core writes it in the
-// background, staff read it in the admin's snapshot, and it carries
-// nothing anyone said. The ways it could fail, tried first, each with a
-// scripted model where a model is the one trying:
+// background and keeps it, staff read only the company's totals in the
+// admin's snapshot, and it carries nothing anyone said. The ways it could
+// fail, tried first, each with a scripted model where a model is the one
+// trying:
 //
+// - Reviewing someone who wasn't told: an interview agreed to under an
+//   older notice, or begun before they agreed to the one that tells them.
+// - Staff reading one person's review: a review beside a name in the
+//   snapshot, or totals of so few that they are one person's.
 // - The model quoting what someone said, retelling a detail of theirs,
 //   naming a colleague, or writing up a complaint about their manager.
 // - The model putting words where a fixed choice belongs.
@@ -83,6 +95,15 @@ const review: InterviewReview = {
   open: ["volume"],
 };
 
+/** A review of an interview that went well. */
+const wentWellReview: InterviewReview = {
+  coverage: "good",
+  flow: "good",
+  understanding: "good",
+  problems: [],
+  open: [],
+};
+
 /** The model's answer: `answer`, as JSON. */
 const reply = (answer: unknown): ProviderReply => ({
   text: JSON.stringify(answer),
@@ -90,23 +111,76 @@ const reply = (answer: unknown): ProviderReply => ({
   outputTokens: 30,
 });
 
-/** What Grasp's staff read: the snapshot as sent, and each interview's review in it. */
+/**
+ * What Grasp's staff read: the snapshot as sent, the review totals in it,
+ * and whether any interview in it came with a review of its own.
+ */
 const staffRead = async () => {
   const response = await askAsConsole();
   const text = await response.text();
-  const { interviews } = adminSnapshotSchema.parse(JSON.parse(text));
+  const sent: unknown = JSON.parse(text);
+  const { reviews } = adminSnapshotSchema.parse(sent);
+  const interviews =
+    typeof sent === "object" &&
+    sent !== null &&
+    "interviews" in sent &&
+    Array.isArray(sent.interviews)
+      ? sent.interviews
+      : [];
   return {
     text,
-    reviewOf: (person: string) =>
-      interviews.find((interview) => interview.person === person)?.review ??
-      null,
+    reviews: reviews ?? null,
+    onePersons: interviews.some(
+      (interview: unknown) =>
+        typeof interview === "object" &&
+        interview !== null &&
+        "review" in interview
+    ),
   };
 };
 
-/** What staff read of `person`'s review now. */
-const reviewNow = async (person: string): Promise<InterviewReview | null> => {
-  const read = await staffRead();
-  return read.reviewOf(person);
+/** `person`'s review as the store keeps it, which nobody outside core reads; null without one. */
+const storedReviewOf = async (
+  person: string
+): Promise<InterviewReview | null> =>
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    const [row] = state.storage.sql
+      .exec<{
+        review: string;
+      }>("SELECT review FROM interview_reviews WHERE person = ?", person)
+      .toArray();
+    return row === undefined
+      ? null
+      : interviewReviewSchema.parse(JSON.parse(row.review));
+  });
+
+/** Every review the store keeps, as stored, for what was said to be looked for in. */
+const storedText = async (): Promise<string> =>
+  await runInDurableObject(onboardingStore(env), (_instance, state) =>
+    JSON.stringify(
+      state.storage.sql
+        .exec<{ review: string }>("SELECT review FROM interview_reviews")
+        .toArray()
+    )
+  );
+
+/**
+ * Makes `person`'s participation as one from before the notice told of the
+ * review: agreed to under `notice`, at `at` (already written rows, as a
+ * release finds them).
+ */
+const participatedAs = async (
+  person: string,
+  { notice, at }: { notice: number; at?: string }
+): Promise<void> => {
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    state.storage.sql.exec(
+      "UPDATE participations SET notice = ?, at = coalesce(?, at) WHERE person = ?",
+      notice,
+      at ?? null,
+      person
+    );
+  });
 };
 
 /** Everything the model was sent, as text. */
@@ -226,7 +300,7 @@ describe("an interview's review", () => {
   // store's own alarm, set whenever someone agrees, would try first.
   eachAloneInTheStore();
 
-  it("is written once someone agreed to their interview, read by staff beside it, and counted in the onboarding's use", async () => {
+  it("is written once someone agreed to their interview, kept in core alone, and counted in the onboarding's use", async () => {
     const store = onboardingStore(env);
     const ids = await team();
     await mapped(ids, { lines });
@@ -245,7 +319,9 @@ describe("an interview's review", () => {
       // The model reads the conversation, never whose it is.
       readTheirLines: asked.includes(told.customer),
       toldWhose: asked.includes("Lea Lind"),
-      lea: read.reviewOf(ids.lea),
+      lea: await storedReviewOf(ids.lea),
+      // Staff read no review of hers, and no totals of one.
+      staff: { onePersons: read.onePersons, reviews: read.reviews },
       counted: (await interviewCalls()) - before,
       // Nothing more is owed.
       again: await store.reviewNext(),
@@ -255,8 +331,69 @@ describe("an interview's review", () => {
       readTheirLines: true,
       toldWhose: false,
       lea: review,
+      staff: { onePersons: false, reviews: null },
       counted: 1,
       again: null,
+    });
+  });
+
+  it("never reviews an interview agreed to under an older notice, or begun before the one that tells of it", async () => {
+    const ids = await teamReviewed();
+    // Max agreed to take part under notice 2, which says nothing of the
+    // review: his interview is from before this release.
+    await agree(ids.max, facts, 0, lines);
+    await participatedAs(ids.max, { notice: 2 });
+    // Mia agreed to the new notice only after her interview began, as
+    // someone from before does to add something to theirs.
+    await agree(ids.mia, facts, 0, lines);
+    await participatedAs(ids.mia, {
+      notice: participationNotice.version,
+      at: "2999-01-01T00:00:00.000Z",
+    });
+    const asked = await reviewedWith(review);
+
+    expect({
+      asked: asked.requests.length,
+      readTheirLines: askedIn(asked.requests).includes(told.customer),
+      reviewed: asked.result,
+      kept: await keptOf([ids.max, ids.mia]),
+    }).toStrictEqual({
+      asked: 0,
+      readTheirLines: false,
+      reviewed: null,
+      kept: { reviews: [], tries: [] },
+    });
+  });
+
+  it("shows staff no totals while fewer than five are reviewed, so none is one person's", async () => {
+    const ids = await teamReviewed();
+    const totals: (ReviewTotals | null)[] = [];
+    for (const key of ["max", "mia", "mo", "noor"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one agreed and reviewed at a time, in order
+      const read = await staffRead();
+      totals.push(read.reviews);
+      // oxlint-disable-next-line no-await-in-loop -- one agreed and reviewed at a time, in order
+      await agree(ids[key], facts, 0, lines);
+      // oxlint-disable-next-line no-await-in-loop -- one agreed and reviewed at a time, in order
+      await reviewedWith(key === "noor" ? wentWellReview : review);
+    }
+    const five = await staffRead();
+    // Noor withdraws: four again, and none shown.
+    await withdraw(ids.noor);
+    const four = await staffRead();
+
+    expect({
+      fewer: totals,
+      five: five.reviews,
+      afterWithdrawing: four.reviews,
+    }).toStrictEqual({
+      fewer: [null, null, null, null],
+      five: {
+        reviewed: 5,
+        well: 1,
+        problems: { stalled: 0, circled: 4, misunderstood: 0, cut_short: 0 },
+      },
+      afterWithdrawing: null,
     });
   });
 
@@ -307,11 +444,22 @@ describe("an interview's review", () => {
       async () => await onboardingStore(env).reviewNext()
     );
     const read = await staffRead();
+    const stored = await storedText();
 
     expect({
-      leaked: Object.values(told).filter((words) => read.text.includes(words)),
-      kept: tries.map(([key]) => read.reviewOf(ids[key])),
-      refused: { asked: refused.requests.length, pim: read.reviewOf(ids.pim) },
+      // Neither in what staff read nor in what core keeps.
+      leaked: Object.values(told).filter(
+        (words) => read.text.includes(words) || stored.includes(words)
+      ),
+      kept: await Promise.all(
+        tries.map(async ([key]) => await storedReviewOf(ids[key]))
+      ),
+      refused: {
+        asked: refused.requests.length,
+        pim: await storedReviewOf(ids.pim),
+      },
+      // Five reviewed, Lea's too: staff read their totals, and nobody's own.
+      staff: { onePersons: read.onePersons, reviews: read.reviews },
     }).toStrictEqual({
       leaked: [],
       kept: [
@@ -321,6 +469,14 @@ describe("an interview's review", () => {
         review,
       ],
       refused: { asked: 2, pim: null },
+      staff: {
+        onePersons: false,
+        reviews: {
+          reviewed: 5,
+          well: 0,
+          problems: { stalled: 1, circled: 4, misunderstood: 0, cut_short: 0 },
+        },
+      },
     });
   });
 
@@ -352,13 +508,11 @@ describe("an interview's review", () => {
       },
       async () => await store.reviewNext()
     );
-    const read = await staffRead();
-
     expect({
-      max: read.reviewOf(ids.max),
+      max: await storedReviewOf(ids.max),
       moAsked: forMo.requests.length,
       noorAsked: forNoor.requests.length,
-      noor: read.reviewOf(ids.noor),
+      noor: await storedReviewOf(ids.noor),
       kept: await keptOf([ids.max, ids.mia, ids.mo, ids.noor]),
       again: await store.reviewNext(),
     }).toStrictEqual({
@@ -379,7 +533,7 @@ describe("an interview's review", () => {
 
     // No model answers.
     const failed = await answering([], async () => await store.reviewNext(now));
-    const meanwhile = await staffRead();
+    const meanwhile = await storedReviewOf(ids.lea);
     const soon = await answering(
       [reply(review)],
       async () => await store.reviewNext(now + 1000)
@@ -388,14 +542,13 @@ describe("an interview's review", () => {
       [reply(review)],
       async () => await store.reviewNext(now + 2 * 60_000)
     );
-    const read = await staffRead();
 
     expect({
       failed: failed.result,
-      meanwhile: meanwhile.reviewOf(ids.lea),
+      meanwhile,
       soon: soon.requests.length,
       later: later.result,
-      lea: read.reviewOf(ids.lea),
+      lea: await storedReviewOf(ids.lea),
     }).toStrictEqual({
       failed: ids.lea,
       meanwhile: null,
@@ -419,9 +572,8 @@ describe("an interview's review", () => {
       ],
       open: ["time", "volume", "time"],
     });
-    const read = await staffRead();
 
-    expect(read.reviewOf(ids.max)).toStrictEqual({
+    await expect(storedReviewOf(ids.max)).resolves.toStrictEqual({
       ...review,
       problems: [
         { kind: "stalled", part: "steps" },
@@ -446,7 +598,7 @@ describe("an interview's review", () => {
       at === 1 ? removedLine(line) : line
     );
     await saveAgreed(ids.mia, facts, mia, withoutLine);
-    const miaAfterRemoving = await reviewNow(ids.mia);
+    const miaAfterRemoving = await storedReviewOf(ids.mia);
     const forMia = await reviewedWith(review);
     // Mo's was reviewed; then he edits the fact he approved, which stops
     // counting until he approves it again.
@@ -458,7 +610,7 @@ describe("an interview's review", () => {
       mo,
       lines
     );
-    const moAfterEditing = await reviewNow(ids.mo);
+    const moAfterEditing = await storedReviewOf(ids.mo);
     const forMo = await reviewedWith(review);
     // Noor takes out the line while hers is being written.
     const noor = await agree(ids.noor, facts, 0, lines);
@@ -473,27 +625,29 @@ describe("an interview's review", () => {
       },
       async () => await store.reviewNext()
     );
-    const noorWhileWritten = await reviewNow(ids.noor);
+    const noorWhileWritten = await storedReviewOf(ids.noor);
     const forNoor = await reviewedWith(review);
-    const read = await staffRead();
 
     expect({
-      max: { asked: forMax.requests.length, review: read.reviewOf(ids.max) },
+      max: {
+        asked: forMax.requests.length,
+        review: await storedReviewOf(ids.max),
+      },
       mia: {
         afterRemoving: miaAfterRemoving,
         asked: forMia.requests.length,
         readTheLine: askedIn(forMia.requests).includes(told.customer),
-        review: read.reviewOf(ids.mia),
+        review: await storedReviewOf(ids.mia),
       },
       mo: {
         afterEditing: moAfterEditing,
         asked: forMo.requests.length,
-        review: read.reviewOf(ids.mo),
+        review: await storedReviewOf(ids.mo),
       },
       noor: {
         whileWritten: noorWhileWritten,
         readTheLine: askedIn(forNoor.requests).includes(told.customer),
-        review: read.reviewOf(ids.noor),
+        review: await storedReviewOf(ids.noor),
       },
     }).toStrictEqual({
       max: { asked: 0, review: null },
@@ -525,17 +679,14 @@ describe("an interview's review", () => {
       { type: "system" }
     );
     await store.eraseEntries(await accountOf(await openLink(ids.mia)), null);
-    const read = await staffRead();
 
     expect({
       reviewed: reviewed.reviews,
       kept: await keptOf([ids.max, ids.mia, ids.mo]),
-      read: [ids.max, ids.mia, ids.mo].map((person) => read.reviewOf(person)),
       again: await store.reviewNext(),
     }).toStrictEqual({
       reviewed: [ids.max, ids.mia, ids.mo],
       kept: { reviews: [], tries: [] },
-      read: [null, null, null],
       again: null,
     });
   });
@@ -566,7 +717,7 @@ describe("an interview's review", () => {
       asked: result.held,
       // The tries used, it is given up without asking, and then not due.
       last: result.runs.slice(-2),
-      lea: await reviewNow(ids.lea),
+      lea: await storedReviewOf(ids.lea),
     }).toStrictEqual({
       asked: 12,
       last: [ids.lea, null],
@@ -590,7 +741,7 @@ describe("an interview's review", () => {
       // The tries go on until they are used, then stop for good.
       last: tried.slice(-3),
       kept: await keptOf([ids.lea]),
-      lea: await reviewNow(ids.lea),
+      lea: await storedReviewOf(ids.lea),
     }).toStrictEqual({
       tries: 12,
       last: [null, null, null],

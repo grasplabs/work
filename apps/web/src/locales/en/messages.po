@@ -2972,6 +2972,10 @@ msgstr "An archived App is kept as it is and goes offline: nobody opens its page
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 
+#: src/interview/start.tsx
+msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
+msgstr "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
+
 #: src/error-words.ts
 msgid "An earlier publish didn't finish. Publish your changes again to finish it."
 msgstr "An earlier publish didn't finish. Publish your changes again to finish it."
@@ -9220,6 +9224,10 @@ msgstr "How sure"
 msgid "How that light is drawn"
 msgstr "How that light is drawn"
 
+#: src/interview/start.tsx
+msgid "How the interview did:"
+msgstr "How the interview did:"
+
 #: src/brain/opportunity-drafts.ts
 msgid "How the team does it today:"
 msgstr "How the team does it today:"
@@ -9268,8 +9276,8 @@ msgid "How will the company see that it is met?"
 msgstr "How will the company see that it is met?"
 
 #: src/interview/words.ts
-msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team."
-msgstr "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team."
+msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team. An automated check rates how the interviewer did its job, in fixed categories: Grasp sees those ratings only for your company as a whole, never what anyone said."
+msgstr "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team. An automated check rates how the interviewer did its job, in fixed categories: Grasp sees those ratings only for your company as a whole, never what anyone said."
 
 #: src/interview/start.tsx
 msgid "How you work:"
