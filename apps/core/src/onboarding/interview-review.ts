@@ -6,8 +6,8 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { interviewPhases } from "@grasp-os/shared/interview-links";
 import {
+  canonicalReview,
   interviewReviewSchema,
-  reviewProblems,
 } from "@grasp-os/shared/interview-review";
 import type { InterviewReview } from "@grasp-os/shared/interview-review";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
@@ -38,15 +38,20 @@ import type { Took } from "./store.ts";
 //   and the model is told nobody's name (the person is "them").
 // - Words smuggled through the choices (what someone said steering which
 //   grades and kinds come out): at most a few bits, of one interview, and
-//   the same choices whatever was said; nothing that says what.
+//   the same choices whatever was said; nothing that says what. Nor
+//   through their order or repeats: a review is kept and shown in its one
+//   form (`canonicalReview`), whatever order the model answered in.
 // - A review outliving what it was of: it goes with its interview in the
 //   same transaction, on a delete, a new start, a removal from the list or
-//   an erasure (the store's `#erase`), and when its person withdraws. One
-//   written while any of those happened is thrown away as it ends
-//   (`#reviewMark`).
-// - A model reading what it may not: only an interview agreed to by
-//   someone taking part who hasn't withdrawn is read, and of it only the
-//   lines they kept: a line they removed holds nothing (`removedLine`).
+//   an erasure (the store's `#erase`), when its person withdraws, when
+//   what counts of it changes (a fact they approved edited or revoked,
+//   `#admissionChanged`) and when they take a line out (`#keepErased`).
+//   One written while any of those happened is thrown away as it ends
+//   (`#reviewMark`, which every save moves on).
+// - A model reading what it may not: only an interview that counts (agreed
+//   to, `agreedAt`) of someone taking part who hasn't withdrawn is read,
+//   and of it only the lines they kept: a line they removed holds nothing
+//   (`removedLine`).
 // - The company's own admin reading it: it leaves the store only in the
 //   admin's snapshot (admin-snapshot.ts), which only Grasp's signed
 //   request reads, never `/rpc` or any session.
@@ -109,27 +114,6 @@ const promptOf = (input: ReviewInput): string =>
   ].join("\n");
 
 /**
- * `review` as kept: each problem once in each part, and each part of the
- * record once, in the order their lists have them, so the same review is
- * the same JSON.
- */
-const keptOf = (review: InterviewReview): InterviewReview => ({
-  coverage: review.coverage,
-  flow: review.flow,
-  understanding: review.understanding,
-  problems: reviewProblems.flatMap((kind) =>
-    [
-      ...new Set(
-        review.problems
-          .filter((problem) => problem.kind === kind)
-          .map(({ part }) => part)
-      ),
-    ].map((part) => ({ kind, part }))
-  ),
-  open: RECORD_FIELDS.filter((field) => review.open.includes(field)),
-});
-
-/**
  * The review of one interview, from the careful model, as the store keeps
  * it: only what the review's schema names (`interviewReviewSchema`).
  * Throws when no model answers or its answer doesn't fit.
@@ -157,5 +141,5 @@ export const reviewInterview = async (
     tokensCached: usage.cacheRead,
     tokensOut: usage.outputTokens,
   });
-  return keptOf(interviewReviewSchema.parse(output));
+  return canonicalReview(interviewReviewSchema.parse(output));
 };

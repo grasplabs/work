@@ -1,4 +1,5 @@
 import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
+import { removedLine } from "@grasp-os/shared/interview-links";
 import type {
   InterviewFact,
   InterviewLine,
@@ -11,13 +12,23 @@ import { describe, expect, it } from "vite-plus/test";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { askAsConsole } from "./admin-snapshot-read.ts";
 import {
+  accountOf,
   answering,
   answeringWith,
   eachAloneInTheStore,
   interviewOf,
+  participate,
 } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { agree, fact, mapped, openLink, team } from "./onboarding-team.ts";
+import {
+  agree,
+  fact,
+  mapped,
+  openLink,
+  rosterOf,
+  saveAgreed,
+  team,
+} from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 
 // How each agreed interview did its job, for Grasp's staff (GRA-2604,
@@ -29,9 +40,14 @@ import type { Ids, Key } from "./onboarding-team.ts";
 // - The model quoting what someone said, retelling a detail of theirs,
 //   naming a colleague, or writing up a complaint about their manager.
 // - The model putting words where a fixed choice belongs.
-// - A review of someone who withdrew, or one outliving its interview: a
-//   delete, a withdrawal, or either while it is being written.
-// - A failed review holding anything up, or never coming.
+// - The model writing through the order of its choices.
+// - A review of an interview that doesn't count (finished, never agreed
+//   to), or of someone who withdrew.
+// - One outliving what it was read from: a delete, a withdrawal, a new
+//   start, an erasure, a removal from the staff list, a line taken out or
+//   a fact they approved edited, or any of them while it is being written.
+// - A failed review holding anything up, never coming, or being asked
+//   for ever.
 // AI Gateway is faked behind the AI binding.
 
 /** What someone told Stephen, each part distinctive enough to find wherever it went. */
@@ -87,6 +103,16 @@ const staffRead = async () => {
   };
 };
 
+/** What staff read of `person`'s review now. */
+const reviewNow = async (person: string): Promise<InterviewReview | null> => {
+  const read = await staffRead();
+  return read.reviewOf(person);
+};
+
+/** Everything the model was sent, as text. */
+const askedIn = (requests: readonly { body: unknown }[]): string =>
+  JSON.stringify(requests.map(({ body }) => body));
+
 /** The calls the onboarding counted for its interviews, of every model. */
 const interviewCalls = async (): Promise<number> => {
   const rows = await onboardingStore(env).usage();
@@ -100,9 +126,14 @@ const withdraw = async (person: string): Promise<void> => {
   await interviewOf(await openLink(person)).withdraw();
 };
 
+const dayMs = 24 * 60 * 60 * 1000;
+
+/** Each person's address on the staff list, from their id, so a test can save the list again. */
+const emailOf = (person: string): string => `${person}@acme.test`;
+
 /** Lea's team, her map drawn and her interview reviewed, so it waits for nothing the test does. */
 const teamReviewed = async (): Promise<Ids> => {
-  const ids = await team();
+  const ids = await team(undefined, emailOf);
   await mapped(ids);
   await answering(
     [reply(review)],
@@ -117,6 +148,55 @@ const reviewedWith = async (answer: unknown) =>
     [reply(answer)],
     async () => await onboardingStore(env).reviewNext()
   );
+
+/** Tries the next review owed at `at`, no model answering: whose it tried, or null. */
+const unansweredAt = async (at: number): Promise<string | null> => {
+  const { result } = await answering(
+    [],
+    async () => await onboardingStore(env).reviewNext(at)
+  );
+  return result;
+};
+
+/**
+ * A model that holds every call until let go, as a run cut off leaves it
+ * (an eviction, or the alarm's time running out): how many calls it
+ * holds, and each run started on it, as far as it asks.
+ */
+const heldModel = () => {
+  const held: ((value: null) => void)[] = [];
+  let gone = false;
+  let entered: ((value: null) => void) | undefined;
+  return {
+    held: (): number => held.length,
+    respond: async (): Promise<undefined> => {
+      if (!gone) {
+        entered?.(null);
+        const call = Promise.withResolvers<null>();
+        held.push(call.resolve);
+        await call.promise;
+      }
+      return undefined;
+    },
+    /** Starts `run`, and waits until it asks the model or ends without asking. */
+    start: async <T>(
+      run: () => Promise<T>
+    ): Promise<{ running: Promise<T> }> => {
+      const asking = Promise.withResolvers<null>();
+      entered = asking.resolve;
+      const running = run();
+      await Promise.race([asking.promise, running]);
+      return { running };
+    },
+    /** Lets every call go, unanswered, and answers none from now on. */
+    letGo: (): void => {
+      gone = true;
+      for (const resolve of held) {
+        resolve(null);
+      }
+    },
+  };
+};
 
 /** Whose reviews, and tries at one, the store holds of `people`. */
 const keptOf = async (people: string[]) =>
@@ -322,6 +402,200 @@ describe("an interview's review", () => {
       soon: 0,
       later: ids.lea,
       lea: review,
+    });
+  });
+
+  it("is written in one form, whatever order the model answers in", async () => {
+    const ids = await teamReviewed();
+    await agree(ids.max, facts, 0, lines);
+    // Problems and parts of the record out of order, and some twice.
+    await reviewedWith({
+      ...review,
+      problems: [
+        { kind: "circled", part: "numbers" },
+        { kind: "stalled", part: "steps" },
+        { kind: "circled", part: "story" },
+        { kind: "circled", part: "numbers" },
+      ],
+      open: ["time", "volume", "time"],
+    });
+    const read = await staffRead();
+
+    expect(read.reviewOf(ids.max)).toStrictEqual({
+      ...review,
+      problems: [
+        { kind: "stalled", part: "steps" },
+        { kind: "circled", part: "story" },
+        { kind: "circled", part: "numbers" },
+      ],
+      open: ["volume", "time"],
+    });
+  });
+
+  it("reads only an interview that counts, without the lines taken out, and goes when one is taken out or a fact they approved is edited", async () => {
+    const store = onboardingStore(env);
+    const ids = await teamReviewed();
+    // Max finished his, and never agreed to it: it counts for nothing.
+    await participate(await openLink(ids.max));
+    await saveAgreed(ids.max, facts, 0, lines);
+    const forMax = await reviewedWith(review);
+    // Mia's was reviewed; then she takes out the line about the customer.
+    const mia = await agree(ids.mia, facts, 0, lines);
+    await reviewedWith(review);
+    const withoutLine = lines.map((line, at) =>
+      at === 1 ? removedLine(line) : line
+    );
+    await saveAgreed(ids.mia, facts, mia, withoutLine);
+    const miaAfterRemoving = await reviewNow(ids.mia);
+    const forMia = await reviewedWith(review);
+    // Mo's was reviewed; then he edits the fact he approved, which stops
+    // counting until he approves it again.
+    const mo = await agree(ids.mo, facts, 0, lines);
+    await reviewedWith(review);
+    await saveAgreed(
+      ids.mo,
+      [fact("s1", "step", "Open the refund ticket, then the order.")],
+      mo,
+      lines
+    );
+    const moAfterEditing = await reviewNow(ids.mo);
+    const forMo = await reviewedWith(review);
+    // Noor takes out the line while hers is being written.
+    const noor = await agree(ids.noor, facts, 0, lines);
+    let removing = true;
+    await answeringWith(
+      async () => {
+        if (removing) {
+          removing = false;
+          await saveAgreed(ids.noor, facts, noor, withoutLine);
+        }
+        return reply(review);
+      },
+      async () => await store.reviewNext()
+    );
+    const noorWhileWritten = await reviewNow(ids.noor);
+    const forNoor = await reviewedWith(review);
+    const read = await staffRead();
+
+    expect({
+      max: { asked: forMax.requests.length, review: read.reviewOf(ids.max) },
+      mia: {
+        afterRemoving: miaAfterRemoving,
+        asked: forMia.requests.length,
+        readTheLine: askedIn(forMia.requests).includes(told.customer),
+        review: read.reviewOf(ids.mia),
+      },
+      mo: {
+        afterEditing: moAfterEditing,
+        asked: forMo.requests.length,
+        review: read.reviewOf(ids.mo),
+      },
+      noor: {
+        whileWritten: noorWhileWritten,
+        readTheLine: askedIn(forNoor.requests).includes(told.customer),
+        review: read.reviewOf(ids.noor),
+      },
+    }).toStrictEqual({
+      max: { asked: 0, review: null },
+      mia: { afterRemoving: null, asked: 1, readTheLine: false, review },
+      mo: { afterEditing: null, asked: 0, review: null },
+      noor: { whileWritten: null, readTheLine: false, review },
+    });
+  });
+
+  it("goes with a new start, an erasure and a removal from the staff list", async () => {
+    const store = onboardingStore(env);
+    const ids = await teamReviewed();
+    for (const person of [ids.max, ids.mia, ids.mo]) {
+      // oxlint-disable-next-line no-await-in-loop -- one agreed and reviewed at a time, in order
+      await agree(person, facts, 0, lines);
+      // oxlint-disable-next-line no-await-in-loop -- one agreed and reviewed at a time, in order
+      await reviewedWith(review);
+    }
+    const reviewed = await keptOf([ids.max, ids.mia, ids.mo]);
+    // Staff give Max a new start; Mo leaves the staff list; Mia is erased.
+    await store.newStart(ids.max, { type: "system" });
+    const staying = ["lea", "max", "mia", "noor", "pim", "rik"] as const;
+    await store.saveRoster(
+      rosterOf(
+        ids,
+        staying,
+        Object.fromEntries(staying.map((key) => [key, emailOf(ids[key])]))
+      ),
+      { type: "system" }
+    );
+    await store.eraseEntries(await accountOf(await openLink(ids.mia)), null);
+    const read = await staffRead();
+
+    expect({
+      reviewed: reviewed.reviews,
+      kept: await keptOf([ids.max, ids.mia, ids.mo]),
+      read: [ids.max, ids.mia, ids.mo].map((person) => read.reviewOf(person)),
+      again: await store.reviewNext(),
+    }).toStrictEqual({
+      reviewed: [ids.max, ids.mia, ids.mo],
+      kept: { reviews: [], tries: [] },
+      read: [null, null, null],
+      again: null,
+    });
+  });
+
+  it("counts a try as it asks, so runs cut off are given up too", async () => {
+    const store = onboardingStore(env);
+    const ids = await team();
+    await mapped(ids);
+    const model = heldModel();
+    const start = Date.now();
+    const { result } = await answeringWith(model.respond, async () => {
+      // Each run is cut off as it asks, and the next comes a day later,
+      // its claim long run out.
+      const runs: Promise<string | null>[] = [];
+      for (let round = 0; round < 14; round += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another, in order
+        const { running } = await model.start(
+          async () => await store.reviewNext(start + round * dayMs)
+        );
+        runs.push(running);
+      }
+      const held = model.held();
+      model.letGo();
+      return { held, runs: await Promise.all(runs) };
+    });
+
+    expect({
+      asked: result.held,
+      // The tries used, it is given up without asking, and then not due.
+      last: result.runs.slice(-2),
+      lea: await reviewNow(ids.lea),
+    }).toStrictEqual({
+      asked: 12,
+      last: [ids.lea, null],
+      lea: null,
+    });
+  });
+
+  it("is given up after its last try, and asked for no more", async () => {
+    const ids = await team();
+    await mapped(ids);
+    const start = Date.now();
+    const tried: (string | null)[] = [];
+    // No model ever answers. Each try is a day after the last, past any wait.
+    for (let round = 0; round < 15; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another, in order
+      tried.push(await unansweredAt(start + round * dayMs));
+    }
+
+    expect({
+      tries: tried.filter((person) => person === ids.lea).length,
+      // The tries go on until they are used, then stop for good.
+      last: tried.slice(-3),
+      kept: await keptOf([ids.lea]),
+      lea: await reviewNow(ids.lea),
+    }).toStrictEqual({
+      tries: 12,
+      last: [null, null, null],
+      kept: { reviews: [], tries: [ids.lea] },
+      lea: null,
     });
   });
 });

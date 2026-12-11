@@ -890,7 +890,7 @@ const intakeClaimMs = 20 * 60_000;
 const intakeRetryMs = (tries: number): number | undefined =>
   drawRetryMs[tries - 1] ??
   (tries <= drawRetryMs.length + mapRetriesLater ? mapRetryLaterMs : undefined);
-/** Most tries a team's intake gets (`intakeRetryMs`), cut off or failed. */
+/** Most tries a team's intake, or an interview's review, gets (`intakeRetryMs`), cut off or failed. */
 const intakeTriesMax = drawRetryMs.length + mapRetriesLater + 1;
 /** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
 const proposeClaimMs = 5 * 60_000;
@@ -3212,9 +3212,9 @@ export class Onboarding extends CoreObject {
         .set({ withdrawnAt: now })
         .where(eq(participations.person, person.id))
         .run();
+      // Its review goes too (`#admissionChanged`): nothing of theirs is
+      // used from now on.
       this.#admissionChanged(person, false, true, now);
-      // Its review goes too: nothing of theirs is used from now on.
-      this.#forgetReview(person.id);
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
       this.#forgetDeck();
@@ -3909,8 +3909,10 @@ export class Onboarding extends CoreObject {
   /**
    * Whose agreed interviews are owed a review (`reviewNext`), the longest
    * waiting first, with when each is due: someone taking part, not
-   * withdrawn, whose interview has none yet. One asked or failed is due
-   * once its row in `draw_failures` says so; one given up never is.
+   * withdrawn, whose interview counts (`agreedAt`, as every step that
+   * reads what was said goes by) and has no review yet. One asked or
+   * failed is due once its row in `draw_failures` says so; one given up
+   * never is.
    */
   #reviewsDue(): { person: string; after: number }[] {
     return this.#db
@@ -3933,13 +3935,13 @@ export class Onboarding extends CoreObject {
       )
       .where(
         and(
-          isNotNull(interviewStates.completedAt),
+          isNotNull(interviewStates.agreedAt),
           isNull(participations.withdrawnAt),
           isNull(interviewReviews.person),
           or(isNull(drawFailures.after), ne(drawFailures.after, givenUpAt))
         )
       )
-      .orderBy(asc(interviewStates.completedAt), asc(interviewStates.person))
+      .orderBy(asc(interviewStates.agreedAt), asc(interviewStates.person))
       .all()
       .map(({ person, after }) => ({
         person,
@@ -3949,34 +3951,38 @@ export class Onboarding extends CoreObject {
 
   /**
    * Which of `person`'s interviews a review would be of: its start, its
-   * agreement and how often something they approved stopped counting, or
-   * null when none may be reviewed (none agreed to, or they withdrew). A
-   * review written while it changed (a delete, a new start, a withdrawal,
-   * an edit) is of another, and is thrown away.
+   * agreement, how often something they approved stopped counting, and
+   * the version of what is kept of it, which every save and every erasure
+   * in it moves on (`links.version`); or null when none may be reviewed
+   * (it doesn't count, or they withdrew). A review written while it
+   * changed (a delete, a new start, a withdrawal, a line taken out, a
+   * fact edited or revoked) is of another, and is thrown away.
    */
   #reviewMark(person: string): string | null {
     const [row] = this.#db
       .select({
         startedAt: interviewStates.startedAt,
-        completedAt: interviewStates.completedAt,
+        agreedAt: interviewStates.agreedAt,
         revocations: interviewStates.revocations,
         withdrawnAt: participations.withdrawnAt,
+        version: links.version,
       })
       .from(interviewStates)
       .innerJoin(
         participations,
         eq(participations.person, interviewStates.person)
       )
+      .leftJoin(links, eq(links.person, interviewStates.person))
       .where(eq(interviewStates.person, person))
       .all();
     if (
       row === undefined ||
-      row.completedAt === null ||
+      row.agreedAt === null ||
       row.withdrawnAt !== null
     ) {
       return null;
     }
-    return `${row.startedAt ?? ""}|${row.completedAt}|${row.revocations}`;
+    return `${row.startedAt ?? ""}|${row.agreedAt}|${row.revocations}|${String(row.version ?? "")}`;
   }
 
   /** Takes out `person`'s review, and its tries, in the caller's transaction. */
@@ -3997,10 +4003,13 @@ export class Onboarding extends CoreObject {
    * longest a model call takes (its row in `draw_failures`), so no second
    * run asks it meanwhile and a run cut off asks again once the claim runs
    * out; then asked, from the lines they kept. Kept only while the same
-   * interview stands (`#reviewMark`). What fails, or doesn't fit the
-   * review's schema, is tried again as a team's intake is (`intakeRetryMs`),
-   * then given up: that interview stays without a review, and nothing
-   * waits on it. Returns whose it reviewed or tried, or null.
+   * interview stands (`#reviewMark`). Each claim counts as a try, as a
+   * team's intake does (`#intakeDue`), so a run cut off is tried again on
+   * the same back-off (`intakeRetryMs`) rather than at once, ahead of
+   * everything behind it; what fails, is cut off or doesn't fit the
+   * review's schema is given up after the same most tries
+   * (`intakeTriesMax`): that interview stays without a review, and
+   * nothing waits on it. Returns whose it reviewed or tried, or null.
    */
   async reviewNext(now: number = Date.now()): Promise<string | null> {
     const due = this.#reviewsDue().find(({ after }) => after <= now);
@@ -4018,7 +4027,7 @@ export class Onboarding extends CoreObject {
       .from(drawFailures)
       .where(eq(drawFailures.item, item))
       .all();
-    const tries = failed?.tries ?? 0;
+    const tried = failed?.tries ?? 0;
     const mark = this.#reviewMark(person);
     const [state] = this.#db
       .select({ kind: interviewStates.kind })
@@ -4026,12 +4035,24 @@ export class Onboarding extends CoreObject {
       .where(eq(interviewStates.person, person))
       .all();
     const progress = this.#storedProgress(person);
-    if (mark === null || state === undefined || progress === null) {
-      // Nothing it could be written from, as the interview is kept:
-      // given up, so it isn't due again and again.
+    if (
+      mark === null ||
+      state === undefined ||
+      progress === null ||
+      tried >= intakeTriesMax
+    ) {
+      // Nothing it could be written from, as the interview is kept, or
+      // every try used, the last ones cut off before any could fail: given
+      // up, so it isn't due again and again.
+      if (tried >= intakeTriesMax) {
+        log.error("onboarding.review_failed", {
+          tries: tried,
+          error: "cut_off",
+        });
+      }
       this.#db
         .insert(drawFailures)
-        .values({ item, tries, after: givenUpAt })
+        .values({ item, tries: tried, after: givenUpAt })
         .onConflictDoUpdate({
           target: drawFailures.item,
           set: { after: givenUpAt },
@@ -4039,13 +4060,18 @@ export class Onboarding extends CoreObject {
         .run();
       return person;
     }
-    const claimed = new Date(clock() + proposeClaimMs).toISOString();
+    // Claimed before the model is asked, and counted as a try.
+    const tries = tried + 1;
+    const wait = intakeRetryMs(tries);
+    const claimed = new Date(
+      clock() + Math.max(proposeClaimMs, wait ?? 0)
+    ).toISOString();
     this.#db
       .insert(drawFailures)
       .values({ item, tries, after: claimed })
       .onConflictDoUpdate({
         target: drawFailures.item,
-        set: { after: claimed },
+        set: { tries, after: claimed },
       })
       .run();
     const at = new Date(clock()).toISOString();
@@ -4088,12 +4114,10 @@ export class Onboarding extends CoreObject {
         this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
       });
     } catch (error) {
-      const failures = tries + 1;
       log.error("onboarding.review_failed", {
-        tries: failures,
+        tries,
         error: error instanceof Error ? error.name : "unknown",
       });
-      const wait = intakeRetryMs(failures);
       const after =
         wait === undefined ? givenUpAt : new Date(clock() + wait).toISOString();
       this.ctx.storage.transactionSync(() => {
@@ -4102,10 +4126,10 @@ export class Onboarding extends CoreObject {
         if (this.#reviewMark(person) === mark) {
           this.#db
             .insert(drawFailures)
-            .values({ item, tries: failures, after })
+            .values({ item, tries, after })
             .onConflictDoUpdate({
               target: drawFailures.item,
-              set: { tries: failures, after },
+              set: { tries, after },
             })
             .run();
         }
@@ -12665,7 +12689,8 @@ export class Onboarding extends CoreObject {
    * approval keeps it, and what is drawn or given from before is thrown
    * away (`revokedAt`). While anything still counts (`counts`) it is
    * drawn and given to the brain again; once nothing does, it is as if
-   * they never agreed.
+   * they never agreed. Its review is of what counted before, so it goes
+   * either way, and is written again while anything counts (`reviewNext`).
    */
   #admissionChanged(
     person: Roster["people"][number],
@@ -12673,6 +12698,7 @@ export class Onboarding extends CoreObject {
     lost: boolean,
     now: string
   ): void {
+    this.#forgetReview(person.id);
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
       // from what no longer does never comes back, even when drawing it
@@ -12789,9 +12815,13 @@ export class Onboarding extends CoreObject {
     this.#db.delete(readbacks).where(eq(readbacks.person, person)).run();
     this.#forgetReview(person);
     // A roster fix still to make from what they agreed to rests on it, and
-    // goes with it. A referral names nobody else: whom it names is worked
-    // out from the roster only as it is made (`#referOne`).
+    // goes with it, its tries too. A referral names nobody else: whom it
+    // names is worked out from the roster only as it is made (`#referOne`).
     this.#db.delete(referrals).where(eq(referrals.person, person)).run();
+    this.#db
+      .delete(drawFailures)
+      .where(eq(drawFailures.item, `refer:${person}`))
+      .run();
     return forgetting;
   }
 
@@ -12958,6 +12988,8 @@ export class Onboarding extends CoreObject {
         : [];
     if (erasing.lines > 0) {
       this.#noted(person, "interview.line_removed", now);
+      // A review was read from the line too: written again without it.
+      this.#forgetReview(person);
     }
     return forgetting;
   }

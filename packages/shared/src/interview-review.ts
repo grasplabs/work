@@ -58,6 +58,29 @@ export const interviewReviewSchema = z.object({
 });
 export type InterviewReview = z.output<typeof interviewReviewSchema>;
 
+/**
+ * `review` in its one form: each kind of problem once in each part, kinds
+ * in `reviewProblems`' order and parts in `interviewPhases`', and each
+ * part of the record once, in `RECORD_FIELDS`' order. Whatever order a
+ * model answers in, the same review is the same JSON, so the order says
+ * nothing: core keeps this form and the admin shows it.
+ */
+export const canonicalReview = (review: InterviewReview): InterviewReview => ({
+  coverage: review.coverage,
+  flow: review.flow,
+  understanding: review.understanding,
+  problems: reviewProblems.flatMap((kind) =>
+    interviewPhases
+      .filter((part) =>
+        review.problems.some(
+          (problem) => problem.kind === kind && problem.part === part
+        )
+      )
+      .map((part) => ({ kind, part }))
+  ),
+  open: RECORD_FIELDS.filter((field) => review.open.includes(field)),
+});
+
 /** Whether an interview went well: every side of it good, and no problem in it. */
 export const wentWell = (review: InterviewReview): boolean =>
   review.coverage === "good" &&

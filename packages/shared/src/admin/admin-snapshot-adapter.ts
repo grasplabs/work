@@ -3,6 +3,7 @@ import type {
   AdminLink,
   AdminSnapshot,
 } from "../admin-snapshot.ts";
+import { canonicalReview } from "../interview-review.ts";
 import { setupSteps } from "../onboarding-flow.ts";
 import type { Role } from "../roles.ts";
 import { stateWith } from "./admin-state.ts";
@@ -154,7 +155,11 @@ const interviewOf = (
         : { at: interview.updatedAt, phase: interview.stoppedAt },
     // Core counts the facts kept apart from those taken out; the admin counts every one written.
     counted: { facts: interview.facts + interview.out, out: interview.out },
-    review: interview.review ?? null,
+    // In its one form, whatever order core sent it in.
+    review:
+      interview.review === undefined || interview.review === null
+        ? null
+        : canonicalReview(interview.review),
   };
 };
 

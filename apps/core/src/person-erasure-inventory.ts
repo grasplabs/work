@@ -543,6 +543,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.interview_states": { erased: "interview" },
   // How their interview did its job, in fixed words: goes with it.
   "onboarding.interview_reviews": { erased: "interview" },
+  // What the alarm still owes, with its tries: a team's, a piece of work's
+  // or a source's, and someone's review and referral, by their ID
+  // (`review:<person>`, `refer:<person>`), which go with their interview.
+  "onboarding.draw_failures": { erased: "interview" },
   "onboarding.counted": { kept: "who was counted in the admin's numbers" },
   "onboarding.asked_about": { erased: "interview" },
   "onboarding.brain_sent": { erased: "interview" },
@@ -590,7 +594,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.checked_differences": {
     company: "a team's difference as its people told each way, names out",
   },
-  "onboarding.draw_failures": noPerson,
   "onboarding.drawn_works": noPerson,
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
