@@ -1013,9 +1013,13 @@ describe(
       const due = await runInDurableObject(
         previewOf(app),
         (_instance, state) => {
-          const results = new PreviewResults(state.storage, async () => {
-            await Promise.resolve();
-          });
+          const results = new PreviewResults(
+            state.storage,
+            async () => {
+              await Promise.resolve();
+            },
+            () => {}
+          );
           results.keep(
             {
               revision: 1,

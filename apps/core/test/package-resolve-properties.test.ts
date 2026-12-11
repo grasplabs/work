@@ -85,11 +85,6 @@ const release = (
   optionalDependencies: {},
   peerDependencies: {},
   optionalPeers: [],
-  bundlesDependencies: false,
-  installScripts: [],
-  gypfile: false,
-  os: [],
-  cpu: [],
   deprecated: false,
   // As npm resolves them, which adds no types: the graphs compared are npm's.
   typed: true,
@@ -2095,7 +2090,7 @@ describe("the types of a package that names none", () => {
   });
 
   it("reads the metadata of the packages the App asks for a few at once, in their order, never all at once", async () => {
-    const names = ["p0", "p1", "p2", "p3", "p4"];
+    const names = Array.from({ length: 8 }, (_, at) => `p${at}`);
     const catalog = new Map(
       names.map((name) => [name, metaOf(name, [release("1.0.0")])] as const)
     );
@@ -2126,7 +2121,7 @@ describe("the types of a package that names none", () => {
     expect({ types, reads, most }).toStrictEqual({
       types: { direct: {}, packages: {} },
       reads: names,
-      most: 2,
+      most: 6,
     });
   });
 

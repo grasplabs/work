@@ -28,7 +28,10 @@ import { previewAccessMs } from "./page-frame.ts";
 // newer one replaces it; no age takes it (page-frame.ts `heldMark`). The
 // builds it replaced, and those staged that it never was, are noted to
 // delete (`letGo`): what of them no other build names, once no frame handed
-// one can still load it (app-preview.ts). So a release whose gate refuses
+// one can still load it (app-preview.ts): after each pass, and at the
+// object's alarm, set for the soonest note (`nextDue`) whenever the notes
+// change (`noted`), so a build replaced by the App's last change goes too,
+// with no change after it. So a release whose gate refuses
 // the draft as it was leaves its last good build running, as a change of
 // the draft's that is refused does; only the verdict is the release's own.
 // It names the package graphs it bundles, which are checked still approved
@@ -134,9 +137,13 @@ export class PreviewResults<Said> {
   readonly #storage: SyncKvStorage;
   /** The object's storage, whose transactions `keep` writes in. */
   readonly #durable: DurableObjectStorage;
-  /** What runs after each pass, before the next (`prepare`). */
+  /** What runs after each pass, before the next (`prepare`), and on its own between them (`tidy`). */
   readonly #after: () => Promise<void>;
+  /** What runs once the builds let go of changed (`nextDue`): after the change is stored, never inside its transaction. */
+  readonly #noted: () => void;
   #running: Promise<void> | undefined;
+  /** What runs after a pass, run on its own (`tidy`), which the next pass waits for. */
+  #tidying: Promise<void> | undefined;
   #again = false;
   /** The asks the next build answers, each with what that build said of itself. */
   readonly #asking: Answer<Said>[] = [];
@@ -147,10 +154,15 @@ export class PreviewResults<Said> {
   #begun: number | undefined;
   #discarded = false;
 
-  constructor(storage: DurableObjectStorage, after: () => Promise<void>) {
+  constructor(
+    storage: DurableObjectStorage,
+    after: () => Promise<void>,
+    noted: () => void
+  ) {
     this.#durable = storage;
     this.#storage = storage.kv;
     this.#after = after;
+    this.#noted = noted;
   }
 
   /** The last build that built, if one is kept, by whichever release. */
@@ -208,6 +220,7 @@ export class PreviewResults<Said> {
         this.#storage.put(keptFromKey, from);
       }
     });
+    this.#noted();
     this.#failed = undefined;
   }
 
@@ -242,7 +255,7 @@ export class PreviewResults<Said> {
     ) {
       // Logged, never thrown: the build it came with is kept all the same.
       try {
-        this.letGo(
+        this.#letGo(
           before.artifact,
           modulesOf(before),
           Date.now() + previewAccessMs,
@@ -271,6 +284,17 @@ export class PreviewResults<Said> {
     until: number,
     seal?: string
   ): void {
+    this.#letGo(artifact, modules, until, seal);
+    this.#noted();
+  }
+
+  /** `letGo`, in a transaction of its caller's (`keep`): what changed is told once it is stored. */
+  #letGo(
+    artifact: string,
+    modules: readonly string[],
+    until: number,
+    seal?: string
+  ): void {
     const kept = this.#stored();
     const used = new Set(kept === undefined ? [] : modulesOf(kept));
     this.#storage.put(letGoKey, [
@@ -286,6 +310,14 @@ export class PreviewResults<Said> {
 
   #letGone(): LetGo[] {
     return this.#storage.get<LetGo[]>(letGoKey) ?? [];
+  }
+
+  /** When the first build let go of may go (`due`), null for none. */
+  nextDue(): number | null {
+    const noted = this.#letGone();
+    return noted.length === 0
+      ? null
+      : Math.min(...noted.map(({ until }) => until));
   }
 
   /**
@@ -347,6 +379,7 @@ export class PreviewResults<Said> {
         ({ artifact, until }) => !keys.has(`${artifact} ${until}`)
       )
     );
+    this.#noted();
   }
 
   /** Every frame the object names, kept or let go of: what the App's removal deletes. */
@@ -396,11 +429,17 @@ export class PreviewResults<Said> {
   /** Lets go of the build kept: it bundles what is no longer approved. */
   letGoKept(): void {
     this.#replace();
+    this.#noted();
   }
 
   /** Why the draft at `revision` didn't build, if it was tried and didn't. */
   failure(revision: number): Failed | undefined {
     return this.#failed?.revision === revision ? this.#failed : undefined;
+  }
+
+  /** Whether a pass runs (`prepare`): what runs after it deletes what is due by then. */
+  get running(): boolean {
+    return this.#running !== undefined;
   }
 
   /** Whether the App was removed: nothing is built for it any more. */
@@ -431,6 +470,9 @@ export class PreviewResults<Said> {
     const run = async (): Promise<void> => {
       let asked: Answer<Said>[] = [];
       try {
+        // What runs after a pass, run on its own, ends first: it deletes
+        // nothing this pass stages.
+        await this.#tidying;
         do {
           this.#again = false;
           asked = this.#asking.splice(0);
@@ -466,13 +508,39 @@ export class PreviewResults<Said> {
   }
 
   /**
+   * Runs what runs after a pass (`after`) when no change of the draft
+   * asks for one: the object's alarm, once a build let go of may go
+   * (`nextDue`). Never beside a pass, so it deletes nothing a pass
+   * stages: while one runs, it waits for it, and so for what runs after
+   * it; a pass asked meanwhile begins once it ended. Never throws, as
+   * `after` doesn't.
+   */
+  async tidy(): Promise<void> {
+    if (this.#running !== undefined) {
+      await this.#running;
+      return;
+    }
+    if (this.#tidying !== undefined) {
+      await this.#tidying;
+      return;
+    }
+    const tidying = this.#after();
+    this.#tidying = tidying;
+    try {
+      await tidying;
+    } finally {
+      this.#tidying = undefined;
+    }
+  }
+
+  /**
    * Builds nothing more, and keeps nothing from now on: the App went.
    * Whether the build under way, if one is, ended within `waitMs`: what
    * it staged is named once it did (`named`).
    */
   async discard(waitMs: number): Promise<boolean> {
     this.#discarded = true;
-    const running = this.#running;
+    const running = this.#running ?? this.#tidying;
     return (
       running === undefined ||
       (await Promise.race([

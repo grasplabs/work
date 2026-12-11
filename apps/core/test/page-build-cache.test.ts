@@ -31,9 +31,9 @@ export const Route = createFileRoute("/")({ component: Desk });
 
 /**
  * A Worker Loader counting the builds that ran, by the isolates they asked
- * for: the compiler's (the shared one and each App's) and the type
- * checker's apart, as a build asks for each once. Counted together, a burst
- * of builds that compiled once but type-checked each time would pass.
+ * for: the compiler's and the type checker's apart, as a build asks for
+ * each once. Counted together, a burst of builds that compiled once but
+ * type-checked each time would pass.
  */
 const counting = () => {
   const started = { compiler: 0, typeChecker: 0 };
@@ -41,7 +41,7 @@ const counting = () => {
     get: (name, code) => {
       // By prefix: core's Loader names each isolate with its console's
       // owner after it (quietLoader, platform-sandbox.ts).
-      if (name?.startsWith(appCompilerName()) === true) {
+      if (name?.startsWith(appCompilerName) === true) {
         started.compiler += 1;
       }
       if (name?.startsWith(typeCheckerName) === true) {

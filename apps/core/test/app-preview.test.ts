@@ -3,7 +3,11 @@ import { GraspClient } from "@grasp-os/runtime/host";
 import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -19,6 +23,7 @@ import { sweepBuilds } from "../src/pages.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {
+  alarmOf,
   answer,
   approvedQuietly,
   atClock,
@@ -1274,7 +1279,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("deletes a replaced build once no frame handed it can load it, not before, only what the build kept doesn't use, and again after a delete that failed", async () => {
+  it("deletes a replaced build at the object's alarm once no frame handed it can load it, with no change after it, not before, only what the build kept doesn't use, and again a while after a delete that failed", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -1287,30 +1292,45 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
     const beta = await keptOf(app);
     const { length: noted } = await letGoOf(app);
-    const replaced = Date.now();
-    const justBefore = await atClock(
-      replaced + previewAccessMs - 1000,
-      async () => {
-        await passed(app);
-        return await manifestStaged(alpha.artifact);
-      }
-    );
+    // The App's last change: its alarm is set for when the build it
+    // replaced may go, once the draft's audit is handed on.
+    const due = await vi.waitFor(async () => {
+      const { alarm, due: first } = await alarmOf(app);
+      expect(first).not.toBeNull();
+      expect(alarm).toBe(first);
+      return first ?? 0;
+    });
+    const woken = async (): Promise<boolean> =>
+      await runDurableObjectAlarm(previewOf(app));
+    const justBefore = await atClock(due - 1000, async () => {
+      const woke = await woken();
+      const { alarm } = await alarmOf(app);
+      return {
+        woken: woke,
+        manifest: await manifestStaged(alpha.artifact),
+        alarm,
+      };
+    });
+    const failedAt = due + 1000;
     const failed = await withR2(
       unreachableDeletes,
       async () =>
-        await atClock(replaced + previewAccessMs + 1000, async () => {
-          await passed(app);
+        await atClock(failedAt, async () => {
+          const woke = await woken();
+          const { alarm } = await alarmOf(app);
           const notes = await letGoOf(app);
           return {
+            woken: woke,
             manifest: await manifestStaged(alpha.artifact),
             noted: notes.length,
+            // Tried again a while later, not at once and again.
+            later: alarm !== null && alarm > failedAt,
           };
         })
     );
-    // The next pass tries again.
-    await atClock(replaced + previewAccessMs + 2000, async () => {
-      await passed(app);
-    });
+    const { alarm: retry } = await alarmOf(app);
+    const again = await atClock(retry ?? 0, woken);
+    const { due: left } = await alarmOf(app);
     const opened = await apps.preview.open(app);
     const frame = await loadFrame(opened);
 
@@ -1318,10 +1338,12 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       shared: alpha.modules.some((address) => beta.modules.includes(address)),
       justBefore,
       failed,
+      again,
       deleted: {
         manifest: await manifestStaged(alpha.artifact),
         staged: await stagedModules(app),
         noted: await letGoOf(app),
+        due: left,
       },
       opened: {
         frame: opened.artifact === beta.artifact,
@@ -1329,10 +1351,16 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       },
     }).toStrictEqual({
       shared: true,
-      justBefore: true,
-      failed: { manifest: true, noted },
+      justBefore: { woken: true, manifest: true, alarm: due },
+      failed: { woken: true, manifest: true, noted, later: true },
+      again: true,
       // The modules the kept build shares with it stay.
-      deleted: { manifest: false, staged: beta.modules, noted: [] },
+      deleted: {
+        manifest: false,
+        staged: beta.modules,
+        noted: [],
+        due: null,
+      },
       opened: { frame: true, loaded: 200 },
     });
   });

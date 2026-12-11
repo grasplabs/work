@@ -158,7 +158,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("answers a call before what it ran into is kept for the agent's check, which still gets it", async () => {
+  it("answers a call before what it ran into is kept for the agent's check, which still gets it, woken as it lands", async () => {
     const { builder, app, revision } = await setUp();
     const at = { app, revision };
     const reports = await holdReports(app);
@@ -178,12 +178,27 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
           broken: answered.broken,
         }).toStrictEqual({ reports: 1, broken: "internal.unexpected" });
       });
+      // A check that would wait longer than this test runs, while the
+      // preview is open: what ends its wait is the report landing. The
+      // stub's next call answers once it began waiting.
+      const preview = previewOf(app);
+      const checking = preview.reports(revision, 60 * 60 * 1000);
+      const before = await preview.reports(revision, 0);
       reports.release();
       await calling;
-      const { problems } = await reportedOn(app, revision);
-      expect(
-        problems.map(({ source, at: where }) => ({ source, at: where }))
-      ).toStrictEqual([{ source: "server", at: "notes.broken" }]);
+      const checked = await checking;
+      expect({
+        before: before.seen,
+        seen: checked.seen,
+        problems: checked.problems.map(({ source, at: where }) => ({
+          source,
+          at: where,
+        })),
+      }).toStrictEqual({
+        before: false,
+        seen: true,
+        problems: [{ source: "server", at: "notes.broken" }],
+      });
     } finally {
       reports.undo();
     }

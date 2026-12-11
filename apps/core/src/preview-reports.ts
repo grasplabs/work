@@ -133,6 +133,20 @@ export class PreviewReports {
   #open: number | undefined;
 
   /**
+   * The checks waiting for the preview to report (`reported`), each woken
+   * as it does, and as its reports are dropped: each one reads again what
+   * it waits for, and takes itself out once done.
+   */
+  readonly #waiting = new Set<() => void>();
+
+  /** Wakes every check waiting (`reported`). */
+  #wake(): void {
+    for (const wake of this.#waiting) {
+      wake();
+    }
+  }
+
+  /**
    * The reports of the preview of the draft at `revision`, to add to:
    * undefined for an earlier revision than the one kept, whose reports
    * are dropped; a later one starts afresh.
@@ -156,6 +170,7 @@ export class PreviewReports {
     const reports = this.#at(revision);
     if (reports !== undefined) {
       reports.seen = true;
+      this.#wake();
     }
   }
 
@@ -171,6 +186,7 @@ export class PreviewReports {
       return;
     }
     reports.seen = true;
+    this.#wake();
     const warning = problem.kind === "warning";
     const kept = reports.problems.filter(
       ({ kind }) => (kind === "warning") === warning
@@ -199,19 +215,50 @@ export class PreviewReports {
       : { problems: [], logs: [], seen: false };
   }
 
+  /**
+   * What the preview of the draft at `revision` reported, once it
+   * reported on it at all (`seen`), or as it is after `waitMs`, or while
+   * nobody has the preview open (`opened`): at once, or as soon as it
+   * stops being open while it waits. Woken by each report, never polled.
+   */
+  async reported(revision: number, waitMs: number): Promise<Reports> {
+    const until = Date.now() + waitMs;
+    for (;;) {
+      const now = this.read(revision);
+      const left = Math.min(until, this.#openUntil()) - Date.now();
+      if (now.seen || left <= 0) {
+        return now;
+      }
+      const { promise, resolve } = Promise.withResolvers<null>();
+      const wake = (): void => {
+        resolve(null);
+      };
+      this.#waiting.add(wake);
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- until it reported, or the wait ends
+        await Promise.race([promise, scheduler.wait(left)]);
+      } finally {
+        this.#waiting.delete(wake);
+      }
+    }
+  }
+
   /** Notes that a viewer has the preview open: it loaded, called or reported. */
   opened(): void {
     this.#open = Date.now();
   }
 
-  /** Whether a viewer was on the preview lately. */
-  isOpen(): boolean {
-    return this.#open !== undefined && Date.now() - this.#open < openForMs;
+  /** Until when the preview counts as open (`openForMs`): never opened, never. */
+  #openUntil(): number {
+    return this.#open === undefined
+      ? Number.NEGATIVE_INFINITY
+      : this.#open + openForMs;
   }
 
   /** Forgets what the preview ran into, and that it was open. */
   drop(): void {
     this.#reports = undefined;
     this.#open = undefined;
+    this.#wake();
   }
 }

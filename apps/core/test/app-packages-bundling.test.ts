@@ -256,6 +256,49 @@ export const doubled = query({
     expect(called).toMatchObject({ ok: true, value: 12 });
   });
 
+  it("give a page the classes the stylesheet it imports of them declares, beside Tailwind's, and still refuse a misspelt class", async () => {
+    const map = named("map");
+    await publish({
+      name: map,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js", "./map.css": "./map.css" },
+      },
+      files: {
+        "index.js": 'export const tiles = "tiles";',
+        "map.css":
+          ".leaflet-container{position:relative}.leaflet-pane:not(.leaflet-zoom-anim){z-index:400}.hljs{color:inherit}",
+      },
+    });
+    const files =
+      withPage(`import { createFileRoute } from "@tanstack/react-router";
+import ${JSON.stringify(`${map}/map.css`)};
+
+export const Route = createFileRoute("/")({
+  component: () => <div className="leaflet-container leaflet-zoom-anim hljs h-[320px] flx">Map</div>,
+});
+`);
+    const fixture = await appWith(files, "Maps");
+    await approved(fixture, [map]);
+
+    const built = await buildPages(env, files.files, fixture.app);
+
+    expect({
+      built: built.ok,
+      refused: ("diagnostics" in built ? built.diagnostics : []).map(
+        ({ rule, message }) => [
+          rule,
+          message.slice(0, message.indexOf(" is not")),
+        ]
+      ),
+    }).toStrictEqual({
+      built: false,
+      refused: [["design/no-unknown-classes", '"flx"']],
+    });
+  });
+
   it("refuse a page's build that imports a name its package doesn't export, saying where, never leaving it to fail in the page", async () => {
     const date = await dates();
     const files =

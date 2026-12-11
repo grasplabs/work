@@ -480,10 +480,14 @@ export const Route = createFileRoute("/")({ component: Answer });
     expect(without.css).not.toContain(tableFrame);
   });
 
-  it("has the classes of the kit modules an App loads in its CSS, not the catalog's", async () => {
-    // The sidebar's width, a class only the sidebar has.
+  it("has the classes of the App and of the kit modules it loads in its CSS, not the catalog's, nor an earlier build's", async () => {
+    // The sidebar's width, a class only the sidebar has, and a margin only
+    // the first page has: the second build's CSS holds neither, though the
+    // compiler's one isolate made the first's just before it (Tailwind's
+    // compiler answers every class it was ever given: worker.ts
+    // `builtCss`). Each page is its own, so neither is the cache's.
     const sidebarClass = "w-\\(--sidebar-width\\)";
-    const without = await buildPages(env, sampleApp, "app-test");
+    const firstClass = ".mt-13";
     const withSidebar = await buildPages(
       env,
       {
@@ -493,6 +497,7 @@ function Desk() {
   return (
     <SidebarProvider>
       <Sidebar />
+      <p className="mt-13">${crypto.randomUUID()}</p>
     </SidebarProvider>
   );
 }
@@ -501,9 +506,32 @@ export const Route = createFileRoute("/")({ component: Desk });
       },
       "app-test"
     );
+    const without = await buildPages(
+      env,
+      {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-    expect(without.ok && without.css).not.toContain(sidebarClass);
-    expect(withSidebar.ok && withSidebar.css).toContain(sidebarClass);
+function Desk() {
+  return <p className="mt-7">${crypto.randomUUID()}</p>;
+}
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      },
+      "app-test"
+    );
+    const holds = (css: string) => ({
+      sidebar: css.includes(sidebarClass),
+      first: css.includes(firstClass),
+      own: css.includes(".mt-7"),
+    });
+
+    expect({
+      withSidebar: withSidebar.ok && holds(withSidebar.css),
+      without: without.ok && holds(without.css),
+    }).toStrictEqual({
+      withSidebar: { sidebar: true, first: true, own: false },
+      without: { sidebar: false, first: false, own: true },
+    });
   });
 
   it("has React DOM in the kit, for the page that renders pages", async () => {

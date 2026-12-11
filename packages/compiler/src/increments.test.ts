@@ -33,6 +33,7 @@ describe("records handed to a build", () => {
       candidates: [],
       calls: [],
       classes: [],
+      styles: [],
       resolved: [["import", "../lib/format", "src/lib/format.ts", null, null]],
     };
     expect({
@@ -61,7 +62,7 @@ describe("records handed to a build", () => {
 });
 
 describe("a record as core keeps it", () => {
-  it("holds a file's class sites as they were, far within a Durable Object's 8 MB row at the App's limits", () => {
+  it("holds a file's class and style sites as they were, far within a Durable Object's 8 MB row at the App's limits", () => {
     // A file of under 200,000 characters writes up to 99,000 classes on
     // one kit component: as objects, each naming the component, 11 MB.
     const button = {
@@ -84,6 +85,17 @@ describe("a record as core keeps it", () => {
           component: button,
         })),
         { name: "flex", line: 4, column: 1 },
+      ],
+      styles: [
+        { line: 5, column: 9, component: button },
+        {
+          line: 6,
+          column: 9,
+          component: {
+            name: "Badge",
+            module: "@grasp-os/app-kit/components/badge",
+          },
+        },
       ],
       resolved: [],
     };

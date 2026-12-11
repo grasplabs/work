@@ -1,20 +1,26 @@
 /**
  * The design system's checks of an App's classes, in the build's Tailwind
  * step: every class a page or a component writes, read as Tailwind reads
- * it, against the kit's own theme (`Kit.colors`) and components
- * (`Kit.components`), each refusal naming what to use instead.
+ * it, against the kit's theme and components (`Kit.components`), each
+ * refusal naming what to use instead.
  *
- * - `design/no-unknown-classes`: a class Tailwind makes no CSS of.
- * - `design/no-raw-colors`: a colour of Tailwind's palette, not the theme's.
- * - `design/no-arbitrary-values`: a `[…]` value, off the theme and its scale.
+ * - `design/no-unknown-classes`: a class Tailwind makes no CSS of, nor any
+ *   stylesheet of the App's packages declares (`ClassCheck`).
  * - `design/no-restyle`: a class on one of the kit's components that sets
- *   its look (colour, type, spacing, shape, effects, motion): a component
- *   owns its look, its variants pick it, and a page only places it.
+ *   its look (colour, type, spacing, shape, effects, motion), or an
+ *   inline `style` on one: a component owns its look, its variants pick
+ *   it, and a page only places it.
+ *
+ * Everything else is the page's own: on its own elements and components,
+ * and a package's, any class Tailwind makes, a value of its own (`[…]`)
+ * or a colour of Tailwind's palette, and an inline style.
  *
  * Classes are read where the source writes them: a `className`, and what
- * a class helper (`cn`, `clsx`, `cva`, …) takes as classes. A class built
- * at run time can't be read, and the frame's CSP holds what the page does
- * with it.
+ * a class helper (`cn`, `clsx`, `cva`, …) takes as classes; a `style`
+ * where it is written on a kit component. A class built at run time
+ * can't be read, nor a `style` a spread passes (`<Button {...props} />`,
+ * most often a component of the page's own handing its props on), and
+ * the frame's CSP holds what the page does with them.
  */
 import { __unstable__loadDesignSystem } from "tailwindcss";
 
@@ -202,13 +208,32 @@ const classesIn = (
   }
 };
 
+/** A kit component as a page writes it: its name, and its module. */
+export interface KitComponent {
+  readonly name: string;
+  readonly module: string;
+}
+
 /** A class as written, where it is, and the kit component it is on, if any. */
 export interface ClassSite {
   readonly name: string;
   readonly line: number;
   readonly column: number;
-  /** The kit component it is on: its name, as the page writes it, and its module. */
-  readonly component?: { readonly name: string; readonly module: string };
+  /** The kit component it is on. */
+  readonly component?: KitComponent;
+}
+
+/** An inline `style` written on a kit component, where it is. */
+export interface StyleSite {
+  readonly line: number;
+  readonly column: number;
+  readonly component: KitComponent;
+}
+
+/** What a file writes that the design checks read: its classes, and its inline styles on kit components. */
+export interface DesignSites {
+  classes: ClassSite[];
+  styles: StyleSite[];
 }
 
 const whitespace = /\S+/gu;
@@ -247,20 +272,22 @@ const kitImports = (program: Node): Map<string, string> => {
 };
 
 /**
- * Every class `source` (`path`, a page or a component) writes where a
- * class goes, where it is, and the kit component it is on. None of a file
- * that doesn't parse: its compile says why.
+ * Every class a page or a component (`tree`) writes where a class goes,
+ * where it is, and the kit component it is on; and every `style` it
+ * writes on a kit component. None of a file that doesn't parse: its
+ * compile says why.
  */
-export const classSitesOf = (tree: Parsed | undefined): ClassSite[] => {
+export const designSitesOf = (tree: Parsed | undefined): DesignSites => {
   if (tree === undefined) {
-    return [];
+    return { classes: [], styles: [] };
   }
   const fromKit = kitImports(tree.program);
   const seen = new Set<Node>();
   const found: ClassSite[] = [];
+  const styles: StyleSite[] = [];
   const add = (
     texts: ClassText[],
-    component: ClassSite["component"] | undefined
+    component: KitComponent | undefined
   ): void => {
     for (const { text, start } of texts) {
       for (const match of text.matchAll(whitespace)) {
@@ -276,15 +303,17 @@ export const classSitesOf = (tree: Parsed | undefined): ClassSite[] => {
     if (node.type === "JSXOpeningElement") {
       const name = elementName(node);
       const module = name === undefined ? undefined : fromKit.get(name);
+      const component =
+        name === undefined || module === undefined
+          ? undefined
+          : { name, module };
+      // A spread is no `JSXAttribute`, so has no name: never read.
       for (const attribute of children(node, "attributes")) {
         const attributeName = child(attribute, "name")?.name;
         if (attributeName === "className" || attributeName === "class") {
-          add(
-            classesIn(child(attribute, "value"), seen, false),
-            name === undefined || module === undefined
-              ? undefined
-              : { name, module }
-          );
+          add(classesIn(child(attribute, "value"), seen, false), component);
+        } else if (attributeName === "style" && component !== undefined) {
+          styles.push({ ...tree.at(attribute.start), component });
         }
       }
     }
@@ -296,7 +325,7 @@ export const classSitesOf = (tree: Parsed | undefined): ClassSite[] => {
       add(classesIn(node, seen, false), undefined);
     }
   });
-  return found;
+  return { classes: found, styles };
 };
 
 /**
@@ -332,10 +361,6 @@ interface Reading {
   known: boolean;
   /** The looks it sets (`looks`), none for a layout class. */
   looks: string[];
-  /** Palette colours it uses, not the theme's. */
-  palette: string[];
-  /** Whether its value, or its modifier, is `[…]`. */
-  arbitrary: boolean;
 }
 
 type DesignSystem = Awaited<ReturnType<typeof __unstable__loadDesignSystem>>;
@@ -363,26 +388,18 @@ const kitDesignSystem = async (): Promise<DesignSystem> => {
 /** Classes that mark an element for others' variants, and make no CSS. */
 const markers = /^(?:group|peer)(?:\/[\w-]+)?$/u;
 
-/** A theme colour a declaration's value reads: `var(--color-<name>…`. */
-const colorVariable = /var\(--color-(?<name>[\w-]+)/gu;
-
-const themeColors = new Set(kit.colors);
-
 const readings = new Map<string, Reading>();
 
-/** Every declaration under `nodes` of Tailwind's AST: its property and value. */
-const declarations = (nodes: readonly unknown[]): [string, string][] =>
-  nodes.flatMap((node): [string, string][] => {
+/** The property of every declaration under `nodes` of Tailwind's AST. */
+const declarations = (nodes: readonly unknown[]): string[] =>
+  nodes.flatMap((node): string[] => {
     if (typeof node !== "object" || node === null) {
       return [];
     }
     const kind: unknown = Reflect.get(node, "kind");
     if (kind === "declaration") {
       const property: unknown = Reflect.get(node, "property");
-      const value: unknown = Reflect.get(node, "value");
-      return typeof property === "string"
-        ? [[property, typeof value === "string" ? value : ""]]
-        : [];
+      return typeof property === "string" ? [property] : [];
     }
     const inner: unknown = Reflect.get(node, "nodes");
     return Array.isArray(inner) ? declarations(inner) : [];
@@ -396,34 +413,17 @@ const readingOf = (design: DesignSystem, name: string): Reading => {
   }
   const [ast = []] = design.candidatesToAst([name]);
   const declared = declarations(ast);
-  const candidates = design.parseCandidate(name);
   const reading: Reading = {
     known: declared.length > 0 || markers.test(name),
     looks: [
       ...new Set(
-        declared.flatMap(([property]) =>
+        declared.flatMap((property) =>
           looks
             .filter(([pattern]) => pattern.test(property))
             .map(([, look]) => look)
         )
       ),
     ],
-    palette: [
-      ...new Set(
-        declared.flatMap(([, value]) =>
-          [...value.matchAll(colorVariable)]
-            .map((match) => match.groups?.name ?? "")
-            .filter((color) => color !== "" && !themeColors.has(color))
-        )
-      ),
-    ],
-    arbitrary: candidates.some(
-      (candidate) =>
-        candidate.kind === "arbitrary" ||
-        (candidate.kind === "functional" &&
-          (candidate.value?.kind === "arbitrary" ||
-            candidate.modifier?.kind === "arbitrary"))
-    ),
   };
   if (readings.size > 50_000) {
     readings.clear();
@@ -524,42 +524,6 @@ const nearest = (
 /** How many unknown classes a file's findings name, each where it is, before a count. */
 const unknownPerFile = 100;
 
-/** How many of the theme's colours a message lists before a count. */
-const listedColors = 16;
-
-/** The theme's colours, surfaces before the text on them, as a message lists them. */
-const colorList = (): string => {
-  const sorted = [...kit.colors].toSorted(
-    (a, b) =>
-      Number(a.endsWith("-foreground")) - Number(b.endsWith("-foreground")) ||
-      a.localeCompare(b)
-  );
-  const shown = sorted.slice(0, listedColors);
-  const rest = sorted.length - shown.length;
-  return rest > 0 ? `${shown.join(", ")} (and ${rest} more)` : shown.join(", ");
-};
-
-/** A length in px or rem, as an arbitrary value may give one. */
-const length = /^\[(?<amount>\d*\.?\d+)(?<unit>px|rem)\]$/u;
-
-/** The spacing scale's step: Tailwind's `--spacing`, 0.25rem. */
-const spacingPx = 4;
-
-/** The class on the spacing scale with the same value as an arbitrary length, if any. */
-const onScale = (name: string): string | undefined => {
-  const [variants, utility] = variantsOf(name);
-  const dash = utility.indexOf("-[");
-  const found = length.exec(utility.slice(dash + 1))?.groups;
-  if (dash === -1 || found === undefined) {
-    return undefined;
-  }
-  const px = Number(found.amount) * (found.unit === "rem" ? 16 : 1);
-  const steps = px / spacingPx;
-  return Number.isInteger(steps * 2)
-    ? `${variants}${utility.slice(0, dash)}-${steps}`
-    : undefined;
-};
-
 /** A kit module's variant props, as a message offers them. */
 const variantsText = (module: string): string => {
   const groups = Object.entries(ownEntry(kit.components, module) ?? {});
@@ -593,7 +557,7 @@ const problemsOf = (
       suggestion === undefined
         ? error(
             "design/no-unknown-classes",
-            `"${name}" is not a class the kit's Tailwind knows, so no CSS is generated for it. Fix the spelling, or use a class Tailwind generates from the kit's theme.`
+            `"${name}" is not a class the kit's Tailwind knows, so no CSS is generated for it. Fix the spelling, or use a class Tailwind generates from the kit's theme, or one a stylesheet of the App's approved packages declares.`
           )
         : error(
             "design/no-unknown-classes",
@@ -602,55 +566,56 @@ const problemsOf = (
           ),
     ];
   }
-  const found: Diagnostic[] = [];
-  if (reading.arbitrary) {
-    const scaled = onScale(name);
-    found.push(
-      scaled === undefined
-        ? error(
-            "design/no-arbitrary-values",
-            `"${name}" hardcodes a value off the kit's theme. Use a theme token or a value on its scale (a spacing step, a size, a theme colour) instead.`
-          )
-        : error(
-            "design/no-arbitrary-values",
-            `"${name}" hardcodes a value off the kit's theme. Use "${scaled}" instead (the same value, on the scale).`,
-            `Replace with "${scaled}".`
-          )
-    );
-  }
-  if (reading.palette.length > 0) {
-    found.push(
-      error(
-        "design/no-raw-colors",
-        `"${name}" uses Tailwind's palette (${reading.palette.join(", ")}), not the kit's theme. Use one of the theme's colours: ${colorList()}.`
-      )
-    );
-  }
   if (site.component !== undefined && reading.looks.length > 0) {
     const { name: component, module } = site.component;
-    found.push(
+    return [
       error(
         "design/no-restyle",
         `"${name}" is not allowed on <${component}>: <${component}> owns its ${reading.looks.join(" and ")}. ${variantsText(module)} Only layout goes on a kit component (margin, size, position, flex and grid placement); put the rest on an element around it. ${designNote}`
-      )
-    );
+      ),
+    ];
   }
-  return found;
+  return [];
 };
 
+/** What one build's checks of its files' classes share. */
+export interface ClassCheck {
+  /**
+   * The unknown classes the build looked for the nearest known class of
+   * (`suggestedPerBuild`), one set for all its files.
+   */
+  looked: Set<string>;
+  /**
+   * The classes the App's approved packages' stylesheets declare
+   * (kit.ts `packageClassesOf`): classes a page has, which Tailwind may
+   * not know.
+   */
+  packageClasses: ReadonlySet<string>;
+}
+
 /**
- * What the classes `sites` holds (one file's, `file`) break, each where
- * it is: read by Tailwind against the kit's theme, once per class.
- * `looked` is the unknown classes this build looked for the nearest known
- * class of (`suggestedPerBuild`), one set for all its files.
+ * What the classes and inline styles `sites` holds (one file's, `file`)
+ * break, each where it is: each class read by Tailwind against the kit's
+ * theme, once per class, unless the App's packages declare it, as one
+ * build's checks do (`check`).
  */
 export const classProblems = async (
   file: string,
-  sites: readonly ClassSite[],
-  looked: Set<string>
+  sites: DesignSites,
+  check: ClassCheck
 ): Promise<Diagnostic[]> => {
-  if (sites.length === 0) {
-    return [];
+  const found: Diagnostic[] = sites.styles.map(
+    ({ line, column, component: { name, module } }) => ({
+      file,
+      line,
+      column,
+      rule: "design/no-restyle",
+      severity: "error",
+      message: `An inline style is not allowed on <${name}>: <${name}> owns its look. ${variantsText(module)} Place it with layout classes (margin, size, position, flex and grid placement); put an inline style on an element around it. ${designNote}`,
+    })
+  );
+  if (sites.classes.length === 0) {
+    return found;
   }
   const design = await kitDesignSystem();
   // The first unknown classes each where it is, then how many more where
@@ -658,13 +623,17 @@ export const classProblems = async (
   // Tailwind doesn't know, and those past the first are only counted. Each
   // is still looked up as one shown would be (`nearest`), so the build
   // suggests for the same classes in its other files.
-  const found: Diagnostic[] = [];
   let unknown = 0;
   let next: ClassSite | undefined;
-  for (const site of sites) {
+  for (const site of sites.classes) {
     const reading = readingOf(design, site.name);
+    // A package's own class: its stylesheet makes its CSS, whatever
+    // Tailwind makes of the name.
+    if (!reading.known && check.packageClasses.has(site.name)) {
+      continue;
+    }
     if (!reading.known && unknown >= unknownPerFile) {
-      nearest(design, site.name, looked);
+      nearest(design, site.name, check.looked);
       next ??= site;
       unknown += 1;
       continue;
@@ -672,7 +641,13 @@ export const classProblems = async (
     if (!reading.known) {
       unknown += 1;
     }
-    for (const problem of problemsOf(file, site, reading, design, looked)) {
+    for (const problem of problemsOf(
+      file,
+      site,
+      reading,
+      design,
+      check.looked
+    )) {
       found.push(problem);
     }
   }

@@ -31,7 +31,6 @@ const kit: Kit = {
   moduleCandidates: {},
   moduleImports: {},
   components: {},
-  colors: [],
   previewModuleImports: {},
 };
 

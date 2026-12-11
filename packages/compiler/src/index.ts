@@ -228,9 +228,9 @@ const reader = <T>(keep: boolean, turns?: Turns) => {
  * connections of the people on it included. Kept for good in every
  * isolate that ever built, they left too little for the rest, and core
  * ran out of memory (staging, November 2026). Only the Loader needs them,
- * to start an isolate: the compiler's stays warm under its App's and
- * release's name (`startAppCompiler`), and the Loader asks for its code
- * only when it isn't, so a warm build reads none of it.
+ * to start an isolate: the compiler's stays warm under its release's name
+ * (`startAppCompiler`), and the Loader asks for its code only when it
+ * isn't, so a warm build reads none of it.
  *
  * A cold check starts the compiler's, the type checker's and Ultracite's
  * isolates together: their reads at once would hold about 40 MB of the
@@ -427,11 +427,22 @@ export type KeptLoader = Pick<
   "kept"
 >;
 
+/**
+ * The name the compiler's isolate has in the Loader: its release's
+ * version and nothing else, never an App's ID or code, so every App's
+ * builds share one isolate, as the type checker's checks do
+ * (`typeCheckerName`). Each unique name is a Dynamic Worker billed per
+ * day, and workerd keeps a named isolate for as long as the process runs:
+ * a name per App, per build or per version of an App's code would start
+ * and keep a compiler for each.
+ */
+export const appCompilerName = `compiler:${version}`;
+
 /** The compiler's isolate as a Loader takes it, its code read from the assets. */
 const compilerWorker = async (
   assets: Fetcher
 ): Promise<WorkerLoaderWorkerCode> =>
-  await workerCodeRead(assets, `compiler:${version}`, async () => {
+  await workerCodeRead(assets, appCompilerName, async () => {
     const [source, kitJson, wasm] = await Promise.all([
       readCompilerFile(assets, compilerAssets.source, "javascript"),
       readCompilerFile(assets, compilerAssets.kit, "json"),
@@ -451,44 +462,26 @@ const compilerWorker = async (
   });
 
 /**
- * The name of `whose` warm compiler isolate: the App's (or independent
- * workflow's) ID and the release's compiler version, never anything of its
- * code; with no `whose`, the release's one isolate every App's builds
- * share. Each unique name is a Dynamic Worker billed per day, and workerd
- * keeps a named isolate for as long as the process runs: a name per build,
- * or per version of an App's code, would start and keep one compiler for
- * every build ever made.
- */
-export const appCompilerName = (whose?: string): string =>
-  whose === undefined ? `compiler:${version}` : `compiler:${version}:${whose}`;
-
-/**
- * The compiler, warm in a named isolate with its code read from core's
- * static assets: a build doesn't load the compiler and the kit again, so a
- * change to an App shows at once. With `whose` (on Cloudflare), there is
- * one isolate per App and release, which keeps Apps apart: the isolate's
- * limits, and a recycle or a kill at them, are that App's builds' alone,
- * never another App's. Without it (off Cloudflare), every App's builds
- * share one: workerd never unloads a named isolate while the process
- * runs, so one per App would keep a compiler for every App ever built.
- * The compiler parses and transforms App code but never runs it, and the
- * isolate has no bindings, no network and no subrequests
- * (`isolateSettings`). Shared by several builds, its limits are theirs
- * together: a stop at them may be another build's doing
+ * The compiler, warm in the one isolate of its release
+ * (`appCompilerName`) with its code read from core's static assets: a
+ * build doesn't load the compiler and the kit again, so a change to an
+ * App shows at once. It is safe to share: the compiler parses and
+ * transforms App code but never runs it; the isolate has no bindings, no
+ * network and no subrequests (`isolateSettings`); and what its module
+ * state keeps between builds is the release's own or keyed by content
+ * alone (oxc's instance; Tailwind's readings of class names, classes.ts;
+ * the CSS of a set of classes, worker.ts), so a build's answer is the same
+ * whatever another App built before it. Shared by every App's builds, its
+ * limits are theirs together: a stop at them may be another build's doing
  * (`loadAppCompiler`).
  */
 export const startAppCompiler = (
   loader: KeptLoader,
-  assets: Fetcher,
-  /**
-   * Whose builds it runs alone: the App's, or an independent workflow's,
-   * ID. Omitted, every App's builds share it.
-   */
-  whose?: string
+  assets: Fetcher
 ): Service<AppCompiler> =>
   loader
     .kept(
-      appCompilerName(whose),
+      appCompilerName,
       version,
       isolateSettings,
       async () => await compilerWorker(assets)
@@ -537,7 +530,7 @@ const platformCodeRead = reader<PlatformCode>(true, platformCodeTurns);
  * never parses.
  */
 export const appCompilerCode = async (assets: Fetcher): Promise<PlatformCode> =>
-  await platformCodeRead(assets, `compiler:${version}`, async () => {
+  await platformCodeRead(assets, appCompilerName, async () => {
     const [source, kit, wasm] = await Promise.all([
       readCompilerBytes(assets, compilerAssets.source, "javascript"),
       readCompilerBytes(assets, compilerAssets.kit, "json"),

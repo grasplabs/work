@@ -537,6 +537,28 @@ export const letGoOf = async (app: AppId): Promise<string[][]> => {
   );
 };
 
+/**
+ * When `app`'s preview's alarm is set for, and when the first build it
+ * let go of may go: null for none.
+ */
+export const alarmOf = async (
+  app: AppId
+): Promise<{ alarm: number | null; due: number | null }> =>
+  await runInDurableObject(previewOf(app), async (_instance, state) => {
+    const noted =
+      z
+        .array(z.object({ until: z.number() }))
+        .optional()
+        .parse(state.storage.kv.get("let-go")) ?? [];
+    return {
+      alarm: await state.storage.getAlarm(),
+      due:
+        noted.length === 0
+          ? null
+          : Math.min(...noted.map((note) => note.until)),
+    };
+  });
+
 /** The modules staged in `app`'s preview's scope, by address. */
 export const stagedModules = async (app: AppId): Promise<string[]> => {
   const { scope } = await previewFrame(app, "", { updates: true });

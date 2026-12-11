@@ -75,20 +75,6 @@ export const npmVersionSchema = z.strictObject({
   peerDependencies: rangesSchema,
   /** Peers it marks optional (`peerDependenciesMeta`). */
   optionalPeers: z.array(packageNameSchema).max(registryLimits.edges),
-  /** Whether it bundles dependencies inside its own tarball. */
-  bundlesDependencies: z.boolean(),
-  /**
-   * Install scripts its metadata names (`preinstall`, `install`,
-   * `postinstall`), or `hasInstallScript` when the registry only says
-   * there are some. None is ever run: the builder only reads a
-   * package's files.
-   */
-  installScripts: z.array(z.string().max(32)).max(8),
-  /** Whether it builds native code (`gypfile`, a binding.gyp). */
-  gypfile: z.boolean(),
-  /** Platforms it limits itself to (`os`, `cpu`); empty for any. */
-  os: z.array(z.string().max(32)).max(32),
-  cpu: z.array(z.string().max(32)).max(32),
   /** Whether its publisher deprecated it. */
   deprecated: z.boolean(),
   /**
@@ -345,17 +331,36 @@ export const packageUnpackedBytes = 1536 * 1024 * 1024;
 export const packageBuildFiles = 2048;
 
 /**
+ * The most characters a class a package's stylesheet declares may have
+ * for its build's manifest to name it (`packageFileSchema`'s `classes`):
+ * a page writes no longer one, and the builder leaves a longer one out.
+ */
+export const stylesheetClassChars = 128;
+
+/**
+ * The most the classes a build's stylesheets declare take of its
+ * manifest, as JSON: the builder names them stylesheet by stylesheet, in
+ * the order the manifest lists them, each in the order it declares them,
+ * until they take this much, and leaves the rest out. The largest
+ * stylesheets a page imports (a grid's or an icon font's, some thousands
+ * of classes) take tens of KB each.
+ */
+export const packageClassBytes = 256 * 1024;
+
+/**
  * The most the first line of the package builder's answer (its manifest,
  * `packageManifestSchema`, or a types head, `packageTypesHeadSchema`)
  * may be, as core reads it whole before the files after it: 512 bytes a
  * file at `packageBuildFiles` (its address, SHA-256, size and the files
  * it imports; the measured most was 362 a file on average, for 1,193
- * files that import each other 3,080 times), and 512 KiB for the names
- * its entries export (the most measured, an icon set's 10,750, took
- * 207 KB). A build whose manifest is past it is refused as too large
- * together, as one past `packageBuildFiles`.
+ * files that import each other 3,080 times), 512 KiB for the names its
+ * entries export (the most measured, an icon set's 10,750, took 207 KB)
+ * and what its stylesheets' classes take (`packageClassBytes`). A build
+ * whose manifest is past it is refused as too large together, as one
+ * past `packageBuildFiles`.
  */
-export const packageManifestBytes = packageBuildFiles * 512 + 512 * 1024;
+export const packageManifestBytes =
+  packageBuildFiles * 512 + 512 * 1024 + packageClassBytes;
 
 /**
  * The most entries one build of the package builder takes
@@ -867,7 +872,7 @@ export const packageFileName = (entry: string): string =>
  * deployed apart (the gateway's builder, each client's release) never
  * read each other's other shape. A new shape is the next number.
  */
-export const packageBuilderContract = 6;
+export const packageBuilderContract = 7;
 
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -943,6 +948,20 @@ export const packageFileSchema = z.strictObject({
   imports: z.array(sha256Schema).max(packageBuildFiles),
   /** The kit's modules it imports, by flat name: a module's alone. */
   kit: z.array(z.string().max(256)).max(64),
+  /**
+   * The classes a stylesheet declares, each once, in the order it first
+   * does (anywhere in a selector: `.a:not(.b)` declares both), as a page
+   * writes them, escapes undone: what the page's design checks take as
+   * classes it has (the compiler's classes.ts), beside Tailwind's. A
+   * stylesheet's alone, and none past what the build's take
+   * (`packageClassBytes`). Optional: a stylesheet of a build made before
+   * the builder named its classes (contract 6) names none, and its page
+   * builds as it did until its packages are built again.
+   */
+  classes: z
+    .array(z.string().min(1).max(stylesheetClassChars))
+    .max(packageClassBytes / 4)
+    .optional(),
 });
 export type PackageFile = z.infer<typeof packageFileSchema>;
 

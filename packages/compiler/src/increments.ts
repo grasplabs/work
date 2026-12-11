@@ -1,7 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { isRelative } from "./app-code.ts";
-import type { ClassSite } from "./classes.ts";
+import type { ClassSite, KitComponent, StyleSite } from "./classes.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { resolveRelative, resolveTypeFile } from "./imports.ts";
 import { buildFiles, declarationFile, sourceCode } from "./inputs.ts";
@@ -78,6 +78,8 @@ export interface ModuleRecord {
   calls: string[];
   /** The classes it writes where a class goes, which the build checks (classes.ts). */
   classes: ClassSite[];
+  /** The inline styles it writes on kit components, which the build refuses (classes.ts). */
+  styles: StyleSite[];
   /** Each name it looked up, with what it resolved to (`resolutionsOf`). */
   resolved: Resolution[];
 }
@@ -392,10 +394,7 @@ export interface LintRecord {
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((each) => typeof each === "string");
 
-/** A kit component a class is on, as `ClassSite` names it. */
-type Component = NonNullable<ClassSite["component"]>;
-
-const isComponents = (value: unknown): value is Component[] =>
+const isComponents = (value: unknown): value is KitComponent[] =>
   Array.isArray(value) &&
   value.every(
     (each: unknown) =>
@@ -427,31 +426,43 @@ const holdsResolutions = (value: object): value is { resolved: Resolution[] } =>
 /** A class site as a record keeps it: its name, line, column and its component's index. */
 type StoredSite = [string, number, number] | [string, number, number, number];
 
+/** A style site as a record keeps it: its line, column and its component's index. */
+type StoredStyle = [number, number, number];
+
 /**
- * `record` as the JSON text core keeps: its class sites as tuples, each
- * kit component they are on named once (`components`). A file within the
- * App's limits writes up to 100,000 classes, which as objects naming
- * their component each took 11 MB, past a Durable Object's 8 MB row.
+ * `record` as the JSON text core keeps: its class and style sites as
+ * tuples, each kit component they are on named once (`components`). A
+ * file within the App's limits writes up to 100,000 classes, which as
+ * objects naming their component each took 11 MB, past a Durable
+ * Object's 8 MB row.
  */
 export const recordText = (record: ModuleRecord): string => {
-  const components: Component[] = [];
+  const components: KitComponent[] = [];
   const indexes = new Map<string, number>();
-  const classes = record.classes.map(
-    ({ name, line, column, component }): StoredSite => {
-      if (component === undefined) {
-        return [name, line, column];
-      }
-      const key = JSON.stringify([component.name, component.module]);
-      let index = indexes.get(key);
-      if (index === undefined) {
-        index = components.length;
-        components.push(component);
-        indexes.set(key, index);
-      }
-      return [name, line, column, index];
+  const indexOf = (component: KitComponent): number => {
+    const key = JSON.stringify([component.name, component.module]);
+    let index = indexes.get(key);
+    if (index === undefined) {
+      index = components.length;
+      components.push(component);
+      indexes.set(key, index);
     }
+    return index;
+  };
+  const classes = record.classes.map(
+    ({ name, line, column, component }): StoredSite =>
+      component === undefined
+        ? [name, line, column]
+        : [name, line, column, indexOf(component)]
   );
-  return JSON.stringify({ ...record, classes, components });
+  const styles = record.styles.map(
+    ({ line, column, component }): StoredStyle => [
+      line,
+      column,
+      indexOf(component),
+    ]
+  );
+  return JSON.stringify({ ...record, classes, styles, components });
 };
 
 const isList = (value: unknown): value is readonly unknown[] =>
@@ -460,7 +471,7 @@ const isList = (value: unknown): value is readonly unknown[] =>
 /** The class sites a record keeps (`recordText`), or nothing when they aren't. */
 const classSitesIn = (
   value: unknown,
-  components: readonly Component[]
+  components: readonly KitComponent[]
 ): ClassSite[] | undefined => {
   if (!isList(value)) {
     return undefined;
@@ -486,16 +497,46 @@ const classSitesIn = (
   return sites;
 };
 
-/** The class sites `value`, a record, keeps (`recordText`), or nothing when they aren't. */
-const storedClasses = (value: object): ClassSite[] | undefined =>
-  "classes" in value
-    ? classSitesIn(
-        value.classes,
-        "components" in value && isComponents(value.components)
-          ? value.components
-          : []
-      )
-    : undefined;
+/** The style sites a record keeps (`recordText`), or nothing when they aren't. */
+const styleSitesIn = (
+  value: unknown,
+  components: readonly KitComponent[]
+): StyleSite[] | undefined => {
+  if (!isList(value)) {
+    return undefined;
+  }
+  const sites: StyleSite[] = [];
+  for (const each of value) {
+    const [line, column, index] = isList(each) ? each : [];
+    const component = typeof index === "number" ? components[index] : undefined;
+    if (
+      typeof line !== "number" ||
+      typeof column !== "number" ||
+      component === undefined
+    ) {
+      return undefined;
+    }
+    sites.push({ line, column, component });
+  }
+  return sites;
+};
+
+/** The class and style sites `value`, a record, keeps (`recordText`), or nothing when they aren't. */
+const storedSites = (
+  value: object
+): { classes: ClassSite[]; styles: StyleSite[] } | undefined => {
+  const components =
+    "components" in value && isComponents(value.components)
+      ? value.components
+      : [];
+  const classes =
+    "classes" in value ? classSitesIn(value.classes, components) : undefined;
+  const styles =
+    "styles" in value ? styleSitesIn(value.styles, components) : undefined;
+  return classes === undefined || styles === undefined
+    ? undefined
+    : { classes, styles };
+};
 
 /** Whether `value` holds the App's functions its module calls, and what each name it looked up resolved to. */
 const holdsCallsAndLookups = (
@@ -508,11 +549,11 @@ export const moduleRecordOf = (
   value: unknown,
   path: string
 ): ModuleRecord | undefined => {
-  const classes =
+  const sites =
     typeof value === "object" && value !== null
-      ? storedClasses(value)
+      ? storedSites(value)
       : undefined;
-  return classes !== undefined &&
+  return sites !== undefined &&
     typeof value === "object" &&
     value !== null &&
     "path" in value &&
@@ -536,7 +577,8 @@ export const moduleRecordOf = (
         icons: value.icons,
         candidates: value.candidates,
         calls: value.calls,
-        classes,
+        classes: sites.classes,
+        styles: sites.styles,
         resolved: value.resolved,
       }
     : undefined;

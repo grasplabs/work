@@ -165,8 +165,14 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // this object holds nothing: its next build asks once, the cache's when
 // it was final.
 
-/** How often a check waiting for the preview reads its reports again. */
-const pollMs = 100;
+/**
+ * How long after deletes of the builds let go of failed (`#deleteLetGo`)
+ * the object's alarm tries them again at the soonest: their notes stay,
+ * due already, which would otherwise wake it again at once, and again,
+ * while R2 refuses. A pass tries them again all the same. As long, the
+ * alarm stands by while a pass runs (`#letGoDue`).
+ */
+const letGoRetryMs = 15 * 60 * 1000;
 
 /**
  * The pauses before a pass builds again the draft whose build stopped at
@@ -383,8 +389,17 @@ export class AppPreview extends CoreObject {
     this.ctx.storage,
     async () => {
       await this.#deleteLetGo();
+    },
+    () => {
+      this.#wake();
     }
   );
+  /**
+   * Before when the object's alarm doesn't try deleting the builds let go
+   * of again, once their deletes failed (`letGoRetryMs`); kept in memory, so
+   * a restart tries once at once.
+   */
+  #letGoRetryAt = 0;
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
@@ -405,9 +420,39 @@ export class AppPreview extends CoreObject {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
-  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
+  /**
+   * Sets the object's one alarm for the soonest of its duties: its
+   * draft's audit, and the builds let go of (`#letGoDue`). The draft's is
+   * read from its store, opened as need be: a duty unread would lose its
+   * time to the other's.
+   */
   #wake(): void {
-    wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
+    wakeFor(this.ctx, [() => this.#store().nextWake(), () => this.#letGoDue()]);
+  }
+
+  /**
+   * When the builds let go of may go next (preview-results.ts `nextDue`),
+   * no sooner than a try after deletes that failed (`letGoRetryMs`); null
+   * for none, and once the App went: its removal deletes them
+   * (`discard`). While a pass runs, what runs after it deletes what is
+   * due by then, a build it stages and doesn't keep too, and sets the
+   * alarm for what is left: till then the alarm only stands by, as late,
+   * for an object that goes before.
+   */
+  #letGoDue(): number | null {
+    const due = this.#results.nextDue();
+    if (
+      due === null ||
+      this.#results.discarded ||
+      draftErased(this.ctx.storage)
+    ) {
+      return null;
+    }
+    return Math.max(
+      due,
+      this.#letGoRetryAt,
+      this.#results.running ? Date.now() + letGoRetryMs : 0
+    );
   }
 
   /**
@@ -593,8 +638,15 @@ export class AppPreview extends CoreObject {
     return await this.#store().claim(live, by, claimed);
   }
 
-  /** Hands what the draft audited to the log, while any is left. */
+  /**
+   * Deletes the builds let go of that may go, between passes
+   * (preview-results.ts `tidy`), however long ago the draft last changed;
+   * and hands what the draft audited to the log, while any is left. Each
+   * sets the alarm again for what it has left (`#deleteLetGo`, object-
+   * outbox.ts `drain`).
+   */
   override async alarm(): Promise<void> {
+    await this.#results.tidy();
     await this.#store().drainAudit(loneNotesPerDrain);
   }
 
@@ -1495,28 +1547,32 @@ export class AppPreview extends CoreObject {
   /**
    * Deletes what of the builds let go of no other build names, once they
    * may go (preview-results.ts `due`). Their notes go only once deleted,
-   * so the next pass tries again what failed. Run after each pass's
-   * answers, before the next pass (preview-results.ts `prepare`), so it
-   * delays no answer and deletes nothing a pass stages. Never throws.
-   * First, the build kept holds its sealed server code (`holdSeal`); one
-   * whose seal the sweep took before it is let go of, so the next open
-   * builds again.
+   * so the next pass, or the alarm a while later (`letGoRetryMs`), tries
+   * again what failed; then the alarm is set for what is left
+   * (`#letGoDue`). Run after each pass's answers, before the next pass,
+   * and at the alarm between passes (preview-results.ts `prepare`,
+   * `tidy`), so it delays no answer and deletes nothing a pass stages.
+   * Never throws. First, the build kept holds its sealed server code
+   * (`holdSeal`); one whose seal the sweep took before it is let go of,
+   * so the next open builds again. Nothing once the App went: its
+   * removal deletes every build it names (`discard`).
    */
   async #deleteLetGo(): Promise<void> {
     try {
+      if (this.#results.discarded || draftErased(this.ctx.storage)) {
+        return;
+      }
       const kept = this.#results.kept();
       if (
-        !this.#results.discarded &&
         kept?.run !== undefined &&
         !(await holdSeal(this.#env, kept.run.seal))
       ) {
         this.#results.letGoKept();
       }
-      const due = this.#results.discarded
-        ? undefined
-        : this.#results.due(Date.now());
+      const due = this.#results.due(Date.now());
       if (due !== undefined) {
         await deletePreviewBuilds(this.#env, this.#app, due);
+        this.#letGoRetryAt = 0;
         this.#results.deleted(due.gone);
       }
     } catch (error) {
@@ -1524,6 +1580,8 @@ export class AppPreview extends CoreObject {
         appId: this.#app,
         ...errorFields(error),
       });
+      this.#letGoRetryAt = Date.now() + letGoRetryMs;
+      this.#wake();
     }
   }
 
@@ -2179,14 +2237,7 @@ export class AppPreview extends CoreObject {
    * failed.
    */
   async reports(revision: number, waitMs: number): Promise<Reports> {
-    const until = Date.now() + waitMs;
-    let now = this.#reports.read(revision);
-    while (!now.seen && Date.now() < until && this.#reports.isOpen()) {
-      // oxlint-disable-next-line no-await-in-loop -- polls until it reported, or the wait ends
-      await scheduler.wait(pollMs);
-      now = this.#reports.read(revision);
-    }
-    return now;
+    return await this.#reports.reported(revision, waitMs);
   }
 
   /**
