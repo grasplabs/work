@@ -177,8 +177,7 @@ const styles = stylex.create({
     paddingTop: `calc(${space[7]} + ${space[2]})`,
     paddingInline: space[6],
   },
-  // What scrolls runs to the card's foot, its usual room at its own end,
-  // so the last section still scrolls clear of the chat's bar.
+  // What scrolls runs to the card's foot, its usual room at its own end.
   scroll: {
     flexGrow: 1,
     minHeight: 0,

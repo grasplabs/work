@@ -455,7 +455,7 @@ const shown = async (parts: DictationParts, boxes = 1) => {
     useEffect(() => {
       seen[index] = { hook, text };
     }, [hook, index, text]);
-    // What takes dictation away from the box, as the chat's bar does while the chat is open.
+    // What takes dictation away from the box, as the chat's panel does while it is closed.
     return (
       <div data-box={index} data-slot="prompt-input">
         <button
@@ -530,37 +530,27 @@ const shown = async (parts: DictationParts, boxes = 1) => {
 };
 
 /**
- * The chat's two boxes, its idle bar (0) and its panel (1), writing into
- * one draft that their page keeps, as the chat's does (use-ask.ts): its
- * text and why dictating stopped last. Each box can be taken away from
- * the page (the agent's questions in its place, the chat undocked) or
- * kept from dictating (the bar while the chat is open, the panel while it
- * is closed), as `set` says; the panel starts closed.
+ * The chat's box, writing into the draft its page keeps, as the chat's
+ * does (use-ask.ts): its text and why dictating stopped last. The box can
+ * be taken away from the page and come back (the agent's questions in its
+ * place, the chat undocked), as `show` says.
  */
 const sharing = async (parts: DictationParts) => {
-  const seen: (Seen | undefined)[] = [];
-  interface Change {
-    shown?: boolean;
-    off?: boolean;
-  }
-  const control: { set?: (index: number, box: Change) => void } = {};
+  const seen: { box?: Seen } = {};
+  const control: { show?: (shown: boolean) => void } = {};
   const Box = ({
-    index,
     text,
     onText,
     note,
-    off,
   }: {
-    index: number;
     text: string;
     onText: (text: string) => void;
     note: StopNote;
-    off: boolean;
   }) => {
-    const hook = useDictation(text, onText, { off, parts, note });
+    const hook = useDictation(text, onText, { parts, note });
     useEffect(() => {
-      seen[index] = { hook, text };
-    }, [hook, index, text]);
+      seen.box = { hook, text };
+    }, [hook, text]);
     return hook.speech?.listening === true ? (
       <div data-slot="prompt-input-dictation" />
     ) : null;
@@ -569,29 +559,11 @@ const sharing = async (parts: DictationParts) => {
     const [text, setText] = useState("For finance:");
     const [stopped, setStopped] = useState<Problem>();
     const note: StopNote = [stopped, setStopped];
-    const [boxes, setBoxes] = useState([
-      { shown: true, off: false },
-      { shown: true, off: true },
-    ]);
+    const [present, setPresent] = useState(true);
     useEffect(() => {
-      control.set = (index, box) => {
-        setBoxes((now) =>
-          now.map((each, at) => (at === index ? { ...each, ...box } : each))
-        );
-      };
+      control.show = setPresent;
     }, []);
-    return boxes.map((box, index) =>
-      box.shown ? (
-        <Box
-          index={index}
-          key={index}
-          note={note}
-          off={box.off}
-          onText={setText}
-          text={text}
-        />
-      ) : null
-    );
+    return present ? <Box note={note} onText={setText} text={text} /> : null;
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -614,19 +586,16 @@ const sharing = async (parts: DictationParts) => {
     );
     await router.load();
   });
-  const nowOf = (index: number) => (): Seen => {
-    const box = seen[index];
-    if (box === undefined) {
-      throw new Error("No box");
-    }
-    return box;
-  };
   return {
-    bar: nowOf(0),
-    panel: nowOf(1),
-    set: (index: number, box: Change) => {
+    box: (): Seen => {
+      if (seen.box === undefined) {
+        throw new Error("No box");
+      }
+      return seen.box;
+    },
+    show: (present: boolean) => {
       act(() => {
-        control.set?.(index, box);
+        control.show?.(present);
       });
     },
   };
@@ -917,18 +886,18 @@ describe("dictating in the box", () => {
 
   it("keeps what was heard as the draft when the box goes mid-dictation (the agent's questions in its place, the chat undocked), and the box that comes back says why", async () => {
     const fake = rig();
-    const { bar, set } = await sharing(fake.parts);
-    const mic = await dictating(bar, fake);
+    const { box, show } = await sharing(fake.parts);
+    const mic = await dictating(box, fake);
 
-    set(0, { shown: false });
+    show(false);
     const gone = { stopped: mic.stopped, closed: fake.line().closed };
-    set(0, { shown: true });
+    show(true);
 
     expect({
       gone,
-      text: bar().text,
-      problem: bar().hook.problem,
-      listening: speechOf(bar()).listening,
+      text: box().text,
+      problem: box().hook.problem,
+      listening: speechOf(box()).listening,
     }).toStrictEqual({
       gone: { stopped: true, closed: true },
       text: "For finance: which invoices are late",
@@ -937,60 +906,19 @@ describe("dictating in the box", () => {
     });
   });
 
-  it("keeps what was heard in the idle bar for the panel as the chat opens over it, and says why there", async () => {
-    const fake = rig();
-    const { bar, panel, set } = await sharing(fake.parts);
-    const mic = await dictating(bar, fake);
-
-    // The chat opens: its bar dictates no more, its panel does.
-    set(0, { off: true });
-    set(1, { off: false });
-
-    expect({
-      stopped: mic.stopped,
-      text: panel().text,
-      problem: panel().hook.problem,
-    }).toStrictEqual({
-      stopped: true,
-      text: "For finance: which invoices are late",
-      problem: awayWords,
-    });
-  });
-
-  it("keeps what was heard in the panel for the idle bar as the chat closes (Close, or the shortcut), and says why there", async () => {
-    const fake = rig();
-    const { bar, panel, set } = await sharing(fake.parts);
-    set(0, { off: true });
-    set(1, { off: false });
-    const mic = await dictating(panel, fake);
-
-    set(1, { off: true });
-    set(0, { off: false });
-
-    expect({
-      stopped: mic.stopped,
-      text: bar().text,
-      problem: bar().hook.problem,
-    }).toStrictEqual({
-      stopped: true,
-      text: "For finance: which invoices are late",
-      problem: awayWords,
-    });
-  });
-
   it("keeps nothing on Cancel, and says nothing", async () => {
     const fake = rig();
-    const { bar } = await sharing(fake.parts);
-    const mic = await dictating(bar, fake);
+    const { box } = await sharing(fake.parts);
+    const mic = await dictating(box, fake);
 
     act(() => {
-      speechOf(bar()).onCancel?.();
+      speechOf(box()).onCancel?.();
     });
 
     expect({
       stopped: mic.stopped,
-      text: bar().text,
-      problem: bar().hook.problem,
+      text: box().text,
+      problem: box().hook.problem,
     }).toStrictEqual({
       stopped: true,
       text: "For finance:",

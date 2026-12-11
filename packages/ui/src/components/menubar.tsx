@@ -490,7 +490,7 @@ export const MenubarRadioGroup = (props: MenubarRadioGroupProps) => (
   <MenuRadioGroupPart {...props} kind={kind} />
 );
 
-/** One option of a radio group, with a dot while it is chosen. */
+/** One option of a radio group, with a check while it is chosen. */
 export const MenubarRadioItem = (props: MenubarRadioItemProps) => (
   <MenuRadioItemPart {...props} kind={kind} />
 );

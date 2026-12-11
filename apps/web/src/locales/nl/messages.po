@@ -3929,6 +3929,11 @@ msgstr "Achtergrond"
 msgid "Bad"
 msgstr "Slecht"
 
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Balanced for most work"
+msgstr "In balans voor het meeste werk"
+
 #: src/settings/backdrop-settings.tsx
 msgid "Bayer"
 msgstr "Bayer"
@@ -6315,6 +6320,7 @@ msgstr "Apparaten"
 msgid "Diagram"
 msgstr "Diagram"
 
+#: src/chat/composer.tsx
 #: src/frame/ui-words.tsx
 msgid "Dictate"
 msgstr "Dicteren"
@@ -11255,6 +11261,10 @@ msgstr "Herinneringen"
 msgid "mention"
 msgstr "vermelding"
 
+#: src/chat/composer.tsx
+msgid "Mention an App, workflow or person"
+msgstr "Een App, workflow of persoon noemen"
+
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
 msgid "Mentioned"
@@ -11329,6 +11339,7 @@ msgstr "Model: {name}, denkniveau {effort, select, low {laag} medium {gemiddeld}
 msgid "Model: {name}. Change model"
 msgstr "Model: {name}. Model wijzigen"
 
+#: src/chat/composer.tsx
 #: src/settings/ai-providers.tsx
 msgid "Models"
 msgstr "Modellen"
@@ -11485,6 +11496,11 @@ msgstr "Meeste tekens"
 #: src/onboarding/plan-story.tsx
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Meestal zijn het de kleine dingen die zich opstapelen, en die uiteindelijk het grootste verschil maken. Tot die tijd is Grasp helemaal van jou."
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Most thorough, slowest"
+msgstr "Het grondigst, het traagst"
 
 #: src/apps/field-editor.tsx
 #: src/settings/ai-providers.tsx
@@ -11742,6 +11758,7 @@ msgstr "Nieuw doel van de directie"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nieuwe chat"
 
@@ -13588,10 +13605,6 @@ msgstr "Openstaande taken en hun deadlines."
 msgid "Open the App"
 msgstr "De App openen"
 
-#: src/chat/chat-bar.tsx
-msgid "Open the chat"
-msgstr "De chat openen"
-
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"
 msgstr "Verbinding openen"
@@ -14592,6 +14605,11 @@ msgstr "In de wachtrij"
 #: src/agents/setup/thinking-step.tsx
 msgid "Quick and careful. Good for most jobs."
 msgstr "Snel en zorgvuldig. Goed voor de meeste taken."
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Quickest answer"
+msgstr "Snelste antwoord"
 
 #: src/settings/interview-teams.tsx
 msgid "Quiet"
@@ -18758,10 +18776,6 @@ msgstr "De gegevens veranderden tijdens het laden. Probeer het opnieuw."
 msgid "The data isn't JSON."
 msgstr "De gegevens zijn geen JSON."
 
-#: src/chat/composer.tsx
-msgid "The default"
-msgstr "De standaard"
-
 #: src/settings/ai-providers.tsx
 msgid "The default model's provider was removed. Choose a new default."
 msgstr "De provider van het standaardmodel is verwijderd. Kies een nieuw standaardmodel."
@@ -19408,10 +19422,21 @@ msgctxt "a model at work"
 msgid "Thinking"
 msgstr "Denkt na"
 
+#: src/chat/composer.tsx
 #: src/frame/ui-words.tsx
 msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Denken"
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Thinks it through first"
+msgstr "Denkt het eerst goed door"
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Thinks longer, slower"
+msgstr "Denkt langer na, trager"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Thinks longer. For tricky questions."

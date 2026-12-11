@@ -42,8 +42,8 @@ import type { ChatLayout } from "../chat/chat-layout.ts";
 // over the atlas (brain/thinking/*), the legend stepping aside; "See it in
 // the brain" plays an answer's thinking again (`?think=`).
 
-/** What the brain keeps clear, in pixels: a little along the top and the sides; and the chat's bar along the bottom. The legend's corner, top left, depends on the region's groups. */
-const CLEAR = { top: 12, bottom: 64 };
+/** What the brain keeps clear, in pixels: a little along the top, the sides and the bottom. The legend's corner, top left, depends on the region's groups. */
+const CLEAR = { top: 12, bottom: 12 };
 
 /** Nothing is lit by the chat: the brain fires what it holds. */
 const LIT: string[] = [];

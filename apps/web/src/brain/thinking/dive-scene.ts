@@ -220,7 +220,7 @@ export const standing = (
   };
 };
 
-/** What the dive keeps clear, as the atlas does: a little along the top and the sides, the chat's bar along the bottom, its drawer at the right. */
+/** What the dive keeps clear, as the atlas does: a little along the top, the sides and the bottom, the chat's drawer at the right. */
 export interface DiveClear {
   top: number;
   bottom: number;

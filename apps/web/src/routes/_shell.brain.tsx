@@ -19,7 +19,6 @@ import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
-import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
@@ -101,7 +100,6 @@ const crumbsTo = (
 
 const BrainLayout = () => {
   const { t, i18n } = useLingui();
-  const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
   // The bar names the page shown (current-page.ts): the one beneath it,
   // its skeleton included, never one still being opened or one left.
@@ -169,9 +167,7 @@ const BrainLayout = () => {
         }
         crumbs={crumbs}
       />
-      <div
-        {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
-      >
+      <div {...stylex.props(brainStyles.body)}>
         {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
         <div {...stylex.props(brainStyles.page)}>
           <Outlet />

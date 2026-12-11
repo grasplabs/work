@@ -540,6 +540,18 @@ const styles = stylex.create({
     insetBlockStart: `calc((${ROW} - ${ACTION}) / 2)`,
     insetInlineEnd: `calc(${space["2"]} + (${ROW} - ${ACTION}) / 2)`,
   },
+  // Shown while the pointer is on its group's label (the sibling before it) or on it, or focus is
+  // on either; on a touch screen, always.
+  groupShowOnHover: {
+    opacity: {
+      default: 0,
+      [stylex.when.siblingBefore(":hover")]: 1,
+      [stylex.when.siblingBefore(":focus-visible")]: 1,
+      ":hover": 1,
+      ":focus-visible": 1,
+      [COARSE]: 1,
+    },
+  },
   // A row's action: a space-1 from the row's end; in the ink while its row is pointed at or holds
   // focus, or its menu is open; filled only under the pointer itself, as the original's dots.
   menuAction: {
@@ -2022,26 +2034,45 @@ export const SidebarGroupLabel = ({
     // As a SidebarCollapsible's trigger, the head script may have set whether it says it is open
     // before the page woke: that is not a fault.
     suppressHydrationWarning: true,
-    ...stylex.props(styles.groupLabel, focusRingInset, style),
+    // Marked, so its group's action can show while the label is pointed at (`showOnHover`).
+    ...stylex.props(
+      styles.groupLabel,
+      focusRingInset,
+      stylex.defaultMarker(),
+      style
+    ),
   });
 
 /** Every prop a SidebarGroupAction takes: these, and the rest of a <button>. */
 export interface SidebarGroupActionProps extends SlotPartProps, Own<"button"> {
   /** Its icon; name it by `aria-label`. With `asChild`, the element drawn. */
   children: ReactNode;
+  /**
+   * Shown only while the pointer is on its group's label or on it, or focus is on either; always
+   * on a touch screen. Placed after the label, its sibling.
+   * @default false
+   */
+  showOnHover?: boolean;
 }
 
 /** A small button at the end of a group's label ("Add a project"). */
 export const SidebarGroupAction = ({
   asChild,
   children,
+  showOnHover = false,
   style,
   ...rest
 }: SidebarGroupActionProps) =>
   drawn("button", asChild, children, asButton(asChild, rest), {
     "data-slot": "sidebar-group-action",
     "data-sidebar": "group-action",
-    ...stylex.props(styles.action, styles.groupAction, focusRingInset, style),
+    ...stylex.props(
+      styles.action,
+      styles.groupAction,
+      showOnHover && styles.groupShowOnHover,
+      focusRingInset,
+      style
+    ),
   });
 
 /** Every prop a SidebarGroupContent takes. */

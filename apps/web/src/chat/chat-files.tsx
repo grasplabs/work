@@ -38,19 +38,25 @@ export interface CardFile {
 /** One file's card: its name and size, and, in the box, a way to take it off. */
 const FileCard = ({
   file,
+  dense,
   onRemove,
 }: {
   file: CardFile;
+  dense: boolean;
   onRemove?: (id: string) => void;
 }) => {
   const { t } = useLingui();
   const { name } = file;
   return (
-    <Attachment size="sm">
+    <Attachment size={dense ? "xs" : "sm"}>
       <AttachmentMedia type={typeOf(name)} />
       <AttachmentContent>
         <AttachmentTitle>{name}</AttachmentTitle>
-        <AttachmentDescription>{formatBytes(file.bytes)}</AttachmentDescription>
+        {dense ? null : (
+          <AttachmentDescription>
+            {formatBytes(file.bytes)}
+          </AttachmentDescription>
+        )}
       </AttachmentContent>
       {onRemove === undefined ? null : (
         <AttachmentActions>
@@ -68,19 +74,25 @@ const FileCard = ({
   );
 };
 
-/** The cards of a question's files: in the box, each with a way to take it off. */
+/**
+ * The cards of a question's files: in the box, each with a way to take it
+ * off, one line that scrolls sideways however many there are. `dense` in
+ * the box's tray: each its mark and name alone.
+ */
 export const FileCards = ({
   files,
+  dense = false,
   onRemove,
 }: {
   files: readonly CardFile[];
+  dense?: boolean;
   onRemove?: (id: string) => void;
 }) => {
   const { t } = useLingui();
   return (
     <AttachmentGroup aria-label={t`Files`}>
       {files.map((file) => (
-        <FileCard file={file} key={file.id} onRemove={onRemove} />
+        <FileCard dense={dense} file={file} key={file.id} onRemove={onRemove} />
       ))}
     </AttachmentGroup>
   );
