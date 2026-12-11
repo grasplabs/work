@@ -14,6 +14,7 @@ import {
   appLimits,
   appManifestMaxBytes,
   appPathSegmentPattern,
+  isAppPageFile,
 } from "@grasp-os/shared/app-limits";
 
 import { errorDiagnostic } from "./diagnostic.ts";
@@ -114,10 +115,7 @@ export const sourceCode: CodeFolder = {
 };
 
 /** Whether `path` is one of the App's pages: a file route under `src/routes/`. */
-export const isPageFile = (path: string): boolean =>
-  path.startsWith(pagesFolder) &&
-  sourceCode.isFile(path) &&
-  !path.endsWith(declarationExtension);
+export const isPageFile = isAppPageFile;
 
 /** The root route, TanStack's `__root.tsx`: the layout every page renders in. */
 export const rootPage = `${pagesFolder}__root.tsx`;

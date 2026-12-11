@@ -191,20 +191,20 @@ const testableOf = (draft: WorkflowDraft | undefined): number | null =>
 const useSettingUp = (
   resource: WorkflowResource,
   latest: WorkflowDraft | undefined,
-  busy: boolean
-): boolean => {
+  { busy, waiting }: { busy: boolean; waiting: boolean }
+): { settingUp: boolean; waiting: boolean } => {
   // The workflow whose draft was seen passing on this page.
   const [passed, setPassed] = useState<string>();
   if (testableOf(latest) !== null && passed !== resource.id) {
     setPassed(resource.id);
   }
-  return (
-    busy &&
+  const settingUp =
+    (busy || waiting) &&
     resource.role === "builder" &&
     resource.currentVersion === null &&
     passed !== resource.id &&
-    testableOf(latest) === null
-  );
+    testableOf(latest) === null;
+  return { settingUp, waiting: !busy && waiting };
 };
 
 /**
@@ -577,13 +577,13 @@ const WorkflowResourceView = ({
       search: to,
     });
   };
-  const settingUp = useSettingUp(resource, latest, chat.busy);
-  if (settingUp) {
+  const setup = useSettingUp(resource, latest, chat);
+  if (setup.settingUp) {
     return (
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
         {/* What the person calls it: its chat's title, which the plan
           named, as its own name is one for good, in core's letters. */}
-        <SettingUp name={chat.title ?? label} />
+        <SettingUp name={chat.title ?? label} waiting={setup.waiting} />
       </ItemShell>
     );
   }
