@@ -686,7 +686,10 @@ const refreshUnderLease = async (
       // The company's own settings refusing Grasp a token: not the grant's,
       // so the connection is never marked for connecting again, and keeps
       // its tokens for when they allow Grasp again. Told before
-      // `invalid_grant`, which the provider may send with it.
+      // `invalid_grant`, which the provider may send with it: safe, as the
+      // provider issues nothing while it blocks, and a grant that is dead
+      // once the block is lifted comes back as plain `invalid_grant`,
+      // marked then.
       if (isOrgBlocked(provider, error)) {
         log.warn("oauth.refresh_org_blocked", {
           provider: provider.id,

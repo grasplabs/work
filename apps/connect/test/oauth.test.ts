@@ -5,7 +5,7 @@ import {
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -1430,11 +1430,13 @@ describe("a company whose own settings at Microsoft refuse Grasp a token", () =>
     }
   );
 
-  it("still asks its person to connect again when the grant itself is gone, and only tries again later when Entra couldn't answer", async () => {
+  it("still asks its person to connect again when the grant itself is gone, and only tries again later when Entra couldn't answer or throttled", async () => {
     const anna = someone();
     const gone = await connectAccount(providers, anna, ownAccount(anna));
     const ben = someone();
     const unanswered = await connectAccount(providers, ben, ownAccount(ben));
+    const cara = someone();
+    const throttled = await connectAccount(providers, cara, ownAccount(cara));
     expect({
       // AADSTS700082: the refresh token expired for inactivity.
       gone: await renewedAs(gone, () =>
@@ -1442,6 +1444,10 @@ describe("a company whose own settings at Microsoft refuse Grasp a token", () =>
       ),
       unanswered: await renewedAs(unanswered, () =>
         providers.oauthError("temporarily_unavailable", 503, [53_003])
+      ),
+      // Throttled, whatever it carries: a wait, not a block.
+      throttled: await renewedAs(throttled, () =>
+        providers.oauthError("temporarily_unavailable", 429, [53_003])
       ),
     }).toStrictEqual({
       gone: {
@@ -1451,6 +1457,12 @@ describe("a company whose own settings at Microsoft refuse Grasp a token", () =>
         marked: 1,
       },
       unanswered: {
+        renewal: "connection.refresh_failed",
+        status: "active",
+        tokensKept: true,
+        marked: 0,
+      },
+      throttled: {
         renewal: "connection.refresh_failed",
         status: "active",
         tokensKept: true,
@@ -1478,14 +1490,26 @@ describe("a company whose own settings at Microsoft refuse Grasp a token", () =>
       providers.authorize(failed.href, ownAccount(anna))
     );
     providers.state.exchange = undefined;
+    // Each flow ended with its answer: neither can be finished again.
+    const flowsLeft = await drizzle(env.DB)
+      .select({ stateHash: oauthFlows.stateHash })
+      .from(oauthFlows)
+      .where(
+        inArray(oauthFlows.stateHash, [
+          await sha256Hex(stateOf(blocked)),
+          await sha256Hex(stateOf(failed)),
+        ])
+      );
     expect({
       refused,
       other,
       connections: await ownConnections(anna),
+      flowsLeft: flowsLeft.length,
     }).toStrictEqual({
       refused: "connection.org_blocked",
       other: "connection.provider_refused",
       connections: [],
+      flowsLeft: 0,
     });
   });
 });

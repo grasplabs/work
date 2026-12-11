@@ -1430,6 +1430,56 @@ describe("events a connector declares", () => {
     }
   });
 
+  it("ask Entra once a sync to renew a connection its company's settings refuse a token, its other mailboxes due left unread, each keeping its own time", async () => {
+    const person = someone();
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, ownAccount(person))
+    );
+    const mailbox = (resource: string | null): EventListener => ({
+      type: "m365.mail.received",
+      connection: outlook,
+      resource,
+      owner: person.userId,
+      action: "users.messages.list",
+    });
+    const listeners = [mailbox(null), mailbox("invoices@acme.test")];
+    await sync(listeners);
+    later();
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(0) })
+      .where(eq(connectionTokens.connectionId, outlook));
+    const renewals = () =>
+      providers.state.requests.filter(
+        ({ form }) => form.get("grant_type") === "refresh_token"
+      ).length;
+    const before = renewals();
+    const due = Date.now();
+    // AADSTS53003: a Conditional Access rule blocks Grasp's app.
+    providers.state.refresh = () =>
+      providers.oauthError("invalid_grant", 400, [53_003]);
+    try {
+      await sync(listeners);
+      const after = await sources();
+      expect({
+        renewals: renewals() - before,
+        // The one read failed, waiting an hour; the other, never read,
+        // still due as it was.
+        waits: after
+          .map(({ failures, poll_at }) => [failures, poll_at <= due])
+          .toSorted(([x], [y]) => Number(x) - Number(y)),
+      }).toStrictEqual({
+        renewals: 1,
+        waits: [
+          [0, true],
+          [1, false],
+        ],
+      });
+    } finally {
+      providers.state.refresh = undefined;
+    }
+  });
+
   it("send a poll the event's name, the permission's resource as its argument, and the source's cursor", async () => {
     const relay = await connected("sample-relay");
     const listeners = [listener(relay, relayPipelineWon, { resource: "7" })];

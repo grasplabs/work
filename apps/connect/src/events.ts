@@ -2,6 +2,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   brainSourcesSchema,
   connectErrors,
+  connectionErrors,
   connectorEventDayMs,
   connectorEventsAckSchema,
   connectorEventsTakeMax,
@@ -2328,6 +2329,11 @@ const activeNow = ({ id, status }: Connection, { stopped }: Refusals) =>
  * of it: a failure would wait the connection out longer than connecting
  * again takes, and tell of it as the source's. The connection's other
  * sources due in this sync wait with it, unread (`Refusals.stopped`).
+ * The block of the connection's company's own settings on its token
+ * (`connection.org_blocked`) fails the source as its own (an hour's wait,
+ * `failRead`), and its connection's other sources due in this sync go
+ * unread too, each keeping its own time, as the connection stays active:
+ * one renewal asked of the provider a sync, not one a source.
  */
 const waitedForConnection = async (
   env: Env,
@@ -2343,6 +2349,9 @@ const waitedForConnection = async (
     connectErrors.codeOf(error) === "connect.connection_inactive" ||
     (await markIfRefusedForRights(env, polled, error, refusals.classesOn));
   if (!stopped) {
+    if (connectionErrors.codeOf(error) === "connection.org_blocked") {
+      refusals.stopped.add(polled.connection.id);
+    }
     return false;
   }
   refusals.stopped.add(polled.connection.id);
