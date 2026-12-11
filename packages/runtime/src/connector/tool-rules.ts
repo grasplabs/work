@@ -966,48 +966,63 @@ export const isNeverTool = (name: string): boolean =>
 const joiningWords: ReadonlySet<string> = new Set(["and", "or", "then"]);
 
 /**
- * The change words that are verbs wherever they stand, never the noun a
- * read names (`update`, `change`, `copy` and `link` are: `get_update_history`,
- * `get_config_change`, `get_invoice_copy`, `get_public_link`).
+ * The change words that are verbs wherever they stand, never a noun a
+ * read names: not `update`, `change`, `copy`, `link` (`get_update_history`,
+ * `get_public_link`), nor `set`, `register`, `reset`, `edit`, `toggle`,
+ * `allow`, `add` or `make` (`GetConfigurationSet`, `get_invoice_register`,
+ * `get_public_edit_url`, `get_subscription_add_on`, `list_make_webhooks`).
  */
 const unambiguousVerbs: ReadonlySet<string> = new Set([
   "activate",
-  "add",
-  "allow",
   "apply",
   "approve",
   "assign",
-  "clear",
   "configure",
   "create",
   "deactivate",
   "disable",
-  "edit",
   "enable",
   "finalize",
   "insert",
-  "make",
   "modify",
   "reassign",
-  "register",
   "rename",
-  "reset",
-  "set",
-  "toggle",
   "unassign",
   "upsert",
 ]);
 
 /**
  * The verbs that change in a dispatch's value: the change words but those
- * that join (`get_and_clear`, `sort_and_filter`), and the unambiguous
- * ones, `clear` and `reset` among them, which a name is refused for alone
- * (`nameOnlyStarts`), and `configure` and `finalize`, which a name is
- * refused for by its topic (`configure_webhook`, `finalize_invoice`).
+ * that join (`get_and_clear`, `sort_and_filter`), the unambiguous ones,
+ * `configure` and `finalize` among them, which a name is refused for by
+ * its topic (`configure_webhook`, `finalize_invoice`), and `clear` and
+ * `reset`, which a name is refused for alone (`nameOnlyStarts`).
  */
 const dispatchVerbs: ReadonlySet<string> = new Set([
   ...[...changeWords].filter((word) => !joiningWords.has(word)),
   ...unambiguousVerbs,
+  "clear",
+  "reset",
+]);
+
+/**
+ * Verbs that make what follows them who may reach something
+ * (`make_public`, `set_admin`): with a word that grants access right
+ * after, they change it even in a read's name (`get_make_public`).
+ */
+const grantingVerbs: ReadonlySet<string> = new Set(["make", "set"]);
+
+/**
+ * The verbs that read and are no noun for what is read: one may stand
+ * second, after a vendor's prefix (`drive.get_public_link`). Not `list`
+ * or `search`, which name what is read (`sharepoint.list.update_access`,
+ * `algolia.search.update_settings`).
+ */
+const prefixedReadVerbs: ReadonlySet<string> = new Set([
+  "fetch",
+  "find",
+  "get",
+  "read",
 ]);
 
 /**
@@ -1016,19 +1031,30 @@ const dispatchVerbs: ReadonlySet<string> = new Set([
  * one (`admin.roles.assign`, `drive.files.makePublic`,
  * `stripe.invoices.create`), a namespace named for reading too
  * (`list.webhooks.create`, `sharepoint.list.update_access`,
- * `algolia.search.update_settings`). Not in a pure read: its first word a
- * verb that reads, no joining word after it, and no unambiguous verb
- * (`get_update_history`, `get_public_link`): there a change word names
- * what is read. A read joined to a change is one
- * (`get_and_update_settings`), and so is one with an unambiguous verb
- * (`get_make_public`).
+ * `algolia.search.update_settings`). Not in a read: its verb one that
+ * reads, first (`get_rule_set`, `GetConfigurationSet`) or second after a
+ * prefix (`drive.get_public_link`, `prefixedReadVerbs`), whatever nouns
+ * follow, as a change word there names what is read
+ * (`get_update_history`, `get_invoice_register`). It is a change all the
+ * same with a joining word after it (`get_and_update_settings`), an
+ * unambiguous verb (`list.webhooks.create`), or a verb that grants right
+ * before what it grants (`get_make_public`).
  */
 const dispatchChangeAt = (words: readonly string[]): number => {
-  const rest = words.slice(1);
+  let read = -1;
+  if (readVerbs.has(words[0] ?? "")) {
+    read = 0;
+  } else if (prefixedReadVerbs.has(words[1] ?? "")) {
+    read = 1;
+  }
+  const rest = words.slice(read + 1);
   if (
-    readVerbs.has(words[0] ?? "") &&
+    read !== -1 &&
     !rest.some(
-      (word) => joiningWords.has(word) || isOneOf(unambiguousVerbs, word)
+      (word, at) =>
+        joiningWords.has(word) ||
+        isOneOf(unambiguousVerbs, word) ||
+        (grantingVerbs.has(word) && grantingWords.has(rest[at + 1] ?? ""))
     )
   ) {
     return -1;
@@ -1777,6 +1803,28 @@ const decodedPath = (path: string): string =>
     String.fromCodePoint(Number.parseInt(hex, 16))
   );
 
+/**
+ * Whether a path a call passes (`POST /v1/payments`, a sibling `path`)
+ * names what Grasp never does, by the rule of a route's path
+ * (`isNeverPath`), its query and fragment left out
+ * (`/v1/deals/search?filter_id=42`), its percent-encoded ASCII decoded
+ * (`decodedPath`); and `filter` only beside a word for mail, as in a
+ * dispatch's value (`nameOnlyParts`): Jira's `/rest/api/3/filter` is a
+ * saved search, Gmail's `/gmail/v1/users/me/settings/filters` is refused.
+ */
+const isNeverRunPath = (path: string): boolean => {
+  const pieces = literalPieces(decodedPath(path.replace(/[?#].*$/su, "")));
+  const mail = pieces.some((piece) =>
+    allWordsOf(piece).some((word) => mailWords.has(word))
+  );
+  const parts = mail
+    ? neverParts
+    : neverParts.filter((part) => !nameOnlyParts.includes(part));
+  return pieces.some((piece) =>
+    namesNever(piece, parts, neverStarts, neverEnds, nameChangeAt)
+  );
+};
+
 /** The HTTP methods that change something, as a dispatch's value. */
 const writeMethods: ReadonlySet<string> = new Set([
   "DELETE",
@@ -1810,23 +1858,28 @@ const isNeverValue = (value: Json): boolean => {
     const method = line.method ?? "";
     return (
       isNeverAct(method) ||
-      (writeMethods.has(method) && isNeverPath(decodedPath(line.path ?? "")))
+      (writeMethods.has(method) && isNeverRunPath(line.path ?? ""))
     );
   }
   return (
     !/\s/u.test(trimmed) &&
-    isNeverAct(trimmed.startsWith("/") ? decodedPath(trimmed) : trimmed)
+    isNeverAct(
+      trimmed.startsWith("/")
+        ? decodedPath(trimmed.replace(/[?#].*$/su, ""))
+        : trimmed
+    )
   );
 };
 
 /**
  * Whether a dispatch's `value`, as sent, names an act Grasp never does
- * (`isNeverAct`): a string, a list of them, or a list of such lists
- * (`actions: [["share"]]`), each read as a tool's name once trimmed. Free
- * text (with white space, or longer than a tool's name) is no dispatch.
- * An object in it is walked by `isNeverCall`, its dispatch keys read; a
- * list deeper than two isn't read here, nor an object within an object
- * (`operations: [{ request: { op } }]`).
+ * (`isNeverValue`): a string, a list of them, or a list of such lists
+ * (`actions: [["share"]]`), each trimmed and read up to `maxActionLength`.
+ * A request line (`POST /v1/payments`) is read by its method and a
+ * write's path; any other value with white space is free text, no
+ * dispatch. An object in it is walked by `isNeverCall`, its dispatch keys
+ * read; a list deeper than two isn't read here, nor an object within an
+ * object (`operations: [{ request: { op } }]`).
  */
 const dispatchesNever = (value: Json): boolean =>
   isNeverValue(value) ||
@@ -1929,56 +1982,109 @@ const schemaList = (list: Json | undefined): readonly Json[] => {
   return list === undefined ? [] : [list];
 };
 
+/** What one level of a call's schema declares (`levelOf`). */
+interface Level {
+  /** Each property's schemas, by its name's words run together. */
+  named: ReadonlyMap<string, readonly Json[]>;
+  /** The patterns' names, their words run together (`^recipient`). */
+  patternNames: ReadonlySet<string>;
+  /**
+   * The schemas of a key no property names: every `patternProperties`
+   * schema, as a vendor's pattern isn't run, and a typed map's
+   * `additionalProperties` (`members: { [id]: { role_id } }`).
+   */
+  others: readonly Json[];
+  /** The schemas of a list's items, `items` and `prefixItems`. */
+  items: readonly Json[];
+}
+
 /**
- * How key `key` of an object whose schemas are `schemas` is declared:
- * whether a property names it, as the words run together (`visibleTo`
- * for `visible_to`), or a pattern's words do (`^recipient`); and the
- * schemas of its value. Those are the properties that name it; for a key
- * no property names, every `patternProperties` schema, as a vendor's
- * pattern isn't run. A key neither declares is the caller's data, as an
- * `additionalProperties` map's keys are, and nothing under it is
- * declared (`fields: { Visibility }` beside a declared `visibility`).
+ * What the schemas `nodes` stand for (`schemasOf`) declare at one level
+ * of a call's input (`Level`). An untyped map's keys (`additionalProperties`
+ * `true`, absent, or not an object schema) are the caller's data, and
+ * nothing under them is declared.
  */
-const declaredIn = (
-  schemas: readonly JsonRecord[],
-  key: string
-): { declared: boolean; inner: Json[] } => {
-  const joined = joinedOf(key);
-  const named: Json[] = [];
-  const patterns: Json[] = [];
-  let declared = false;
-  for (const schema of schemas) {
-    const { properties, patternProperties } = schema;
+const levelOf = (root: Json, nodes: readonly Json[]): Level => {
+  const named = new Map<string, Json[]>();
+  const patternNames = new Set<string>();
+  const others: Json[] = [];
+  const items: Json[] = [];
+  for (const schema of schemasOf(root, nodes)) {
+    const { properties, patternProperties, additionalProperties } = schema;
     for (const [property, inner] of isRecord(properties)
       ? Object.entries(properties)
       : []) {
-      if (
-        inner !== undefined &&
-        joined !== "" &&
-        joinedOf(property) === joined
-      ) {
-        declared = true;
-        named.push(inner);
+      const joined = joinedOf(property);
+      if (inner !== undefined && joined !== "") {
+        const list = named.get(joined) ?? [];
+        list.push(inner);
+        named.set(joined, list);
       }
     }
     for (const [pattern, inner] of isRecord(patternProperties)
       ? Object.entries(patternProperties)
       : []) {
-      declared ||= joined !== "" && joinedOf(pattern) === joined;
+      // A pattern of symbols alone (`^.*$`) names no key by its words.
+      if (joinedOf(pattern) !== "") {
+        patternNames.add(joinedOf(pattern));
+      }
       if (inner !== undefined) {
-        patterns.push(inner);
+        others.push(inner);
       }
     }
+    if (isRecord(additionalProperties)) {
+      others.push(additionalProperties);
+    }
+    for (const each of [
+      ...schemaList(schema.items),
+      ...schemaList(schema.prefixItems),
+    ]) {
+      items.push(each);
+    }
   }
-  return { declared, inner: named.length > 0 ? named : patterns };
+  return { named, patternNames, others, items };
 };
 
-/** The schemas of the items of a list whose schemas are `schemas`. */
-const itemsIn = (schemas: readonly JsonRecord[]): Json[] =>
-  schemas.flatMap((schema) => [
-    ...schemaList(schema.items),
-    ...schemaList(schema.prefixItems),
-  ]);
+/**
+ * `levelOf` for one call: each list of schemas resolved once, however
+ * many values stand at it. A list is the same object for every value
+ * under one key or in one list (`Level`), so a few thousand items of a
+ * list whose schema has a wide `anyOf` resolve it once, not once each.
+ */
+const levelsOf = (root: Json): ((nodes: readonly Json[]) => Level) => {
+  const resolved = new Map<readonly Json[], Level>();
+  return (nodes) => {
+    const known = resolved.get(nodes);
+    if (known !== undefined) {
+      return known;
+    }
+    const level = levelOf(root, nodes);
+    resolved.set(nodes, level);
+    return level;
+  };
+};
+
+/**
+ * How key `key` of an object at `level` is declared: whether a property
+ * names it, as the words run together (`visibleTo` for `visible_to`), or
+ * a pattern's words do (`^recipient`); and the schemas of its value:
+ * the properties that name it, or for a key none names, `others`. A key
+ * neither declares is the caller's data, as an untyped map's keys are,
+ * and so is a typed map's own key (`members: { [id] }`), though its value
+ * is declared.
+ */
+const declaredIn = (
+  level: Level,
+  key: string
+): { declared: boolean; inner: readonly Json[] } => {
+  const joined = joinedOf(key);
+  const named = joined === "" ? undefined : level.named.get(joined);
+  return {
+    declared:
+      named !== undefined || (joined !== "" && level.patternNames.has(joined)),
+    inner: named ?? level.others,
+  };
+};
 
 /**
  * Words of a parent key under which `method` is the caller's data, how
@@ -2027,7 +2133,7 @@ const pairsNever = (at: JsonRecord, dispatched: readonly string[]): boolean => {
   const verbs = dispatched.map((value) => value.trim());
   return (
     (verbs.some((verb) => writeMethods.has(verb.toUpperCase())) &&
-      siblings(routeKeys).some((path) => isNeverPath(decodedPath(path)))) ||
+      siblings(routeKeys).some(isNeverRunPath)) ||
     verbs.some(
       (verb) =>
         /^[A-Za-z]+$/u.test(verb) &&
@@ -2044,7 +2150,7 @@ const pairsNever = (at: JsonRecord, dispatched: readonly string[]): boolean => {
 interface Walked {
   value: Json;
   /** Its schemas, as declared where it stands: none if undeclared. */
-  schemas: Json[];
+  schemas: readonly Json[];
   /** It is the input itself. */
   top: boolean;
   /** It is right in a dispatch's value (`operations: [{ op }]`). */
@@ -2055,7 +2161,7 @@ interface Walked {
 }
 
 /**
- * Whether the object `at`, walked as `next` with its schemas `schemas`,
+ * Whether the object `at`, walked as `next` at its schema's `level`,
  * names a never-act (`isNeverCall`) by one key or with a sibling
  * (`pairsNever`); its values go on `pending`.
  */
@@ -2063,7 +2169,7 @@ const objectNever = (
   { reads, heldToReads }: CalledTool,
   at: JsonRecord,
   { top, inDispatch, parent, depth }: Walked,
-  schemas: readonly JsonRecord[],
+  level: Level,
   pending: Walked[]
 ): boolean => {
   const dispatched: string[] = [];
@@ -2071,7 +2177,7 @@ const objectNever = (
     if (value === undefined) {
       continue;
     }
-    const { declared, inner } = declaredIn(schemas, key);
+    const { declared, inner } = declaredIn(level, key);
     const named = top || declared;
     const dispatch =
       !heldToReads && (named || inDispatch) && dispatchesUnder(parent, key);
@@ -2111,10 +2217,13 @@ const objectNever = (
  *   under `fields`, an undeclared `request: { op }`, and `method` under
  *   `payment` (`dispatchesUnder`), don't.
  * - an input nesting deeper than `maxCallDepth`, which isn't read.
- * Walked with a stack of its own, each value once: the input was checked
- * for size where it came in.
+ * Walked with a stack of its own, each value once, a value that is no
+ * object or list without reading its schema, and each list of schemas
+ * resolved once (`levelsOf`): the input was checked for size where it
+ * came in.
  */
 export const isNeverCall = (tool: CalledTool, input: Json): boolean => {
+  const levelAt = levelsOf(tool.inputSchema);
   const pending: Walked[] = [
     {
       value: input,
@@ -2127,21 +2236,24 @@ export const isNeverCall = (tool: CalledTool, input: Json): boolean => {
   ];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { value: at, depth } = next;
-    const schemas = schemasOf(tool.inputSchema, next.schemas);
-    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
+    if (!(isJsonArray(at) || isRecord(at))) {
+      continue;
+    }
+    if (depth >= maxCallDepth) {
       return true;
     }
+    const level = levelAt(next.schemas);
     if (isJsonArray(at)) {
       for (const each of at) {
         pending.push({
           ...next,
           value: each,
-          schemas: itemsIn(schemas),
+          schemas: level.items,
           top: false,
           depth: depth + 1,
         });
       }
-    } else if (isRecord(at) && objectNever(tool, at, next, schemas, pending)) {
+    } else if (objectNever(tool, at, next, level, pending)) {
       return true;
     }
   }
@@ -2167,26 +2279,30 @@ export const passesAccess = (
   if (reads) {
     return false;
   }
+  const levelAt = levelsOf(inputSchema);
   // Each value, its schemas, whether it is the input itself, and how deep.
-  const pending: [Json, Json[], boolean, number][] = [
+  const pending: [Json, readonly Json[], boolean, number][] = [
     [input, [inputSchema], true, 0],
   ];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [at, nodes, top, depth] = next;
-    const schemas = schemasOf(inputSchema, nodes);
-    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
+    if (!(isJsonArray(at) || isRecord(at))) {
+      continue;
+    }
+    if (depth >= maxCallDepth) {
       return true;
     }
+    const level = levelAt(nodes);
     if (isJsonArray(at)) {
       for (const each of at) {
-        pending.push([each, itemsIn(schemas), false, depth + 1]);
+        pending.push([each, level.items, false, depth + 1]);
       }
-    } else if (isRecord(at)) {
+    } else {
       for (const [key, value] of Object.entries(at)) {
         if (value === undefined) {
           continue;
         }
-        const { declared, inner } = declaredIn(schemas, key);
+        const { declared, inner } = declaredIn(level, key);
         if ((top || declared) && setsAccess(key)) {
           return true;
         }

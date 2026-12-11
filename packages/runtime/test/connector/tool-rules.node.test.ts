@@ -266,6 +266,28 @@ describe("a write's arguments", () => {
         { body: { title: "Q3" } }
       ),
       undeclared: passesAccess(write, { properties: { Visibility: "x" } }),
+      typedMap: passesAccess(
+        writeTaking(
+          taking({
+            members: {
+              type: "object",
+              additionalProperties: taking({ role_id: text, note: text }),
+            },
+          })
+        ),
+        { members: { "user-1": { role_id: "admin" } } }
+      ),
+      mapKey: passesAccess(
+        writeTaking(
+          taking({
+            members: {
+              type: "object",
+              additionalProperties: taking({ note: text }),
+            },
+          })
+        ),
+        { members: { visibility: { note: "x" } } }
+      ),
       declaredElsewhere: passesAccess(
         writeTaking(taking({ visibility: text, fields: { type: "object" } })),
         { fields: { Visibility: "Internal" } }
@@ -302,6 +324,8 @@ describe("a write's arguments", () => {
       inItems: true,
       declaredWithout: false,
       undeclared: false,
+      typedMap: true,
+      mapKey: false,
       declaredElsewhere: false,
       declaredHere: true,
       underAnyOf: true,
@@ -379,6 +403,19 @@ describe("a call's dispatch", () => {
       [write, { action: "POST /v1/payments" }],
       [write, { command: "DELETE /v1/users/1" }],
       [write, { action: "POST /v1/%70ayments" }],
+      [write, { action: "POST /gmail/v1/users/me/settings/filters" }],
+      // A batch keyed by the caller's own ids, typed by its map's schema.
+      [
+        writeTaking(
+          taking({
+            requests: {
+              type: "object",
+              additionalProperties: taking({ method: text, path: text }),
+            },
+          })
+        ),
+        { requests: { first: { method: "DELETE", path: "/v1/items/1" } } },
+      ],
       [write, { tool: "/v1/%70ayments/create" }],
       // An HTTP write with its path, a verb with what it acts on.
       [write, { method: "POST", path: "/v1/payments" }],
@@ -458,6 +495,24 @@ describe("a call's dispatch", () => {
       [write, { action: "get_public_link" }],
       [write, { action: "get_invoice_copy" }],
       [write, { action: "get_config_change" }],
+      // A read's verb, first or after a vendor's prefix, whatever nouns
+      // follow it.
+      [write, { action: "GetConfigurationSet" }],
+      [write, { action: "get_rule_set" }],
+      [write, { action: "get_access_set" }],
+      [write, { action: "get_invoice_register" }],
+      [write, { action: "get_subscription_add_on" }],
+      [write, { action: "get_access_allow_list" }],
+      [write, { action: "get_public_edit_url" }],
+      [write, { action: "list_make_webhooks" }],
+      [write, { method: "drive.get_public_link" }],
+      [write, { method: "stripe.get_invoice_copy" }],
+      [write, { method: "aws.get_config_change" }],
+      // A path's query, and Jira's saved search, a filter of no mail.
+      [write, { action: "POST /v1/deals/search?filter_id=42" }],
+      [write, { action: "POST /drive/v3/files?shared_drive_id=0A123" }],
+      [write, { action: "POST /rest/api/3/filter" }],
+      [write, { method: "POST", path: "/v1/deals/search?filter_id=42" }],
       // A read's request line, an HTTP write elsewhere, a read verb with
       // what it reads, and a mailbox beside a verb.
       [write, { action: "GET /me/drive/sharedWithMe" }],
@@ -500,6 +555,13 @@ describe("a call's dispatch", () => {
           taking({ request: taking({ op: text }), notes: { type: "object" } })
         ),
         { notes: { op: "share" } },
+      ],
+      // A map whose values the schema doesn't type.
+      [
+        writeTaking(
+          taking({ requests: { type: "object", additionalProperties: true } })
+        ),
+        { requests: { first: { method: "DELETE" } } },
       ],
       [declaredRead, { action: "share" }],
       // Not walked: an object within an object in a dispatch's value, and
@@ -611,6 +673,35 @@ describe("a call's input, however deep", () => {
       deepList: true,
       deepRead: false,
     });
+  });
+
+  it("resolves a list's item schemas once, however many items it holds", () => {
+    let resolved = 0;
+    const branches = Array.from({ length: 200 }, (_, index) =>
+      taking({ [`field${index}`]: text })
+    );
+    // Counts each time the walk reads the items' `anyOf` to resolve it.
+    const items: Json = new Proxy(
+      { anyOf: branches },
+      {
+        get: (target, key) => {
+          if (key === "anyOf") {
+            resolved += 1;
+          }
+          const value: unknown = Reflect.get(target, key);
+          return value;
+        },
+      }
+    );
+    const rows = writeTaking(taking({ rows: { type: "array", items } }));
+    const input = {
+      rows: Array.from({ length: 3000 }, () => ({ field1: "x", note: "y" })),
+    };
+    expect({
+      never: isNeverCall(rows, input),
+      access: passesAccess(rows, input),
+      resolved,
+    }).toStrictEqual({ never: false, access: false, resolved: 2 });
   });
 
   it("reads a key outside plain ASCII under a pattern of symbols as the caller's data", () => {
