@@ -1,9 +1,11 @@
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
   agentFor,
   callAs,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -38,7 +40,9 @@ import type { Connection } from "./tool-calls.ts";
 // policy, a fresh isolate, the egress, and back, against the Drive fake
 // the connector's syncs are tested on. Drive has no path that holds a call
 // to a person's own files, so what the listing must never do comes first:
-// pass on a shared drive's file, or one in the bin, as the person's own;
+// pass on a file someone else owns and shared with them, a shared drive's
+// file, or one in the bin, as the person's own; let its query escape what
+// the tool adds to it;
 // answer one person with what another's connection holds; or go on
 // reading for a person whose connection it isn't.
 //
@@ -122,19 +126,21 @@ const refusalOf = (output: unknown) => {
 };
 
 describe("the Google Workspace connector's listing of a person's own Drive", () => {
-  it("lists their My Drive's files and those shared with them, page by page, and no shared drive's or binned one", async () => {
+  it("lists the files they own in their My Drive, page by page, and none shared with them, no shared drive's and none in the bin", async () => {
     const connection = await connected();
     google.files = [
       mine("plan", 3),
       sharedWithMe("handbook", 5),
       fileIn(sales.id, "price-list"),
-      mine("old-plan", 1, { trashed: true }),
       mine("notes", 7),
+      mine("minutes", 8),
     ];
     const first = await resultOf(call(connection, ownFiles, { pageSize: 2 }));
     const second = await resultOf(
       call(connection, ownFiles, { pageSize: 2, pageToken: "2" })
     );
+    const fields =
+      "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,webViewLink,parents,driveId,trashed,ownedByMe)";
     expect({ first, second, sent: sentToDrive() }).toStrictEqual({
       first: {
         output: {
@@ -150,49 +156,38 @@ describe("the Google Workspace connector's listing of a person's own Drive", () 
               parents: [google.root],
               ownedByMe: true,
             },
-            {
-              id: "handbook",
-              name: "handbook.pdf",
-              mimeType: pdf,
-              size: "8",
-              modifiedTime: "2026-11-05T09:00:00.000Z",
-              webViewLink:
-                "https://drive.google.com/file/d/handbook/view?usp=drivesdk",
-              ownedByMe: false,
-            },
+            expect.objectContaining({ id: "notes" }),
           ],
           next: "2",
         },
-        provenance: ["plan", "handbook"],
+        provenance: ["plan", "notes"],
       },
       second: {
         output: {
-          items: [expect.objectContaining({ id: "notes" })],
+          items: [expect.objectContaining({ id: "minutes" })],
           next: null,
         },
-        provenance: ["notes"],
+        provenance: ["minutes"],
       },
-      // The account's own corpus, never a shared drive's.
+      // The account's own files, never a shared drive's.
       sent: [
         {
           path: "/drive/v3/files",
           query: {
             corpora: "user",
-            q: "trashed = false",
+            q: "'me' in owners and trashed = false",
             pageSize: "2",
-            fields:
-              "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,parents,driveId,trashed,ownedByMe)",
+            fields,
           },
         },
         {
           path: "/drive/v3/files",
           query: {
             corpora: "user",
-            q: "trashed = false",
+            q: "'me' in owners and trashed = false",
             pageSize: "2",
             pageToken: "2",
-            fields:
-              "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,parents,driveId,trashed,ownedByMe)",
+            fields,
           },
         },
       ],
@@ -218,7 +213,7 @@ describe("the Google Workspace connector's listing of a person's own Drive", () 
         })
       )
     ).resolves.toStrictEqual({
-      ids: ["september", "august", "july", "june", "april"],
+      ids: ["august", "july", "june", "april", "march"],
       next: "5",
     });
     expect(sentToDrive()).toMatchObject([
@@ -253,36 +248,46 @@ describe("the Google Workspace connector's listing of a person's own Drive", () 
       atTop,
       asked: sentToDrive().map(({ query }) => query.q),
     }).toStrictEqual({
-      byName: {
-        ids: ["budget-2026", "Budget review", "team-budget"],
-        next: null,
-      },
+      byName: { ids: ["budget-2026", "Budget review"], next: null },
       inFolder: { ids: ["Budget review", "minutes"], next: null },
       atTop: { ids: ["budget-2026", "clients"], next: null },
       asked: [
-        "(name contains 'budget') and trashed = false",
-        "('clients' in parents) and trashed = false",
-        "('root' in parents) and trashed = false",
+        "'me' in owners and (name contains 'budget') and trashed = false",
+        "'me' in owners and ('clients' in parents) and trashed = false",
+        "'me' in owners and ('root' in parents) and trashed = false",
       ],
     });
   });
 
-  it("passes on no shared drive's file and none in the bin, though Drive answers one", async () => {
+  it("passes on no file others own, no shared drive's and none in the bin, though Drive answers one", async () => {
     const connection = await connected();
-    // Drive answers every file the account owns for this query, what the
-    // query leaves out too (google-drive.ts): the tool's own hold is all
-    // that keeps them out.
-    google.files = [
-      mine("plan", 3),
+    // What the query leaves out, Drive answers anyway (google-drive.ts):
+    // the tool's own hold is all that keeps them out.
+    google.files = [mine("plan", 3)];
+    google.strays = [
+      sharedWithMe("handbook", 5),
       mine("moved-to-sales", 4, { driveId: sales.id }),
       mine("binned", 5, { trashed: true }),
     ];
     await expect(
-      resultOf(call(connection, ownFiles, { q: "'me' in owners" }))
+      resultOf(call(connection, ownFiles, { q: "name contains 'plan'" }))
     ).resolves.toStrictEqual({
       output: { items: [expect.objectContaining({ id: "plan" })], next: null },
       provenance: ["plan"],
     });
+  });
+
+  it("fails where Drive says its search was incomplete, rather than answer a page short of files the person has", async () => {
+    const connection = await connected();
+    google.files = [mine("plan", 3)];
+    google.incomplete = true;
+    expect(
+      refusalOf(
+        await toolError(
+          call(connection, ownFiles, { q: "name contains 'plan'" })
+        )
+      )
+    ).toStrictEqual({ code: "failed", reason: undefined });
   });
 
   it("answers an empty Drive, and a search that finds nothing, as no items", async () => {
@@ -406,6 +411,91 @@ describe("the Google Workspace connector's list of shared drives", () => {
   });
 });
 
+describe("the Google Workspace connector's Drive search query", () => {
+  // Each list puts q in parentheses before `and trashed = false`: a q that
+  // closes them could leave the bin's items in, and say by what it finds
+  // whether something there matches.
+  const listings: {
+    action: string;
+    input: Record<string, string>;
+    resource?: string;
+  }[] = [
+    { action: ownFiles, input: {} },
+    {
+      action: "drive.files.list",
+      input: { driveId: sales.id },
+      resource: sales.id,
+    },
+  ];
+
+  it.each(listings)(
+    "$action refuses one that isn't whole and sends nothing, and takes parentheses and quotes inside a string",
+    async ({ action, input, resource }) => {
+      const connection = await connected();
+      google.files = [mine("plan", 3), fileIn(sales.id, "price-list")];
+      const asked = async (q: string) =>
+        await outcome(
+          call(
+            connection,
+            action,
+            { ...input, q },
+            resource === undefined ? {} : { resource }
+          )
+        ).then((ended) =>
+          ended === "connect.action_failed" ? "refused" : ended
+        );
+      const refused = {
+        closesEarly: await asked("name contains 'x') or (trashed = true"),
+        leftOpen: await asked("(name contains 'x'"),
+        stringOpen: await asked("name contains 'x"),
+        // An escaped quote closes no string.
+        escapedQuote: await asked("name contains 'x\\') or (trashed = true"),
+        doubleQuoted: await asked('name contains "x") or (trashed = true'),
+        backslash: await asked("name contains 'x' \\) or (trashed = true"),
+      };
+      const refusals = sentToDrive().length;
+      const taken = {
+        parenthesisInString: await asked("name contains 'a)b'"),
+        escapedInString: await asked("name contains 'it\\'s (a draft)'"),
+      };
+      expect({
+        refused,
+        refusals,
+        taken,
+        sent: sentToDrive().map(({ query }) => query.q),
+      }).toStrictEqual({
+        refused: {
+          closesEarly: "refused",
+          leftOpen: "refused",
+          stringOpen: "refused",
+          escapedQuote: "refused",
+          doubleQuoted: "refused",
+          backslash: "refused",
+        },
+        refusals: 0,
+        taken: { parenthesisInString: "ok", escapedInString: "ok" },
+        sent: ["name contains 'a)b'", "name contains 'it\\'s (a draft)'"].map(
+          (q) =>
+            `${action === ownFiles ? "'me' in owners and " : ""}(${q}) and trashed = false`
+        ),
+      });
+      // A refusal says what to do.
+      expect(
+        refusalOf(
+          await toolError(
+            call(
+              connection,
+              action,
+              { ...input, q: "(" },
+              resource === undefined ? {} : { resource }
+            )
+          )
+        )
+      ).toStrictEqual({ code: "invalid", reason: undefined });
+    }
+  );
+});
+
 describe("the Google Workspace connector's Drive lists, refused by Google", () => {
   it.each([ownFiles, sharedDrives])(
     "%s says a refusal is Google's, with its reason, and a rate limit did nothing, so it may be tried again",
@@ -433,6 +523,73 @@ describe("the Google Workspace connector's Drive lists, refused by Google", () =
           code: "connect.server_unavailable",
           retryAfterSeconds: 60,
         },
+      });
+    }
+  );
+});
+
+describe("the Google Workspace connector's Drive lists, answered with Google's own words", () => {
+  it.each([ownFiles, sharedDrives])(
+    "%s passes on a 400 and a 404 by their reason, never Google's message",
+    async (action) => {
+      const connection = await connected();
+      // What Google's message may hold: what was asked, and of whom.
+      const said = "File not found: plan-for-the-merger.pdf of ada@acme.test";
+      const failed = async (status: number, reason: string) => {
+        google.failures = [{ status, reason, message: said }];
+        const { error } = z
+          .object({
+            error: z.object({ code: z.string(), message: z.string() }),
+          })
+          .parse(await toolError(call(connection, action, {})));
+        return { code: error.code, says: error.message.includes(said) };
+      };
+      expect({
+        badRequest: await failed(400, "badRequest"),
+        notFound: await failed(404, "notFound"),
+      }).toStrictEqual({
+        badRequest: { code: "invalid", says: false },
+        notFound: { code: "not_found", says: false },
+      });
+    }
+  );
+});
+
+describe("the Google Workspace connector's Drive lists, on a grant without Drive", () => {
+  it.each([ownFiles, sharedDrives])(
+    "%s is refused for want of drive.readonly while its class is on, and asks its person to connect again",
+    async (action) => {
+      reset();
+      google.files = [mine("plan", 3)];
+      const person = someone();
+      // A grant from before Read own read Drive: what a consent with
+      // Change own alone on is granted.
+      const withoutDrive = syncGrant
+        .split(" ")
+        .filter((right) => !right.endsWith("/auth/drive.readonly"))
+        .join(" ");
+      const id = await connectAccount(
+        providers,
+        person,
+        { ...ownAccount(person, "google"), granted: withoutDrive },
+        { classes: ["change-own"] }
+      );
+      // Read company on too, which drive.drives.list is: a refusal asks
+      // for connecting again only while the tool's class is on.
+      const called = await outcome(
+        callAs(
+          agentFor(person.userId),
+          { connectionId: id, action, input: {} },
+          { classesOn: [...classesNow.classes, "read-company"] }
+        )
+      );
+      const kept = await exports.default.listConnections(person);
+      expect({
+        called,
+        statuses: kept.map(({ status }) => status),
+      }).toStrictEqual({
+        called: "connect.connection_inactive",
+        statuses: ["needs_reauth"],
       });
     }
   );

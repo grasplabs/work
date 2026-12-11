@@ -39,11 +39,13 @@ import { apisHost, googleScope, nextOf } from "./google.ts";
 // (Drive has no `/me/drive` path, and `/drive/v3/files/{id}` reaches any
 // file the account may read), so each handler holds it:
 //
-// - `drive.files.own.list` lists the account's own corpus, as Drive
-//   names it (`corpora=user`, "files owned by or shared to the user"):
-//   the files in their My Drive and those shared with them, never a
-//   shared drive's, which the query doesn't ask for and the handler
-//   leaves out where Drive names one (`driveId`). It reads no content.
+// - `drive.files.own.list` lists the files the account owns in its My
+//   Drive. Drive's own corpus (`corpora=user`) is "files owned by or
+//   shared to the user", so its query asks for the account's alone
+//   (`'me' in owners`) and the handler passes on a file only where
+//   Drive says the account owns it, in no shared drive (`isOwnFile`), as
+//   `drive.changes.list` does: never one shared with them, nor a shared
+//   drive's. It answers metadata only.
 // - `drive.changes.list` reads the change feed, which carries the Brain's
 //   sync of the files they own (own-drive-items.ts). Drive's change feed
 //   without a `driveId` is the signed-in account's own, but it names every
@@ -179,12 +181,14 @@ const filePage = v.object({
   nextPageToken: v.string().optional(),
 });
 
-/** A file of the person's own Drive: theirs, or shared with them. */
+/** A file of the person's own Drive, and whether the account owns it. */
 const ownFile = v.object(ownFileFields);
 
 const ownFilePage = v.object({
   files: v.array(ownFile).optional(),
   nextPageToken: v.string().optional(),
+  /** Drive's "results might be missing": a page then holds what it found. */
+  incompleteSearch: v.boolean().optional(),
 });
 
 /** A shared drive, as far as the tool passes it on. */
@@ -195,9 +199,61 @@ const drivePage = v.object({
   nextPageToken: v.string().optional(),
 });
 
-/** What a list asks of Drive: its search query, never the bin's items. */
-const untrashed = (q: string | undefined): string =>
-  q === undefined ? "trashed = false" : `(${q}) and trashed = false`;
+/**
+ * Whether `q` is whole as one term of Drive's query grammar: its
+ * parentheses closed in order and each string closed, read as Drive reads
+ * them (https://developers.google.com/workspace/drive/api/guides/search-files):
+ * a string in single quotes, in which a backslash escapes the next
+ * character. Outside a string, Drive's grammar has no backslash and no
+ * double quote, so neither is taken: one could be read otherwise than this
+ * scan reads it.
+ */
+const isWhole = (q: string): boolean => {
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (const character of q) {
+    if (quoted) {
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === "'") {
+        quoted = false;
+      }
+    } else if (character === "'") {
+      quoted = true;
+    } else if (character === "\\" || character === '"') {
+      return false;
+    } else if (character === "(") {
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+  return !quoted && depth === 0;
+};
+
+/**
+ * What a list asks of Drive: its search query, never the bin's items. A
+ * query that isn't whole (`isWhole`) is refused: put in parentheses, it
+ * could close them and leave the bin's items in.
+ */
+const untrashed = (q: string | undefined): string => {
+  if (q === undefined) {
+    return "trashed = false";
+  }
+  if (!isWhole(q)) {
+    throw new ToolError(
+      "q isn't a whole query: close each string and each parenthesis it opens",
+      { code: "invalid" }
+    );
+  }
+  return `(${q}) and trashed = false`;
+};
 
 /**
  * What a file's content is read as: its own bytes (`null`), or the text
@@ -255,7 +311,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "drive.files.own.list": tool({
     description:
-      "Lists the files and folders of the person's own Drive, those in their My Drive and those shared with them, that match q, Drive's search query: \"name contains 'budget'\" to search by name, \"'<folder ID>' in parents\" for a folder's ('root' for the top of their My Drive), \"fullText contains 'invoice'\" to search by name and content, \"'me' in owners\" for the ones they own, \"sharedWithMe\" for the ones shared with them. orderBy \"modifiedTime desc\" lists the most recently changed first (Drive sorts no fullText search). Shared drives' files and trashed items are left out.",
+      "Lists the files and folders the person owns in their own My Drive that match q, Drive's search query: \"name contains 'budget'\" to search by name, \"'<folder ID>' in parents\" for a folder's ('root' for the top of their My Drive), \"fullText contains 'invoice'\" to search by name and content. orderBy \"modifiedTime desc\" lists the most recently changed first (Drive sorts no fullText search). Answers metadata only. Files others own, shared with them, shared drives' files and trashed items are left out.",
     args: {
       q: v.string().min(1).max(2048).optional(),
       orderBy: v.string().min(1).max(256).optional(),
@@ -264,7 +320,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     },
     returns: page(ownFile),
     readOnly: true,
-    // The person's own corpus alone, held there by the query and the
+    // The person's own files alone, held there by the query and the
     // handler, not by its path (above).
     reach: "own",
     scopes: [googleScope("drive.readonly")],
@@ -273,17 +329,24 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
       const answered = await api.get(files, {
         query: {
           corpora: "user",
-          q: untrashed(q),
+          q: `'me' in owners and ${untrashed(q)}`,
           orderBy,
           pageSize: pageSize ?? 50,
           pageToken,
-          fields: `nextPageToken,files(${fileFields},ownedByMe)`,
+          fields: `nextPageToken,incompleteSearch,files(${fileFields},ownedByMe)`,
         },
         returns: ownFilePage,
       });
+      // A page of a search Drive says is incomplete would say files the
+      // person has aren't there.
+      if (answered.incompleteSearch === true) {
+        throw new ToolError("Drive's search of the files was incomplete", {
+          code: "failed",
+        });
+      }
       return {
         items: (answered.files ?? []).filter(
-          (each) => (each.driveId ?? null) === null && each.trashed !== true
+          (each) => isOwnFile(each) && each.trashed !== true
         ),
         next: nextOf(answered.nextPageToken),
       };

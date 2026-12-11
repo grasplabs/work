@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/runtime/host";
 import { specSchemeSchema, specUrlSchema } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
@@ -19,6 +20,7 @@ import {
   nameMaxLength,
   pathSegments,
   primaryRoute,
+  classedNoLower,
   qualifiedBy,
   readRoute,
   isVersion,
@@ -62,7 +64,9 @@ export interface MirrorTool {
   readonly routes: readonly string[];
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;
-  /** What the tool rules read of it besides its name (tool-names.ts). */
+  /** Its input as its manifest's contract has it, which the tool rules read. */
+  readonly input: Json;
+  /** What the tool rules read of it besides its name and input (tool-names.ts). */
   readonly ruled: RuledShape;
 }
 
@@ -463,17 +467,22 @@ const againstRoute = (
     ? tool.name.slice(prefix.length)
     : undefined;
   const problems: string[] = [];
-  const second =
-    naming.action !== undefined &&
-    beside.includes(`${prefix}${naming.action}`) &&
-    qualifiedBy(tool.name, {
-      family: naming.family,
-      action: naming.action,
-    }) !== undefined;
-  if (naming.action !== undefined && action !== naming.action && !second) {
-    problems.push(
-      `${route.method} ${route.path} is named ${prefix}${naming.action}.`
-    );
+  if (naming.action !== undefined && action !== naming.action) {
+    const plain = `${prefix}${naming.action}`;
+    const part = beside.includes(plain)
+      ? qualifiedBy(tool.name, { family: naming.family, action: naming.action })
+      : undefined;
+    if (part === undefined) {
+      problems.push(`${route.method} ${route.path} is named ${plain}.`);
+    } else if (
+      // The tool rules read the part, and the tool's input, as they read
+      // any name: by it the tool may not class lower than by the route's.
+      !classedNoLower(tool.name, plain, route.method, tool.ruled, tool.input)
+    ) {
+      problems.push(
+        `${route.method} ${route.path} is named ${plain}, and the tool rules class ${tool.name} lower than that.`
+      );
+    }
   }
   const vendors =
     action !== undefined && isNamePart(action) && !standardActions.has(action);
@@ -748,6 +757,7 @@ export const mirrorToolsOf = (
       routes: texts,
       args: each.args,
       returns: each.returns,
+      input: action.contract.input,
       ruled: {
         routes,
         mail:

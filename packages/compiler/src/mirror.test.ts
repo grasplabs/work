@@ -1,5 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
+import { toolContractOf } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
 
 import { checkMirror } from "./mirror.ts";
@@ -10,6 +11,9 @@ import type { RuledShape } from "./tool-names.ts";
 
 /** What the tool rules read of a tool that sends nowhere and mails no one. */
 const unruled: RuledShape = { routes: [] };
+
+/** The input schema of a tool that takes no arguments. */
+const noInput = { type: "object" };
 
 /** A problem as one line: what it is of, and what is wrong. */
 const lineOf = (problem: MirrorProblem): string =>
@@ -195,6 +199,7 @@ const dealsList = (changes: Partial<MirrorTool> = {}): MirrorTool => ({
       stage_id: v.number().integer().nullable().optional(),
     })
   ),
+  input: noInput,
   ruled: unruled,
   ...changes,
 });
@@ -209,6 +214,7 @@ const stagesGetting = (status: {
   routes: ["GET /stages/{status}"],
   args: shape({ status }),
   returns: v.object({ id: v.number().integer().optional() }).descriptor,
+  input: noInput,
   ruled: unruled,
 });
 
@@ -219,6 +225,7 @@ describe("a tool held to the vendor's spec", () => {
       routes: [`${operation.method} ${operation.path}`],
       args: operation.args.kind === "object" ? operation.args.fields : {},
       returns: operation.returns,
+      input: noInput,
       ruled: unruled,
     }));
     expect(generated.map((tool) => tool.name)).toStrictEqual([
@@ -346,6 +353,7 @@ describe("a tool held to the vendor's spec", () => {
             deal: v.object({ title: v.string() }),
           }),
           returns: v.object({ success: v.boolean().optional() }).descriptor,
+          input: noInput,
           ruled: unruled,
         },
       ])
@@ -367,6 +375,7 @@ describe("a tool held to the vendor's spec", () => {
           routes: ["PATCH /deals/{deal_id}"],
           args: shape({ deal_id: v.number().integer() }),
           returns: v.object({}).descriptor,
+          input: noInput,
           ruled: unruled,
         },
       ])
@@ -375,6 +384,12 @@ describe("a tool held to the vendor's spec", () => {
       "deals.update: Its route renames the vendor's path parameters: /deals/{id}.",
       "deals.update: args.deal_id isn't a field of the vendor's: keep the vendor's names and shapes.",
     ]);
+  });
+
+  it("is refused a part of its own before the action, beside the tool that takes the route's name", () => {
+    expect(
+      messages([dealsList(), dealsList({ name: "deals.open.list" })])
+    ).toStrictEqual(["deals.open.list: GET /deals is named deals.list."]);
   });
 
   it("is named from its one write, read before or after it, on the spec's server", () => {
@@ -386,6 +401,7 @@ describe("a tool held to the vendor's spec", () => {
       routes,
       args: operation?.args.kind === "object" ? operation.args.fields : {},
       returns: operation?.returns ?? v.null().descriptor,
+      input: noInput,
       ruled: unruled,
     });
     expect(
@@ -431,12 +447,14 @@ describe("a tool held to the vendor's spec", () => {
 const tool = (
   name: string,
   route: string,
-  returns = v.object({ id: v.number() }).descriptor
+  returns = v.object({ id: v.number() }).descriptor,
+  args: Readonly<Record<string, ValueDescriptor>> = {}
 ): MirrorTool => ({
   name,
   routes: [route],
-  args: {},
+  args,
   returns,
+  input: toolContractOf(args, returns, false).input,
   ruled: {
     ...unruled,
     routes: [
@@ -447,6 +465,20 @@ const tool = (
     ],
   },
 });
+
+/** The problems of a tool named `plain` and one named `name` on one route, taking `args`. */
+const pair = (
+  plain: string,
+  name: string,
+  route: string,
+  args: Readonly<Record<string, ValueDescriptor>> = {}
+) => {
+  const returns = v.object({ id: v.number() }).descriptor;
+  return messages(
+    [tool(plain, route, returns, args), tool(name, route, returns, args)],
+    false
+  );
+};
 
 const writing = (name: string, routes: string[]): MirrorTool => ({
   ...tool(name, routes[0] ?? ""),
@@ -491,6 +523,7 @@ describe("a tool with no spec to hold it to", () => {
             routes: [],
             args: {},
             returns: v.null().descriptor,
+            input: noInput,
             ruled: unruled,
           },
         ],
@@ -512,9 +545,21 @@ describe("a tool with no spec to hold it to", () => {
 
   it("may, as a second tool on one route, put a part of its own before the action, beside the tool that takes the route's name", () => {
     const listed = page(v.object({ id: v.number() }));
-    const plain = tool("drive.files.list", "GET /drive/v3/files", listed);
+    // Drive's own listing takes what the shared drive's does, less its drive.
+    const searched = shape({
+      q: v.string().optional(),
+      orderBy: v.string().optional(),
+      pageSize: v.number().integer().optional(),
+      pageToken: v.string().optional(),
+    });
+    const plain = tool(
+      "drive.files.list",
+      "GET /drive/v3/files",
+      listed,
+      shape({ driveId: v.string(), q: v.string().optional() })
+    );
     const second = (name: string, route = "GET /drive/v3/files") =>
-      messages([plain, tool(name, route, listed)], false);
+      messages([plain, tool(name, route, listed, searched)], false);
     expect({
       own: second("drive.files.own.list"),
       // Alone on its route, it takes the route's name.
@@ -551,6 +596,39 @@ describe("a tool with no spec to hold it to", () => {
       ],
       otherAction: [
         "drive.files.own.get: GET /drive/v3/files is named drive.files.list.",
+      ],
+    });
+  });
+
+  it("is refused, as a second tool on one route, a part by which the tool rules class it lower than the route's name", () => {
+    expect({
+      // A draft reaches nobody it names; events.create, with attendees,
+      // reaches them.
+      draft: pair(
+        "events.create",
+        "events.draft.create",
+        "POST /events",
+        shape({ attendees: v.array(v.string()) })
+      ),
+      // A comment written by the change right after it is sent; a part
+      // between them hides that.
+      parted: pair(
+        "comments.update",
+        "comments.own.update",
+        "PATCH /comments/{id}"
+      ),
+      // Grasp never changes who has access; a part pushes the change out
+      // of the words that say so.
+      never: pair("access.update", "access.own.update", "PATCH /access/{id}"),
+    }).toStrictEqual({
+      draft: [
+        "events.draft.create: POST /events is named events.create, and the tool rules class events.draft.create lower than that.",
+      ],
+      parted: [
+        "comments.own.update: PATCH /comments/{id} is named comments.update, and the tool rules class comments.own.update lower than that.",
+      ],
+      never: [
+        "access.own.update: PATCH /access/{id} is named access.update, and the tool rules class access.own.update lower than that.",
       ],
     });
   });
@@ -787,6 +865,22 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
     ]);
   });
 
+  it("refuses a second tool a part before an action the vendor names", () => {
+    const send = "POST /gmail/v1/users/{userId}/messages/send";
+    const reply = "POST /users/{user}/messages/{message}/createReply";
+    expect(
+      named([
+        tool("gmail.users.messages.send", send),
+        tool("gmail.users.messages.own.send", send),
+        tool("users.messages.createReply", reply),
+        tool("users.messages.own.createReply", reply),
+      ])
+    ).toStrictEqual([
+      `gmail.users.messages.own.send: ${send} is named gmail.users.messages.send.`,
+      `users.messages.own.createReply: ${reply} is named users.messages.createReply.`,
+    ]);
+  });
+
   it("keeps a create's name where the vendor's would class its tool lower", () => {
     const creates = new Map([
       ["POST /chats/{id}/topics", "chat.chats.topics"],
@@ -964,6 +1058,7 @@ describe("a tool held to its vendor's spec, narrowed", () => {
       routes: ["POST /channels/{id}/messages"],
       args: narrowed,
       returns: operation?.returns ?? v.null().descriptor,
+      input: noInput,
       ruled: {
         routes: [{ method: "POST", path: "/api/channels/{id}/messages" }],
       },

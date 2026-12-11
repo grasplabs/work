@@ -399,8 +399,8 @@ describe("the native tools on by default", () => {
         // action of the Brain's calendar sync.
         "google calendar.calendars.primary.events.list",
         "google drive.changes.list",
-        // The person's own Drive, listed: the files in their My Drive and
-        // those shared with them, their names and no content.
+        // The files the person owns in their My Drive, listed: metadata
+        // only, no content.
         "google drive.files.own.list",
         "google gmail.users.drafts.create",
         "google gmail.users.labels.list",

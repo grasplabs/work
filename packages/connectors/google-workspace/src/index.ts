@@ -57,9 +57,8 @@ const SendAsList = v.object({
  *   their own Drive (`drive.readonly`: Google has no narrower scope that
  *   reads a file's content and not every file the account can open, so
  *   the person's own files are held there by the code that reads them, as
- *   own-drive-items.ts says). On the same right, a list of their own
- *   Drive: the files in their My Drive and those shared with them, and no
- *   content (drive.ts).
+ *   own-drive-items.ts says). On the same right, a list of the files they
+ *   own in their My Drive, metadata only (drive.ts).
  * - Change own: labelling and drafting mail (`gmail.modify`), putting an
  *   event in their own calendar (`calendar.events`, and the calendar list
  *   that says which is theirs) and drafts in their own Drive (`drive.file`:
@@ -239,8 +238,8 @@ const googleAuth = auth.oauth2({
  * Native Google Workspace connector, on Google's APIs: Gmail of one
  * mailbox, one calendar, and the files and spreadsheets of one shared
  * drive, per call, the shared drives the account is a member of, drafts
- * in the person's own Drive, a list of the files there and of those
- * shared with them, and the change feed of the files they own there.
+ * in the person's own Drive, a list of the files they own there, and the
+ * change feed of those files.
  *
  * Scopes, the least each tool needs (its `scopes`): reading mail on
  * `gmail.readonly`, labelling and drafting it on `gmail.modify` (applying
