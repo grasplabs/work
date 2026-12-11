@@ -54,6 +54,7 @@ const withToolQuestion = (): Workspace => {
       ...ws.gaps,
       {
         id: "gap-crm-allowed",
+        step: "notAsked",
         question: "May the CRM hold customers' complaints?",
         owner: "Head of IT",
         sourceId: "src-service",

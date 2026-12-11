@@ -21,6 +21,7 @@ import { testWorkspace } from "./test-workspace.ts";
 /** A question still open, noticed in a conversation with customer service. */
 const asked = (id: string, about: string[]): Gap => ({
   id,
+  step: "notAsked",
   question: "Is it allowed?",
   owner: "Head of IT",
   sourceId: "src-service",
