@@ -241,14 +241,15 @@ export const mailInputWithAttachments = v.object({
 /** A catalog contract of mail.send: `input` in, `{ messageId }` out. */
 export const mailContract = async (
   admin: Identity,
-  input: { descriptor: unknown } = mailInput
+  input: { descriptor: unknown } = mailInput,
+  action = "mail.send"
 ): Promise<string> => {
   const key = `mail-${unique()}`;
   await publishCatalogContract(env, admin, {
     key,
     kind: "connector",
     operations: {
-      "mail.send": {
+      [action]: {
         input: descriptorOf(input),
         output: descriptorOf(v.object({ messageId: v.string() })),
       },
@@ -259,13 +260,14 @@ export const mailContract = async (
 
 /** `env`, its connect serving `contract` as that connection's contract. */
 export const servingMail = (
-  input: { descriptor: unknown } = mailInput
+  input: { descriptor: unknown } = mailInput,
+  action = "mail.send"
 ): Env => {
   const contract: ConnectorContract = {
     contract: "composio.mail@1",
     actions: {
       send: {
-        tool: "mail.send",
+        tool: action,
         readOnly: false,
         input: JSON.stringify(shapeOf(descriptorOf(input))),
         output: JSON.stringify(
@@ -305,6 +307,7 @@ export const mailingWorkflow = async (
     retry,
     attachments,
     token = "none",
+    action = "mail.send",
   }: {
     before?: unknown[];
     to?: unknown;
@@ -321,16 +324,18 @@ export const mailingWorkflow = async (
     attachments?: unknown[];
     /** Its sensitive parameter's value, as people set it. */
     token?: string;
+    /** The tool it sends with, its contract's operation and its grant's. */
+    action?: string;
   } = {}
 ) => {
   const input =
     attachments === undefined ? mailInput : mailInputWithAttachments;
-  const key = await mailContract(admin, input);
+  const key = await mailContract(admin, input, action);
   const send = {
     id: "send",
     type: "call",
     connection: "mail",
-    action: "mail.send",
+    action,
     args: {
       to,
       subject,
@@ -376,10 +381,10 @@ export const mailingWorkflow = async (
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId: mail.id },
-    actions: ["mail.send"],
+    actions: [action],
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
-  const serving = servingMail(input);
+  const serving = servingMail(input, action);
   const approval = await approveWorkflowBinding(serving, admin, workflow.id, {
     alias: "mail",
     target: { kind: "connector", permissionId, contract: "composio.mail@1" },

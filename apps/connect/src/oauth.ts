@@ -1692,7 +1692,10 @@ const replaceKey = async (
         .set({
           sealed: row.sealed,
           accessExpiresAt: row.accessExpiresAt,
-          generation: row.generation,
+          // Past the one it replaces, even in the same millisecond: a
+          // check of the row as read before (tokens.ts `unchanged`) then
+          // never takes it for the old one.
+          generation: sql`max(${connectionTokens.generation} + 1, ${row.generation})`,
           refreshUntil: null,
           updatedAt: now,
           // A login's pause is connect's own backoff from logins that

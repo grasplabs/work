@@ -1,6 +1,7 @@
 import { compilerVersion } from "@grasp-os/compiler";
 import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import { connectErrors } from "@grasp-os/shared/connect";
 import { readRelayRequest } from "@grasp-os/shared/oauth-relay";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
@@ -20,9 +21,11 @@ import {
   says,
   returnedText,
 } from "./agent-chat.ts";
+import { grantReviewed, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
+import { actingFor, connectionIn, envOf } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -582,6 +585,70 @@ describe("a connector made from a URL", slow, () => {
     });
   });
 
+  it("of someone else, is refused to a chat granted it as not theirs, connected or not, and its server is never asked", async () => {
+    const id = await linear();
+    const owner = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await connect(owner, id);
+    await readsAllowed(owner, connectionId);
+    const tried =
+      'try { await tools.connectionsCall({ connection: "THEIRS", action: "list_issues", input: { limit: 1 } }); return "done"; } catch (error) { return error.message; }';
+    const chats = await personalChatsOf(
+      other.userId,
+      codeStep(tried),
+      says("It isn't yours."),
+      codeStep(tried),
+      says("Nor now.")
+    );
+    // Granted to the chat's agent anyway.
+    await requestGranted(idp, admin, {
+      subject: chats.agent,
+      object: { type: "connection", connectionId },
+      actions: ["list_issues"],
+      binding: "THEIRS",
+    });
+    const db = connectDb();
+    // Its list due again: a gate that read its tools' classes would ask
+    // its server for them.
+    await db
+      .prepare("UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    const listRead = async () =>
+      await db
+        .prepare(
+          "SELECT tool_list_read_at AS readAt, tool_list_tried_at AS triedAt FROM connections WHERE id = ?"
+        )
+        .bind(connectionId)
+        .first();
+    const before = await listRead();
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+    await db
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    await chat.ask("And now?");
+
+    const answers = await codeResults(chats.stub, chat.chat.id);
+    const events = await allEvents();
+    const notTheirs = connectErrors.create("connect.not_owner").message;
+    expect({
+      answers: answers.map(({ text }) => text),
+      listRead: await listRead(),
+      reachedConnect: events.filter(
+        ({ action, target }) =>
+          action === "connection.call" && target?.id === connectionId
+      ),
+    }).toStrictEqual({
+      answers: [returnedText(notTheirs), returnedText(notTheirs)],
+      listRead: before,
+      reachedConnect: [],
+    });
+  });
+
   it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
     const id = await linear();
     const admin = await signedInApi(idp, "admin");
@@ -653,6 +720,40 @@ describe("a connector made from a URL", slow, () => {
       reachedConnect: [],
     });
     expect(after).toContain("ENG-");
+  });
+
+  it("shared, is never asked by an App for a tool Grasp never runs, whatever its grant names", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const builder = await signedInApi(idp, "builder");
+    const connectionId = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    const { id: appId } = await builder.api.apps.create({
+      name: `Issues ${crypto.randomUUID()}`,
+    });
+    const app = { type: "app" as const, appId };
+    const { id: asked } = await builder.api.permissions.request({
+      subject: app,
+      object: { type: "connection", connectionId },
+      actions: ["delete_issue"],
+      binding: "LINEAR",
+    });
+    await grantReviewed(admin.api, asked);
+    const held = await envOf(actingFor(app, builder.userId));
+
+    const deleted = await outcome(
+      connectionIn(held, "LINEAR")?.call("delete_issue", { id: "ENG-1" }) ??
+        Promise.reject(new Error("No binding"))
+    );
+
+    const events = await allEvents();
+    expect({
+      deleted,
+      reachedConnect: events.filter(
+        ({ action, target }) =>
+          action === "connection.call" && target?.id === connectionId
+      ),
+    }).toStrictEqual({ deleted: "connect.never", reachedConnect: [] });
   });
 
   it("shared, tells the chat of someone outside its audience that it exists and why it can't be used, by its name and provider alone", async () => {

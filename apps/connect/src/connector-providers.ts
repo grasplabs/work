@@ -648,17 +648,18 @@ export const networkAddressOf = (mcp: McpManifest): string | undefined =>
 export const maxListedTools = 500;
 
 /**
- * Whether the server at `url` lists its tools for `key` in `header`,
- * asked the connection's way out (`send`). Throws
- * `connect.server_unsupported` for a server that speaks no protocol
- * version connect does: no key would help.
+ * How the server at `url` answers a list of its tools for `key` in
+ * `header`, asked the connection's way out (`send`): `listed`, `refused`
+ * (an HTTP 401: a key it doesn't take), or `failed` for any other
+ * failure of the server's. Throws `connect.server_unsupported` for a
+ * server that speaks no protocol version connect does: no key would help.
  */
-const keyWorks = async (
+export const keyListAnswer = async (
   url: string,
   header: string,
   key: string,
   send: Outbound
-): Promise<boolean> => {
+): Promise<"listed" | "refused" | "failed"> => {
   const server = modernMcpServer(url, async (request) => {
     const headers = new Headers(request.headers);
     headers.set(header, key);
@@ -666,13 +667,13 @@ const keyWorks = async (
   });
   try {
     await server.list(maxListedTools);
-    return true;
+    return "listed";
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
     }
     if (error instanceof McpError) {
-      return false;
+      return error.status === 401 ? "refused" : "failed";
     }
     throw error;
   } finally {
@@ -702,7 +703,9 @@ const providerOf = async (
       connector: serverOf(row),
       credential: (key) => ({ header, value: key }),
       account: async (key, owner, send) =>
-        (await keyWorks(row.url, header, key, send)) ? ownAccount(owner) : null,
+        (await keyListAnswer(row.url, header, key, send)) === "listed"
+          ? ownAccount(owner)
+          : null,
       companyNetwork: networkAddressOf(mcp),
     };
   }
