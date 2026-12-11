@@ -178,6 +178,17 @@ const refusalOf = (error: unknown): Refused => {
   };
 };
 
+/** Returned when a call lands after the page left the interview. */
+const leftRefusal = (): Refused => ({
+  refused: true,
+  why: "refused",
+  code: null,
+  message: t({
+    message: "This page left the interview. Load it again to go on.",
+    context: "the interview",
+  }),
+});
+
 /**
  * `call` on the interview, on the connection core has now: its answer, or
  * why not; refused once the page left the interview (`leaveInterview`).
@@ -187,18 +198,13 @@ const called = async <T>(
 ): Promise<T | Refused> => {
   const here = reach;
   if (here === null) {
-    return {
-      refused: true,
-      why: "refused",
-      code: null,
-      message: t({
-        message: "This page left the interview. Load it again to go on.",
-        context: "the interview",
-      }),
-    };
+    return leftRefusal();
   }
   try {
     const api = await here.core.api();
+    if (reach !== here) {
+      return leftRefusal();
+    }
     const interview = await interviewOn(here, api);
     return await withTimeout(call(interview), callTimeoutMs);
   } catch (error) {

@@ -23,9 +23,14 @@ export const interviewLeavePath = "/api/interviews/leave";
 export const interviewLeaveMaxBytes = 64 * 1024;
 
 /** A farewell: its last save, and the pass of the live conversation it left. */
-export const interviewLeaveSchema = z.strictObject({
-  link: interviewSecretSchema.optional(),
-  save: interviewSaveSchema.optional(),
-  pass: voicePassSchema.optional(),
-});
+export const interviewLeaveSchema = z
+  .strictObject({
+    link: interviewSecretSchema.optional(),
+    save: interviewSaveSchema.optional(),
+    pass: voicePassSchema.optional(),
+  })
+  .refine(
+    ({ save, pass }) => save !== undefined || pass !== undefined,
+    "A farewell carries a save, a voice pass, or both."
+  );
 export type InterviewLeave = z.input<typeof interviewLeaveSchema>;

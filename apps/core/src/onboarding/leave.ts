@@ -60,14 +60,18 @@ export const leaveResponse = async (
     pass === undefined ? undefined : interview.closeVoice(pass),
     save === undefined ? undefined : interview.save(save),
   ]);
+  let refusal: ReturnType<typeof interviewErrors.codeOf>;
   for (const result of done) {
     if (result.status === "rejected") {
       const code = interviewErrors.codeOf(result.reason);
       if (code === undefined) {
         throw result.reason;
       }
-      return interviewRefusal(code, requestId);
+      refusal ??= code;
     }
+  }
+  if (refusal !== undefined) {
+    return interviewRefusal(refusal, requestId);
   }
   return new Response(null, { status: 204, headers: interviewHeaders });
 };

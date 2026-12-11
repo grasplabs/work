@@ -799,6 +799,7 @@ describe("someone's own interview", () => {
       elsewhere: await leave(me, last, "https://elsewhere.example"),
       nobody: await leave(undefined, last),
       admin: await leave(admin, last),
+      empty: await leave(undefined, {}),
       unread: await leave(me, "{"),
       tooLong: await leave(me, {
         save: {
@@ -821,6 +822,7 @@ describe("someone's own interview", () => {
         elsewhere: { status: 403, code: "request.forbidden", kept: true },
         nobody: { status: 401, code: "interview.sign_in", kept: true },
         admin: { status: 404, code: "interview.not_found", kept: true },
+        empty: { status: 400, code: "interview.invalid", kept: true },
         unread: { status: 400, code: "interview.invalid", kept: true },
         tooLong: { status: 400, code: "interview.invalid", kept: true },
       },

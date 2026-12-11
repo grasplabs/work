@@ -799,6 +799,8 @@ interface Warm {
   /** When it was asked for, on the page's clock. */
   at: number;
   opened: Promise<VoiceSessionJoin | null>;
+  /** Once `opened` settles with a join, returns its pass so `pagehide` can send the farewell synchronously. */
+  pass: () => string | undefined;
 }
 
 /** How long an opening asked ahead is taken, in ms: well inside the token's few minutes. */
@@ -877,6 +879,11 @@ const leaveWarmLive = (): void => {
     return;
   }
   letGoOnce = true;
+  const resolved = left.pass();
+  if (resolved !== undefined) {
+    farewell({ pass: resolved });
+    return;
+  }
   void (async () => {
     const opened = await left.opened;
     if (opened !== null) {
@@ -908,16 +915,26 @@ export const warmLive = (request: OpenRequest, textOnly = false): void => {
   if (letGoOnce) {
     return;
   }
+  let pass: string | undefined;
   const opened = (async (): Promise<VoiceSessionJoin | null> => {
     try {
       const answer = await openVoice({ ...request, textOnly });
       // A refusal is asked again as the page joins: it may not stand by then.
-      return isRefused(answer) ? null : answer;
+      if (isRefused(answer)) {
+        return null;
+      }
+      ({ pass } = answer);
+      return answer;
     } catch {
       return null;
     }
   })();
-  warm = { key, at: performance.now(), opened };
+  warm = {
+    key,
+    at: performance.now(),
+    opened,
+    pass: () => pass,
+  };
   // Its code too, as it will be needed.
   warmAgent();
   // The page goes before it is taken: core is told, as the page goes.
