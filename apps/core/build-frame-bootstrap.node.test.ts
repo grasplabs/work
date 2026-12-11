@@ -17,4 +17,20 @@ describe("the frame's bootstrap", () => {
       modular: /^\s*(?:import|export)\b/mu.test(text),
     }).toStrictEqual({ opens: true, closes: true, modular: false });
   });
+
+  it("enters by nothing another frame of the App's address could replace: no fetch, no promise's then read, no global Error", async () => {
+    const text = await bundleFrameBootstrap();
+
+    expect({
+      promise: text.match(/\bPromise\b[\w.]*/gu),
+      fetches: /\bfetch\b/u.test(text),
+      thens: /\.then\(/u.test(text),
+      errors: /\bnew Error\(/u.test(text),
+    }).toStrictEqual({
+      promise: ["Promise.prototype.then"],
+      fetches: false,
+      thens: false,
+      errors: false,
+    });
+  });
 });

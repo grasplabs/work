@@ -504,7 +504,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         status: opened.status,
         cookie: opened.headers.get("set-cookie"),
         entered: /"entered":true/u.test(page),
-        wipes: page.includes("indexedDB.databases()"),
+        wipes: page.includes("IDBFactory.prototype"),
       },
       withCode: withCode.status,
       fromElsewhere: fromElsewhere.status,

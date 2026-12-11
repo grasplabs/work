@@ -206,6 +206,54 @@ describe("the name a file an App's page made itself is saved under", () => {
     ]);
   });
 
+  it("reads the extension Windows saves, past trailing dots and spaces", () => {
+    expect([
+      madeFileNameOf("setup.exe."),
+      madeFileNameOf("invoice.html..."),
+      madeFileNameOf("payload.bat. ."),
+      madeFileNameOf("setup.exe \t"),
+    ]).toStrictEqual([
+      "setup.exe.txt",
+      "invoice.html.txt",
+      "payload.bat.txt",
+      "setup.exe.txt",
+    ]);
+  });
+
+  it("starts with no dot behind a space, and names nothing but dots and spaces download", () => {
+    expect([
+      madeFileNameOf(". .bashrc"),
+      madeFileNameOf(". ."),
+      madeFileNameOf(" .. "),
+    ]).toStrictEqual(["bashrc", "download", "download"]);
+  });
+
+  it("ends in .txt where a browser or a desktop opens it as a page or a link", () => {
+    expect([
+      madeFileNameOf("feed.xml"),
+      madeFileNameOf("style.XSL"),
+      madeFileNameOf("site.url"),
+      madeFileNameOf("site.webloc"),
+      madeFileNameOf("app.desktop"),
+    ]).toStrictEqual([
+      "feed.xml.txt",
+      "style.XSL.txt",
+      "site.url.txt",
+      "site.webloc.txt",
+      "app.desktop.txt",
+    ]);
+  });
+
+  it("reads the extension after the cut leaves a trailing space", () => {
+    // Cut to `aaaa.exe `, which saves as `aaaa.exe`.
+    const long = `${"a".repeat(fileLimits.nameLength - 5)}.exe x`;
+    const cut = madeFileNameOf(long);
+    expect({
+      length: cut.length <= fileLimits.nameLength,
+      text: cut.endsWith(".txt"),
+    }).toStrictEqual({ length: true, text: true });
+  });
+
   it("is cut to a file name's length before its extension is read", () => {
     const long = `${"a".repeat(fileLimits.nameLength - 4)}.exe.csv`;
     const cut = madeFileNameOf(long);

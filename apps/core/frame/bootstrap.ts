@@ -13,7 +13,7 @@ import {
   pictureMoment,
 } from "@grasp-os/shared/page-frame-names";
 
-/* oxlint-disable typescript/unbound-method, typescript/prefer-for-of, eslint/prefer-destructuring, typescript/promise-function-async -- every browser method is taken unbound as this script starts and called through the `apply` taken then, arrays are read by index, and promises go on by the `then` taken then (`after`), never `await`: a method, `Function.prototype.call`, an array's iterator and a promise's `then` are the page's, or another frame's of this address, to replace by then (see the top) */
+/* oxlint-disable typescript/unbound-method, typescript/prefer-for-of, eslint/prefer-destructuring -- every browser method is taken unbound as this script starts and called through the `apply` taken then, arrays are read by index, and promises go on by the `then` taken then (`onSettled`), never `await`: a method, `Function.prototype.call`, an array's iterator and a promise's `then` are the page's, or another frame's of this address, to replace by then (see the top) */
 
 // The script that starts an App's page in its frame, before any code of
 // the page's (core's page-frame.ts serves it, inline, in every frame's
@@ -443,17 +443,32 @@ const loose = <Result>(
 // oxlint-disable-next-line promise/spec-only -- `then` itself, the standard's own
 const promiseThen = Promise.prototype.then;
 /**
- * `promise.then(fulfilled, rejected)`, by the browser's own `then`, taken
- * as this script starts, never one read off the promise then.
+ * Calls `fulfilled` with what `promise` fulfils with, or `rejected` with
+ * why it rejects, by the browser's own `then`, taken as this script
+ * starts. Nothing of `Promise`'s is read on the way: with an own
+ * `constructor` of nothing on `promise`, `then` makes the promise it
+ * answers as `Promise` itself, not as `Promise[Symbol.species]` or
+ * `Promise.prototype.constructor`, which another frame of this address
+ * could have replaced; and as neither callback answers anything, that
+ * promise settles without reading a `then` of anything either. A promise
+ * the browser resolved with an object read that object's `then` already
+ * (`posted` takes none so).
  */
-const after = <Value, Result>(
+const onSettled = <Value>(
   promise: Promise<Value>,
-  fulfilled: (value: Value) => Result | PromiseLike<Result>,
-  rejected?: (reason: unknown) => Result | PromiseLike<Result>
-): Promise<Result> =>
-  // SAFETY: Promise.prototype.then on `promise`, as `promise.then` is typed.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  apply(promiseThen, promise, [fulfilled, rejected]) as Promise<Result>;
+  fulfilled: (value: Value) => void,
+  rejected: (reason: unknown) => void
+): void => {
+  define(promise, "constructor", { __proto__: null, value: undefined });
+  apply(promiseThen, promise, [
+    (value: Value): void => {
+      fulfilled(value);
+    },
+    (reason: unknown): void => {
+      rejected(reason);
+    },
+  ]);
+};
 
 for (const name of pagePeerInterfaces) {
   lock(window, name, { value: undefined, writable: false });
@@ -987,7 +1002,9 @@ lock(Document.prototype, "execCommand", {
     if (lower === "inserthtml") {
       return refuse();
     }
-    if (lower === "paste") {
+    // `paste`, and WebKit's and Chromium's `pasteAndMatchStyle`,
+    // `pasteAsPlainText` and `pasteAsQuotation`.
+    if (apply(startsWith, lower, ["paste"])) {
       return false;
     }
     if ((lower === "copy" || lower === "cut") && !actingHere()) {
@@ -1038,8 +1055,13 @@ lock(URL, "createObjectURL", {
 });
 lock(URL, "revokeObjectURL", {
   writable: false,
-  value: function value(this: unknown, address: unknown): void {
-    const text = toText(address);
+  value: function value(this: unknown, ...address: [unknown?]): void {
+    if (address.length === 0) {
+      // Called with nothing, refused as the browser refuses it.
+      apply(loose(revokeObjectURL), Addresses, []);
+      return;
+    }
+    const text = toText(address[0]);
     apply(revokeObjectURL, Addresses, [text]);
     apply(drop, made, [madeKey(text)]);
   },
@@ -1095,6 +1117,8 @@ const { click } = HTMLElement.prototype;
 const post = MessagePort.prototype.postMessage;
 const startPort = MessagePort.prototype.start;
 const Channel = MessageChannel;
+const port1Of = getterOf(MessageChannel.prototype, "port1");
+const port2Of = getterOf(MessageChannel.prototype, "port2");
 const dataOf: (self: unknown) => unknown = getterOf(
   MessageEvent.prototype,
   "data"
@@ -1112,7 +1136,9 @@ let waiting: {
   readonly download: Download;
   readonly event: Event | null;
 } | null = null;
-const { port1: saveLater, port2: savedLater } = new Channel();
+const saveChannel = new Channel();
+const saveLater = port1Of(saveChannel);
+const savedLater = port2Of(saveChannel);
 apply(listen, savedLater, [
   "message",
   () => {
@@ -1184,7 +1210,6 @@ const callAny = (
     }
   }
 };
-const { slice } = String.prototype;
 const decode = decodeURIComponent;
 /** The part of the document `name` names: by id, else an `a` by name. */
 const partNamed = (name: string): Node | null => {
@@ -1217,7 +1242,7 @@ apply(listen, window, [
     ) {
       return;
     }
-    const fragment = apply(slice, href, [1]);
+    const fragment = apply(cutText, href, [1]);
     let decoded = fragment;
     try {
       decoded = decode(fragment);
@@ -1366,12 +1391,13 @@ if (clipboard !== undefined) {
     writable: false,
     value: async function value(
       this: Clipboard,
-      items: ClipboardItems
+      ...items: [unknown?]
     ): Promise<void> {
       if (!actingHere()) {
         throw unasked();
       }
-      await apply(write, this, [items]);
+      // Called with nothing, refused as the browser refuses it.
+      await apply(loose(write), this, items.length === 0 ? [] : [items[0]]);
     },
   });
 }
@@ -1418,59 +1444,188 @@ const opened = new URL(location.href);
 opened.searchParams.delete("code");
 history.replaceState(null, "", opened.href);
 
-/** Runs `part`, its throw a rejection. */
-const attempt = async (part: () => Promise<void> | void): Promise<void> => {
-  await part();
+/** The browser's own getter of the window's `name`, taken now. */
+const windowGetterOf = <Name extends keyof Window & string>(
+  name: Name
+): ((self: Window) => Window[Name] | undefined) => {
+  const get = (describe(window, name) ?? describe(Window.prototype, name))?.get;
+  return (self) =>
+    // SAFETY: the browser's own getter of `name` answers what `Window` declares.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    get === undefined ? undefined : (apply(get, self, []) as Window[Name]);
 };
+// What `forgetStorage` forgets by, taken now. `caches`, `navigator.storage`
+// and their interfaces are a secure context's alone.
+const localStorageOf = windowGetterOf("localStorage");
+const sessionStorageOf = windowGetterOf("sessionStorage");
+const indexedDbOf = windowGetterOf("indexedDB");
+const cachesOf = windowGetterOf("caches");
+const navigatorOf = windowGetterOf("navigator");
+const clearStorage = Storage.prototype.clear;
+const { databases, deleteDatabase } = IDBFactory.prototype;
+const cacheStorage =
+  "CacheStorage" in window ? CacheStorage.prototype : undefined;
+const cacheKeys = cacheStorage?.keys;
+const cacheDelete = cacheStorage?.delete;
+const storageManagerOf = describe(Navigator.prototype, "storage")?.get;
+const getDirectory =
+  "StorageManager" in window
+    ? StorageManager.prototype.getDirectory
+    : undefined;
+const directory =
+  "FileSystemDirectoryHandle" in window
+    ? FileSystemDirectoryHandle.prototype
+    : undefined;
+const directoryKeys = directory?.keys;
+const removeEntry = directory?.removeEntry;
 
 /**
  * Forgets what this document's origin kept in this browser (its storage
  * of every kind but cookies, which script can't reach here: app-hosts.ts)
- * and settles once it has, each part whether or not the rest could: an
- * App's address before a session not its own runs there (`entering`).
+ * and calls `forgot` once it has, each part whether or not the rest
+ * could: an App's address before a session not its own runs there
+ * (`entering`). By what this script took as it started, arrays read by
+ * index, and promises followed by `onSettled`: another frame of this
+ * address beside it can't keep a part from being tried, nor end the wait
+ * early. What a browser's promise resolves with (a list of databases or
+ * caches, the storage's root and its iterator's next name) had its `then`
+ * read, and the iterator's `next` is read as it is made, its prototype
+ * having no name to take it by as this script starts: what they answer
+ * is the address's own, which such a frame reads itself anyway.
  */
-const forgetStorage = async (): Promise<void> => {
-  await Promise.allSettled([
-    attempt(() => {
-      localStorage.clear();
-    }),
-    attempt(() => {
-      sessionStorage.clear();
-    }),
-    attempt(async () => {
-      const databases = await indexedDB.databases();
-      // Each deletion settles once it is done, refused or blocked by
-      // another tab's open connection (which it then waits out).
-      await Promise.allSettled(
-        databases.map(
-          async ({ name }) =>
-            // oxlint-disable-next-line promise/avoid-new -- IndexedDB's request has no promise of its own
-            await new Promise((resolve) => {
-              if (name === undefined) {
-                resolve(null);
+const forgetStorage = (forgot: () => void): void => {
+  // The parts not settled yet, this call's own among them till its end.
+  let left = 1;
+  const settled = (): void => {
+    left -= 1;
+    if (left === 0) {
+      forgot();
+    }
+  };
+  /** Tries `forget`, which calls `done` once it settled; its throw settles it. */
+  const part = (forget: (done: () => void) => void): void => {
+    left += 1;
+    let over = false;
+    const done = (): void => {
+      if (!over) {
+        over = true;
+        settled();
+      }
+    };
+    try {
+      forget(done);
+    } catch {
+      done();
+    }
+  };
+  part((done) => {
+    apply(clearStorage, localStorageOf(window), []);
+    done();
+  });
+  part((done) => {
+    apply(clearStorage, sessionStorageOf(window), []);
+    done();
+  });
+  part((done) => {
+    const factory = indexedDbOf(window);
+    if (factory === undefined) {
+      done();
+      return;
+    }
+    onSettled(
+      apply(databases, factory, []),
+      (found) => {
+        for (let at = 0; at < found.length; at += 1) {
+          const name = found[at]?.name;
+          if (name !== undefined) {
+            // Settles once it is done, refused or blocked by another tab's
+            // open connection (which it then waits out).
+            part((deleted) => {
+              const deleting = apply(deleteDatabase, factory, [name]);
+              apply(listen, deleting, ["success", deleted]);
+              apply(listen, deleting, ["error", deleted]);
+              apply(listen, deleting, ["blocked", deleted]);
+            });
+          }
+        }
+        done();
+      },
+      done
+    );
+  });
+  part((done) => {
+    const storage = cachesOf(window);
+    if (
+      storage === undefined ||
+      cacheKeys === undefined ||
+      cacheDelete === undefined
+    ) {
+      done();
+      return;
+    }
+    onSettled(
+      apply(cacheKeys, storage, []),
+      (names) => {
+        for (let at = 0; at < names.length; at += 1) {
+          const name = names[at];
+          if (name !== undefined) {
+            part((deleted) => {
+              onSettled(apply(cacheDelete, storage, [name]), deleted, deleted);
+            });
+          }
+        }
+        done();
+      },
+      done
+    );
+  });
+  part((done) => {
+    const navigation = navigatorOf(window);
+    if (
+      storageManagerOf === undefined ||
+      getDirectory === undefined ||
+      directoryKeys === undefined ||
+      removeEntry === undefined ||
+      navigation === undefined
+    ) {
+      done();
+      return;
+    }
+    // SAFETY: the browser's own getter of `storage` answers its manager.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const manager = apply(storageManagerOf, navigation, []) as StorageManager;
+    onSettled(
+      apply(getDirectory, manager, []),
+      (root) => {
+        const names = apply(directoryKeys, root, []);
+        const { next } = names;
+        // One entry after another, each gone before the next is asked.
+        const removeNext = (): void => {
+          onSettled(
+            apply(next, names, []),
+            (result) => {
+              if (result.done === true) {
+                done();
                 return;
               }
-              const deleting = indexedDB.deleteDatabase(name);
-              deleting.addEventListener("success", resolve);
-              deleting.addEventListener("error", resolve);
-              deleting.addEventListener("blocked", resolve);
-            })
-        )
-      );
-    }),
-    attempt(async () => {
-      for (const name of await caches.keys()) {
-        // oxlint-disable-next-line no-await-in-loop -- one after another
-        await caches.delete(name);
-      }
-    }),
-    attempt(async () => {
-      const root = await navigator.storage.getDirectory();
-      for await (const name of root.keys()) {
-        await root.removeEntry(name, { recursive: true });
-      }
-    }),
-  ]);
+              onSettled(
+                apply(loose(removeEntry), root, [
+                  result.value,
+                  { __proto__: null, recursive: true },
+                ]),
+                removeNext,
+                removeNext
+              );
+            },
+            done
+          );
+        };
+        removeNext();
+      },
+      done
+    );
+  });
+  settled();
 };
 
 /** Whether `value` is the kit's page runtime, as `import()` loads it. */
@@ -1489,13 +1644,18 @@ const run = (bundle: Framing): void => {
   // What the entry uses, taken before any code of the page's runs: none of
   // it read through a prototype the page's code could fill, nor one
   // another frame of this address beside it on the page could, which
-  // reaches this window. So no `await`, which reads a promise's `then`,
-  // no iterator, and objects with no prototype, which `fetch` and
-  // `JSON.stringify` read no `toJSON` or field of the page's from.
-  const send = loose(fetch);
-  const okOf = getterOf(Response.prototype, "ok");
-  const toJson = Response.prototype.json;
-  const { stringify } = JSON;
+  // reaches this window. So no `await` and no promise resolved with an
+  // object, each of which reads a `then` (the request is an
+  // `XMLHttpRequest`, heard by its events, as `fetch` and `json()` resolve
+  // theirs with the answer, the seal in it), no iterator, `in` or field
+  // that isn't the object's own, and objects with no prototype, which
+  // `JSON.stringify` reads no `toJSON` or field of the page's from.
+  const Asking = XMLHttpRequest;
+  const openAsking = loose(XMLHttpRequest.prototype.open);
+  const { setRequestHeader, send } = XMLHttpRequest.prototype;
+  const statusOf = getterOf(XMLHttpRequest.prototype, "status");
+  const answerOf = getterOf(XMLHttpRequest.prototype, "responseText");
+  const { parse, stringify } = JSON;
   const headOf = getterOf(Document.prototype, "head");
   const appendChild = loose(Node.prototype.appendChild);
   const removeElement = Element.prototype.remove;
@@ -1536,24 +1696,39 @@ const run = (bundle: Framing): void => {
       // No storage of the tab's: nothing kept in it to forget.
     }
   };
-  const posted = (address: string, body: object): Promise<unknown> =>
-    after(
-      apply(send, window, [
-        address,
-        {
-          __proto__: null,
-          method: "POST",
-          headers: { __proto__: null, "content-type": "application/json" },
-          body: apply(stringify, JSON, [body]),
-        },
-      ]),
-      (answer): Promise<unknown> => {
-        if (!okOf(answer)) {
-          throw new Error("The page's frame wasn't let in.");
+  /**
+   * Posts `body` to `address`, then calls `answered` with what an answer
+   * of success holds, or `refused` for any other answer, or none.
+   */
+  const posted = (
+    address: string,
+    body: object,
+    answered: (answer: unknown) => void,
+    refused: () => void
+  ): void => {
+    const asking = new Asking();
+    apply(listen, asking, [
+      "loadend",
+      () => {
+        const status = statusOf(asking);
+        if (status < 200 || status > 299) {
+          refused();
+          return;
         }
-        return apply(toJson, answer, []);
-      }
-    );
+        let answer: unknown = null;
+        try {
+          answer = apply(parse, JSON, [answerOf(asking)]);
+        } catch {
+          refused();
+          return;
+        }
+        answered(answer);
+      },
+    ]);
+    apply(openAsking, asking, ["POST", address]);
+    apply(setRequestHeader, asking, ["content-type", "application/json"]);
+    apply(send, asking, [apply(stringify, JSON, [body])]);
+  };
   /** Adds `node` to the document's head, or nothing without one. */
   const toHead = (node: Node): void => {
     const head = headOf(document);
@@ -1586,31 +1761,41 @@ const run = (bundle: Framing): void => {
   // for the cookie. Then the build's own modules are asked for at once, as
   // the document's links ask for the kit's: only now, with the address's
   // cookie.
-  const entering = (key: string): Promise<void> => {
+  // Then `entered`, or `refused` where core doesn't let it in.
+  const entering = (
+    key: string,
+    entered: () => void,
+    refused: () => void
+  ): void => {
     if (bundle.entered) {
       markTab(!tabMarked());
       preloaded();
-      return Promise.resolve();
+      entered();
+      return;
     }
-    return after(
-      posted(pageEnterPath, { __proto__: null, key, binding: bundle.binding }),
+    posted(
+      pageEnterPath,
+      { __proto__: null, key, binding: bundle.binding },
       (answer) => {
-        const seal =
-          typeof answer === "object" && answer !== null && "seal" in answer
-            ? answer.seal
+        // The answer's own, never one of `Object.prototype`'s.
+        const seal: unknown =
+          typeof answer === "object" && answer !== null
+            ? describe(answer, "seal")?.value
             : undefined;
-        return after(forgetStorage(), () => {
+        forgetStorage(() => {
           markTab(true);
-          return after(
-            posted(pageEnteredPath, {
-              __proto__: null,
-              seal,
-              binding: bundle.binding,
-            }),
-            preloaded
+          posted(
+            pageEnteredPath,
+            { __proto__: null, seal, binding: bundle.binding },
+            () => {
+              preloaded();
+              entered();
+            },
+            refused
           );
         });
-      }
+      },
+      refused
     );
   };
   // The person's acts, on `port`: `true` for a trusted click of the
@@ -1624,7 +1809,9 @@ const run = (bundle: Framing): void => {
     // it is let go), or a message of this script's own channel, a task
     // later (a browser may run input before that message).
     let taken = false;
-    const { port1: taskEnd, port2: taskEnded } = new Channel();
+    const taskChannel = new Channel();
+    const taskEnd = port1Of(taskChannel);
+    const taskEnded = port2Of(taskChannel);
     apply(listen, taskEnded, [
       "message",
       () => {
@@ -1674,7 +1861,9 @@ const run = (bundle: Framing): void => {
   // drops every act before it: a save or a link asked long after its click
   // pays with no act.
   const relayed = (port: MessagePort, acting: boolean): MessagePort => {
-    const { port1, port2 } = new Channel();
+    const channel = new Channel();
+    const port1 = port1Of(channel);
+    const port2 = port2Of(channel);
     lock(port2, "postMessage", {
       value: (data: unknown) => {
         if (typeof data !== "string" && data !== null) {
@@ -1725,11 +1914,13 @@ const run = (bundle: Framing): void => {
     ports: readonly MessagePort[],
     pictured: boolean
   ): void => {
-    // By index: an array's iterator is another frame's to replace.
+    // By index: an array's iterator is another frame's to replace. And
+    // only an index it has: one past its end reads `Array.prototype`'s.
     const bridgePort = ports[0];
-    const picturePort = ports[1];
-    void after(
-      entering(key),
+    // A picture's port, or none: as left out (the runtime's default).
+    const picturePort = pictured ? ports[1] : undefined;
+    entering(
+      key,
       () => {
         // Only once let in: its packages' stylesheets, which it imports
         // from the App's directory, are served only to a frame let in.
@@ -1738,9 +1929,11 @@ const run = (bundle: Framing): void => {
           apply(createTextNode, document, [bundle.css]),
         ]);
         toHead(style);
-        return after(import(bundle.runtime), (runtime: unknown) =>
-          isRuntime(runtime) && bridgePort !== undefined
-            ? runtime.runPage(
+        onSettled(
+          import(bundle.runtime),
+          (runtime: unknown) => {
+            if (isRuntime(runtime) && bridgePort !== undefined) {
+              void runtime.runPage(
                 relayed(bridgePort, !pictured),
                 bundle.entry,
                 {
@@ -1750,11 +1943,14 @@ const run = (bundle: Framing): void => {
                   host: bundle.host,
                 },
                 bundle.build,
-                // A picture's port, or none: as left out (the runtime's
-                // default).
-                pictured ? picturePort : undefined
-              )
-            : undefined
+                picturePort
+              );
+            }
+          },
+          () => {
+            // No runtime: the page hears no render, and gives up on it
+            // after its time, as on any page that never renders.
+          }
         );
       },
       () => {
@@ -1841,10 +2037,9 @@ const run = (bundle: Framing): void => {
 // its locks in place, forgets what the address kept, says so, and runs
 // nothing else.
 if (told.forget === true) {
-  void (async () => {
-    await forgetStorage();
+  forgetStorage(() => {
     page.postMessage(pageFrameForgotten, told.host);
-  })();
+  });
 } else {
   run(told);
 }
