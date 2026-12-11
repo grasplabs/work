@@ -72,7 +72,7 @@ describe("builder backoff", () => {
     });
   });
 
-  it("backoffs an App past the builder's limit for seconds, and one the builder is down for a minute", async () => {
+  it("backs off an App past the builder's limit for seconds, and one the builder is down for a minute", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -109,7 +109,7 @@ describe("builder backoff", () => {
     });
   });
 
-  it("backoffs an App whose ask fails while another ask of it is answered, never letting go of a hold it didn't set", async () => {
+  it("backs off an App whose ask fails while another ask of it is answered, never letting go of a hold it didn't set", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -118,7 +118,7 @@ describe("builder backoff", () => {
     const { promise: failing, resolve: fail } = Promise.withResolvers<null>();
     const { promise: answering, resolve: answer } =
       Promise.withResolvers<null>();
-    // Both under way, neither holding: the first fails and backoffs, then
+    // Both under way, neither holding: the first fails and backs off, then
     // the second is answered, which lets go of no hold of its own.
     const first = outcomeOf(backoffs, "app", async () => {
       await failing;
