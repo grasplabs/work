@@ -1,3 +1,5 @@
+import { toolReaches } from "@grasp-os/shared/connect";
+import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, test } from "vite-plus/test";
 
 import googleWorkspace from "../../../connectors/google-workspace/src/index.ts";
@@ -37,6 +39,30 @@ const text = (more: Schema = {}): Schema => ({
   ...more,
 });
 
+/** An array of `items`. */
+const list = (items: Schema, more: Schema = {}): Schema => ({
+  type: "array",
+  items,
+  ...more,
+});
+
+/** A map of `value`: an object of any keys, each of one schema. */
+const map = (value: Schema): Schema => ({
+  type: "object",
+  additionalProperties: value,
+});
+
+const nothing: Schema = { type: "null" };
+
+const number: Schema = { type: "number" };
+
+/** An object told apart by its `kind`, with the one other property `field`. */
+const tagged = (kind: string, field: string, value: Schema = text()): Schema =>
+  object({ kind: { type: "string", const: kind }, [field]: value }, [
+    "kind",
+    field,
+  ]);
+
 /** A recorded action: a read of the person's own, taking and answering `{}`. */
 const action = (more: Partial<RecordedAction> = {}): RecordedAction => ({
   tool: "items.list",
@@ -56,6 +82,14 @@ const contract = (
   more: Partial<RecordedAction> = {},
   major = 1
 ): RecordedContract => ({ major, actions: { list: action(more) } });
+
+/** A contract of `list` taking `{ v }`, `v` required. */
+const takes = (v: Schema): RecordedContract =>
+  contract({ input: object({ v }, ["v"]) });
+
+/** A contract of `list` answering `{ v }`, `v` required. */
+const answers = (v: Schema): RecordedContract =>
+  contract({ output: object({ v }, ["v"]) });
 
 /** Whether a binding can read `schema`. */
 const readable = (schema: Schema): boolean =>
@@ -341,63 +375,291 @@ const rows: readonly Row[] = [
   },
   {
     name: "a union reordered",
-    a: contract({
-      output: object({ v: { anyOf: [text(), { type: "number" }] } }, ["v"]),
+    a: answers({ anyOf: [text(), number] }),
+    b: answers({ anyOf: [number, text()] }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "a union holding a pattern reordered",
+    a: takes({ anyOf: [text({ pattern: "^a" }), number] }),
+    b: takes({ anyOf: [number, text({ pattern: "^a" })] }),
+    forth: [],
+    back: [],
+  },
+  {
+    // Each member it took has its counterpart still: the one added takes
+    // only what no caller sent before.
+    name: "a union holding a pattern given another member",
+    a: takes({ anyOf: [text({ pattern: "^a" }), { type: "boolean" }] }),
+    b: takes({ anyOf: [text({ pattern: "^a" }), number, { type: "boolean" }] }),
+    forth: [],
+    back: [
+      "list input.v: takes less than it did",
+      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "a nullable object reordered while a pattern is added in it",
+    a: takes({ anyOf: [object({ id: text() }, ["id"]), nothing] }),
+    b: takes({
+      anyOf: [nothing, object({ id: text({ pattern: "^\\d+$" }) }, ["id"])],
     }),
-    b: contract({
-      output: object({ v: { anyOf: [{ type: "number" }, text()] } }, ["v"]),
+    forth: ["list input.v.id: must match a pattern it didn't have to"],
+    back: [],
+  },
+  {
+    name: "a nullable object reordered while a format in it is dropped",
+    a: answers({
+      anyOf: [object({ at: text({ format: "date-time" }) }, ["at"]), nothing],
+    }),
+    b: answers({ anyOf: [nothing, object({ at: text() }, ["at"])] }),
+    forth: ["list output.v.at: may no longer be in the format it promised"],
+    back: [],
+  },
+  {
+    name: "a nullable array reordered while a pattern is added to its items",
+    a: takes({ anyOf: [list(text()), nothing] }),
+    b: takes({ anyOf: [nothing, list(text({ pattern: "^a" }))] }),
+    forth: ["list input.v[]: must match a pattern it didn't have to"],
+    back: [],
+  },
+  {
+    name: "a nullable map reordered while a length is added to its values",
+    a: takes({ anyOf: [map(text()), nothing] }),
+    b: takes({ anyOf: [nothing, map(text({ minLength: 1 }))] }),
+    forth: ["list input.v{}: must be longer than it had to be"],
+    back: [],
+  },
+  {
+    name: "two objects of a union swapped while a pattern is added in one",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({
+      anyOf: [tagged("b", "y"), tagged("a", "x", text({ pattern: "^x" }))],
+    }),
+    forth: ["list input.v.x: must match a pattern it didn't have to"],
+    back: [],
+  },
+  {
+    name: "a nullable string written as a list of types or as a union",
+    a: takes({ type: ["string", "null"], pattern: "^a" }),
+    b: takes({ anyOf: [text({ pattern: "^a" }), nothing] }),
+    forth: [],
+    back: [],
+  },
+  {
+    // A string rule constrains strings alone: the number is no string.
+    name: "a string or number written as a list of types or as a union",
+    a: takes({ type: ["string", "number"], pattern: "^a" }),
+    b: takes({ anyOf: [text({ pattern: "^a" }), number] }),
+    forth: [],
+    back: [],
+  },
+  {
+    // A value of the first object fits either: the one that holds no
+    // more serves it.
+    name: "a union whose objects overlap, reordered",
+    a: takes({
+      anyOf: [
+        object({ x: text({ pattern: "^x" }) }, ["x"]),
+        object({ x: text({ pattern: "^x" }), y: text() }, ["x"]),
+      ],
+    }),
+    b: takes({
+      anyOf: [
+        object({ x: text({ pattern: "^x" }), y: text() }, ["x"]),
+        object({ x: text({ pattern: "^x" }) }, ["x"]),
+      ],
     }),
     forth: [],
     back: [],
   },
   {
-    // The annoying side, on purpose: a pattern in a union reordered is
-    // compared by position, and what doesn't line up is a break.
-    name: "a union holding a pattern reordered",
-    a: contract({
-      input: object(
-        { v: { anyOf: [text({ pattern: "^a" }), { type: "number" }] } },
-        ["v"]
-      ),
+    name: "a union's object answered alone, nullable, without an optional field",
+    a: answers({
+      anyOf: [object({ id: text(), name: text() }, ["id"]), text()],
     }),
-    b: contract({
-      input: object(
-        { v: { anyOf: [{ type: "number" }, text({ pattern: "^a" })] } },
-        ["v"]
-      ),
-    }),
-    forth: ["list input.v: must match a pattern it didn't have to"],
-    back: ["list input.v: must match a pattern it didn't have to"],
+    b: answers({ anyOf: [object({ id: text() }, ["id"]), nothing] }),
+    forth: [
+      "list output.v: may be null now",
+      "list output.v.name: isn't promised any more",
+    ],
+    back: ["list output.v: may answer what it didn't"],
   },
   {
-    name: "a union holding a pattern given another member",
-    a: contract({
-      input: object(
-        { v: { anyOf: [text({ pattern: "^a" }), { type: "boolean" }] } },
-        ["v"]
-      ),
-    }),
-    b: contract({
-      input: object(
-        {
-          v: {
-            anyOf: [
-              text({ pattern: "^a" }),
-              { type: "number" },
-              { type: "boolean" },
-            ],
-          },
-        },
-        ["v"]
-      ),
-    }),
+    // A pattern whose place has no counterpart of its shape: nothing of
+    // it can be proved, whatever the descriptors say.
+    name: "a string with a pattern answered as an object",
+    a: answers(text({ pattern: "^a" })),
+    b: answers(object({})),
     forth: [
-      "list input.v: has string rules in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
     ],
     back: [
-      "list input.v: takes less than it did",
-      "list input.v: has string rules in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
     ],
+  },
+  {
+    name: "an input object made a map",
+    a: takes(object({ id: text() }, ["id"])),
+    b: takes(map(text())),
+    forth: ["list input.v: takes less than it did"],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an output object made a map",
+    a: answers(object({ id: text() }, ["id"])),
+    b: answers(map(text())),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a map's values made nullable",
+    a: takes(map(text())),
+    b: takes(map({ type: ["string", "null"] })),
+    forth: [],
+    back: ["list input.v{}: no longer takes null"],
+  },
+  {
+    name: "a map's values retyped",
+    a: answers(map(text())),
+    b: answers(map(number)),
+    forth: ["list output.v{}: may answer what it didn't"],
+    back: ["list output.v{}: may answer what it didn't"],
+  },
+  {
+    name: "an optional field of a map's values no longer answered",
+    a: answers(map(object({ id: text(), name: text() }, ["id"]))),
+    b: answers(map(object({ id: text() }, ["id"]))),
+    forth: ["list output.v{}.name: isn't promised any more"],
+    back: [],
+  },
+  {
+    name: "an optional field of an array's items no longer answered",
+    a: answers(list(object({ id: text(), name: text() }, ["id"]))),
+    b: answers(list(object({ id: text() }, ["id"]))),
+    forth: ["list output.v[].name: isn't promised any more"],
+    back: [],
+  },
+  {
+    name: "an optional field of a union's object no longer answered",
+    a: answers({
+      anyOf: [object({ id: text(), name: text() }, ["id"]), text()],
+    }),
+    b: answers({ anyOf: [text(), object({ id: text() }, ["id"])] }),
+    forth: ["list output.v.name: isn't promised any more"],
+    back: [],
+  },
+  {
+    name: "two objects of an answer's union swapped",
+    a: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: answers({ anyOf: [tagged("b", "y"), tagged("a", "x")] }),
+    forth: [],
+    back: [],
+  },
+  {
+    // Two objects of the answer could each be what the one before became.
+    name: "an answer's object that two objects could have become",
+    a: answers({ anyOf: [object({ x: text(), n: text() }, ["x"]), text()] }),
+    b: answers({
+      anyOf: [
+        object({ x: text(), m: text() }, ["x"]),
+        object({ x: text(), n: text(), o: text() }, ["x"]),
+        text(),
+      ],
+    }),
+    forth: [
+      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+    ],
+    back: [
+      "list output.v.m: isn't promised any more",
+      "list output.v.o: isn't promised any more",
+    ],
+  },
+  {
+    name: "an answer's union given a member",
+    a: answers(text()),
+    b: answers({ anyOf: [text(), number] }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input minimum raised",
+    a: takes({ type: "integer", minimum: 0 }),
+    b: takes({ type: "integer", minimum: 1 }),
+    forth: ["list input.v: takes less than it did"],
+    back: [],
+  },
+  {
+    name: "an output maximum raised",
+    a: answers({ type: "integer", maximum: 10 }),
+    b: answers({ type: "integer", maximum: 20 }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input integer taken as any number",
+    a: takes({ type: "integer" }),
+    b: takes(number),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an input array given a fewest number of items",
+    a: takes(list(text())),
+    b: takes(list(text(), { minItems: 1 })),
+    forth: ["list input.v: takes less than it did"],
+    back: [],
+  },
+  {
+    name: "an output array's most items raised",
+    a: answers(list(text(), { maxItems: 10 })),
+    b: answers(list(text(), { maxItems: 20 })),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input constant changed",
+    a: takes({ type: "string", const: "a" }),
+    b: takes({ type: "string", const: "b" }),
+    forth: ["list input.v: takes less than it did"],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an output string answered as a constant",
+    a: answers(text()),
+    b: answers({ type: "string", const: "a" }),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a default and a schema's dialect changed, annotations alone",
+    a: takes({ type: "integer", default: 10 }),
+    b: contract({
+      input: {
+        ...object({ v: { type: "integer", default: 20 } }, ["v"]),
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+      },
+    }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an enum's values reordered",
+    a: takes({ enum: ["a", "b"] }),
+    b: takes({ type: "string", enum: ["b", "a"] }),
+    forth: [],
+    back: [],
+  },
+  {
+    // Core holds a permission's actions to the tool each runs.
+    name: "another tool run",
+    a: contract(),
+    b: contract({ tool: "items.search" }),
+    forth: ["list tool: runs another tool"],
+    back: ["list tool: runs another tool"],
   },
 ];
 
@@ -440,11 +702,69 @@ describe(contractBreaks, () => {
     for (let level = 0; level < 40; level += 1) {
       deep = object({ inner: deep });
     }
-    for (const input of [{ oneOf: [text()] }, deep]) {
+    const refused: Schema[] = [
+      { oneOf: [text()] },
+      { allOf: [text()] },
+      { not: text() },
+      text({ format: "uuid" }),
+      { type: "array", items: [text()] },
+      { type: "array", prefixItems: [text()], items: text() },
+    ];
+    for (const input of [...refused, deep]) {
       expect(breaks(contract({ input }), contract({ input }))).toStrictEqual([
         "list input: can't be read, so nothing of it can be proved",
       ]);
     }
+  });
+
+  test("a constraint checked at run time that the rule can't compare makes a schema unreadable to it", () => {
+    // Each is read by bindings and enforced on every call
+    // (contract-schema-check.ts), but neither its descriptor nor the
+    // string rules compared hold it: adding one would pass unseen.
+    const unseen: Schema[] = [
+      { anyOf: [number, nothing], minimum: 1 },
+      { anyOf: [number, nothing], type: "integer" },
+      { anyOf: [list(text()), nothing], minItems: 1 },
+      { anyOf: [text(), nothing], pattern: "^a" },
+      { enum: ["a", "b"], pattern: "^a" },
+      { enum: ["a", "b"], type: "number" },
+      { type: "integer", const: 1, minimum: 2 },
+      { type: "string", const: 1 },
+      list(text(), { minItems: 1.5 }),
+      list(text(), { maxItems: -1 }),
+      list({ anyOf: [number, nothing], minimum: 1 }),
+      map({ anyOf: [number, nothing], minimum: 1 }),
+    ];
+    for (const v of unseen) {
+      expect(readable(object({ v }, ["v"]))).toBeTruthy();
+      expect(breaks(takes(text()), takes(v))).toStrictEqual([
+        "list input: can't be read, so nothing of it can be proved",
+      ]);
+      expect(breaks(answers(v), answers(v))).toStrictEqual([
+        "list output: can't be read, so nothing of it can be proved",
+      ]);
+    }
+  });
+
+  test("a schema is compared as it was read, however its object answers again", () => {
+    // A getter answering one schema when read and another after: only the
+    // copy read is compared.
+    let reads = 0;
+    const shifting: Schema = { type: "object", required: ["id"] };
+    Object.defineProperty(shifting, "properties", {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return { id: reads === 1 ? text({ pattern: "^a" }) : text() };
+      },
+    });
+    shifting.additionalProperties = false;
+    expect(
+      breaks(contract({ input: object({ id: text() }, ["id"]) }), {
+        major: 1,
+        actions: { list: action({ input: shifting }) },
+      })
+    ).toStrictEqual(["list input.id: must match a pattern it didn't have to"]);
   });
 
   test("an answer's field left out, then answered as something else, breaks at the first step", () => {
@@ -547,20 +867,6 @@ describe(asksMore, () => {
       back: [],
     },
     {
-      name: "a reach widened",
-      a: {},
-      b: { reach: "company" },
-      forth: ["reaches more than it did"],
-      back: [],
-    },
-    {
-      name: "reaching others and reading conversations, either way",
-      a: { reach: "others" },
-      b: { reach: "conversations" },
-      forth: ["reaches more than it did"],
-      back: ["reaches more than it did"],
-    },
-    {
       name: "another input selecting the record",
       a: { resource: "fileId" },
       b: { resource: "driveId" },
@@ -590,5 +896,28 @@ describe(asksMore, () => {
   }[])("$name", ({ a, b, forth, back }) => {
     expect(asks(a, b)).toStrictEqual(forth);
     expect(asks(b, a)).toStrictEqual(back);
+  });
+
+  test("only a reach that is certainly within the one before asks nothing", () => {
+    // What a company's own keeps holds the person's own; no other reach
+    // is within another (shared/connect.ts).
+    const within = new Set(["own company"]);
+    for (const was of toolReaches) {
+      for (const now of toolReaches) {
+        expect(asks({ reach: was }, { reach: now })).toStrictEqual(
+          was === now || within.has(`${now} ${was}`)
+            ? []
+            : ["reaches what it didn't"]
+        );
+      }
+    }
+  });
+
+  test("mail rules no JSON text holds count as changed, not thrown", () => {
+    const cyclic: Record<string, Json> = {};
+    cyclic.self = cyclic;
+    expect(asks({}, { mail: cyclic })).toStrictEqual([
+      "is held to other mail rules",
+    ]);
   });
 });

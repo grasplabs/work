@@ -11,6 +11,7 @@ import {
 } from "../common/descriptor-change.ts";
 import { allowsNull } from "../common/schema-fields.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
+import { annotationKeywords } from "./contract-schema-check.ts";
 import { readContractSchema } from "./contract-schema.ts";
 
 // Whether a connector contract still serves the bindings made to it: the
@@ -21,22 +22,30 @@ import { readContractSchema } from "./contract-schema.ts";
 // selects its record, the mail rules it is held to) is no break: it is
 // the admin's to approve again (`asksMore`), never a new major.
 //
-// Each action is compared as a binding reads it: its JSON Schemas read as
-// value descriptors by the reader bindings use (contract-schema.ts), held
-// to the rule every callee is (common/descriptor-change.ts: it takes every
+// Each action is compared as a binding reads it: the tool it runs (core
+// holds a permission's actions to it), and its JSON Schemas read as value
+// descriptors by the reader bindings use (contract-schema.ts), held to the
+// rule every callee is (common/descriptor-change.ts: it takes every
 // argument it took and answers only what a caller reads), and the string
 // constraints a descriptor can't hold (`minLength`, `maxLength`,
-// `pattern`, `format`) compared where both schemas line up.
+// `pattern`, `format`) compared wherever a value of one schema stands in
+// the other.
 //
 // Threat model, written before the code, and what holds each:
 //
 // - A break read as compatible, the dangerous side: a binding approved for
 //   one shape keeps the same major while calls it makes are refused, or
-//   answers it reads change. Nothing passes unless proved: the descriptor
-//   rule is conservative (descriptor-assignable.ts), and every way the
-//   comparison can't go on is a break, never a pass: a schema that can't
-//   be read, an action gone, string constraints in a union whose members
-//   don't line up.
+//   answers it reads change, or it runs another tool. Nothing passes
+//   unless proved: the descriptor rule is conservative
+//   (descriptor-assignable.ts), and every way the comparison can't go on
+//   is a break, never a pass: a schema that can't be read, an action gone,
+//   string constraints or answer fields whose places don't line up.
+// - A constraint enforced on every call that the comparison can't see:
+//   the reader admits a few the descriptor drops (a `minimum` or a
+//   `type` beside `anyOf`, `enum` or `const`, an array's bounds that
+//   aren't counts), and the run-time check enforces them
+//   (contract-schema-check.ts). A schema holding one is read here as
+//   unreadable (`comparedInFull`), so it is a break.
 // - Changes that each serve while together they break: an answer's
 //   optional field left out, then answered again as something else. Each
 //   version is compared with the one before it alone, so an answer's
@@ -51,10 +60,12 @@ import { readContractSchema } from "./contract-schema.ts";
 //   union's members match in any order, and an action compared with
 //   itself has no break (tested on every native action a binding can read).
 // - Schemas that don't line up: a union reordered or its members changed,
-//   a property moved under another. Descriptors are compared
-//   structurally, so order doesn't matter there; string constraints are
-//   compared by place, and where places can't be matched while either
-//   side holds one, it is a break.
+//   a property moved under another, a nullable written as a list of types
+//   or as a union. Descriptors are compared structurally, so order doesn't
+//   matter there. String constraints and answer fields are compared by
+//   shape: each member is paired with the members of the other side that
+//   take its values, never by position, and where none does, or several do
+//   and none proves it, while either side holds one, it is a break.
 // - Keywords outside the allow-list (`$ref`, `oneOf`, `not`, a format it
 //   doesn't check, and the rest): the reader refuses the schema, so no
 //   binding can be made to the action, and a side that can't be read is a
@@ -63,9 +74,9 @@ import { readContractSchema } from "./contract-schema.ts";
 //   followed (`$ref` is refused), the reader bounds depth (32) and
 //   compiles each pattern once, a schema is read from its canonical JSON
 //   text, so a cycle or a depth past what that text can be written at
-//   makes it unreadable, and every walk here is over the parsed copy,
-//   bounded by the same depth. Size is the caller's to bound, as it
-//   bounds a manifest.
+//   makes it unreadable, and every walk here is over the copy parsed from
+//   that text, never the caller's object, bounded by the same depth. Size
+//   is the caller's to bound, as it bounds a manifest.
 
 /** One action of a contract, as compared: what a binding reads of it. */
 export interface RecordedAction {
@@ -98,8 +109,8 @@ export interface ContractBreak {
   /**
    * Where: `input` or `output` and the property path in it
    * (`input.end.dateTime`, `[]` for an array's items, `{}` for a map's
-   * values), what of the action itself (`answersFile`), or empty for the
-   * action as a whole.
+   * values), what of the action itself (`tool`, `answersFile`), or empty
+   * for the action as a whole.
    */
   readonly path: string;
   readonly why: string;
@@ -117,11 +128,14 @@ interface Found {
   readonly why: string;
 }
 
-/** A schema of an action, read: its descriptor, and its JSON. */
+/** A schema of an action, read: its descriptor, and the JSON it was read from. */
 interface ReadSide {
   readonly descriptor: ValueDescriptor;
   readonly schema: Json;
 }
+
+/** A schema as it is walked here. */
+type Schema = Readonly<Record<string, Json | undefined>>;
 
 /** The keywords a descriptor can't hold, compared by place. */
 const residualKeywords = [
@@ -143,10 +157,89 @@ const byCodeUnits = (a: string, b: string): number => {
 const isList = (value: Json | undefined): value is readonly Json[] =>
   Array.isArray(value);
 
+/** The JSON types a schema's `type` names: each of a list, or the one. */
+const typesOf = (type: Json | undefined): readonly Json[] =>
+  isList(type) ? type : [type ?? null];
+
+/** Each JSON type a constant may be of, and whether a value is of it. */
+const scalarTypes: Readonly<Record<string, (value: Json) => boolean>> = {
+  string: (value) => typeof value === "string",
+  number: (value) => typeof value === "number",
+  integer: (value) => typeof value === "number" && Number.isInteger(value),
+  boolean: (value) => typeof value === "boolean",
+  null: (value) => value === null,
+};
+
+/** Whether `type` admits `value`, as the run-time check reads it. */
+const typeAdmits = (type: Json | undefined, value: Json): boolean =>
+  typesOf(type).some(
+    (each) =>
+      typeof each === "string" &&
+      Object.hasOwn(scalarTypes, each) &&
+      scalarTypes[each]?.(value) === true
+  );
+
+/** Whether an array's bound is absent or a count, the one the reader reads. */
+const isCount = (value: Json | undefined): boolean =>
+  typeof value !== "number" || (Number.isSafeInteger(value) && value >= 0);
+
+/**
+ * Whether every constraint of `schema`, at every depth, is one this rule
+ * compares: one its descriptor holds, or a string rule on a typed schema.
+ * The reader admits a few more, which the run-time check enforces
+ * (contract-schema-check.ts) and the descriptor drops: any constraint
+ * beside `const` but a `type` that admits the constant, beside `enum` but
+ * a `type` that admits a string, and beside `anyOf` at all, and an
+ * array's `minItems` or `maxItems` that isn't a count. Only that is
+ * refused here; what the reader reads alone is left as it is.
+ */
+const comparedInFull = (schema: Json | undefined): boolean => {
+  if (!isRecord(schema)) {
+    return false;
+  }
+  const { anyOf, type, items, properties, additionalProperties } = schema;
+  const keywords = Object.keys(schema).filter(
+    (key) => !annotationKeywords.has(key)
+  );
+  const only = (...allowed: readonly string[]): boolean =>
+    keywords.every((key) => allowed.includes(key));
+  if (Object.hasOwn(schema, "const")) {
+    return (
+      only("const") ||
+      (only("const", "type") && typeAdmits(type, schema.const ?? null))
+    );
+  }
+  if (isList(schema.enum)) {
+    // Its values are strings, or the reader refuses it.
+    return only("enum") || (only("enum", "type") && typeAdmits(type, ""));
+  }
+  if (isList(anyOf)) {
+    return only("anyOf") && anyOf.every(comparedInFull);
+  }
+  const types = typesOf(type);
+  const arrayCompared =
+    !types.includes("array") ||
+    (isCount(schema.minItems) &&
+      isCount(schema.maxItems) &&
+      comparedInFull(items));
+  if (!types.includes("object")) {
+    return arrayCompared;
+  }
+  if (isRecord(additionalProperties)) {
+    return arrayCompared && comparedInFull(additionalProperties);
+  }
+  return (
+    arrayCompared &&
+    (!isRecord(properties) || Object.values(properties).every(comparedInFull))
+  );
+};
+
 /**
  * `schema` read as a binding reads it, or undefined when it can't be: a
  * keyword outside the allow-list, a reference, a depth past the reader's,
- * or a value no JSON text holds (a cycle).
+ * a value no JSON text holds (a cycle), or a constraint this rule can't
+ * compare (`comparedInFull`). What is kept is the copy parsed from the
+ * text that was read, never `schema` itself.
  */
 const readSide = (schema: Json): ReadSide | undefined => {
   let text: string;
@@ -159,7 +252,12 @@ const readSide = (schema: Json): ReadSide | undefined => {
   if (read === undefined) {
     return undefined;
   }
-  return { descriptor: read.schema.descriptor, schema };
+  // SAFETY: canonical JSON text parses to the JSON it was made of.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const parsed = JSON.parse(text) as Json;
+  return comparedInFull(parsed)
+    ? { descriptor: read.schema.descriptor, schema: parsed }
+    : undefined;
 };
 
 /** The words a broken side is described in. */
@@ -247,10 +345,7 @@ const located = (
 };
 
 /** A number a schema holds under `key`, if it holds one. */
-const numberAt = (
-  schema: Readonly<Record<string, Json | undefined>>,
-  key: string
-): number | undefined => {
+const numberAt = (schema: Schema, key: string): number | undefined => {
   const value = schema[key];
   return typeof value === "number" ? value : undefined;
 };
@@ -261,10 +356,7 @@ const numberAt = (
  * format is the same one or a break: no pattern is proved to contain
  * another.
  */
-const tightened = (
-  narrow: Readonly<Record<string, Json | undefined>>,
-  wide: Readonly<Record<string, Json | undefined>>
-): ResidualKeyword[] =>
+const tightened = (narrow: Schema, wide: Schema): ResidualKeyword[] =>
   residualKeywords.filter((keyword) => {
     if (keyword === "pattern" || keyword === "format") {
       return narrow[keyword] !== undefined && narrow[keyword] !== wide[keyword];
@@ -315,11 +407,56 @@ const residualWords: Readonly<
 };
 
 /**
- * The string constraints `narrow` holds tighter than `wide` at each place
- * both schemas have: a property both name, an array's items, a map's
- * values, and a union's members by position when both have as many.
- * Where a union doesn't line up and either side holds a constraint in it,
- * that is a break: nothing can be proved of it.
+ * The schemas a value of `schema` is one of: a union's members, at any
+ * depth, and a schema of several types as one schema of each, so members
+ * are paired by what they are, never by where they stand.
+ */
+const membersOf = (schema: Json | undefined): Schema[] => {
+  if (!isRecord(schema)) {
+    return [];
+  }
+  const { anyOf, type } = schema;
+  if (isList(anyOf)) {
+    return anyOf.flatMap(membersOf);
+  }
+  if (isList(type) && !Object.hasOwn(schema, "const") && !isList(schema.enum)) {
+    return type.map((each) => ({ ...schema, type: each }));
+  }
+  return [schema];
+};
+
+/** A member's descriptor, read as the whole schema is. */
+const descriptorOf = (schema: Schema): ValueDescriptor | undefined =>
+  readContractSchema(canonicalJson(schema))?.schema.descriptor;
+
+/**
+ * Whether a value of `wide` stands in `narrow`, two members (never
+ * nullable: a null is a member of its own), by side: what a caller sends
+ * of `wide` (the input before) is taken by `narrow` (the input now); what
+ * `wide` answers (the output now) is read as `narrow` (the output before)
+ * is.
+ */
+const standsIn = (
+  wide: ValueDescriptor,
+  narrow: ValueDescriptor,
+  side: "input" | "output"
+): boolean =>
+  side === "input"
+    ? assignable(asSent(wide), narrow)
+    : assignable(asRead(wide, narrow), narrow);
+
+const unmatched =
+  "has string rules where its shapes don't line up, so nothing of it can be proved";
+
+/**
+ * The string constraints `narrow` holds tighter than `wide` for a value of
+ * `wide`, which `narrow` must take: each member of `wide` (`membersOf`) is
+ * compared with each member of `narrow` its values stand in, and is
+ * served when one of those holds nothing tighter. Where none is, the one
+ * it stands in names what is tighter; where it stands in none, or in
+ * several and none serves, while either holds a string rule, nothing can
+ * be proved: a break. A member of `narrow` no value of `wide` stands in
+ * takes nothing a caller sent, or answers nothing a caller read.
  */
 const residualBreaks = (
   narrow: Json | undefined,
@@ -327,55 +464,105 @@ const residualBreaks = (
   path: string,
   side: "input" | "output"
 ): Found[] => {
-  if (!isRecord(narrow) || !isRecord(wide)) {
+  if (!holdsResidual(narrow) && !holdsResidual(wide)) {
     return [];
   }
-  const found: Found[] = tightened(narrow, wide).map((keyword) => ({
-    path,
-    why: residualWords[side][keyword],
+  const narrowMembers = membersOf(narrow).map((schema) => ({
+    schema,
+    descriptor: descriptorOf(schema),
   }));
-  const narrowProperties = narrow.properties;
-  const wideProperties = wide.properties;
-  if (isRecord(narrowProperties) && isRecord(wideProperties)) {
-    for (const name of Object.keys(narrowProperties).toSorted(byCodeUnits)) {
-      if (Object.hasOwn(wideProperties, name)) {
-        found.push(
-          ...residualBreaks(
-            narrowProperties[name],
-            wideProperties[name],
-            `${path}.${name}`,
-            side
-          )
-        );
+  const narrowHolds = narrowMembers.some(({ schema }) => holdsResidual(schema));
+  return membersOf(wide).flatMap((member): Found[] => {
+    const descriptor = descriptorOf(member);
+    // A null holds no string.
+    if (descriptor?.kind === "null") {
+      return [];
+    }
+    const each = narrowMembers
+      .filter(
+        (candidate) =>
+          descriptor !== undefined &&
+          candidate.descriptor !== undefined &&
+          standsIn(descriptor, candidate.descriptor, side)
+      )
+      // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
+      .map((candidate) => placeBreaks(candidate.schema, member, path, side));
+    if (each.some((found) => found.length === 0)) {
+      return [];
+    }
+    const [only] = each;
+    if (each.length === 1 && only !== undefined) {
+      return only;
+    }
+    if (!holdsResidual(member) && !narrowHolds) {
+      return [];
+    }
+    // Its values stand in no member, so the descriptors break here
+    // already: the one member of its kind, if one, names where deeper.
+    const sameKind = narrowMembers.filter(
+      (candidate) =>
+        candidate.descriptor !== undefined &&
+        candidate.descriptor.kind === descriptor?.kind
+    );
+    const [kin] = sameKind;
+    const deeper =
+      each.length === 0 && sameKind.length === 1 && kin !== undefined
+        ? // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
+          placeBreaks(kin.schema, member, path, side)
+        : [];
+    return deeper.length > 0 ? deeper : [{ path, why: unmatched }];
+  });
+};
+
+/**
+ * The string constraints `narrow` holds tighter than `wide`, two members
+ * of one shape: at the place itself when `narrow` is a string (a string
+ * rule constrains nothing else), then at each property both name, an
+ * array's items and a map's values. A property only one names is the
+ * descriptors' to judge: a caller sends none `wide` doesn't name, and an
+ * answer's field gone is a break of its own (`undeclared`).
+ */
+const placeBreaks = (
+  narrow: Schema,
+  wide: Schema,
+  path: string,
+  side: "input" | "output"
+): Found[] => {
+  const found: Found[] =
+    narrow.type === "string"
+      ? tightened(narrow, wide).map((keyword) => ({
+          path,
+          why: residualWords[side][keyword],
+        }))
+      : [];
+  if (narrow.type === "object" && wide.type === "object") {
+    const narrowProperties = narrow.properties;
+    const wideProperties = wide.properties;
+    if (isRecord(narrowProperties) && isRecord(wideProperties)) {
+      for (const name of Object.keys(narrowProperties).toSorted(byCodeUnits)) {
+        if (Object.hasOwn(wideProperties, name)) {
+          found.push(
+            ...residualBreaks(
+              narrowProperties[name],
+              wideProperties[name],
+              `${path}.${name}`,
+              side
+            )
+          );
+        }
       }
     }
+    found.push(
+      ...residualBreaks(
+        narrow.additionalProperties,
+        wide.additionalProperties,
+        `${path}{}`,
+        side
+      )
+    );
   }
-  found.push(
-    ...residualBreaks(narrow.items, wide.items, `${path}[]`, side),
-    ...residualBreaks(
-      narrow.additionalProperties,
-      wide.additionalProperties,
-      `${path}{}`,
-      side
-    )
-  );
-  const narrowMembers = narrow.anyOf;
-  const wideMembers = wide.anyOf;
-  if (isList(narrowMembers) || isList(wideMembers)) {
-    if (
-      isList(narrowMembers) &&
-      isList(wideMembers) &&
-      narrowMembers.length === wideMembers.length
-    ) {
-      for (const [index, member] of narrowMembers.entries()) {
-        found.push(...residualBreaks(member, wideMembers[index], path, side));
-      }
-    } else if (holdsResidual(narrow) || holdsResidual(wide)) {
-      found.push({
-        path,
-        why: "has string rules in a union that doesn't line up, so nothing of it can be proved",
-      });
-    }
+  if (narrow.type === "array" && wide.type === "array") {
+    found.push(...residualBreaks(narrow.items, wide.items, `${path}[]`, side));
   }
   return found;
 };
@@ -411,16 +598,38 @@ const declaresField = (descriptor: ValueDescriptor): boolean => {
   return false;
 };
 
+/** The members a value of `descriptor` is one of: a union's, at any depth. */
+const descriptorMembers = (descriptor: ValueDescriptor): ValueDescriptor[] =>
+  descriptor.kind === "union"
+    ? descriptor.members.flatMap(descriptorMembers)
+    : [descriptor];
+
+/** `descriptor` as one value of it, null and presence aside. */
+const bare = (descriptor: ValueDescriptor): ValueDescriptor => ({
+  ...descriptor,
+  nullable: false,
+  presence: "required",
+});
+
+/** Whether two descriptors say the same, null and presence aside. */
+const sameShape = (a: ValueDescriptor, b: ValueDescriptor): boolean =>
+  JSON.stringify(bare(a)) === JSON.stringify(bare(b));
+
+const unmatchedFields =
+  "has fields in a union that doesn't line up, so nothing of it can be proved";
+
 /**
  * The fields of an answer `before` declares and `after` doesn't, at each
  * place both have: a field both name, an array's items, a map's values,
- * and a union's member matched by its kind, or else by position. Leaving
- * out an optional field serves the callers of `before`, but forgets what
- * it promised of it: a later version could answer it again as something
- * else, and serve `after`'s callers while breaking `before`'s. So it is a
- * break, and every version of a major promises at least what the first
- * did. Where a union's members can't be matched while one declares a
- * field, that is a break too: nothing can be proved of it.
+ * and a union's member paired with the one member of `after` that
+ * answers only what a caller reading it reads, never by position.
+ * Leaving out an optional field serves the callers of `before`, but
+ * forgets what it promised of it: a later version could answer it again
+ * as something else, and serve `after`'s callers while breaking
+ * `before`'s. So it is a break, and every version of a major promises at
+ * least what the first did. Where a member declaring a field has no such
+ * member in `after`, or several and none the same, that is a break too:
+ * nothing can be proved of it.
  */
 const undeclared = (
   before: ValueDescriptor,
@@ -428,29 +637,22 @@ const undeclared = (
   path: string
 ): Found[] => {
   if (before.kind === "union" || after.kind === "union") {
-    const was = before.kind === "union" ? before.members : [before];
-    const now = after.kind === "union" ? after.members : [after];
-    return was.flatMap((member, index) => {
-      if (!declaresField(member)) {
+    const now = descriptorMembers(after);
+    return descriptorMembers(before).flatMap((member) => {
+      if (
+        !declaresField(member) ||
+        now.some((candidate) => sameShape(candidate, member))
+      ) {
         return [];
       }
-      const sameKind = (other: ValueDescriptor): boolean =>
-        other.kind === member.kind;
-      const matches = now.filter(sameKind);
-      if (was.filter(sameKind).length === 1 && matches.length === 1) {
-        const [match] = matches;
-        return match === undefined ? [] : undeclared(member, match, path);
-      }
-      const atIndex = was.length === now.length ? now[index] : undefined;
-      if (atIndex !== undefined && sameKind(atIndex)) {
-        return undeclared(member, atIndex, path);
-      }
-      return [
-        {
-          path,
-          why: "has fields in a union that doesn't line up, so nothing of it can be proved",
-        },
-      ];
+      const read = bare(member);
+      const matches = now.filter((candidate) =>
+        assignable(asRead(bare(candidate), read), read)
+      );
+      const [match] = matches;
+      return matches.length === 1 && match !== undefined
+        ? undeclared(member, match, path)
+        : [{ path, why: unmatchedFields }];
     });
   }
   if (before.kind === "object" && after.kind === "object") {
@@ -505,6 +707,11 @@ const outputBreaks = (before: ReadSide, after: ReadSide): Found[] => {
 /** What breaks between two records of one action. */
 const actionBreaks = (was: RecordedAction, now: RecordedAction): Found[] => {
   const found: Found[] = [];
+  // Core holds a permission's actions to the tool each runs: another one
+  // is refused for every App bound to it.
+  if (now.tool !== was.tool) {
+    found.push({ path: "tool", why: "runs another tool" });
+  }
   if (was.answersFile && !now.answersFile) {
     found.push({ path: "answersFile", why: "no longer answers a file" });
   }
@@ -528,7 +735,7 @@ const actionBreaks = (was: RecordedAction, now: RecordedAction): Found[] => {
     }
   }
   // The same place may break both ways (its descriptor and its string
-  // rules): named once each.
+  // rules), or for several members of one union: named once each.
   const seen = new Set<string>();
   return found.filter(({ path, why }) => {
     const key = JSON.stringify([path, why]);
@@ -549,8 +756,9 @@ const sortedActions = (
 /**
  * Why `after` no longer serves every binding made to `before` at the same
  * major, each naming its action and the property path: none when it does.
- * An action added breaks nothing; one gone, or one whose input takes less
- * or whose output may answer what it didn't, breaks the contract.
+ * An action added breaks nothing; one gone, or one that runs another
+ * tool, whose input takes less or whose output may answer what it didn't,
+ * breaks the contract.
  */
 export const contractBreaks = (
   before: RecordedContract,
@@ -571,23 +779,46 @@ export const contractBreaks = (
   });
 
 /**
- * How far a tool reaches, for comparing two reaches: reaching others and
- * reading what others said in the person's conversations are different
- * reaches, so a move between them counts as reaching more.
+ * The reaches each reach holds (shared/connect.ts, `ToolReach`): a move
+ * to one of them reaches nothing it didn't, so it asks nothing. Reach is
+ * no line from less to more, so every other move asks:
+ *
+ *   from \ to      own    company  others  conversations
+ *   own            -      asks     asks    asks
+ *   company        none   -        asks    asks
+ *   others         asks   asks     -       asks
+ *   conversations  asks   asks     asks    -
+ *
+ * A tool that can reach the person's own or what the company keeps says
+ * `company`, so `company` holds `own`. Reaching others holds nothing of
+ * the person's own or the company's (sending a mail reaches its
+ * recipients), reading what others said in the person's conversations
+ * neither reaches them nor holds the rest, and nothing holds either of
+ * those. Whether a tool's class is on is checked on every call apart
+ * from this.
  */
-const reachRank: Readonly<Record<ToolReach, number>> = {
-  own: 0,
-  company: 1,
-  others: 2,
-  conversations: 2,
+const reachHolds: Readonly<Record<ToolReach, readonly ToolReach[]>> = {
+  own: [],
+  company: ["own"],
+  others: [],
+  conversations: [],
+};
+
+/** Whether `a` and `b` are the same JSON; one no JSON text holds is never. */
+const sameJson = (a: Json, b: Json): boolean => {
+  try {
+    return canonicalJson(a) === canonicalJson(b);
+  } catch {
+    return false;
+  }
 };
 
 /**
  * What of `after` asks an admin to approve again a binding they approved
  * for `before`, by action (an action both have): a read that changes
- * something now, a tool that reaches more (its class rising), another
- * input selecting its record, or other mail rules. None of it is a break:
- * the major stays.
+ * something now, a tool that reaches what it didn't (`reachHolds`),
+ * another input selecting its record, or other mail rules. None of it is
+ * a break: the major stays.
  */
 export const asksMore = (
   before: RecordedContract,
@@ -604,16 +835,13 @@ export const asksMore = (
     if (was.readOnly && !now.readOnly) {
       asks.push("changes something now, where it only read");
     }
-    if (
-      now.reach !== was.reach &&
-      reachRank[now.reach] >= reachRank[was.reach]
-    ) {
-      asks.push("reaches more than it did");
+    if (now.reach !== was.reach && !reachHolds[was.reach].includes(now.reach)) {
+      asks.push("reaches what it didn't");
     }
     if (now.resource !== was.resource) {
       asks.push("selects its record by another input");
     }
-    if (canonicalJson(now.mail) !== canonicalJson(was.mail)) {
+    if (!sameJson(now.mail, was.mail)) {
       asks.push("is held to other mail rules");
     }
     return asks.map((why) => ({ action, why }));

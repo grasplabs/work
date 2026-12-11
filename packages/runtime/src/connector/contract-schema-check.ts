@@ -42,7 +42,8 @@ const enforced = new Set([
   "pattern",
   "format",
 ]);
-const annotations = new Set([
+/** The keywords that only annotate: they constrain nothing. */
+export const annotationKeywords: ReadonlySet<string> = new Set([
   "description",
   "title",
   "default",
@@ -90,13 +91,13 @@ const patterns = new WeakMap<Schema, RegExp>();
 
 /** Whether `schema` says nothing but annotations: any JSON value, as `v.json()` has it. */
 export const annotatesOnly = (schema: Schema): boolean =>
-  Object.keys(schema).every((key) => annotations.has(key));
+  Object.keys(schema).every((key) => annotationKeywords.has(key));
 
 /** Whether `schema`'s own keywords, and their values, are admissible. */
 const ownAdmissible = (schema: Schema): boolean => {
   const { type, format, pattern, properties, required } = schema;
   const keysKnown = Object.keys(schema).every(
-    (key) => enforced.has(key) || annotations.has(key)
+    (key) => enforced.has(key) || annotationKeywords.has(key)
   );
   const typesKnown =
     type === undefined ||
