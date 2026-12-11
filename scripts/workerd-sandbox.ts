@@ -409,7 +409,11 @@ const defaults = {
    * places App code would use, two of them hold up to 1 GiB where App code
    * holds 512 MiB, so at most 3 GiB with four processes (two builds and
    * two kept; four kept with nothing running hold 2 GiB): what GRA-367's
-   * cgroup must leave room for.
+   * cgroup must leave room for. An App release's kept process takes a
+   * place the same way, at most `releaseMaxRssBytes`. Beside the pool's
+   * places, `processes` fresh processes always wait, unloaded
+   * (`#topUp`): up to twice `processes` workerd at rest, every place kept,
+   * and three times with as many child sessions running.
    */
   maxMemoryLimitBytes: 1024 * MIB,
   platformOwners: defaultPlatformOwners,
@@ -1172,8 +1176,11 @@ class SandboxPool {
   #next = 0;
   #waiting = 0;
   /**
-   * Calls running now: at most `processes`. With the successor each starts,
-   * the pool never holds more than twice `processes` workerd at once.
+   * Calls running now: at most `processes`, which kept processes' places
+   * (`#programs`) count against too. Beside them `processes` fresh ones
+   * wait (`#topUp`), so the pool holds up to twice `processes` workerd at
+   * rest, and three times with as many child sessions running, each on a
+   * process past the pool's size.
    */
   #busy = 0;
   /** Kept processes let go whose places come free once they are gone (`#letGo`). */
@@ -2850,6 +2857,7 @@ class SandboxPool {
   /** Kills `host` once its one call is over, however it ended. */
   async #retire(host: HostProcess): Promise<void> {
     clearTimeout(host.idleTimer);
+    host.idleWatch?.abort();
     this.#live.delete(host);
     killGroup(host.pid);
     await host.exited;
@@ -3059,13 +3067,20 @@ class SandboxPool {
   #watchIdle(host: HostProcess, key: string): void {
     const watch = new AbortController();
     host.idleWatch = watch;
-    const { releaseIdleCpuMs, memoryLimitBytes, memoryPollMs } = this.#settings;
+    const {
+      releaseIdleCpuMs,
+      memoryLimitBytes,
+      releaseMaxRssBytes,
+      memoryPollMs,
+    } = this.#settings;
     void this.#watchUsage(
       host,
       watch.signal,
       {
         cpuLimitMs: releaseIdleCpuMs,
-        memoryLimitBytes,
+        // What it may keep between calls (`releaseMaxRssBytes`), as its
+        // last call's end checked it: grown past that while idle, it goes.
+        memoryLimitBytes: Math.min(memoryLimitBytes, releaseMaxRssBytes),
         // Read less often than a call's: nothing waits on an idle one.
         pollMs: Math.max(memoryPollMs, idleWatchPollMs),
       },

@@ -7,12 +7,14 @@ import {
   toHex,
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { moduleCheckMs } from "../src/app-hosts.ts";
+import { appHost } from "../src/durable-objects.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
 import {
   deletePreviewBuilds,
@@ -107,10 +109,11 @@ const asked = async (
  * A gate that lets anyone in, with where the file stands read as the App's
  * address reads it (app-hosts.ts): for serving a module without a frame.
  */
-const inForce =
-  ({ app }: { app: string; draft?: boolean }): ModuleGate =>
-  async (from) =>
-    from === undefined ? "served" : await servedStanding(env, app, from);
+const inForce = ({ app }: { app: string; draft?: boolean }): ModuleGate => ({
+  ask: async (from) =>
+    from === undefined ? "served" : await servedStanding(env, app, from),
+  mayDrop: async () => await Promise.resolve(true),
+});
 
 /** `run` as if the clock read `ago` ms before now. */
 const before = async <T>(ago: number, run: () => Promise<T>): Promise<T> => {
@@ -1312,6 +1315,123 @@ describe(
         own: await asked(frame, own),
         otherSession: await asked(otherFrame, own),
       }).toStrictEqual({ first: 200, own: 200, otherSession: 403 });
+    });
+
+    it("reads nothing from storage for a session it refuses, and stops one that asks again and again as asking more than it may", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      await callAuth("/sign-out", builder.session, {});
+      // Past what was kept as it loaded; the clock stopped from here.
+      pastModuleChecks();
+      let reads = 0;
+      const get = env.FILES.get.bind(env.FILES);
+      Reflect.set(
+        env.FILES,
+        "get",
+        async (key: string, options?: R2GetOptions) => {
+          reads += 1;
+          return await get(key, options);
+        }
+      );
+      const statuses: number[] = [];
+      try {
+        for (let ask = 0; ask <= platformLimits.browserRequestBurst; ask += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one ask after another
+          statuses.push(await asked(frame, own));
+        }
+      } finally {
+        Reflect.set(env.FILES, "get", get);
+      }
+
+      expect({
+        reads,
+        first: statuses[0],
+        last: statuses.at(-1),
+        answers: [...new Set(statuses)],
+      }).toStrictEqual({
+        reads: 0,
+        first: 403,
+        last: 429,
+        answers: [403, 429],
+      });
+    });
+
+    it("loads a frame's modules, its asker's check kept, without counting them among the person's requests", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      pastModuleChecks();
+      const statuses: number[] = [];
+      for (
+        let ask = 0;
+        ask < 2 * platformLimits.browserRequestBurst;
+        ask += 1
+      ) {
+        // oxlint-disable-next-line no-await-in-loop -- one ask after another
+        statuses.push(await asked(frame, own));
+      }
+
+      expect([...new Set(statuses)]).toStrictEqual([200]);
+    });
+
+    it("lets a module found gone drop its build's manifest only as often as its person may ask", async () => {
+      const artifact = "c".repeat(64);
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: {
+          "app~desk": "export default 1;\n",
+          "app~gone": "export default 2;\n",
+        },
+        addresses: { "app~desk": "1".repeat(64), "app~gone": "2".repeat(64) },
+        packages: {},
+        ...noKit,
+        css: "",
+      };
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      await stageFrame(env, artifact, code, { app });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const gone = frame.addresses["app~gone"] ?? "";
+      await env.FILES.delete(moduleKeyOf(gone));
+      pastModuleChecks();
+      // Who asks read, and kept.
+      const first = await asked(
+        frame,
+        modulePartsOf(frame.addresses["app~desk"] ?? "")
+      );
+      // Every request the person may make of the App's pages spent.
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
+      const whileSpent = await asked(frame, modulePartsOf(gone));
+      const keptWhileSpent = await env.FILES.head(frameKey(artifact));
+      // A minute on, its requests back.
+      vi.setSystemTime(Date.now() + 60_000);
+      const once = await asked(frame, modulePartsOf(gone));
+
+      expect({
+        first,
+        whileSpent,
+        keptWhileSpent: keptWhileSpent !== null,
+        once,
+        dropped: (await env.FILES.head(frameKey(artifact))) === null,
+      }).toStrictEqual({
+        first: 200,
+        whileSpent: 404,
+        keptWhileSpent: true,
+        once: 404,
+        dropped: true,
+      });
     });
 
     it("never keeps a refusal: a session refused is let in at its next ask once it may be", async () => {

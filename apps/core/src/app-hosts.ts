@@ -741,9 +741,18 @@ const openResponse = async (
     await dropFrameKey(env, key);
   }
   if (response.ok) {
-    // Chromium holds the document to its own origin: no request, no
-    // WebRTC, no navigation elsewhere.
-    response.headers.set("connection-allowlist", "(response-origin)");
+    // Chromium holds the document to its own origin and to `https:`
+    // (`"https://*"`, a URL pattern of any host and path on its default
+    // port), which the frame's policy narrows to the images and media its
+    // `img-src` and `media-src` allow: `connect-src 'self'` and
+    // `frame-src 'none'` still keep `fetch`, XHR, beacons, event streams
+    // and frames at home, and `style-src` and `font-src` stylesheets and
+    // fonts. Nothing over `http:`, `ws:` or `wss:` elsewhere, and no
+    // WebRTC, which the header allows only when it says `webrtc=allow`.
+    response.headers.set(
+      "connection-allowlist",
+      '(response-origin "https://*")'
+    );
     frameDocuments.add(response);
   }
   return response;
@@ -1489,7 +1498,11 @@ const kitAnswer = async (
 // (the open, the entry, the renewal, the socket and every call of the
 // frame's still read everything each time, as `mayUse` does). Bounded at
 // `moduleChecksMax`, the oldest let go first: a busy isolate reads again,
-// never keeps more.
+// never keeps more. A read of who asks, and a file found gone letting go
+// of its build's manifest, each count as one of the person's requests of
+// the App's pages (`AppHost.admitRequest`): an asker refused, whose
+// refusal is never kept, or one asking for files that aren't there, is
+// stopped there, while a frame's loads, its asker kept, count nothing.
 
 /** How long a module GET's check that passed stands in this isolate. */
 export const moduleCheckMs = 10_000;
@@ -1504,15 +1517,16 @@ const moduleChecks = new RecentChecks(moduleChecksMax, moduleCheckMs);
  * `draft`), as `caller`'s session, decided with where the file asked for
  * stands (`ModuleGate`), each kept a moment once it passed
  * (`moduleChecks`): read in one batch, so one round trip at most, as
- * `callerAt` decides it and as `servedStandingRead` says.
+ * `callerAt` decides it and as `servedStandingRead` says; a read of who
+ * asks, and each drop, counted first (`AppHost.admitRequest`).
  */
-const moduleGate =
-  (
-    env: Env,
-    caller: Pick<FrameGrant, "userId" | "sessionId">,
-    { app, draft, host }: { app: AppId; draft: boolean; host: string }
-  ): ModuleGate =>
-  async (from) => {
+const moduleGate = (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  { app, draft, host }: { app: AppId; draft: boolean; host: string }
+): ModuleGate => ({
+  mayDrop: async () => await appHost(env, app).admitRequest(caller.userId),
+  ask: async (from) => {
     const now = Date.now();
     const callerKey = canonicalJson([
       "caller",
@@ -1538,6 +1552,12 @@ const moduleGate =
       standingKey === undefined || moduleChecks.holds(standingKey, now);
     if (callerKnown && standingKnown) {
       return "served";
+    }
+    if (
+      !callerKnown &&
+      !(await appHost(env, app).admitRequest(caller.userId))
+    ) {
+      return "limited";
     }
     const db = drizzle(env.DB);
     const at = { app, draft };
@@ -1569,7 +1589,8 @@ const moduleGate =
       moduleChecks.passed(standingKey, now);
     }
     return standing;
-  };
+  },
+});
 
 /**
  * One of the App's modules, for someone its cookie names who may use it

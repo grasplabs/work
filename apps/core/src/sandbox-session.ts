@@ -539,11 +539,12 @@ const endSession = async (
 };
 /**
  * How core tells the supervisor a call it didn't give up on is over: as
- * ended, but a program's or a release's call that didn't answer as given
- * up on, so the process the supervisor would keep for it goes instead.
+ * ended, but a program's or a release's call whose session didn't end
+ * clean (`runInSession`) as given up on, so the process the supervisor
+ * would keep for it goes instead.
  */
-const endingOf = (call: SessionCall, answered: boolean): "end" | "cancel" =>
-  (call.program !== undefined || call.release !== undefined) && !answered
+const endingOf = (call: SessionCall, clean: boolean): "end" | "cancel" =>
+  (call.program !== undefined || call.release !== undefined) && !clean
     ? "cancel"
     : "end";
 
@@ -839,6 +840,32 @@ const openUntilOver = async (
 };
 
 /**
+ * Tells the supervisor session `id`'s call is over, once it lingered as
+ * long as `call` says, before its socket closes, as only core knows it has
+ * the answer: the supervisor keeps a program's or a release's process only
+ * on that word, never on a close it can't tell from core going away
+ * mid-call. One that didn't end `clean` (it didn't answer, or something
+ * tainted it) is ended as given up on (`endingOf`), so its process goes
+ * rather than serve the next call, even once its socket closed. Its close
+ * alone may never reach the supervisor either (the handshake waits on the
+ * sandbox host): it frees the process when told.
+ */
+const tellOver = async (
+  host: Fetcher,
+  id: string,
+  call: SessionCall,
+  { clean, isClosed }: { clean: boolean; isClosed: () => boolean }
+): Promise<void> => {
+  if (call.lingerMs !== undefined && !isClosed()) {
+    await scheduler.wait(call.lingerMs);
+  }
+  const ending = endingOf(call, clean);
+  if (!isClosed() || ending === "cancel") {
+    await endSession(host, id, ending);
+  }
+};
+
+/**
  * What `call` answers, run on the sandbox host in a session of its own.
  * Throws what the isolate's entrypoint threw, an error saying why the
  * sandbox ended it (the App's), or {@link SandboxUnavailableError}.
@@ -851,6 +878,15 @@ export const runInSession = async (
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
   let answered: { answer: unknown } | undefined;
+  // Whether anything went wrong in the session, whenever: a message it
+  // refused, or a nested call that failed rather than answer (an App's own
+  // error is an answer, `{ ok: false }`). Its process may hold what that
+  // left (a nested call still running, wedged), so it is never kept.
+  let tainted = false;
+  // Whether the session ended clean: its call answered, everything nested
+  // in it settled, and nothing tainted it. Only then may the supervisor
+  // keep its process for the program's or the release's next call.
+  let clean = false;
   // Until the call's `run` has gone out on its socket, nothing of it ran:
   // a stop before then (no load, no socket, a session refused or ended, a
   // transport that took nothing) is `started: false`. Once it went out the
@@ -919,6 +955,7 @@ export const runInSession = async (
           message: "The App's code sent more than a call in the sandbox takes.",
         });
       }
+      tainted = true;
       refused(error);
       return error;
     },
@@ -1049,6 +1086,7 @@ export const runInSession = async (
       ]);
     } catch (error) {
       nestedLive = false;
+      tainted = true;
       if (signal?.aborted === true && nestedSignal?.aborted !== true) {
         // The call it runs in was given up on, at its deadline or by its
         // caller: so is this one, never through a fault of its own.
@@ -1078,12 +1116,15 @@ export const runInSession = async (
       nesting.answered(answer);
       await Promise.race([nesting.drain(), ...bounds]);
     }
+    clean = !tainted;
     return answer;
   } catch (error) {
     topLive = false;
     // Its caller stops waiting once it has its answer and every nested
-    // call settled: a session that's over, not one given up on.
+    // call settled: a session that's over, not one given up on, and clean
+    // only when that is what ended it.
     if (answered !== undefined && overOnceAnswered(signal, nesting)) {
+      clean = !tainted && error === signal?.reason;
       return answered.answer;
     }
     giveUp();
@@ -1105,19 +1146,8 @@ export const runInSession = async (
     signal?.removeEventListener("abort", giveUp);
     unfollow();
     settled.abort();
-    if (call.lingerMs !== undefined && !closed) {
-      await scheduler.wait(call.lingerMs);
-    }
-    // Told the call is over before the socket closes, as only core knows
-    // it has the answer: the supervisor keeps a program's process only on
-    // that word, never on a close it can't tell from core going away
-    // mid-call. A program's call that didn't answer (its program failed to
-    // load, or threw) is ended as given up on, so its process goes rather
-    // than serve the program's next call. Its close alone may never reach
-    // the supervisor either (the handshake waits on the sandbox host): it
-    // frees the process when told.
-    if (!told && !closed) {
-      await endSession(host, id, endingOf(call, answered !== undefined));
+    if (!told) {
+      await tellOver(host, id, call, { clean, isClosed: () => closed });
     }
     try {
       socket.close(1000, "The call is over.");

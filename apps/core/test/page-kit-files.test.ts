@@ -172,12 +172,12 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         compressed: {
           status: 200,
           encoding: "br",
-          vary: "accept-encoding, sec-fetch-site",
+          vary: "accept-encoding, sec-fetch-site, service-worker",
           named: true,
         },
         status: 200,
         encoding: null,
-        vary: "accept-encoding, sec-fetch-site",
+        vary: "accept-encoding, sec-fetch-site, service-worker",
         cache: "public, max-age=31536000, immutable",
         type: "text/javascript; charset=utf-8",
         named: true,
@@ -215,7 +215,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       {
         site: "same-origin",
         status: 200,
-        vary: "accept-encoding, sec-fetch-site",
+        vary: "accept-encoding, sec-fetch-site, service-worker",
       },
       ...["same-site", "cross-site", "none"].map((site) => ({
         site,
@@ -367,9 +367,11 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       notTaken: await Promise.all(notTaken.map(sent)),
     }).toStrictEqual({
       twin: true,
-      taken: taken.map(() => "twin, vary accept-encoding, sec-fetch-site"),
+      taken: taken.map(
+        () => "twin, vary accept-encoding, sec-fetch-site, service-worker"
+      ),
       notTaken: notTaken.map(
-        () => "file, vary accept-encoding, sec-fetch-site"
+        () => "file, vary accept-encoding, sec-fetch-site, service-worker"
       ),
     });
   });

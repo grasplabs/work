@@ -1,5 +1,6 @@
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { rpcArgumentDepth } from "@grasp-os/shared/pages";
+import { heldPool } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, RpcTarget, WebSocketTransport } from "capnweb";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -10,7 +11,7 @@ import {
   sandboxVerdictOf,
   sessionForwarder,
 } from "../src/sandbox-session.ts";
-import type { SessionArgument } from "../src/sandbox-session.ts";
+import type { NestedRun, SessionArgument } from "../src/sandbox-session.ts";
 import { SandboxUnavailableError } from "../src/sandboxed.ts";
 
 // What reaches a capability through a sandbox session (on-prem) arrives
@@ -183,6 +184,181 @@ describe("a call in a session that stays open for what it nested", () => {
     );
     expect(answer).toBe("returned");
     expect(reached).toStrictEqual([]);
+  });
+});
+
+/**
+ * A sandbox host whose call answers at once, after `answer` ran with the
+ * capabilities it was given, as a test's host keeps them: records how core
+ * said each session ended (`end` or `cancel`).
+ */
+const hostTold = (
+  answer: (stubs: Record<string, Kept>) => void = () => {
+    // Nothing more than the answer.
+  }
+) => {
+  const told: string[] = [];
+  const main = new SessionMain((stubs) => {
+    answer(stubs);
+    return "returned";
+  });
+  const host: Fetcher = {
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const [, how = ""] = new URL(request.url).pathname.split("/");
+      if (how === "end" || how === "cancel") {
+        told.push(how);
+      }
+      if (how !== "session") {
+        return await Promise.resolve(new Response("{}", { status: 404 }));
+      }
+      const { 0: client, 1: server } = new WebSocketPair();
+      server.accept();
+      const _session = new RpcSession(new WebSocketTransport(server), main);
+      return new Response(null, {
+        status: 101,
+        webSocket: client,
+        headers: {
+          [sandboxCpuHeader]: request.headers.get(sandboxCpuHeader) ?? "",
+        },
+      });
+    },
+    connect: () => {
+      throw new Error("Not a socket host");
+    },
+  };
+  return { host, told };
+};
+
+/** A release's call, `args` given, as core sends one to keep its process. */
+const releaseCall = (args: SessionArgument[] = []) => ({
+  mainModule: "m.js",
+  modules: { "m.js": "" },
+  entrypoint: "E",
+  method: "go",
+  args,
+  owner: "app-test",
+  cpuMs: 1000,
+  wallMs: 5000,
+  release: "a".repeat(64),
+});
+
+/** How `run` settled: its answer, or that it failed. */
+const settledOf = async (run: Promise<unknown>): Promise<unknown> => {
+  try {
+    return await run;
+  } catch {
+    return "failed";
+  }
+};
+
+describe("a release's call, whose process the supervisor keeps only on core's word", () => {
+  it("is ended as over once it answered and all it nested answered", async () => {
+    const { host, told } = hostTold();
+    let nested: Promise<unknown> = Promise.resolve();
+    const answer = await runInSession(host, releaseCall(), {
+      nesting: {
+        open: (run) => {
+          nested = run({
+            mainModule: "m.js",
+            modules: { "m.js": "" },
+            entrypoint: "E",
+            method: "go",
+            args: [],
+          });
+        },
+        answered: () => {
+          // The answer is what the call returns.
+        },
+        drain: async () => {
+          await nested;
+        },
+        idle: () => true,
+      },
+    });
+
+    expect({ answer, told }).toStrictEqual({
+      answer: "returned",
+      told: ["end"],
+    });
+  });
+
+  it("is given up on, its process never kept, when a call nested in it failed after it answered", async () => {
+    const { host, told } = hostTold();
+    let run: NestedRun | undefined;
+    let nested: Promise<unknown> = Promise.resolve();
+    const answer = await runInSession(host, releaseCall(), {
+      nesting: {
+        open: (given) => {
+          run = given;
+        },
+        answered: () => {
+          // A call it left running, stopped at its deadline once it answered.
+          nested = settledOf(
+            run?.(
+              {
+                mainModule: "m.js",
+                modules: { "m.js": "" },
+                entrypoint: "E",
+                method: "go",
+                args: [],
+              },
+              AbortSignal.abort()
+            ) ?? Promise.resolve()
+          );
+        },
+        drain: async () => {
+          await nested;
+        },
+        idle: () => true,
+      },
+    });
+
+    expect({ answer, nested: await nested, told }).toStrictEqual({
+      answer: "returned",
+      nested: "failed",
+      told: ["cancel"],
+    });
+  });
+
+  it("is given up on, its process never kept, when a message the session refused came after it answered", async () => {
+    const pool = heldPool(4 * 1024 * 1024);
+    const probe = { ping: (): number => 1 };
+    const { host, told } = hostTold((stubs) => {
+      const kept = stubs.c0?.dup();
+      setTimeout(() => {
+        void Promise.resolve(kept?.ping(7)).catch(() => {
+          // Refused, as it should be.
+        });
+      }, 50);
+    });
+    const outcome = await settledOf(
+      runInSession(
+        host,
+        releaseCall([{ capability: capability(probe, ["ping"]) }]),
+        {
+          held: pool,
+          nesting: {
+            open: () => {
+              // Nothing is nested here.
+            },
+            answered: () => {
+              // The isolate's pool full from now: its next message refused.
+              pool.held = pool.limit;
+            },
+            drain: async () => {
+              await scheduler.wait(500);
+            },
+            idle: () => false,
+          },
+        }
+      )
+    );
+
+    expect({ outcome, told }).toStrictEqual({
+      outcome: "failed",
+      told: ["cancel"],
+    });
   });
 });
 
