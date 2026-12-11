@@ -495,9 +495,10 @@ describe("a call's dispatch", () => {
       [write, { action: "get_public_link" }],
       [write, { action: "get_invoice_copy" }],
       [write, { action: "get_config_change" }],
-      // A path's query.
+      // A path's query, and Jira's saved search, a filter of no mail.
       [write, { action: "POST /v1/deals/search?filter_id=42" }],
       [write, { action: "POST /drive/v3/files?shared_drive_id=0A123" }],
+      [write, { action: "POST /rest/api/3/filter" }],
       [write, { method: "POST", path: "/v1/deals/search?filter_id=42" }],
       // A read's request line, an HTTP write elsewhere, a read verb with
       // what it reads, and a mailbox beside a verb.
@@ -580,8 +581,6 @@ describe("a dispatch named for reading", () => {
       [{ method: "drive.get_public_link" }, false],
       [{ method: "stripe.get_invoice_copy" }, false],
       [{ method: "aws.get_config_change" }, false],
-      // Jira's saved search, a filter of no mail.
-      [{ action: "POST /rest/api/3/filter" }, false],
       // A read's word after a verb that changes is what it changes.
       [{ action: "set_read_access" }, true],
       [{ action: "enable_read_access" }, true],
@@ -609,6 +608,36 @@ describe("a dispatch named for reading", () => {
       [{ method: "list.settings.toggle" }, true],
       [{ method: "search.settings.set" }, true],
       [{ method: "search.rules.clear" }, true],
+      [{ method: "list:access:set" }, true],
+      [{ method: "list:admins:add" }, true],
+      [{ method: "list:roles:set" }, true],
+      [{ method: "list:access:edit" }, true],
+      [{ method: "list/access/set" }, true],
+      [{ method: "list/admins/add" }, true],
+      [{ method: "/list/access/set" }, true],
+      [{ method: "/list.access.set" }, true],
+      [{ method: "search:settings:set" }, true],
+      [{ method: "search/settings/set" }, true],
+      [{ action: "list-make-webhooks" }, false],
+      [{ action: "listMakeWebhooks" }, false],
+      [{ method: "list.items" }, false],
+      [{ method: "list:items" }, false],
+      [{ method: "list/items" }, false],
+      [{ method: "search.query" }, false],
+      [{ method: "list.get" }, false],
+      [{ method: "search.list" }, false],
+      // In a namespace no word reads, and `read` second is a level of
+      // access.
+      [{ method: "list.read_access.set" }, true],
+      [{ method: "list.read_roles.set" }, true],
+      [{ method: "search.read_access.set" }, true],
+      [{ method: "list.get.access.set" }, true],
+      [{ method: "repo.read_access.set" }, true],
+      [{ method: "file.read_access.update" }, true],
+      [{ method: "drive.read_access.edit" }, true],
+      [{ method: "bucket.read_access.add" }, true],
+      [{ method: "team.read_roles.set" }, true],
+      [{ method: "s3.read_acl.reset" }, true],
       // After a read's verb, a change with a word that grants access
       // anywhere after it, and `clear`.
       [{ action: "get_make_file_public" }, true],
@@ -621,6 +650,20 @@ describe("a dispatch named for reading", () => {
       [{ action: "fetch_allow_public" }, true],
       [{ action: "get_reset_access" }, true],
       [{ action: "get_clear_acl" }, true],
+      // A change word that alters no access names what is read.
+      [{ action: "get_pull_request_owner" }, false],
+      [{ action: "list_pull_request_owners" }, false],
+      [{ action: "get_merge_request_owner" }, false],
+      [{ action: "get_access_request_owner" }, false],
+      [{ action: "get_link_visibility" }, false],
+      [{ action: "get_link_access" }, false],
+      [{ action: "get_link_owner" }, false],
+      [{ action: "list_link_viewers" }, false],
+      [{ action: "get_call_owner" }, false],
+      [{ action: "get_lock_owner" }, false],
+      [{ action: "get_change_owner" }, false],
+      [{ action: "get_push_access" }, false],
+      [{ action: "get_block_owner" }, false],
     ];
     expect(
       rows.filter(([input, refused]) => isNeverCall(write, input) !== refused)

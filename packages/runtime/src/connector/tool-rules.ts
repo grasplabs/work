@@ -969,11 +969,11 @@ const joiningWords: ReadonlySet<string> = new Set(["and", "or", "then"]);
  * The change words that stay a change after a verb that reads, as no read
  * names them as a noun. Only these: every other change word, `update`,
  * `change`, `copy`, `link`, `set`, `register`, `reset`, `edit`, `toggle`,
- * `allow`, `add`, `make`, `delete`, `send` and the rest, may name what a
- * read reads (`get_update_history`, `get_public_link`,
- * `GetConfigurationSet`, `get_invoice_register`, `get_public_edit_url`,
- * `get_subscription_add_on`, `list_make_webhooks`), and is a change there
- * only before a word that grants access (`dispatchChangeAt`).
+ * `allow`, `add`, `make`, `send` and the rest, may name what a read reads
+ * (`get_update_history`, `get_public_link`, `GetConfigurationSet`,
+ * `get_invoice_register`, `get_public_edit_url`, `get_subscription_add_on`,
+ * `list_make_webhooks`), and is a change there only if it alters access
+ * before a word that grants it (`accessVerbs`).
  */
 const unambiguousVerbs: ReadonlySet<string> = new Set([
   "activate",
@@ -1010,24 +1010,43 @@ const dispatchVerbs: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The change words that alter who may reach something before a word that
+ * grants it, even after a verb that reads (`get_make_file_public`,
+ * `fetch_set_doc_owner`, `get_edit_access`). Not the other change words,
+ * which name what is read there (`get_pull_request_owner`,
+ * `get_link_owner`, `get_change_owner`).
+ */
+const accessVerbs: ReadonlySet<string> = new Set([
+  "add",
+  "allow",
+  "edit",
+  "make",
+  "reset",
+  "set",
+  "toggle",
+  "update",
+]);
+
+/**
  * The verbs that read and are no noun for what is read: one may stand
  * second, after a vendor's prefix (`drive.get_public_link`). Not `list`
  * or `search`, which name what is read (`sharepoint.list.update_access`,
- * `algolia.search.update_settings`).
+ * `algolia.search.update_settings`), nor `read`, which second is mostly a
+ * level of access (`repo.read_access.set`).
  */
 const prefixedReadVerbs: ReadonlySet<string> = new Set([
   "fetch",
   "find",
   "get",
-  "read",
 ]);
 
 /**
- * A value led by `list` or `search` and a dot: a namespace, what is
- * listed or searched (`list.admins.add`, `search.settings.set`), not a
- * verb that reads (`list_make_webhooks`).
+ * A value led by `list` or `search`, a leading slash allowed, and a dot,
+ * colon or slash: a namespace, what is listed or searched
+ * (`list.admins.add`, `list:access:set`, `/list/access/set`,
+ * `search.settings.set`), not a verb that reads (`list_make_webhooks`).
  */
-const readNamespace = /^(?:list|search)\./iu;
+const readNamespace = /^\/?(?:list|search)[.:/]/iu;
 
 /**
  * Where a dispatch's value has a verb that changes (`dispatchVerbs`), or
@@ -1039,22 +1058,24 @@ const readNamespace = /^(?:list|search)\./iu;
  * `algolia.search.update_settings`). Not in a read: its verb one that
  * reads, first (`get_rule_set`, `GetConfigurationSet`) or second after a
  * prefix that is no verb that changes (`drive.get_public_link`,
- * `prefixedReadVerbs`; `set_read_access` is a change), whatever nouns
- * follow, as a change word there names what is read
- * (`get_update_history`, `get_invoice_register`). It is a change all the
- * same with a joining word after it (`get_and_update_settings`), an
- * unambiguous verb (`list.webhooks.create`, `get_clear_acl`), or a verb
- * that changes with a word that grants access anywhere after it
- * (`get_make_public`, `get_make_file_public`, `get_edit_access`).
+ * `prefixedReadVerbs`; `set_read_access` is a change), and in neither
+ * place in a namespace (`list.get.access.set`), whatever nouns follow, as
+ * a change word there names what is read (`get_update_history`,
+ * `get_invoice_register`). It is a change all the same with a joining
+ * word after it (`get_and_update_settings`), an unambiguous verb
+ * (`list.webhooks.create`, `get_clear_acl`), or a verb that alters access
+ * with a word that grants it anywhere after (`accessVerbs`:
+ * `get_make_public`, `get_make_file_public`, `get_edit_access`).
  */
 const dispatchChangeAt = (
   words: readonly string[],
   namespaced: boolean
 ): number => {
   let read = -1;
-  if (readVerbs.has(words[0] ?? "") && !namespaced) {
+  if (!namespaced && readVerbs.has(words[0] ?? "")) {
     read = 0;
   } else if (
+    !namespaced &&
     !isOneOf(dispatchVerbs, words[0] ?? "") &&
     prefixedReadVerbs.has(words[1] ?? "")
   ) {
@@ -1067,7 +1088,7 @@ const dispatchChangeAt = (
       (word, at) =>
         joiningWords.has(word) ||
         isOneOf(unambiguousVerbs, word) ||
-        (isOneOf(dispatchVerbs, word) &&
+        (isOneOf(accessVerbs, word) &&
           rest.slice(at + 1).some((after) => grantingWords.has(after)))
     )
   ) {
