@@ -18660,6 +18660,10 @@ msgid "The best part of its passage"
 msgstr "La mejor parte de su pasaje"
 
 #: src/routes/_shell.brain.index.tsx
+msgid "The brain"
+msgstr "El cerebro"
+
+#: src/routes/_shell.brain.index.tsx
 msgid "The brain fills as people are heard."
 msgstr "El cerebro se llena a medida que se escucha a las personas."
 

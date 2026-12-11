@@ -60,16 +60,29 @@ const litRows = (): string[] =>
     ),
   ].map((row) => row.querySelector("a")?.textContent ?? "");
 
-/** A key pressed where focus is, the page itself unless named: whether the page left it to the browser. */
-const press = (key: string, on: Element = document.body): boolean => {
+/** A key pressed where focus is unless named, with what is held: whether the page left it to the browser. */
+const press = (
+  key: string,
+  on: Element = document.activeElement ?? document.body,
+  held: KeyboardEventInit = {}
+): boolean => {
   let kept = true;
   act(() => {
     kept = on.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+      new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...held,
+      })
     );
   });
   return kept;
 };
+
+/** The Brain page itself, which takes its keys. */
+const brainPage = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('section[aria-label="The brain"]');
 
 /** A listener that takes the key itself, as a widget does. */
 const handled = (event: Event) => {
@@ -126,14 +139,19 @@ const focusOn = (element: HTMLElement | undefined) => {
 const rowLink = (name: string): HTMLAnchorElement | undefined =>
   rowLinks().find((link) => link.textContent === name);
 
-/** Enter where focus is not on a control: what the page goes into. */
+/** Enter where focus is: what the page goes into. On a link it is the browser's, which follows it as a click does. */
 const enterGoes = async (
   router: Awaited<ReturnType<typeof brainOn>>
 ): Promise<string> => {
-  press("Enter");
-  await act(async () => {
-    await Promise.resolve();
-  });
+  const at = document.activeElement;
+  if (at instanceof HTMLAnchorElement) {
+    await clickOn(at);
+  } else {
+    press("Enter");
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
   return `${router.state.location.pathname} ${String(router.state.location.search.region)}`;
 };
 
@@ -241,9 +259,11 @@ describe("the list beside the brain", () => {
     });
   });
 
-  it("steps through the regions with the arrow keys on the page, leaves them to a row with focus, and goes into the region a row names", async () => {
+  it("steps through the regions with the arrow keys on the page, from row to row on the list, and goes into the region a row names", async () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
+    // Arrived on the page, focus is on it: the arrows work at once, no click first.
+    const arrived = document.activeElement === brainPage();
     // From none lit, back is the last region, and on round to the first.
     press("ArrowLeft");
     const last = litRows();
@@ -256,14 +276,15 @@ describe("the list beside the brain", () => {
     });
     // The row focused lights its region on the brain, and in the list; the keys' choice is let go.
     const focused = litRows();
-    // On a row the arrows are the browser's: Tab moves between the rows.
+    // On a row the arrows go from row to row, focus lighting each.
     const onRow = back === undefined ? false : press("ArrowRight", back);
-    const stillFocused = litRows();
+    const nextRow = litRows();
+    press("ArrowLeft");
     act(() => {
-      back?.blur();
+      brainPage()?.focus();
     });
-    // An arrow something else already took is not the page's either.
-    document.body.addEventListener("keydown", handled, { once: true });
+    // An arrow something in the page already took is not the page's.
+    brainPage()?.addEventListener("keydown", handled, { once: true });
     press("ArrowRight");
     const afterHandled = litRows();
     await act(async () => {
@@ -273,20 +294,22 @@ describe("the list beside the brain", () => {
       await Promise.resolve();
     });
     expect({
+      arrived,
       last,
       stepped,
       focused,
       onRow,
-      stillFocused,
+      nextRow,
       afterHandled,
       at: router.state.location.pathname,
       region: router.state.location.search.region,
     }).toStrictEqual({
+      arrived: true,
       last: ["What came in"],
       stepped: ["Front office"],
       focused: ["Back office"],
-      onRow: true,
-      stillFocused: ["Back office"],
+      onRow: false,
+      nextRow: ["Other teams"],
       afterHandled: [],
       at: "/brain",
       region: "occipital",
@@ -560,6 +583,12 @@ const previewKind = (): string | undefined =>
   document.querySelector('section[aria-label="The note chosen"] p')
     ?.textContent ?? undefined;
 
+/** What the preview says of the note chosen in a sentence. */
+const previewSentence = (): string | undefined =>
+  [...document.querySelectorAll('section[aria-label="The note chosen"] p')]
+    .map((line) => line.textContent)
+    .find((line) => line.endsWith("."));
+
 /** Where focus is, as its element and its name: a tile's, its title. */
 const focusRead = (): string => {
   const at = document.activeElement;
@@ -649,7 +678,8 @@ describe("the drawing, and a region from inside", () => {
   it("lays a region out beside a small plate: each team a heading, its work links, and a team nobody has heard in a band of its own with the one action that fills it", async () => {
     await brainOn("/brain?region=parietal", withUnheardTeam(), {}, "admin");
     await untilShown("h1");
-    const band = [...document.querySelectorAll("section")].find((section) =>
+    // The innermost section that says so: the page itself is a section too.
+    const band = [...document.querySelectorAll("section")].findLast((section) =>
       section.textContent.includes("Nobody in this team")
     );
     const invite = [...document.querySelectorAll("a")].find(
@@ -722,6 +752,7 @@ describe("the drawing, and a region from inside", () => {
       focus: focusRead(),
       note: router.state.location.search.note,
       kind: previewKind(),
+      sentence: previewSentence(),
       inTabOrder: noteLinksInTabOrder(),
     };
     await pressedHere("ArrowLeft");
@@ -782,6 +813,9 @@ describe("the drawing, and a region from inside", () => {
         note: "cand-invoices",
         // A piece of work says its team.
         kind: "Piece of work · Finance",
+        // The teams that raised it, never in how many sources.
+        sentence:
+          "Time-consuming work that could be automated, raised by Finance.",
         inTabOrder: ["cand-invoices"],
       },
       back: "A Finance",
@@ -831,6 +865,90 @@ describe("the drawing, and a region from inside", () => {
       dialogEscape: true,
       dialogEnter: true,
       search: "?region=occipital&note=cand-invoices",
+      path: "/brain",
+    });
+  });
+
+  it("takes no key pressed outside the page: with a dialog over it or the page inert, focus on neither", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    // A dialog over the page, outside it, and focus left on nothing: a click on its backdrop.
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    act(() => {
+      brainPage()?.blur();
+    });
+    const overDialog = ["ArrowRight", "Enter", "Escape"].map((key) =>
+      press(key, document.body)
+    );
+    const litOverDialog = litRows();
+    dialog.remove();
+    // Inside a region, with the page inert behind a modal: it can hold no focus.
+    await act(async () => {
+      await router.navigate({
+        to: "/brain",
+        search: { region: "occipital", note: "cand-invoices" },
+      });
+    });
+    await untilShown("[data-region-view] h1");
+    brainPage()?.parentElement?.setAttribute("inert", "");
+    act(() => {
+      const at = document.activeElement;
+      if (at instanceof HTMLElement) {
+        at.blur();
+      }
+    });
+    const inert = ["ArrowRight", "Enter", "Escape"].map((key) =>
+      press(key, document.body)
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    brainPage()?.parentElement?.removeAttribute("inert");
+    expect({
+      overDialog,
+      litOverDialog,
+      inert,
+      search: router.state.location.searchStr,
+      path: router.state.location.pathname,
+    }).toStrictEqual({
+      overDialog: [true, true, true],
+      litOverDialog: [],
+      inert: [true, true, true],
+      search: "?region=occipital&note=cand-invoices",
+      path: "/brain",
+    });
+  });
+
+  it("takes no key pressed with Shift, Ctrl, Alt or Meta held, nor one that composes text", async () => {
+    const router = await brainOn(
+      "/brain?region=occipital&note=team-finance",
+      withToolQuestion()
+    );
+    await untilShown("[data-region-view] h1");
+    const pressed = [
+      ["ArrowRight", { shiftKey: true }],
+      ["End", { shiftKey: true }],
+      ["Enter", { shiftKey: true }],
+      ["ArrowRight", { altKey: true }],
+      ["ArrowRight", { ctrlKey: true }],
+      ["Escape", { metaKey: true }],
+      ["ArrowRight", { isComposing: true }],
+    ] as const;
+    const kept = pressed.map(([key, held]) => press(key, undefined, held));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect({
+      kept,
+      focus: focusRead(),
+      search: router.state.location.searchStr,
+      path: router.state.location.pathname,
+    }).toStrictEqual({
+      kept: pressed.map(() => true),
+      focus: "A Finance",
+      search: "?region=occipital&note=team-finance",
       path: "/brain",
     });
   });
@@ -1012,5 +1130,35 @@ describe("the drawing, and a region from inside", () => {
       intervals: intervals.mock.calls.length,
       waiting: vi.getTimerCount(),
     }).toStrictEqual({ frames: 0, intervals: 0, waiting: 0 });
+  });
+
+  it("asks for no frame once a thought has played and ended, and draws again when one comes", async () => {
+    const router = await brainOn(
+      "/brain?think=chat-1:1",
+      withToolQuestion(),
+      coreWithThinking()
+    );
+    await untilShown('[data-shown="true"]:has(> canvas)');
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+    });
+    // The thought put away: the dive fades, and then nothing is left waiting for a frame.
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: {} });
+    });
+    await untilShown("table");
+    act(() => {
+      vi.runAllTimers();
+    });
+    const ended = vi.getTimerCount();
+    const frames = vi.spyOn(window, "requestAnimationFrame");
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: { think: "chat-1:1" } });
+    });
+    await untilShown('[data-shown="true"]:has(> canvas)');
+    expect({ ended, drawsAgain: frames.mock.calls.length > 0 }).toStrictEqual({
+      ended: 0,
+      drawsAgain: true,
+    });
   });
 });

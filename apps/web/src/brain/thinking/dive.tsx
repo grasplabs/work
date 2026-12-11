@@ -526,15 +526,16 @@ const printFrame = (
 
 /**
  * Starts the dive's drawing on a canvas in its holder: a frame each
- * animation frame while there is a thought, or while the last one fades;
- * the pointer over a soma names it, a click opens it. The way to stop it.
+ * animation frame while there is a thought, or while the last one fades,
+ * and none once it has faded until `wake` says a thought is back; the
+ * pointer over a soma names it, a click opens it. The way to stop it.
  */
 const startDive = (
   element: HTMLCanvasElement,
   holder: HTMLElement,
   refs: DiveRefs,
   onHover: (at: number) => void
-): (() => void) => {
+): { stop: () => void; wake: () => void } => {
   const painter = makePainter(element, holder);
   const live = new Map<string, LiveNeuron>();
   const clock: Clock = {
@@ -550,15 +551,22 @@ const startDive = (
   let laidMap: ThinkingMap | null = null;
 
   const draw = (ms: number): void => {
-    clock.raf = requestAnimationFrame(draw);
     const since =
       clock.last < 0 ? 1 / 60 : Math.min((ms - clock.last) / 1000, 0.1);
     clock.last = ms;
     const state = refs.latest.current;
     const shape = state.map;
     const screen = { width: element.clientWidth, height: element.clientHeight };
+    const showing = cameIn(clock, state, painter.flat, ms, live);
+    // At rest, with no thought and the last one faded, it asks for no frame.
+    if (showing || state.thought !== undefined) {
+      clock.raf = requestAnimationFrame(draw);
+    } else {
+      clock.raf = 0;
+      clock.last = -1;
+    }
     if (
-      !cameIn(clock, state, painter.flat, ms, live) ||
+      !showing ||
       screen.width === 0 ||
       screen.height === 0 ||
       shape === null
@@ -616,6 +624,11 @@ const startDive = (
     });
   };
   clock.raf = requestAnimationFrame(draw);
+  const wake = (): void => {
+    if (clock.raf === 0) {
+      clock.raf = requestAnimationFrame(draw);
+    }
+  };
 
   const overAt = (event: MouseEvent): number => {
     const bounds = holder.getBoundingClientRect();
@@ -649,12 +662,15 @@ const startDive = (
   holder.addEventListener("pointermove", onMove);
   holder.addEventListener("pointerleave", onLeave);
   holder.addEventListener("click", onClick);
-  return () => {
-    cancelAnimationFrame(clock.raf);
-    holder.removeEventListener("pointermove", onMove);
-    holder.removeEventListener("pointerleave", onLeave);
-    holder.removeEventListener("click", onClick);
-    painter.dispose();
+  return {
+    stop: () => {
+      cancelAnimationFrame(clock.raf);
+      holder.removeEventListener("pointermove", onMove);
+      holder.removeEventListener("pointerleave", onLeave);
+      holder.removeEventListener("click", onClick);
+      painter.dispose();
+    },
+    wake,
   };
 };
 
@@ -699,20 +715,28 @@ export const ThinkingDive = ({
     }
   };
   const latest = useRef<Latest>({ thought, map, room, hovered, still, choose });
+  // Its drawing, woken when a thought comes after it came to rest.
+  const wake = useRef<() => void>(null);
   useEffect(() => {
     latest.current = { thought, map, room, hovered, still, choose };
+    if (thought !== undefined) {
+      wake.current?.();
+    }
   });
   useEffect(() => {
     const element = canvas.current;
     const holder = box.current;
-    return element === null || holder === null
-      ? undefined
-      : startDive(
-          element,
-          holder,
-          { latest, names, caption, seenNow },
-          setHovered
-        );
+    const drawing =
+      element === null || holder === null
+        ? undefined
+        : startDive(
+            element,
+            holder,
+            { latest, names, caption, seenNow },
+            setHovered
+          );
+    wake.current = drawing?.wake ?? null;
+    return drawing?.stop;
   }, []);
   const widest = map === null ? 128 : Math.floor(nameWidth(map.names.width));
   useLayoutEffect(() => {

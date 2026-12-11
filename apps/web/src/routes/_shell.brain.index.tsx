@@ -14,7 +14,10 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ComponentProps } from "react";
+import type {
+  ComponentProps,
+  KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 
 import { atlasOf, isWaiting } from "../brain/brain-atlas.ts";
 import type { Atlas, AtlasRegion, RegionId } from "../brain/brain-atlas.ts";
@@ -139,76 +142,77 @@ const stepIn = <T,>(
   return order[(from + (forward ? 1 : -1) + order.length) % order.length];
 };
 
-/** Whether a key was meant for what is typed in, or for the browser. */
-const keyIsElsewhere = (event: KeyboardEvent): boolean => {
-  const typing =
-    event.target instanceof Element &&
-    event.target.closest('input, textarea, [contenteditable="true"]') !== null;
-  return typing || event.metaKey || event.ctrlKey || event.altKey;
-};
-
 /** What lit the place lit: an arrow, the pointer or the focus. */
 type LitBy = "keys" | "pointer" | "focus";
 
-const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
-/** Inside a region, Home and End go to its first and last note. */
-const ENDS = new Set(["Home", "End"]);
-
-/** Enter on a button or a link is that one's own. */
-const keyOnControl = (event: KeyboardEvent): boolean =>
-  event.target instanceof Element && event.target.closest("button, a") !== null;
-
-/** The link of a region's note a key was pressed on (region-view.tsx). */
-const noteLinkOf = (event: KeyboardEvent): HTMLElement | undefined =>
-  (event.target instanceof Element
-    ? event.target.closest<HTMLElement>("[data-note-link]")
-    : null) ?? undefined;
-
-/** Whether focus is on the page itself, on nothing in it. */
-const onPage = (target: EventTarget | null): boolean =>
-  target === null ||
-  target === document.body ||
-  target === document.documentElement;
+/** The keys that move through what the page holds. */
+const MOVES = new Set([
+  "ArrowRight",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowUp",
+  "Home",
+  "End",
+]);
 
 /**
- * Whether a key is the Brain page's own: pressed on the page itself or in the page (`page`), not
- * handled already, and neither typed nor a shortcut. Escape that closes a dialog or a menu over the
- * page, or Enter on a menu's item, is that one's, never the brain's.
+ * Where `key` leads in `order` from `current`: Home to the first, End to the last; Right and Down
+ * to the next and Left and Up to the one before, round and round. A grid of tiles is gone through
+ * in the page's order, row by row, not by where a tile stands above another.
  */
-const keyIsOurs = (event: KeyboardEvent, page: Element | null): boolean => {
-  const { target } = event;
-  const inPage =
-    onPage(target) ||
-    (target instanceof Node && page?.contains(target) === true);
-  return inPage && !event.defaultPrevented && !keyIsElsewhere(event);
+const stepBy = <T,>(
+  order: readonly T[],
+  current: T | undefined,
+  key: string
+): T | undefined => {
+  if (key === "Home") {
+    return order[0];
+  }
+  if (key === "End") {
+    return order.at(-1);
+  }
+  return stepIn(order, current, key === "ArrowRight" || key === "ArrowDown");
 };
 
-/** Whether a key moves through what the page holds: the arrows; inside a region also Home and End. */
-const isMove = (key: string, inRegion: boolean): boolean =>
-  ARROWS.has(key) || (inRegion && ENDS.has(key));
+/** A key the page may act on: none handled already, none while text is composed, none with a modifier held. */
+const plainKey = (event: ReactKeyboardEvent): boolean =>
+  !(
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey
+  );
 
 /**
- * Seen whole, the arrows are the page's only while focus is on the page itself or on the drawing,
- * and on no control: in the list or on a control they are that one's own. Inside a region they are
- * the page's only in the column of its notes, on its name and its notes' links, which they move
- * focus between; anywhere else, in the preview say, they scroll.
+ * What in the page a key was pressed on, of what its keys act on: the page itself, a row of the
+ * list, the region's name, or a note's link in the region's column. Anything else keeps its keys.
  */
-const arrowIsElsewhere = (event: KeyboardEvent, inRegion: boolean): boolean => {
-  const { target } = event;
-  if (inRegion) {
-    return !(
-      target instanceof Element &&
-      target.closest("[data-region-notes]") !== null &&
-      (noteLinkOf(event) !== undefined || !keyOnControl(event))
-    );
+type KeyedOn =
+  | { on: "page" }
+  | { on: "row"; row: HTMLElement }
+  | { on: "name" }
+  | { on: "note"; noteId: string }
+  | { on: "other" };
+
+const keyedOn = (target: EventTarget, page: Element): KeyedOn => {
+  if (target === page) {
+    return { on: "page" };
   }
-  if (keyOnControl(event)) {
-    return true;
+  if (!(target instanceof HTMLElement)) {
+    return { on: "other" };
   }
-  if (!(target instanceof Element) || onPage(target)) {
-    return false;
+  if (target.matches("a[data-row-target]")) {
+    return { on: "row", row: target };
   }
-  return target.closest("[data-brain-map]") === null;
+  if (target.matches("[data-region-notes] h1")) {
+    return { on: "name" };
+  }
+  const noteId = target.matches("[data-region-notes] [data-note-link]")
+    ? target.dataset.noteLink
+    : undefined;
+  return noteId === undefined ? { on: "other" } : { on: "note", noteId };
 };
 
 /**
@@ -271,8 +275,10 @@ const useDive = ({ thought }: { thought?: Thought }) => {
 const NARROW = "@container brain-whole (width < 60rem)";
 
 const page = stylex.create({
-  // The page; the dive is drawn over it while Grasp thinks.
+  // The page; the dive is drawn over it while Grasp thinks. It takes focus to take the page's keys,
+  // as a place to start from rather than a control, so it draws no ring.
   whole: {
+    outline: "none",
     containerName: "brain-whole",
     containerType: "inline-size",
     position: "relative",
@@ -422,7 +428,10 @@ const BrainPage = () => {
   // of it clears it only where what lit it lets go. Going into a region leaves nothing lit.
   const [lit, setLit] = useState<{ place: Place; by: LitBy }>();
   const [litIn, setLitIn] = useState(region?.id);
+  // The region the page last stepped out of, whose row focus goes back to.
+  const [left, setLeft] = useState<RegionId>();
   if (litIn !== region?.id) {
+    setLeft(litIn);
     setLitIn(region?.id);
     setLit(undefined);
   }
@@ -460,20 +469,26 @@ const BrainPage = () => {
       });
     }
   };
-  // Out of a region, focus goes to its row in the list, the keys' way back in.
-  const was = useRef(region?.id);
+  // Focus is where the page's keys are taken (`onKeyDown` on its root): arriving on the whole
+  // brain it goes to the page itself, so the arrows work at once; out of a region, to the region's
+  // row in the list, the keys' way back in. Coming into a region, the region puts it on its name.
+  // Only a move between the whole brain and a region the person made moves it.
+  const own = useRef<HTMLElement>(null);
   const inRegion = region?.id;
   useEffect(() => {
-    const left = was.current;
-    was.current = inRegion;
-    if (inRegion === undefined && left !== undefined) {
-      document
-        .querySelector<HTMLElement>(`a[data-row-target][data-region="${left}"]`)
-        ?.focus();
+    if (inRegion !== undefined) {
+      return;
     }
-  }, [inRegion]);
+    const row =
+      left === undefined
+        ? null
+        : document.querySelector<HTMLElement>(
+            `a[data-row-target][data-region="${left}"]`
+          );
+    (row ?? own.current)?.focus({ preventScroll: true });
+  }, [inRegion, left]);
 
-  // Enter goes into what is lit, or opens the note chosen.
+  // Enter on the page itself goes into what is lit, or opens the note chosen.
   const enter = () => {
     if (litPlace === TOOLS) {
       void navigate({
@@ -486,44 +501,6 @@ const BrainPage = () => {
       open(note);
     }
   };
-
-  // Right and Down both mean the next note and Left and Up the one before, in the page's order: a
-  // grid of tiles is gone through row by row, not by where a tile stands above another.
-  const arrow = (forward: boolean, onNote: string | undefined) => {
-    if (region === undefined) {
-      // From none lit (or the tools), forward is the first region and back the last.
-      const next = stepIn(
-        order,
-        litPlace === TOOLS ? undefined : litPlace,
-        forward
-      );
-      if (next !== undefined) {
-        setLit({ place: next, by: "keys" });
-      }
-      return;
-    }
-    // Inside a region the arrows move focus from note link to note link; focus chooses.
-    const from = onNote ?? note;
-    const next = stepIn(shownInOrder(region), from, forward);
-    if (next !== undefined) {
-      noteLinkIn(document, next)?.focus();
-    }
-  };
-  // Home and End inside a region: its first note and its last.
-  const toEnd = (last: boolean) => {
-    const notesInOrder = region === undefined ? [] : shownInOrder(region);
-    const to = last ? notesInOrder.at(-1) : notesInOrder[0];
-    if (to !== undefined) {
-      noteLinkIn(document, to)?.focus();
-    }
-  };
-  const move = (key: string, onNote: string | undefined) => {
-    if (ENDS.has(key)) {
-      toEnd(key === "End");
-    } else {
-      arrow(key === "ArrowRight" || key === "ArrowDown", onNote);
-    }
-  };
   // Escape steps out: of a thinking to what it is about, of a note to its region, of a region to
   // the whole brain.
   const escape = () => {
@@ -533,48 +510,81 @@ const BrainPage = () => {
       go(out, thought === undefined && view.note !== undefined);
     }
   };
-  // Enter on a note's link opens the note, which the link has chosen already.
-  const enterOn = (event: KeyboardEvent, onNote: string | undefined) => {
-    if (onNote !== undefined) {
-      event.preventDefault();
-      open(onNote);
-    } else if (!keyOnControl(event)) {
-      enter();
+  // The moving keys: inside a region from note link to note link, focus choosing; seen whole, on
+  // the page itself the regions lit in the list's order, and on a row of the list from row to row.
+  // Whether the key was acted on.
+  const move = (key: string, at: KeyedOn): boolean => {
+    if (region !== undefined) {
+      if (at.on === "row" || at.on === "other") {
+        return false;
+      }
+      const to = stepBy(
+        shownInOrder(region),
+        at.on === "note" ? at.noteId : note,
+        key
+      );
+      if (to !== undefined) {
+        noteLinkIn(document, to)?.focus();
+      }
+      return true;
     }
+    if (at.on === "row") {
+      const rows = [
+        ...(own.current?.querySelectorAll<HTMLElement>("a[data-row-target]") ??
+          []),
+      ];
+      stepBy(rows, at.row, key)?.focus();
+      return true;
+    }
+    if (at.on !== "page") {
+      return false;
+    }
+    // From none lit (or the tools), forward is the first region and back the last.
+    const next = stepBy(order, litPlace === TOOLS ? undefined : litPlace, key);
+    if (next !== undefined) {
+      setLit({ place: next, by: "keys" });
+    }
+    return true;
   };
-
-  const own = useRef<HTMLDivElement>(null);
-  const onKey = (event: KeyboardEvent) => {
-    if (!keyIsOurs(event, own.current)) {
+  // The page's keys, said by what they act on. Escape anywhere in the page steps out. Enter on the
+  // page itself goes in or opens; on a note's link it opens the note (the link's own way chooses
+  // it); on any other link or button it is the browser's. The moving keys act on the page itself, a
+  // row of the list, the region's name and its notes' links, and not while Grasp's thinking shows.
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!plainKey(event)) {
       return;
     }
-    const within = region !== undefined;
-    const onNote = within ? noteLinkOf(event)?.dataset.noteLink : undefined;
+    const at = keyedOn(event.target, event.currentTarget);
     if (event.key === "Escape") {
       escape();
-    } else if (event.key === "Enter") {
-      enterOn(event, onNote);
+    } else if (event.key === "Enter" && at.on === "page") {
+      enter();
+    } else if (event.key === "Enter" && at.on === "note") {
+      event.preventDefault();
+      open(at.noteId);
     } else if (
-      isMove(event.key, within) &&
+      MOVES.has(event.key) &&
       thought === undefined &&
-      !arrowIsElsewhere(event, within)
+      move(event.key, at)
     ) {
       event.preventDefault();
-      move(event.key, onNote);
     }
   };
-  useEffect(() => {
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  });
 
   const company = brain.notes.find((each) => each.kind === "company");
   const teams = brain.notes.filter((each) => each.kind === "team");
   const heard = teams.some((each) => !isWaiting(each));
   return (
-    <div ref={own} {...stylex.props(page.whole)}>
+    // The page takes its keys while focus is in it: a section, named; its keys are its rows', its
+    // notes' links' and its own, each also a control or a link.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- as the report viewer and the workflow canvas: the keys of what is in it, gathered where they bubble
+    <section
+      aria-label={t`The brain`}
+      onKeyDown={onKeyDown}
+      ref={own}
+      tabIndex={-1}
+      {...stylex.props(page.whole)}
+    >
       {region === undefined ? (
         <div {...stylex.props(page.parts)}>
           <div {...stylex.props(page.column)}>
@@ -632,7 +642,7 @@ const BrainPage = () => {
           thought={thought}
         />
       ) : null}
-    </div>
+    </section>
   );
 };
 

@@ -54,7 +54,7 @@ describe("the dive over the brain", () => {
     // The thought it failed to show holds no key back: the arrows light the regions.
     let kept = true;
     act(() => {
-      kept = document.body.dispatchEvent(
+      kept = (document.activeElement ?? document.body).dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "ArrowRight",
           bubbles: true,
@@ -65,23 +65,46 @@ describe("the dive over the brain", () => {
     const lit = document.querySelectorAll(
       'tbody tr[data-state="selected"]'
     ).length;
-    // Into a region and back out, the dive is not tried again.
+    // Into a region and back out, and back to the thought, the dive is not tried again.
     await act(async () => {
       await router.navigate({ to: "/brain", search: { region: "occipital" } });
     });
     await act(async () => {
       await router.navigate({ to: "/brain", search: {} });
     });
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: { think: "chat-1:1" } });
+    });
     await untilShown("table");
+    // The page's own work for the thought done, as before what follows it.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    let keptAgain = true;
+    act(() => {
+      keptAgain = (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    const again = {
+      dive: document.querySelector("canvas"),
+      arrowTaken: !keptAgain,
+    };
     expect({
       standing,
       arrowTaken: !kept,
       lit,
+      again,
       reports: reports.map(({ kind, message }) => ({ kind, message })),
     }).toStrictEqual({
       standing: { drawing: true, list: true, dive: null },
       arrowTaken: true,
       lit: 1,
+      again: { dive: null, arrowTaken: true },
       reports: [{ kind: "render", message: "No canvas to draw on" }],
     });
   });
