@@ -644,10 +644,12 @@ describe("native sync", () => {
       later(pollMs);
       const time = clockAt();
       await readAt(time, fed);
+      // The `files` feed's: the folder list, which the test sets nothing
+      // for, fails otherwise.
       const recorded = await env.DB.prepare(
-        "SELECT last_error AS lastError FROM brain_sync_sources WHERE connection_id = ?"
+        "SELECT last_error AS lastError FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
       )
-        .bind(fed.connectionId)
+        .bind(fed.connectionId, "files")
         .all();
       await relistsAt(fed.connectionId, clockAt() + dayMs);
       const waited = await waitedUntil(time + 60 * minuteMs, fed);
