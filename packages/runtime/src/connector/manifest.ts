@@ -43,7 +43,12 @@ import {
   utf8Bytes,
 } from "./protocol.ts";
 import type { syncModes } from "./protocol.ts";
-import { endpointHost, signInSchema } from "./sign-in.ts";
+import {
+  endpointHost,
+  issuerUrlSchema,
+  plainEndpointSchema,
+  signInSchema,
+} from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
 
 // A native connector's manifest: what connect knows of it without running
@@ -797,6 +802,19 @@ export const isWhole = (
     : page._meta[droppedEventsMetaKey] === 0;
 
 /**
+ * A vendor's sign-in pinned for Grasp's app, each URL as its metadata names
+ * it, which connect compares exactly, and checked as a native sign-in's
+ * are: on a DNS name, as written, with no credentials, port, query or
+ * fragment.
+ */
+const pinnedSignInSchema = z.strictObject({
+  issuer: issuerUrlSchema,
+  authorizationEndpoint: plainEndpointSchema,
+  tokenEndpoint: plainEndpointSchema,
+  revocationEndpoint: plainEndpointSchema.optional(),
+});
+
+/**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
  * `mcp`): its URL, as the URL parser writes it, with no credentials,
  * query or fragment; how Grasp gets a client there; and where it sits.
@@ -816,11 +834,6 @@ export const isWhole = (
  * only there; its sign-in can't be learned from the internet, so it
  * takes a key in a header.
  */
-/** An endpoint of a vendor's sign-in, as its metadata names it: https. */
-const oauthEndpointSchema = z
-  .url({ protocol: /^https$/u })
-  .max(connectorUrlMaxLength);
-
 export const mcpManifestSchema = z
   .strictObject({
     url: z
@@ -838,14 +851,7 @@ export const mcpManifestSchema = z
       z.literal("grasp"),
       z.strictObject({ header: connectorKeyHeaderSchema }),
     ]),
-    oauth: z
-      .strictObject({
-        issuer: oauthEndpointSchema,
-        authorizationEndpoint: oauthEndpointSchema,
-        tokenEndpoint: oauthEndpointSchema,
-        revocationEndpoint: oauthEndpointSchema.optional(),
-      })
-      .optional(),
+    oauth: pinnedSignInSchema.optional(),
     network: z.literal("company").optional(),
   })
   .refine(
