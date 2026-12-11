@@ -477,7 +477,7 @@ const againstRoute = (
     } else if (
       // The tool rules read the part, and the tool's input, as they read
       // any name: by it the tool may not class lower than by the route's.
-      !classedNoLower(tool.name, plain, route.method, tool.ruled, tool.input)
+      !classedNoLower(tool.name, plain, tool.ruled, tool.input)
     ) {
       problems.push(
         `${route.method} ${route.path} is named ${plain}, and the tool rules class ${tool.name} lower than that.`
@@ -759,6 +759,7 @@ export const mirrorToolsOf = (
       returns: each.returns,
       input: action.contract.input,
       ruled: {
+        readOnly: action.readOnly,
         routes,
         mail:
           mail === undefined || resource === null

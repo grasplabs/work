@@ -9,8 +9,11 @@ import { readSpec } from "./openapi.ts";
 import { readRoute } from "./tool-names.ts";
 import type { RuledShape } from "./tool-names.ts";
 
-/** What the tool rules read of a tool that sends nowhere and mails no one. */
-const unruled: RuledShape = { routes: [] };
+/**
+ * What the tool rules read of a tool that sends nowhere and mails no one,
+ * and says it only reads where its method does.
+ */
+const unruled: RuledShape = { readOnly: true, routes: [] };
 
 /** The input schema of a tool that takes no arguments. */
 const noInput = { type: "object" };
@@ -457,6 +460,8 @@ const tool = (
   input: toolContractOf(args, returns, false).input,
   ruled: {
     ...unruled,
+    // As a connector declares it, unless a test says otherwise (`declaring`).
+    readOnly: ["GET", "HEAD"].includes(readRoute(route)?.method ?? "GET"),
     routes: [
       {
         method: readRoute(route)?.method ?? "GET",
@@ -466,16 +471,38 @@ const tool = (
   },
 });
 
-/** The problems of a tool named `plain` and one named `name` on one route, taking `args`. */
+/** `each`, declaring whether it only reads, whatever its method. */
+const declaring = (each: MirrorTool, readOnly: boolean): MirrorTool => ({
+  ...each,
+  ruled: { ...each.ruled, readOnly },
+});
+
+/**
+ * The problems of a tool named `plain` and one named `name` on one
+ * route, taking `args`, answering `returns`, each declaring `readOnly`
+ * where a test says, else as its method does.
+ */
 const pair = (
   plain: string,
   name: string,
   route: string,
-  args: Readonly<Record<string, ValueDescriptor>> = {}
+  {
+    args = {},
+    returns = v.object({ id: v.number() }).descriptor,
+    readOnly,
+  }: {
+    args?: Readonly<Record<string, ValueDescriptor>>;
+    returns?: ValueDescriptor;
+    readOnly?: boolean;
+  } = {}
 ) => {
-  const returns = v.object({ id: v.number() }).descriptor;
+  const declared = (each: MirrorTool) =>
+    readOnly === undefined ? each : declaring(each, readOnly);
   return messages(
-    [tool(plain, route, returns, args), tool(name, route, returns, args)],
+    [
+      declared(tool(plain, route, returns, args)),
+      declared(tool(name, route, returns, args)),
+    ],
     false
   );
 };
@@ -601,15 +628,16 @@ describe("a tool with no spec to hold it to", () => {
   });
 
   it("is refused, as a second tool on one route, a part by which the tool rules class it lower than the route's name", () => {
+    const assigning = {
+      args: shape({ assignTo: v.string() }),
+      returns: page(v.object({ id: v.number() })),
+    };
     expect({
       // A draft reaches nobody it names; events.create, with attendees,
       // reaches them.
-      draft: pair(
-        "events.create",
-        "events.draft.create",
-        "POST /events",
-        shape({ attendees: v.array(v.string()) })
-      ),
+      draft: pair("events.create", "events.draft.create", "POST /events", {
+        args: shape({ attendees: v.array(v.string()) }),
+      }),
       // A comment written by the change right after it is sent; a part
       // between them hides that.
       parted: pair(
@@ -620,6 +648,27 @@ describe("a tool with no spec to hold it to", () => {
       // Grasp never changes who has access; a part pushes the change out
       // of the words that say so.
       never: pair("access.update", "access.own.update", "PATCH /access/{id}"),
+      // A vendor's GET may change something, which its tool declares: the
+      // rules then read it as a change, as they do a draft's, whatever its
+      // method. Declared a read, the same pair is a read, and holds.
+      declaredChange: pair(
+        "tasks.list",
+        "tasks.draft_create.list",
+        "GET /tasks",
+        {
+          ...assigning,
+          readOnly: false,
+        }
+      ),
+      declaredRead: pair(
+        "tasks.list",
+        "tasks.draft_create.list",
+        "GET /tasks",
+        {
+          ...assigning,
+          readOnly: true,
+        }
+      ),
     }).toStrictEqual({
       draft: [
         "events.draft.create: POST /events is named events.create, and the tool rules class events.draft.create lower than that.",
@@ -630,6 +679,10 @@ describe("a tool with no spec to hold it to", () => {
       never: [
         "access.own.update: PATCH /access/{id} is named access.update, and the tool rules class access.own.update lower than that.",
       ],
+      declaredChange: [
+        "tasks.draft_create.list: GET /tasks is named tasks.list, and the tool rules class tasks.draft_create.list lower than that.",
+      ],
+      declaredRead: [],
     });
   });
 
@@ -889,7 +942,9 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
       // Its path posts to what people said: it reaches others by that,
       // whatever it is named.
       ["POST /channels/{id}/messages", "chat.channels.messages"],
+      ["POST /deals/search", "deals.search"],
     ]);
+    const search = tool("deals.search", "POST /deals/search");
     expect({
       plain: named(
         [
@@ -915,6 +970,11 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
         ],
         creates
       ),
+      // What it declares is what the rules read, never its method: sent as
+      // a POST, a change takes the vendor's name, and a read named so would
+      // be classed lower than its create.
+      declaredChange: named([search], creates),
+      declaredRead: named([declaring(search, true)], creates),
     }).toStrictEqual({
       plain: [
         "channels.messages.create: POST /channels/{id}/messages is named channels.messages.",
@@ -923,6 +983,10 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
         "chats.topics: POST /chats/{id}/topics is named chats.topics.create.",
         "conversations.snapshot: POST /conversations/{id}/snapshot is named conversations.snapshot.create.",
         "chats.messages.search: POST /chats/{id}/messages/search is named chats.messages.search.create.",
+      ],
+      declaredChange: [],
+      declaredRead: [
+        "deals.search: POST /deals/search is named deals.search.create.",
       ],
     });
   });
@@ -1060,6 +1124,7 @@ describe("a tool held to its vendor's spec, narrowed", () => {
       returns: operation?.returns ?? v.null().descriptor,
       input: noInput,
       ruled: {
+        readOnly: false,
         routes: [{ method: "POST", path: "/api/channels/{id}/messages" }],
       },
     });

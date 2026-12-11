@@ -53,8 +53,9 @@ import { shortened } from "./shortened.ts";
 //   narrows the route to: `drive.files.list` and `drive.files.own.list`.
 //   Only beside the tool that takes the route's name, only before a
 //   standard action, and never with a standard action's name or a version
-//   (`qualifiedBy`). And only where the tool rules, reading the tool's
-//   input and routes, class it by its name no lower than by the route's
+//   (`qualifiedBy`). And only where the tool rules, reading its input and
+//   routes and whether it declares it only reads (a vendor's GET may
+//   change something), class it by its name no lower than by the route's
 //   (`classedNoLower`): the rules read words in a name, and a part can
 //   change what they find (`events.draft.create` writes a draft, which
 //   reaches none of its attendees; `comments.own.update` parts a comment
@@ -213,9 +214,15 @@ export const primaryRoute = (routes: readonly string[]): string | undefined => {
 
 /**
  * What the tool rules read of a tool besides its name and input
- * (`ruledDeclaration`): its routes as it sends them, and its mail.
+ * (`ruledDeclaration`): whether it declares that it only reads, its routes
+ * as it sends them, and its mail.
  */
 export interface RuledShape {
+  /**
+   * Whether it declares that it only reads, which its method doesn't say:
+   * a vendor's GET may change something, and a read may be sent as a POST.
+   */
+  readonly readOnly: boolean;
   readonly routes: readonly RuledRoute[];
   readonly mail?: DeclaredMail;
 }
@@ -230,10 +237,11 @@ export interface VendorOperation {
 const noInput = { type: "object" };
 
 /**
- * Whether the tool rules class a tool sending `method` named `named` no
+ * Whether the tool rules class a tool named `named` no
  * lower than one named `plain` (`ruledDeclaration` from the least a tool
  * may claim, as `ruled`, taking `input`): never run where that one is, and
- * no stricter in what it changes or whom it reaches.
+ * no stricter in what it changes or whom it reaches. Whether it only reads
+ * is what it declares (`RuledShape.readOnly`), never its method's guess.
  *
  * Naming by the vendor's operation reads no input, so a tool's name never
  * depends on its fields, which a tool held to its vendor's spec may
@@ -247,14 +255,10 @@ const noInput = { type: "object" };
 export const classedNoLower = (
   named: string,
   plain: string,
-  method: HttpMethod,
-  { routes, mail }: RuledShape,
+  { readOnly, routes, mail }: RuledShape,
   input: Json = noInput
 ): boolean => {
-  const least = {
-    readOnly: method === "GET" || method === "HEAD",
-    reach: "own" as const,
-  };
+  const least = { readOnly, reach: "own" as const };
   const byNamed = ruledDeclaration(named, input, least, routes, mail);
   const byPlain = ruledDeclaration(plain, input, least, routes, mail);
   return (
@@ -353,7 +357,6 @@ export const routeName = (
   return classedNoLower(
     `${named.family}.${literal}`,
     `${plain.family}.${action}`,
-    method,
     vendor.ruled
   )
     ? named

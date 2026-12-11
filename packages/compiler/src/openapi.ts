@@ -725,7 +725,10 @@ const candidateOf = (from: Source): Candidate => {
       : {
           operation: operationId,
           // As the generator declares its tool (openapi-source.ts).
-          ruled: { routes: [{ method, path: `${from.base}${path}` }] },
+          ruled: {
+            readOnly: method === "GET" || method === "HEAD",
+            routes: [{ method, path: `${from.base}${path}` }],
+          },
         }
   );
   if ("problem" in naming) {
