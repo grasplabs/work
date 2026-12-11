@@ -21,6 +21,10 @@
     "#seal-code": {
       "types": "./src/seal-code.d.ts",
       "default": "./dist/seal-code.js"
+    },
+    "#frame-bootstrap": {
+      "types": "./src/frame-bootstrap.d.ts",
+      "default": "./dist/frame-bootstrap.js"
     }
   },
   "scripts": {

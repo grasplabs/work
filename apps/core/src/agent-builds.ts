@@ -2566,7 +2566,7 @@ style as its CLI installs them (\`@grasp-os/app-kit/components/button\`,
 used as their docs show them (charts import recharts' parts from
 \`recharts\`; \`message\`, \`bubble\`, \`attachment\`, \`trace\` and
 \`message-scroller\` for a conversation; \`code-block\` for code, whose
-copy button has no clipboard in a page's frame; \`questionnaire\`, whose
+copy button copies on a click; \`questionnaire\`, whose
 last step calls its \`onSubmit\` with the answers as \`FormData\`, as the
 frame submits no form itself), with their variants and sizes: a kit
 component takes layout classes alone, never a class of look or an inline

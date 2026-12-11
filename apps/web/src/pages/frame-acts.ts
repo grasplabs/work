@@ -1,5 +1,5 @@
 // The person's acts in one start of a page's frame, as the frame's
-// document reports them (core's page-frame.ts, its bootstrap): each
+// document reports them (core's frame/bootstrap.ts): each
 // click the browser itself delivered there, by a mouse, a tap, a key on
 // a control or assistive technology. The page can't see input inside a
 // frame, and a page can focus itself while the activation of a click

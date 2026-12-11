@@ -105,6 +105,90 @@ export const savedNameOf = (
 };
 
 /**
+ * Extensions a file an App's page made itself is never saved under
+ * (`madeFileNameOf`): those a system runs on opening, and those a browser
+ * opens as a page of its own.
+ */
+const activeExtensions: ReadonlySet<string> = new Set([
+  "app",
+  "bat",
+  "cjs",
+  "cmd",
+  "com",
+  "command",
+  "desktop",
+  "dmg",
+  "exe",
+  "hta",
+  "htm",
+  "html",
+  "jar",
+  "js",
+  "jse",
+  "lnk",
+  "mht",
+  "mhtml",
+  "mjs",
+  "msi",
+  "msp",
+  "pif",
+  "pkg",
+  "ps1",
+  "reg",
+  "scr",
+  "sh",
+  "shtml",
+  "svg",
+  "svgz",
+  "url",
+  "vbe",
+  "vbs",
+  "webloc",
+  "wsf",
+  "wsh",
+  "xht",
+  "xhtml",
+  "xml",
+  "xsl",
+]);
+
+/** What a file an App's page made itself is saved as when it names none. */
+const unnamedFile = "download";
+
+/**
+ * `name` without the spaces and dots it starts or ends with: Windows saves
+ * `setup.exe.` and `setup.exe ` as `setup.exe`, so the extension read is
+ * the one saved, and a name starts with none (`.bashrc` is hidden).
+ */
+const unpadded = (name: string): string =>
+  name.replaceAll(/^[\s.]+|[\s.]+$/gu, "");
+
+/**
+ * The name a file an App's page made itself is saved under (the
+ * frontend's page-saves.ts), from the name the page gave it: cleaned as
+ * `savedNameOf` cleans one, with no space or dot at either end, at most
+ * `fileLimits.nameLength` long, `download` when nothing is left. Its
+ * bytes were never checked, so one whose extension runs or opens as a
+ * page (`activeExtensions`) ends in `.txt` as well.
+ */
+export const madeFileNameOf = (name: string): string => {
+  const cleaned = unpadded(
+    name.toWellFormed().replaceAll(allNotInFileName, "")
+  );
+  // Cut to length first, and unpadded again: what is left is the
+  // extension saved.
+  const cut = unpadded(cleaned.slice(0, fileLimits.nameLength).toWellFormed());
+  const named = cut.length === 0 ? unnamedFile : cut;
+  const dot = named.lastIndexOf(".");
+  const extension = dot === -1 ? "" : named.slice(dot + 1).toLowerCase();
+  if (!activeExtensions.has(extension)) {
+    return named;
+  }
+  const kept = named.slice(0, fileLimits.nameLength - ".txt".length);
+  return `${kept.toWellFormed()}.txt`;
+};
+
+/**
  * The name a file of `type` is saved under, from its stored `name`, the
  * one place both core's `Content-Disposition` and the page's download
  * take it from: without what `notInFileName` refuses, and ending in an

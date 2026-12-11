@@ -4,6 +4,8 @@ import { pageSignedOutPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import bootstrap from "#frame-bootstrap";
+
 import { appAddress } from "../src/app-addresses.ts";
 import { frameCodesSweptPerOpen } from "../src/frame-codes.ts";
 import { frameKey } from "../src/page-frame.ts";
@@ -502,7 +504,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         status: opened.status,
         cookie: opened.headers.get("set-cookie"),
         entered: /"entered":true/u.test(page),
-        wipes: page.includes("indexedDB.databases()"),
+        wipes: page.includes("IDBFactory.prototype"),
       },
       withCode: withCode.status,
       fromElsewhere: fromElsewhere.status,
@@ -671,7 +673,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       cleared: forgot.headers.get("clear-site-data"),
       ancestors: policyOf(forgot).get("frame-ancestors"),
       // The frame's own start-up script, told to forget and say so.
-      startUp: page.includes("const bundle = JSON.parse("),
+      startUp: page.includes(bootstrap),
       forgets: page.includes('"forget":true'),
     }).toStrictEqual({
       signedIn: { status: 403, cookie: null, cleared: null },
@@ -1286,7 +1288,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
               // could script: no sandbox, or one that keeps the origin.
               ownOrigin:
                 sandbox === undefined || sandbox.includes("allow-same-origin"),
-              startUp: text.includes("const bundle = JSON.parse("),
+              startUp: text.includes(bootstrap),
               sniffed:
                 response.headers.get("x-content-type-options") !== "nosniff",
             },

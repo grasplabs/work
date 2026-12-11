@@ -11,6 +11,14 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A Page copies and saves the files it makes, on the person's click
+
+Surface: e204e0d8bac13bf0
+
+- Nothing to change: the code block's copy button and `navigator.clipboard.writeText` take the same arguments.
+- Behaviour: the code block's copy button copies its code, and `navigator.clipboard.writeText(text)` and `navigator.clipboard.write(items)` write in a click's handler. Before, the frame had no clipboard and the button did nothing. A write with no click of the person's is refused (`NotAllowedError`), and a Page never reads the clipboard.
+- Behaviour: a link to an address the Page made of a file (`URL.createObjectURL`) with a `download` name saves that file on the person's click, or on the Page's own `link.click()` in a click's handler, one file a click: before `link.click()` saved nothing → after it saves `link.download`. Before, every link's click was cancelled, and a chart's or a table's export saved nothing. A link to any other address, a `data:` address included, one with a `target`, a click the Page cancels and a click with no act of the person's still save nothing. A file is saved as plain bytes, at most as large as an App's file, under its name made safe: `report.html` saves as `report.html.txt`.
+
 ## Only kit components are held to their look; a Page's own elements take any class and style
 
 Surface: e204e0d8bac13bf0

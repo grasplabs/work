@@ -453,6 +453,10 @@ const Frame = ({
   return (
     <iframe
       {...stylex.props(hidden ? styles.hidden : styles.frame)}
+      // Writing to the clipboard, never reading it: a copy behind a click
+      // in the frame, which its bootstrap holds to the person's acts
+      // (core's frame/bootstrap.ts).
+      allow="clipboard-write"
       ref={setFrame}
       referrerPolicy="no-referrer"
       sandbox={pageSandbox}

@@ -19,6 +19,12 @@ import { prebuiltKey, removePrebuilt, restorePrebuilt } from "./prebuilt.ts";
 import { runNode } from "./run-node.ts";
 import { removeEndedRuns, removeTestRun, testAssets } from "./test-run.ts";
 
+/** What bundles the frame's bootstrap, as core's build does. */
+const frameBootstrap = path.join(
+  import.meta.dirname,
+  "../build-frame-bootstrap.ts"
+);
+
 /**
  * What builds core's tests' builds (the App compiler, the extractor,
  * connect's bundle) and keeps them by their inputs' key: the script CI's
@@ -39,6 +45,9 @@ const prepare = async (): Promise<void> => {
   // core's build writes them.
   writeAgentDocs();
   writeSealCode();
+  // And the frame's bootstrap, bundled in a Node process of its own, as
+  // the builds below: never under the test runner's resolution.
+  await runNode([frameBootstrap], { output: "quiet" });
   // The builds below, kept by their inputs' key (prebuilt.ts). One missing
   // is built by the same script, in a Node process of its own, that saves
   // them on main: never under the test runner's transform, so the tests

@@ -1,0 +1,10 @@
+{
+  // The frame's bootstrap (bootstrap.ts) runs in the browser, in an App's
+  // page's frame: checked with the browser's types, apart from core's
+  // Worker types.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable", "dom.asynciterable"]
+  },
+  "include": ["*.ts"]
+}

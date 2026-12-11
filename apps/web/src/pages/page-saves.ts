@@ -1,11 +1,13 @@
-import { fileLimits } from "@grasp-os/shared/app-file-limits";
+import { fileLimits, madeFileNameOf } from "@grasp-os/shared/app-file-limits";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { toast } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import { z } from "zod";
 
 import { inWords } from "../error-words.ts";
+import { downloadFile } from "../export/export-file.tsx";
 
 // The page's side of a running App's saves (core's app-file-route.ts says
 // why): the App's frame can't download anything (its sandbox has no
@@ -163,5 +165,53 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
         frame.remove();
       }
     },
+  };
+};
+
+/**
+ * A file the App's page made itself, as the frame's bootstrap hands it on
+ * the bridge's own port for a click on the page's download link (core's
+ * frame/bootstrap.ts `save`): the page's code posts only text there.
+ */
+const madeFile = z.object({ save: z.instanceof(Blob), name: z.string() });
+
+/**
+ * Saves each file the App's page made itself that the frame's bootstrap
+ * hands on `port`, for the person's click in the frame (`take`): one
+ * file a click, as a save of the App's files, no larger than one of them
+ * nor named longer. Its bytes are the page's, never checked: saved as
+ * plain bytes (`application/octet-stream`), so no address of Grasp's own
+ * ever serves them as a page or an image, under the page's name made safe
+ * (`madeFileNameOf`). Answers how it stops.
+ */
+export const madeFileSaves = (
+  port: EventTarget,
+  take: () => boolean
+): (() => void) => {
+  const handed = (event: Event): void => {
+    const made = madeFile.safeParse(
+      event instanceof MessageEvent ? event.data : undefined
+    );
+    if (!made.success) {
+      return;
+    }
+    // The bootstrap's, whatever it holds: never the bridge's to read.
+    event.stopImmediatePropagation();
+    const { save: file, name } = made.data;
+    if (
+      file.size > fileLimits.bytes ||
+      name.length > fileLimits.nameLength ||
+      !take()
+    ) {
+      return;
+    }
+    downloadFile(
+      madeFileNameOf(name),
+      file.slice(0, file.size, "application/octet-stream")
+    );
+  };
+  port.addEventListener("message", handed);
+  return () => {
+    port.removeEventListener("message", handed);
   };
 };

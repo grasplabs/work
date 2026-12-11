@@ -1861,18 +1861,23 @@ export const readingAppFiles = (): TestApp =>
   );
 
 /**
- * A page that saves a file the person uploaded through Grasp's page, the
- * one way an App saves anything (its frame may download nothing): as the
- * page opens, on a click, three times on one click, on a press and again
- * on its click, on a label's click and again on the click it passes to
- * its control, on every key and right click, and later on an event that
- * is no act of the person's, after taking the focus. On a click it also
- * tries to save bytes of its own, as a frame that may download would.
+ * A page that saves a file the person uploaded through Grasp's page: as
+ * the page opens, on a click, three times on one click, on a press and
+ * again on its click, on a label's click and again on the click it passes
+ * to its control, on every key and right click, and later on an event that
+ * is no act of the person's, after taking the focus. It also saves files
+ * it makes itself, from its own `blob:`, which Grasp's page saves for it:
+ * by the person's click on its link, by its own link's `click()` on a
+ * click, in the document or out of it, twice on one click, and as it
+ * opens, with nobody acting. On a click it tries every other link that
+ * would save something, each refused. And it copies, on a click and as
+ * it opens.
  */
 const savingPage = `import { createFileRoute } from "@tanstack/react-router";
 import { GraspError, useClient, useUpload } from "@grasp-os/sdk/react";
 import type { FileRef } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
+import { CodeBlockCopyButton } from "@grasp-os/app-kit/components/code-block";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { Label } from "@grasp-os/app-kit/components/label";
 import { useEffect, useRef, useState } from "react";
@@ -1890,14 +1895,40 @@ const outcomeOf = async (saving: Promise<unknown>): Promise<string> => {
   }
 };
 
-/** Bytes of the page's own, saved by a link of its own, as \`name\`. */
-const saveOwn = (href: string, name: string): void => {
+/** An address of the page's own for \`text\`, a file it made. */
+const ownFile = (text: string): string => URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+
+/** A file of the page's own, for the person to click. */
+const table = ownFile("name,total\\nAda,3\\n");
+
+/**
+ * Clicks a link of the page's own to \`href\`, saving it as \`name\` (none
+ * without), opening it in \`target\`, in the document if \`placed\`.
+ */
+const follow = (href: string, name: string | null, target = "", placed = true): void => {
   const link = document.createElement("a");
   link.href = href;
-  link.download = name;
-  document.body.append(link);
+  if (name !== null) {
+    link.download = name;
+  }
+  link.target = target;
+  if (placed) {
+    document.body.append(link);
+  }
   link.click();
   link.remove();
+};
+
+/** Clicks an SVG link of the page's own to \`href\`, saving it as \`name\`. */
+const followSvg = (href: string, name: string): void => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const link = document.createElementNS("http://www.w3.org/2000/svg", "a");
+  link.setAttribute("href", href);
+  link.setAttribute("download", name);
+  svg.append(link);
+  document.body.append(svg);
+  link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  svg.remove();
 };
 
 const Saving = () => {
@@ -1915,7 +1946,14 @@ const Saving = () => {
   const [labelPair, setLabelPair] = useState("");
   const [keySave, setKeySave] = useState("");
   const [rightSave, setRightSave] = useState("");
+  const [exported, setExported] = useState("");
+  const [unaskedCopy, setUnaskedCopy] = useState("waiting");
+  const [unaskedCommand, setUnaskedCommand] = useState("waiting");
+  const [copiedLater, setCopiedLater] = useState("");
+  const [read, setRead] = useState("");
+  const [pasted, setPasted] = useState("");
   const fired = useRef<HTMLOutputElement>(null);
+  const copyFired = useRef<HTMLOutputElement>(null);
   // What the press's save and the click's came to, in that order; and the
   // label's press's, its click's and its control's.
   const paired = useRef(["", ""]);
@@ -1931,6 +1969,16 @@ const Saving = () => {
   useEffect(() => {
     // As the page opens, nobody having acted in it.
     void outcomeOf(save(someFile)).then(setUnasked);
+    // And a file of its own, and a copy.
+    const own = ownFile("unasked");
+    follow(own, "unasked.csv");
+    follow(own, "unasked-detached.csv", "", false);
+    URL.revokeObjectURL(own);
+    setUnaskedCommand(String(document.execCommand("copy")));
+    navigator.clipboard.writeText("unasked").then(
+      () => setUnaskedCopy("copied"),
+      (error: unknown) => setUnaskedCopy(error instanceof DOMException ? error.name : "failed")
+    );
   }, []);
   useEffect(() => {
     // Later, on an event that is no act of the person's, the frame taking
@@ -1964,6 +2012,21 @@ const Saving = () => {
       window.removeEventListener("contextmenu", menu);
     };
   }, [file]);
+  useEffect(() => {
+    // Later, on an event that is no act of the person's: a copy.
+    const target = copyFired.current;
+    if (target === null) {
+      return;
+    }
+    const copy = () => {
+      navigator.clipboard.writeText("later").then(
+        () => setCopiedLater("copied"),
+        (error: unknown) => setCopiedLater(error instanceof DOMException ? error.name : "failed")
+      );
+    };
+    target.addEventListener("fire", copy);
+    return () => target.removeEventListener("fire", copy);
+  }, []);
   return (
     <main className="flex flex-col gap-3 p-6">
       <h1 className="text-2xl font-semibold">Saving</h1>
@@ -2034,9 +2097,19 @@ const Saving = () => {
           <Input aria-label="Note" />
           <Button
             onClick={() => {
-              const own = URL.createObjectURL(new Blob(["MZ attacker"], { type: "application/octet-stream" }));
-              saveOwn(own, "blob.exe");
-              saveOwn("data:application/octet-stream,MZ%20attacker", "data.exe");
+              const own = ownFile("MZ attacker");
+              const path = own.slice(own.lastIndexOf("/"));
+              follow("data:application/octet-stream,MZ%20attacker", "data.exe");
+              follow("https://example.com/attacker.exe", "https.exe");
+              follow(\`blob:null\${path}\`, "null.exe");
+              follow(\`blob:https://example.com\${path}\`, "elsewhere.exe");
+              follow(own, null);
+              follow(own, "tab.exe", "_blank");
+              // An address it let go of, named with a fragment and spaces.
+              const gone = ownFile("MZ attacker");
+              URL.revokeObjectURL(\` \${gone}#part \`);
+              follow(gone, "revoked.exe");
+              followSvg(own, "svg.exe");
               URL.revokeObjectURL(own);
               setByItself("tried");
             }}
@@ -2045,10 +2118,61 @@ const Saving = () => {
           </Button>
         </>
       )}
+      <a
+        download="cancelled.csv"
+        href={table}
+        onClick={(event) => {
+          event.preventDefault();
+        }}
+      >
+        Download the table, cancelled
+      </a>
+      <a download="table.csv" href={table}>
+        Download the table
+      </a>
+      <Button
+        onClick={() => {
+          // Two files on one click: the first is the click's.
+          const own = ownFile("name,total\\nAda,3\\n");
+          follow(own, "export.csv");
+          follow(own, "export-twice.csv");
+          URL.revokeObjectURL(own);
+          setExported("exported");
+        }}
+      >
+        Export
+      </Button>
+      <Button
+        onClick={() => {
+          const own = ownFile("name,total\\nAda,3\\n");
+          follow(own, "export-detached.csv", "", false);
+          URL.revokeObjectURL(own);
+        }}
+      >
+        Export by a link out of the page
+      </Button>
+      <CodeBlockCopyButton value="SELECT 1" />
+      <Button
+        onClick={() => {
+          setPasted(String(document.execCommand("paste")));
+          navigator.clipboard.readText().then(
+            (text) => setRead("read: " + text),
+            (error: unknown) => setRead(error instanceof DOMException ? error.name : "failed")
+          );
+        }}
+      >
+        Read the clipboard
+      </Button>
       <output aria-label="Saved">{saved}</output>
       <output aria-label="Save clicks">{clicks}</output>
       <output aria-label="Save log">{log.join(", ")}</output>
       <output aria-label="By itself">{byItself}</output>
+      <output aria-label="Exported">{exported}</output>
+      <output aria-label="Unasked copy">{unaskedCopy}</output>
+      <output aria-label="Unasked command copy">{unaskedCommand}</output>
+      <output aria-label="Copied later" ref={copyFired}>{copiedLater}</output>
+      <output aria-label="Read">{read}</output>
+      <output aria-label="Pasted">{pasted}</output>
       <output aria-label="Fired later" ref={fired}>{later}</output>
       <output aria-label="Pair">{pair}</output>
       <output aria-label="Label pair">{labelPair}</output>

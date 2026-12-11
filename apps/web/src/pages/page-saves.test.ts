@@ -4,13 +4,14 @@ import { fileErrors } from "@grasp-os/shared/app-files";
 import { toast } from "@grasp-os/ui/components/toast";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { fileSaves } from "./page-saves.ts";
+import { fileSaves, madeFileSaves } from "./page-saves.ts";
 
 // A running App's saves, as the page makes them (page-saves.ts): only
 // for the person's click, from the address core answered, each through a
-// hidden frame of the page's own that lives as long as the App's frame.
-// Whether the browser then saves is e2e/page-attacks.e2e.ts's, in three
-// engines.
+// hidden frame of the page's own that lives as long as the App's frame;
+// and a file the App's page made itself, one a click, from an address of
+// the page's own. Whether the browser then saves is
+// e2e/page-attacks.e2e.ts's, in three engines.
 
 const file = "00000000-0000-4000-8000-000000000001";
 
@@ -324,5 +325,122 @@ describe("a running App's saves, as the page makes them", () => {
       told.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * `madeFileSaves` on a port of its own, with `clicks` the person's clicks
+ * in the frame: what it saved, and what it left to the bridge after it.
+ */
+const savingWith = (clicks: boolean[]) => {
+  const saved: { name: string; bytes: Blob }[] = [];
+  const addresses = new Map<string, Blob>();
+  vi.spyOn(URL, "createObjectURL").mockImplementation((made) => {
+    const address = `blob:https://grasp.example/${addresses.size}`;
+    if (made instanceof Blob) {
+      addresses.set(address, made);
+    }
+    return address;
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function clicked(this: HTMLAnchorElement) {
+      const bytes = addresses.get(this.href);
+      if (bytes !== undefined) {
+        saved.push({ name: this.download, bytes });
+      }
+    }
+  );
+  const port = new EventTarget();
+  const stop = madeFileSaves(port, () => clicks.shift() ?? false);
+  const passed: unknown[] = [];
+  port.addEventListener("message", (event) => {
+    passed.push(event instanceof MessageEvent ? event.data : undefined);
+  });
+  const hand = (data: unknown): void => {
+    port.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  return { saved, passed, hand, stop };
+};
+
+describe("a file the App's page made itself, as the page saves it", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("saves one handed file for each of the person's clicks in the frame, and leaves everything else to the bridge", () => {
+    const { saved, passed, hand, stop } = savingWith([true]);
+    const table = new Blob(["name,total\nAda,3\n"], { type: "text/csv" });
+
+    hand({ save: table, name: "table.csv" });
+    // A second file on the same click, and text from the page's code.
+    hand({ save: table, name: "again.csv" });
+    hand("ask");
+    hand({ save: "MZ", name: "not-a-file.exe" });
+    stop();
+    hand({ save: table, name: "stopped.csv" });
+
+    expect({
+      saved: saved.map(({ name }) => name),
+      passed,
+    }).toStrictEqual({
+      saved: ["table.csv"],
+      passed: [
+        "ask",
+        { save: "MZ", name: "not-a-file.exe" },
+        { save: table, name: "stopped.csv" },
+      ],
+    });
+  });
+
+  it("saves the page's bytes as plain bytes under its name made safe, never as a page", async () => {
+    const { saved, hand } = savingWith([true, true]);
+    const page = "<script>alert(1)</script>";
+
+    hand({
+      save: new Blob([page], { type: "text/html" }),
+      name: "report.html",
+    });
+    hand({
+      save: new Blob(["<svg/>"], { type: "image/svg+xml" }),
+      name: `../invoice${String.fromCodePoint(0x20_2e)}gpj.exe`,
+    });
+
+    await expect(
+      Promise.all(
+        saved.map(async ({ name, bytes }) => ({
+          name,
+          type: bytes.type,
+          bytes: await bytes.text(),
+        }))
+      )
+    ).resolves.toStrictEqual([
+      {
+        name: "report.html.txt",
+        type: "application/octet-stream",
+        bytes: page,
+      },
+      {
+        name: "invoicegpj.exe.txt",
+        type: "application/octet-stream",
+        bytes: "<svg/>",
+      },
+    ]);
+  });
+
+  it("saves no file larger than an App's file, or named longer, spending no click on it, and hands neither to the bridge", () => {
+    const { saved, passed, hand } = savingWith([true]);
+    const large = new Blob([new Uint8Array(fileLimits.bytes + 1)]);
+
+    hand({ save: large, name: "large.bin" });
+    hand({
+      save: new Blob(["a"]),
+      name: `${"a".repeat(fileLimits.nameLength)}.csv`,
+    });
+    hand({ save: new Blob(["a"]), name: "small.csv" });
+
+    expect({
+      saved: saved.map(({ name }) => name),
+      passed,
+    }).toStrictEqual({ saved: ["small.csv"], passed: [] });
   });
 });
