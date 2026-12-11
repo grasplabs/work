@@ -249,7 +249,7 @@ const encoder = new TextEncoder();
  * `seal` sealed (`sealDraftRelease`), as the text its entry keeps: throws
  * as the seal does, a draft's own failure (`draftSealFailures`) included.
  */
-const sealedEntry = async (
+const sealEntry = async (
   env: Env,
   { app, version, files, definition }: DraftSeal
 ): Promise<string> => {
@@ -348,7 +348,7 @@ export const releaseOfEntry = async (
 };
 
 /** The sealed draft kept under `key`, if one is that loads. */
-export const keptRelease = async (
+export const readSeal = async (
   env: Env,
   key: string,
   seal: Pick<DraftSeal, "app" | "version">
@@ -481,13 +481,13 @@ export class DraftSeals {
       try {
         // Kept already: by an ask before this one, or a seal before the
         // object's restart.
-        const kept = await keptRelease(env, key, seal);
+        const kept = await readSeal(env, key, seal);
         if (kept !== undefined) {
           return kept.text;
         }
         let text: string;
         try {
-          text = await sealedEntry(env, seal);
+          text = await sealEntry(env, seal);
           // Sealed while the App's approval changed: its builds bundled
           // other packages than its key names. Kept nowhere, and answered
           // as still under way: the next ask seals under the key of the

@@ -20,8 +20,8 @@ import { guestRead } from "./auth/guest-codes.ts";
 import { memberFrom, memberReads } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { listedStoreRead } from "./data-stores.ts";
-import { standingFrom, standingRead } from "./page-delivery.ts";
-import type { FrameBuild, Standing } from "./page-delivery.ts";
+import { deliveryStateFrom, deliveryStateQuery } from "./page-delivery.ts";
+import type { DeliveryState, FrameBuild } from "./page-delivery.ts";
 
 // How a call of an App's functions is let in: everything it is admitted
 // on, read in one batch, and so as one snapshot of the database in one
@@ -38,7 +38,7 @@ import type { FrameBuild, Standing } from "./page-delivery.ts";
 // What it never replaces: a check made again on purpose, later in the
 // same call, which reads anew: the gate before each commit and each
 // resource request (`authorize`), the build's delivery before the answer
-// (`delivering`), and every check of a call that outlives its request (a
+// (`withDelivery`), and every check of a call that outlives its request (a
 // stream's relay, a keyed action's answer). The snapshot is the call's
 // alone, never kept past the call that read it, but for the live queries
 // of one page, which share one read after they asked for it, within a
@@ -58,7 +58,7 @@ export interface AdmittedCall {
   /** What they may do through its functions (`functionRoles`). */
   readonly roles: FunctionRoles;
   /** What core held for the build the call runs (page-delivery.ts). */
-  readonly standing: Standing;
+  readonly standing: DeliveryState;
   /** The App's current release, as sealed, and its store binding. */
   readonly release: ManifestRows;
   /** Whether the inventory lists that release's store, not deleted. */
@@ -103,7 +103,7 @@ export const readCall = async (
     teamsRead,
     sharesRead,
     grantsRead,
-    standingRead(db, app, build),
+    deliveryStateQuery(db, app, build),
     manifestRead,
     bindingRead,
     listedStoreRead(db, boundStoreSql(app, current)),
@@ -198,7 +198,7 @@ export const admittedFrom = async (
     userId: by.userId,
     app,
     roles,
-    standing: standingFrom(rows.standing, rows.build),
+    standing: deliveryStateFrom(rows.standing, rows.build),
     release: rows.release,
     storeListed: rows.stores.length > 0,
     formsHeardSince: rows.formListeners[0]?.createdAt ?? null,

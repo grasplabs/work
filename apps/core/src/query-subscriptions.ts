@@ -34,7 +34,7 @@ import { admittedFrom, readCall } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appHost, inJurisdiction } from "./durable-objects.ts";
-import { deliveryAt, runKey } from "./page-delivery.ts";
+import { checkDelivery, runKey } from "./page-delivery.ts";
 import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { storeToldSchema, storeWatchUrl } from "./store-watches.ts";
@@ -588,7 +588,7 @@ export const hasRoleNow = async (
  * `build`, in one round trip: what a call of it is admitted on
  * (call-admission.ts `readCall`), decided as the gate always did: their
  * role in the App first (`admittedFrom`'s refusals: no role), then the
- * build's delivery, a refusal recorded as the push's (`deliveryAt`).
+ * build's delivery, a refusal recorded as the push's (`checkDelivery`).
  */
 const releaseAccess = async (
   env: Env,
@@ -609,7 +609,7 @@ const releaseAccess = async (
     }
     return { access: "role", roles: undefined };
   }
-  const access = await deliveryAt(
+  const access = await checkDelivery(
     env,
     by,
     app,

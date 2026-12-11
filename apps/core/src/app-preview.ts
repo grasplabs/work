@@ -23,7 +23,7 @@ import { z } from "zod";
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { gate, GateStore, refusalOf } from "./app-gate.ts";
-import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
+import type { GateAnswer, GateFrame, GateRun } from "./app-gate.ts";
 import { generatedSamples } from "./app-picture-samples.ts";
 import type { SamplesAsked } from "./app-picture-samples.ts";
 import type { Release } from "./app-releases.ts";
@@ -41,12 +41,7 @@ import { DraftFollowers } from "./draft-followers.ts";
 import type { PreviewTold } from "./draft-followers.ts";
 import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
 import type { BuildRun } from "./draft-runs.ts";
-import {
-  DraftSeals,
-  draftSealKey,
-  holdSeal,
-  keptRelease,
-} from "./draft-seals.ts";
+import { DraftSeals, draftSealKey, holdSeal, readSeal } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
 import type {
@@ -70,14 +65,14 @@ import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { latestApproval } from "./packages/approvals.ts";
 import {
-  bundleHeld,
+  bundlePackages,
   checkedExplicitly,
   currentApproval,
   forgetManifests,
   newPackageWork,
   packageTypesKept,
   preparePackageTypes,
-  preparedInBackground,
+  preparePackageTypesInBackground,
 } from "./packages/build.ts";
 import type { PackageWork } from "./packages/build.ts";
 import type { PackageTarget } from "./packages/builder.ts";
@@ -86,7 +81,7 @@ import {
   dropManifestListing,
   frameKey,
   deletePreviewModules,
-  frameStaged,
+  isFrameStaged,
   packageAssetNames,
 } from "./page-frame.ts";
 import type { GoneFile } from "./page-frame.ts";
@@ -147,9 +142,9 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // (`#packageWork`, packages/build.ts `PackageWork`) is the builds and
 // types under way, by key (graph, target, what is taken, the builder's
 // version), so the same ask at once is one ask of the builder; and the
-// builder's last "not now", held a minute for the whole App, whatever it
+// builder's last "try again later", held a minute for the whole App, whatever it
 // asks, its builds and its types apart, and asked again once when the
-// minute ends (packages/not-now.ts). What the package builder answers is never
+// minute ends (packages/builder-backoff.ts). What the package builder answers is never
 // kept with the gate's verdict (app-gate.ts `concluded`): a build's files
 // and manifest are kept in the build cache under the builder's version,
 // and so is a refusal for good, answered from there. A draft refused on
@@ -159,20 +154,20 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // check never ask the builder to build again. An explicit ask (the
 // agent's check, `build.check`, or publishing: `checked`, asked) asks
 // again every refusal for good kept before it (`checkedExplicitly`); a
-// "not now" is answered until its minute ends. A change asks once: of
+// "try again later" is answered until its minute ends. A change asks once: of
 // what the draft imports, of the App's approved packages, or a new
 // builder version, each a key whose cache holds nothing yet. A restart of
 // this object holds nothing: its next build asks once, the cache's when
 // it was final.
 
 /**
- * How long after deletes of the builds let go of failed (`#deleteLetGo`)
+ * How long after deletes of the builds let go of failed (`#deleteDue`)
  * the object's alarm tries them again at the soonest: their notes stay,
  * due already, which would otherwise wake it again at once, and again,
  * while R2 refuses. A pass tries them again all the same. As long, the
- * alarm stands by while a pass runs (`#letGoDue`).
+ * alarm stands by while a pass runs (`#nextDeleteAt`).
  */
-const letGoRetryMs = 15 * 60 * 1000;
+const deleteRetryMs = 15 * 60 * 1000;
 
 /**
  * The pauses before a pass builds again the draft whose build stopped at
@@ -227,7 +222,7 @@ interface TestStoreState {
    */
   replaces?: string;
   /**
-   * The schema a move of the store to it began (`#bringTestStore`), until
+   * The schema a move of the store to it began (`#migrateTestStore`), until
    * it is known to be done: a move whose answer never came (the object
    * evicted, the answer lost) is made again by the next call, which
    * changes nothing when the store took it.
@@ -306,7 +301,7 @@ const refusedTables = (error: unknown, tables: readonly string[]): string[] => {
  * A build that was waited for and isn't there, nor why: the App was
  * removed under it, or its frame went as it was built.
  */
-const unbuilt = (): Error =>
+const notBuiltError = (): Error =>
   new Error("The preview of the App's draft wasn't built.");
 
 /**
@@ -316,7 +311,7 @@ const unbuilt = (): Error =>
  * that built in place of one that doesn't (`fixing`); and whether the open
  * waited for its build, as none was kept (`waited`).
  */
-export interface PreviewOpened {
+interface PreviewOpened {
   result: PreviewResult;
   state: "current" | "behind" | "fixing";
   waited: boolean;
@@ -328,10 +323,17 @@ interface Prepared {
   answer: GateAnswer;
 }
 
-/** Every build as one that couldn't run, saying `why`: what a gate that threw answers. */
-const unchecked = (why: string): GateBuilds => {
+/**
+ * The gate's answer of the draft at `revision` when it couldn't run: every
+ * build as one that couldn't, saying `why`.
+ */
+const uncheckedAnswer = (revision: number, why: string): GateAnswer => {
   const build = { status: "error" as const, diagnostics: [], error: why };
-  return { pages: build, server: build, lint: build };
+  return {
+    revision,
+    outcome: "unchecked",
+    builds: { pages: build, server: build, lint: build },
+  };
 };
 
 /** A write's stages in core before it reached the App's object. */
@@ -381,7 +383,7 @@ export class AppPreview extends CoreObject {
   readonly #results = new PreviewResults<Prepared>(
     this.ctx.storage,
     async () => {
-      await this.#deleteLetGo();
+      await this.#deleteDue();
     },
     () => {
       this.#wake();
@@ -389,10 +391,10 @@ export class AppPreview extends CoreObject {
   );
   /**
    * Before when the object's alarm doesn't try deleting the builds let go
-   * of again, once their deletes failed (`letGoRetryMs`); kept in memory, so
+   * of again, once their deletes failed (`deleteRetryMs`); kept in memory, so
    * a restart tries once at once.
    */
-  #letGoRetryAt = 0;
+  #deleteRetryAt = 0;
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
@@ -413,27 +415,27 @@ export class AppPreview extends CoreObject {
 
   /**
    * Sets the object's one alarm for the soonest of its duties: its
-   * draft's audit, and the builds let go of (`#letGoDue`). The draft's is
+   * draft's audit, and the builds let go of (`#nextDeleteAt`). The draft's is
    * read from its store, opened as need be: a duty unread would lose its
    * time to the other's.
    */
   #wake(): void {
     wakeFor(this.ctx, [
       () => (this.#draft ??= this.#newStore()).nextWake(),
-      () => this.#letGoDue(),
+      () => this.#nextDeleteAt(),
     ]);
   }
 
   /**
    * When the builds let go of may go next (preview-results.ts `nextDue`),
-   * no sooner than a try after deletes that failed (`letGoRetryMs`); null
+   * no sooner than a try after deletes that failed (`deleteRetryMs`); null
    * for none, and once the App went: its removal deletes them
    * (`discard`). While a pass runs, what runs after it deletes what is
    * due by then, a build it stages and doesn't keep too, and sets the
    * alarm for what is left: till then the alarm only stands by, as late,
    * for an object that goes before.
    */
-  #letGoDue(): number | null {
+  #nextDeleteAt(): number | null {
     const due = this.#results.nextDue();
     if (
       due === null ||
@@ -444,8 +446,8 @@ export class AppPreview extends CoreObject {
     }
     return Math.max(
       due,
-      this.#letGoRetryAt,
-      this.#results.running ? Date.now() + letGoRetryMs : 0
+      this.#deleteRetryAt,
+      this.#results.running ? Date.now() + deleteRetryMs : 0
     );
   }
 
@@ -624,7 +626,7 @@ export class AppPreview extends CoreObject {
    */
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
-    if (this.#followers.followed()) {
+    if (this.#followers.hasFollowers()) {
       this.ctx.waitUntil(this.prepare());
     }
   }
@@ -640,13 +642,13 @@ export class AppPreview extends CoreObject {
   /**
    * Deletes the builds let go of that may go, between passes
    * (preview-results.ts `tidy`), however long ago the draft last changed,
-   * unless their deletes failed lately (`letGoRetryMs`): an alarm of the
+   * unless their deletes failed lately (`deleteRetryMs`): an alarm of the
    * audit's tries them no sooner; and hands what the draft audited to the
    * log, while any is left. Each sets the alarm again for what it has
-   * left (`#deleteLetGo`, object-outbox.ts `drain`).
+   * left (`#deleteDue`, object-outbox.ts `drain`).
    */
   override async alarm(): Promise<void> {
-    if (Date.now() >= this.#letGoRetryAt) {
+    if (Date.now() >= this.#deleteRetryAt) {
       await this.#results.tidy();
     }
     await this.#store().drainAudit(loneNotesPerDrain);
@@ -684,7 +686,7 @@ export class AppPreview extends CoreObject {
       return;
     }
     try {
-      await this.#refusalRestored();
+      await this.#restoreRefusal();
       const { revision } = this.#stored();
       const kept = await this.#kept();
       if (
@@ -724,7 +726,7 @@ export class AppPreview extends CoreObject {
    * The seed the preview's test store is named by (`testStore`), and what
    * it holds; made on first use.
    */
-  #testStoreNow(): TestStoreState {
+  #testStoreState(): TestStoreState {
     const { kv } = this.ctx.storage;
     const kept = kv.get<TestStoreState>(testStoreKey);
     if (kept !== undefined) {
@@ -756,12 +758,12 @@ export class AppPreview extends CoreObject {
     };
     seed: string;
   }> {
-    this.#reports.opened();
+    this.#reports.markOpen();
     const stored = this.#stored();
     const { revision } = stored;
     const pageless = await this.#pagelessRun(revision);
     if (pageless !== undefined) {
-      const { seed } = this.#testStoreNow();
+      const { seed } = this.#testStoreState();
       return {
         shown: {
           revision,
@@ -785,7 +787,7 @@ export class AppPreview extends CoreObject {
       this.ctx.waitUntil(this.prepare());
       throw pageErrors.create("page.build_slow");
     }
-    const { seed } = this.#testStoreNow();
+    const { seed } = this.#testStoreState();
     return {
       shown: {
         revision: shown.revision,
@@ -840,7 +842,7 @@ export class AppPreview extends CoreObject {
    * prepared (`page.build_slow`), which its caller sends again.
    */
   readonly #keptSeal = async (env: Env, seal: DraftSeal): Promise<string> => {
-    const kept = await keptRelease(env, await draftSealKey(env, seal), seal);
+    const kept = await readSeal(env, await draftSealKey(env, seal), seal);
     if (kept !== undefined) {
       return kept.text;
     }
@@ -869,7 +871,7 @@ export class AppPreview extends CoreObject {
    * version and no changes, with nothing to show.
    */
   async draft(): Promise<DraftState> {
-    this.#reports.opened();
+    this.#reports.markOpen();
     return await this.#shownOf(this.#stored());
   }
 
@@ -931,7 +933,7 @@ export class AppPreview extends CoreObject {
     schema: string;
   }): Promise<string> {
     return await this.#inTurn(async () => {
-      const now = this.#testStoreNow();
+      const now = this.#testStoreState();
       if (seed !== now.seed && seed !== now.replaces) {
         throw appErrors.create("app.preview_outdated");
       }
@@ -954,7 +956,7 @@ export class AppPreview extends CoreObject {
       ) {
         throw appErrors.create("app.preview_outdated");
       }
-      return await this.#bringTestStore(
+      return await this.#migrateTestStore(
         storeId,
         { release, ids: run.ids },
         {
@@ -971,7 +973,7 @@ export class AppPreview extends CoreObject {
    * (`testStore`): none made for a schema without tables while there is
    * none yet.
    */
-  async #bringTestStore(
+  async #migrateTestStore(
     storeId: string,
     { release, ids }: { release: Release; ids: SchemaIds },
     {
@@ -982,8 +984,8 @@ export class AppPreview extends CoreObject {
   ): Promise<string> {
     const { kv } = this.ctx.storage;
     const tables = Object.keys(release.app.schema.tables);
-    if (tables.length === 0 && this.#testStoreNow().schema === null) {
-      kv.put(testStoreKey, { ...this.#testStoreNow(), seed, schema });
+    if (tables.length === 0 && this.#testStoreState().schema === null) {
+      kv.put(testStoreKey, { ...this.#testStoreState(), seed, schema });
       return storeId;
     }
     const change = {
@@ -996,8 +998,8 @@ export class AppPreview extends CoreObject {
         part: "server" as const,
       },
     };
-    const store = await this.#madeTestStore(storeId);
-    const before = this.#testStoreNow();
+    const store = await this.#openTestStore(storeId);
+    const before = this.#testStoreState();
     // Marked before the store is asked, cleared once it answered.
     kv.put(testStoreKey, { ...before, seed, moving: schema });
     try {
@@ -1007,7 +1009,7 @@ export class AppPreview extends CoreObject {
         ...change,
         ...(migration === undefined ? {} : { migration }),
       });
-      const { moving: _done, ...moved } = this.#testStoreNow();
+      const { moving: _done, ...moved } = this.#testStoreState();
       kv.put(testStoreKey, { ...moved, seed, schema });
       return storeId;
     } catch (error) {
@@ -1024,9 +1026,11 @@ export class AppPreview extends CoreObject {
       const emptied = refusedTables(error, tables);
       const next = crypto.randomUUID();
       kv.put(testStoreKey, { seed: next, schema: null, replaces: seed });
-      this.ctx.waitUntil(this.#emptyAfter(kv.get<string[]>(storesKey) ?? []));
+      this.ctx.waitUntil(
+        this.#tryEmptyStores(kv.get<string[]>(storesKey) ?? [])
+      );
       const fresh = await testStoreIdOf(this.#app, next);
-      const made = await this.#madeTestStore(fresh);
+      const made = await this.#openTestStore(fresh);
       await made.applySchema(change);
       kv.put(testStoreKey, { seed: next, schema, replaces: seed });
       kv.put(emptiedKey, { id: crypto.randomUUID(), tables: emptied });
@@ -1046,7 +1050,7 @@ export class AppPreview extends CoreObject {
    * (`DataStore.keepThrowaway`, which refuses a listed store and one
    * emptied for good).
    */
-  async #madeTestStore(storeId: string): Promise<OpenStore> {
+  async #openTestStore(storeId: string): Promise<OpenStore> {
     const id = storeIdSchema.parse(storeId);
     const { kv } = this.ctx.storage;
     const stores = kv.get<string[]>(storesKey) ?? [];
@@ -1068,7 +1072,7 @@ export class AppPreview extends CoreObject {
       return null;
     }
     // Test data added again since: nothing is empty any more.
-    const { seed } = this.#testStoreNow();
+    const { seed } = this.#testStoreState();
     const id = storeIdSchema.parse(await testStoreIdOf(this.#app, seed));
     const facts = await throwawayStore(this.#env, id).tableFacts();
     if (Object.values(facts).some(({ records }) => records > 0)) {
@@ -1116,7 +1120,7 @@ export class AppPreview extends CoreObject {
    * failure is logged, and what is left stays named, for the next reset
    * or the App's removal to empty.
    */
-  async #emptyAfter(storeIds: readonly string[]): Promise<void> {
+  async #tryEmptyStores(storeIds: readonly string[]): Promise<void> {
     try {
       await this.#emptyStores(storeIds);
     } catch (error) {
@@ -1249,19 +1253,6 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * Builds what the preview shows now through the gate (app-gate.ts),
-   * unless it is built already: told by every change of the App's draft
-   * and of its approved packages (drafts.ts `preparePreview`), so that
-   * opening the preview, calling it, taking its update or looking up its
-   * verdict reads what was built rather than builds it. Answers once the
-   * draft as it is now is built, with its line and what its gate answered
-   * (undefined when it was built already, or the App went). One build at
-   * a time: changes while one runs fold into one build of the newest
-   * revision (preview-results.ts). With `packages`, what changed is the
-   * App's approved packages, which its builds bundle: built anew at the
-   * draft's revision, every verdict before forgotten.
-   */
-  /**
    * Builds the draft anew once its App's packages were approved (graph
    * `graphHash`), as their change asks, and, where their types weren't
    * kept as it began, makes them ready (packages/build.ts
@@ -1293,7 +1284,7 @@ export class AppPreview extends CoreObject {
       return;
     }
     // Their verdicts again, with the types: what the builder answered of
-    // the builds a moment ago stays, a final refusal kept, its "not now"
+    // the builds a moment ago stays, a final refusal kept, its "try again later"
     // held.
     await this.prepare({ types: true });
   }
@@ -1306,8 +1297,8 @@ export class AppPreview extends CoreObject {
    * `forgetManifests`), so its build asks the builder again, which puts
    * the files again, and it seals again. One recovery at a time: a report
    * while one runs joins it, forgetting and building nothing. An ask like
-   * any other: the builder's "not now" held under a minute answers again
-   * (packages/not-now.ts `unlessHeld`). Its frame keeps showing the last
+   * any other: the builder's "try again later" held under a minute answers again
+   * (packages/builder-backoff.ts `withBackoff`). Its frame keeps showing the last
    * build meanwhile. Answers once that build is under way, which an ask of
    * `prepare` then waits for.
    */
@@ -1336,8 +1327,8 @@ export class AppPreview extends CoreObject {
 
   /**
    * Whether the types of the App's approved packages are kept, once made
-   * here (packages/build.ts `preparedInBackground`): the making under way
-   * waited for, else one started, the builder's "not now" held under a
+   * here (packages/build.ts `preparePackageTypesInBackground`): the making under way
+   * waited for, else one started, the builder's "try again later" held under a
    * minute answered as held, never asking it. False where it has none, or they
    * can't be had or read now (logged).
    */
@@ -1350,7 +1341,7 @@ export class AppPreview extends CoreObject {
       if (graphHash === undefined) {
         return false;
       }
-      await preparedInBackground(
+      await preparePackageTypesInBackground(
         this.#env,
         this.#packageWork,
         this.#app,
@@ -1369,7 +1360,7 @@ export class AppPreview extends CoreObject {
   /**
    * The App's approved graph `graphHash` (`lock`) built for `target` down
    * to what is taken of it (`imports`), here, whoever asks
-   * (packages/build.ts `bundleHeld`) by builder version `version`, the
+   * (packages/build.ts `bundlePackages`) by builder version `version`, the
    * same build asked at once shared (`#packageWork`).
    */
   async packageModules(
@@ -1379,7 +1370,7 @@ export class AppPreview extends CoreObject {
     target: PackageTarget,
     imports: PackageImports
   ): Promise<string> {
-    return await bundleHeld(
+    return await bundlePackages(
       this.#env,
       this.#packageWork,
       version,
@@ -1390,9 +1381,9 @@ export class AppPreview extends CoreObject {
     );
   }
 
-  /** Makes graph `graphHash`'s package types ready here (packages/build.ts `preparedInBackground`), whoever asks. */
+  /** Makes graph `graphHash`'s package types ready here (packages/build.ts `preparePackageTypesInBackground`), whoever asks. */
   async prepareTypes(graphHash: string): Promise<void> {
-    await preparedInBackground(
+    await preparePackageTypesInBackground(
       this.#env,
       this.#packageWork,
       this.#app,
@@ -1400,13 +1391,25 @@ export class AppPreview extends CoreObject {
     );
   }
 
+  /**
+   * Builds what the preview shows now through the gate (app-gate.ts),
+   * unless it is built already: told by every change of the App's draft
+   * and of its approved packages (drafts.ts `preparePreview`), so that
+   * opening the preview, calling it, taking its update or looking up its
+   * verdict reads what was built rather than builds it. Answers once the
+   * draft as it is now is built, with its line and what its gate answered
+   * (undefined when it was built already, or the App went). One build at
+   * a time: changes while one runs fold into one build of the newest
+   * revision (preview-results.ts). With `packages`, what changed is the
+   * App's approved packages, which its builds bundle: built anew at the
+   * draft's revision, every verdict before forgotten; so with `types`,
+   * once their types were made (`packagesApproved`).
+   */
   async prepare({
     packages,
     types,
   }: { packages?: true; types?: true } = {}): Promise<Prepared | undefined> {
-    if (packages === true) {
-      this.#dropVerdicts();
-    } else if (types === true) {
+    if (packages === true || types === true) {
       this.#dropVerdicts();
     }
     return await this.#results.prepare(async () => {
@@ -1437,11 +1440,10 @@ export class AppPreview extends CoreObject {
       const { revision } = this.#stored();
       return {
         line: { appId: this.#app, revision, outcome: "unread" },
-        answer: {
+        answer: uncheckedAnswer(
           revision,
-          outcome: "unchecked",
-          builds: unchecked("The draft couldn't be read now: check again."),
-        },
+          "The draft couldn't be read now: check again."
+        ),
       };
     }
   }
@@ -1455,7 +1457,7 @@ export class AppPreview extends CoreObject {
   async #buildsAgain(pause: number): Promise<boolean> {
     const { revision } = this.#stored();
     const failed = this.#results.failure(revision);
-    if (failed === undefined || failed.own || !this.#followers.followed()) {
+    if (failed === undefined || failed.own || !this.#followers.hasFollowers()) {
       return false;
     }
     const landed = Promise.withResolvers<null>();
@@ -1516,10 +1518,10 @@ export class AppPreview extends CoreObject {
 
   /**
    * Deletes what of the builds let go of no other build names, once they
-   * may go (preview-results.ts `due`). Their notes go only once deleted,
-   * so the next pass, or the alarm a while later (`letGoRetryMs`), tries
+   * may go (preview-results.ts `dueDeletes`). Their notes go only once deleted,
+   * so the next pass, or the alarm a while later (`deleteRetryMs`), tries
    * again what failed; then the alarm is set for what is left
-   * (`#letGoDue`). Run after each pass's answers, before the next pass,
+   * (`#nextDeleteAt`). Run after each pass's answers, before the next pass,
    * and at the alarm between passes (preview-results.ts `prepare`,
    * `tidy`), so it delays no answer and deletes nothing a pass stages.
    * Never throws. First, the build kept holds its sealed server code
@@ -1527,7 +1529,7 @@ export class AppPreview extends CoreObject {
    * so the next open builds again. Nothing once the App went: its
    * removal deletes every build it names (`discard`).
    */
-  async #deleteLetGo(): Promise<void> {
+  async #deleteDue(): Promise<void> {
     try {
       if (this.#results.discarded || draftErased(this.ctx.storage)) {
         return;
@@ -1537,20 +1539,20 @@ export class AppPreview extends CoreObject {
         kept?.run !== undefined &&
         !(await holdSeal(this.#env, kept.run.seal))
       ) {
-        this.#results.letGoKept();
+        this.#results.clearKept();
       }
-      const due = this.#results.due(Date.now());
+      const due = this.#results.dueDeletes(Date.now());
       if (due !== undefined) {
         await deletePreviewBuilds(this.#env, this.#app, due);
-        this.#letGoRetryAt = 0;
-        this.#results.deleted(due.gone);
+        this.#deleteRetryAt = 0;
+        this.#results.markDeleted(due.gone);
       }
     } catch (error) {
       log.warn("preview.let_go_undeleted", {
         appId: this.#app,
         ...errorFields(error),
       });
-      this.#letGoRetryAt = Date.now() + letGoRetryMs;
+      this.#deleteRetryAt = Date.now() + deleteRetryMs;
       this.#wake();
     }
   }
@@ -1570,11 +1572,11 @@ export class AppPreview extends CoreObject {
 
   /**
    * Notes the build of `artifact` before it is staged, to delete once the
-   * pass ended unless kept (`#deleteLetGo`). A note that can't be stored
+   * pass ended unless kept (`#deleteDue`). A note that can't be stored
    * throws, so nothing of it is staged and the pass ends unchecked.
    */
   readonly #staging = (artifact: string, modules: readonly string[]): void => {
-    this.#results.letGo(artifact, modules, Date.now());
+    this.#results.scheduleDelete(artifact, modules, Date.now());
   };
 
   /**
@@ -1592,7 +1594,7 @@ export class AppPreview extends CoreObject {
     }
     // From its start the pass stands for the draft's revision now: a check
     // of it waits for this pass (`#buildOf`), its first read included.
-    let reading = this.#readingFor(this.#stored().revision);
+    let reading = this.#startReading(this.#stored().revision);
     try {
       // The App's approved packages as the pass begins: what its verdict is
       // looked up by, and kept by, so one built against approvals since
@@ -1602,7 +1604,7 @@ export class AppPreview extends CoreObject {
       // A write landed meanwhile: the pass stands for that one now.
       if (draft.revision !== reading.revision) {
         reading.settle();
-        reading = this.#readingFor(draft.revision);
+        reading = this.#startReading(draft.revision);
       }
       return await this.#readThenBuild(draft, approval, reading.settle);
     } finally {
@@ -1615,7 +1617,7 @@ export class AppPreview extends CoreObject {
    * (`#reading`), until `settle`: once it begins that revision's gate, or
    * ends without one.
    */
-  #readingFor(revision: number): { revision: number; settle: () => void } {
+  #startReading(revision: number): { revision: number; settle: () => void } {
     const decided = Promise.withResolvers<null>();
     this.#reading = { revision, decided: decided.promise };
     return {
@@ -1702,11 +1704,10 @@ export class AppPreview extends CoreObject {
         appId: this.#app,
         ...errorFields(error),
       });
-      answer = {
+      answer = uncheckedAnswer(
         revision,
-        outcome: "unchecked",
-        builds: unchecked("The draft couldn't be built now: check again."),
-      };
+        "The draft couldn't be built now: check again."
+      );
     }
     building.resolve(answer);
     this.#building = undefined;
@@ -1777,7 +1778,7 @@ export class AppPreview extends CoreObject {
    * refused change: the last good build, staged again from the draft it
    * was built from (preview-results.ts `keptFrom`), at its own revision,
    * once its frame is no longer staged: trusted to load the files of its
-   * packages only so long (page-frame.ts `frameStaged`), and let go of
+   * packages only so long (page-frame.ts `isFrameStaged`), and let go of
    * once one of them was found gone (`dropKeptFrame`); with none, the
    * App's version that `draft` is over (`base`, none for an App with no
    * version), built as a draft that changes nothing is (`#gateNow`).
@@ -1994,11 +1995,10 @@ export class AppPreview extends CoreObject {
       this.#landed !== undefined &&
       this.#results.failure(revision)?.own === false
     ) {
-      return {
+      return uncheckedAnswer(
         revision,
-        outcome: "unchecked",
-        builds: unchecked("The draft couldn't be built now: check again."),
-      };
+        "The draft couldn't be built now: check again."
+      );
     }
     const prepared = await this.prepare();
     return prepared?.answer;
@@ -2035,7 +2035,7 @@ export class AppPreview extends CoreObject {
         throw draftErrors.create("draft.conflict");
       }
       if (waited) {
-        throw unbuilt();
+        throw notBuiltError();
       }
       // The gate of that revision under way, or the next build's.
       // oxlint-disable-next-line no-await-in-loop -- once: the build of that revision
@@ -2071,7 +2071,7 @@ export class AppPreview extends CoreObject {
    * as built, `#builtFor`), by a pass that builds nothing for it
    * (`#prepareNow`), before an open or an update reads the draft's state.
    */
-  async #refusalRestored(): Promise<void> {
+  async #restoreRefusal(): Promise<void> {
     const draft = this.#stored();
     if (
       changesAnything(draft) &&
@@ -2084,7 +2084,7 @@ export class AppPreview extends CoreObject {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`: at any age, but one loading the
+   * still staged (`isFrameStaged`: at any age, but one loading the
    * builder's files of its packages, only while they are far from the
    * sweep; past that a refused draft stages it again, `#keepVersion`),
    * and every package graph it bundles still approved, as its frame's
@@ -2101,12 +2101,12 @@ export class AppPreview extends CoreObject {
     const kept = this.#results.kept();
     if (
       kept === undefined ||
-      !(await frameStaged(this.#env, kept.artifact, { held: true }))
+      !(await isFrameStaged(this.#env, kept.artifact, { held: true }))
     ) {
       return undefined;
     }
     if (await bundlesRevoked(this.#env, kept.graphs)) {
-      this.#results.letGoKept();
+      this.#results.clearKept();
       this.#dropVerdicts();
       return undefined;
     }
@@ -2126,8 +2126,8 @@ export class AppPreview extends CoreObject {
    * is building (the object restarted under it) is built meanwhile.
    */
   async opened(): Promise<PreviewOpened> {
-    this.#reports.opened();
-    await this.#refusalRestored();
+    this.#reports.markOpen();
+    await this.#restoreRefusal();
     const { revision } = this.#stored();
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
@@ -2153,7 +2153,7 @@ export class AppPreview extends CoreObject {
         };
       }
       if (waited) {
-        throw failed?.error ?? unbuilt();
+        throw failed?.error ?? notBuiltError();
       }
       // oxlint-disable-next-line no-await-in-loop -- once: the build of the draft now
       await this.prepare();
@@ -2174,7 +2174,7 @@ export class AppPreview extends CoreObject {
     if (problem !== null) {
       this.#reports.report(revision, problem);
     }
-    this.#reports.saw(revision);
+    this.#reports.markSeen(revision);
   }
 
   /**
@@ -2207,7 +2207,7 @@ export class AppPreview extends CoreObject {
    * failed.
    */
   async reports(revision: number, waitMs: number): Promise<Reports> {
-    return await this.#reports.reported(revision, waitMs);
+    return await this.#reports.waitForReports(revision, waitMs);
   }
 
   /**

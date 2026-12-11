@@ -58,7 +58,7 @@ import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
 } from "./page-workflows.ts";
-import { releaseStandingRead, requireInForceIn } from "./release-in-force.ts";
+import { releaseRevocationRead, requireInForceIn } from "./release-in-force.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 import { invocationSources } from "./resource-adapter.ts";
 import type {
@@ -206,7 +206,7 @@ const rolesNow = async (
   const version = release.manifest.resourceVersion;
   const db = drizzle(env.DB);
   const [standing, ...roles] = await db.batch([
-    releaseStandingRead(db, app, version),
+    releaseRevocationRead(db, app, version),
     ...functionRoleReads(env, db, by.userId, app),
   ]);
   requireInForceIn(standing);

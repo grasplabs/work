@@ -310,6 +310,21 @@ const contentHashOf = async (
 const mapOf = (files: Readonly<Record<string, string | null>>) =>
   new Map(Object.entries(files));
 
+/** Applies `changes` to `files`, in place: each path's content, null deleting it. */
+export const applyChanges = (
+  files: Map<string, string>,
+  changes: Iterable<readonly [string, string | null]>
+): Map<string, string> => {
+  for (const [path, content] of changes) {
+    if (content === null) {
+      files.delete(path);
+    } else {
+      files.set(path, content);
+    }
+  }
+  return files;
+};
+
 /** The audit entry of a change to `subject`'s draft. */
 const entryOf = (
   actor: AuditActor,
@@ -324,7 +339,7 @@ const entryOf = (
 });
 
 /** The SHA-256 of `request`, a change of `op`'s by `who`, as its key holds it. */
-const askedHash = async (
+const hashRequest = async (
   op: string,
   request: unknown,
   who: Who
@@ -446,14 +461,7 @@ export class DraftStore {
       const meta = this.#meta();
       if (meta.base === over) {
         const held = this.#held(this.#head(this.#row()));
-        const files = new Map(tree.files);
-        for (const [path, content] of held.changes) {
-          if (content === null) {
-            files.delete(path);
-          } else {
-            files.set(path, content);
-          }
-        }
+        const files = applyChanges(new Map(tree.files), held.changes);
         return {
           ...meta,
           files: Object.fromEntries(files),
@@ -517,7 +525,7 @@ export class DraftStore {
     await this.#follow(live);
     this.#outbox.refuseWhenFull();
     const tree = await this.#tree(this.#meta().base);
-    const asked = await askedHash("write", change, writer);
+    const changeHash = await hashRequest("write", change, writer);
     const head = this.#head(this.#row());
     const files = new Map(head === undefined ? [] : mapOf(head.files));
     const contents = new Map<string, string>();
@@ -549,7 +557,7 @@ export class DraftStore {
     }
     this.#commit(() => {
       const row = this.#rowAt(live);
-      if (this.#landedOver(row, change, asked) !== undefined) {
+      if (this.#landedOver(row, change, changeHash) !== undefined) {
         return;
       }
       const now = this.#head(row);
@@ -571,14 +579,14 @@ export class DraftStore {
         staged: { files, definition, contents },
         by: writer,
         restoredFrom: null,
-        asked: { key: change.key, hash: asked },
+        request: { key: change.key, hash: changeHash },
       });
       this.#audit(writer.actor, "draft.saved", {
         revision,
         ...writer.detail,
       });
     });
-    this.#landed();
+    this.#afterChange();
     return this.#meta();
   }
 
@@ -607,10 +615,10 @@ export class DraftStore {
         ? await this.#versionOver("version" in from ? from.version : null, onto)
         : await this.#over(held, onto)
     );
-    const asked = await askedHash("restore", { from, over, key }, by);
+    const changeHash = await hashRequest("restore", { from, over, key }, by);
     const kept = this.#commit(() => {
       const row = this.#rowAt(live);
-      const landed = this.#landedOver(row, { over, key }, asked);
+      const landed = this.#landedOver(row, { over, key }, changeHash);
       if (landed !== undefined) {
         return landed;
       }
@@ -623,7 +631,7 @@ export class DraftStore {
         staged,
         by: { ...by, chat: null },
         restoredFrom: held?.number ?? null,
-        asked: { key, hash: asked },
+        request: { key, hash: changeHash },
       });
       this.#audit(by.actor, "draft.restored", {
         checkpoint: next,
@@ -633,7 +641,7 @@ export class DraftStore {
       });
       return next;
     });
-    this.#landed();
+    this.#afterChange();
     return await this.#described(kept);
   }
 
@@ -649,10 +657,10 @@ export class DraftStore {
   ): Promise<number> {
     await this.#follow(live);
     this.#outbox.refuseWhenFull();
-    const asked = await askedHash("discard", { over, key }, by);
+    const changeHash = await hashRequest("discard", { over, key }, by);
     this.#commit(() => {
       const row = this.#rowAt(live);
-      if (this.#landedOver(row, { over, key }, asked) !== undefined) {
+      if (this.#landedOver(row, { over, key }, changeHash) !== undefined) {
         return;
       }
       this.#keep({
@@ -663,13 +671,13 @@ export class DraftStore {
         staged: emptyStaged(),
         by: { ...by, chat: null },
         restoredFrom: null,
-        asked: { key, hash: asked },
+        request: { key, hash: changeHash },
         discard: true,
       });
       this.#audit(by.actor, "draft.discarded", { revision: over + 1 });
       this.#dropUnheld();
     });
-    this.#landed();
+    this.#afterChange();
     return over + 1;
   }
 
@@ -718,10 +726,10 @@ export class DraftStore {
    */
   async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
     await this.#follow(live);
-    const asked = await askedHash("keepMade", { key }, writer);
+    const changeHash = await hashRequest("keepMade", { key }, writer);
     this.#commit(() => {
       const row = this.#rowAt(live);
-      if (this.#landedAs(key, asked) !== undefined) {
+      if (this.#landedAs(key, changeHash) !== undefined) {
         return;
       }
       const head = this.#head(row);
@@ -737,7 +745,7 @@ export class DraftStore {
         },
         by: writer,
         restoredFrom: null,
-        asked: { key, hash: asked },
+        request: { key, hash: changeHash },
       });
     });
   }
@@ -781,10 +789,10 @@ export class DraftStore {
     { over, key }: { over: number; key: string }
   ): Promise<boolean> {
     await this.#follow(live);
-    const asked = await askedHash("claim", { over, key }, by);
+    const changeHash = await hashRequest("claim", { over, key }, by);
     const claimed = this.#commit(() => {
       const row = this.#rowAt(live);
-      const landed = this.#landedAs(key, asked);
+      const landed = this.#landedAs(key, changeHash);
       if (landed !== undefined) {
         return true;
       }
@@ -799,12 +807,12 @@ export class DraftStore {
         staged: emptyStaged(),
         by: { ...by, chat: null },
         restoredFrom: null,
-        asked: { key, hash: asked },
+        request: { key, hash: changeHash },
       });
       return true;
     });
     if (claimed) {
-      this.#landed();
+      this.#afterChange();
     }
     return claimed;
   }
@@ -893,7 +901,7 @@ export class DraftStore {
    */
   #commit<T>(change: () => T): T {
     return this.#ctx.storage.transactionSync(() => {
-      if (this.#ctx.storage.kv.get(erasedKey) === true) {
+      if (draftErased(this.#ctx.storage)) {
         throw conflict();
       }
       return change();
@@ -901,7 +909,7 @@ export class DraftStore {
   }
 
   /** After a change landed: its followers told, its audit drained. */
-  #landed(): void {
+  #afterChange(): void {
     this.#revised(this.#row()?.revision ?? 0);
     this.#outbox.deliverSoon();
   }
@@ -939,15 +947,15 @@ export class DraftStore {
 
   /**
    * The checkpoint a change under `key` kept, when it landed already as
-   * `asked`; refused (`draft.invalid`) when another change took the key.
+   * `changeHash`; refused (`draft.invalid`) when another change took the key.
    */
-  #landedAs(key: string, asked: string): number | undefined {
+  #landedAs(key: string, changeHash: string): number | undefined {
     const kept = this.#db
       .select({ number: checkpoints.number, hash: checkpoints.changeHash })
       .from(checkpoints)
       .where(eq(checkpoints.changeKey, key))
       .get();
-    if (kept !== undefined && kept.hash !== asked) {
+    if (kept !== undefined && kept.hash !== changeHash) {
       throw draftErrors.create("draft.invalid");
     }
     return kept?.number;
@@ -955,7 +963,7 @@ export class DraftStore {
 
   /**
    * Whether a change over revision `over` under `key` landed already as
-   * `asked`: the checkpoint it kept, while nothing moved the draft past
+   * `changeHash`: the checkpoint it kept, while nothing moved the draft past
    * the revision it set (a change that keeps the revision, `keepMade`,
    * doesn't); undefined to land it now; `draft.conflict` when another
    * change landed since `over`.
@@ -963,10 +971,10 @@ export class DraftStore {
   #landedOver(
     row: Row,
     { over, key }: { over: number; key: string },
-    asked: string
+    changeHash: string
   ): number | undefined {
     const { revision } = row;
-    const landed = this.#landedAs(key, asked);
+    const landed = this.#landedAs(key, changeHash);
     if (landed === undefined && revision === over) {
       return undefined;
     }
@@ -1003,7 +1011,7 @@ export class DraftStore {
 
   /**
    * Keeps checkpoint `number` (new, or the head amended) with `staged`
-   * as the draft's head at `revision`, under the change's key (`asked`):
+   * as the draft's head at `revision`, under the change's key (`request`):
    * its new contents, the checkpoint, and the draft's row. Within
    * `#commit`.
    */
@@ -1015,7 +1023,7 @@ export class DraftStore {
     staged,
     by,
     restoredFrom,
-    asked,
+    request,
     discard = false,
     published = false,
     setAside = [],
@@ -1027,14 +1035,14 @@ export class DraftStore {
     staged: Staged;
     by: Author;
     restoredFrom: number | null;
-    asked: { key: string; hash: string } | null;
+    request: { key: string; hash: string } | null;
     discard?: boolean;
     published?: boolean;
     setAside?: string[];
   }): void {
     const files = Object.fromEntries(staged.files);
     withinRow(JSON.stringify(files));
-    const amends = this.#stored(staged, number);
+    const amends = this.#storeContents(staged, number);
     const now = new Date();
     const kept = {
       revision,
@@ -1052,15 +1060,15 @@ export class DraftStore {
       kept: false,
       setAside: setAside.length === 0 ? null : setAside,
       createdAt: now,
-      changeKey: asked?.key ?? null,
-      changeHash: asked?.hash ?? null,
+      changeKey: request?.key ?? null,
+      changeHash: request?.hash ?? null,
     };
     this.#db
       .insert(checkpoints)
       .values({ number, ...kept })
       .onConflictDoUpdate({ target: checkpoints.number, set: kept })
       .run();
-    this.#counted(amends);
+    this.#prune(amends);
     if (by.chat !== null) {
       this.#workedOn(by.chat.workspaceId, by.chat.chatId, number);
     }
@@ -1083,7 +1091,7 @@ export class DraftStore {
    * Stores `staged`'s new contents for checkpoint `number`: whether it
    * amends that checkpoint, a turn's. Within `#commit`.
    */
-  #stored(staged: Staged, number: number): boolean {
+  #storeContents(staged: Staged, number: number): boolean {
     for (const [sha256, content] of staged.contents) {
       this.#db
         .insert(blobs)
@@ -1099,7 +1107,7 @@ export class DraftStore {
    * that nothing else holds, or, for a new one, the oldest past the cap.
    * Within `#commit`.
    */
-  #counted(amended: boolean): void {
+  #prune(amended: boolean): void {
     if (amended) {
       this.#dropUnheld();
     } else {
@@ -1133,10 +1141,10 @@ export class DraftStore {
   }
 
   /**
-   * Lets go of checkpoints `numbers`, and of the contents only they held.
+   * Drops checkpoints `numbers`, and the contents only they held.
    * Within `#commit`.
    */
-  #release(numbers: readonly number[]): void {
+  #dropCheckpoints(numbers: readonly number[]): void {
     if (numbers.length === 0) {
       return;
     }
@@ -1181,7 +1189,7 @@ export class DraftStore {
     if (over <= 0) {
       return;
     }
-    this.#release(
+    this.#dropCheckpoints(
       this.#db
         .select({ number: checkpoints.number })
         .from(checkpoints)
@@ -1232,12 +1240,12 @@ export class DraftStore {
   }
 
   /**
-   * Lets go of every checkpoint older than the newest a publish left
+   * Drops every checkpoint older than the newest a publish left
    * (`published`), which History never lists, but one kept aside
-   * (`kept`), and of the contents only they held. Within `#commit`.
+   * (`kept`), and the contents only they held. Within `#commit`.
    */
-  #letGoBeforePublished(): void {
-    this.#release(
+  #dropBeforePublished(): void {
+    this.#dropCheckpoints(
       this.#db
         .select({ number: checkpoints.number })
         .from(checkpoints)
@@ -1281,14 +1289,7 @@ export class DraftStore {
       return own;
     }
     const [from, to] = [await this.#tree(held.base), await this.#tree(onto)];
-    const files = new Map(from.files);
-    for (const [path, content] of own.changes) {
-      if (content === null) {
-        files.delete(path);
-      } else {
-        files.set(path, content);
-      }
-    }
+    const files = applyChanges(new Map(from.files), own.changes);
     const definition = own.definition ?? from.definition;
     return {
       changes: changesOver(files, to.files),
@@ -1462,7 +1463,7 @@ export class DraftStore {
   async #follow(live: Live): Promise<void> {
     for (let tried = 1; ; tried += 1) {
       // oxlint-disable-next-line no-await-in-loop -- read again after each try
-      if (await this.#followed(live)) {
+      if (await this.#tryFollow(live)) {
         return;
       }
       if (tried >= followTries) {
@@ -1534,8 +1535,8 @@ export class DraftStore {
   }
 
   /** One try of `#follow`: false when a change landed meanwhile. */
-  async #followed(live: Live): Promise<boolean> {
-    if (this.#ctx.storage.kv.get(erasedKey) === true) {
+  async #tryFollow(live: Live): Promise<boolean> {
+    if (draftErased(this.#ctx.storage)) {
       throw conflict();
     }
     const row = this.#row();
@@ -1586,7 +1587,7 @@ export class DraftStore {
             .set({ published: true })
             .where(eq(checkpoints.number, head.number))
             .run();
-          this.#letGoBeforePublished();
+          this.#dropBeforePublished();
         }
         return true;
       }
@@ -1608,7 +1609,7 @@ export class DraftStore {
         staged,
         by: { personId: live.by?.personId ?? null, chat: null },
         restoredFrom: null,
-        asked: null,
+        request: null,
         published: true,
         setAside,
       });
@@ -1619,11 +1620,11 @@ export class DraftStore {
           ...(setAside.length === 0 ? {} : { setAside: setAside.join(", ") }),
         });
       }
-      this.#letGoBeforePublished();
+      this.#dropBeforePublished();
       return true;
     });
     if (followed && row.base !== onto) {
-      this.#landed();
+      this.#afterChange();
     }
     return followed;
   }

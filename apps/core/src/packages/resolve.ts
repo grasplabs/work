@@ -17,7 +17,7 @@ import { resolveGraph } from "./graph.ts";
 import { lookalikeFindings } from "./lookalikes.ts";
 import { scanPackages } from "./malware.ts";
 import { propose } from "./requests.ts";
-import { builtSubject } from "./subjects.ts";
+import { subjectForBuilder } from "./subjects.ts";
 
 // Resolving what a source asks for into one exact graph (`graph.ts`), scanning
 // it for malware/advisories/lookalikes, and proposing it for its builder's
@@ -42,13 +42,13 @@ export const resolveDependencies = async (
     input
   );
   const subject = subjectOfRef(intent);
-  await builtSubject(env, by, subject, { change: true });
+  await subjectForBuilder(env, by, subject, { change: true });
   // A request adds to what is approved, and takes out only what it names:
   // the lock it proposes covers both.
   const approved = await latestApprovedLock(env, subject);
   const removed = [...new Set(intent.remove)].toSorted();
   const kept = (name: string) => !removed.includes(name);
-  const asked = Object.fromEntries(
+  const added = Object.fromEntries(
     intent.dependencies.map(({ name, range }) => [name, range])
   );
   const issues = removed
@@ -61,7 +61,7 @@ export const resolveDependencies = async (
     ...Object.fromEntries(
       Object.entries(approved?.requested ?? {}).filter(([name]) => kept(name))
     ),
-    ...asked,
+    ...added,
   };
   const { lock, peerNotes } = await resolveGraph(env.CONNECT, requested);
   const refs = Object.values(lock.packages);

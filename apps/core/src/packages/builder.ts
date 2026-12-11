@@ -24,8 +24,9 @@ import type {
 } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
+import { jsonOf } from "../request-body.ts";
+import { markRateLimited } from "./builder-backoff.ts";
 import { packageFileKey, packageTypesBlobKey } from "./files.ts";
-import { limitedNow } from "./not-now.ts";
 
 // Core's one way to the package builder (packages/builder), the same on
 // every topology: `PACKAGE_BUILDER`, a service binding. On Cloudflare the
@@ -67,8 +68,8 @@ import { limitedNow } from "./not-now.ts";
 //   reached, a container that didn't start, a registry down), or refuses
 //   a build for now (`final` other than true): never a verdict on the
 //   packages. Nothing is kept, and the App that asked asks the builder
-//   nothing more for a minute, or seconds past its limit (not-now.ts
-//   `unlessHeld`), then again by the next need; an App keeps its last working build meanwhile. Only a
+//   nothing more for a minute, or seconds past its limit (builder-backoff.ts
+//   `withBackoff`), then again by the next need; an App keeps its last working build meanwhile. Only a
 //   refusal the builder says is final is one of the packages (build.ts
 //   keeps it).
 
@@ -134,7 +135,7 @@ const refusalSchema = z.object({
  * where there was one), and `dependency.unchecked`, which says to try
  * again. A 503 or a 429 is the builder saying so; anything else a fault,
  * logged as an error. A 429 is its limit per organization, held only
- * seconds (not-now.ts `limitedNow`).
+ * seconds (builder-backoff.ts `markRateLimited`).
  */
 const unavailable = (
   why: string,
@@ -146,7 +147,21 @@ const unavailable = (
     ...fields,
   });
   const error = dependencyErrors.create("dependency.unchecked");
-  return fields.status === 429 ? limitedNow(error) : error;
+  return fields.status === 429 ? markRateLimited(error) : error;
+};
+
+/** `pieces`, `bytes` long together, as one array. */
+const concatBytes = (
+  pieces: readonly Uint8Array[],
+  bytes: number
+): Uint8Array => {
+  const whole = new Uint8Array(bytes);
+  let at = 0;
+  for (const each of pieces) {
+    whole.set(each, at);
+    at += each.byteLength;
+  }
+  return whole;
 };
 
 /**
@@ -209,16 +224,10 @@ class AnswerReader {
       pieces.push(taken);
       if (end !== -1) {
         this.#left = piece.subarray(end + 1);
-        const whole = new Uint8Array(bytes);
-        let at = 0;
-        for (const each of pieces) {
-          whole.set(each, at);
-          at += each.byteLength;
-        }
         return new TextDecoder("utf-8", {
           fatal: true,
           ignoreBOM: false,
-        }).decode(whole);
+        }).decode(concatBytes(pieces, bytes));
       }
     }
   }
@@ -272,13 +281,7 @@ class AnswerReader {
       }
       pieces.push(piece);
     }
-    const whole = new Uint8Array(bytes);
-    let at = 0;
-    for (const each of pieces) {
-      whole.set(each, at);
-      at += each.byteLength;
-    }
-    return new TextDecoder().decode(whole);
+    return new TextDecoder().decode(concatBytes(pieces, bytes));
   }
 
   /** Whether the stream ends here, nothing after what was read. */
@@ -316,7 +319,7 @@ const smallBodyOf = async (response: Response): Promise<string> => {
 };
 
 /** `env`'s builder's answer to `path` (`/build`, `/types`), asked with `body`. */
-const asked = async (
+const postToBuilder = async (
   env: BuilderEnv,
   path: "/build" | "/types",
   body: BuildRequest
@@ -351,13 +354,8 @@ export const builderVersion = async (env: BuilderEnv): Promise<string> => {
     });
   }
   const text = await smallBodyOf(response);
-  let parsed: z.ZodSafeParseResult<z.infer<typeof versionSchema>> | undefined;
-  try {
-    parsed = versionSchema.safeParse(JSON.parse(text));
-  } catch {
-    parsed = undefined;
-  }
-  if (!response.ok || parsed?.success !== true) {
+  const parsed = versionSchema.safeParse(jsonOf(text));
+  if (!response.ok || !parsed.success) {
     throw unavailable("no version", {
       path: "/version",
       status: response.status,
@@ -395,7 +393,7 @@ const storesAtOnce = 6;
  * after: the first failure, the answer cut or a file not its bytes,
  * stops the reading and is thrown.
  */
-const storedAsRead = async (
+const storeAnswerFiles = async (
   files: BuilderFilesEnv["FILES"],
   reader: AnswerReader,
   answered: readonly AnswerFile[],
@@ -447,7 +445,7 @@ const storedAsRead = async (
  * 200's manifest line, read as `read` reads it (`undefined` for one not
  * in its shape), and the files it lists (`filesOf`) streamed into storage
  * as they come, each checked against its SHA-256 as it is put, a piece
- * at a time, a few puts finishing at once (`storedAsRead`). Used only where the answer says builder
+ * at a time, a few puts finishing at once (`storeAnswerFiles`). Used only where the answer says builder
  * version `version` made it; `dependency.unchecked` for any other, and
  * for an answer that isn't whole (cut, not a manifest, a file short,
  * bytes after the last), none of it used.
@@ -460,7 +458,7 @@ const askBuilder = async <T>(
   filesOf: (manifest: T) => readonly AnswerFile[]
 ): Promise<Answered<T>> => {
   const path = "target" in request ? "/build" : "/types";
-  const response = await asked(env, path, request);
+  const response = await postToBuilder(env, path, request);
   const { status } = response;
   if (
     (status === 200 || status === 422) &&
@@ -498,7 +496,7 @@ const askBuilder = async <T>(
     if (line === undefined || manifest === undefined) {
       throw unavailable("other shape", { path, status });
     }
-    await storedAsRead(env.FILES, reader, filesOf(manifest), path);
+    await storeAnswerFiles(env.FILES, reader, filesOf(manifest), path);
     if (!(await reader.ended())) {
       throw unavailable("bytes after its files", { path });
     }
@@ -516,7 +514,7 @@ const askBuilder = async <T>(
 const kitNames = new Set(kitPeers.map(kitModuleName));
 
 /** The most a build for `target` may come to, its files together. */
-const mostOf = (target: "browser" | "worker"): number =>
+const maxBuildBytes = (target: PackageTarget): number =>
   target === "worker" ? serverPackageBytes : pagePackageBytes;
 
 /**
@@ -538,12 +536,7 @@ const manifestOf = async (
   line: string,
   request: Extract<BuildRequest, { target: unknown }>
 ): Promise<PackageManifest | undefined> => {
-  let parsed: z.ZodSafeParseResult<PackageManifest>;
-  try {
-    parsed = packageManifestSchema.safeParse(JSON.parse(line));
-  } catch {
-    return undefined;
-  }
+  const parsed = packageManifestSchema.safeParse(jsonOf(line));
   if (!parsed.success) {
     return undefined;
   }
@@ -590,7 +583,7 @@ const manifestOf = async (
             imports.every((imported) => types.get(imported) !== "js")))
     ) &&
     manifest.files.reduce((sum, { size }) => sum + size, 0) <=
-      mostOf(request.target);
+      maxBuildBytes(request.target);
   return whole ? manifest : undefined;
 };
 
@@ -639,12 +632,7 @@ export const builtByBuilder = async (
  * against what it asked (`typesHeadOf`), kept under its MAC.
  */
 export const keptTypesHeadOf = (line: string): PackageTypesHead | undefined => {
-  let parsed: z.ZodSafeParseResult<PackageTypesHead>;
-  try {
-    parsed = packageTypesHeadSchema.safeParse(JSON.parse(line));
-  } catch {
-    return undefined;
-  }
+  const parsed = packageTypesHeadSchema.safeParse(jsonOf(line));
   return parsed.success &&
     parsed.data.list.files.reduce((sum, [, size]) => sum + size, 0) ===
       parsed.data.size
@@ -657,7 +645,7 @@ const typesFilePattern =
   /^(?<key>(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@[^/@]+)\/(?<path>.+)$/u;
 
 /** Whether `inner` is a path a package's types may hold: package.json, or a declaration file, under it, never out of it. */
-const typesPathHolds = (inner: string): boolean =>
+const isTypesPath = (inner: string): boolean =>
   (inner === "package.json" || /\.d\.[cm]?ts$/u.test(inner)) &&
   !inner.startsWith("/") &&
   !inner.includes("\\") &&
@@ -716,7 +704,7 @@ const typesHeadOf = (
         found?.key !== undefined &&
         found.path !== undefined &&
         Object.hasOwn(head.list.edges, found.key) &&
-        typesPathHolds(found.path)
+        isTypesPath(found.path)
       );
     });
   return whole ? head : undefined;

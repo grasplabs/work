@@ -15,8 +15,8 @@ import {
 import type { Slot } from "./load-slots.ts";
 import {
   PackageFileGoneError,
+  hasSha256,
   packageFileKey,
-  recordedAs,
 } from "./packages/files.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 
@@ -94,7 +94,7 @@ export const packageFilesReader =
     if (
       object === null ||
       object.size !== bytes ||
-      !recordedAs(object, sha256)
+      !hasSha256(object, sha256)
     ) {
       await object?.body.cancel();
       log.error("packages.file_missing", { sha256 });

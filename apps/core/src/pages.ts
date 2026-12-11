@@ -77,7 +77,7 @@ import { sessionHost } from "./sandboxed.ts";
  * this way too (agent-builds.ts), in a code run that has 30 seconds and
  * runs the tests after the builds, so the wait leaves it room.
  */
-export const buildWaitMs = 15_000;
+const buildWaitMs = 15_000;
 
 /** The build wait: {@link buildWaitMs}, or less where tests set `BUILD_WAIT_MS`. */
 const buildWaitOf = (env: Env): number => {
@@ -136,7 +136,7 @@ interface FailedBuild {
   ok: false;
   diagnostics: Diagnostic[];
   /**
-   * The compiler was stopped at a bound before it finished (`compiled`):
+   * The compiler was stopped at a bound before it finished (`runCompiler`):
    * the limit was reached this time, which says nothing of the files.
    */
   stopped?: true;
@@ -332,7 +332,7 @@ export const requestKeyPart = async ({
       };
 };
 
-/** The SHA-256 of no bytes: a loose check's blob of package types (`loosely`). */
+/** The SHA-256 of no bytes: a loose check's blob of package types (`withLoosePackages`). */
 const emptySha256 =
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -345,7 +345,9 @@ const pastCeiling = (diagnostics: readonly Diagnostic[]): boolean =>
  * declared types: what a check that ran past the ceiling with their
  * types checks instead (`checkedWithPackages`); none where it had none.
  */
-const loosely = (request: TypeCheckRequest): TypeCheckRequest | undefined => {
+const withLoosePackages = (
+  request: TypeCheckRequest
+): TypeCheckRequest | undefined => {
   const { packages } = request;
   return packages === undefined || packages.files.length === 0
     ? undefined
@@ -370,7 +372,7 @@ const loosely = (request: TypeCheckRequest): TypeCheckRequest | undefined => {
  * with the App's packages' types (the check's memory, the types past what
  * the checker holds, or its isolate's memory stopping it: the
  * compiler's checker.ts `checkTypesBytes`), what it finds with them typed loosely
- * (`loosely`), each kept by its own key: no App is refused for its
+ * (`withLoosePackages`), each kept by its own key: no App is refused for its
  * packages' types, the same on a write and at publishing, and one past
  * the ceiling without them is refused as before. Decided by the ceiling
  * itself, which a check of the same files reaches the same way every
@@ -385,7 +387,7 @@ const checkedWithPackages = async (
   /** The reader of the blob of `request`'s package types, which the checker reads it with. */
   read?: PackageTypesHanded["read"]
 ): Promise<Diagnostic[]> => {
-  const instead = loosely(request);
+  const instead = withLoosePackages(request);
   let found: Diagnostic[];
   try {
     found = await check(request, read);
@@ -456,9 +458,9 @@ const noteChecks = (
  * compiler's checker.ts), counted in `runs` for the line of the build
  * under way (`noteChecks`) and on its own line (`build.type_check`),
  * unsampled, so every check run is counted. Kept nowhere: whoever asked
- * keeps it as it keeps the build (`typeChecked`, app-gate.ts).
+ * keeps it as it keeps the build (`cachedTypeCheck`, app-gate.ts).
  */
-const checkerRun = async (
+const runTypeChecker = async (
   runner: PlatformRunner,
   request: TypeCheckRequest,
   /** Which check it is, on the line of the build under way. */
@@ -500,7 +502,7 @@ const checkerRun = async (
 
 /**
  * The key a check of `request` is kept under, here and in the App's gate
- * (`compiledPreview`): all its result depends on (`typeChecked`).
+ * (`compiledPreview`): all its result depends on (`cachedTypeCheck`).
  */
 const checkKeyOf = async (request: TypeCheckRequest): Promise<string> =>
   await cacheKeyOf("type-check", [await requestKeyPart(request)]);
@@ -524,7 +526,7 @@ const checkKeyOf = async (request: TypeCheckRequest): Promise<string> =>
  * never kept; one stopped at a bound throws (`PlatformBoundError`), kept
  * neither.
  */
-const typeChecked = async (
+const cachedTypeCheck = async (
   env: CacheEnv,
   runner: PlatformRunner,
   /** Whose check it is: another's of the same request runs its own beside it. */
@@ -533,7 +535,7 @@ const typeChecked = async (
   /** Which check it is, on the line of the build under way (build-stages.ts). */
   stage: string,
   runs: CheckerRuns,
-  /** The reader of the blob of `request`'s package types (`checkerRun`). */
+  /** The reader of the blob of `request`'s package types (`runTypeChecker`). */
   read?: PackageTypesHanded["read"]
 ): Promise<Diagnostic[]> => {
   const { text } = await sharedThroughCache(
@@ -542,7 +544,13 @@ const typeChecked = async (
     await checkKeyOf(request),
     runner.callMs("type-checker"),
     async () => {
-      const diagnostics = await checkerRun(runner, request, stage, runs, read);
+      const diagnostics = await runTypeChecker(
+        runner,
+        request,
+        stage,
+        runs,
+        read
+      );
       return {
         text: JSON.stringify(diagnostics),
         cache: stopOf(diagnostics) === undefined,
@@ -585,13 +593,13 @@ type PackageTypesOf = () => Promise<PackageTypesNow | undefined>;
  * The build the compiler answered (`Unchecked`), with its type check put
  * in: run in the type checker's isolate (the compiler's `checker.ts`),
  * once the compiler has answered, never inside its call, through the
- * cache (`typeChecked`), and put together with the build as the build
+ * cache (`cachedTypeCheck`), and put together with the build as the build
  * would have (`withTypeCheck`). A build that waits on no check (one that
  * failed before it) is as it came. Kept as a build is (`cache`) unless its
  * check couldn't finish (`stopOf`): then it is no verdict on the files,
  * which the next build checks again.
  */
-const withItsCheck = async (
+const typeCheckBuild = async (
   env: CacheEnv,
   runner: PlatformRunner,
   whose: string,
@@ -622,7 +630,7 @@ const withItsCheck = async (
       // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
       await checkedWithPackages(
         async (checked, read) =>
-          await typeChecked(env, runner, whose, checked, stage, runs, read),
+          await cachedTypeCheck(env, runner, whose, checked, stage, runs, read),
         packages === undefined
           ? request
           : { ...request, packages: packages.request },
@@ -655,7 +663,7 @@ const withItsCheck = async (
  * failed build and never cached, for its publication to be tried again
  * (`workflow.build_slow`, workflow-builds.ts).
  */
-const compiled = async (
+const runCompiler = async (
   env: CacheEnv,
   runner: PlatformRunner,
   /** Whose build it is (`cachedBuild`). */
@@ -685,7 +693,7 @@ const compiled = async (
     }
     // Inspection checks no types: its build is as it came.
     return method === "build"
-      ? await withItsCheck(
+      ? await typeCheckBuild(
           env,
           runner,
           whose,
@@ -759,7 +767,7 @@ const buildSweepSchema = z.strictObject({
  * `packageFilesKeepMs` before, which no manifest in use names
  * (packages/files.ts `packageManifestMaxAgeMs`).
  */
-const sweptAt = (prefix: string, kept: R2Object, now: Date): boolean =>
+const isExpired = (prefix: string, kept: R2Object, now: Date): boolean =>
   prefix === packageFilesPrefix
     ? now.getTime() - kept.uploaded.getTime() > packageFilesKeepMs
     : now.getTime() - kept.uploaded.getTime() > buildKeepMs && !isHeld(kept);
@@ -811,7 +819,9 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<Swept> => {
     include: ["customMetadata"],
     ...(cursor === undefined ? {} : { cursor }),
   });
-  const listedOld = listed.objects.filter((kept) => sweptAt(prefix, kept, now));
+  const listedOld = listed.objects.filter((kept) =>
+    isExpired(prefix, kept, now)
+  );
   const old =
     prefix === packageFilesPrefix
       ? await notPutSince(env, listedOld)
@@ -852,7 +862,7 @@ const handedFiles = async (
  * A build of the files `select` picks, the only ones it reads: limited
  * first, so the limits bound the hashing and sending too. From the cache
  * (build-cache.ts), or built by the compiler and kept there. A failed
- * build is kept too, where the files alone failed it (`compiled`): the
+ * build is kept too, where the files alone failed it (`runCompiler`): the
  * same files fail the same way with the same compiler, so an App that
  * doesn't build can't start the compiler on every request. A build that
  * throws isn't kept. Two requests in one isolate share one compile
@@ -907,7 +917,7 @@ const cachedBuild = async <Build>(
     cacheKey,
     buildMs(runner),
     async () => {
-      const answer = await compiled(
+      const answer = await runCompiler(
         env,
         runner,
         whose,
@@ -948,7 +958,7 @@ const cachedBuild = async <Build>(
  * gone forgets that very manifest (build.ts `forgetManifests`), so the
  * next build asks the builder again.
  */
-export type WithManifest<Build> = Build & {
+type WithManifest<Build> = Build & {
   readonly packagesManifest: string | null;
 };
 
@@ -1187,7 +1197,7 @@ export const checkWorkflowExpressions = async (
   // (expression-types.ts lives in core's bundle, not the compiler's).
   const started = Date.now();
   const runs = noRuns();
-  const diagnostics = await typeChecked(
+  const diagnostics = await cachedTypeCheck(
     env,
     platformRunner(env, whose),
     whose,
@@ -1209,7 +1219,7 @@ export const checkWorkflowExpressions = async (
 };
 
 /** The details of a `*.build_failed` error: the version (null for a draft), and why. */
-export const buildFailed = (
+const buildFailureDetails = (
   version: number | null,
   { diagnostics }: FailedBuild
 ): NonNullable<ErrorPayload["details"]> => ({
@@ -1222,7 +1232,6 @@ export const buildFailed = (
   })),
 });
 
-/** A page as core built it: its name, its code, and the hash of that code. */
 /** An App's pages, built: what a frame runs. */
 export interface BuiltPage {
   code: FrameCode;
@@ -1356,6 +1365,12 @@ export const pageArtifact = async (
     })
   );
 
+/** Pages that built, with the key of their packages' manifest, if read. */
+type SuccessfulPageBuild = PageBuild & {
+  ok: true;
+  packagesManifest?: string | null;
+};
+
 /**
  * What a frame runs of `build`, pages that built for `profile`: the App's
  * modules and the kit's files their closure reaches, in core's words,
@@ -1364,7 +1379,7 @@ export const pageArtifact = async (
  */
 export const framedPages = async (
   env: Env,
-  build: PageBuild & { ok: true; packagesManifest?: string | null },
+  build: SuccessfulPageBuild,
   profile: BuildProfile
 ): Promise<BuiltPage> => {
   const kit =
@@ -1428,8 +1443,8 @@ const bundledPages = async (
   env: Env,
   app: string,
   version: number | null,
-  built: PageBuild & { ok: true; packagesManifest?: string | null }
-): Promise<PageBuild & { ok: true; packagesManifest?: string | null }> => {
+  built: SuccessfulPageBuild
+): Promise<SuccessfulPageBuild> => {
   const { closure } = built;
   let answer: unknown;
   try {
@@ -1449,7 +1464,7 @@ const bundledPages = async (
     }
     throw pageErrors.create(
       "page.build_failed",
-      buildFailed(version, {
+      buildFailureDetails(version, {
         ok: false,
         diagnostics: [
           {
@@ -1465,7 +1480,7 @@ const bundledPages = async (
   if (!bundled.ok) {
     throw pageErrors.create(
       "page.build_failed",
-      buildFailed(version, {
+      buildFailureDetails(version, {
         ok: false,
         diagnostics: bundled.refusals.map((message) => ({
           rule: "compile",
@@ -1491,7 +1506,7 @@ const bundledPages = async (
  * draft), within the build wait, the kit's modules too: whoever asked
  * hears `page.build_slow` rather than wait on a build that doesn't
  * answer, and `page.build_failed` when it doesn't build. A build the
- * compiler was stopped on at a bound (`compiled`) is one that didn't
+ * compiler was stopped on at a bound (`runCompiler`) is one that didn't
  * finish, as a late one: `page.build_slow`, so whoever asked tries again
  * rather than take it for pages that don't build (a preview pinned on the
  * App's version in place of its draft, app-preview.ts). They build
@@ -1525,7 +1540,10 @@ export const versionPages = async (
     throw pageErrors.create("page.build_slow");
   }
   if (!built.ok) {
-    throw pageErrors.create("page.build_failed", buildFailed(version, built));
+    throw pageErrors.create(
+      "page.build_failed",
+      buildFailureDetails(version, built)
+    );
   }
   return await framedPages(env, built, profile);
 };
@@ -1546,7 +1564,7 @@ export interface PreviewRecords {
 }
 
 /** Whether `value` is what the compiler's `buildIncrementally` answers, its build aside. */
-const incrementalShaped = (
+const isIncrementalBuild = (
   value: unknown
 ): value is IncrementalBuild<unknown> =>
   typeof value === "object" &&
@@ -1664,7 +1682,7 @@ export const compiledPreview = async (
       check: async () => await Promise.resolve(stopped),
     };
   }
-  if (!incrementalShaped(answer)) {
+  if (!isIncrementalBuild(answer)) {
     throw new TypeError(
       "The compiler answered something else than an incremental build."
     );
@@ -1757,7 +1775,7 @@ export const compiledPreview = async (
         // oxlint-disable-next-line no-await-in-loop -- as above
         const diagnostics = await checkedWithPackages(
           async (checked, read) =>
-            await checkerRun(runner, checked, "pages", runs, read),
+            await runTypeChecker(runner, checked, "pages", runs, read),
           packages === undefined
             ? loose
             : { ...request, packages: packages.request },

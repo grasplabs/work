@@ -78,7 +78,7 @@ import { requireWorkContext } from "./work-contexts.ts";
 const functionCallMs = 30_000;
 
 /** Whether `permissions` hold `action` on App `app` (an `app` permission). */
-export const callsApp =
+export const grantsAppAction =
   (app: string, action: "read" | "write") =>
   (permissions: Permission[]): boolean =>
     permissions.some(
@@ -94,7 +94,7 @@ const referenceSchema = z.looseObject({
 });
 
 /** What the agent's code is answered for a write held for its person. */
-export interface Held {
+export interface HeldAppCallAnswer {
   held: { id: string; expiresAt: string };
 }
 
@@ -109,7 +109,7 @@ export const holdAppCall = async (
   app: AppId,
   request: string,
   kind: string
-): Promise<Held> => {
+): Promise<HeldAppCallAnswer> => {
   const { reference } = referenceSchema.parse(JSON.parse(request));
   const held = await conversation(env, scope).holdAppCall(
     scope.personId,
@@ -157,7 +157,10 @@ export const ownChat = (
 };
 
 /** `row` as the person's page reads it, with the App's name now. */
-const shownOf = async (env: Env, row: HeldAppCallRow): Promise<HeldAppCall> => {
+const shownAppCall = async (
+  env: Env,
+  row: HeldAppCallRow
+): Promise<HeldAppCall> => {
   let appName: string | null = null;
   try {
     ({ name: appName } = await findApp(env, row.appId));
@@ -185,7 +188,7 @@ export const shownAppCalls = async (
   env: Env,
   rows: readonly HeldAppCallRow[]
 ): Promise<HeldAppCall[]> =>
-  await Promise.all(rows.map(async (row) => await shownOf(env, row)));
+  await Promise.all(rows.map(async (row) => await shownAppCall(env, row)));
 
 /**
  * Every App write held for `personId` in `chat` that still waits, oldest
@@ -241,7 +244,9 @@ const runConfirmed = async (
   const app = appIdSchema.parse(row.appId);
   const authority = chatAuthority(scope);
   const stillAllowed = async () => {
-    if (!callsApp(app, "write")(await grantedPermissions(env, authority))) {
+    if (
+      !grantsAppAction(app, "write")(await grantedPermissions(env, authority))
+    ) {
       throw readDenied("write");
     }
   };

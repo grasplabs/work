@@ -37,8 +37,8 @@ import {
 } from "./app-provenance.ts";
 import type { AppSources, Held as AppHeld } from "./app-provenance.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
-import { callsApp, holdAppCall } from "./held-app-calls.ts";
-import type { Held } from "./held-app-calls.ts";
+import { grantsAppAction, holdAppCall } from "./held-app-calls.ts";
+import type { HeldAppCallAnswer } from "./held-app-calls.ts";
 import { appRead } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
@@ -184,7 +184,10 @@ export class AppsApi extends RunApi {
    * (held-app-calls.ts) and answers `{ held }`, nothing run. Every call,
    * refused, held or not, is audited as `agent.call`.
    */
-  async call(app: unknown, request: unknown): Promise<FunctionAnswer | Held> {
+  async call(
+    app: unknown,
+    request: unknown
+  ): Promise<FunctionAnswer | HeldAppCallAnswer> {
     const id = appIdSchema.safeParse(app);
     const { scope } = this;
     let kind: string | null = null;
@@ -192,8 +195,8 @@ export class AppsApi extends RunApi {
     return await asPerson(this.env, scope, {
       allowed: id.success
         ? (permissions) =>
-            callsApp(id.data, "read")(permissions) ||
-            callsApp(id.data, "write")(permissions)
+            grantsAppAction(id.data, "read")(permissions) ||
+            grantsAppAction(id.data, "write")(permissions)
         : () => false,
       method: "apps.call",
       read: async (person, permissions) => {
@@ -218,7 +221,7 @@ export class AppsApi extends RunApi {
             const action = actionFor(kind);
             // The `allowed` check above passed, so the App's ID is valid.
             const appId = appIdSchema.parse(app);
-            if (!callsApp(appId, action)(permissions)) {
+            if (!grantsAppAction(appId, action)(permissions)) {
               throw readDenied(action);
             }
             if (action === "write") {
@@ -273,7 +276,7 @@ export class AppsApi extends RunApi {
                   this.env,
                   chatAuthority(scope)
                 );
-                if (!callsApp(appId, action)(now)) {
+                if (!grantsAppAction(appId, action)(now)) {
                   throw readDenied(action);
                 }
               },

@@ -26,7 +26,6 @@ import { appDraftedAt } from "./app-drafted.ts";
 import { openFrame } from "./app-hosts.ts";
 import { withPackagesKept } from "./app-inspection.ts";
 import { pictureOf } from "./app-pictures.ts";
-import type { PreviewOpened } from "./app-preview.ts";
 import {
   appFor,
   appKind,
@@ -48,7 +47,7 @@ import { checkpointOfObject } from "./object-drafts.ts";
 import {
   previewBuild,
   stagedPreview,
-  withPackageFilesAgain,
+  withPackageFileRetry,
 } from "./preview-build.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -230,7 +229,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
 
   /**
    * The bundle of `by`'s preview of App `id`'s draft as it is now: the
-   * build its object answers (`#opened`), framed with a code that takes
+   * build its object answers (`AppPreview.opened`), framed with a code that takes
    * the draft's updates and calls the draft. Its updates follow the
    * draft's revisions from the one it shows, and its calls the draft as
    * it is then, at the draft's own address (page-calls.ts), nothing of
@@ -244,7 +243,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     name: string,
     line: Record<string, string | number>
   ): Promise<PreviewBundle> {
-    const { result, state, waited } = await this.#opened(id);
+    const { result, state, waited } = await this.#previewOf(id).opened();
     Object.assign(line, {
       revision: result.revision,
       state,
@@ -268,7 +267,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * The App `app` names, for `by`, while its card's picture may be taken:
    * they edit it, and its current version is published and has no picture.
    */
-  async #pictured(
+  async #picturableApp(
     by: Identity,
     app: string
   ): Promise<{ app: App; version: number } | undefined> {
@@ -288,7 +287,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    */
   async capture(app: string): Promise<PreviewCapture | null> {
     return await withPerson(this.#check, async (by) => {
-      const pictured = await this.#pictured(by, app);
+      const pictured = await this.#picturableApp(by, app);
       if (
         pictured === undefined ||
         !(await this.#previewOf(pictured.app.id).pictureTry(pictured.version))
@@ -322,8 +321,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     language: string
   ): Promise<Record<string, unknown> | null> {
     return await withPerson(this.#check, async (by) => {
-      const pictured = await this.#pictured(by, app);
-      const asked = namesSchema.parse(names);
+      const pictured = await this.#picturableApp(by, app);
+      const queryNames = namesSchema.parse(names);
       if (pictured === undefined || pictured.version !== version) {
         return null;
       }
@@ -331,17 +330,12 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       const samples = await this.#previewOf(id).pictureSamples({
         app: { id, name, description },
         version,
-        names: asked,
+        names: queryNames,
         language: pageLanguageOf(language),
         trigger: actorOf(by),
       });
       return samples ?? null;
     });
-  }
-
-  /** What App `id`'s preview object opens on (`AppPreview.opened`). */
-  async #opened(id: AppId): Promise<PreviewOpened> {
-    return await this.#previewOf(id).opened();
   }
 
   /**
@@ -382,16 +376,16 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     by: Identity,
     id: AppId,
     name: string,
-    asked: { checkpoint?: number | undefined; version?: number | undefined },
+    at: { checkpoint?: number | undefined; version?: number | undefined },
     kind: "draft" | "picture" = "draft"
   ): Promise<PreviewBundle> {
-    const draft = await this.#readOnlyDraft(id, asked);
+    const draft = await this.#readOnlyDraft(id, at);
     const files = await filesOf(this.#env, appKind, id, draft);
     // A file of its packages gone again: unchecked for now, in plain words.
     const { artifact, staged } = await withPackagesKept(
       this.#env,
       async () =>
-        await withPackageFilesAgain(this.#env, async () => {
+        await withPackageFileRetry(this.#env, async () => {
           const built = await previewBuild(this.#env, id, {
             files,
             references: async () => await draftReferences(this.#env, id, draft),
@@ -421,8 +415,11 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   async started(app: string, start: PreviewStart): Promise<void> {
     await withPerson(this.#check, async (by) => {
       const { id } = await appFor(this.#env, by, app, "builder");
-      const told = pageErrors.parse("page.invalid", previewStartSchema, start);
-      const { cold, ...measured } = told;
+      const { cold, ...measured } = pageErrors.parse(
+        "page.invalid",
+        previewStartSchema,
+        start
+      );
       log.info("preview.started", {
         appId: id,
         ...measured,

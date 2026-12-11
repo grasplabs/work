@@ -429,7 +429,7 @@ interface CrossingError {
 }
 
 /** `error`, a failure the channel raised, as data for the isolate. */
-const crossing = (error: unknown): CrossingError => {
+const crossingError = (error: unknown): CrossingError => {
   if (!(error instanceof Error)) {
     return { name: "Error", message: "" };
   }
@@ -444,7 +444,7 @@ const crossing = (error: unknown): CrossingError => {
 };
 
 /** `work`'s answer or failure, as data. */
-const settled = async (
+const settle = async (
   work: () => Promise<unknown>
 ): Promise<
   { ok: true; value: unknown } | { ok: false; error: CrossingError }
@@ -452,7 +452,7 @@ const settled = async (
   try {
     return { ok: true, value: await work() };
   } catch (error) {
-    return { ok: false, error: crossing(error) };
+    return { ok: false, error: crossingError(error) };
   }
 };
 
@@ -500,17 +500,15 @@ class IsolateChannel extends IsolateChannelTarget {
   }
 
   async read(request: unknown): Promise<unknown> {
-    return await settled(async () => await this.#channel.read(request));
+    return await settle(async () => await this.#channel.read(request));
   }
 
   async write(request: unknown): Promise<unknown> {
-    return await settled(async () => await this.#channel.write(request));
+    return await settle(async () => await this.#channel.write(request));
   }
 
   async call(kind: unknown, path: unknown, args: unknown): Promise<unknown> {
-    return await settled(
-      async () => await this.#channel.call(kind, path, args)
-    );
+    return await settle(async () => await this.#channel.call(kind, path, args));
   }
 
   async permission(
@@ -518,22 +516,22 @@ class IsolateChannel extends IsolateChannelTarget {
     method: unknown,
     args: unknown
   ): Promise<unknown> {
-    return await settled(
+    return await settle(
       async () => await this.#channel.permission(alias, method, args)
     );
   }
 
   async emit(progress: unknown): Promise<unknown> {
-    return await settled(async () => await this.#channel.emit(progress));
+    return await settle(async () => await this.#channel.emit(progress));
   }
 
   async people(name: unknown, args: unknown): Promise<unknown> {
-    return await settled(async () => await this.#channel.people(name, args));
+    return await settle(async () => await this.#channel.people(name, args));
   }
 }
 
 /** JSON text the isolate sent, parsed, or undefined. */
-const parsed = (text: string | undefined): unknown => {
+const parseJson = (text: string | undefined): unknown => {
   if (text === undefined) {
     return undefined;
   }
@@ -794,7 +792,7 @@ const coldReadHints = new Map<
  * or a later one asked for already; at the same generation, what its
  * start failed with stays.
  */
-const hinted = (
+const setColdReadHint = (
   loaded: string,
   hint: { readonly next: number; readonly failed?: { failure: unknown } }
 ): void => {
@@ -818,18 +816,18 @@ const hinted = (
 
 /**
  * The load of each isolate start under way in this core isolate, by its
- * name, content hash and generation (`startOf`): the ticket belongs to
+ * name, content hash and generation (`startKeyOf`): the ticket belongs to
  * the start, not to the call whose wait made the Loader read it, so the
- * first call to enter the started isolate gives it back (`started`),
+ * first call to enter the started isolate gives it back (`giveBackStart`),
  * whichever call that is. Each is removed as it is given back, or as the
  * call that read it ends, and those whose ticket is over (given back, or
- * past its time) as another is kept (`keptStarting`), so there are never
+ * past its time) as another is kept (`keepStartingLoad`), so there are never
  * more than tickets held (`packageLoadsAtOnce`).
  */
 const startingLoads = new Map<string, PackageLoad>();
 
 /** Keeps `load` as start `key`'s, letting go of those whose ticket is over. */
-const keptStarting = (key: string, load: PackageLoad): void => {
+const keepStartingLoad = (key: string, load: PackageLoad): void => {
   for (const [each, kept] of startingLoads) {
     if (!kept.held()) {
       startingLoads.delete(each);
@@ -839,11 +837,11 @@ const keptStarting = (key: string, load: PackageLoad): void => {
 };
 
 /** The key of `loaded`'s start under `generation` in `startingLoads`. */
-const startOf = (loaded: string, generation: number): string =>
+const startKeyOf = (loaded: string, generation: number): string =>
   `${loaded}\u0000${generation}`;
 
 /** Gives back the ticket of start `key`, if one is held still. */
-const startedAt = (key: string): void => {
+const giveBackStart = (key: string): void => {
   const load = startingLoads.get(key);
   startingLoads.delete(key);
   load?.giveBack();
@@ -988,7 +986,7 @@ const inLoader = async (
     // their slot held until it started, as the Loader holds its copy until
     // then, and kept where any call entering it finds it (`startingLoads`).
     let load: PackageLoad | undefined;
-    const startKey = startOf(loaded, generation);
+    const startKey = startKeyOf(loaded, generation);
     // Given up on already: the Loader is never asked, nothing of the App's
     // runs for it, and it waits on no start. Nothing awaits between this
     // and the call below.
@@ -1014,11 +1012,11 @@ const inLoader = async (
               mainModule: runModule,
               modules: { ...load.modulesWith(modules) },
             };
-            keptStarting(startKey, load);
+            keepStartingLoad(startKey, load);
             return code;
           } catch (error) {
             failed = { failure: error };
-            hinted(loaded, { next: generation + 1, failed });
+            setColdReadHint(loaded, { next: generation + 1, failed });
             return standIn(
               generation,
               await standInTag(env, [name, contentHash, generation])
@@ -1034,7 +1032,7 @@ const inLoader = async (
     try {
       // One call: a start's isolate tells core it started, before the
       // App's function runs, and its texts are then the Loader's, so the
-      // ticket they were loaded in is given back (`started`), whichever
+      // ticket they were loaded in is given back (`giveBackStart`), whichever
       // call entered first. Given up on while it started, the App's
       // function doesn't run for this call.
       answer = await entrypoint.run(
@@ -1043,7 +1041,7 @@ const inLoader = async (
         isolateChannel,
         start ?? null,
         () => {
-          startedAt(startKey);
+          giveBackStart(startKey);
           return signal?.aborted !== true;
         }
       );
@@ -1075,7 +1073,7 @@ const inLoader = async (
       throw packageFilesFailure(own.failure);
     }
     const next = Math.max(generation + 1, known?.next ?? 0);
-    hinted(loaded, { next });
+    setColdReadHint(loaded, { next });
     if (hops >= standInHopsMax) {
       throw new SandboxUnavailableError(
         "The App's isolate couldn't be started again in time.",
@@ -1299,7 +1297,7 @@ export const releaseRunner =
               details:
                 detailsTooLarge === true
                   ? "x".repeat(appErrorDetailsMaxBytes + 1)
-                  : parsed(details),
+                  : parseJson(details),
             }),
       });
     }
@@ -1307,7 +1305,7 @@ export const releaseRunner =
       // Past every bound: the host refuses it as any return too large.
       return "x".repeat(functionResultMaxBytes + 1);
     }
-    return data.answer === "json" ? parsed(data.text) : undefined;
+    return data.answer === "json" ? parseJson(data.text) : undefined;
   };
 
 /**

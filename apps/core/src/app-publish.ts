@@ -81,21 +81,6 @@ import type { PublishSteps } from "./publish.ts";
 //   deleted it.
 
 /**
- * Seals `version` of `app` on the App's one store (data-stores.ts,
- * `appStoreFor`, created the first time a version needs it): the sealed
- * manifest's hash.
- */
-const sealed = async (
-  env: Env,
-  by: Identity,
-  app: AppId,
-  version: number
-): Promise<string> => {
-  const release = await sealRelease(env, { app, version, by });
-  return release.manifestHash;
-};
-
-/**
  * Marks `version` of `app` `failed`, unless a publish passed meanwhile,
  * audited with the code of `error` (`internal.unexpected` for one no code
  * names): logged rather than thrown should that write fail, so the
@@ -155,7 +140,9 @@ const buildRelease = async (
     // The exact code of a revoked version isn't published again.
     await requireContentUnrevoked(env, app, version);
     const files = await versionFiles(env, app, version);
-    const manifestHash = await sealed(env, by, app, version);
+    // Sealed on the App's one store (data-stores.ts `appStoreFor`, created
+    // the first time a version needs it).
+    const { manifestHash } = await sealRelease(env, { app, version, by });
     requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
     await requireAppTestsPass(env, app, version, files);
     const [marked] = await auditedBatch(env, db, [
@@ -190,6 +177,10 @@ const buildRelease = async (
     throw error;
   }
 };
+
+/** Whether `check` ran without the App's package types, which couldn't be had then. */
+const missedPackageTypes = (check: DraftCheck): boolean =>
+  check.pages.typesLater === true || check.server.typesLater === true;
 
 /**
  * The errors `check` found, as a builder reads them before publishing:
@@ -229,10 +220,7 @@ export const appSteps: PublishSteps = {
     // Checked without the App's package types, which couldn't be had now:
     // not passed, as publishing it would be refused (`build`), in the same
     // plain words.
-    if (
-      checked.passed &&
-      (checked.pages.typesLater === true || checked.server.typesLater === true)
-    ) {
+    if (checked.passed && missedPackageTypes(checked)) {
       return {
         passed: false,
         problems: [
@@ -259,7 +247,7 @@ export const appSteps: PublishSteps = {
     }
     // Checked without the App's package types, which couldn't be had now:
     // never sealed so, and refused for now before its version is taken.
-    if (check.pages.typesLater === true || check.server.typesLater === true) {
+    if (missedPackageTypes(check)) {
       throw dependencyErrors.create("dependency.unchecked");
     }
     const defined = await draftDefinition(env, app, draft);

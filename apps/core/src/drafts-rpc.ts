@@ -301,11 +301,11 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
             { headers: { Upgrade: "websocket" } }
           ),
         parse: (frame) => draftToldSchema.parse(frame),
-        shown: async ({ revision, preview }) =>
+        toPage: async ({ revision, preview }) =>
           preview === undefined || !builds
             ? { revision }
             : { revision, ...(await this.#previewOf(found, preview)) },
-        taken: ({ seq }) => {
+        delivered: ({ seq }) => {
           after = seq;
         },
         maxQueued: maxQueuedTellings,
@@ -318,9 +318,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
    * What the page is told of `preview`, a build of App `found`'s preview
    * (`DraftTold.preview`): only while the person may still preview it, as
    * they may open it (`editable`: a builder, the App not archived), read
-   * as they are now (`#mayNow`), and, for a build to take, with a token
-   * for its modules made then, as the page's frame imports them under it.
-   * Nothing of it otherwise.
+   * as they are now (`#mayNow`). Nothing of it otherwise.
    */
   async #previewOf(
     found: Subject,

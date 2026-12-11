@@ -46,7 +46,7 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError, messageOf } from "@grasp-os/shared/errors";
-import { functionErrors } from "@grasp-os/shared/functions";
+import { draftSealFailures, functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -119,7 +119,6 @@ import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
-import { draftSealFailures } from "./preview-reports.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await tools.buildWrite({ app, changes, revision })`. The

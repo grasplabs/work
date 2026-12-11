@@ -14,8 +14,8 @@ import { appTestRuns } from "../db/core/schema.ts";
 import {
   boundWorkflowOf,
   failureOf,
+  readStartCall,
   resultAsDeclared,
-  startCallIn,
 } from "../page-workflows.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { fixtureParams } from "../workflow-params.ts";
@@ -44,7 +44,7 @@ import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 //   reader of runs, notification or control of the organization's knows.
 // - It starts what the release doesn't bind: the reference is resolved
 //   against the release under test exactly as a page's against the
-//   current release (`startCallIn`), to the workflow version its seal pinned,
+//   current release (`readStartCall`), to the workflow version its seal pinned,
 //   and nothing else; input is checked against the declaration and the
 //   version's contract, as a start's.
 // - It reaches what a test may not: the run acts for the fixture's
@@ -175,7 +175,7 @@ export const startFixtureRun = async (
   request: unknown,
   test: FixtureStart
 ): Promise<FixtureRunStarted> => {
-  const { resolved, args: declared } = await startCallIn(release, request);
+  const { resolved, args: declared } = await readStartCall(release, request);
   const workflow = workflowResourceIdSchema.parse(boundWorkflowOf(resolved));
   // The workflow's live version, as a page's start runs.
   const found = await pinned(env, workflow);

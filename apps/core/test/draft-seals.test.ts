@@ -9,7 +9,7 @@ import { draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
-import { builderHoldMs } from "../src/packages/not-now.ts";
+import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appCodeAndTestFiles } from "../src/pages.ts";
@@ -462,7 +462,7 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
       await codeOf(draftRelease(env, app, draft)),
     ];
     const askedDown = (await builds()) - start;
-    vi.setSystemTime(Date.now() + builderHoldMs);
+    vi.setSystemTime(Date.now() + builderBackoffMs);
     await setBuilder({ build: null });
     const back = await draftRelease(env, app, draft);
 

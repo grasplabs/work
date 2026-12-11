@@ -42,127 +42,67 @@ interface Erasable {
   tried: (env: Env, id: string) => Promise<void>;
 }
 
+/**
+ * A kind whose subjects are rows of `table`, gone once `goneAt` is set,
+ * each recording its draft erased (`draftErasedAt`) and the clock's last
+ * try (`draftEraseTriedAt`); `erase` erases the draft in its object.
+ */
+const erasableIn = (
+  table: typeof apps | typeof workflowResources | typeof clientConnectors,
+  goneAt:
+    | typeof apps.removedAt
+    | typeof workflowResources.deletedAt
+    | typeof clientConnectors.deletedAt,
+  erase: Erasable["erase"]
+): Erasable => ({
+  erase,
+  erased: async (env, id) => {
+    await drizzle(env.DB)
+      .update(table)
+      .set({ draftErasedAt: new Date() })
+      .where(
+        and(eq(table.id, id), isNotNull(goneAt), isNull(table.draftErasedAt))
+      );
+  },
+  owed: async (env, limit) =>
+    await drizzle(env.DB)
+      .select({
+        id: table.id,
+        goneAt,
+        triedAt: table.draftEraseTriedAt,
+      })
+      .from(table)
+      .where(and(isNotNull(goneAt), isNull(table.draftErasedAt)))
+      .orderBy(asc(table.draftEraseTriedAt), asc(goneAt))
+      .limit(limit),
+  tried: async (env, id) => {
+    await drizzle(env.DB)
+      .update(table)
+      .set({ draftEraseTriedAt: new Date() })
+      .where(eq(table.id, id));
+  },
+});
+
 const erasable: Record<SubjectKind, Erasable> = {
-  app: {
-    // The App's object, whose preview's test data and builds go with its
-    // draft (app-preview.ts `discard`).
-    erase: async (env, id) => {
-      await appPreview(env, appIdSchema.parse(id)).discard();
-    },
-    erased: async (env, id) => {
-      await drizzle(env.DB)
-        .update(apps)
-        .set({ draftErasedAt: new Date() })
-        .where(
-          and(
-            eq(apps.id, id),
-            isNotNull(apps.removedAt),
-            isNull(apps.draftErasedAt)
-          )
-        );
-    },
-    owed: async (env, limit) =>
-      await drizzle(env.DB)
-        .select({
-          id: apps.id,
-          goneAt: apps.removedAt,
-          triedAt: apps.draftEraseTriedAt,
-        })
-        .from(apps)
-        .where(and(isNotNull(apps.removedAt), isNull(apps.draftErasedAt)))
-        .orderBy(asc(apps.draftEraseTriedAt), asc(apps.removedAt))
-        .limit(limit),
-    tried: async (env, id) => {
-      await drizzle(env.DB)
-        .update(apps)
-        .set({ draftEraseTriedAt: new Date() })
-        .where(eq(apps.id, id));
-    },
-  },
-  workflow: {
-    erase: async (env, id) => {
+  // The App's object, whose preview's test data and builds go with its
+  // draft (app-preview.ts `discard`).
+  app: erasableIn(apps, apps.removedAt, async (env, id) => {
+    await appPreview(env, appIdSchema.parse(id)).discard();
+  }),
+  workflow: erasableIn(
+    workflowResources,
+    workflowResources.deletedAt,
+    async (env, id) => {
       await draftWatch(env, id).erase();
-    },
-    erased: async (env, id) => {
-      await drizzle(env.DB)
-        .update(workflowResources)
-        .set({ draftErasedAt: new Date() })
-        .where(
-          and(
-            eq(workflowResources.id, id),
-            isNotNull(workflowResources.deletedAt),
-            isNull(workflowResources.draftErasedAt)
-          )
-        );
-    },
-    owed: async (env, limit) =>
-      await drizzle(env.DB)
-        .select({
-          id: workflowResources.id,
-          goneAt: workflowResources.deletedAt,
-          triedAt: workflowResources.draftEraseTriedAt,
-        })
-        .from(workflowResources)
-        .where(
-          and(
-            isNotNull(workflowResources.deletedAt),
-            isNull(workflowResources.draftErasedAt)
-          )
-        )
-        .orderBy(
-          asc(workflowResources.draftEraseTriedAt),
-          asc(workflowResources.deletedAt)
-        )
-        .limit(limit),
-    tried: async (env, id) => {
-      await drizzle(env.DB)
-        .update(workflowResources)
-        .set({ draftEraseTriedAt: new Date() })
-        .where(eq(workflowResources.id, id));
-    },
-  },
-  connector: {
-    erase: async (env, id) => {
+    }
+  ),
+  connector: erasableIn(
+    clientConnectors,
+    clientConnectors.deletedAt,
+    async (env, id) => {
       await connectorDraft(env, id).erase();
-    },
-    erased: async (env, id) => {
-      await drizzle(env.DB)
-        .update(clientConnectors)
-        .set({ draftErasedAt: new Date() })
-        .where(
-          and(
-            eq(clientConnectors.id, id),
-            isNotNull(clientConnectors.deletedAt),
-            isNull(clientConnectors.draftErasedAt)
-          )
-        );
-    },
-    owed: async (env, limit) =>
-      await drizzle(env.DB)
-        .select({
-          id: clientConnectors.id,
-          goneAt: clientConnectors.deletedAt,
-          triedAt: clientConnectors.draftEraseTriedAt,
-        })
-        .from(clientConnectors)
-        .where(
-          and(
-            isNotNull(clientConnectors.deletedAt),
-            isNull(clientConnectors.draftErasedAt)
-          )
-        )
-        .orderBy(
-          asc(clientConnectors.draftEraseTriedAt),
-          asc(clientConnectors.deletedAt)
-        )
-        .limit(limit),
-    tried: async (env, id) => {
-      await drizzle(env.DB)
-        .update(clientConnectors)
-        .set({ draftEraseTriedAt: new Date() })
-        .where(eq(clientConnectors.id, id));
-    },
-  },
+    }
+  ),
 };
 
 /** Most gone subjects of each kind one sweep erases the draft of. */

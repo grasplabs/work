@@ -17,7 +17,7 @@ import {
 import {
   sealedChunkPath,
   sealedPagesPath,
-  openingAddresses,
+  preloadAddresses,
 } from "../src/page-frame.ts";
 import type { FrameCode } from "../src/page-frame.ts";
 import {
@@ -430,7 +430,7 @@ export const rewritePages = async (
     [sealedPagesPath(artifact)]: canonicalText({
       ...own,
       modules: hashes,
-      preload: openingAddresses({ ...own, modules }, own.packages),
+      preload: preloadAddresses({ ...own, modules }, own.packages),
     }),
     ...Object.fromEntries(
       Object.entries(modules).map(([name, text]) => [

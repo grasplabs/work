@@ -78,8 +78,8 @@ import {
 } from "./page-frame.ts";
 import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 import { RecentChecks } from "./recent-checks.ts";
-import { servedStandingRead, standingOf } from "./release-in-force.ts";
-import type { ServedFrom, Standing } from "./release-in-force.ts";
+import { fileStatusOf, fileStatusRead } from "./release-in-force.ts";
+import type { FileStatus, ServedFrom } from "./release-in-force.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
@@ -246,28 +246,6 @@ const savePurpose = "grasp-os app address save";
 const tabMarkPurpose = "grasp-os app address tab mark";
 
 /**
- * The mark of `session` at the App's address `host`: what a frame's
- * start-up script keeps in its tab's `sessionStorage` once that tab forgot
- * what it kept there for anyone else (page-frame.ts). A MAC of core's
- * over the host, the person and the session: the same for each open of
- * theirs there, another for anyone else's, and nothing any code at the
- * address can make, or learn anything of the session from.
- */
-const tabMarkOf = async (
-  env: Env,
-  host: string,
-  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
-): Promise<string> => {
-  const key = await derivedHmacKey(env, tabMarkPurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(canonicalJson([host, userId, sessionId]))
-  );
-  return toBase64Url(new Uint8Array(mac));
-};
-
-/**
  * Core's MAC over `parts` with the key for `purpose`, in base64url: what
  * only core makes. The cookie's key makes the cookie (an address, a
  * person and a session) and a build's mark (an address, a build and its
@@ -287,6 +265,21 @@ const macOf = async (
   );
   return toBase64Url(new Uint8Array(mac));
 };
+
+/**
+ * The mark of `session` at the App's address `host`: what a frame's
+ * start-up script keeps in its tab's `sessionStorage` once that tab forgot
+ * what it kept there for anyone else (page-frame.ts). A MAC of core's
+ * over the host, the person and the session: the same for each open of
+ * theirs there, another for anyone else's, and nothing any code at the
+ * address can make, or learn anything of the session from.
+ */
+const tabMarkOf = async (
+  env: Env,
+  host: string,
+  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
+): Promise<string> =>
+  await macOf(env, tabMarkPurpose, [host, userId, sessionId]);
 
 /** Whether `mac` is core's over `parts` with the key for `purpose` (`macOf`). */
 const macHolds = async (
@@ -317,7 +310,7 @@ const cookieValue = async (
   `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${await macOf(env, cookiePurpose, [host, userId, sessionId])}`;
 
 /** What the cookie names: the person, and their session. */
-const cookieNamed = z.tuple([z.string(), z.string()]);
+const cookiePayload = z.tuple([z.string(), z.string()]);
 
 /** The person and session `request`'s cookie names on `host`, when core signed it for that host. */
 const cookieSession = async (
@@ -332,9 +325,9 @@ const cookieSession = async (
   if (encoded === undefined || mac === undefined || rest.length > 0) {
     return undefined;
   }
-  let named: z.infer<typeof cookieNamed> | undefined;
+  let named: z.infer<typeof cookiePayload> | undefined;
   try {
-    named = cookieNamed.safeParse(
+    named = cookiePayload.safeParse(
       JSON.parse(new TextDecoder().decode(fromBase64Url(encoded)))
     ).data;
   } catch {
@@ -420,7 +413,7 @@ const frameRunOf = async (
 };
 
 /** Whether `userId`'s session `sessionId` is signed in now: for the page that forgets, once it has ended. */
-const sessionStands = async (
+const isSignedIn = async (
   env: Env,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
 ): Promise<boolean> => {
@@ -484,7 +477,7 @@ const callerReads = (
 type CallerRows = BatchResponse<ReturnType<typeof callerReads>>;
 
 /** Who calls at an App's address (`callerAt`): the person, and when their session ends. */
-export interface AppCaller {
+interface AppCaller {
   readonly person: Identity;
   readonly expiresAt: Date;
 }
@@ -494,19 +487,19 @@ const callerFrom = async (
   env: Env,
   caller: Pick<FrameGrant, "userId" | "sessionId">,
   { app, draft, role = true }: { app: AppId; draft: boolean; role?: boolean },
-  [session, membership, kept, ...read]: CallerRows
+  [session, membership, appRows, ...roleRows]: CallerRows
 ): Promise<AppCaller | "signed-out" | "refused"> => {
   const [signedIn] = session;
   if (signedIn === undefined) {
     return "signed-out";
   }
-  const [row] = kept;
+  const [row] = appRows;
   if (row === undefined || row.removedAt !== null) {
     return "refused";
   }
   const person = sessionPerson(
     { userId: caller.userId, ...signedIn },
-    memberFrom(caller.userId, membership, read[1]),
+    memberFrom(caller.userId, membership, roleRows[1]),
     row.guest === 1 && !draft
   );
   if (person === undefined) {
@@ -516,7 +509,7 @@ const callerFrom = async (
     return { person, expiresAt: signedIn.expiresAt };
   }
   try {
-    const roles = await decidedFunctionRoles(env, person, app, read);
+    const roles = await decidedFunctionRoles(env, person, app, roleRows);
     return !draft || roles.appBuilder
       ? { person, expiresAt: signedIn.expiresAt }
       : "refused";
@@ -568,10 +561,10 @@ const mayUse = async (
  * session does, which, with the person's role, decides whether it holds
  * (`mayUse`).
  */
-const cookieKeptS = 400 * 24 * 60 * 60;
+const cookieMaxAgeS = 400 * 24 * 60 * 60;
 
 /** The `Set-Cookie` that gives a frame on its App's address `value`, or takes it back (`maxAge` 0). */
-const setCookie = (value: string, maxAge = cookieKeptS): string =>
+const setCookie = (value: string, maxAge = cookieMaxAgeS): string =>
   [
     `${cookieName}=${value}`,
     "Path=/",
@@ -796,7 +789,7 @@ const enteredSchema = z.strictObject({
 });
 
 /** The grant `request`'s body names for `use`, read no further than a little: no session has been seen yet. */
-const takenGrant = async (
+const takeGrant = async (
   env: Env,
   request: Request,
   use: "enter" | "seal"
@@ -836,7 +829,7 @@ const enterResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  const taken = await takenGrant(env, request, "enter");
+  const taken = await takeGrant(env, request, "enter");
   if (
     taken === undefined ||
     taken.grant.host !== url.host ||
@@ -877,7 +870,7 @@ const enteredResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  const taken = await takenGrant(env, request, "seal");
+  const taken = await takeGrant(env, request, "seal");
   const grant = taken?.grant;
   if (
     grant === undefined ||
@@ -932,7 +925,7 @@ const forgetResponse = async (
   if (!(await appHost(env, app).admitRequest(session.userId))) {
     return refusal(429);
   }
-  if (await sessionStands(env, session)) {
+  if (await isSignedIn(env, session)) {
     return refusal(403);
   }
   const forgetting = await forgetDocument(host);
@@ -1003,11 +996,11 @@ const renewResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  const held = await cookieSession(env, request, url.host);
-  if (held === undefined) {
+  const session = await cookieSession(env, request, url.host);
+  if (session === undefined) {
     return refusal(403);
   }
-  if (!(await appHost(env, app).admitRequest(held.userId))) {
+  if (!(await appHost(env, app).admitRequest(session.userId))) {
     return refusal(429);
   }
   const text = await boundedText(request.body, enterBytes);
@@ -1020,7 +1013,7 @@ const renewResponse = async (
       : await takeFrameRenewal(env, await sha256Hex(asked.key), url.host);
   if (
     grant === undefined ||
-    held.userId !== grant.userId ||
+    session.userId !== grant.userId ||
     !(await mayUse(env, grant, { app, draft }))
   ) {
     log.info("app_host.renew_refused", { appId: app });
@@ -1560,7 +1553,7 @@ const withAssetInFlight = async <T>(
 };
 
 /** Where a module check of App `app`'s file served as of `from` is kept (`moduleChecks`). */
-const standingKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
+const fileCheckKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
   canonicalJson([
     "standing",
     app,
@@ -1574,47 +1567,47 @@ const standingKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
     from.asset?.paths ?? null,
   ]);
 
-/** Reads caller and/or file standing in one D1 batch, returning `"refused"` if the caller may not act. */
-const readGateStanding = async (
+/** Reads caller and/or file status in one D1 batch, returning `"refused"` if the caller may not act. */
+const readGateStatus = async (
   env: Env,
   caller: Pick<FrameGrant, "userId" | "sessionId">,
   at: { app: AppId; draft: boolean },
   from: ServedFrom | undefined,
-  known: { caller: boolean; standing: boolean }
-): Promise<Standing | "refused"> => {
+  known: { caller: boolean; file: boolean }
+): Promise<FileStatus | "refused"> => {
   const db = drizzle(env.DB);
-  if (from === undefined || known.standing) {
+  if (from === undefined || known.file) {
     const rows = await db.batch(callerReads(env, db, caller, at.app));
     return typeof (await callerFrom(env, caller, at, rows)) === "object"
       ? "served"
       : "refused";
   }
   if (known.caller) {
-    return standingOf(await servedStandingRead(db, at.app, from));
+    return fileStatusOf(await fileStatusRead(db, at.app, from));
   }
   const [read, ...rows] = await db.batch([
-    servedStandingRead(db, at.app, from),
+    fileStatusRead(db, at.app, from),
     ...callerReads(env, db, caller, at.app),
   ]);
   if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
     return "refused";
   }
-  return standingOf(read);
+  return fileStatusOf(read);
 };
 
-/** Records passing caller/standing checks and flags callers who probed an unserved published asset. */
+/** Records passing caller/file checks and flags callers who probed an unserved published asset. */
 const recordGateChecks = (
   now: number,
-  keys: { caller?: string; standing?: string; assetProbe?: string },
-  standing: Standing
+  keys: { caller?: string; file?: string; assetProbe?: string },
+  status: FileStatus
 ): boolean => {
   if (keys.caller !== undefined) {
     moduleChecks.passed(keys.caller, now);
   }
-  if (keys.standing !== undefined && standing === "served") {
-    moduleChecks.passed(keys.standing, now);
+  if (keys.file !== undefined && status === "served") {
+    moduleChecks.passed(keys.file, now);
   }
-  if (keys.assetProbe !== undefined && standing !== "served") {
+  if (keys.assetProbe !== undefined && status !== "served") {
     moduleChecks.passed(keys.assetProbe, now);
     return true;
   }
@@ -1640,7 +1633,7 @@ const upfrontAdmit = (
  * `draft`), as `caller`'s session, decided with where the file asked for
  * stands (`ModuleGate`), each kept a moment once it passed
  * (`moduleChecks`): read in one batch, so one round trip at most, as
- * `callerAt` decides it and as `servedStandingRead` says; a read of who
+ * `callerAt` decides it and as `fileStatusRead` says; a read of who
  * asks, and each drop, counted first (`AppHost.admitRequest`).
  */
 const moduleGate = (
@@ -1662,12 +1655,12 @@ const moduleGate = (
         caller.userId,
         caller.sessionId,
       ]);
-      const standingKey =
-        from === undefined ? undefined : standingKeyOf(app, draft, from);
+      const fileKey =
+        from === undefined ? undefined : fileCheckKeyOf(app, draft, from);
       const callerKnown = moduleChecks.holds(callerKey, now);
-      const standingKnown =
-        standingKey === undefined || moduleChecks.holds(standingKey, now);
-      if (callerKnown && standingKnown) {
+      const fileKnown =
+        fileKey === undefined || moduleChecks.holds(fileKey, now);
+      if (callerKnown && fileKnown) {
         return "served";
       }
       // A published build's asset is named by its SHA-256 alone, with no MAC
@@ -1676,7 +1669,7 @@ const moduleGate = (
       // a caller hits an unserved asset (or exceeds the concurrency cap),
       // subsequent uncached asset checks are charged up front before D1.
       const assetProbeKey =
-        from?.asset !== undefined && !standingKnown
+        from?.asset !== undefined && !fileKnown
           ? canonicalJson(["asset-probe", app, caller.userId])
           : undefined;
       const { admitting, probed } = upfrontAdmit(
@@ -1690,15 +1683,15 @@ const moduleGate = (
         }
         return "limited";
       }
-      const standing = await withAssetInFlight(
+      const status = await withAssetInFlight(
         assetProbeKey,
         async () =>
-          await readGateStanding(env, caller, { app, draft }, from, {
+          await readGateStatus(env, caller, { app, draft }, from, {
             caller: callerKnown,
-            standing: standingKnown,
+            file: fileKnown,
           })
       );
-      if (standing === "refused") {
+      if (status === "refused") {
         return "refused";
       }
       // Each kept from when it was read, never from a pass of the other: a
@@ -1708,15 +1701,15 @@ const moduleGate = (
         now,
         {
           caller: callerKnown ? undefined : callerKey,
-          standing: standingKnown ? undefined : standingKey,
+          file: fileKnown ? undefined : fileKey,
           assetProbe: assetProbeKey,
         },
-        standing
+        status
       );
       if (missedAsset && !admitting && !(await admit())) {
         return "limited";
       }
-      return standing;
+      return status;
     },
   };
 };
@@ -1835,9 +1828,9 @@ const ownAnswer = async (
       ? await renewResponse(env, request, url, { app, draft })
       : refusal(404);
   }
-  const data = frameRequestOf(url.pathname, request.method);
-  if (data !== undefined) {
-    return await frameRequestResponse(env, request, url, data, {
+  const frameRequest = frameRequestOf(url.pathname, request.method);
+  if (frameRequest !== undefined) {
+    return await frameRequestResponse(env, request, url, frameRequest, {
       app,
       draft,
       requestId,

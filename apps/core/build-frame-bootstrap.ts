@@ -19,7 +19,7 @@ import type { Rolldown } from "vite-plus";
 const root = import.meta.dirname;
 
 /** The module core imports as `#frame-bootstrap`. */
-export const frameBootstrapModule = path.join(root, "dist/frame-bootstrap.js");
+const frameBootstrapModule = path.join(root, "dist/frame-bootstrap.js");
 
 /** The bootstrap's text: frame/bootstrap.ts and what it imports, in one function. */
 export const bundleFrameBootstrap = async (): Promise<string> => {
@@ -72,18 +72,19 @@ export const bundleFrameBootstrap = async (): Promise<string> => {
 };
 
 /**
- * Writes the bootstrap into `out`, leaving an unchanged module as it is,
- * so its time stays the same.
+ * Writes the bootstrap into `frameBootstrapModule`, leaving an unchanged
+ * module as it is, so its time stays the same.
  */
-export const writeFrameBootstrap = async (
-  out: string = frameBootstrapModule
-): Promise<void> => {
+const writeFrameBootstrap = async (): Promise<void> => {
   const text = `export default ${JSON.stringify(await bundleFrameBootstrap())};\n`;
-  if (existsSync(out) && readFileSync(out, "utf-8") === text) {
+  if (
+    existsSync(frameBootstrapModule) &&
+    readFileSync(frameBootstrapModule, "utf-8") === text
+  ) {
     return;
   }
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, text);
+  mkdirSync(path.dirname(frameBootstrapModule), { recursive: true });
+  writeFileSync(frameBootstrapModule, text);
 };
 
 if (import.meta.main) {

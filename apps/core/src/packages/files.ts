@@ -35,7 +35,7 @@ export const packageFilesKeepMs = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * How long a draft's frame staged on a build is trusted to load the
- * files here that it names, once staged (page-frame.ts `frameStaged`):
+ * files here that it names, once staged (page-frame.ts `isFrameStaged`):
  * past this, the build is made and staged again.
  */
 export const packageFilesVouchMs = packageFilesKeepMs / 4;
@@ -71,7 +71,7 @@ export class PackageFileGoneError extends Error {
 }
 
 /** Whether storage recorded `kept`'s bytes, as they were put, as those of SHA-256 `sha256`. */
-export const recordedAs = (
+export const hasSha256 = (
   kept: Pick<R2Object, "checksums">,
   sha256: string
 ): boolean =>
@@ -97,7 +97,7 @@ export const copyPackageFile = async (
     log.error("packages.file_missing", { sha256 });
     throw new PackageFileGoneError(sha256);
   }
-  if (kept.size !== size || !recordedAs(kept, sha256)) {
+  if (kept.size !== size || !hasSha256(kept, sha256)) {
     await kept.body.cancel();
     log.error("packages.file_corrupt", { sha256, bytes: kept.size });
     await env.FILES.delete(from);

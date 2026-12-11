@@ -1,7 +1,6 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
@@ -26,7 +25,7 @@ import {
   sdkReleasePins,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
-import { unusedRetiredWithdrawn } from "./packages/approvals.ts";
+import { withdrawUnusedApprovals } from "./packages/approvals.ts";
 import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 
@@ -62,7 +61,7 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 //   (`app.release.deleted`), in the batch that deletes the row.
 // - Replaced package approvals scanned for ever: one no kept release
 //   bundles any more is withdrawn in that batch (packages/approvals.ts
-//   `unusedRetiredWithdrawn`).
+//   `withdrawUnusedApprovals`).
 // - Pins pile up: every page leases its release over and over. A lapsed
 //   lease is deleted by the next sweep, and a release's pins with it.
 // - A release turns out to be dangerous: an admin of the organization
@@ -74,7 +73,7 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 //   that they are still an active admin, in its own statement.
 
 /** How long an open page's lease on its release lasts without renewal. */
-export const frameLeaseMs = 15 * 60_000;
+const frameLeaseMs = 15 * 60_000;
 
 /** How many of an App's latest releases are kept. */
 export const keptReleases = 10;
@@ -86,7 +85,7 @@ export const sealGraceMs = 24 * 60 * 60_000;
 const sweepBatch = 20;
 
 /** What may hold a release past its retention, besides an admin's hold. */
-export type PinHolder = Exclude<
+type PinHolder = Exclude<
   (typeof sdkReleasePins.$inferInsert)["holderKind"],
   "hold"
 >;
@@ -98,13 +97,13 @@ interface ReleaseKey {
 }
 
 /** Who acts as an admin here: their session, and how the log names them. */
-type Admin = Identity & Pick<Acting, "actor">;
+export type Admin = Identity & Pick<Acting, "actor">;
 
 /**
  * That the release `manifests` names is kept by something at `now`, as
  * SQL over its row (see the header).
  */
-const referenced = (now: Date): SQL =>
+const retainedSql = (now: Date): SQL =>
   sql`(
     ${sdkReleaseManifests.revokedAt} IS NOT NULL
     OR ${sdkReleaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
@@ -120,18 +119,18 @@ const referenced = (now: Date): SQL =>
   )`;
 
 /** The row of release `key`. */
-const releaseIs = (key: ReleaseKey): SQL | undefined =>
+const releaseWhere = (key: ReleaseKey): SQL | undefined =>
   and(
     eq(sdkReleaseManifests.appId, key.app),
     eq(sdkReleaseManifests.version, key.version)
   );
 
 /** The manifest hash of release `key`, or `version.not_sealed`. */
-const sealedHash = async (env: Env, key: ReleaseKey): Promise<string> => {
+const manifestHashOf = async (env: Env, key: ReleaseKey): Promise<string> => {
   const [row] = await drizzle(env.DB)
     .select({ hash: sdkReleaseManifests.manifestHash })
     .from(sdkReleaseManifests)
-    .where(releaseIs(key));
+    .where(releaseWhere(key));
   if (row === undefined) {
     throw versionErrors.create("version.not_sealed");
   }
@@ -246,7 +245,7 @@ export const placeHold = async (
   reason: string
 ): Promise<void> => {
   requireAdmin(by);
-  const hash = await sealedHash(env, key);
+  const hash = await manifestHashOf(env, key);
   const db = drizzle(env.DB);
   const [held] = await auditedBatch(env, db, [
     db
@@ -262,7 +261,7 @@ export const placeHold = async (
             pinnedAt: sql<Date>`${Date.now()}`.as("pinned_at"),
           })
           .from(sdkReleaseManifests)
-          .where(and(releaseIs(key), stillAdminSql(env, by)))
+          .where(and(releaseWhere(key), stillAdminSql(env, by)))
       )
       .onConflictDoNothing()
       .returning({ appId: sdkReleasePins.appId }),
@@ -332,7 +331,7 @@ export const revokeRelease = async (
   reason: string
 ): Promise<void> => {
   requireAdmin(by);
-  await sealedHash(env, key);
+  await manifestHashOf(env, key);
   const db = drizzle(env.DB);
   const at = new Date();
   const alike = sql`SELECT other.version FROM app_versions AS this
@@ -403,16 +402,6 @@ export const revokeRelease = async (
   }
 };
 
-/** `work`, or a failure once `ms` have passed without it settling. */
-export const within = async <T>(work: Promise<T>, ms: number): Promise<T> => {
-  const limit = deadline(ms);
-  try {
-    return await Promise.race([work, whenAborted(limit.signal)]);
-  } finally {
-    limit.clear();
-  }
-};
-
 /**
  * Deletes release `key` if nothing keeps it at `now`, in the statement
  * that checks it, with its bindings, pins and seal's references, audited
@@ -431,7 +420,7 @@ const deleteRelease = async (
       manifestHash: sdkReleaseManifests.manifestHash,
     })
     .from(sdkReleaseManifests)
-    .where(releaseIs(key))
+    .where(releaseWhere(key))
     .get();
   if (row === undefined) {
     return false;
@@ -452,9 +441,9 @@ const deleteRelease = async (
       .delete(sdkReleaseManifests)
       .where(
         and(
-          releaseIs(key),
+          releaseWhere(key),
           eq(sdkReleaseManifests.manifestHash, row.manifestHash),
-          sql`NOT ${referenced(now)}`
+          sql`NOT ${retainedSql(now)}`
         )
       )
       .returning({ appId: sdkReleaseManifests.appId }),
@@ -484,7 +473,7 @@ const deleteRelease = async (
       ),
     // A replaced approval of its packages that this was the last kept
     // release of ends with it.
-    ...unusedRetiredWithdrawn(db, key.app, now),
+    ...withdrawUnusedApprovals(db, key.app, now),
   ]);
   if (deleted.length === 0) {
     return false;
@@ -519,9 +508,9 @@ export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
       version: sdkReleaseManifests.version,
     })
     .from(sdkReleaseManifests)
-    .where(sql`NOT ${referenced(now)}`)
+    .where(sql`NOT ${retainedSql(now)}`)
     .limit(sweepBatch);
-  let went = 0;
+  let deletedCount = 0;
   for (const { app, version } of due) {
     try {
       // One after the other, each checked again as it is deleted.
@@ -534,7 +523,7 @@ export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
         now
       );
       if (deleted) {
-        went += 1;
+        deletedCount += 1;
         log.info("release.deleted", { app, version });
       }
     } catch (error) {
@@ -546,7 +535,7 @@ export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
     }
   }
   return sweptBoth(
-    { done: went, full: due.length === sweepBatch },
+    { done: deletedCount, full: due.length === sweepBatch },
     await sweepArtifacts(env, now)
   );
 };

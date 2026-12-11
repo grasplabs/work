@@ -212,7 +212,7 @@ export const isWorkflowMutationPath = (contractId: string): boolean =>
   mutationPath.test(contractId);
 
 /** Who asks, and through which App's current release. */
-interface Asking {
+interface Requester {
   readonly by: Pick<Identity, "userId" | "staff">;
   readonly app: AppId;
   readonly version: number;
@@ -220,7 +220,7 @@ interface Asking {
 }
 
 /** What an alias resolved to in the release. */
-export interface Resolved {
+interface ResolvedWorkflow {
   readonly alias: string;
   readonly declared: BoundWorkflow;
   /** The workflow the seal binds the alias to, if any. */
@@ -232,11 +232,11 @@ export interface Resolved {
  * The App `admitted` let `by` into, and its current release: none for a
  * version not sealed or revoked.
  */
-const askingOf = async (
+const requesterOf = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   admitted: AdmittedCall
-): Promise<Asking> => {
+): Promise<Requester> => {
   const release = await admittedRelease(env, admitted);
   requireAdmitted(admitted, by, release);
   return {
@@ -266,10 +266,10 @@ const declaredIn = async (
  * (`function.not_found` otherwise). For an App's tests too, against the
  * release under test (fixture-runs.ts).
  */
-export const resolvedIn = async (
+const resolveWorkflow = async (
   release: Release,
   alias: string
-): Promise<Resolved> => {
+): Promise<ResolvedWorkflow> => {
   const found = await declaredIn(release, alias);
   if (found === undefined) {
     throw functionErrors.create("function.not_found");
@@ -306,11 +306,36 @@ export const checkedValue = (
 };
 
 /** The workflow `resolved` binds: refused when the seal binds none. */
-export const boundWorkflowOf = (resolved: Resolved): string => {
+export const boundWorkflowOf = (resolved: ResolvedWorkflow): string => {
   if (resolved.workflowId === undefined) {
     throw workflowResourceErrors.create("workflow.app_binding_unavailable");
   }
   return resolved.workflowId;
+};
+
+/**
+ * That the requester holds `grant` (an App's `start` or `send` rule) on
+ * workflow `workflowId` now, and the App's binding of `alias` is in force
+ * naming it, as SQL.
+ */
+const grantSql = (
+  grant: typeof appStartHoldsSql,
+  env: Pick<Env, "SIGN_IN">,
+  requester: Requester,
+  alias: string,
+  workflowId: string
+): SQL => {
+  const workflow = workflowResourceIdSchema.safeParse(workflowId);
+  if (!workflow.success) {
+    return sql`0`;
+  }
+  return sql`(${grant(
+    env,
+    requester.app,
+    requester.version,
+    requester.by.userId,
+    workflow.data
+  )} AND ${bindingNamesSql(requester.app, alias, workflowId)})`;
 };
 
 /**
@@ -319,22 +344,10 @@ export const boundWorkflowOf = (resolved: Resolved): string => {
  */
 const mayStartSql = (
   env: Pick<Env, "SIGN_IN">,
-  asking: Asking,
+  requester: Requester,
   alias: string,
   workflowId: string
-): SQL => {
-  const workflow = workflowResourceIdSchema.safeParse(workflowId);
-  if (!workflow.success) {
-    return sql`0`;
-  }
-  return sql`(${appStartHoldsSql(
-    env,
-    asking.app,
-    asking.version,
-    asking.by.userId,
-    workflow.data
-  )} AND ${bindingNamesSql(asking.app, alias, workflowId)})`;
-};
+): SQL => grantSql(appStartHoldsSql, env, requester, alias, workflowId);
 
 /**
  * That the asking person may send events to their runs of `workflowId` through
@@ -343,22 +356,10 @@ const mayStartSql = (
  */
 const maySendSql = (
   env: Pick<Env, "SIGN_IN">,
-  asking: Asking,
+  requester: Requester,
   alias: string,
   workflowId: string
-): SQL => {
-  const workflow = workflowResourceIdSchema.safeParse(workflowId);
-  if (!workflow.success) {
-    return sql`0`;
-  }
-  return sql`(${appSendHoldsSql(
-    env,
-    asking.app,
-    asking.version,
-    asking.by.userId,
-    workflow.data
-  )} AND ${bindingNamesSql(asking.app, alias, workflowId)})`;
-};
+): SQL => grantSql(appSendHoldsSql, env, requester, alias, workflowId);
 
 /** Whether `condition` holds now. */
 const holds = async (env: Env, condition: SQL): Promise<boolean> => {
@@ -369,26 +370,26 @@ const holds = async (env: Env, condition: SQL): Promise<boolean> => {
 };
 
 /** The App's authority for the asking person, at its current version. */
-const authorityOf = (asking: Asking): Authority => ({
-  subject: { type: "app", appId: asking.app },
-  onBehalfOf: asking.by.userId,
+const authorityOf = (requester: Requester): Authority => ({
+  subject: { type: "app", appId: requester.app },
+  onBehalfOf: requester.by.userId,
   mode: "interactive",
-  appVersion: asking.version,
+  appVersion: requester.version,
 });
 
 /** A run the asking person sees, and the App version that started it. */
-interface SeenRun {
+interface VisibleRun {
   readonly row: RunRow;
   readonly originAppVersion: number | null;
 }
 
 /**
- * That a decision of the run in the statement asks `asking`'s person now,
+ * That a decision of the run in the statement asks `requester`'s person now,
  * as SQL: one still pending they may answer (`answerableByNow`), as
  * answering it requires (page-decisions.ts, `appDecision`). What lets a
  * reviewer watch the run they decide on.
  */
-const askedNowSql = (env: Env, asking: Asking): SQL => {
+const pendingDecisionSql = (env: Env, requester: Requester): SQL => {
   const db = drizzle(env.DB);
   return exists(
     db
@@ -398,7 +399,7 @@ const askedNowSql = (env: Env, asking: Asking): SQL => {
         and(
           eq(workflowDecisions.resourceRunId, workflowResourceRuns.id),
           resourceDecisionPending(new Date()),
-          answerableByNow(db, asking.by.userId)
+          answerableByNow(db, requester.by.userId)
         )
       )
   );
@@ -410,20 +411,20 @@ const askedNowSql = (env: Env, asking: Asking): SQL => {
  * the App's binding names that workflow:
  * `workflow.run_unavailable` for any other, one that doesn't exist alike.
  * With `watching`, for a snapshot alone, also a run of the App's that one
- * of its decisions asks the person to answer now (`askedNowSql`): never
+ * of its decisions asks the person to answer now (`pendingDecisionSql`): never
  * to control it or send it events, which stay its own person's.
  */
-const seenRun = async (
+const visibleRun = async (
   env: Env,
-  asking: Asking,
+  requester: Requester,
   alias: string,
   workflowId: string,
   runId: string,
   watching = false
-): Promise<SeenRun> => {
+): Promise<VisibleRun> => {
   const own = and(
-    eq(workflowStartReceipts.principalId, asking.by.userId),
-    eq(workflowResourceRuns.principalId, asking.by.userId)
+    eq(workflowStartReceipts.principalId, requester.by.userId),
+    eq(workflowResourceRuns.principalId, requester.by.userId)
   );
   const found = await drizzle(env.DB)
     .select({
@@ -439,10 +440,10 @@ const seenRun = async (
       and(
         eq(workflowResourceRuns.id, runId),
         eq(workflowStartReceipts.invokerType, "app"),
-        eq(workflowStartReceipts.invokerId, asking.app),
-        watching ? or(own, askedNowSql(env, asking)) : own,
+        eq(workflowStartReceipts.invokerId, requester.app),
+        watching ? or(own, pendingDecisionSql(env, requester)) : own,
         eq(workflowResourceRuns.workflowResourceId, workflowId),
-        bindingNamesSql(asking.app, alias, workflowId)
+        bindingNamesSql(requester.app, alias, workflowId)
       )
     )
     .get();
@@ -553,18 +554,18 @@ const originRelease = async (
  */
 const requireSameContract = async (
   env: Env,
-  asking: Asking,
-  resolved: Resolved,
+  requester: Requester,
+  resolved: ResolvedWorkflow,
   originAppVersion: number | null
 ): Promise<void> => {
   if (originAppVersion === null) {
     throw workflowResourceErrors.create("workflow.run_unavailable");
   }
   const started =
-    originAppVersion === asking.version
+    originAppVersion === requester.version
       ? resolved
       : await declaredIn(
-          await originRelease(env, asking.app, originAppVersion),
+          await originRelease(env, requester.app, originAppVersion),
           resolved.alias
         );
   if (started?.fingerprint !== resolved.fingerprint) {
@@ -710,7 +711,7 @@ export const resultAsDeclared = (declared: unknown, result: unknown): Json => {
 const waitsOf = async (
   env: Env,
   row: RunRow,
-  resolved: Resolved,
+  resolved: ResolvedWorkflow,
   canSend: boolean
 ): Promise<Json[]> =>
   row.status === "running" || row.status === "paused"
@@ -756,31 +757,31 @@ const shownStatus = async (
 };
 
 /**
- * What run `row` waits on, as `asking` is shown it in its snapshot: its
+ * What run `row` waits on, as `requester` is shown it in its snapshot: its
  * events sendable while they may send it one; its decisions answerable as
  * they may answer them there (`withRespond`).
  */
 const snapshotWaits = async (
   env: Env,
-  asking: Asking,
-  resolved: Resolved,
+  requester: Requester,
+  resolved: ResolvedWorkflow,
   row: RunRow
 ): Promise<Json[]> => {
-  const own = row.principalId === asking.by.userId;
+  const own = row.principalId === requester.by.userId;
   const canSend =
     own &&
     !isEnded(row.status) &&
     (await holds(
       env,
-      maySendSql(env, asking, resolved.alias, boundWorkflowOf(resolved))
+      maySendSql(env, requester, resolved.alias, boundWorkflowOf(resolved))
     ));
   const waits = await withRespond(
     env,
     row.id,
     await waitsOf(env, row, resolved, canSend),
-    { userId: asking.by.userId }
+    { userId: requester.by.userId }
   );
-  // A reviewer watching a run they decide on (`seenRun`'s `watching`)
+  // A reviewer watching a run they decide on (`visibleRun`'s `watching`)
   // sees only the decisions asking them: nothing else it waits on.
   return own ? waits : waits.filter(isAnswerableDecision);
 };
@@ -818,17 +819,17 @@ const controlOf = (
 /**
  * Refuses (`workflow.run_unavailable`) run `row` to a reviewer once it has
  * ended: they watch it only while a decision of it asks them, which a run
- * that goes on has, so one that ended since `seenRun` admitted them never
+ * that goes on has, so one that ended since `visibleRun` admitted them never
  * hands them its output or its error.
  */
-const requireWatchable = (row: RunRow, asking: Asking): void => {
-  if (isEnded(row.status) && row.principalId !== asking.by.userId) {
+const requireWatchable = (row: RunRow, requester: Requester): void => {
+  if (isEnded(row.status) && row.principalId !== requester.by.userId) {
     throw workflowResourceErrors.create("workflow.run_unavailable");
   }
 };
 
 /**
- * What a reviewer watching run `row` sees (`seenRun`'s widened access,
+ * What a reviewer watching run `row` sees (`visibleRun`'s widened access,
  * while a decision of it asks them): who the run is, its status as its row
  * says, when it started, the waits they may see and no control. Named
  * field by field, so nothing a snapshot says of the run's outcome (what
@@ -866,36 +867,36 @@ const watchedSnapshot = (
  */
 const runSnapshot = async (
   env: Env,
-  asking: Asking,
-  resolved: Resolved,
+  requester: Requester,
+  resolved: ResolvedWorkflow,
   runId: string
 ): Promise<Json> => {
   const workflowId = boundWorkflowOf(resolved);
-  const seen = await seenRun(
+  const seen = await visibleRun(
     env,
-    asking,
+    requester,
     resolved.alias,
     workflowId,
     runId,
     true
   );
-  await requireSameContract(env, asking, resolved, seen.originAppVersion);
+  await requireSameContract(env, requester, resolved, seen.originAppVersion);
   // The run and the control it has applying, read together: one moment
   // of it.
   const [row, pending] = await runAndPending(env, seen.row);
-  requireWatchable(row, asking);
+  requireWatchable(row, requester);
   const compensation = compensationOf(row);
-  const waits = await snapshotWaits(env, asking, resolved, row);
+  const waits = await snapshotWaits(env, requester, resolved, row);
   const status =
     compensation === undefined
       ? await shownStatus(env, row, waits.length)
       : "compensating";
-  if (row.principalId !== asking.by.userId) {
+  if (row.principalId !== requester.by.userId) {
     return watchedSnapshot(row, waits, pending);
   }
   const mayStart = await holds(
     env,
-    mayStartSql(env, asking, resolved.alias, workflowId)
+    mayStartSql(env, requester, resolved.alias, workflowId)
   );
   const returned =
     row.status === "completed" ||
@@ -929,26 +930,26 @@ const runSnapshot = async (
 };
 
 /** A start of `resolved` with `args` under `key`, admitted: its run's handle. */
-const started = async (
+const startRun = async (
   env: Env,
-  asking: Asking,
-  resolved: Resolved,
+  requester: Requester,
+  resolved: ResolvedWorkflow,
   args: Json,
   key: string
 ): Promise<Json> => {
   const workflowId = boundWorkflowOf(resolved);
   const start = await startAppBinding(
     env,
-    authorityOf(asking),
+    authorityOf(requester),
     resolved.alias,
     { args, key: coreStartKey("page", key) },
     undefined,
     // The binding still names the workflow the release's seal binds.
-    bindingNamesSql(asking.app, resolved.alias, workflowId),
+    bindingNamesSql(requester.app, resolved.alias, workflowId),
     undefined,
     null,
     // The App's files the person may read now, which its run gets copies of.
-    appStartFiles(env, asking.by.userId, asking.app, asking.release, {
+    appStartFiles(env, requester.by.userId, requester.app, requester.release, {
       kind: "page",
       agent: null,
     })
@@ -1030,10 +1031,10 @@ const joinKey = async (
 };
 
 /** Where the engine has a run as its controls are decided. */
-type Live = Awaited<ReturnType<ReturnType<typeof runEngine>["status"]>>;
+type EngineStatus = Awaited<ReturnType<ReturnType<typeof runEngine>["status"]>>;
 
 /** Engine statuses of a run that has ended. */
-const endedLive = new Set(["complete", "errored", "terminated"]);
+const endedEngineStatuses = new Set(["complete", "errored", "terminated"]);
 
 /** What a page's request for a control of a run comes to. */
 type Admission =
@@ -1061,7 +1062,7 @@ const admissionOf = (
   keys: readonly ControlKey[],
   kind: ResourceControlRow["kind"],
   key: string,
-  live: Live
+  live: EngineStatus
 ): Admission => {
   // The same request again (a cancel under any key), settled or not: what
   // it was answered first, the receipt it joined included.
@@ -1089,7 +1090,7 @@ const admissionOf = (
   }
   if (
     isEnded(row.status) ||
-    (live !== undefined && endedLive.has(live.status))
+    (live !== undefined && endedEngineStatuses.has(live.status))
   ) {
     return { type: "refused", code: "workflow.control_refused" };
   }
@@ -1124,7 +1125,7 @@ const requestedAction = {
  */
 const writeReceipt = async (
   env: Env,
-  asking: Asking,
+  requester: Requester,
   may: SQL,
   row: RunRow,
   kind: ResourceControlRow["kind"],
@@ -1144,8 +1145,8 @@ const writeReceipt = async (
         .select({
           id: sql<string>`${id}`.as("id"),
           runId: workflowResourceRuns.id,
-          appId: sql<string>`${asking.app}`.as("app_id"),
-          principalId: sql<string>`${asking.by.userId}`.as("principal_id"),
+          appId: sql<string>`${requester.app}`.as("app_id"),
+          principalId: sql<string>`${requester.by.userId}`.as("principal_id"),
           key: sql<string>`${key}`.as("key"),
           kind: sql<ResourceControlRow["kind"]>`${kind}`.as("kind"),
           state: sql<
@@ -1185,10 +1186,10 @@ const writeReceipt = async (
       ? undefined
       : {
           ...runEntry(row, requestedAction[kind]),
-          actor: { type: "app", appId: asking.app, part: "page" },
+          actor: { type: "app", appId: requester.app, part: "page" },
           detail: {
             ...runEntry(row, requestedAction[kind]).detail,
-            onBehalfOf: asking.by.userId,
+            onBehalfOf: requester.by.userId,
             control: id,
             // The run already where it asked: applied as it was written.
             ...(done ? { already: true } : {}),
@@ -1245,7 +1246,7 @@ interface Control {
 }
 
 /** What deciding a control comes to: a receipt, done at once, or refused. */
-type Decided =
+type ControlDecision =
   | { type: "receipt"; receipt: ResourceControlRow }
   | { type: "applied" }
   | {
@@ -1264,11 +1265,11 @@ type Decided =
  */
 const decide = async (
   env: Env,
-  asking: Asking,
+  requester: Requester,
   may: SQL,
   row: RunRow,
   command: Control
-): Promise<Decided> => {
+): Promise<ControlDecision> => {
   const { kind } = command;
   // The receipts before the engine, both after `row`: a control admitted
   // since `row` moved the run's generation on, so the write below fails;
@@ -1281,7 +1282,7 @@ const decide = async (
     receiptsOf(env, row.id),
     keysOf(env, row.id),
   ]);
-  let live: Live;
+  let live: EngineStatus;
   if (!isEnded(row.status)) {
     try {
       live = await runEngine(env).status(row.id);
@@ -1311,7 +1312,7 @@ const decide = async (
   }
   const written = await writeReceipt(
     env,
-    asking,
+    requester,
     may,
     row,
     kind,
@@ -1354,7 +1355,7 @@ const decide = async (
 /** Audits a page's control of run `row` refused for `code`. */
 const auditRefused = async (
   env: Env,
-  asking: Asking,
+  requester: Requester,
   row: RunRow,
   kind: ResourceControlRow["kind"],
   code: string
@@ -1364,8 +1365,8 @@ const auditRefused = async (
   await auditedBatch(env, db, [
     outboxed(db, {
       ...entry,
-      actor: { type: "app", appId: asking.app, part: "page" },
-      detail: { ...entry.detail, kind, code, onBehalfOf: asking.by.userId },
+      actor: { type: "app", appId: requester.app, part: "page" },
+      detail: { ...entry.detail, kind, code, onBehalfOf: requester.by.userId },
     }),
   ]);
 };
@@ -1375,22 +1376,22 @@ const auditRefused = async (
  * receipt, admitted and applied at once, or answered again; a refusal
  * throws.
  */
-const controlled = async (
+const controlRun = async (
   env: Env,
-  asking: Asking,
-  resolved: Resolved,
+  requester: Requester,
+  resolved: ResolvedWorkflow,
   command: Control
 ): Promise<Json> => {
   const workflowId = boundWorkflowOf(resolved);
-  const { row } = await seenRun(
+  const { row } = await visibleRun(
     env,
-    asking,
+    requester,
     resolved.alias,
     workflowId,
     command.runId
   );
   const { kind } = command;
-  const may = mayStartSql(env, asking, resolved.alias, workflowId);
+  const may = mayStartSql(env, requester, resolved.alias, workflowId);
   let receipt: ResourceControlRow | undefined;
   // A cancel that lost its write to a control admitted at once is decided
   // again, once, against the run as it is then: a cancel always wins.
@@ -1398,7 +1399,7 @@ const controlled = async (
     // oxlint-disable-next-line no-await-in-loop -- once more at most
     const current = attempt === 0 ? row : ((await runOf(env, row.id)) ?? row);
     // oxlint-disable-next-line no-await-in-loop -- once more at most
-    const decided = await decide(env, asking, may, current, command);
+    const decided = await decide(env, requester, may, current, command);
     if (decided.type === "applied") {
       return { kind, state: "applied" };
     }
@@ -1410,7 +1411,7 @@ const controlled = async (
       decided.code !== "workflow.control_conflict"
     ) {
       // oxlint-disable-next-line no-await-in-loop -- refused: the last turn
-      await auditRefused(env, asking, current, kind, decided.code);
+      await auditRefused(env, requester, current, kind, decided.code);
       throw decided.code === "workflow.start_denied"
         ? workflowResourceErrors.create(decided.code)
         : workflowErrors.create(decided.code);
@@ -1422,8 +1423,8 @@ const controlled = async (
         ? applyCancel(env, receipt, row.id)
         : applyResourceControl(env, receipt));
       const settled = await receiptsOf(env, row.id);
-      const { id: asked } = receipt;
-      receipt = settled.find(({ id }) => id === asked) ?? receipt;
+      const { id: receiptId } = receipt;
+      receipt = settled.find(({ id }) => id === receiptId) ?? receipt;
     } catch (error) {
       // Admitted all the same, which is what the page is answered: the
       // repair applies it again (resource-runs.ts, `repairAdmittedCancels`).
@@ -1442,15 +1443,15 @@ const controlled = async (
  * release and the person the request is authenticated as, never anything
  * the request says.
  */
-const sourceOf = (asking: Asking): string =>
-  `urn:grasp:app:${asking.app}:version:${asking.version}:person:${encodeURIComponent(asking.by.userId)}`;
+const sourceOf = (requester: Requester): string =>
+  `urn:grasp:app:${requester.app}:version:${requester.version}:person:${encodeURIComponent(requester.by.userId)}`;
 
 /**
  * Who a page's send counts against in a run's inbox: the App and the
  * person, whatever release, so a new release is no fresh share.
  */
-const senderOf = (asking: Asking): string =>
-  `app:${asking.app}:person:${asking.by.userId}`;
+const senderOf = (requester: Requester): string =>
+  `app:${requester.app}:person:${requester.by.userId}`;
 
 /**
  * The event `send` sends to the asking person's run, admitted to its
@@ -1458,10 +1459,10 @@ const senderOf = (asking: Asking): string =>
  * arguments were checked by the `send` mutation's descriptor: one of the
  * workflow's events, by alias, with the data that event declares.
  */
-const sent = async (
+const sendEvent = async (
   env: Env,
-  asking: Asking,
-  resolved: Resolved,
+  requester: Requester,
+  resolved: ResolvedWorkflow,
   send: {
     readonly runId: string;
     readonly event: string;
@@ -1478,9 +1479,9 @@ const sent = async (
     throw functionErrors.create("contract.invalid_args");
   }
   const { type } = declared;
-  const { row } = await seenRun(
+  const { row } = await visibleRun(
     env,
-    asking,
+    requester,
     resolved.alias,
     workflowId,
     send.runId
@@ -1492,8 +1493,8 @@ const sent = async (
     type,
     data: send.data,
     key: send.key,
-    source: sourceOf(asking),
-    sender: senderOf(asking),
+    source: sourceOf(requester),
+    sender: senderOf(requester),
   };
   // Refused only once it is known the run didn't take this send already:
   // one sent again, its answer lost, is answered with its event whatever
@@ -1509,17 +1510,17 @@ const sent = async (
     version: row.version,
     binding: alias,
     type,
-    app: asking.app,
-    appVersion: asking.version,
+    app: requester.app,
+    appVersion: requester.version,
     via: "page",
   };
   let admitted: AdmittedEvent;
   try {
     admitted = (await holds(
       env,
-      maySendSql(env, asking, resolved.alias, workflowId)
+      maySendSql(env, requester, resolved.alias, workflowId)
     ))
-      ? await admitRunEvent(env, delivery, asking.app)
+      ? await admitRunEvent(env, delivery, requester.app)
       : await refuse(workflowResourceErrors.create("workflow.event_denied"));
   } catch (error) {
     // Every send refused, the grant's or the run's inbox's, is recorded
@@ -1529,7 +1530,7 @@ const sent = async (
     if (code !== undefined) {
       await auditedBatch(env, db, [
         outboxed(db, {
-          actor: actorOf(asking.by),
+          actor: actorOf(requester.by),
           action: "workflow.event.refused",
           target: { type: "workflow_run", id: row.id },
           detail: { ...detail, code },
@@ -1543,7 +1544,7 @@ const sent = async (
   await auditedBatch(env, db, [
     outboxed(db, {
       // The person, whose click on the App's page sent it.
-      actor: actorOf(asking.by),
+      actor: actorOf(requester.by),
       action: "workflow.event.sent",
       target: { type: "workflow_run", id: row.id },
       detail: {
@@ -1613,8 +1614,8 @@ export const answerWorkflowMutation = async (
   call: MutationCall
 ): Promise<{ value: Json; manifestHash: string }> => {
   const path = mutationPath.exec(call.reference.name)?.groups;
-  const asking = await askingOf(env, by, admitted);
-  const resolved = await resolvedIn(asking.release, path?.alias ?? "");
+  const requester = await requesterOf(env, by, admitted);
+  const resolved = await resolveWorkflow(requester.release, path?.alias ?? "");
   const { mutations } = workflowFunctions(resolved.declared);
   const name = path?.name ?? "";
   const fn = isMutationName(name) ? mutations[name] : undefined;
@@ -1637,20 +1638,20 @@ export const answerWorkflowMutation = async (
         );
   let value: Json;
   if (name === "start") {
-    value = await started(
+    value = await startRun(
       env,
-      asking,
+      requester,
       resolved,
       argsOf(startArgs, args).args,
       key
     );
   } else if (name === "send") {
-    value = await sent(env, asking, resolved, {
+    value = await sendEvent(env, requester, resolved, {
       ...argsOf(sendArgs, args),
       key,
     });
   } else if (name === "pause" || name === "resume" || name === "cancel") {
-    value = await controlled(env, asking, resolved, {
+    value = await controlRun(env, requester, resolved, {
       kind: name,
       runId: argsOf(controlArgs, args).runId,
       key,
@@ -1660,7 +1661,7 @@ export const answerWorkflowMutation = async (
   }
   return {
     value: checkedValue(fn.returns, value, "contract.invalid_return"),
-    manifestHash: asking.release.manifestHash,
+    manifestHash: requester.release.manifestHash,
   };
 };
 
@@ -1675,10 +1676,10 @@ const startCallSchema = z.strictObject({
  * tests send it (fixture-runs.ts); `contract.invalid_request` for any
  * other.
  */
-export const startCallIn = async (
+export const readStartCall = async (
   release: Release,
   request: unknown
-): Promise<{ readonly resolved: Resolved; readonly args: Json }> => {
+): Promise<{ readonly resolved: ResolvedWorkflow; readonly args: Json }> => {
   let parsed: unknown;
   try {
     parsed = typeof request === "string" ? JSON.parse(request) : undefined;
@@ -1692,7 +1693,7 @@ export const startCallIn = async (
   if (!call.success || path?.alias === undefined || path.name !== "start") {
     throw functionErrors.create("contract.invalid_request");
   }
-  const resolved = await resolvedIn(release, path.alias);
+  const resolved = await resolveWorkflow(release, path.alias);
   const { start } = workflowFunctions(resolved.declared).mutations;
   if (start === undefined) {
     throw functionErrors.create("function.not_found");
@@ -1713,8 +1714,8 @@ export interface WorkflowCaller {
   readonly staff: boolean;
 }
 
-/** `caller` asking through `release`, the App's current one. */
-const askingFor = (caller: WorkflowCaller, release: Release): Asking => ({
+/** `caller` as the requester through `release`, the App's current one. */
+const requesterFor = (caller: WorkflowCaller, release: Release): Requester => ({
   by: { userId: caller.userId, staff: caller.staff },
   app: appIdSchema.parse(caller.app),
   version: release.manifest.resourceVersion,
@@ -1724,7 +1725,7 @@ const askingFor = (caller: WorkflowCaller, release: Release): Asking => ({
 /**
  * Run `runId` of `alias` as `caller` may see it now, for the reference's
  * `run` query: its snapshot, or null for a run they may not see, one that
- * doesn't exist alike (`seenRun`), so a run's ID is no oracle. The caller
+ * doesn't exist alike (`visibleRun`), so a run's ID is no oracle. The caller
  * passed the gate a call core answers itself passes (app-functions.ts).
  */
 export const readRun = async (
@@ -1734,12 +1735,12 @@ export const readRun = async (
   alias: string,
   runId: string
 ): Promise<Json> => {
-  const asking = askingFor(caller, release);
+  const requester = requesterFor(caller, release);
   try {
     return await runSnapshot(
       env,
-      asking,
-      await resolvedIn(release, alias),
+      requester,
+      await resolveWorkflow(release, alias),
       runId
     );
   } catch (error) {
@@ -1761,12 +1762,12 @@ export const mayStartNow = async (
   release: Release,
   alias: string
 ): Promise<boolean> => {
-  const { workflowId } = await resolvedIn(release, alias);
+  const { workflowId } = await resolveWorkflow(release, alias);
   return (
     workflowId !== undefined &&
     (await holds(
       env,
-      mayStartSql(env, askingFor(caller, release), alias, workflowId)
+      mayStartSql(env, requesterFor(caller, release), alias, workflowId)
     ))
   );
 };

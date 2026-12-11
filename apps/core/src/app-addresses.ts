@@ -16,7 +16,7 @@ import { appAddresses } from "./db/core/schema.ts";
 // nothing reads an App out of a name, so a custom domain is one more row.
 
 /** An App's address, and what it runs. */
-export interface AppAddress {
+interface AppAddress {
   app: AppId;
   /** Its origin: `https://<label>-acme.graspusercontent.com`. */
   origin: string;

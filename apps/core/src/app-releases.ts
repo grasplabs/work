@@ -106,7 +106,7 @@ import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import {
   sealedChunkPath,
   sealedPagesPath,
-  openingAddresses,
+  preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
 import {
@@ -117,8 +117,8 @@ import {
 } from "./pages.ts";
 import type { BuildProfile, BuiltPage } from "./pages.ts";
 import {
+  releaseRevocationRead,
   releaseRevocationSql,
-  releaseStandingRead,
   requireInForceIn,
 } from "./release-in-force.ts";
 import {
@@ -192,7 +192,7 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   builder's files: the files of its approved packages are artifacts of
 //   their own (`packages/<graph>/<address>.js` for its server code,
 //   `page-packages/<graph>/<address>.js` for its pages), copied into them
-//   by stream as it is sealed (`copiedPackages`), never read whole there,
+//   by stream as it is sealed (`copyPackages`), never read whole there,
 //   so the sweep of the builder's files (packages/files.ts) never reaches
 //   a release. A load keeps none of their text (`verified`): its server
 //   code's are read and checked before a call, where the core isolate
@@ -307,7 +307,7 @@ const verifiedMax = 32;
  * manifest says it has: undefined for none. A reader may answer undefined
  * for one of another size without reading it.
  */
-export type ArtifactReader = (
+type ArtifactReader = (
   sha256: string,
   bytes: number
 ) => Promise<ArrayBuffer | Uint8Array | undefined>;
@@ -322,15 +322,23 @@ const artifactGenerations = async (
     manifest.artifacts.map(({ sha256 }) => sha256)
   );
 
+/** The stored object of artifact `sha256` under its generation in `generations`; null for none. */
+const artifactObject = async (
+  env: Env,
+  generations: ReadonlyMap<string, string>,
+  sha256: string
+): Promise<R2ObjectBody | null> => {
+  const generation = generations.get(sha256);
+  return generation === undefined
+    ? null
+    : await env.FILES.get(artifactKey(sha256, generation));
+};
+
 /** The artifacts stored under `generations` (`storedArtifacts`). */
 const artifactsAt =
   (env: Env, generations: ReadonlyMap<string, string>): ArtifactReader =>
   async (sha256, bytes) => {
-    const generation = generations.get(sha256);
-    const object =
-      generation === undefined
-        ? null
-        : await env.FILES.get(artifactKey(sha256, generation));
+    const object = await artifactObject(env, generations, sha256);
     if (object !== null && object.size !== bytes) {
       await object.body.cancel();
     }
@@ -357,16 +365,9 @@ const storedDigests = async (
   env: Env,
   manifest: ReleaseManifest
 ): Promise<(sha256: string, bytes: number) => Promise<string>> => {
-  const generations = await generationsOf(
-    env,
-    manifest.artifacts.map(({ sha256 }) => sha256)
-  );
+  const generations = await artifactGenerations(env, manifest);
   return async (sha256, bytes) => {
-    const generation = generations.get(sha256);
-    const object =
-      generation === undefined
-        ? null
-        : await env.FILES.get(artifactKey(sha256, generation));
+    const object = await artifactObject(env, generations, sha256);
     if (object === null || object.size !== bytes) {
       await object?.body.cancel();
       return "";
@@ -969,7 +970,7 @@ export const releaseFrom = async (
   // force is read again, the same way.
   if (warm === undefined) {
     requireInForceIn(
-      await releaseStandingRead(drizzle(env.DB), key.app, key.version)
+      await releaseRevocationRead(drizzle(env.DB), key.app, key.version)
     );
   }
   const release = {
@@ -1321,17 +1322,7 @@ export const sealedEvidence = async (
   app: AppId,
   version: number
 ): Promise<ReleaseManifest["migrationEvidence"] | undefined> => {
-  const sealed = await drizzle(env.DB)
-    .select({ version: sdkReleaseManifests.version })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get();
-  if (sealed === undefined) {
+  if (!(await isSealed(env, app, version))) {
     return undefined;
   }
   const { manifest } = await checkedManifest(env, app, version);
@@ -1366,16 +1357,6 @@ const boundStore = async (
     functionManifestHash: await functionManifestHash(manifest),
   };
 };
-
-/**
- * A release sealed already: read back, every byte checked
- * (`readBackRelease`). Its store's definition was recorded with its seal,
- * in the same write.
- */
-const resealed = async (
-  env: Env,
-  { app, version }: { app: AppId; version: number }
-): Promise<Release> => await readBackRelease(env, app, version);
 
 /** What sealing makes of an App's files, before the host binds or stores any of it. */
 interface InspectedRelease {
@@ -1504,7 +1485,7 @@ const inspectForSeal = async (
       sdk: sdk.modules,
       packages: checked.packages,
       // As it is sealed, its packages' files are the builder's
-      // (packages/files.ts); the release copies them (`copiedPackages`).
+      // (packages/files.ts); the release copies them (`copyPackages`).
       readPackages: packageFilesReader(env, checked.packagesManifest),
     });
     return {
@@ -1576,7 +1557,7 @@ const pagesArtifacts = async (pages: BuiltPage): Promise<Artifact[]> => {
     modules: Object.fromEntries(
       chunks.map(([name, { entry }]) => [name, entry.sha256])
     ),
-    preload: openingAddresses({ ...own, modules }, own.packages),
+    preload: preloadAddresses({ ...own, modules }, own.packages),
   };
   const kit = await Promise.all(
     Object.entries(kitCode).map(async ([file, text]) => {
@@ -1597,7 +1578,7 @@ const pagesArtifacts = async (pages: BuiltPage): Promise<Artifact[]> => {
 /**
  * A file of an approved package a release seals, as its manifest names
  * it: copied into its artifact by stream from the builder's files as the
- * release is stored (`copiedPackages`), never held; the key of the
+ * release is stored (`copyPackages`), never held; the key of the
  * manifest its build read it by (`manifest`), forgotten should it be gone
  * there.
  */
@@ -1720,7 +1701,7 @@ interface PackagedRelease {
  * definition `definition` (its hash) and the store binding `store` the
  * host chose, as canonical text and its hash.
  */
-const packaged = async (
+const packageRelease = async (
   env: Env,
   key: { app: AppId; version: number },
   built: InspectedRelease,
@@ -1855,7 +1836,7 @@ const copiesAtOnce = 4;
  * `forgetManifests`), and the packages are unchecked for now: the next
  * seal builds them again.
  */
-const copiedPackages = async (
+const copyPackages = async (
   env: Env,
   seal: string,
   copies: readonly PackageCopy[]
@@ -1945,7 +1926,7 @@ export const sealDraftRelease = async (
     definition,
     "preview"
   );
-  const { artifacts, text, hash } = await packaged(env, key, built, {
+  const { artifacts, text, hash } = await packageRelease(env, key, built, {
     tree,
     definition: stored.hash,
     store: null,
@@ -2013,7 +1994,9 @@ export const sealRelease = async (
   // Only the App's builders seal its versions.
   await appFor(env, request.by, app, "builder");
   if (await isSealed(env, app, version)) {
-    return await resealed(env, { app, version });
+    // Read back, every byte checked. Its store's definition was recorded
+    // with its seal, in the same write.
+    return await readBackRelease(env, app, version);
   }
   const row = await findVersion(env, app, version);
   // Checked against its hash, and refused for a version with none: its
@@ -2036,12 +2019,14 @@ export const sealRelease = async (
   // published is what it was sealed with, whatever is approved or built
   // since.
   const tests = await testsForSeal(env, { app, version }, files, built);
-  const { artifacts, copies, releaseManifest, text, hash } = await packaged(
-    env,
-    { app, version },
-    built,
-    { tree: row.tree, definition, store, pages, tests }
-  );
+  const { artifacts, copies, releaseManifest, text, hash } =
+    await packageRelease(env, { app, version }, built, {
+      tree: row.tree,
+      definition,
+      store,
+      pages,
+      tests,
+    });
   const { manifest, final, sdk, schema } = built;
 
   // Referenced and uploaded first, so a manifest never names a missing
@@ -2055,7 +2040,7 @@ export const sealRelease = async (
       seal,
       artifacts.map(({ entry, bytes }) => [entry.sha256, bytes] as const)
     );
-    await copiedPackages(env, seal, copies);
+    await copyPackages(env, seal, copies);
     await auditedBatch(env, db, [
       db.insert(sdkReleaseManifests).values({
         appId: app,
