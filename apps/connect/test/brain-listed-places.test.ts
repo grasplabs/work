@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { brainListingDayMs } from "../src/brain-listings.ts";
+import { pollTimeoutMs } from "../src/declared-events.ts";
 import { syncIndex } from "../src/sync-index.ts";
-import { auditEvents, someone } from "./connect.ts";
+import { auditEvents, connectWith, someone } from "./connect.ts";
 import {
   samplePlacesHeader,
   samplePlacesHost,
@@ -31,6 +32,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // - Pages of two listings mixed into one list: a read held up while
 //   another call restarts the listing, whose cursors repeat, landing.
 // - A listing of another connector's sync of the same name read.
+// - A listing the app holds up keeping core's call past a poll's time.
 // - A read at one folder reaching another.
 // - The list outliving its connection or its person.
 // - Listing anything for a sync core doesn't take, so a release that
@@ -406,15 +408,19 @@ describe("the Brain's places a personal connection's account lists", () => {
     // The old listing's first page; then its second, held up at the app.
     await syncBrain([personal]);
     const stalled = syncBrain([personal]);
-    while (!held.asked) {
-      // oxlint-disable-next-line no-await-in-loop -- until the app is asked
-      await scheduler.wait(5);
+    let restarted: BrainSourcesHeld;
+    try {
+      while (!held.asked) {
+        // oxlint-disable-next-line no-await-in-loop -- until the app is asked
+        await scheduler.wait(5);
+      }
+      // Its second again, from a call beside it: the app no longer knows
+      // the cursor, so the listing starts again, back at the same cursor.
+      await syncBrain([personal]);
+      restarted = await syncBrain([personal]);
+    } finally {
+      held.released = true;
     }
-    // Its second again, from a call beside it: the app no longer knows
-    // the cursor, so the listing starts again, back at the same cursor.
-    await syncBrain([personal]);
-    const restarted = await syncBrain([personal]);
-    held.released = true;
     const landed = await stalled;
     const ended = await syncBrain([personal]);
     const whole = (places: string[], version: number) => [
@@ -430,6 +436,49 @@ describe("the Brain's places a personal connection's account lists", () => {
       landed: whole(["archive", "inbox"], 1),
       ended: whole(["new-first", "new-second"], 2),
       sources: [`${folders}:new-first`, `${folders}:new-second`],
+    });
+  });
+
+  it("gives up a listing the app holds past a poll's time, starting no folder of it, and lists again only an hour later", async () => {
+    const held = { asked: false, released: false };
+    folderPages = {
+      "slow-key": { "": { folders: ["inbox"], next: null, held } },
+    };
+    const personal = await connected("personal", "slow-key");
+    // The call's deadline is a timer: faked here, in the test's own
+    // context, where the sync below runs.
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(now);
+    const syncing = connectWith({}).syncBrainSources({
+      connections: [personal],
+      syncs: [folders],
+      dropped: [],
+    });
+    try {
+      while (!held.asked) {
+        // oxlint-disable-next-line no-await-in-loop -- until the app is asked
+        await scheduler.wait(5);
+      }
+      vi.advanceTimersByTime(pollTimeoutMs);
+    } finally {
+      held.released = true;
+    }
+    const { listed } = await syncing;
+    const listing = await env.DB.prepare(
+      "SELECT due_at AS dueAt, generation FROM brain_listings WHERE connection_id = ?"
+    )
+      .bind(personal)
+      .first();
+    expect({
+      listed,
+      sources: await sourcesOn(personal),
+      listing,
+    }).toStrictEqual({
+      listed: [],
+      sources: [],
+      // A failed listing waits an hour (brain-listings.ts `listingRetryMs`).
+      listing: { dueAt: now + pollTimeoutMs + 60 * 60_000, generation: 1 },
     });
   });
 
