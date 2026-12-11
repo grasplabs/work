@@ -189,9 +189,11 @@ describe("a tool's choice", () => {
       stored: await stored(connection.id),
       chosen: chosen.map(({ actor, detail }) => ({ actor, detail })),
     }).toStrictEqual({
+      // Someone else's personal connection, an admin's view of it too, is
+      // answered as one that doesn't exist.
       outcomes: {
-        admin: "role.forbidden",
-        someoneElse: "role.forbidden",
+        admin: "connect.connection_not_found",
+        someoneElse: "connect.connection_not_found",
         owner: "ok",
         again: "ok",
       },
@@ -403,7 +405,7 @@ describe("a tool's choice", () => {
       some: true,
       first: { allowed: reads.length },
       again: { allowed: 0 },
-      someoneElse: "role.forbidden",
+      someoneElse: "connect.connection_not_found",
       stored: {
         ...Object.fromEntries(reads.map((name) => [name, "read"])),
         "probe.fetch": "never",
@@ -420,7 +422,7 @@ describe("a tool's choice", () => {
           choice: "read",
           bulk: "reads",
           outcome: "refused",
-          reason: "role.forbidden",
+          reason: "connect.not_owner",
         },
       ],
     });

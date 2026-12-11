@@ -1884,7 +1884,8 @@ describe("a disconnected connection", setUpTime, () => {
       found: found.has(kept),
       erased: erased.length,
     }).toStrictEqual({
-      refused: ["connect.not_owner", "connect.not_owner"],
+      // Someone else's connection, answered as one that doesn't exist.
+      refused: ["connect.connection_not_found", "connect.connection_not_found"],
       found: true,
       erased: 0,
     });

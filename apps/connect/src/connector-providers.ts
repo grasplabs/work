@@ -648,25 +648,42 @@ export const networkAddressOf = (mcp: McpManifest): string | undefined =>
 export const maxListedTools = 500;
 
 /**
+ * How long a probe of a key (`keyListAnswer`) waits for its one page: a
+ * question of connect's own about a call already answered, never one a
+ * server may hold for the call's whole deadline.
+ */
+export const keyProbeTimeoutMs = 5000;
+
+/**
  * How the server at `url` answers a list of its tools for `key` in
  * `header`, asked the connection's way out (`send`): `listed`, `refused`
  * (an HTTP 401: a key it doesn't take), or `failed` for any other
  * failure of the server's. Throws `connect.server_unsupported` for a
  * server that speaks no protocol version connect does: no key would help.
+ * A `probe` (does the server still take a key it refused a call with?)
+ * reads one page alone, within `keyProbeTimeoutMs`, in the version the
+ * connection's list was read in when it is known (`speaks`): one page
+ * proves the key is taken, and a list that goes on past it is `failed`.
  */
 export const keyListAnswer = async (
   url: string,
   header: string,
   key: string,
-  send: Outbound
+  send: Outbound,
+  probe?: { speaks: string | undefined }
 ): Promise<"listed" | "refused" | "failed"> => {
-  const server = modernMcpServer(url, async (request) => {
-    const headers = new Headers(request.headers);
-    headers.set(header, key);
-    return await send(new Request(request, { headers, redirect: "manual" }));
-  });
+  const server = modernMcpServer(
+    url,
+    async (request) => {
+      const headers = new Headers(request.headers);
+      headers.set(header, key);
+      return await send(new Request(request, { headers, redirect: "manual" }));
+    },
+    probe?.speaks,
+    probe === undefined ? undefined : keyProbeTimeoutMs
+  );
   try {
-    await server.list(maxListedTools);
+    await server.list(maxListedTools, probe === undefined ? undefined : 1);
     return "listed";
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {

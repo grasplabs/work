@@ -27,7 +27,11 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { actingFor, connectionIn, envOf } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
+import {
+  linearConsentUrl,
+  linearRateLimitUrl,
+  linearToolErrorUrl,
+} from "./linear-service.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -582,6 +586,70 @@ describe("a connector made from a URL", slow, () => {
     expect({ needsSignIn, disconnected }).toStrictEqual({
       needsSignIn: returnedText(inactive),
       disconnected: returnedText(inactive),
+    });
+  });
+
+  it("whose server asks every caller to wait as its list is read again tells its person's chat to wait, and stays connected", async () => {
+    const id = await linear();
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await connect(person, id);
+    await readsAllowed(person, connectionId);
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(
+        'try { await tools.connectionsCall({ connection: "WAITS", action: "list_issues", input: { limit: 1 } }); return "done"; } catch (error) { return error.message; }'
+      ),
+      says("It asks us to wait.")
+    );
+    await requestGranted(idp, admin, {
+      subject: chats.agent,
+      object: { type: "connection", connectionId },
+      actions: ["list_issues"],
+      binding: "WAITS",
+    });
+    const db = connectDb();
+    // Its list due again, and its server turning the read of it away.
+    await db
+      .prepare("UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    const internet = testBinding("CONNECT_PROVIDERS");
+    if (!isFetcher(internet)) {
+      throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+    }
+    await internet.fetch(linearRateLimitUrl, {
+      method: "POST",
+      body: JSON.stringify({
+        url: copyUrl,
+        method: "tools/list",
+        retryAfter: 30,
+      }),
+    });
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+
+    const [answer] = await codeResults(chats.stub, chat.chat.id);
+    const events = await allEvents();
+    expect({
+      answer: answer?.text,
+      status: await db
+        .prepare("SELECT status FROM connections WHERE id = ?")
+        .bind(connectionId)
+        .first("status"),
+      marked: events.filter(
+        ({ action, target }) =>
+          action === "connection.needs_reauth" && target?.id === connectionId
+      ),
+    }).toStrictEqual({
+      answer: returnedText(
+        connectErrors.create("connect.rate_limited", {
+          retryAfterSeconds: 30,
+        }).message
+      ),
+      status: "active",
+      marked: [],
     });
   });
 
