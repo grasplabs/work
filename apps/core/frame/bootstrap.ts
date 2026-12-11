@@ -371,7 +371,7 @@ for (const link of document.querySelectorAll('link[rel="modulepreload"]')) {
   link.remove();
 }
 
-const { apply } = Reflect;
+const { apply, construct } = Reflect;
 
 /** Whether this browser enforces Trusted Types: one that parsed this string doesn't. */
 const enforced = ((): boolean => {
@@ -1435,6 +1435,9 @@ const said = document.querySelector("#page");
 // SAFETY: core writes it (page-frame.ts), as `Forgetting` or `Framing` say.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
 const told = JSON.parse(said?.textContent ?? "") as Forgetting | Framing;
+// Drop its prototype so optional fields (`build`, `binding`, `forget`)
+// never fall through to `Object.prototype`.
+Object.setPrototypeOf(told, null);
 said?.remove();
 // What this tab's last document of the address named its window, which
 // the next one reads: never the last person's.
@@ -1485,13 +1488,15 @@ const removeEntry = directory?.removeEntry;
  * and calls `forgot` once it has, each part whether or not the rest
  * could: an App's address before a session not its own runs there
  * (`entering`). By what this script took as it started, arrays read by
- * index, and promises followed by `onSettled`: another frame of this
- * address beside it can't keep a part from being tried, nor end the wait
- * early. What a browser's promise resolves with (a list of databases or
- * caches, the storage's root and its iterator's next name) had its `then`
- * read, and the iterator's `next` is read as it is made, its prototype
- * having no name to take it by as this script starts: what they answer
- * is the address's own, which such a frame reads itself anyway.
+ * index, and promises followed by `onSettled`: every part's throw or
+ * rejection settles cleanly without hanging the wait. What a browser's
+ * promise resolves with (a list of databases or caches, the storage's
+ * root and its iterator's next name) still reads `.then`, so a sibling
+ * frame poisoning `Object.prototype.then` can make those promises reject
+ * early (skipping those parts), and the iterator's `next` is read as it
+ * is made, its prototype having no name at start: such a sibling already
+ * has direct access to this address's storage anyway, and the server
+ * also sends `Clear-Site-Data: "storage"`.
  */
 const forgetStorage = (forgot: () => void): void => {
   // The parts not settled yet, this call's own among them till its end.
@@ -1535,20 +1540,27 @@ const forgetStorage = (forgot: () => void): void => {
     onSettled(
       apply(databases, factory, []),
       (found) => {
-        for (let at = 0; at < found.length; at += 1) {
-          const name = found[at]?.name;
-          if (name !== undefined) {
-            // Settles once it is done, refused or blocked by another tab's
-            // open connection (which it then waits out).
-            part((deleted) => {
-              const deleting = apply(deleteDatabase, factory, [name]);
-              apply(listen, deleting, ["success", deleted]);
-              apply(listen, deleting, ["error", deleted]);
-              apply(listen, deleting, ["blocked", deleted]);
-            });
+        try {
+          for (let at = 0; at < found.length; at += 1) {
+            const entry = found[at];
+            const name: unknown =
+              typeof entry === "object" && entry !== null
+                ? describe(entry, "name")?.value
+                : undefined;
+            if (typeof name === "string") {
+              // Settles once it is done, refused or blocked by another tab's
+              // open connection (which it then waits out).
+              part((deleted) => {
+                const deleting = apply(deleteDatabase, factory, [name]);
+                apply(listen, deleting, ["success", deleted]);
+                apply(listen, deleting, ["error", deleted]);
+                apply(listen, deleting, ["blocked", deleted]);
+              });
+            }
           }
+        } finally {
+          done();
         }
-        done();
       },
       done
     );
@@ -1566,15 +1578,22 @@ const forgetStorage = (forgot: () => void): void => {
     onSettled(
       apply(cacheKeys, storage, []),
       (names) => {
-        for (let at = 0; at < names.length; at += 1) {
-          const name = names[at];
-          if (name !== undefined) {
-            part((deleted) => {
-              onSettled(apply(cacheDelete, storage, [name]), deleted, deleted);
-            });
+        try {
+          for (let at = 0; at < names.length; at += 1) {
+            const name = names[at];
+            if (typeof name === "string") {
+              part((deleted) => {
+                onSettled(
+                  apply(cacheDelete, storage, [name]),
+                  deleted,
+                  deleted
+                );
+              });
+            }
           }
+        } finally {
+          done();
         }
-        done();
       },
       done
     );
@@ -1597,30 +1616,42 @@ const forgetStorage = (forgot: () => void): void => {
     onSettled(
       apply(getDirectory, manager, []),
       (root) => {
-        const names = apply(directoryKeys, root, []);
-        const { next } = names;
-        // One entry after another, each gone before the next is asked.
-        const removeNext = (): void => {
-          onSettled(
-            apply(next, names, []),
-            (result) => {
-              if (result.done === true) {
-                done();
-                return;
-              }
+        try {
+          const names = apply(directoryKeys, root, []);
+          const { next } = names;
+          // One entry after another, each gone before the next is asked.
+          const removeNext = (): void => {
+            try {
               onSettled(
-                apply(loose(removeEntry), root, [
-                  result.value,
-                  { __proto__: null, recursive: true },
-                ]),
-                removeNext,
-                removeNext
+                apply(next, names, []),
+                (result) => {
+                  try {
+                    if (result.done === true) {
+                      done();
+                      return;
+                    }
+                    onSettled(
+                      apply(loose(removeEntry), root, [
+                        result.value,
+                        { __proto__: null, recursive: true },
+                      ]),
+                      removeNext,
+                      removeNext
+                    );
+                  } catch {
+                    done();
+                  }
+                },
+                done
               );
-            },
-            done
-          );
-        };
-        removeNext();
+            } catch {
+              done();
+            }
+          };
+          removeNext();
+        } catch {
+          done();
+        }
       },
       done
     );
@@ -1717,7 +1748,7 @@ const run = (bundle: Framing): void => {
         }
         let answer: unknown = null;
         try {
-          answer = apply(parse, JSON, [answerOf(asking)]);
+          answer = apply(parse, null, [answerOf(asking)]);
         } catch {
           refused();
           return;
@@ -1727,7 +1758,7 @@ const run = (bundle: Framing): void => {
     ]);
     apply(openAsking, asking, ["POST", address]);
     apply(setRequestHeader, asking, ["content-type", "application/json"]);
-    apply(send, asking, [apply(stringify, JSON, [body])]);
+    apply(send, asking, [apply(stringify, null, [body])]);
   };
   /** Adds `node` to the document's head, or nothing without one. */
   const toHead = (node: Node): void => {
@@ -1898,7 +1929,7 @@ const run = (bundle: Framing): void => {
     const Still = function Still(this: unknown, ...args: unknown[]): unknown {
       return new.target === undefined
         ? apply(Clock.prototype.toString, new Clock(at), [])
-        : Reflect.construct(Clock, args.length === 0 ? [at] : args, new.target);
+        : construct(Clock, args.length === 0 ? [at] : args, new.target);
     };
     Still.prototype = Clock.prototype;
     Still.now = () => at;
@@ -1959,6 +1990,8 @@ const run = (bundle: Framing): void => {
       }
     );
   };
+  const ownField = (value: object, name: string): unknown =>
+    describe(value, name)?.value;
   const start = (event: MessageEvent): void => {
     const data = dataOf(event);
     const ports = portsOf(event);
@@ -1968,16 +2001,14 @@ const run = (bundle: Framing): void => {
       originOf(event) !== bundle.host ||
       typeof data !== "object" ||
       data === null ||
-      !("type" in data) ||
-      data.type !== pageFrameMessage ||
-      !("load" in data) ||
-      data.load !== load ||
-      !("artifact" in data) ||
-      data.artifact !== bundle.artifact ||
-      !("key" in data) ||
-      typeof data.key !== "string" ||
-      (ports.length !== 1 && !pictured)
+      ownField(data, "type") !== pageFrameMessage ||
+      ownField(data, "load") !== load ||
+      ownField(data, "artifact") !== bundle.artifact
     ) {
+      return;
+    }
+    const key = ownField(data, "key");
+    if (typeof key !== "string" || (ports.length !== 1 && !pictured)) {
       return;
     }
     // Nothing after this listener hears the start, which carries the key:
@@ -1994,12 +2025,7 @@ const run = (bundle: Framing): void => {
       reportActs(acts);
       saves = acts;
     }
-    begin(
-      data.key,
-      "generation" in data ? data.generation : undefined,
-      ports,
-      pictured
-    );
+    begin(key, ownField(data, "generation"), ports, pictured);
   };
   if (enforced) {
     // In the capture phase, before any other listener of this window's.
@@ -2018,10 +2044,8 @@ const run = (bundle: Framing): void => {
         originOf(event) === bundle.host &&
         typeof data === "object" &&
         data !== null &&
-        "type" in data &&
-        data.type === pageFramePing &&
-        "load" in data &&
-        data.load === load
+        ownField(data, "type") === pageFramePing &&
+        ownField(data, "load") === load
       ) {
         page.postMessage({ type: pageFramePong, load }, bundle.host);
       }
