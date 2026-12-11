@@ -25,7 +25,7 @@ import {
 } from "./hubspot-workflow.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 import { publishAs, publishDefinition } from "./workflow-publishing.ts";
@@ -298,6 +298,13 @@ const onlyFunctionOf = async (app: string): Promise<string> => {
 // an entry an admin hid, or someone else's personal connection, named to
 // a reader; and an App's title told to someone who may not open the App,
 // a builder of the workflow included.
+/** The catalog app of a connection to a connector, as a step names it. */
+const appOf = ({ connector }: { connector: string }) => ({
+  kind: "connection",
+  source: "connector",
+  id: connector,
+});
+
 describe("a step's app in a workflow's drawing", () => {
   const hubspotApp = {
     kind: "connection",
@@ -383,13 +390,12 @@ describe("a step's app in a workflow's drawing", () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    // Two shared connections of one kind of app, for its own test alone,
-    // and one of someone else's own.
-    const kind = `crm${unique().replaceAll("-", "")}`;
+    // Two shared connections, each to a connector of its own, and one of
+    // someone else's own.
     const [offered, hidden, personal] = await Promise.all([
-      mailConnection([], ["HUBSPOT_LIST_CONTACTS"], { provider: "mail" }),
-      mailConnection([], ["HUBSPOT_LIST_CONTACTS"], { provider: kind }),
-      mailConnection([], ["HUBSPOT_LIST_CONTACTS"], { owner: owner.userId }),
+      appConnection([], ["HUBSPOT_LIST_CONTACTS"]),
+      appConnection([], ["HUBSPOT_LIST_CONTACTS"]),
+      appConnection([], ["HUBSPOT_LIST_CONTACTS"], { owner: owner.userId }),
     ]);
     const [shared, unoffered, theirs] = await Promise.all([
       crmWorkflow(by, offered.id, { aliases: ["crm"] }),
@@ -410,15 +416,15 @@ describe("a step's app in a workflow's drawing", () => {
     );
     // An admin hides its entry, as the catalog's own tests do.
     await env.DB.prepare(
-      "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('composio', ?, ?, ?)"
+      "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('connector', ?, ?, ?)"
     )
-      .bind(kind, by.identity.userId, Date.now())
+      .bind(hidden.connector, by.identity.userId, Date.now())
       .run();
     onTestFinished(async () => {
       await env.DB.prepare(
-        "DELETE FROM hidden_connectors WHERE source = 'composio' AND connector_id = ?"
+        "DELETE FROM hidden_connectors WHERE source = 'connector' AND connector_id = ?"
       )
-        .bind(kind)
+        .bind(hidden.connector)
         .run();
     });
 
@@ -435,7 +441,6 @@ describe("a step's app in a workflow's drawing", () => {
       reader.api.workflowResources.published(theirs.id),
       owner.api.workflowResources.published(theirs.id),
     ]);
-    const mailApp = { kind: "connection", source: "composio", id: "mail" };
 
     expect({
       sharedToReader: appsOf(sharedToReader?.diagram.tasks),
@@ -444,13 +449,13 @@ describe("a step's app in a workflow's drawing", () => {
       theirsToReader: appsOf(theirsToReader?.diagram.tasks),
       theirsToOwner: appsOf(theirsToOwner?.diagram.tasks),
     }).toStrictEqual({
-      sharedToReader: { crm: mailApp },
+      sharedToReader: { crm: appOf(offered) },
       hiddenToReader: { crm: null },
       hiddenToAdmin: {
-        crm: { kind: "connection", source: "composio", id: kind },
+        crm: appOf(hidden),
       },
       theirsToReader: { crm: null },
-      theirsToOwner: { crm: mailApp },
+      theirsToOwner: { crm: appOf(personal) },
     });
   });
 

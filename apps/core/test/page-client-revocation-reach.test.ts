@@ -8,7 +8,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, outlook, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { heldClock } from "./held-clock.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { notesFiles, notesSpec, referenceTo } from "./notes-client-app.ts";
 import { eventsWaiting } from "./outside-fed.ts";
 import {
@@ -123,7 +123,7 @@ const recalledTeam = async (opened: Opened, team: string) => {
 
 /** A shared connection only team `team` may use. */
 const teamsConnection = async (team: string): Promise<string> => {
-  const { id } = await mailConnection([], ["mail.send"], {
+  const { id } = await appConnection([], ["mail.send"], {
     audience: "nobody",
   });
   const admin = await personApi("admin");
@@ -138,7 +138,7 @@ const grantedConnection = async (
 ): Promise<string> => {
   let id: string;
   if (audience === "everyone") {
-    ({ id } = await mailConnection([], ["mail.send"], {
+    ({ id } = await appConnection([], ["mail.send"], {
       audience: "everyone",
     }));
   } else {

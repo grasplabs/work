@@ -20,7 +20,7 @@ import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { fakeProvider, stephenRequestCalls } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -182,7 +182,7 @@ const mailing = async (
   ) => await fakeProvider(...script)
 ) => {
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection([], ["MAIL_SEND"], {
+  const mail = await appConnection([], ["MAIL_SEND"], {
     audience: "everyone",
   });
   const binding = `MAIL${unique()}`.toUpperCase();
@@ -319,7 +319,7 @@ const cleo = { to: "cleo@acme.test", subject: "Reminder" };
 const queuedBesideHeld = async (...replies: ProviderReply[]) => {
   const admin = await signedInApi(idp, "admin");
   // A send, and a search the mail server holds until the test lets it go.
-  const mail = await mailConnection(
+  const mail = await appConnection(
     [],
     ["MAIL_SEND", { name: "mail.search", read: true }],
     { audience: "everyone" }
@@ -384,7 +384,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     // A send whose fields its server lists, so core can check a chat
     // app's write against them (channels/stephen-rules.ts).
-    const mail = await mailConnection([], ["MAIL_SEND"], {
+    const mail = await appConnection([], ["MAIL_SEND"], {
       audience: "everyone",
     });
     const binding = `MAIL${unique()}`.toUpperCase();
@@ -494,7 +494,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
 
   it("posts the card of a waiting step's change once when Teams throttles it, at the alarm's next try", async () => {
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["MAIL_SEND"], {
+    const mail = await appConnection([], ["MAIL_SEND"], {
       audience: "everyone",
     });
     const binding = `MAIL${unique()}`.toUpperCase();
@@ -547,7 +547,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
 
   it("posts a part of a long answer Teams refused for a while again, then its card, and nothing twice", async () => {
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["MAIL_SEND"], {
+    const mail = await appConnection([], ["MAIL_SEND"], {
       audience: "everyone",
     });
     const binding = `MAIL${unique()}`.toUpperCase();
@@ -1175,7 +1175,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
   it("says it stopped for access, once, when a permission the step that held a change ran on is revoked before it ends: no card, nothing waiting", async () => {
     const admin = await signedInApi(idp, "admin");
     // A send, and a search the mail server holds until the test lets it go.
-    const mail = await mailConnection(
+    const mail = await appConnection(
       [],
       ["MAIL_SEND", { name: "mail.search", read: true }],
       { audience: "everyone" }
@@ -1325,14 +1325,14 @@ describe(
       const answered = `It went out. ${unique()}`;
       const admin = await signedInApi(idp, "admin");
       // A read on one connection, and the send on another.
-      const found = await mailConnection(
+      const found = await appConnection(
         [],
         [{ name: "mail.search", read: true }],
         {
           audience: "everyone",
         }
       );
-      const mail = await mailConnection([], ["MAIL_SEND"], {
+      const mail = await appConnection([], ["MAIL_SEND"], {
         audience: "everyone",
       });
       const reads = `READ${unique()}`.toUpperCase();
@@ -1462,14 +1462,10 @@ describe(
  */
 const readThenHeld = async (subject: string) => {
   const admin = await signedInApi(idp, "admin");
-  const found = await mailConnection(
-    [],
-    [{ name: "mail.search", read: true }],
-    {
-      audience: "everyone",
-    }
-  );
-  const mail = await mailConnection([], ["MAIL_SEND"], {
+  const found = await appConnection([], [{ name: "mail.search", read: true }], {
+    audience: "everyone",
+  });
+  const mail = await appConnection([], ["MAIL_SEND"], {
     audience: "everyone",
   });
   const reads = `READ${unique()}`.toUpperCase();
@@ -1717,7 +1713,7 @@ const sendThenSearch = async (
   found: string
 ) => {
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection(
+  const mail = await appConnection(
     [],
     ["MAIL_SEND", { name: "mail.search", read: true }],
     { audience: "everyone" }

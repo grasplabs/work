@@ -37,7 +37,7 @@ import {
   linearVersionsUrl,
 } from "./linear-service.ts";
 import { objectIn } from "./loaded-object.ts";
-import { agentMayUse, mailConnection } from "./mail-connection.ts";
+import { appConnection, mailConnection } from "./mail-connection.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
@@ -88,14 +88,14 @@ const heldMail = async (reads?: { provider: string; tool: string }) => {
   const tools = ["MAIL_SEND", { name: "mail.search", read: true }];
   // Opened to everyone, as an admin chooses on their cards (GRA-2322).
   const opened = { audience: "everyone" } as const;
-  const mail = await mailConnection([], tools, opened);
+  const mail = await appConnection([], tools, opened);
   const read = reads?.tool ?? "mail.search";
   const reader =
     reads === undefined
       ? mail
-      : await mailConnection([], [{ name: read, read: true }], {
+      : await appConnection([], [{ name: read, read: true }], {
           ...opened,
-          provider: reads.provider,
+          name: reads.provider,
         });
   if (reads !== undefined) {
     await reader.serves([{ name: read, inputSchema: { type: "object" } }]);
@@ -333,7 +333,6 @@ const heldIssue = async () => {
     new URL(back.headers.get("location") ?? "").searchParams.get(
       "connection"
     ) ?? "";
-  await agentMayUse(connectionId);
   await admin.api.connections.setToolChoices({
     connectionId,
     choices: [{ tool: "save_issue", choice: "write" }],
@@ -394,7 +393,7 @@ const failedToolsOf = async (turn: Turn): Promise<number> => {
  */
 const recalledThenHeld = async () => {
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection([], ["MAIL_SEND"], {
+  const mail = await appConnection([], ["MAIL_SEND"], {
     audience: "everyone",
   });
   const binding = `MAIL${unique()}`.toUpperCase();
@@ -972,7 +971,10 @@ describe("a press that mustn't run anything", setUpTime, () => {
   });
 
   it("says why a confirmed write failed when it can: its connection stopped working since the card showed it", async () => {
-    const turn = await heldTurn(idp);
+    // A Composio toolkit's. What it shows holds for any connection; a
+    // connector's that needs signing in again says its action isn't
+    // allowed, so this moves to a connector once a connector says so.
+    const turn = await heldTurn(idp, [], undefined, mailConnection);
     await connectDb()
       .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
       .bind(turn.mail.id)
@@ -1194,7 +1196,9 @@ describe("the person's own press", setUpTime, () => {
 
   it("runs nothing on a card whose write's tool an admin took away, which dropped it: the press says so and asks its conversation after it, whose turn hears it and goes on", async () => {
     const admin = await signedInApi(idp, "admin");
-    const turn = await heldTurn(idp);
+    // A Composio toolkit's, whose tools an admin changes on it. Goes with
+    // Composio.
+    const turn = await heldTurn(idp, [], undefined, mailConnection);
     const [write] = await heldFor(turn.person, "chat_app");
     // The account every Composio connection has, which the tests' own
     // connection leaves out, as a change of its tools needs one.

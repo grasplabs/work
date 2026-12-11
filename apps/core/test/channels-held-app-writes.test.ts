@@ -27,8 +27,7 @@ import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
-import { mailControlUrl } from "./mail-server.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -57,7 +56,6 @@ import {
   teamsPerson,
   watched,
 } from "./teams-door.ts";
-import { testBinding } from "./test-env.ts";
 
 // A write to an App held in a Teams direct message (GRA-1929): once the
 // chat recalled something only its person may read, its write to an App
@@ -897,7 +895,7 @@ describe("a write to an App in a new Teams direct message", () => {
         [(notes, live) => writesNote(notes, live, title)],
         "It waits for you to confirm it."
       );
-      const company = await mailConnection([], undefined, {
+      const company = await appConnection([], undefined, {
         audience: "everyone",
       });
       const { supplier } = await supplierMemory(
@@ -1369,28 +1367,15 @@ const mailTools: ToolkitServer = {
   },
 };
 
-const isFetcher = (value: unknown): value is Fetcher =>
-  typeof value === "object" && value !== null && "fetch" in value;
-
 /** A mail connection the Teams agent may read and reply through as `MAIL`. */
 const mailGranted = async (): Promise<void> => {
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection(
+  const mail = await appConnection(
     [],
     ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
     { audience: "everyone" }
   );
-  // What the Brain keeps of reads through it is the whole company's:
-  // erased once the test ends, so no later test reads it.
-  keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
-  await providers.fetch(mailControlUrl(mail.id.replace("connection-", "")), {
-    method: "POST",
-    body: JSON.stringify(mailTools),
-  });
+  await mail.serve(mailTools);
   await requestGranted(idp, admin, {
     subject: { type: "agent", agentId: chatAgentId },
     object: { type: "connection", connectionId: mail.id },

@@ -47,7 +47,7 @@ import {
 } from "./chat-follow.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
@@ -112,7 +112,7 @@ const setUpWith = async (
 ) => {
   const person = await signedInApi(idp, "user");
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection(plan, mailWithSearch, {
+  const mail = await appConnection(plan, mailWithSearch, {
     audience: "everyone",
   });
   const chat = await chatOf(person.userId, ...replies);

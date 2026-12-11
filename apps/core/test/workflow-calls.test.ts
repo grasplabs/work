@@ -16,9 +16,8 @@ import {
 } from "../src/workflow-members.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { mailControlUrl } from "./mail-server.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
-import { goneFromConnect, testBinding } from "./test-env.ts";
+import { goneFromConnect } from "./test-env.ts";
 import {
   allowedModel,
   callEventsOf,
@@ -47,29 +46,18 @@ import {
 
 mockIdp();
 
-const isFetcher = (value: unknown): value is Fetcher =>
-  typeof value === "object" && value !== null && "fetch" in value;
-
 /**
- * Makes the mail server of connection `id` answer `mail.send` with
- * `messageId` its `echo`, as a server returning what it was sent does.
+ * Makes `mail`'s server answer `mail.send` with `messageId` its `echo`, as
+ * a server returning what it was sent does.
  */
-const echoingMail = async (id: string, echo: string): Promise<void> => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
+const echoingMail = async (
+  mail: { answer: (tool: string, result: unknown) => Promise<void> },
+  echo: string
+): Promise<void> => {
   const answered = { messageId: echo };
-  await providers.fetch(mailControlUrl(id.slice("connection-".length)), {
-    method: "POST",
-    body: JSON.stringify({
-      answers: {
-        "mail.send": {
-          content: [{ type: "text", text: JSON.stringify(answered) }],
-          structuredContent: answered,
-        },
-      },
-    }),
+  await mail.answer("mail.send", {
+    content: [{ type: "text", text: JSON.stringify(answered) }],
+    structuredContent: answered,
   });
 };
 
@@ -160,7 +148,7 @@ describe("connector calls", () => {
     });
     // The server answers with the subject it was sent, in a field the
     // contract takes.
-    await echoingMail(mail.id, secret);
+    await echoingMail(mail, secret);
     const runId = await started(ada, workflow.id, serving);
     const run = await ended(ada, workflow.id, runId);
     expect({

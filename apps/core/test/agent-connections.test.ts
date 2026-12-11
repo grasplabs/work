@@ -38,7 +38,11 @@ import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  appConnection,
+  mailConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -65,7 +69,7 @@ const invoiceMail = { to: "ben@acme.test", subject: "Invoice INV-7" };
 const setUp = async (...replies: Parameters<typeof chatOf>[1][]) => {
   const person = await signedInApi(idp, "user");
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection([], mailWithSearch, {
+  const mail = await appConnection([], mailWithSearch, {
     audience: "everyone",
   });
   const chat = await chatOf(person.userId, ...replies);
@@ -460,15 +464,9 @@ describe("a chat's connections", setUpTime, () => {
       says("Done.")
     );
     // Someone else's personal connection, granted to the agent anyway.
-    const theirs = await mailConnection([], mailWithSearch, {
-      audience: "everyone",
+    const theirs = await appConnection([], mailWithSearch, {
+      owner: admin.userId,
     });
-    await connectDb()
-      .prepare(
-        "UPDATE connections SET scope = 'personal', owner_user_id = ? WHERE id = ?"
-      )
-      .bind(admin.userId, theirs.id)
-      .run();
     // Its account's name is the provider's, not Grasp's words.
     await connectDb()
       .prepare("UPDATE connections SET account_name = ? WHERE id = ?")
@@ -486,7 +484,7 @@ describe("a chat's connections", setUpTime, () => {
         listed: [
           {
             name: "MAIL",
-            tools: { "change-company": 1, "read-company": 1 },
+            tools: { "reach-others": 1, "read-others": 1 },
           },
         ],
         mail: { messages: ["invoice-1"] },
@@ -721,6 +719,7 @@ describe("a chat's connections", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     // Searches held to the query they name, as the admin's rule says.
+    // A Composio toolkit's: a connector's tool has no resource of its own.
     const mail = await mailConnection(
       [],
       ["mail.send", { name: "mail.search", read: true, resource: "query" }],
@@ -793,7 +792,7 @@ describe("a chat's connections", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     // The send goes out, and its answer is lost.
-    const mail = await mailConnection(["lost"], ["mail.send"], {
+    const mail = await appConnection(["lost"], ["mail.send"], {
       audience: "everyone",
     });
     const chat = await chatOf(
@@ -861,7 +860,7 @@ describe("a chat's connections", setUpTime, () => {
         says("Still there."),
         says("Gone.")
       );
-      const mail = await mailConnection(
+      const mail = await appConnection(
         [],
         mailWithSearch,
         whose === "own" ? { owner: person.userId } : { audience: "everyone" }
@@ -902,6 +901,7 @@ describe("a chat's connections", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
     // Searches held to the query they name, as the admin's rule says.
+    // A Composio toolkit's: a connector's tool has no resource of its own.
     const mail = await mailConnection(
       [],
       ["mail.send", { name: "mail.search", read: true, resource: "query" }],
@@ -993,7 +993,7 @@ describe("a chat's connections", setUpTime, () => {
     await admin.api.organization.update({ timeZone });
     // A send whose fields its server lists, so core can check a Teams
     // chat's write against them (channels/stephen-rules.ts).
-    const mail = await mailConnection([], ["MAIL_SEND"], {
+    const mail = await appConnection([], ["MAIL_SEND"], {
       audience: "everyone",
     });
     await requestGranted(idp, admin, {
@@ -1090,13 +1090,13 @@ const calling = (name: string, action: string, input: unknown) =>
 // A person's own connections, read with no grant in their own chat
 // (GRA-2203, ungranted-reads.ts). The ways it can fail, first: a
 // write goes out with no grant; a turn nobody started, or another
-// person's connection, is read; a tool nobody classed counts as a read;
+// person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
 describe("a person's own connections in their own chat", setUpTime, () => {
   it("are read with no request, listed by their ID with their reads, and mark the chat", async () => {
     const person = await signedInApi(idp, "user");
     const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       owner: person.userId,
     });
     const chat = await chatOf(
@@ -1114,7 +1114,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
           name: mail.id,
           account: null,
           resource: null,
-          tools: { "read-own": 1 },
+          tools: { "read-others": 1 },
         })
       ),
       read: read?.text.includes(`${marker}-1`),
@@ -1133,7 +1133,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
     ]);
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       owner: person.userId,
     });
     const chat = await chatOf(
@@ -1171,7 +1171,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
           name: mail.id,
           account: null,
           resource: null,
-          tools: { "read-own": 1 },
+          tools: { "read-others": 1 },
         })
       ),
       held: returnedOf(sent?.text),
@@ -1186,7 +1186,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
 
   it("send nothing with no grant, whatever the code calls", async () => {
     const person = await signedInApi(idp, "user");
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       owner: person.userId,
     });
     const chat = await chatOf(
@@ -1204,39 +1204,32 @@ describe("a person's own connections in their own chat", setUpTime, () => {
     }).toStrictEqual({ refused: true, did: [] });
   });
 
-  it("read nothing of another person's own, or through a tool nobody classed", async () => {
+  it("read nothing of another person's own, or through a tool with no class", async () => {
     const [person, other] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
     const [theirs, unclassed] = await Promise.all([
-      mailConnection([], mailWithSearch, { owner: other.userId }),
-      // `mail.search` not marked as a read: no class says it only reads.
-      mailConnection([], ["mail.send", "mail.search"], {
-        owner: person.userId,
-      }),
+      appConnection([], mailWithSearch, { owner: other.userId }),
+      // Its server doesn't list `mail.search`: no class says it only reads,
+      // and core refuses it before connect is asked.
+      appConnection([], ["mail.send"], { owner: person.userId }),
     ]);
-    /** What code calling `action` of `connectionId` got, the turn asked by `ask`. */
-    const got = async (
-      connectionId: string,
-      ask: (chat: Awaited<ReturnType<typeof chatOf>>) => Promise<unknown>
-    ) => {
+    /** Whether code calling `mail.search` of `connectionId` was refused as no connection there is. */
+    const refused = async (connectionId: string) => {
       const chat = await chatOf(
         person.userId,
         calling(connectionId, "mail.search", { query: "invoice" }),
         says("Nothing.")
       );
-      await ask(chat);
+      await chat.ask("Find it.");
       const [result] = await codeResults(chat.stub, chat.chat.id);
       return result?.text.includes(notFound);
     };
 
     expect({
-      theirs: await got(theirs.id, async (chat) => await chat.ask("Find it.")),
-      unclassed: await got(
-        unclassed.id,
-        async (chat) => await chat.ask("Find it.")
-      ),
+      theirs: await refused(theirs.id),
+      unclassed: await refused(unclassed.id),
       searched: [...(await theirs.searched()), ...(await unclassed.searched())],
     }).toStrictEqual({
       theirs: true,
@@ -1248,7 +1241,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
   it("keep what was read in the chat while the connection is theirs, and withhold it once it is disconnected", async () => {
     const person = await signedInApi(idp, "user");
     const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       owner: person.userId,
     });
     const chat = await chatOf(
@@ -1313,7 +1306,7 @@ describe(
         signedInApi(idp, "admin"),
       ]);
       const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       await chooseAudience(admin.api, mail.id, { kind: "everyone" });
@@ -1367,7 +1360,7 @@ describe(
             name: mail.id,
             account: null,
             resource: null,
-            tools: { "change-company": 1, "read-company": 1 },
+            tools: { "read-others": 1, "reach-others": 1 },
           })
         ),
         read: read?.text.includes(`${marker}-1`),
@@ -1415,8 +1408,8 @@ describe(
         signedInApi(idp, "admin"),
       ]);
       const [team, nobodys] = await Promise.all([
-        mailConnection([], mailWithSearch, { audience: "everyone" }),
-        mailConnection([], mailWithSearch, { audience: "nobody" }),
+        appConnection([], mailWithSearch, { audience: "everyone" }),
+        appConnection([], mailWithSearch, { audience: "nobody" }),
       ]);
       await chooseAudience(admin.api, team.id, {
         kind: "team",
@@ -1467,7 +1460,7 @@ describe(
         signedInApi(idp, "user"),
         signedInApi(idp, "admin"),
       ]);
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "nobody",
       });
       const teamId = await newTeam(admin, [person]);
@@ -1542,7 +1535,7 @@ describe(
         signedInApi(idp, "user"),
         signedInApi(idp, "admin"),
       ]);
-      const mail = await mailConnection([], mailWithSearch);
+      const mail = await appConnection([], mailWithSearch);
       await chooseAudience(admin.api, mail.id, {
         kind: "team",
         teamId: await newTeam(admin, [person]),
@@ -1567,7 +1560,7 @@ describe(
         signedInApi(idp, "admin"),
       ]);
       const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const teamId = await newTeam(admin, [person]);
@@ -1608,10 +1601,8 @@ describe(
         signedInApi(idp, "user"),
         signedInApi(idp, "admin"),
       ]);
-      const provider = `mail-${crypto.randomUUID().slice(0, 8)}`;
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
-        provider,
       });
       await chooseAudience(admin.api, mail.id, { kind: "everyone" });
       await connectDb()
@@ -1629,17 +1620,17 @@ describe(
       await chat.ask("What can you read?");
       // An admin hides its entry: reconnecting it is refused until offered.
       await env.DB.prepare(
-        "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('composio', ?, ?, ?)"
+        "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('connector', ?, ?, ?)"
       )
-        .bind(provider, admin.userId, Date.now())
+        .bind(mail.connector, admin.userId, Date.now())
         .run();
       try {
         await chat.ask("And now?");
       } finally {
         await env.DB.prepare(
-          "DELETE FROM hidden_connectors WHERE source = 'composio' AND connector_id = ?"
+          "DELETE FROM hidden_connectors WHERE source = 'connector' AND connector_id = ?"
         )
-          .bind(provider)
+          .bind(mail.connector)
           .run();
       }
 
@@ -1656,7 +1647,7 @@ describe(
         signedInApi(idp, "admin"),
       ]);
       const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       await chooseAudience(admin.api, mail.id, { kind: "everyone" });
@@ -1756,32 +1747,33 @@ const scraper = async (
   admin: Awaited<ReturnType<typeof signedInApi>>,
   teamId?: string
 ) => {
-  const web = await mailConnection(
+  const web = await appConnection(
     [],
     [
-      { name: "WEB_READ_PAGE", read: true },
-      { name: "WEB_SEARCH", read: true },
+      {
+        name: "WEB_READ_PAGE",
+        read: true,
+        inputSchema: {
+          type: "object",
+          properties: { url: { type: "string" } },
+        },
+      },
+      {
+        name: "WEB_SEARCH",
+        read: true,
+        inputSchema: {
+          type: "object",
+          properties: { query: { type: "string" } },
+        },
+      },
     ],
-    { provider: "web", audience: "everyone" }
+    { name: "web", audience: "everyone" }
   );
   await chooseAudience(
     admin.api,
     web.id,
     teamId === undefined ? { kind: "everyone" } : { kind: "team", teamId }
   );
-  await web.serves([
-    {
-      name: "WEB_READ_PAGE",
-      inputSchema: { type: "object", properties: { url: { type: "string" } } },
-    },
-    {
-      name: "WEB_SEARCH",
-      inputSchema: {
-        type: "object",
-        properties: { query: { type: "string" } },
-      },
-    },
-  ]);
   await web.answers({
     WEB_READ_PAGE: toolResult({ text: "A page" }),
     WEB_SEARCH: toolResult({ links: [planted] }),
@@ -1796,8 +1788,8 @@ describe("a chat's reads", setUpTime, () => {
       signedInApi(idp, "admin"),
     ]);
     const [own, shared] = await Promise.all([
-      mailConnection([], mailWithSearch, { owner: person.userId }),
-      mailConnection([], mailWithSearch, { audience: "everyone" }),
+      appConnection([], mailWithSearch, { owner: person.userId }),
+      appConnection([], mailWithSearch, { audience: "everyone" }),
     ]);
     await chooseAudience(admin.api, shared.id, { kind: "everyone" });
     const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
@@ -2120,7 +2112,7 @@ describe("a chat's reads", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
     ]);
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     await chooseAudience(admin.api, mail.id, { kind: "everyone" });

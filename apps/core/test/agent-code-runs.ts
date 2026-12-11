@@ -21,7 +21,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -324,7 +324,7 @@ export const chatsWith = (idp: Idp) => {
     ...after: ProviderReply[]
   ) => {
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     const chat = await newChat(

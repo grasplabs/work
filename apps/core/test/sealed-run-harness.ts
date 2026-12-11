@@ -49,12 +49,10 @@ import type {
   SealedRunMemory,
 } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
-import { mailConnection } from "./mail-connection.ts";
-import { mailControlUrl } from "./mail-server.ts";
+import { appConnection } from "./mail-connection.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus } from "./runs.ts";
 import { unique } from "./sign-in.ts";
-import { testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The run host's harness for a sealed build's run (sealed-run.ts), shared
@@ -324,7 +322,7 @@ export const sealedWorkflow = async (extra: readonly unknown[] = []) => {
       ],
     })
   );
-  const mail = await mailConnection();
+  const mail = await appConnection();
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId: mail.id },
@@ -808,28 +806,21 @@ export const refusalsOf = async (runId: string) => {
     }));
 };
 
-export const isFetcher = (value: unknown): value is Fetcher =>
-  typeof value === "object" && value !== null && "fetch" in value;
-
-/** Makes mail server `id` answer mail.send with the MCP tool result `result`. */
+/** Makes `mail`'s server answer mail.send with the MCP tool result `result`. */
 export const toolAnswers = async (
-  id: string,
+  mail: Sealed["mail"],
   result: unknown
 ): Promise<void> => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
-  await providers.fetch(mailControlUrl(id.slice("connection-".length)), {
-    method: "POST",
-    body: JSON.stringify({ answers: { "mail.send": result } }),
-  });
+  await mail.answer("mail.send", result);
 };
 
-/** Makes mail server `id` answer mail.send with `messageId` `echo`. */
-export const echoingMail = async (id: string, echo: string): Promise<void> => {
+/** Makes `mail`'s server answer mail.send with `messageId` `echo`. */
+export const echoingMail = async (
+  mail: Sealed["mail"],
+  echo: string
+): Promise<void> => {
   const answered = { messageId: echo };
-  await toolAnswers(id, {
+  await toolAnswers(mail, {
     content: [{ type: "text", text: JSON.stringify(answered) }],
     structuredContent: answered,
   });

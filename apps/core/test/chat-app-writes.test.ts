@@ -33,8 +33,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl } from "./linear-service.ts";
-import { agentMayUse, mailConnection } from "./mail-connection.ts";
-import { mailControlUrl } from "./mail-server.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -111,19 +110,12 @@ const isFetcher = (value: unknown): value is Fetcher =>
 const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
   const person = await signedInApi(idp, "user");
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection(
+  const mail = await appConnection(
     [],
     ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
     { audience: "everyone" }
   );
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
-  await providers.fetch(mailControlUrl(mail.id.replace("connection-", "")), {
-    method: "POST",
-    body: JSON.stringify(mailTools),
-  });
+  await mail.serve(mailTools);
   const agentId = chatAgentId;
   const stub = workspace(env, personalWorkspaceId(person.userId));
   // A chat in Grasp, or the person's direct message in Teams.
@@ -220,15 +212,11 @@ const outcomeOf = async (
  */
 const crmGranted = async (): Promise<void> => {
   const admin = await signedInApi(idp, "admin");
-  const crm = await mailConnection(
+  const crm = await appConnection(
     [],
     [{ name: "CRM_LIST_CONTACTS", read: true }],
-    { provider: "crm", audience: "everyone" }
+    { name: "crm", audience: "everyone" }
   );
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
   const crmTools: ToolkitServer = {
     list: [
       {
@@ -243,10 +231,7 @@ const crmGranted = async (): Promise<void> => {
       },
     },
   };
-  await providers.fetch(mailControlUrl(crm.id.replace("connection-", "")), {
-    method: "POST",
-    body: JSON.stringify(crmTools),
-  });
+  await crm.serve(crmTools);
   await requestGranted(idp, admin, {
     subject: { type: "agent", agentId: chatAgentId },
     object: { type: "connection", connectionId: crm.id },
@@ -461,7 +446,6 @@ describe("a chat app's writes", setUpTime, () => {
       new URL(back.headers.get("location") ?? "").searchParams.get(
         "connection"
       ) ?? "";
-    await agentMayUse(connectionId);
     // Its read allowed in chats by its admin (GRA-2383).
     await admin.api.connections.setToolChoices({
       connectionId,

@@ -27,7 +27,7 @@ import { allEvents } from "./audit-events.ts";
 import { newTeam, sharedStore } from "./brain-next-leaks-harness.ts";
 import { inStoreOf } from "./brain-next-out-reads.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -198,7 +198,7 @@ describe("the Brain's events", setUpTime, () => {
       newTeam(person.userId, ...others),
       newTeam(person.userId, ...others.slice(1)),
     ]);
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     const chat = await chatOf(

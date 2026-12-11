@@ -29,7 +29,7 @@ import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { connectModels, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { liveStatus } from "./runs.ts";
@@ -310,7 +310,7 @@ export const mailingWorkflow = async (
     to?: unknown;
     /** Its mail's subject: its sensitive parameter's value by default. */
     subject?: unknown;
-    plan?: Parameters<typeof mailConnection>[0];
+    plan?: Parameters<typeof appConnection>[0];
     /** Another alias, sorted first, approved for the same permission. */
     sharing?: string;
     /** It ends with its send: nothing after the send is admitted. */
@@ -372,7 +372,7 @@ export const mailingWorkflow = async (
     values: { token },
     expectedRevision: 0,
   });
-  const mail = await mailConnection(plan);
+  const mail = await appConnection(plan);
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId: mail.id },

@@ -27,7 +27,7 @@ import {
 } from "./agent-chat.ts";
 import { release, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { liveNotes } from "./notes-app.ts";
 import { named, plain, publish } from "./npm.ts";
@@ -347,13 +347,13 @@ describe("what the agent's capabilities answer", setUpTime, () => {
       binding: "STATS",
     });
     await builder.api.apps.blueprints.mark(ledger, ledgerVersion);
-    const shared = await mailConnection([], mailWithSearch, {
+    const shared = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
-    const own = await mailConnection([], ["mail.send"], {
+    const own = await appConnection([], ["mail.send"], {
       owner: builder.userId,
     });
-    const second = await mailConnection([], ["mail.send"], {
+    const second = await appConnection([], ["mail.send"], {
       owner: builder.userId,
     });
     const { id: flow } = await builder.api.workflowResources.create(

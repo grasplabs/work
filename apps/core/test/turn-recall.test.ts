@@ -77,7 +77,7 @@ import {
 import type { Call } from "./chat-env-faults.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -776,7 +776,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     // A record read through the person's own mailbox, kept in their own
     // store: a chat handed it is marked twice over, for what only they
     // may read and for what came from outside.
-    const mailbox = await mailConnection([], searches, {
+    const mailbox = await appConnection([], searches, {
       owner: builder.userId,
     });
     const record = `Thanks, vielen Dank, dank je wel, merci beaucoup, muchas gracias ${word()}`;
@@ -1290,7 +1290,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     await added(fact, owner(chat.personId));
     // A permission of the agent's: revoking any closes the run open then.
     const admin = await signedInApi(idp, "admin");
-    const mailbox = await mailConnection([], searches);
+    const mailbox = await appConnection([], searches);
     const grant = await requestGranted(idp, admin, {
       subject: chat.agent,
       object: { type: "connection", connectionId: mailbox.id },
@@ -1574,12 +1574,12 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     const [sharedOne, own, others, disconnected, sends, otherAgents] =
       await Promise.all([
-        mailConnection([], searches, { audience: "everyone" }),
-        mailConnection([], searches, { owner: person.userId }),
-        mailConnection([], searches, { owner: other.userId }),
-        mailConnection([], searches, { owner: person.userId }),
-        mailConnection([], ["mail.send"], { owner: person.userId }),
-        mailConnection([], searches),
+        appConnection([], searches, { audience: "everyone" }),
+        appConnection([], searches, { owner: person.userId }),
+        appConnection([], searches, { owner: other.userId }),
+        appConnection([], searches, { owner: person.userId }),
+        appConnection([], ["mail.send"], { owner: person.userId }),
+        appConnection([], searches),
       ]);
     await connectDb()
       .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
@@ -1717,7 +1717,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const person = await signedInWithRole(idp, "user");
     const depot = word();
     await added(`Depot ${depot} opens at seven`, owner(person.userId));
-    const mail = await mailConnection([], searches, { owner: person.userId });
+    const mail = await appConnection([], searches, { owner: person.userId });
     /** The `lookElsewhere` the recall in the first request of `ask` named. */
     const named = async (
       ask: (chat: Awaited<ReturnType<typeof chatOf>>) => Promise<unknown>
@@ -1747,7 +1747,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const depot = word();
     const hours = word();
     await added(`Depot ${depot} opens at ${hours}`, owner(person.userId));
-    const mailbox = await mailConnection([], searches, {
+    const mailbox = await appConnection([], searches, {
       owner: person.userId,
     });
     const chat = await chatOf(person.userId, says("Noted."), says("Noted."));

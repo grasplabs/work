@@ -43,7 +43,7 @@ describe("an agent's apps", slow, () => {
         user.api.connections.setAgentApp(hr.id, "native:google", true)
       ),
       unknown: await outcome(
-        connections.setAgentApp(hr.id, "composio:nothing", true)
+        connections.setAgentApp(hr.id, "connector:nothing", true)
       ),
       first: await outcome(
         connections.setAgentApp("organization", "native:google", true)

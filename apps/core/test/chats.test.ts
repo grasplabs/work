@@ -51,7 +51,7 @@ import { connectionIn } from "./contexts.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
   fakeProvider,
@@ -586,7 +586,7 @@ describe("chats", () => {
     const ann = await person();
     const ben = await person();
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     // The workspace's agent may send mail, held for its person each time:
@@ -817,7 +817,7 @@ describe("chats", () => {
   it("tell a follower the moment its agent has a write held, as its turn ends waiting on it", async () => {
     const ann = await person();
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     await requestGranted(idp, admin, {
@@ -898,8 +898,9 @@ describe("chats", () => {
       calls: 0,
     },
     {
-      // Its server refuses the mail once it is confirmed: on Composio,
-      // connect can't tell that from a refusal after acting.
+      // Its server refuses the mail once it is confirmed: on a server
+      // added by its URL, connect can't tell that from a refusal after
+      // acting.
       ended: "unknown, its server having refused it",
       plan: ["invalid"],
       decide: async (decide: Decide, held: PendingAction) => {
@@ -954,7 +955,7 @@ describe("chats", () => {
     async ({ plan, decide, told, calls }) => {
       const ann = await person();
       const admin = await signedInApi(idp, "admin");
-      const mail = await mailConnection([...plan], ["mail.send"], {
+      const mail = await appConnection([...plan], ["mail.send"], {
         audience: "everyone",
       });
       await requestGranted(idp, admin, {
@@ -1010,7 +1011,7 @@ describe("chats", () => {
   it("hand their agent one answer of a write when a refused confirmation races the one that runs it", async () => {
     const ann = await person();
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     await requestGranted(idp, admin, {

@@ -6,7 +6,8 @@ import { codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor } from "./held-in-connect.ts";
 import type { Idp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import type { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { member, messageFrom, post, reached } from "./teams-door.ts";
@@ -50,17 +51,20 @@ export const carriedOn = async (
  * A member whose Teams turn's script held a mail to Ben and then asked
  * for one to Cleo, with `subjects`, which is refused, as one change of a
  * turn waits at most; on a mail server that answers as `plan` says; and
- * the card that turn sent, of Ben's mail.
+ * the card that turn sent, of Ben's mail. Through a connector added by
+ * its URL, or a Composio toolkit's connection (`connected`:
+ * `mailConnection`) for a test a connector can't carry yet.
  */
 export const heldTurn = async (
   idp: Idp,
   plan: MailAnswer[] = [],
-  subjects: readonly [string, string] = ["Invoice INV-7", "Reminder"]
+  subjects: readonly [string, string] = ["Invoice INV-7", "Reminder"],
+  connected: typeof appConnection | typeof mailConnection = appConnection
 ) => {
   const admin = await signedInApi(idp, "admin");
   // A send whose fields its server lists, so core can check a chat app's
   // write against them (channels/stephen-rules.ts).
-  const mail = await mailConnection(plan, ["MAIL_SEND"], {
+  const mail = await connected(plan, ["MAIL_SEND"], {
     audience: "everyone",
   });
   const binding = `MAIL${unique()}`.toUpperCase();

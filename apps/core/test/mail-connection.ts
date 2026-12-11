@@ -1,20 +1,28 @@
 /**
- * Mail connections in connect's registry for core's tests: each a Composio
- * toolkit's, to a mail server of its own (test/mail-server.ts). Its admin
- * allowed `mail.send`, a side effect, and may allow `mail.search` too.
+ * Connections in connect's registry for core's tests, each to a fake
+ * company app's server of its own (test/mail-server.ts), which serves
+ * mail tools unless a test gives it others: a connector added by its URL
+ * (`appConnection`), or a Composio toolkit's (`mailConnection`), which
+ * only Composio's own tests use. Its admin allowed `mail.send`, a side
+ * effect, and may allow `mail.search` too.
  */
-import { classByRules } from "@grasp-os/runtime/connector";
+import { compilerVersion } from "@grasp-os/compiler";
+import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
+import { classByRules, mcpServerKey } from "@grasp-os/runtime/connector";
 import type { ToolChoice } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
-import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { completeOwedErasures, eraseBrainReads } from "../src/shared-reads.ts";
-import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
-import type { MailAnswer } from "./mail-server.ts";
+import {
+  appServerKeyHeader,
+  appServerUrl,
+  mailControlUrl,
+  mailServerUrl,
+  mailTools,
+} from "./mail-server.ts";
+import type { MailAnswer, ToolkitServer } from "./mail-server.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 const isFetcher = (value: unknown): value is Fetcher =>
@@ -57,7 +65,7 @@ export const mailForApps = [
  * changing the company's things and reaching others. The classes' defaults
  * are tested in tool-classes.test.ts and app-pointers.test.ts.
  */
-export const agentMayUse = async (connectionId: string): Promise<void> => {
+const agentMayUse = async (connectionId: string): Promise<void> => {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
@@ -196,31 +204,108 @@ export const connectorConnection = async (
 };
 
 /**
- * A mail connection in connect's registry, shared unless `owner` is
- * given, as a Composio toolkit's,
- * allowing `tools`, to a mail server of its own that answers its next
- * calls as `plan` says (then sends mail), and tells what it did. The
- * chat's agent may use it (`agentMayUse`). A shared one is for nobody,
- * as one no admin chose an audience for (connection-audiences.ts), unless
- * `audience` is everyone in the company or one team.
+ * How a test drives the fake server `name` and reads what it did;
+ * `listChanged` runs once it lists other tools, `unlisted` once it can't
+ * be reached.
  */
-/**
- * What the Brain kept of reads through the shared connection
- * `connectionId` erased once the test ends, as an admin's "Erase what the
- * Brain kept" does (`by`, an admin's identity), the erasure stepped to its
- * end: what one test read through a company-wide mailbox is read by no
- * later test.
- */
-export const keptReadsErasedAtEnd = (
-  connectionId: string,
-  by: Identity
-): void => {
-  onTestFinished(async () => {
-    await eraseBrainReads(env, by, connectionId);
-    await completeOwedErasures(env);
-  });
-};
+const serverControls = (
+  name: string,
+  {
+    listChanged,
+    unlisted,
+  }: {
+    listChanged?: () => Promise<void>;
+    unlisted?: () => Promise<void>;
+  } = {}
+) => ({
+  /** Whether the server holds a `slow` call now. */
+  holding: async () => {
+    const response = await providers().fetch(mailControlUrl(name));
+    return z.object({ holding: z.boolean() }).parse(await response.json())
+      .holding;
+  },
+  /** Lets a held `slow` call go through. */
+  release: async () => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({ release: true }),
+    });
+  },
+  /** What the mail server did: calls that reached `mail.send`, mail sent. */
+  did: async () => {
+    const response = await providers().fetch(mailControlUrl(name));
+    return mailServerStateSchema.parse(await response.json());
+  },
+  /** Lists `tools` (MCP tool definitions) from now on. */
+  serves: async (listed: unknown[]) => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({ list: listed }),
+    });
+    await listChanged?.();
+  },
+  /** Makes the server unavailable to every call from now on. */
+  unavailable: async () => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({
+        plan: Array.from({ length: 1000 }, () => "unavailable"),
+      }),
+    });
+    await unlisted?.();
+  },
+  /** Lists and answers as `server` says from now on. */
+  serve: async (server: ToolkitServer) => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify(server),
+    });
+    if (server.list !== undefined) {
+      await listChanged?.();
+    }
+  },
+  /** Answers each tool with its MCP tool result from now on, these alone. */
+  answers: async (results: Record<string, unknown>) => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({ answers: results }),
+    });
+  },
+  /** Answers `tool` with `result` (an MCP tool result) from now on. */
+  answer: async (tool: string, result: unknown) => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({ answers: { [tool]: result } }),
+    });
+  },
+  /** The calls that reached a tool `answers` set, in order. */
+  ran: async () => {
+    const response = await providers().fetch(mailControlUrl(name));
+    return z
+      .object({
+        ran: z.array(z.object({ tool: z.string(), arguments: z.unknown() })),
+      })
+      .parse(await response.json()).ran;
+  },
+  /** The queries `mail.search` ran for, in order. */
+  searched: async () => {
+    const response = await providers().fetch(mailControlUrl(name));
+    return z
+      .object({ searched: z.array(z.string()) })
+      .parse(await response.json()).searched;
+  },
+});
 
+/**
+ * A mail connection in connect's registry, shared unless `owner` is
+ * given, as a Composio toolkit's, for Composio's own tests: allowing
+ * `tools`, to a mail server of its own that answers its next calls as
+ * `plan` says (then sends mail), and tells what it did. The chat's agent
+ * may use it (`agentMayUse`). A shared one is for nobody, as one no admin
+ * chose an audience for (connection-audiences.ts), unless `audience` is
+ * everyone in the company or one team. Goes with Composio; every other
+ * test uses `appConnection`.
+ */
 export const mailConnection = async (
   plan: MailAnswer[] = [],
   tools: unknown[] = ["mail.send"],
@@ -268,62 +353,203 @@ export const mailConnection = async (
     method: "POST",
     body: JSON.stringify({ plan }),
   });
+  return { id, ...serverControls(name) };
+};
+
+/** Who connects a test's app: its owner, or an admin for a shared one. */
+const connectingPerson = (owner: string | undefined) => ({
+  userId: owner ?? "test-admin",
+  role: owner === undefined ? ("admin" as const) : ("user" as const),
+  staff: false,
+  email: `${owner ?? "test-admin"}@acme.test`,
+  accounts: [],
+});
+
+/**
+ * Adds the fake server `name` as a connector made from its URL, as connect
+ * keeps one an admin added under the name `title`, signing in with a key
+ * in a header: its version, the manifest the platform generates for it,
+ * and its row, as connect's `addConnector` writes them once core built
+ * it. Its ID. Written here, not through `addConnector`: that takes code
+ * core's compiler built, loads it in an isolate of its own to read its
+ * manifest and checks the server's name resolves to public addresses,
+ * too slow for each connection a test makes.
+ */
+const addedConnector = async (name: string, title: string): Promise<string> => {
+  const id = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
+  const url = appServerUrl(name);
+  // In lower case, as `connectorKeyHeaderSchema` keeps an admin's.
+  const header = appServerKeyHeader.toLowerCase();
+  const mcp = { url, registration: { header } };
+  const version = `${id}+${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  const now = Date.now();
+  await connectDb().batch([
+    connectDb()
+      .prepare(
+        "INSERT INTO connector_versions (id, connector, source, code, manifest, provenance, created_by, created_at) VALUES (?, ?, ?, 'export default {}', ?, ?, 'test-admin', ?)"
+      )
+      .bind(
+        version,
+        id,
+        mcpConnectorSource({ name: id, title, mcp }),
+        JSON.stringify({
+          name: id,
+          title,
+          provider: id,
+          mcp,
+          scopes: [],
+          hosts: [],
+          credentialHosts: [],
+          actions: {},
+        }),
+        JSON.stringify({
+          generatedBy: "platform",
+          from: "url",
+          compiler: compilerVersion,
+        }),
+        now
+      ),
+    connectDb()
+      .prepare(
+        "INSERT INTO connectors (id, url, server, version, auth, header, created_by, created_at) VALUES (?, ?, ?, ?, 'header', ?, 'test-admin', ?)"
+      )
+      .bind(id, url, mcpServerKey(url), version, header, now),
+  ]);
+  return id;
+};
+
+/**
+ * Lets the tool list connect kept of connection `id` run out, as its time
+ * passing does: connect has no call for it, and its tests keep no clock.
+ */
+const listRunsOut = async (id: string): Promise<void> => {
+  await connectDb()
+    .prepare("UPDATE connections SET tool_list_fresh_until = NULL WHERE id = ?")
+    .bind(id)
+    .run();
+};
+
+/**
+ * A connection to a company app's server of its own, which an admin added
+ * as a connector by its URL under the name `name` and connected with a key
+ * (shared unless `owner` is given, whose own it is then), allowing in chats
+ * `tools` as its admin or owner chooses each on its page (`choose`): the
+ * gate a chat's agent goes by for a connector, which no pointer or class
+ * switch narrows. The server answers its next calls as `plan` says (then
+ * sends mail) and tells what it did. A shared one is for nobody, as one no
+ * admin chose an audience for (connection-audiences.ts), unless `audience`
+ * is everyone in the company or one team.
+ */
+export const appConnection = async (
+  plan: MailAnswer[] = [],
+  tools: readonly (
+    | string
+    | { name: string; read: boolean; inputSchema?: Record<string, unknown> }
+  )[] = ["mail.send"],
+  {
+    name: title = "mail",
+    owner,
+    audience = "nobody",
+  }: {
+    /** The name the admin added its server under. */
+    name?: string;
+    /** The person whose own connection it is: none for a shared one. */
+    owner?: string;
+    /** A shared one's audience: nobody until a test chooses, everyone, or a team. */
+    audience?: "everyone" | "nobody" | { teamId: string };
+  } = {}
+) => {
+  const name = `app-${crypto.randomUUID()}`;
+  const scope = owner === undefined ? "shared" : "personal";
+  const connector = await addedConnector(name, title);
+  // It lists only the mail tools it allows, as Composio listed only the
+  // tools an admin allowed, and each one a test gives with its schema: any
+  // other is no action of it.
+  const allowed = new Set(
+    tools.map((tool) => (typeof tool === "string" ? tool : tool.name))
+  );
+  await providers().fetch(mailControlUrl(name), {
+    method: "POST",
+    body: JSON.stringify({
+      list: [
+        ...mailTools.filter((tool) => allowed.has(tool.name)),
+        ...tools.flatMap((tool) =>
+          typeof tool === "string" || tool.inputSchema === undefined
+            ? []
+            : [{ name: tool.name, inputSchema: tool.inputSchema }]
+        ),
+      ],
+    }),
+  });
+  // Connecting reads its tools with the key, before the server answers
+  // as planned.
+  const { connectionId: id } = await env.CONNECT.connectWithKey({
+    person: connectingPerson(owner),
+    provider: connector,
+    scope,
+    key: `key-${name}`,
+  });
+  const person = connectingPerson(owner);
+  /**
+   * Chooses each of `tools` its server lists now, through connect's own
+   * path, as its admin (its owner, for a personal one) does on the
+   * connection's page: one marked `read` as Read, else Write; one given by
+   * its name alone as what it is, Read for a tool that only reads. A tool
+   * not listed yet is chosen once a test serves it.
+   */
+  const choose = async (): Promise<void> => {
+    const offered = await env.CONNECT.connectionToolChoices({
+      person,
+      connectionId: id,
+    });
+    const choices = tools.flatMap((tool) => {
+      const found = offered.find(
+        ({ name: listed }) =>
+          listed === (typeof tool === "string" ? tool : tool.name)
+      );
+      if (found === undefined) {
+        return [];
+      }
+      const read = typeof tool === "string" ? found.readOnly : tool.read;
+      return [
+        {
+          tool: found.name,
+          choice: read ? ("read" as const) : ("write" as const),
+        },
+      ];
+    });
+    if (choices.length > 0) {
+      await env.CONNECT.setToolChoices({ person, connectionId: id, choices });
+    }
+  };
+  await choose();
+  if (owner === undefined && audience !== "nobody") {
+    await env.DB.prepare(
+      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, ?, 'test-admin', ?)"
+    )
+      .bind(id, audience === "everyone" ? null : audience.teamId, Date.now())
+      .run();
+  }
+  await providers().fetch(mailControlUrl(name), {
+    method: "POST",
+    body: JSON.stringify({ plan }),
+  });
   return {
     id,
-    /** Whether the server holds a `slow` call now. */
-    holding: async () => {
-      const response = await providers().fetch(mailControlUrl(name));
-      return z.object({ holding: z.boolean() }).parse(await response.json())
-        .holding;
-    },
-    /** Lets a held `slow` call go through. */
-    release: async () => {
-      await providers().fetch(mailControlUrl(name), {
-        method: "POST",
-        body: JSON.stringify({ release: true }),
-      });
-    },
-    /** What the mail server did: calls that reached `mail.send`, mail sent. */
-    did: async () => {
-      const response = await providers().fetch(mailControlUrl(name));
-      return mailServerStateSchema.parse(await response.json());
-    },
-    /** Lists `tools` (MCP tool definitions) from now on. */
-    serves: async (listed: unknown[]) => {
-      await providers().fetch(mailControlUrl(name), {
-        method: "POST",
-        body: JSON.stringify({ list: listed }),
-      });
-    },
-    /** Answers each tool with its MCP tool result from now on, these alone. */
-    answers: async (results: Record<string, unknown>) => {
-      await providers().fetch(mailControlUrl(name), {
-        method: "POST",
-        body: JSON.stringify({ answers: results }),
-      });
-    },
-    /** Answers `tool` with `result` (an MCP tool result) from now on. */
-    answer: async (tool: string, result: unknown) => {
-      await providers().fetch(mailControlUrl(name), {
-        method: "POST",
-        body: JSON.stringify({ answers: { [tool]: result } }),
-      });
-    },
-    /** The calls that reached a tool `answers` set, in order. */
-    ran: async () => {
-      const response = await providers().fetch(mailControlUrl(name));
-      return z
-        .object({
-          ran: z.array(z.object({ tool: z.string(), arguments: z.unknown() })),
-        })
-        .parse(await response.json()).ran;
-    },
-    /** The queries `mail.search` ran for, in order. */
-    searched: async () => {
-      const response = await providers().fetch(mailControlUrl(name));
-      return z
-        .object({ searched: z.array(z.string()) })
-        .parse(await response.json()).searched;
-    },
+    connector,
+    ...serverControls(name, {
+      // Connect reads the server's list again now, through its own path,
+      // as it does once the list it kept runs out, which clears the choices
+      // of tools new to it; the admin chooses those once it lists them.
+      listChanged: async () => {
+        await listRunsOut(id);
+        await env.CONNECT.connectorToolClasses(id);
+        await choose();
+      },
+      // Connect reads the server's list again at its next need.
+      unlisted: async () => {
+        await listRunsOut(id);
+      },
+    }),
   };
 };

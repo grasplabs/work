@@ -25,7 +25,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   openRpc,
@@ -659,7 +659,7 @@ describe("a connector made from a URL", slow, () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
-    const mail = await mailConnection([], mailWithSearch);
+    const mail = await appConnection([], mailWithSearch);
     // Its list never kept (its read at connecting failed), and its access
     // gone, as connect leaves it once its server's sign-in fails.
     const db = connectDb();
@@ -698,7 +698,7 @@ describe("a connector made from a URL", slow, () => {
     const [offered, asked] = steps.map(({ text }) => text);
     expect(returnedOf(offered)).toStrictEqual([
       { connectionId, actions: [] },
-      { connectionId: mail.id, actions: ["mail.send", "mail.search"] },
+      { connectionId: mail.id, actions: ["mail.search", "mail.send"] },
     ]);
     expect(asked).toBe(
       returnedText(

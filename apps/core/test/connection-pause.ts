@@ -3,9 +3,8 @@ import { connectDb } from "./test-env.ts";
 /**
  * Pauses connection `connectionId` until `until` (ms), or ends its pause
  * with a time past, as connect keeps a pause its vendor asked for
- * (tokens.ts `pauseFor`): written directly, as core's tests' mail server
- * is a Composio toolkit's, which connect never pauses itself (only a
- * native connector's throttled answer does).
+ * (tokens.ts `pauseFor`): written directly, so no test needs its server
+ * to ask every caller to wait.
  */
 export const pause = async (
   connectionId: string,

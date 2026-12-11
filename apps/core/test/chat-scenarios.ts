@@ -17,7 +17,7 @@ import { chatSession } from "../src/durable-objects.ts";
 import { model } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import type { Idp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
@@ -326,7 +326,7 @@ export const heldMail = async (
   binding: string,
   plan: MailAnswer[] = []
 ) => {
-  const mail = await mailConnection(plan, ["mail.send"], {
+  const mail = await appConnection(plan, ["mail.send"], {
     audience: "everyone",
   });
   const admin = await signedInApi(idp, "admin");

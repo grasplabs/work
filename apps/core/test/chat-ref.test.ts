@@ -23,9 +23,8 @@ import {
 } from "./agent-chat.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
-import { connectDb } from "./test-env.ts";
 
 // A chat's ID is unique only within its person's own Workspace object (a
 // page names a new chat's), so whatever core keeps of a chat outside that
@@ -329,13 +328,9 @@ describe("a chat outside its Workspace object", () => {
   it("counts and turns down each person's chat's requests apart under one ID", async () => {
     const ann = await person();
     const ben = await person();
-    const mail = await mailConnection([], mailWithSearch);
-    await connectDb()
-      .prepare(
-        "UPDATE connections SET scope = 'personal', owner_user_id = ? WHERE id = ?"
-      )
-      .bind(ben.userId, mail.id)
-      .run();
+    const mail = await appConnection([], mailWithSearch, {
+      owner: ben.userId,
+    });
     const chatId = crypto.randomUUID();
     const chats = await personalChatsOf(
       ben.userId,

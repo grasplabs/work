@@ -51,7 +51,7 @@ import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { anyNamesOf, greetingOf } from "./json-workflow-apps.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import {
   callOf,
@@ -1212,7 +1212,7 @@ describe("a workflow offered in Slack", () => {
  */
 const heldInSlack = async (subject: string) => {
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection([], ["MAIL_SEND"], {
+  const mail = await appConnection([], ["MAIL_SEND"], {
     audience: "everyone",
   });
   const binding = `MAIL${unique()}`.toUpperCase();
@@ -1691,7 +1691,7 @@ const warnsOfMail = (card?: { texts: string[] }) =>
 describe("a linked person's held write in Slack, pressed again", () => {
   it("is sent once on Confirm: Slack sending the press again, and a press once its turn went on past the decision, run nothing more and say the card was answered", async () => {
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["MAIL_SEND"], {
+    const mail = await appConnection([], ["MAIL_SEND"], {
       audience: "everyone",
     });
     const binding = bindingOf("MAIL");
@@ -1766,7 +1766,7 @@ describe("a linked person's held write in Slack, pressed again", () => {
 describe("a linked person's held write in Slack, declined in their Inbox", () => {
   it("ends its card as cancelled once pressed, nothing left on it to press, and says it changed", async () => {
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["MAIL_SEND"], {
+    const mail = await appConnection([], ["MAIL_SEND"], {
       audience: "everyone",
     });
     const binding = bindingOf("MAIL");
@@ -1837,7 +1837,7 @@ describe("a linked person's held write in Slack, declined in their Inbox", () =>
 describe("a linked person's held write in Slack, on a paused connection", () => {
   it("is offered again on a new card, which warns of the mail the turn read", async () => {
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection(
+    const mail = await appConnection(
       [],
       ["MAIL_SEND", { name: "mail.search", read: true }],
       { audience: "everyone" }

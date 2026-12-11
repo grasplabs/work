@@ -47,17 +47,29 @@ const driveHeld = async (drive: string): Promise<void> => {
   });
 };
 
-/** A connection in connect's registry: a shared Composio one, or `owner`'s own. */
-const composioConnection = async (
+/**
+ * A connection in connect's registry to a connector added by its URL,
+ * which syncs nothing: a shared one, or `owner`'s own.
+ */
+const connectorConnection = async (
   owner: string | null = null
 ): Promise<string> => {
-  const id = `connection-hubspot-${unique()}`;
+  const id = `connection-crm-${unique()}`;
+  const connector = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
   const now = Date.now();
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'hubspot', ?, ?, 'active', 'composio', 'hubspot', ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 'connector', ?, ?, ?)"
     )
-    .bind(id, owner === null ? "shared" : "personal", owner, now, now)
+    .bind(
+      id,
+      connector,
+      owner === null ? "shared" : "personal",
+      owner,
+      connector,
+      now,
+      now
+    )
     .run();
   return id;
 };
@@ -188,8 +200,8 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
       signedInWithRole(idp, "user"),
     ]);
     const [shared, personal] = await Promise.all([
-      composioConnection(),
-      composioConnection(owner),
+      connectorConnection(),
+      connectorConnection(owner),
     ]);
     const pick = {
       connectionId: shared,

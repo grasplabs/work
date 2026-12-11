@@ -689,7 +689,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
         const id = `connection-shared-${unique()}`;
         await connectDb()
           .prepare(
-            "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'mail', 'shared', 'active', 'composio', 'https://backend.composio.dev/v3/mcp/none', ?, ?)"
+            "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'mcp_00000000000000000000000000000000', 'shared', 'active', 'connector', 'mcp_00000000000000000000000000000000', ?, ?)"
           )
           .bind(id, now, now)
           .run();
