@@ -28,6 +28,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
+import { TopClearanceProvider } from "./calm-page.tsx";
 import {
   HeaderPresenceProvider,
   useHasOwnSidebarTrigger,
@@ -291,11 +292,13 @@ export const AppFrame = ({
       style={[panels !== undefined && styles.card, covered && styles.spans]}
     >
       <PageBannerProvider slot={bannerSlot}>
-        <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
-          <AppShellContent ref={page}>
-            <InFrame value>{children}</InFrame>
-          </AppShellContent>
-        </PageWithPanel>
+        <TopClearanceProvider>
+          <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
+            <AppShellContent ref={page}>
+              <InFrame value>{children}</InFrame>
+            </AppShellContent>
+          </PageWithPanel>
+        </TopClearanceProvider>
       </PageBannerProvider>
     </AppShellCard>
   );

@@ -1,5 +1,4 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
-import { Container } from "@grasp-os/ui/components/container";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -8,6 +7,7 @@ import type { ReactNode } from "react";
 import type { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { brainStyles } from "./brain-styles.ts";
 import { PageSkeletonList } from "./page-skeletons.tsx";
 
 // The Opportunities page's read, its frame and its skeleton, for its
@@ -35,7 +35,7 @@ export const readOpportunities = async (
 export const OpportunitiesFrame = ({ children }: { children: ReactNode }) => (
   // A page of the brain: the title in the serif, in the library's page column.
   <div {...stylex.props(styles.pane)}>
-    <Container size="lg">
+    <div {...stylex.props(brainStyles.wideColumn)}>
       <PageHeader
         description={<Trans>What Grasp could automate, largest first.</Trans>}
         title={
@@ -43,7 +43,7 @@ export const OpportunitiesFrame = ({ children }: { children: ReactNode }) => (
         }
       />
       {children}
-    </Container>
+    </div>
   </div>
 );
 

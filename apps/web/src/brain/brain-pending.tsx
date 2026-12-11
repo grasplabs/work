@@ -1,4 +1,3 @@
-import { Container } from "@grasp-os/ui/components/container";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
@@ -14,6 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useOpenedAt } from "../current-page.ts";
+import { useNeedsTopClearance } from "../frame/calm-page.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { PageSkeletonCards, PageSkeletonList } from "./page-skeletons.tsx";
 
@@ -149,7 +149,7 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
   }
   return (
     <div {...stylex.props(styles.pane)}>
-      <Container size="lg">
+      <div {...stylex.props(brainStyles.wideColumn)}>
         {page === "activity" ? (
           // What came in, as rows.
           <PageSkeletonList descriptionLines={1} rows={8} />
@@ -185,7 +185,7 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
           // A part's notes as blocks, as the part's page has them.
           <PageSkeletonCards />
         ) : null}
-      </Container>
+      </div>
     </div>
   );
 };
@@ -196,13 +196,18 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
  */
 export const BrainPending = () => {
   const chatBar = useChatBarShown();
+  const cleared = useNeedsTopClearance();
   const page = useBrainPage();
   return (
     <div
       {...stylex.props(
         page === "map"
           ? brainStyles.canvasBody
-          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+          : [
+              brainStyles.body,
+              cleared && brainStyles.bodyCleared,
+              chatBar && brainStyles.underChatBar,
+            ]
       )}
     >
       <div {...stylex.props(brainStyles.page)}>

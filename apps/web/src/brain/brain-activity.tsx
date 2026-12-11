@@ -1,5 +1,4 @@
 import { Inspector } from "@grasp-os/ui/blocks/inspector-01/inspector-01";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Item,
   ItemContent,
@@ -19,12 +18,14 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
+import { brainStyles } from "./brain-styles.ts";
+
 // The Brain's Activity page and the line in hand beside it, from the
 // reference's library (#2503's `blocks/page-brain-activity`): what came in
 // since the reader last looked, the questions waiting for an answer, then
 // the log by stretch, each a section of rows; a row opens the line in the
 // Inspector. Damsko has no block for it, so it is the Brain's own, on
-// Damsko's Container, PageHeader, SidePanelSection, Item and Inspector.
+// Damsko's PageHeader, SidePanelSection, Item and Inspector, in the Brain's wide column.
 
 /** One thing that came in: a document, a connection's scan, a week of interviews, a question. */
 export interface BrainActivityLine {
@@ -165,7 +166,7 @@ export const PageBrainActivity = ({
   });
   return (
     <div data-slot="page-brain-activity" ref={root}>
-      <Container size="lg">
+      <div {...stylex.props(brainStyles.wideColumn)}>
         <PageHeader title={title} />
         {waiting.length === 0 ? null : (
           <SidePanelSection level={2} title={waitingLabel}>
@@ -177,7 +178,7 @@ export const PageBrainActivity = ({
             <Lines lines={group.lines} onOpen={onOpen} />
           </SidePanelSection>
         ))}
-      </Container>
+      </div>
     </div>
   );
 };
