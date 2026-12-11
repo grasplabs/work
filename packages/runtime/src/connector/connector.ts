@@ -152,6 +152,18 @@ export type {
   SyncParams,
   SyncPollResult,
 } from "./manifest.ts";
+export {
+  asksMore,
+  contractBreaks,
+  nextContractRecord,
+} from "./contract-change.ts";
+export type {
+  ContractAsk,
+  ContractBreak,
+  ContractRecord,
+  RecordedAction,
+  RecordedContract,
+} from "./contract-change.ts";
 export { readContractSchema } from "./contract-schema.ts";
 export type { ReadSchema } from "./contract-schema.ts";
 export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";

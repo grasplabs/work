@@ -1,6 +1,6 @@
-import { allowsNull } from "../common/schema-fields.ts";
-import type { ValueDescriptor } from "../common/value-descriptor.ts";
-import { validateValue } from "../common/value-interpreter.ts";
+import { allowsNull } from "./schema-fields.ts";
+import type { ValueDescriptor } from "./value-descriptor.ts";
+import { validateValue } from "./value-interpreter.ts";
 
 // Whether every value one descriptor normalizes to is one another accepts:
 // how a field's or a function's changed descriptor is checked against the

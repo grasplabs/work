@@ -1512,6 +1512,29 @@ export const generatedContractMajor = 1;
 const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
 
 /**
+ * The families of `manifest`'s tools that make its contracts, each named
+ * as its contract is but for the major (`<connector>.<family>`), with its
+ * actions: what `generatedContracts` names at a major, and what a record
+ * of contracts keeps by that name across versions (contract-change.ts).
+ */
+export const contractFamilies = (
+  manifest: ConnectorManifest
+): ReadonlyMap<string, ReadonlyMap<string, ContractAction>> => {
+  const families = new Map<string, Map<string, ContractAction>>();
+  for (const [tool, declared] of Object.entries(manifest.actions)) {
+    const dot = tool.lastIndexOf(".");
+    const action = tool.slice(dot + 1);
+    if (dot > 0 && contractActionPattern.test(action)) {
+      const family = `${manifest.name}.${tool.slice(0, dot)}`;
+      const actions = families.get(family) ?? new Map<string, ContractAction>();
+      actions.set(action, { tool, declared });
+      families.set(family, actions);
+    }
+  }
+  return families;
+};
+
+/**
  * The contracts `manifest` generates (spec 12): one per family of its
  * tools, `<connector>.<family>@1`, holding each tool of the family under
  * its name after the family (`users.messages.list` is `list` of
@@ -1523,18 +1546,10 @@ const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
  */
 export const generatedContracts = (
   manifest: ConnectorManifest
-): ReadonlyMap<string, ReadonlyMap<string, ContractAction>> => {
-  const contracts = new Map<string, Map<string, ContractAction>>();
-  for (const [tool, declared] of Object.entries(manifest.actions)) {
-    const dot = tool.lastIndexOf(".");
-    const action = tool.slice(dot + 1);
-    if (dot > 0 && contractActionPattern.test(action)) {
-      const contract = `${manifest.name}.${tool.slice(0, dot)}@${generatedContractMajor}`;
-      const actions =
-        contracts.get(contract) ?? new Map<string, ContractAction>();
-      actions.set(action, { tool, declared });
-      contracts.set(contract, actions);
-    }
-  }
-  return contracts;
-};
+): ReadonlyMap<string, ReadonlyMap<string, ContractAction>> =>
+  new Map(
+    [...contractFamilies(manifest)].map(([family, actions]) => [
+      `${family}@${generatedContractMajor}`,
+      actions,
+    ])
+  );
