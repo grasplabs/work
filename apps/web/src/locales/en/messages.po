@@ -5083,6 +5083,11 @@ msgstr "Chosen"
 msgid "Chosen teams"
 msgstr "Chosen teams"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Clay"
+msgstr "Clay"
+
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
 msgid "Clear"
@@ -7198,6 +7203,8 @@ msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Duration"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Dusk"
@@ -8777,6 +8784,10 @@ msgstr "Give back"
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
 msgstr "Give each field a name."
+
+#: src/agents/agents-overview.tsx
+msgid "Give it a name and a job."
+msgstr "Give it a name and a job."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -12474,7 +12485,6 @@ msgstr "New"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "New agent"
@@ -16760,6 +16770,11 @@ msgstr "Runs when asked"
 #: src/agents/setup/words.ts
 msgid "Runs your company's workflows."
 msgstr "Runs your company's workflows."
+
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Sage"
+msgstr "Sage"
 
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"

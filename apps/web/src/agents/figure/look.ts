@@ -2,8 +2,8 @@ import { firstAgentId } from "@grasp-os/shared/agents";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 
 import { brainColors } from "../../brain/brain-colours.stylex.ts";
-import { figureShapes } from "./body.ts";
-import type { FigureShape } from "./body.ts";
+import { figureShapes, orbMotions } from "./body.ts";
+import type { FigureShape, OrbMotion } from "./body.ts";
 
 // What an agent's figure looks like: one of its shapes (body.ts) in one of
 // the palettes below, each six colours: the figure's own night, then its
@@ -12,9 +12,13 @@ import type { FigureShape } from "./body.ts";
 // `figure-<shape>-<palette>`, so a look needs nothing new from core. A new
 // agent's look is drawn from its name while it is being made (it has no id
 // yet), then kept. Stephen, the company's first agent, is always his own
-// look, with his eye (Ruben's decision 7: fixed).
+// look: the onboarding's orb in evergreen, without an eye. A new agent's
+// palette is never his evergreen, nor moon's greys, which read as asleep.
+// On its card every agent is an alive orb in its palette, its surface
+// moving in a way of its own (`motionOf`): Stephen's silk, any other one
+// of the rest, picked from its id.
 
-/** The palettes a figure can be drawn in. Evergreen is Stephen's own. */
+/** The palettes a figure can be drawn in. Evergreen is Stephen's own; dusk, sage and clay are mixed from Damsko's lavender, success, mint, destructive and warning. */
 export const agentFigurePalettes = [
   "evergreen",
   "meadow",
@@ -22,6 +26,9 @@ export const agentFigurePalettes = [
   "amber",
   "ocean",
   "moon",
+  "dusk",
+  "sage",
+  "clay",
 ] as const;
 
 export type AgentFigurePalette = (typeof agentFigurePalettes)[number];
@@ -30,7 +37,7 @@ export type AgentFigurePalette = (typeof agentFigurePalettes)[number];
 export interface AgentFigureLook {
   shape: FigureShape;
   palette: AgentFigurePalette;
-  /** One eye in the middle of its orb: the main agent's alone (`stephensLook`). */
+  /** One eye in the middle of its orb: no agent has one now, Stephen included. */
   eye?: boolean;
 }
 
@@ -97,6 +104,30 @@ const palettes: Record<AgentFigurePalette, readonly string[]> = {
     mix(paper, 86, night),
     paper,
   ],
+  dusk: [
+    mix(colors.lavender, 20, night),
+    mix(colors.lavender, 50, night),
+    mix(colors.lavender, 80, colors.info),
+    colors.lavender,
+    mix(colors.lavender, 50, paper),
+    paper,
+  ],
+  sage: [
+    mix(colors.success, 18, night),
+    mix(colors.success, 45, night),
+    mix(colors.success, 70, sea),
+    mix(colors.mint, 60, colors.success),
+    mix(colors.mint, 45, paper),
+    paper,
+  ],
+  clay: [
+    mix(colors.destructive, 18, night),
+    mix(colors.destructive, 45, night),
+    mix(colors.destructive, 60, colors.warning),
+    mix(colors.destructive, 40, paper),
+    mix(colors.warning, 30, paper),
+    paper,
+  ],
 };
 
 /** A palette's six colours: its night, then its lights, deep to bright. */
@@ -116,12 +147,16 @@ export const restingColours = (
     mix(colour, 35, palettes.moon[step] ?? paper)
   );
 
-/** Stephen's own look, the main agent's: an orb in evergreen, looking out with one eye. */
+/** Stephen's own look, the main agent's: the onboarding's orb in evergreen, without an eye. */
 export const stephensLook: AgentFigureLook = {
   shape: "orb",
   palette: "evergreen",
-  eye: true,
 };
+
+/** The palettes a new agent is given from its name: neither Stephen's evergreen nor moon's resting greys. */
+const newPalettes = agentFigurePalettes.filter(
+  (palette) => palette !== "evergreen" && palette !== "moon"
+);
 
 /** A steady number for a seed. */
 const hashOf = (seed: string): number => {
@@ -143,10 +178,22 @@ export const lookFromName = (seed: string): AgentFigureLook => {
   return {
     shape: figureShapes[hash % figureShapes.length] ?? "orb",
     palette:
-      agentFigurePalettes[
-        Math.floor(hash / figureShapes.length) % agentFigurePalettes.length
-      ] ?? "evergreen",
+      newPalettes[
+        Math.floor(hash / figureShapes.length) % newPalettes.length
+      ] ?? "meadow",
   };
+};
+
+/**
+ * How an agent's orb moves on its card: Stephen's silk, as on the onboarding's stage; any other
+ * agent one of the rest, the same every time for its id.
+ */
+export const motionOf = (id: string): OrbMotion => {
+  if (id === firstAgentId) {
+    return "silk";
+  }
+  const others = orbMotions.filter((motion) => motion !== "silk");
+  return others[hashOf(id) % others.length] ?? "tide";
 };
 
 const facePattern = /^figure-(?<shape>[a-z]+)-(?<palette>[a-z]+)$/u;

@@ -27,11 +27,29 @@ import { AgentFigureAura } from "./figure/agent-figure.tsx";
 // nothing moves when it comes.
 
 const styles = stylex.create({
-  // The name's line at a medium heading's own height.
-  name: { width: "8rem", height: font.headingMdLine },
+  // The name's line at a small heading's own height.
+  name: { width: "8rem", height: font.headingXsLine },
   job: { width: "12rem", maxWidth: "100%" },
-  // The audience pill's box, at a small badge's own height.
-  fact: { width: "5rem", height: size.badgeHeightSm },
+  // The quiet line's box, at its small words' own height.
+  fact: { width: "6rem", height: font.textXsLine },
+  // The orb's place, a quiet circle.
+  orb: {
+    width: "60px",
+    height: "60px",
+    borderRadius: "50%",
+    backgroundColor: colors.skeletonBg,
+  },
+  // New agent's card waiting: its dashed edge alone, at a desk card's height.
+  make: {
+    boxSizing: "border-box",
+    minHeight: "7.5rem",
+    height: "100%",
+    borderRadius: radius.base,
+    cornerShape: radius.shape,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: colors.border,
+  },
   page: { display: "grid", gap: space.sectionHeaderGap, minWidth: 0 },
   group: {
     display: "grid",
@@ -51,32 +69,33 @@ const styles = stylex.create({
   },
 });
 
-/** The Agents overview waiting: the header, its toolbar, then still portrait cards. */
+/** The Agents overview waiting: the header, its toolbar, then New agent's place and still desk cards. */
 export const AgentsSkeleton = ({
   cards = 8,
-  actions,
   toolbar,
 }: {
   cards?: number;
-  /** The page's actions, as the loaded page has them. */
-  actions?: ReactNode;
   /** The tab row, in its place over the cards. */
   toolbar?: ReactNode;
 }) => (
   <div {...stylex.props(agentCardStyles.page)}>
-    <PageHeader actions={actions} loading title="" />
+    <PageHeader loading title="" />
     {toolbar}
     <ul aria-hidden="true" {...stylex.props(agentCardStyles.grid)}>
+      <li>
+        <span {...stylex.props(styles.make)} />
+      </li>
       {Array.from({ length: cards }, (_, index) => (
         <li key={index}>
           <Card padding="none">
-            <span {...stylex.props(agentCardStyles.portrait)}>
+            <span {...stylex.props(agentCardStyles.desk)}>
               <span {...stylex.props(agentCardStyles.words)}>
                 <Skeleton style={styles.name} />
                 <Skeleton style={styles.job} />
-              </span>
-              <span {...stylex.props(agentCardStyles.foot)}>
                 <Skeleton style={styles.fact} />
+              </span>
+              <span {...stylex.props(agentCardStyles.orb)}>
+                <span {...stylex.props(styles.orb)} />
               </span>
             </span>
           </Card>

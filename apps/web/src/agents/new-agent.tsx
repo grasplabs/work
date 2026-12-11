@@ -243,6 +243,9 @@ const useWording = () => {
     amber: t`Amber`,
     ocean: t`Ocean`,
     moon: t`Moon`,
+    dusk: t`Dusk`,
+    sage: t`Sage`,
+    clay: t`Clay`,
   };
   const scheduleNames: Record<Schedule, string> = {
     asked: t`Only when asked`,

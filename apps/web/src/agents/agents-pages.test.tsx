@@ -293,7 +293,7 @@ const names = ["Stephen", "Claire", "Milan", "Scribe", "Idle"];
 const cards = () =>
   [
     ...document.querySelectorAll(
-      "ul[aria-label='Your agents'] > li, ul[aria-label='Agents'] > li"
+      "ul[aria-label='Your agents'] > li:not([data-slot=agent-new]), ul[aria-label='Agents'] > li:not([data-slot=agent-new])"
     ),
   ].map((row) => {
     const text = row.textContent ?? "";
@@ -367,6 +367,25 @@ const buttonStarting = (words: string) =>
   [...document.querySelectorAll("button")].find((each) =>
     each.textContent?.trim().startsWith(words)
   );
+
+/** Whether the grid named `label` opens on New agent's link, and whether the header holds a link. */
+const firstOf = (label: string) => ({
+  first:
+    document
+      .querySelector(`ul[aria-label='${label}'] > li`)
+      ?.querySelector("a")
+      ?.getAttribute("href") ?? null,
+  header: document.querySelector("[data-slot='page-header'] a") !== null,
+});
+
+/** `shown` on a page of its own, after the last one. */
+const remounted = async (shown: ReactNode): Promise<void> => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  await mounted(shown);
+};
 
 /** One agent's page, as its route shows it. */
 const page = (agent: Agent, tab: AgentTab) => (
@@ -599,7 +618,12 @@ describe("the company's agents, on pages of their own", () => {
       );
       // With no tab in the address and none of their own, the company's:
       // Milan too, though he answers nobody yet.
-      const organization = { tabs: tabs(), cards: cards() };
+      const organization = {
+        tabs: tabs(),
+        cards: cards(),
+        // New agent is the organization grid's first card.
+        newAgent: document.querySelector("a[href='/agents/new']") !== null,
+      };
       await press(tabNamed("My agents"));
       expect({
         organization: {
@@ -635,7 +659,7 @@ describe("the company's agents, on pages of their own", () => {
         milan: ["Nobody yet", "Paused"].map((words) =>
           milansCard?.text.includes(words)
         ),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
+        newAgent: organization.newAgent,
       }).toStrictEqual({
         claire: true,
         stephen: [true, true],
@@ -691,6 +715,42 @@ describe("the company's agents, on pages of their own", () => {
         ],
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
         alone: true,
+      });
+    });
+
+    it("puts New agent first in each grid for whoever may make one there, and nothing at the header's end", async () => {
+      const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
+      const seen: Record<string, unknown> = {};
+      await remounted(<Overview at="organization" makes managed={allShared} />);
+      seen.organization = firstOf("Agents");
+      await remounted(
+        <Overview
+          at="mine"
+          makes
+          makesOwn={false}
+          managed={allShared}
+          own={[scribe]}
+        />
+      );
+      seen.mineWithoutOwn = firstOf("Your agents");
+      await remounted(
+        <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
+      );
+      seen.yours = firstOf("Your agents");
+      await remounted(
+        <Overview
+          makes={false}
+          makesOwn={false}
+          managed={undefined}
+          own={[scribe]}
+        />
+      );
+      seen.yoursWithoutOwn = firstOf("Your agents");
+      expect(seen).toStrictEqual({
+        organization: { first: "/agents/new", header: false },
+        mineWithoutOwn: { first: "/agents/agent-scribe", header: false },
+        yours: { first: "/agents/new", header: false },
+        yoursWithoutOwn: { first: "/agents/agent-scribe", header: false },
       });
     });
 

@@ -17,6 +17,9 @@ export const agentFigurePalettes = [
   "amber",
   "ocean",
   "moon",
+  "dusk",
+  "sage",
+  "clay",
 ] as const;
 
 export type AgentFigurePalette = (typeof agentFigurePalettes)[number];
@@ -25,7 +28,7 @@ export type AgentFigurePalette = (typeof agentFigurePalettes)[number];
 export interface AgentFigureLook {
   shape: FigureShape;
   palette: AgentFigurePalette;
-  /** One eye in the middle of its orb: the main agent's alone (`stephensLook`). `agentFigureOf` never gives it. */
+  /** One eye in the middle of its orb. `agentFigureOf` never gives it, and Stephen has none. */
   eye?: boolean;
 }
 
@@ -88,6 +91,30 @@ const palettes: Record<AgentFigurePalette, readonly string[]> = {
     mix(paper, 86, night),
     paper,
   ],
+  dusk: [
+    mix(colors.lavender, 20, night),
+    mix(colors.lavender, 50, night),
+    mix(colors.lavender, 80, colors.info),
+    colors.lavender,
+    mix(colors.lavender, 50, paper),
+    paper,
+  ],
+  sage: [
+    mix(colors.success, 18, night),
+    mix(colors.success, 45, night),
+    mix(colors.success, 70, colors.brandSea),
+    mix(colors.mint, 60, colors.success),
+    mix(colors.mint, 45, paper),
+    paper,
+  ],
+  clay: [
+    mix(colors.destructive, 18, night),
+    mix(colors.destructive, 45, night),
+    mix(colors.destructive, 60, colors.warning),
+    mix(colors.destructive, 40, paper),
+    mix(colors.warning, 30, paper),
+    paper,
+  ],
 };
 
 /** A palette's six colours: its night, then its lights, deep to bright. */
@@ -106,11 +133,10 @@ export const restingColours = (
     mix(colour, 35, palettes.moon[step] ?? paper)
   );
 
-/** Stephen's own look, the main agent's: an orb in evergreen, looking out with one eye. */
+/** Stephen's own look, the main agent's: the onboarding's orb in evergreen, without an eye. */
 export const stephensLook: AgentFigureLook = {
   shape: "orb",
   palette: "evergreen",
-  eye: true,
 };
 
 /** A steady number for an id. */
@@ -141,7 +167,7 @@ export interface AgentFigureOfOptions {
 
 /**
  * The look a seed keeps (any string: an agent's id or its name): one of the nineteen shapes in one of
- * the six palettes, the same every time. At `xs` it picks from the shapes that read small; the
+ * the nine palettes, the same every time. At `xs` it picks from the shapes that read small; the
  * palette is the same at every size. Pick once from the name, store the look, pass it from then on:
  * the face shown while an agent is set up is the face it keeps, whatever it is renamed.
  */

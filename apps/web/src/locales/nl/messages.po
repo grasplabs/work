@@ -5083,6 +5083,11 @@ msgstr "Gekozen"
 msgid "Chosen teams"
 msgstr "Gekozen teams"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Clay"
+msgstr "Klei"
+
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
 msgid "Clear"
@@ -7198,6 +7203,8 @@ msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Duur"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Schemer"
@@ -8777,6 +8784,10 @@ msgstr "Teruggeven"
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
 msgstr "Geef elk veld een naam."
+
+#: src/agents/agents-overview.tsx
+msgid "Give it a name and a job."
+msgstr "Geef het een naam en een taak."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -12474,7 +12485,6 @@ msgstr "Nieuw"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Nieuwe agent"
@@ -16760,6 +16770,11 @@ msgstr "Draait op verzoek"
 #: src/agents/setup/words.ts
 msgid "Runs your company's workflows."
 msgstr "Voert de workflows van je bedrijf uit."
+
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Sage"
+msgstr "Salie"
 
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"

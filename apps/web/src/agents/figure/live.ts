@@ -1,4 +1,10 @@
-import type { Body, FigureShape, FigureState, Lean } from "./body.ts";
+import type {
+  Body,
+  FigureShape,
+  FigureState,
+  Lean,
+  OrbMotion,
+} from "./body.ts";
 import {
   CODES,
   bodyOf,
@@ -278,8 +284,10 @@ export const mountFigure = (
     still?: boolean;
     /** The main agent's eye, on its orb. */
     eye?: boolean;
-    /** Stephen alive in a conversation (`Body.alive`). */
+    /** Alive, its surface turning (`Body.alive`): Stephen in a conversation, an agent on its card. */
     alive?: boolean;
+    /** How an alive orb's surface moves as it turns. @default "silk" */
+    motion?: OrbMotion;
     /** How loud the voice an alive figure follows is now, 0 to 1: asked every frame. */
     voiceOf?: () => number;
   }
@@ -312,7 +320,8 @@ export const mountFigure = (
     options.shape,
     options.seed,
     options.eye === true,
-    options.alive === true
+    options.alive === true,
+    options.motion
   );
   /** A change of colours under way: from what, to what, and since when. */
   let fade: {
@@ -341,7 +350,14 @@ export const mountFigure = (
   };
   const draw = () => {
     if (reduced) {
-      paintStill(body.state, body.shape, n, out, body.eye);
+      paintStill(
+        body.state,
+        body.shape,
+        n,
+        out,
+        body.eye,
+        body.alive ? body.motion : undefined
+      );
     } else {
       paintBody(body, lean, n, out);
     }

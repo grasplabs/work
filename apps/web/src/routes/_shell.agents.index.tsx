@@ -1,6 +1,4 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { Button } from "@grasp-os/ui/components/button";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -86,16 +84,8 @@ const AgentsPage = () => {
   );
 };
 
-/**
- * The Agents page before its agents arrive: the library's agents skeleton,
- * its grid of portrait cards on the page's own paper, with New agent in its
- * place, as people may make their own until an admin turns that off
- * (`ownAgentsDefault`), which the page knows only once it has loaded. The
- * tabs stand in their place for the company's admins, who have them on the
- * loaded page.
- */
+/** The desk cards and, for admins, the tabs while the page loads. */
 const AgentsLoading = () => {
-  const { t } = useLingui();
   const { identity } = Route.useRouteContext();
   const { tab } = Route.useSearch();
   // As the loader reads it: whoever gets the tabs on the loaded page.
@@ -103,12 +93,6 @@ const AgentsLoading = () => {
   return (
     <CalmPage>
       <AgentsSkeleton
-        actions={
-          <Button size="sm">
-            <Icon icon={PlusIcon} />
-            {t`New agent`}
-          </Button>
-        }
         cards={4}
         toolbar={admin ? <AgentTabsWaiting tab={tab} /> : undefined}
       />
