@@ -147,7 +147,7 @@ msgstr "{agent} pour {person}, dans {app}"
 msgid "{ai, select, tool {An AI tool, as the team said it} builtIn {AI built in, as the team said it} other {No AI, as the team said it}}"
 msgstr "{ai, select, tool {Un outil d’IA, selon l’équipe} builtIn {IA intégrée, selon l’équipe} other {Pas d’IA, selon l’équipe}}"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "{all, plural, one {The one link is out.} other {All # links are out.}}"
 msgstr "{all, plural, one {Le seul lien est parti.} other {Les # liens sont tous partis.}}"
 
@@ -571,7 +571,7 @@ msgstr "{count, plural, one {Lecture de # tâche} other {Lecture de # tâches}}"
 msgid "{count, plural, one {Runs, # thing waiting for you} other {Runs, # things waiting for you}}"
 msgstr "{count, plural, one {Exécutions, # élément vous attend} other {Exécutions, # éléments vous attendent}}"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
 msgstr "{count, plural, one {Envoyer un rappel à # équipe} other {Envoyer un rappel à # équipes}}"
 
@@ -653,7 +653,7 @@ msgstr "{cutOff, plural, one {# exécution plus ancienne d’aujourd’hui n’e
 msgid "{date} by {by}"
 msgstr "{date} par {by}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{day} of {days}"
 msgstr "{day} sur {days}"
 
@@ -694,7 +694,7 @@ msgstr "{each, plural, one {# heure par semaine} other {# heures par semaine}}"
 msgid "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
 msgstr "{event}, sur {where, select, named {{account}} asker {le compte personnel appartenant à {person}} someone {le compte personnel de quelqu’un} disconnected {une connexion qui a été déconnectée} other {une connexion}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{failed, plural, one {# email didn’t arrive} other {# emails didn’t arrive}}"
 msgstr "{failed, plural, one {# e-mail n’est pas arrivé} other {# e-mails ne sont pas arrivés}}"
 
@@ -886,19 +886,19 @@ msgstr "{leadCount, plural, one {{when}, {who} reçoit un lien pour un court éc
 msgid "{leadCount, plural, one {{when}, {who} goes first, with a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} go first, each with a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{leadCount, plural, one {{when}, {who} passe en premier, avec un lien pour un court échange avec moi sur sa journée, les outils utilisés et où passe son temps.} other {{when}, {who} passent en premier, chacun avec un lien pour un court échange avec moi sur leur journée, les outils utilisés et où passe leur temps.}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{leads, plural, one {# team lead hasn’t talked} other {# team leads haven’t talked}}"
 msgstr "{leads, plural, one {# responsable d’équipe n’a pas encore parlé} other {# responsables d’équipe n’ont pas encore parlé}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{leadsTalked} of {leads}"
 msgstr "{leadsTalked} sur {leads}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Tous les responsables ont parlé} one {# doit encore parler} other {# doivent encore parler}}"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Votre rappel est parti à # personne} other {Votre rappel est parti à # personnes}} {teams, plural, one {dans # équipe.} other {dans # équipes.}}"
 
@@ -1037,7 +1037,7 @@ msgstr "Impossible de supprimer {name}. Réessayez."
 msgid "{name} edited it"
 msgstr "{name} l’a modifié"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "{name} got no reminder. {why}"
 msgstr "{name} n’a pas reçu de rappel. {why}"
 
@@ -1265,11 +1265,11 @@ msgstr "{others, plural, one {Ensuite, l’autre personne reçoit son lien dès 
 msgid "{others} hold the same code, also live or able to run, and are revoked with it."
 msgstr "{others} contiennent le même code, en ligne ou prêtes à fonctionner, et sont révoquées avec elle."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "{out} of {all} links are out. The others go out on their day, or once their team’s lead has talked."
 msgstr "{out} liens sur {all} sont partis. Les autres partent le jour prévu, ou dès que le responsable de leur équipe a parlé."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "{owed, plural, one {Every link is out. # still needs you.} other {Every link is out. # still need you.}}"
 msgstr "{owed, plural, one {Tous les liens sont envoyés. # a encore besoin de vous.} other {Tous les liens sont envoyés. # ont encore besoin de vous.}}"
 
@@ -1355,7 +1355,7 @@ msgstr "{query} cherche dans cette table, qui n’a pas de recherche."
 msgid "{questions, plural, one {# question} other {# questions}}"
 msgstr "{questions, plural, one {# question} other {# questions}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# équipe silencieuse} other {# équipes silencieuses}}"
 
@@ -1584,8 +1584,8 @@ msgstr "{table} demande une modification du code avant de pouvoir être publiée
 msgid "{taking} of {0}"
 msgstr "{taking} sur {0}"
 
-#: src/settings/interview-teams.tsx
-#: src/settings/interviews.tsx
+#: src/brain/interview-teams.tsx
+#: src/brain/interviews.tsx
 msgid "{talked} of {asked}"
 msgstr "{talked} sur {asked}"
 
@@ -1654,7 +1654,7 @@ msgstr "{toolCount, plural, one {# outil} other {# outils}}"
 msgid "{top} spent the most this month."
 msgstr "{top} a le plus dépensé ce mois-ci."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
 msgstr "{toSend, plural, one {# lien à envoyer} other {# liens à envoyer}}"
 
@@ -1670,7 +1670,7 @@ msgstr "{total, plural, one {{passed} test réussi sur #} other {{passed} tests 
 msgid "{total, plural, one {{percent} of this week's # run needed nobody.} other {{percent} of this week's # runs needed nobody.}}"
 msgstr "{total, plural, one {{percent} de la # exécution de cette semaine n’a eu besoin de personne.} other {{percent} des # exécutions de cette semaine n’ont eu besoin de personne.}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
 msgstr "{total, plural, one {# entretien terminé jusqu’ici.} other {# entretiens terminés jusqu’ici.}}"
 
@@ -1723,11 +1723,11 @@ msgstr "{value} ne fait pas partie des choix"
 msgid "{versions, plural, one {# version} other {# versions}}"
 msgstr "{versions, plural, one {# version} other {# versions}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{wait, plural, one {Once, after # working day} other {Once, after # working days}}"
 msgstr "{wait, plural, one {Une fois, après # jour ouvré} other {Une fois, après # jours ouvrés}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{waiting, plural, =0 {Everyone has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{waiting, plural, =0 {Tout le monde a parlé} one {# doit encore parler} other {# doivent encore parler}}"
 
@@ -1739,7 +1739,7 @@ msgstr "{waiting, plural, one {# ouverte} other {# ouvertes}}"
 msgid "{waiting, plural, one {# person is new on your list. Their link goes out once you’ve chosen who takes part.} other {# people are new on your list. Their links go out once you’ve chosen who takes part.}}"
 msgstr "{waiting, plural, one {# personne est nouvelle sur votre liste. Son lien part dès que vous avez choisi qui participe.} other {# personnes sont nouvelles sur votre liste. Leurs liens partent dès que vous avez choisi qui participe.}}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "{waiting, plural, one {# person waits for you to confirm the organization before their link can go out.} other {# people wait for you to confirm the organization before their links can go out.}}"
 msgstr "{waiting, plural, one {# personne attend que vous confirmiez l’organisation pour que son lien puisse partir.} other {# personnes attendent que vous confirmiez l’organisation pour que leurs liens puissent partir.}}"
 
@@ -1763,7 +1763,7 @@ msgstr "{waiting, plural, one {Il utilise # nouveau type d’accès. Un administ
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
 msgstr "{waits, plural, one {# app attend un administrateur} other {# apps attendent un administrateur}}"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "{went, plural, one {# link sent.} other {# links sent.}}"
 msgstr "{went, plural, one {# lien envoyé.} other {# liens envoyés.}}"
 
@@ -1955,7 +1955,7 @@ msgstr "Une valeur JSON"
 msgid "A key in a header"
 msgstr "Une clé dans un en-tête"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "A link that goes out later shows here, to send."
 msgstr "Un lien qui sort plus tard apparaîtra ici, à envoyer."
 
@@ -2036,7 +2036,7 @@ msgstr "Un reçu pour chaque paiement"
 msgid "A record of another table"
 msgstr "Un enregistrement d’une autre table"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "A reminder goes only on the days the interviews run."
 msgstr "Un rappel ne part que les jours où les entretiens ont lieu."
 
@@ -2295,7 +2295,7 @@ msgstr "Actions pour {who}"
 msgid "Actions for the version not shared yet"
 msgstr "Actions pour la version pas encore partagée"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Activity"
 msgstr "Activité"
 
@@ -2413,7 +2413,7 @@ msgstr "Ajouter un horaire"
 msgid "Add a trigger"
 msgstr "Ajouter un déclencheur"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Add an address"
 msgstr "Ajouter une adresse"
 
@@ -2496,7 +2496,7 @@ msgstr "Ajouter la tâche"
 msgid "Add test data"
 msgstr "Ajouter des données de test"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Add the address of {name}"
 msgstr "Ajouter l’adresse de {name}"
 
@@ -2630,11 +2630,11 @@ msgstr "Adresse"
 msgid "Address for Apps"
 msgstr "Adresse des applications"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Address saved."
 msgstr "Adresse enregistrée."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Address saved. Their link is on its way."
 msgstr "Adresse enregistrée. Le lien est en route."
 
@@ -2776,7 +2776,7 @@ msgctxt "a Brain list's filter: every row"
 msgid "All"
 msgstr "Tout"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Tous"
@@ -3703,7 +3703,7 @@ msgstr "Demandez à votre admin de connecter un fournisseur d'IA."
 msgid "Asked"
 msgstr "Demandé"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgctxt "how many people were asked to talk"
 msgid "Asked"
 msgstr "Sollicités"
@@ -4233,6 +4233,8 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/apps/field-editor.tsx
 #: src/apps/release-controls.tsx
 #: src/brain/goals-editor.tsx
+#: src/brain/interview-links.tsx
+#: src/brain/interview-teams.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/answer-words.tsx
@@ -4253,8 +4255,6 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/settings/billing-card.tsx
 #: src/settings/erasures.tsx
 #: src/settings/event-sources.tsx
-#: src/settings/interview-links.tsx
-#: src/settings/interview-teams.tsx
 #: src/settings/invitations.tsx
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
@@ -4857,10 +4857,10 @@ msgstr "Effacer"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/brain/brain-list.tsx
+#: src/brain/interview-links.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/interview-links.tsx
 msgid "Clear search"
 msgstr "Effacer la recherche"
 
@@ -4954,7 +4954,7 @@ msgctxt "a question's step, on the Brain's list of questions"
 msgid "Closed"
 msgstr "Fermée"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Closed {close}"
 msgstr "Terminés le {close}"
 
@@ -4966,7 +4966,7 @@ msgstr "A fermé Grasp à l’entreprise"
 msgid "Closed without an answer"
 msgstr "Fermée sans réponse"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Closes {close}"
 msgstr "Se terminent le {close}"
 
@@ -4993,7 +4993,7 @@ msgstr "Code de {file}"
 msgid "Code of {name}"
 msgstr "Code de {name}"
 
-#: src/settings/interviews-loading.tsx
+#: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Collègues ayant parlé"
 
@@ -5536,8 +5536,8 @@ msgstr "Copier dans le Brain depuis {label}"
 msgid "Copy it now: it won't be shown again. If you lose it, you'll have to make a new one."
 msgstr "Copiez-le maintenant : il ne sera plus affiché. Si vous le perdez, vous devrez en créer un nouveau."
 
+#: src/brain/interview-links.tsx
 #: src/drafts/share-with-team.tsx
-#: src/settings/interview-links.tsx
 msgid "Copy link"
 msgstr "Copier le lien"
 
@@ -5581,21 +5581,21 @@ msgstr "Copier l’URL"
 msgid "Copy the URL of {name}"
 msgstr "Copier l’URL de {name}"
 
+#: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
 #: src/copy.ts
 #: src/drafts/share-with-team.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
-#: src/settings/interview-links.tsx
 msgid "Copying didn't work"
 msgstr "La copie n’a pas fonctionné"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Correct the address"
 msgstr "Corriger l’adresse"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Correct the address of {name}"
 msgstr "Corriger l’adresse de {name}"
 
@@ -5883,9 +5883,9 @@ msgctxt "the day a source came in"
 msgid "Date"
 msgstr "Date"
 
+#: src/brain/interviews-loading.tsx
+#: src/brain/interviews.tsx
 #: src/settings/ai-spend.tsx
-#: src/settings/interviews-loading.tsx
-#: src/settings/interviews.tsx
 msgid "Day"
 msgstr "Jour"
 
@@ -6351,7 +6351,7 @@ msgstr "Ne s’est pas ouvert"
 msgid "Did this happen? {who}"
 msgstr "Est-ce arrivé ? {who}"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Didn’t arrive"
 msgstr "Non arrivé"
 
@@ -6693,7 +6693,7 @@ msgstr "Télécharger en Markdown"
 msgid "Download as PDF"
 msgstr "Télécharger en PDF"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Download CSV"
 msgstr "Télécharger le CSV"
 
@@ -6951,9 +6951,9 @@ msgstr "Modification d'un workflow"
 msgid "Effort"
 msgstr "Effort"
 
+#: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
 #: src/routes/_shell.settings.profile.tsx
-#: src/settings/interview-links.tsx
 msgid "Email"
 msgstr "E-mail"
 
@@ -6962,7 +6962,7 @@ msgctxt "a kind of field"
 msgid "Email"
 msgstr "E-mail"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Email address"
 msgstr "Adresse e-mail"
 
@@ -6980,7 +6980,7 @@ msgstr "E-mail et agenda"
 msgid "Email and sign-ins"
 msgstr "E-mail et connexions"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this."
 msgstr "Les e-mails de Grasp sont en pause. Pour l’instant, aucun lien ni rappel ne part par e-mail. Vous pouvez toujours copier chaque lien et l’envoyer vous-même. Contactez Grasp si vous ne vous y attendiez pas."
 
@@ -6996,11 +6996,11 @@ msgstr "M’envoyer un code par e-mail"
 msgid "Email payment receipts"
 msgstr "Reçus de paiement par e-mail"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Email the link to {name}"
 msgstr "Envoyer le lien à {name} par e-mail"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Email their link"
 msgstr "Envoyer son lien par e-mail"
 
@@ -7012,11 +7012,11 @@ msgstr "Déclencheur d'e-mail"
 msgid "Email trigger for {workflow}"
 msgstr "Déclencheur d’e-mail de {workflow}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Emailed by Grasp"
 msgstr "Envoyés par Grasp"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Emailed by Grasp, from {domain}"
 msgstr "Envoyés par e-mail par Grasp, depuis {domain}"
 
@@ -7088,7 +7088,7 @@ msgstr "Saisissez un nom de 100 caractères au plus sur une ligne, avec au moins
 msgid "Enter a valid email address."
 msgstr "Saisissez une adresse e-mail valide."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Enter a whole email address."
 msgstr "Saisissez une adresse e-mail complète."
 
@@ -7122,7 +7122,7 @@ msgstr "Saisissez l’ID client et le secret de l’application que votre entrep
 msgid "Enter the email of at least one person to invite."
 msgstr "Saisissez l’e-mail d’au moins une personne à inviter."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Enter their email address."
 msgstr "Saisissez son adresse e-mail."
 
@@ -7333,7 +7333,7 @@ msgstr "Chaque événement est chaîné au précédent : un événement supprim�
 msgid "Every Friday"
 msgstr "Tous les vendredis"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Every invitation was delivered."
 msgstr "Toutes les invitations sont arrivées."
 
@@ -7341,7 +7341,7 @@ msgstr "Toutes les invitations sont arrivées."
 msgid "Every invited team interviewed"
 msgstr "Chaque équipe invitée a eu son entretien"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Every link that is out has been sent."
 msgstr "Tous les liens sortis ont été envoyés."
 
@@ -7409,11 +7409,11 @@ msgstr "Chaque mot aide {who} à progresser."
 #: src/agents/agent-facts.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/setup/words.ts
+#: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
-#: src/settings/interview-rows.ts
 #: src/settings/stephen-audience.tsx
 msgid "Everyone"
 msgstr "Tout le monde"
@@ -7468,11 +7468,11 @@ msgstr "Tout le monde dans l’entreprise pourra utiliser {label} dans ses propr
 msgid "Everyone in the team {team} will be able to read everything in the places you pick, whatever their permissions in {label}."
 msgstr "Tout le monde dans l’équipe {team} pourra lire tout ce que contiennent les emplacements que vous choisissez, quels que soient ses droits dans {label}."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone."
 msgstr "Chaque personne de l’équipe reçoit son lien maintenant, sans attendre son responsable. Stephen demande alors à chacune quel travail elle fait. Cette action est irréversible."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Everyone in this team has talked."
 msgstr "Tout le monde dans cette équipe a parlé."
 
@@ -7496,11 +7496,11 @@ msgstr "Toute votre équipe"
 msgid "Everyone taking part gets their link {when}."
 msgstr "Toutes les personnes qui participent reçoivent leur lien {when}."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Everyone talked"
 msgstr "Tout le monde a parlé"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Everyone who takes part shows here, with their link once it is out."
 msgstr "Toutes les personnes qui participent apparaissent ici, avec leur lien dès qu’il est envoyé."
 
@@ -7933,7 +7933,7 @@ msgstr "Recherchez, créez et mettez à jour des tickets et des projets dans Lin
 msgid "Finds overdue invoices and drafts friendly reminders."
 msgstr "Trouve les factures en retard et rédige des rappels aimables."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "First day"
 msgstr "Premier jour"
 
@@ -8507,7 +8507,7 @@ msgctxt "the interview"
 msgid "Grasp can't be reached right now. Try again in a moment."
 msgstr "Grasp est injoignable pour le moment. Réessayez dans un instant."
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 msgstr "Grasp est injoignable pour le moment. Votre conversation s'ouvrira d'elle-même dès que vous serez de nouveau en ligne."
 
@@ -8617,10 +8617,6 @@ msgstr "Grasp n’a pas pu vérifier cette page. Réessayez."
 msgid "Grasp couldn't check your access just now, so the answer stopped."
 msgstr "Grasp n’a pas pu vérifier votre accès pour le moment, la réponse s’est donc arrêtée."
 
-#: src/interview/api.ts
-msgid "Grasp couldn't do this just now. Try again in a moment."
-msgstr "Grasp n’a pas pu faire cela pour le moment. Réessayez dans un instant."
-
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp n’a pas pu terminer votre connexion avec le compte de votre entreprise. Connectez-vous à nouveau, et contactez le support Grasp si cela se reproduit."
@@ -8693,11 +8689,11 @@ msgstr "Grasp ne sait pas d'où cela vient, cela ne peut donc pas être résolu 
 msgid "Grasp doesn't use these"
 msgstr "Grasp ne les utilise pas"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp emails everyone their own link. Here is what still needs you."
 msgstr "Grasp envoie à chacun son propre lien. Voici ce qui vous revient encore."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp envoie son lien par e-mail à cette adresse. Vous l’avez déjà envoyé vous-même ? Marquez-le plutôt comme envoyé."
 
@@ -8709,7 +8705,7 @@ msgstr "Grasp construit"
 msgid "Grasp is building it. This takes a minute or two."
 msgstr "Grasp le construit. Cela prend une ou deux minutes."
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp est occupé un instant. Votre entretien s'ouvrira de lui-même dans un moment."
 
@@ -8721,7 +8717,7 @@ msgstr "Grasp est encore en train de répondre dans ce chat. Attendez qu’il ai
 msgid "Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later."
 msgstr "Grasp met encore les accords en place. Les liens partent à l’heure choisie, ou dès que c’est fait si c’est plus tard."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Grasp is still putting the agreements in place. Your people’s links go out once that is done."
 msgstr "Grasp met encore les accords en place. Les liens de vos équipes seront disponibles dès que ce sera fait."
 
@@ -8783,23 +8779,23 @@ msgstr "Grasp permet de l'envoyer une fois de plus, exactement comme avant, et u
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp ne supprime, ne partage et ne transfère jamais rien, ne modifie jamais de règles ni de paramètres et n’effectue jamais de paiements, cela n’a donc pas été fait."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again."
 msgstr "Grasp a mis les entretiens en pause : aucun lien ne s’ouvre et aucun ne part. Les liens dus partent dès que les entretiens reprennent."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp puts it on the staff list and emails their link again."
 msgstr "Grasp l’ajoute à la liste du personnel et renvoie le lien."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp puts it on the staff list and emails their link once it goes out."
 msgstr "Grasp l’ajoute à la liste du personnel et envoie le lien dès qu’il part."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp puts it on the staff list and emails their link to it."
 msgstr "Grasp l’ajoute à la liste du personnel et y envoie le lien."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
 msgstr "Grasp l’ajoute à la liste du personnel. Grasp n’envoie pas d’e-mail ici : c’est vous qui leur transmettez le lien."
 
@@ -8824,19 +8820,19 @@ msgstr "Grasp n’enregistre cette réponse qu’une fois que vous l’avez conf
 msgid "Grasp records your word that it took effect and never sends it again; a run waiting on it goes on without the answer that was lost. Nothing is changed or undone on {connection}."
 msgstr "Grasp enregistre votre parole qu'il a pris effet et ne l'envoie plus jamais ; une exécution qui l'attend continue sans la réponse perdue. Rien n'est modifié ni annulé sur {connection}."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp n’envoie pas d’e-mail ici, donc chaque lien part par vous : copiez-le, envoyez-le, puis marquez-le comme envoyé."
 
 #: src/error-words.ts
-msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
-msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas vous envoyer de rappel. Ce lien reste ouvert : revenez quand cela vous convient."
+msgid "Grasp sends no email here, so it can't remind you. Your interview stays open: come back when it suits you."
+msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas vous envoyer de rappel. Votre entretien reste ouvert : revenez quand cela vous convient."
 
 #: src/error-words.ts
 msgid "Grasp sends no email here, so it can't send this reminder."
 msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas envoyer ce rappel."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Grasp sends no email here, so you send any reminder yourself."
 msgstr "Grasp n’envoie pas d’e-mail ici : c’est vous qui envoyez les rappels."
 
@@ -8933,7 +8929,7 @@ msgstr "Le chat de Grasp"
 msgid "Grasp's own AI isn't available for your company. Connect your company's own AI provider, or contact Grasp support."
 msgstr "L’IA de Grasp n’est pas disponible pour votre entreprise. Connectez le fournisseur d’IA de votre entreprise, ou contactez le support Grasp."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Grasp’s reminder"
 msgstr "Rappel de Grasp"
 
@@ -9013,7 +9009,7 @@ msgstr "A accès"
 msgid "Hash"
 msgstr "Hash"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Hasn’t talked yet"
 msgstr "N’a pas encore parlé"
 
@@ -9220,7 +9216,7 @@ msgstr "Comment se fait la connexion"
 msgid "How it went then"
 msgstr "Comment cela s’est passé alors"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "How many of {name} talked"
 msgstr "Combien de {name} ont parlé"
 
@@ -9664,8 +9660,11 @@ msgstr "Entretien"
 msgid "Interviewed: the {role}"
 msgstr "Entretien : {role}"
 
+#: src/brain/brain-pending.tsx
+#: src/brain/brain-section.tsx
 #: src/brain/brain.ts
-#: src/settings/sections.ts
+#: src/brain/interviews-loading.tsx
+#: src/routes/_shell.brain.tsx
 msgid "Interviews"
 msgstr "Entretiens"
 
@@ -9673,11 +9672,11 @@ msgstr "Entretiens"
 msgid "Interviews aren't running now: they aren't planned yet, they're paused, the agreements aren't in yet, or the interview period has ended."
 msgstr "Les entretiens ne sont pas en cours : ils ne sont pas encore planifiés, ils sont en pause, les accords ne sont pas encore là, ou la période d’entretiens est terminée."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Interviews finished on each day, in the teams whose numbers show."
 msgstr "Entretiens terminés chaque jour, dans les équipes dont les chiffres s’affichent."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Interviews finished, day by day"
 msgstr "Entretiens terminés, jour par jour"
 
@@ -10394,7 +10393,7 @@ msgstr "7 derniers jours"
 msgid "Last check"
 msgstr "Dernière vérification"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Last day"
 msgstr "Dernier jour"
 
@@ -10464,8 +10463,8 @@ msgctxt "who builds an app's look"
 msgid "Layout"
 msgstr "Mise en page"
 
+#: src/brain/interview-teams.tsx
 #: src/onboarding/leads-step.tsx
-#: src/settings/interview-teams.tsx
 msgid "Lead"
 msgstr "Responsable"
 
@@ -10672,20 +10671,20 @@ msgctxt "a change's lines"
 msgid "lines {start} to {end}"
 msgstr "lignes {start} à {end}"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "link"
 msgstr "lien"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
+#: src/brain/interview-links.tsx
 #: src/settings/chat-accounts.tsx
-#: src/settings/interview-links.tsx
 msgid "Link"
 msgstr "Lien"
 
+#: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/drafts/share-with-team.tsx
-#: src/settings/interview-links.tsx
 msgid "Link copied"
 msgstr "Lien copié"
 
@@ -10719,12 +10718,12 @@ msgstr "A associé un compte d’application de chat"
 msgid "Linked chat accounts"
 msgstr "Comptes de chat liés"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "links"
 msgstr "liens"
 
-#: src/settings/interview-links.tsx
-#: src/settings/interviews.tsx
+#: src/brain/interview-links.tsx
+#: src/brain/interviews.tsx
 msgid "Links"
 msgstr "Liens"
 
@@ -10732,7 +10731,7 @@ msgstr "Liens"
 msgid "Links can't be opened here."
 msgstr "Les liens ne peuvent pas être ouverts ici."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Links sent"
 msgstr "Liens envoyés"
 
@@ -11162,11 +11161,11 @@ msgstr "Responsable hiérarchique"
 msgid "Manages people, teams and permissions, and can do everything a Builder can."
 msgstr "Gère les personnes, les équipes et les autorisations, et peut tout faire comme un Concepteur."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Mark as sent"
 msgstr "Marquer comme envoyé"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Marquer la sélection comme envoyée"
 
@@ -11551,12 +11550,12 @@ msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le
 #: src/apps/app-data-model.tsx
 #: src/apps/app-settings.tsx
 #: src/apps/field-editor.tsx
+#: src/brain/interview-links.tsx
 #: src/connections/add-connector.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
-#: src/settings/interview-links.tsx
 #: src/settings/org-card.tsx
 #: src/settings/profile-name.tsx
 #: src/settings/team-members-dialog.tsx
@@ -11656,7 +11655,7 @@ msgctxt "a table's group of rows"
 msgid "needs attention"
 msgstr "demande de l'attention"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Needs attention"
 msgstr "À traiter"
 
@@ -11978,7 +11977,7 @@ msgstr "Pas encore de code"
 msgid "No company directory is connected yet."
 msgstr "Aucun annuaire d’entreprise n’est encore connecté."
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "No connection"
 msgstr "Pas de connexion"
 
@@ -12011,11 +12010,11 @@ msgstr "Aucune description."
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "Aucun document pour l’instant, aucun problème. Vous pourrez toujours les ajouter plus tard."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "No email address"
 msgstr "Pas d’adresse e-mail"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "No email failed. An address that doesn’t work shows here, to correct."
 msgstr "Aucun e-mail n’a échoué. Une adresse qui ne fonctionne pas apparaîtra ici, à corriger."
 
@@ -12063,7 +12062,11 @@ msgstr "Pas de première ligne"
 msgid "No goals yet."
 msgstr "Pas encore d’objectifs."
 
-#: src/settings/interviews.tsx
+#: src/error-words.ts
+msgid "No interview is waiting for this account. Sign in with the work account your invitation was sent to."
+msgstr "Aucun entretien n’attend ce compte. Connectez-vous avec le compte professionnel auquel votre invitation a été envoyée."
+
+#: src/brain/interviews.tsx
 msgid "No interviews yet"
 msgstr "Pas encore d’entretiens"
 
@@ -12071,7 +12074,7 @@ msgstr "Pas encore d’entretiens"
 msgid "No job written yet"
 msgstr "Aucune tâche décrite pour l'instant"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "No lead"
 msgstr "Pas de responsable"
 
@@ -12134,7 +12137,7 @@ msgstr "Personne ne peut encore utiliser cette connexion dans les chats : elle n
 msgid "No one has shared an App with you yet."
 msgstr "Personne n’a encore partagé d’application avec vous."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "No one takes part yet"
 msgstr "Personne ne participe encore"
 
@@ -12339,7 +12342,7 @@ msgstr "Personne ne pourra plus l’ouvrir ni le démarrer. Ses versions sont co
 msgid "Nobody changes the records in {table}, Sam included."
 msgstr "Personne ne modifie les enregistrements de {table}, pas même Sam."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Nobody counted yet"
 msgstr "Personne n’a encore été compté"
 
@@ -12351,11 +12354,11 @@ msgstr "Personne d'autre à ajouter."
 msgid "Nobody has an agent of their own yet."
 msgstr "Personne n'a encore d'agent à soi."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Nobody has been asked yet."
 msgstr "Personne n’a encore été sollicité."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Nobody has talked yet."
 msgstr "Personne n’a encore parlé."
 
@@ -12363,7 +12366,7 @@ msgstr "Personne n’a encore parlé."
 msgid "Nobody has that name."
 msgstr "Personne ne porte ce nom."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Nobody here sees what anyone said."
 msgstr "Ici, personne ne voit ce que quelqu’un a dit."
 
@@ -12379,7 +12382,7 @@ msgstr "Personne occupant ce rôle ne peut encore se connecter à Grasp, il n’
 msgid "Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished."
 msgstr "Personne dans cette équipe n’attend de rappel : personne n’a encore été sollicité, ou tout le monde a terminé."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Nobody in this team was still waiting."
 msgstr "Plus personne n’attendait dans cette équipe."
 
@@ -12664,7 +12667,7 @@ msgstr "Ce n’est pas le mien"
 msgid "Not offered"
 msgstr "Non proposée"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Not out yet"
 msgstr "Pas encore envoyé"
 
@@ -12746,7 +12749,7 @@ msgctxt "a step's state"
 msgid "not started"
 msgstr "pas commencée"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Not started"
 msgstr "Pas commencé"
 
@@ -12906,7 +12909,7 @@ msgstr "Aucun résultat. Tapez son nom pour le demander."
 msgid "Nothing more"
 msgstr "Rien de plus"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Nothing needs you right now."
 msgstr "Rien ne demande votre attention pour le moment."
 
@@ -13295,7 +13298,7 @@ msgstr "Un message avec d’abord les courriels urgents, puis à faire, puis à 
 msgid "One message: The three things first, then meetings, then tasks."
 msgstr "Un message : d’abord les trois points, puis les réunions, puis les tâches."
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "One moment"
 msgstr "Un instant"
 
@@ -13596,7 +13599,7 @@ msgstr "Ouvrir la conversation"
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Open the onboarding"
 msgstr "Ouvrir l’onboarding"
 
@@ -13642,7 +13645,7 @@ msgstr "Ouverture de {provider}"
 msgid "Opening the note"
 msgstr "Ouverture de la note"
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "Opening your conversation…"
 msgstr "Ouverture de votre échange…"
 
@@ -13805,7 +13808,7 @@ msgstr "Sortie effacée"
 msgid "Outside Grasp"
 msgstr "En dehors de Grasp"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Over"
 msgstr "Terminés"
 
@@ -14451,9 +14454,9 @@ msgstr "Produits"
 msgid "Profile"
 msgstr "Profil"
 
+#: src/brain/interview-teams.tsx
+#: src/brain/interviews.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/interview-teams.tsx
-#: src/settings/interviews.tsx
 msgid "Progress"
 msgstr "Progression"
 
@@ -14593,7 +14596,7 @@ msgstr "En file d'attente"
 msgid "Quick and careful. Good for most jobs."
 msgstr "Rapide et soigné. Convient à la plupart des tâches."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Quiet"
 msgstr "Silencieuse"
 
@@ -15029,7 +15032,7 @@ msgstr "Recharger"
 msgid "Remind me"
 msgstr "Me le rappeler"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Relancée aujourd’hui"
 
@@ -15938,12 +15941,12 @@ msgstr "Sable"
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
 #: src/brain/goals-editor.tsx
+#: src/brain/interview-links.tsx
 #: src/brain/skills-page.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
-#: src/settings/interview-links.tsx
 #: src/settings/org-card.tsx
 #: src/workflows/resource-params.tsx
 msgid "Save"
@@ -16134,7 +16137,7 @@ msgstr "Rechercher des apps, par exemple Dropbox"
 msgid "Search by name, email or team"
 msgstr "Rechercher par nom, e-mail ou équipe"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Search by name, team or email"
 msgstr "Rechercher par nom, équipe ou e-mail"
 
@@ -16160,7 +16163,7 @@ msgstr "Rechercher des événements par personne ou ID"
 msgid "Search in {searched}"
 msgstr "Recherche dans {searched}"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Search links"
 msgstr "Rechercher des liens"
 
@@ -16351,17 +16354,17 @@ msgstr "Vu, mais pas décrit : {seenOnly}."
 msgid "Seen, never mentioned"
 msgstr "Vues, jamais citées"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Select {name}"
 msgstr "Sélectionner {name}"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Select every team a reminder can go to"
 msgstr "Sélectionner toutes les équipes auxquelles un rappel peut partir"
 
+#: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
 #: src/interview/rating.tsx
-#: src/settings/interview-links.tsx
 msgid "Send"
 msgstr "Envoyer"
 
@@ -16370,7 +16373,7 @@ msgctxt "send a message"
 msgid "Send"
 msgstr "Envoyer"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Send {name}’s links now?"
 msgstr "Envoyer les liens de {name} maintenant ?"
 
@@ -16378,7 +16381,7 @@ msgstr "Envoyer les liens de {name} maintenant ?"
 msgid "Send a test event"
 msgstr "Envoyer un événement de test"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Send again"
 msgstr "Renvoyer"
 
@@ -16395,7 +16398,7 @@ msgstr "Envoyer les invitations"
 msgid "Send it when"
 msgstr "L'envoyer quand"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Send links"
 msgstr "Envoyer les liens"
 
@@ -16407,7 +16410,7 @@ msgstr "Envoyer maintenant"
 msgid "Send one event"
 msgstr "Envoyer un événement"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Send reminder"
 msgstr "Envoyer un rappel"
 
@@ -16419,7 +16422,7 @@ msgstr "Envoyer la demande"
 msgid "Send the plan"
 msgstr "Envoyer le plan"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Send their links now"
 msgstr "Envoyer leurs liens maintenant"
 
@@ -16427,7 +16430,7 @@ msgstr "Envoyer leurs liens maintenant"
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."
 msgstr "Envoyez d’abord ce message à votre équipe. L’équipe de Grasp choisit avec vous le jour des entretiens."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Envoi en cours"
@@ -16436,9 +16439,9 @@ msgstr "Envoi en cours"
 msgid "Sensitive"
 msgstr "Sensible"
 
+#: src/brain/interview-links.tsx
 #: src/inbox/item-detail.tsx
 #: src/inbox/items.ts
-#: src/settings/interview-links.tsx
 msgid "Sent"
 msgstr "Envoyé"
 
@@ -16463,7 +16466,7 @@ msgctxt "what an App's page sends with an answer to a decision"
 msgid "Sent by the app"
 msgstr "Envoyé par l'app"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Sent by you"
 msgstr "Envoyés par vous"
 
@@ -16942,7 +16945,7 @@ msgstr "Connectez-vous pour continuer."
 msgid "Sign in to Grasp"
 msgstr "Se connecter à Grasp"
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "Sign in to open your conversation"
 msgstr "Connectez-vous pour ouvrir votre échange"
 
@@ -16964,9 +16967,9 @@ msgstr "Connectez-vous avec votre compte professionnel pour ouvrir votre entreti
 
 #: src/frame/person-menu.tsx
 #: src/guest-sign-in.tsx
+#: src/interview/route.tsx
 #: src/routes/_shell.settings.security.tsx
 #: src/routes/guest.tsx
-#: src/routes/interview.tsx
 msgid "Sign out"
 msgstr "Déconnecter"
 
@@ -17563,7 +17566,7 @@ msgstr "Démarre"
 msgid "Starts {day}"
 msgstr "Début {day}"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Starts {start}"
 msgstr "Commencent le {start}"
 
@@ -17598,9 +17601,9 @@ msgid "Statements"
 msgstr "Affirmations"
 
 #: src/apps/app-settings.tsx
+#: src/brain/interview-links.tsx
+#: src/brain/interview-teams.tsx
 #: src/routes/_shell.workflows.runs.tsx
-#: src/settings/interview-links.tsx
-#: src/settings/interview-teams.tsx
 #: src/workflows/resource-runs.tsx
 msgid "Status"
 msgstr "Statut"
@@ -17706,7 +17709,7 @@ msgstr "en suspens"
 msgid "Still open"
 msgstr "En suspens"
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Still to talk"
 msgstr "Doivent encore parler"
 
@@ -18009,8 +18012,8 @@ msgstr "Ça prend du temps ? Réessayer"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Redirection vers la connexion Microsoft…"
 
-#: src/settings/interview-teams.tsx
-#: src/settings/interviews.tsx
+#: src/brain/interview-teams.tsx
+#: src/brain/interviews.tsx
 msgid "Talked"
 msgstr "Ont parlé"
 
@@ -18032,9 +18035,9 @@ msgstr "taches"
 
 #: src/brain/brain-source-contents.tsx
 #: src/brain/brain.ts
+#: src/brain/interview-links.tsx
+#: src/brain/interview-teams.tsx
 #: src/onboarding/people-add.tsx
-#: src/settings/interview-links.tsx
-#: src/settings/interview-teams.tsx
 msgid "Team"
 msgstr "Équipe"
 
@@ -18065,7 +18068,7 @@ msgstr "L’équipe ne correspond pas à l’annuaire"
 msgid "Team for {who}"
 msgstr "Équipe pour {who}"
 
-#: src/settings/interviews-loading.tsx
+#: src/brain/interviews-loading.tsx
 msgid "Team leads talked"
 msgstr "Responsables ayant parlé"
 
@@ -18087,10 +18090,10 @@ msgstr "Taille de l’équipe inconnue."
 
 #: src/agents/setup/audience-step.tsx
 #: src/brain/brain.ts
+#: src/brain/interview-teams.tsx
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/routes/_shell.settings.teams.tsx
-#: src/settings/interview-teams.tsx
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
 #: src/workflows/start-run.tsx
@@ -18244,9 +18247,9 @@ msgstr "Merci d’avance pour votre participation !"
 msgid "Thanks. I’ll only read what you’ve shared with me there."
 msgstr "Merci. Je ne lirai que ce que vous y avez partagé."
 
-#: src/routes/interview.tsx
-msgid "That account can't open this interview. Sign in with the work account your link was sent to."
-msgstr "Ce compte ne peut pas ouvrir cet entretien. Connectez-vous avec le compte professionnel auquel votre lien a été envoyé."
+#: src/interview/route.tsx
+msgid "That account can't open this interview. Sign in with the work account your invitation was sent to."
+msgstr "Ce compte ne peut pas ouvrir cet entretien. Connectez-vous avec le compte professionnel auquel votre invitation a été envoyée."
 
 #: src/error-words.ts
 msgid "That account is already connected here. Disconnect it first to connect it again."
@@ -18389,6 +18392,7 @@ msgid "The address is the server's own https:// URL, such as https://mcp.example
 msgstr "L’adresse est l’URL https:// du serveur lui-même, comme https://mcp.example.com/mcp, sans requête, fragment ni nom d’utilisateur."
 
 #: src/frame/page-states.tsx
+#: src/interview-routes.tsx
 msgid "The address may be wrong, or the page was moved or removed."
 msgstr "L’adresse est peut-être erronée, ou la page a été déplacée ou supprimée."
 
@@ -18876,8 +18880,8 @@ msgstr "Les entretiens sont terminés. Merci pour votre temps."
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "Les entretiens sont en pause pour le moment. Réessayez un peu plus tard."
 
-#: src/settings/interviews-loading.tsx
-#: src/settings/interviews.tsx
+#: src/brain/interviews-loading.tsx
+#: src/brain/interviews.tsx
 msgid "The interviews at a glance"
 msgstr "Les entretiens en un coup d’œil"
 
@@ -19352,7 +19356,7 @@ msgstr "Ils le voient dès que vous le partagez avec eux."
 msgid "They show here as people use the App."
 msgstr "Ils apparaissent ici à mesure que l’app est utilisée."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "They start once who works where and the plan are in. You set both in the onboarding."
 msgstr "Ils commencent dès que l’on sait qui travaille où et que le plan est en place. Vous réglez les deux dans l’onboarding."
 
@@ -19981,7 +19985,7 @@ msgstr "Ce dossier ou ce fichier n’est plus là."
 msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
 msgstr "Ceci contient les mêmes modifications qu’une version désactivée par un administrateur : elle ne peut donc pas être publiée. Demandez à Grasp dans le chat de la modifier."
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "This interview can't be opened"
 msgstr "Cet entretien ne peut pas être ouvert"
 
@@ -20069,11 +20073,6 @@ msgstr "Ce lien ne peut pas être utilisé"
 #: src/error-words.ts
 msgid "This link can't be used. Use lowercase letters, digits and single dashes, up to 48 characters."
 msgstr "Ce lien ne peut pas être utilisé. Utilisez des minuscules, des chiffres et des tirets simples, 48 caractères au plus."
-
-#: src/error-words.ts
-#: src/routes/interview.tsx
-msgid "This link doesn't work. Ask whoever sent it for a new one."
-msgstr "Ce lien ne fonctionne pas. Demandez-en un nouveau à la personne qui l’a envoyé."
 
 #: src/settings/chat-accounts.tsx
 msgid "This link has been used already. Each link works once."
@@ -20180,8 +20179,14 @@ msgid "This page has errors. Ask someone who builds the App to fix them."
 msgstr "Cette page contient des erreurs. Demandez à une personne qui crée l’application de les corriger."
 
 #: src/frame/page-states.tsx
+#: src/interview-routes.tsx
 msgid "This page is not here"
 msgstr "Cette page n’existe pas"
+
+#: src/interview/api.ts
+msgctxt "the interview"
+msgid "This page left the interview. Load it again to go on."
+msgstr "Cette page a quitté l’entretien. Rechargez-la pour continuer."
 
 #: src/pages/frame-failure.tsx
 msgid "This page lost its connection"
@@ -20425,7 +20430,7 @@ msgstr "Ce tableau n’est plus dans l’application. Rechargez la page."
 msgid "This team got your reminder today already. You can remind it again tomorrow."
 msgstr "Cette équipe a déjà reçu votre rappel aujourd’hui. Vous pourrez la relancer demain."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "This team got your reminder today. The next one can go tomorrow."
 msgstr "Cette équipe a reçu votre rappel aujourd’hui. Le prochain pourra partir demain."
 
@@ -20644,7 +20649,7 @@ msgstr "Par ce que vous avez demandé"
 msgid "Tick at least one person to take part, or skip this for now."
 msgstr "Cochez au moins une personne qui participe, ou passez cette étape pour l’instant."
 
-#: src/settings/interview-teams.tsx
+#: src/brain/interview-teams.tsx
 msgid "Tick teams to send Grasp’s reminder to everyone in them who hasn’t finished, once a day at most."
 msgstr "Cochez des équipes pour envoyer le rappel de Grasp à tous ceux qui n’y ont pas terminé, une fois par jour au plus."
 
@@ -20724,7 +20729,7 @@ msgstr "À"
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
 msgstr "Pour bien le faire, nous ne voulons pas deviner de l’extérieur ce qui pourrait être amélioré. C’est vous qui savez le mieux comment le travail se passe en pratique, et où ça coince."
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "To send"
 msgstr "À envoyer"
 
@@ -20765,11 +20770,11 @@ msgstr "Aujourd'hui {time}"
 msgid "Today's calendar."
 msgstr "L’agenda du jour."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
 msgstr "La limite d’e-mails du jour est atteinte. Grasp envoie jusqu’à {limit} e-mails par jour pour votre organisation. Le reste part dans les prochains jours."
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "Today’s email limit is reached. The rest go out over the coming days."
 msgstr "La limite d’e-mails du jour est atteinte. Le reste part dans les prochains jours."
 
@@ -20969,9 +20974,9 @@ msgstr "Essayer"
 #: src/inbox/inbox-page.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
+#: src/interview/route.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/document-shelf.tsx
-#: src/routes/interview.tsx
 #: src/settings/sign-in-settings.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -21303,9 +21308,9 @@ msgstr "Utilisez notre système intégré, ou votre propre clé API."
 msgid "Use the default"
 msgstr "Utiliser la valeur par défaut"
 
-#: src/routes/interview.tsx
-msgid "Use the work account your link was sent to."
-msgstr "Utilisez le compte professionnel auquel votre lien a été envoyé."
+#: src/interview/route.tsx
+msgid "Use the work account your invitation was sent to."
+msgstr "Utilisez le compte professionnel auquel votre invitation a été envoyée."
 
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
@@ -21559,8 +21564,8 @@ msgid "Voice conversation"
 msgstr "Conversation vocale"
 
 #: src/error-words.ts
-msgid "Voice input is used up for today on this link. Type your answer; voice is back tomorrow."
-msgstr "La saisie vocale est épuisée pour aujourd’hui sur ce lien. Tapez votre réponse ; la voix revient demain."
+msgid "Voice input is used up for today. Type your answer; voice is back tomorrow."
+msgstr "La saisie vocale est épuisée pour aujourd’hui. Tapez votre réponse ; la voix revient demain."
 
 #: src/error-words.ts
 msgid "Voice input is used up for today. Type your answers; voice is back tomorrow."
@@ -21828,8 +21833,8 @@ msgid "Ways of collecting"
 msgstr "Modes de collecte"
 
 #: src/error-words.ts
-msgid "We have no email address to remind you at. This link stays open: come back when it suits you."
-msgstr "Nous n’avons pas d’adresse e-mail pour vous envoyer un rappel. Ce lien reste ouvert : revenez quand cela vous convient."
+msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
+msgstr "Nous n’avons pas d’adresse e-mail pour vous envoyer un rappel. Votre entretien reste ouvert : revenez quand cela vous convient."
 
 #: src/agents/setup/apps-step.tsx
 msgid "We picked the apps that fit. Add any other."
@@ -22152,7 +22157,7 @@ msgstr "Quel type de champ ?"
 msgid "What made it good? Anything that could be better?"
 msgstr "Qu’est-ce qui était bien ? Quelque chose à améliorer ?"
 
-#: src/settings/interviews.tsx
+#: src/brain/interviews.tsx
 msgid "What needs you"
 msgstr "Ce qui demande votre attention"
 
@@ -22598,7 +22603,7 @@ msgstr "Quelles apps peut utiliser {name} ?"
 msgid "Which colours should it have?"
 msgstr "Quelles couleurs doit-il avoir ?"
 
-#: src/settings/interview-links.tsx
+#: src/brain/interview-links.tsx
 msgid "Which links to show"
 msgstr "Quels liens afficher"
 
@@ -23595,7 +23600,7 @@ msgstr "La connexion de votre entreprise est indisponible pour le moment. Réess
 msgid "Your company's sign-in needs your consent first. Sign in again and accept the request."
 msgstr "La connexion de votre entreprise a d’abord besoin de votre accord. Connectez-vous à nouveau et acceptez la demande."
 
-#: src/routes/interview.tsx
+#: src/interview/route.tsx
 msgid "Your company’s sign-in records it, like every sign-in."
 msgstr "La connexion de votre entreprise l’enregistre, comme chaque connexion."
 
@@ -23648,8 +23653,8 @@ msgid "Your interview is already open in another window. Close it there, then tr
 msgstr "Votre entretien est déjà ouvert dans une autre fenêtre. Fermez-le là-bas, puis réessayez."
 
 #: src/error-words.ts
-msgid "Your interview isn't open yet. Come back to this link once it is."
-msgstr "Votre entretien n’est pas encore ouvert. Revenez sur ce lien dès qu’il le sera."
+msgid "Your interview isn't open yet. Come back once it is."
+msgstr "Votre entretien n’est pas encore ouvert. Revenez dès qu’il le sera."
 
 #: src/interview/page.tsx
 msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."

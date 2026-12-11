@@ -3,6 +3,7 @@ import {
   transcriptionFrameMaxBytes,
   transcriptionPath,
 } from "@grasp-os/shared/voice";
+import type { InterviewCall } from "@grasp-os/shared/voice";
 
 import type { Locale } from "../i18n.ts";
 import { pcmBytes, transcriptionRate } from "./pcm.ts";
@@ -10,9 +11,9 @@ import { pcmBytes, transcriptionRate } from "./pcm.ts";
 // The live line (prototype `data/scribe.ts`): what someone says, sent as
 // they say it over a WebSocket to core on the page's own origin
 // (`GET /api/transcription`), which relays it to the transcription
-// upstream; their words come back while they talk. Core takes the link's
-// secret in the first frame, and the session on the upgrade, and picks the words to
-// listen for itself. Only stretches of speech are sent, and a little
+// upstream; their words come back while they talk. Core takes whose
+// interview it is in the first frame, and the session on the upgrade, and
+// picks the words to listen for itself. Only stretches of speech are sent, and a little
 // silence now and then, so the upstream doesn't hang up while nobody
 // speaks.
 //
@@ -36,10 +37,10 @@ const readyMs = 10_000;
 export interface LiveLineOptions {
   locale: Locale;
   /**
-   * Someone's interview link, which the line listens for; without one, the
+   * Someone's interview, which the line listens for; without one, the
    * member signed in (a chat's dictation, chat/dictation.ts), as core takes it.
    */
-  link?: { secret: string };
+  interview?: InterviewCall;
   /** What is heard so far of the stretch being sent, all of it, every time there is more. */
   onPartial: (text: string) => void;
   /**
@@ -225,7 +226,7 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
           type: "start",
           language: options.locale,
           sampleRate: transcriptionRate,
-          link: options.link,
+          interview: options.interview,
         })
       );
     });

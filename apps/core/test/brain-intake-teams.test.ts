@@ -2,6 +2,7 @@ import type { Workspace } from "@grasp-os/shared/brain";
 import type {
   InterviewFact,
   InterviewProgress,
+  InterviewSaved,
 } from "@grasp-os/shared/interview-links";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -18,7 +19,7 @@ import {
   answeringWith,
   eachAloneInTheStore,
   holdAlarm,
-  onLink,
+  interviewOf,
 } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
 import { keyChanger } from "./model-provider.ts";
@@ -448,7 +449,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     const member = await signedInApi(idp, "user");
     const before = await statementsFor(member.api, ids);
     // Pim withdraws: it drops as the withdrawal commits, with no model.
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     expect({
       before,
       after: await statementsFor(member.api, ids),
@@ -488,7 +489,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       // Checking stops at five: Rik isn't asked.
       rik: await backs(ids.rik),
     };
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     expect({
       before,
       after: await statementsFor(member.api, ids),
@@ -533,7 +534,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     // While the model puts the claim together again, Noor changes a line
     // she had approved and doesn't approve it again: her take-back is
     // kept before the model answers.
-    let tookBack: Promise<Response> | undefined;
+    let tookBack: Promise<InterviewSaved> | undefined;
     const reply = claimsReply(anew);
     const respond = async (requests: Parameters<typeof reply>[0]) => {
       if (tookBack === undefined) {
@@ -543,9 +544,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
             fact("n1", "step", "Reads the ticket first."),
             fact("n2", "system", "Zendesk is where the tickets land, mostly."),
           ];
-          return await onLink({
-            action: "save",
-            ...link,
+          return await interviewOf(link).save({
             version: 1,
             progress: {
               person: "completed",
@@ -567,7 +566,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       return reply(requests);
     };
     let gave: string | null = null;
-    let saved: number | undefined;
+    let saved: boolean | undefined;
     try {
       for (
         let round = 0;
@@ -581,8 +580,8 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
         ));
       }
     } finally {
-      const response = await tookBack;
-      saved = response?.status;
+      const answer = await tookBack;
+      saved = answer?.saved;
     }
     /** What names Noor behind a claim, as herself or as gone; and anything as gone. */
     const noorRests = async () => {
@@ -610,7 +609,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       before: ["statement", "workflowVersion"],
       gave: `brain:${ids.team}`,
-      saved: 200,
+      saved: true,
       rightAfter: [],
       // It stands on the five behind it now, and names Noor nowhere.
       claims: [zendeskClaim.text],
@@ -650,10 +649,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       BRAIN_STORE: erasuresFailing().BRAIN_STORE,
     });
     try {
-      await onLink(
-        { action: "withdraw", ...(await openLink(ids.pim)) },
-        erasuresFailing()
-      );
+      await interviewOf(await openLink(ids.pim), erasuresFailing()).withdraw();
     } finally {
       await restore();
     }
@@ -726,7 +722,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     await intake(ids);
     const member = await signedInApi(idp, "user");
     const before = await statementsFor(member.api, ids);
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     expect({
       before,
       after: await statementsFor(member.api, ids),
@@ -802,7 +798,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
         adding: false,
         addedAt: 0,
       };
-      await onLink({ action: "save", ...link, version: 1, progress });
+      await interviewOf(link).save({ version: 1, progress });
       changed = true;
     };
     const reply = claimsReply([zendeskClaim]);
@@ -840,9 +836,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     vi.setSystemTime(Date.parse("2026-10-26T09:00:00.000Z"));
     try {
       // Max takes back his handover line; he still counts on the rest.
-      await onLink({
-        action: "save",
-        ...link,
+      await interviewOf(link).save({
         version: 1,
         progress: maxSays(
           "Tickets arrive in Zendesk.",
@@ -857,9 +851,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
         async (requests) => {
           if (!changed) {
             changed = true;
-            await onLink({
-              action: "save",
-              ...link,
+            await interviewOf(link).save({
               version: 2,
               progress: maxSays(
                 "Tickets arrive in Freshdesk.",
@@ -902,9 +894,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
         ? { ...each, record: "Tickets arrive in Freshdesk." }
         : each
     );
-    await onLink({
-      action: "save",
-      ...link,
+    await interviewOf(link).save({
       version: 1,
       progress: {
         person: "completed",

@@ -19,7 +19,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
-import { interviewSecretSchema, voiceTags } from "./interview-links.ts";
+import { voiceTags } from "./interview-links.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
 /** The longest line one request may have said, so no request runs up the bill. */
@@ -107,10 +107,13 @@ export interface LiveTranscription {
 }
 
 // `POST /api/speech`: a line of the onboarding said out loud, with when
-// each word is said, so the page lights the words up as they are said. On
-// someone's interview link, with the link's secret and the session of the
-// account the interview belongs to; or for an admin signed in, with the
-// session alone.
+// each word is said, so the page lights the words up as they are said. In
+// someone's interview, with the session of the account it belongs to; or
+// for an admin signed in, with the session alone.
+
+/** A call for someone's interview: the session says whose. */
+export const interviewCallSchema = z.strictObject({});
+export type InterviewCall = z.input<typeof interviewCallSchema>;
 
 /** Where the onboarding's pages have a line said. */
 export const speechPath = "/api/speech";
@@ -124,7 +127,7 @@ export const speechPath = "/api/speech";
 export const speakers = ["stephen", "claire", "mark", "lisa", "tim"] as const;
 export type Speaker = (typeof speakers)[number];
 
-/** The most a speech request's body may hold: a line, a link and a few fields. */
+/** The most a speech request's body may hold: a line and a few fields. */
 export const speechRequestMaxBytes = 8 * 1024;
 
 /** A bracket, which would read as a direction to the voice. */
@@ -154,8 +157,8 @@ export const speechRequestSchema = z.strictObject({
   quick: z.boolean().default(false),
   /** How the line is said: one of the tones Stephen may use. */
   tone: z.enum(voiceTags).optional(),
-  /** Someone's interview link: its secret (the session says whose it is). */
-  link: z.strictObject({ secret: interviewSecretSchema }).optional(),
+  /** For someone's interview: the session says whose (`interviewCallSchema`). */
+  interview: interviewCallSchema.optional(),
   /**
    * Answered as the line is made ({@link SpeechStreamEvent}), so the page
    * plays its start while the rest is still coming: for a line someone
@@ -201,10 +204,10 @@ export const speechErrors = defineErrorFamily({
 
 // `GET /api/transcription`: what someone says, written down as they say
 // it. A WebSocket on the page's own origin, which core relays to the
-// transcription upstream. On someone's interview link, with the link's
-// secret in the first frame and the session of the account the interview
-// belongs to on the upgrade; or for any member signed in, dictating, with
-// the session the upgrade carries. The frames are described where
+// transcription upstream. In someone's interview, said so in the first
+// frame, with the session of the account it belongs to on the upgrade; or
+// for any member signed in, dictating, with the session the upgrade
+// carries. The frames are described where
 // core serves it (src/onboarding/transcription.ts).
 
 /** Where a page opens a live transcription. */
@@ -230,8 +233,8 @@ export const transcriptionStartSchema = z.strictObject({
   language: interviewLocaleSchema,
   sampleRate: z.union(transcriptionSampleRates.map((rate) => z.literal(rate))),
   previousText: z.string().max(transcriptionPreviousTextMaxChars).optional(),
-  /** Someone's interview link: its secret (the session says whose it is). */
-  link: z.strictObject({ secret: interviewSecretSchema }).optional(),
+  /** For someone's interview: the session says whose (`interviewCallSchema`). */
+  interview: interviewCallSchema.optional(),
 });
 export type TranscriptionStart = z.input<typeof transcriptionStartSchema>;
 

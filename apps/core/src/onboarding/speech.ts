@@ -1,6 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
+import { toBase64 } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
@@ -29,13 +29,12 @@ import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
 import type { SpokenKey } from "../speech-cache.ts";
 import { platformSpeech, speechModelOf, speechOf } from "../speech.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
+import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import {
-  fromOwnSite,
-  interviewCaller,
-  isNoCaller,
-  linkHolder,
-} from "./interview-caller.ts";
-import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
+  interviewHeaders,
+  interviewRefusal,
+  noCallerRefusal,
+} from "./interview-responses.ts";
 import { shownWordsOf, spokenOf } from "./spoken-lines.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
@@ -54,18 +53,19 @@ import type { Took } from "./store.ts";
 //
 // What it must not do, and what stops it:
 //
-// - Say lines for anyone: only someone's interview link, for the account
-//   it belongs to, signed in (interview-caller.ts), while it may be saved
-//   (the store's `speechOnLink`), or an admin signed in. A request from another site is refused, as no other
-//   site may spend an admin's voice.
-// - Tell the company what was said: a line on a link is said by the
+// - Say lines for anyone: only in someone's interview, for the account it
+//   belongs to, signed in (interview-caller.ts), while it may be saved
+//   (the store's `speechOnLink`), or for an admin signed in. A request
+//   from another site is refused, as no other site may spend an admin's
+//   voice.
+// - Tell the company what was said: a line in an interview is said by the
 //   system, never in anyone's name, as the interview's turns are; the
 //   onboarding's own count, which only staff read, has it by purpose.
 // - Run up the bill: a line is at most `maxSpeechChars`; a line said
 //   before is answered from the cache, for nothing (speech-cache.ts); each
-//   link and each admin has seconds of voice a day (`voiceBudgets`); the
-//   router limits the endpoint per address, the store counts calls per
-//   link, and the gateway's budgets hold too.
+//   interview and each admin has seconds of voice a day (`voiceBudgets`);
+//   the router limits the endpoint per address, the store counts calls per
+//   interview, and the gateway's budgets hold too.
 // - Say a line in a tone Stephen may not use: the only direction a line
 //   takes is one of `voiceTags`, none of them sad, and a line with a
 //   bracket of its own is refused, so no direction is slipped in.
@@ -74,7 +74,7 @@ import type { Took } from "./store.ts";
 const purpose = "onboarding.speech";
 
 /**
- * Seconds of voice a day: on someone's link, more than an interview of an
+ * Seconds of voice a day: in someone's interview, more than one of an
  * hour has Stephen say; for an admin, enough to hear the onboarding's
  * pages over and over. A line said before costs none of them.
  */
@@ -94,7 +94,7 @@ interface Listener {
 /** An answer of this endpoint: never a referrer, never kept by a browser. */
 const answered = (body: string): Response =>
   new Response(body, {
-    headers: { ...linkHeaders, "content-type": "application/json" },
+    headers: { ...interviewHeaders, "content-type": "application/json" },
   });
 
 const refused = (
@@ -103,7 +103,7 @@ const refused = (
   requestId: string
 ): Response => {
   const response = errorResponse(status, error, requestId);
-  for (const [name, value] of Object.entries(linkHeaders)) {
+  for (const [name, value] of Object.entries(interviewHeaders)) {
     response.headers.set(name, value);
   }
   return response;
@@ -158,38 +158,29 @@ const requestOf = async (request: Request) => {
 type Asked = NonNullable<Awaited<ReturnType<typeof requestOf>>>;
 
 /**
- * Whom a line on someone's link is for, or why their link refuses it. The
- * store notes the line's cache key (`stored`) in the same call that finds
- * the link open, so no erasure lands between them (`speechOnLink`).
+ * Whom a line in someone's interview is for, or why their interview
+ * refuses it. The store notes the line's cache key (`stored`) in the same
+ * call that finds it open, so no erasure lands between them
+ * (`speechOnLink`).
  */
-const onLink = async (
+const inInterview = async (
   request: Request,
   env: Env,
-  link: NonNullable<Asked["link"]>,
   stored: string,
   requestId: string
 ): Promise<Listener | Response> => {
-  // The session names whose interview it may be, or, where its secret
-  // alone opens it, the link (interview-caller.ts).
-  const asking = await interviewCaller(env, request.headers, {
-    allowLinkOpen: true,
-  });
-  if (isNoCaller(asking)) {
+  // The session names whose interview it is (interview-caller.ts).
+  const asking = await interviewCaller(env, request.headers);
+  if (typeof asking === "string") {
     return noCallerRefusal(asking, requestId);
   }
-  const secretMark = await sha256Hex(link.secret);
   const found = await onboardingStore(env).speechOnLink(
-    secretMark,
-    linkHolder(asking, secretMark).account,
+    asking.account,
     stored,
     voiceBudgets.link
   );
   if (!found.ok) {
-    if (found.code === "interview.link_invalid") {
-      // Never the secret: only that one opened nothing.
-      log.warn("interview.link_invalid", { requestId });
-    }
-    return linkRefusal(found.code, requestId);
+    return interviewRefusal(found.code, requestId);
   }
   return {
     ...found.value,
@@ -330,7 +321,7 @@ const eventLine = (event: SpeechStreamEvent): Uint8Array =>
   encoder.encode(`${JSON.stringify(event)}\n`);
 
 /** What an answer made as it is said is sent with. */
-const streamHeaders = { ...linkHeaders, "content-type": speechStreamMime };
+const streamHeaders = { ...interviewHeaders, "content-type": speechStreamMime };
 
 /** A line kept before, answered as one made now would be: all its audio at once, then its words. */
 const keptStreamed = (kept: string): Response => {
@@ -357,7 +348,7 @@ const say = async ({
   requestId,
 }: Said): Promise<Response> => {
   // Each audience has its own voices (platform-ai.ts).
-  const audience = asked.link === undefined ? "onboarding" : "interview";
+  const audience = asked.interview === undefined ? "onboarding" : "interview";
   const speech = speechOf(audience);
   const model = speechModelOf(audience);
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
@@ -413,7 +404,7 @@ const say = async ({
   return streamed ? keptStreamed(body) : answered(body);
 };
 
-/** `POST /api/speech`: a line said, for someone's interview link or an admin. */
+/** `POST /api/speech`: a line said, in someone's interview or for an admin. */
 export const speechResponse = async (
   request: Request,
   env: Env,
@@ -436,9 +427,9 @@ export const speechResponse = async (
   // story at a time (GRA-1897).
   const stored = await storedKeyOf(asked.text);
   const listener =
-    asked.link === undefined
+    asked.interview === undefined
       ? await forAdmin(request, env, stored, requestId)
-      : await onLink(request, env, asked.link, stored, requestId);
+      : await inInterview(request, env, stored, requestId);
   if (listener instanceof Response) {
     return listener;
   }

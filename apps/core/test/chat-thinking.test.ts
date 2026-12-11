@@ -12,7 +12,11 @@ import type { ShownBody } from "../src/chat-messages.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
+import {
+  answering,
+  eachAloneInTheStore,
+  interviewOf,
+} from "./interview-link.ts";
 import type { Answer } from "./model-provider.ts";
 import {
   intake,
@@ -411,7 +415,7 @@ describe("show_thinking in a chat", slow, () => {
   it("refuses a statement once fewer than five of the people behind it still agree", async () => {
     const ids = await teamInTheBrain();
     const before = await askedWithBrain(ids);
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     const { chats } = await askedWithBrain(
       ids,
       thinks({

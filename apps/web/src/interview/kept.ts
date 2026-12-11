@@ -4,11 +4,11 @@ import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
 import { reportError } from "../error-reports.ts";
-import { approveFacts, isRefused, saveProgress } from "./api.ts";
+import { approveFacts, farewell, isRefused, saveProgress } from "./api.ts";
 import { freshProgress } from "./progress.ts";
 
 // Someone's interview as this page holds it, kept in core after every
-// change (`/api/interview`, action `save`): shortly after it, one save at a
+// change (`InterviewApi.save`): shortly after it, one save at a
 // time, each of the version it goes on from. So "Stop for now", a reload,
 // another tab or a closed window all carry on where it was. A copy that
 // went stale (another tab saved meanwhile) takes the one core kept, and
@@ -30,7 +30,6 @@ export type SaveState =
   | { state: "refused"; message: string };
 
 interface Kept {
-  secret: string;
   /** Whose interview it is: their own work, or a lead's about their team. */
   kind: InterviewKind;
   version: number;
@@ -162,9 +161,8 @@ const heldForNotice = (mine: Kept, message: string): void => {
 export const progressNow = (): InterviewProgress =>
   kept?.progress ?? freshProgress;
 
-/** The link this page holds, while it holds one. */
-export const linkNow = (): { secret: string } | null =>
-  kept === null ? null : { secret: kept.secret };
+/** Whether the page holds an interview. */
+export const isHeld = (): boolean => kept !== null;
 
 /** The page as the next save names it (`page`): its next count. */
 const nextSave = (mine: Kept): { id: string; save: number } => {
@@ -197,8 +195,6 @@ const saveOnce = async (mine: Kept): Promise<void> => {
   const sent = mine.progress;
   const { stay } = mine;
   const answer = await saveProgress({
-    action: "save",
-    secret: mine.secret,
     version: mine.version,
     progress: sent,
     page: nextSave(mine),
@@ -207,9 +203,7 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     return;
   }
   if (isRefused(answer)) {
-    const passing =
-      answer.status === 0 || answer.status === 429 || answer.status >= 500;
-    if (passing) {
+    if (answer.why !== "refused") {
       // It waits here and is tried again, and the screen says so.
       mine.dirty = true;
       mine.failed += 1;
@@ -285,14 +279,12 @@ const approveOnce = async (mine: Kept): Promise<void> => {
     settled();
     return;
   }
-  const answer = await approveFacts(mine.secret, facts);
+  const answer = await approveFacts(facts);
   if (kept !== mine || mine.gone || mine.stay !== stay) {
     return;
   }
   if (isRefused(answer)) {
-    const passing =
-      answer.status === 0 || answer.status === 429 || answer.status >= 500;
-    if (passing) {
+    if (answer.why !== "refused") {
       mine.failed += 1;
       setSaveState({ state: "retrying" });
       scheduleSave(mine, retryAfter(mine.failed));
@@ -448,8 +440,8 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 /**
  * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
  * not kept yet, or a save on its way that may be cut off with it, goes
- * now in one farewell, kept alive, as the page's next save from the
- * version it knows. Then the page is away: no save is sent and no answer
+ * now in its farewell, kept alive by the browser (api.ts `farewell`), as
+ * the page's next save from the version it knows. Then the page is away: no save is sent and no answer
  * taken, of the farewell or of any save before it, until it is back
  * (`comeBack`). Nothing goes while they are to read what the interview
  * says now: core would refuse it.
@@ -484,16 +476,13 @@ const leave = (): void => {
   mine.away = true;
   mine.stay += 1;
   mine.again = false;
-  void saveProgress(
-    {
-      action: "save",
-      secret: mine.secret,
+  farewell({
+    save: {
       version: mine.version,
       progress: mine.progress,
       page: nextSave(mine),
     },
-    { keepalive: true }
-  );
+  });
 };
 
 /**
@@ -533,14 +522,12 @@ const onHidden = (): void => {
   }
 };
 
-/** The interview core holds for this link, from now on held here. */
+/** The interview core holds for whoever is signed in, from now on held here. */
 export const holdInterview = ({
-  secret,
   kind,
   version,
   progress,
 }: {
-  secret: string;
   kind: InterviewKind;
   version: number;
   progress: InterviewProgress | null;
@@ -550,7 +537,6 @@ export const holdInterview = ({
   }
   window.clearTimeout(showingSaving);
   kept = {
-    secret,
     kind,
     version,
     progress: progress ?? freshProgress,

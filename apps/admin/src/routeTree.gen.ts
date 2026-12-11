@@ -32,6 +32,10 @@ import { Route as OrganizationsClientIdStepsRouteImport } from './routes/organiz
 import { Route as OrganizationsClientIdWorkflowsRouteImport } from './routes/organizations/$clientId/workflows'
 import { Route as PlatformReleasesIndexRouteImport } from './routes/platform/releases/index'
 import { Route as PlatformReleasesReleaseIdRouteImport } from './routes/platform/releases/$releaseId'
+import { Route as OrganizationsClientIdInterviewsIndexRouteImport } from './routes/organizations/$clientId/interviews/index'
+import { Route as OrganizationsClientIdInterviewsPeopleRouteImport } from './routes/organizations/$clientId/interviews/people'
+import { Route as OrganizationsClientIdInterviewsSetupRouteImport } from './routes/organizations/$clientId/interviews/setup'
+import { Route as OrganizationsClientIdInterviewsStephenRouteImport } from './routes/organizations/$clientId/interviews/stephen'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -161,6 +165,30 @@ const PlatformReleasesReleaseIdRoute =
     path: '/platform/releases/$releaseId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const OrganizationsClientIdInterviewsIndexRoute =
+  OrganizationsClientIdInterviewsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => OrganizationsClientIdInterviewsRoute,
+  } as any)
+const OrganizationsClientIdInterviewsPeopleRoute =
+  OrganizationsClientIdInterviewsPeopleRouteImport.update({
+    id: '/people',
+    path: '/people',
+    getParentRoute: () => OrganizationsClientIdInterviewsRoute,
+  } as any)
+const OrganizationsClientIdInterviewsSetupRoute =
+  OrganizationsClientIdInterviewsSetupRouteImport.update({
+    id: '/setup',
+    path: '/setup',
+    getParentRoute: () => OrganizationsClientIdInterviewsRoute,
+  } as any)
+const OrganizationsClientIdInterviewsStephenRoute =
+  OrganizationsClientIdInterviewsStephenRouteImport.update({
+    id: '/stephen',
+    path: '/stephen',
+    getParentRoute: () => OrganizationsClientIdInterviewsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -177,7 +205,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$clientId/connectors': typeof OrganizationsClientIdConnectorsRoute
   '/organizations/$clientId/details': typeof OrganizationsClientIdDetailsRoute
   '/organizations/$clientId/hours': typeof OrganizationsClientIdHoursRoute
-  '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRoute
+  '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRouteWithChildren
   '/organizations/$clientId/log': typeof OrganizationsClientIdLogRoute
   '/organizations/$clientId/monitoring': typeof OrganizationsClientIdMonitoringRoute
   '/organizations/$clientId/setup': typeof OrganizationsClientIdSetupRoute
@@ -186,6 +214,10 @@ export interface FileRoutesByFullPath {
   '/platform/releases/$releaseId': typeof PlatformReleasesReleaseIdRoute
   '/organizations/$clientId/': typeof OrganizationsClientIdIndexRoute
   '/platform/releases/': typeof PlatformReleasesIndexRoute
+  '/organizations/$clientId/interviews/people': typeof OrganizationsClientIdInterviewsPeopleRoute
+  '/organizations/$clientId/interviews/setup': typeof OrganizationsClientIdInterviewsSetupRoute
+  '/organizations/$clientId/interviews/stephen': typeof OrganizationsClientIdInterviewsStephenRoute
+  '/organizations/$clientId/interviews/': typeof OrganizationsClientIdInterviewsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -201,7 +233,6 @@ export interface FileRoutesByTo {
   '/organizations/$clientId/connectors': typeof OrganizationsClientIdConnectorsRoute
   '/organizations/$clientId/details': typeof OrganizationsClientIdDetailsRoute
   '/organizations/$clientId/hours': typeof OrganizationsClientIdHoursRoute
-  '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRoute
   '/organizations/$clientId/log': typeof OrganizationsClientIdLogRoute
   '/organizations/$clientId/monitoring': typeof OrganizationsClientIdMonitoringRoute
   '/organizations/$clientId/setup': typeof OrganizationsClientIdSetupRoute
@@ -210,6 +241,10 @@ export interface FileRoutesByTo {
   '/platform/releases/$releaseId': typeof PlatformReleasesReleaseIdRoute
   '/organizations/$clientId': typeof OrganizationsClientIdIndexRoute
   '/platform/releases': typeof PlatformReleasesIndexRoute
+  '/organizations/$clientId/interviews/people': typeof OrganizationsClientIdInterviewsPeopleRoute
+  '/organizations/$clientId/interviews/setup': typeof OrganizationsClientIdInterviewsSetupRoute
+  '/organizations/$clientId/interviews/stephen': typeof OrganizationsClientIdInterviewsStephenRoute
+  '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -227,7 +262,7 @@ export interface FileRoutesById {
   '/organizations/$clientId/connectors': typeof OrganizationsClientIdConnectorsRoute
   '/organizations/$clientId/details': typeof OrganizationsClientIdDetailsRoute
   '/organizations/$clientId/hours': typeof OrganizationsClientIdHoursRoute
-  '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRoute
+  '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRouteWithChildren
   '/organizations/$clientId/log': typeof OrganizationsClientIdLogRoute
   '/organizations/$clientId/monitoring': typeof OrganizationsClientIdMonitoringRoute
   '/organizations/$clientId/setup': typeof OrganizationsClientIdSetupRoute
@@ -236,6 +271,10 @@ export interface FileRoutesById {
   '/platform/releases/$releaseId': typeof PlatformReleasesReleaseIdRoute
   '/organizations/$clientId/': typeof OrganizationsClientIdIndexRoute
   '/platform/releases/': typeof PlatformReleasesIndexRoute
+  '/organizations/$clientId/interviews/people': typeof OrganizationsClientIdInterviewsPeopleRoute
+  '/organizations/$clientId/interviews/setup': typeof OrganizationsClientIdInterviewsSetupRoute
+  '/organizations/$clientId/interviews/stephen': typeof OrganizationsClientIdInterviewsStephenRoute
+  '/organizations/$clientId/interviews/': typeof OrganizationsClientIdInterviewsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -263,6 +302,10 @@ export interface FileRouteTypes {
     | '/platform/releases/$releaseId'
     | '/organizations/$clientId/'
     | '/platform/releases/'
+    | '/organizations/$clientId/interviews/people'
+    | '/organizations/$clientId/interviews/setup'
+    | '/organizations/$clientId/interviews/stephen'
+    | '/organizations/$clientId/interviews/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -278,7 +321,6 @@ export interface FileRouteTypes {
     | '/organizations/$clientId/connectors'
     | '/organizations/$clientId/details'
     | '/organizations/$clientId/hours'
-    | '/organizations/$clientId/interviews'
     | '/organizations/$clientId/log'
     | '/organizations/$clientId/monitoring'
     | '/organizations/$clientId/setup'
@@ -287,6 +329,10 @@ export interface FileRouteTypes {
     | '/platform/releases/$releaseId'
     | '/organizations/$clientId'
     | '/platform/releases'
+    | '/organizations/$clientId/interviews/people'
+    | '/organizations/$clientId/interviews/setup'
+    | '/organizations/$clientId/interviews/stephen'
+    | '/organizations/$clientId/interviews'
   id:
     | '__root__'
     | '/'
@@ -312,6 +358,10 @@ export interface FileRouteTypes {
     | '/platform/releases/$releaseId'
     | '/organizations/$clientId/'
     | '/platform/releases/'
+    | '/organizations/$clientId/interviews/people'
+    | '/organizations/$clientId/interviews/setup'
+    | '/organizations/$clientId/interviews/stephen'
+    | '/organizations/$clientId/interviews/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -491,8 +541,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformReleasesReleaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/organizations/$clientId/interviews/': {
+      id: '/organizations/$clientId/interviews/'
+      path: '/'
+      fullPath: '/organizations/$clientId/interviews/'
+      preLoaderRoute: typeof OrganizationsClientIdInterviewsIndexRouteImport
+      parentRoute: typeof OrganizationsClientIdInterviewsRoute
+    }
+    '/organizations/$clientId/interviews/people': {
+      id: '/organizations/$clientId/interviews/people'
+      path: '/people'
+      fullPath: '/organizations/$clientId/interviews/people'
+      preLoaderRoute: typeof OrganizationsClientIdInterviewsPeopleRouteImport
+      parentRoute: typeof OrganizationsClientIdInterviewsRoute
+    }
+    '/organizations/$clientId/interviews/setup': {
+      id: '/organizations/$clientId/interviews/setup'
+      path: '/setup'
+      fullPath: '/organizations/$clientId/interviews/setup'
+      preLoaderRoute: typeof OrganizationsClientIdInterviewsSetupRouteImport
+      parentRoute: typeof OrganizationsClientIdInterviewsRoute
+    }
+    '/organizations/$clientId/interviews/stephen': {
+      id: '/organizations/$clientId/interviews/stephen'
+      path: '/stephen'
+      fullPath: '/organizations/$clientId/interviews/stephen'
+      preLoaderRoute: typeof OrganizationsClientIdInterviewsStephenRouteImport
+      parentRoute: typeof OrganizationsClientIdInterviewsRoute
+    }
   }
 }
+
+interface OrganizationsClientIdInterviewsRouteChildren {
+  OrganizationsClientIdInterviewsPeopleRoute: typeof OrganizationsClientIdInterviewsPeopleRoute
+  OrganizationsClientIdInterviewsSetupRoute: typeof OrganizationsClientIdInterviewsSetupRoute
+  OrganizationsClientIdInterviewsStephenRoute: typeof OrganizationsClientIdInterviewsStephenRoute
+  OrganizationsClientIdInterviewsIndexRoute: typeof OrganizationsClientIdInterviewsIndexRoute
+}
+
+const OrganizationsClientIdInterviewsRouteChildren: OrganizationsClientIdInterviewsRouteChildren =
+  {
+    OrganizationsClientIdInterviewsPeopleRoute:
+      OrganizationsClientIdInterviewsPeopleRoute,
+    OrganizationsClientIdInterviewsSetupRoute:
+      OrganizationsClientIdInterviewsSetupRoute,
+    OrganizationsClientIdInterviewsStephenRoute:
+      OrganizationsClientIdInterviewsStephenRoute,
+    OrganizationsClientIdInterviewsIndexRoute:
+      OrganizationsClientIdInterviewsIndexRoute,
+  }
+
+const OrganizationsClientIdInterviewsRouteWithChildren =
+  OrganizationsClientIdInterviewsRoute._addFileChildren(
+    OrganizationsClientIdInterviewsRouteChildren,
+  )
 
 interface OrganizationsClientIdRouteChildren {
   OrganizationsClientIdAiUseRoute: typeof OrganizationsClientIdAiUseRoute
@@ -500,7 +602,7 @@ interface OrganizationsClientIdRouteChildren {
   OrganizationsClientIdConnectorsRoute: typeof OrganizationsClientIdConnectorsRoute
   OrganizationsClientIdDetailsRoute: typeof OrganizationsClientIdDetailsRoute
   OrganizationsClientIdHoursRoute: typeof OrganizationsClientIdHoursRoute
-  OrganizationsClientIdInterviewsRoute: typeof OrganizationsClientIdInterviewsRoute
+  OrganizationsClientIdInterviewsRoute: typeof OrganizationsClientIdInterviewsRouteWithChildren
   OrganizationsClientIdLogRoute: typeof OrganizationsClientIdLogRoute
   OrganizationsClientIdMonitoringRoute: typeof OrganizationsClientIdMonitoringRoute
   OrganizationsClientIdSetupRoute: typeof OrganizationsClientIdSetupRoute
@@ -515,7 +617,8 @@ const OrganizationsClientIdRouteChildren: OrganizationsClientIdRouteChildren = {
   OrganizationsClientIdConnectorsRoute: OrganizationsClientIdConnectorsRoute,
   OrganizationsClientIdDetailsRoute: OrganizationsClientIdDetailsRoute,
   OrganizationsClientIdHoursRoute: OrganizationsClientIdHoursRoute,
-  OrganizationsClientIdInterviewsRoute: OrganizationsClientIdInterviewsRoute,
+  OrganizationsClientIdInterviewsRoute:
+    OrganizationsClientIdInterviewsRouteWithChildren,
   OrganizationsClientIdLogRoute: OrganizationsClientIdLogRoute,
   OrganizationsClientIdMonitoringRoute: OrganizationsClientIdMonitoringRoute,
   OrganizationsClientIdSetupRoute: OrganizationsClientIdSetupRoute,

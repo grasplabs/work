@@ -72,9 +72,9 @@ describe("an organization's interviews", () => {
     lastDay.setUTCDate(lastDay.getUTCDate() + 13);
 
     const teams = await page(base);
-    const people = await page(`${base}?tab=people`);
-    const interviewers = await page(`${base}?tab=interviewers`);
-    const setup = await page(`${base}?tab=setup`);
+    const people = await page(`${base}/people`);
+    const interviewers = await page(`${base}/stephen`);
+    const setup = await page(`${base}/setup`);
     const pages = [teams, people, interviewers, setup];
 
     expect({
@@ -147,7 +147,7 @@ describe("an organization's interviews", () => {
     const base = `/organizations/${acme.clientId}/interviews`;
 
     const teams = await page(base);
-    const interviewers = await page(`${base}?tab=interviewers`);
+    const interviewers = await page(`${base}/stephen`);
 
     expect([
       teams.html.includes(
@@ -169,7 +169,7 @@ describe("an organization's interviews", () => {
     };
 
     const { html } = await page(
-      `/organizations/${acme.clientId}/interviews?tab=interviewers`
+      `/organizations/${acme.clientId}/interviews/stephen`
     );
     /** The figure labelled `label`: its words, its label first. */
     const figureOf = (label: string) =>

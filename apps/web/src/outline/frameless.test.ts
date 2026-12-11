@@ -101,7 +101,8 @@ describe("the pages that show the app's empty frame first", () => {
     const addresses = [
       "/Sign-In/",
       "/SETUP",
-      "/interview//",
+      "/Interviews//",
+      "/interviews/no/such/page",
       "/apps/abc/Full",
       "/apps/abc/draft/some/where/",
       // An App called "full": its settings are in the frame.
@@ -115,7 +116,8 @@ describe("the pages that show the app's empty frame first", () => {
     ).toStrictEqual({
       "/Sign-In/": true,
       "/SETUP": true,
-      "/interview//": true,
+      "/Interviews//": true,
+      "/interviews/no/such/page": true,
       "/apps/abc/Full": true,
       "/apps/abc/draft/some/where/": true,
       "/apps/full/settings": false,

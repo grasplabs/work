@@ -4,7 +4,6 @@
 
 import { platformHostOf } from "./ai-providers.ts";
 import type { AiProviderId } from "./ai-providers.ts";
-import { interviewPagePath } from "./interview-links.ts";
 
 /** A policy of `directives`, each a name and its sources. */
 export const policy = (directives: Record<string, string>): string =>
@@ -111,8 +110,8 @@ const interviewVoiceEuSources = [
  * conversation's hosts, where the deployment's `usual` providers
  * (`usualHostProviders`) send ElevenLabs. Only that page connects to
  * them; it loads its own route tree from its address alone (the web's
- * boot-path.ts), so no other page of the app becomes it without loading
- * again under this policy.
+ * lean-pages.ts `routesAt`, by `pageAt`), so no other page of the app
+ * becomes it without loading again under this policy.
  */
 export const interviewDirectives = (
   origin: string,
@@ -126,10 +125,3 @@ export const interviewDirectives = (
       : interviewVoiceSources),
   ].join(" "),
 });
-
-/**
- * Whether `pathname` is the interview page's, as the web's boot-path.ts
- * reads it: whatever its case, with or without a trailing slash.
- */
-export const isInterviewPagePath = (pathname: string): boolean =>
-  pathname.toLowerCase().replace(/\/+$/u, "") === interviewPagePath;

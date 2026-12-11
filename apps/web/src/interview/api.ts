@@ -1,48 +1,56 @@
 import {
-  errorPayloadSchema,
-  requestIdOf,
-  withReference,
-} from "@grasp-os/shared/errors";
-import { requestIdHeader } from "@grasp-os/shared/http";
-import {
   hearAnswerSchema,
   hearSecondsMax,
   interviewHearPath,
 } from "@grasp-os/shared/interview-hear";
 import type { HearFields } from "@grasp-os/shared/interview-hear";
 import {
-  interviewApiPath,
-  interviewProgressSchema,
-  participationNotice,
-} from "@grasp-os/shared/interview-links";
+  interviewLeaveMaxBytes,
+  interviewLeavePath,
+} from "@grasp-os/shared/interview-leave";
+import type { InterviewLeave } from "@grasp-os/shared/interview-leave";
+import { participationNotice } from "@grasp-os/shared/interview-links";
 import type {
   ApprovedFact,
-  InterviewRequest,
+  InterviewApproval,
+  InterviewDeleted,
+  InterviewFeedback,
+  InterviewLater,
+  InterviewParticipation,
+  InterviewSave,
+  InterviewSaved,
+  InterviewSession,
+  InterviewWithdrawal,
 } from "@grasp-os/shared/interview-links";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import type {
-  InterviewVoiceRequest,
+  VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
-import { interviewKindSchema } from "@grasp-os/shared/onboarding";
+import type { CoreApi } from "@grasp-os/shared/rpc";
+import type { InterviewCall } from "@grasp-os/shared/voice";
 import { t } from "@lingui/core/macro";
-import { z } from "zod";
+import type { RpcStub } from "capnweb";
 
-import { forgetTyped } from "../core-connection.ts";
-import { codeText } from "../error-words.ts";
-import { takeKeptWhileSigningIn } from "./signing-in.ts";
+import type { CoreConnection } from "../core-connection.ts";
+import { withTimeout } from "../core.ts";
+import { codeOf, failureText } from "../error-words.ts";
 
-// The interview's page talks to core over its link's endpoints only
-// (`/api/interview`, `/voice`, `/story`), with the link's secret in each
-// body and the session of the company's sign-in in its cookie, which core
-// reads on these endpoints alone (GRA-1790): the interview opens only for
-// the account it belongs to. Nothing it is answered is taken on trust:
-// each answer is checked against the shape core promises.
+// The interview's page talks to core over the tab's connection, as every
+// page does: core's `interview()` (core's onboarding/interview-rpc.ts),
+// which reads the session in the connection's cookie on each call and
+// opens only the interview sent to that account (GRA-1790). As the page
+// goes, its farewell goes kept alive by the browser instead (`farewell`),
+// as the connection is not.
 
-/** What a call that didn't work tells: its HTTP status (0 when nothing came back), core's code, and words for people. */
+/** What a call that didn't work tells: why, core's code, and words for people. */
 export interface Refused {
   refused: true;
-  status: number;
+  /**
+   * No answer from core (`offline`), core busy or failing for a moment
+   * (`busy`): both pass, and are asked again. Anything else is core's
+   * answer (`refused`).
+   */
+  why: "offline" | "busy" | "refused";
   code: string | null;
   message: string;
 }
@@ -50,287 +58,258 @@ export interface Refused {
 export const isRefused = (value: unknown): value is Refused =>
   typeof value === "object" && value !== null && "refused" in value;
 
-const sessionSchema = z.object({
-  state: z.literal("open"),
-  name: z.string(),
-  team: z.string(),
-  lead: z.string().nullable(),
-  kind: interviewKindSchema,
-  company: z.string().optional(),
-  closes: z.string(),
-  closed: z.boolean(),
-  reminds: z.boolean(),
-  readOnly: z.boolean(),
-  progress: interviewProgressSchema.nullable(),
-  feedback: z.string().nullable(),
-  version: z.int().min(0),
-  withdrawn: z.boolean(),
-  removing: z.boolean(),
-});
-export type OpenSession = z.output<typeof sessionSchema>;
+/** Core's interview, as the page holds it. */
+type InterviewStub = Awaited<ReturnType<RpcStub<CoreApi>["interview"]>>;
 
-const savedSchema = z.union([
-  z.object({ saved: z.literal(true), version: z.int().min(0) }),
-  z.object({
-    saved: z.literal(false),
-    version: z.int().min(0),
-    progress: interviewProgressSchema.nullable(),
-  }),
-]);
-export type SaveAnswer = z.output<typeof savedSchema>;
+/** The interview core gave the page on one of its connections (`api`). */
+interface Opened {
+  api: RpcStub<CoreApi>;
+  interview: Promise<InterviewStub>;
+}
 
-const deletedSchema = z.object({
-  deleted: z.literal(true),
-  // What the Brain kept of it is still being removed.
-  removing: z.literal(true).optional(),
-});
+/** Where the page's calls go: core's connection. */
+interface Reach {
+  core: CoreConnection;
+  /** The interview on the connection core gave the page last, asked for once on it. */
+  opened: Opened | undefined;
+}
 
-const participationSchema = z.object({ notice: z.int(), at: z.string() });
+let reach: Reach | null = null;
 
-const approvalSchema = z.union([
-  z.object({
-    approved: z.literal(true),
-    receipt: z.string(),
-    at: z.string(),
-  }),
-  z.object({
-    approved: z.literal(false),
-    version: z.int().min(0),
-    progress: interviewProgressSchema.nullable(),
-  }),
-]);
-export type ApprovalAnswer = z.output<typeof approvalSchema>;
+/** Lets go of the interview `opened` holds, once it came. */
+const release = async (opened: Opened | undefined): Promise<void> => {
+  try {
+    const interview = await opened?.interview;
+    interview?.[Symbol.dispose]();
+  } catch {
+    // It never came: there is nothing to let go of.
+  }
+};
 
-const withdrawnSchema = z.object({
-  withdrawn: z.literal(true),
-  at: z.string(),
-  // What the Brain kept of it is still being removed.
-  removing: z.literal(true).optional(),
-});
+/** From now on, the page's calls go to the interview on `core`. */
+export const reachInterview = (core: CoreConnection): void => {
+  void release(reach?.opened);
+  reach = { core, opened: undefined };
+};
+
+/** The page left the interview: nothing more goes to it. */
+export const leaveInterview = (): void => {
+  void release(reach?.opened);
+  reach = null;
+};
+
+/**
+ * The interview on `api`, the connection core has now: asked for once on
+ * it, the one on a connection before let go of, and asked again once
+ * asking failed.
+ */
+const interviewOn = async (
+  here: Reach,
+  api: RpcStub<CoreApi>
+): Promise<InterviewStub> => {
+  if (here.opened?.api !== api) {
+    void release(here.opened);
+    const asking = async (): Promise<InterviewStub> => {
+      try {
+        return await api.interview();
+      } catch (error) {
+        // Asked again on the next call.
+        if (here.opened?.api === api) {
+          here.opened = undefined;
+        }
+        throw error;
+      }
+    };
+    here.opened = { api, interview: asking() };
+  }
+  return await here.opened.interview;
+};
+
+/**
+ * What a line said, or heard, in the interview carries for core to know
+ * it is (`interviewCallSchema`); none outside one.
+ */
+export const interviewCall = (): InterviewCall | null =>
+  reach === null ? null : {};
 
 /** How long a call to keep or open may take. */
 const callTimeoutMs = 30_000;
 
-/** Nothing came back: most likely their connection. */
-const unreachable = (): Refused => ({
+/** Core's codes for what passes by itself: too much at once, or busy for a moment. */
+const busyCodes: ReadonlySet<string> = new Set([
+  "internal.unexpected",
+  "request.rate_limited",
+  "request.timeout",
+  "interview.limited",
+  "interview.voice_busy",
+  "interview.voice_closing",
+  "interview.voice_not_started",
+]);
+
+/**
+ * What a call failing with `error` tells. Everything core says carries a
+ * code; a call without one never reached it, or no answer came.
+ */
+const refusalOf = (error: unknown): Refused => {
+  const code = codeOf(error);
+  if (code === undefined) {
+    return {
+      refused: true,
+      why: "offline",
+      code: null,
+      message: t({
+        message: "Grasp can't be reached right now. Try again in a moment.",
+        context: "the interview",
+      }),
+    };
+  }
+  return {
+    refused: true,
+    why: busyCodes.has(code) ? "busy" : "refused",
+    code,
+    message: failureText(error),
+  };
+};
+
+/** Returned when a call lands after the page left the interview. */
+const leftRefusal = (): Refused => ({
   refused: true,
-  status: 0,
+  why: "refused",
   code: null,
   message: t({
-    message: "Grasp can't be reached right now. Try again in a moment.",
+    message: "This page left the interview. Load it again to go on.",
     context: "the interview",
   }),
 });
 
-/** Why a live conversation's request went wrong, as core says it, with a code where the page acts on it (core's onboarding/voice.ts). */
-const voiceFailureSchema = z.object({
-  error: z.string().min(1),
-  code: z.string().min(1).optional(),
-});
-
-/** A refusal as core sent it, with its reference. */
-const refusalOf = async (response: Response): Promise<Refused> => {
-  let payload: unknown = null;
-  try {
-    payload = await response.json();
-  } catch {
-    // No body to read: the status says enough.
-  }
-  const parsed = errorPayloadSchema.safeParse(payload);
-  const voice = voiceFailureSchema.safeParse(payload);
-  let said = t`Grasp couldn't do this just now. Try again in a moment.`;
-  if (parsed.success) {
-    said = codeText(parsed.data.code, parsed.data.message);
-  } else if (voice.success) {
-    said = codeText(voice.data.code ?? null, voice.data.error);
-  }
-  return {
-    refused: true,
-    status: response.status,
-    code: parsed.success
-      ? parsed.data.code
-      : ((voice.success ? voice.data.code : undefined) ?? null),
-    message: withReference(
-      said,
-      requestIdOf(payload) ?? response.headers.get(requestIdHeader) ?? undefined
-    ),
-  };
-};
-
-/** The largest body sent kept alive: under the 64 KiB browsers allow all kept-alive requests together. */
-const keepaliveMaxBytes = 60_000;
-
-/** One POST with a JSON body, its answer read with `schema`; a 409 is an answer too. */
-const posted = async <T>(
-  path: string,
-  body: unknown,
-  schema: z.ZodType<T>,
-  { keepalive = false }: { keepalive?: boolean } = {}
+/**
+ * `call` on the interview, on the connection core has now: its answer, or
+ * why not; refused once the page left the interview (`leaveInterview`).
+ */
+const called = async <T>(
+  call: (interview: InterviewStub) => Promise<T>
 ): Promise<T | Refused> => {
-  const sent = JSON.stringify(body);
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: sent,
-      // Browsers refuse a kept-alive request past 64 KiB, at once and
-      // without a word: a long interview's save would never go. One that
-      // big goes as a plain request, which may still land before the page goes.
-      keepalive:
-        keepalive &&
-        new TextEncoder().encode(sent).byteLength <= keepaliveMaxBytes,
-      signal: AbortSignal.timeout(callTimeoutMs),
-    });
-  } catch {
-    return unreachable();
-  }
-  if (!response.ok && response.status !== 409) {
-    return await refusalOf(response);
-  }
-  if (response.status === 409) {
-    // A 409 is the copy kept, or a refusal with its code (a notice that
-    // changed): the refusal is told as it is, never tried again.
-    const refusal = await refusalOf(response.clone());
-    if (refusal.code !== null) {
-      return refusal;
-    }
+  const here = reach;
+  if (here === null) {
+    return leftRefusal();
   }
   try {
-    const parsed = schema.safeParse(await response.json());
-    if (parsed.success) {
-      return parsed.data;
+    const api = await here.core.api();
+    if (reach !== here) {
+      return leftRefusal();
     }
-  } catch {
-    // Read below as a failure on our side.
+    const interview = await interviewOn(here, api);
+    if (reach !== here) {
+      return leftRefusal();
+    }
+    return await withTimeout(call(interview), callTimeoutMs);
+  } catch (error) {
+    return refusalOf(error);
   }
-  return {
-    refused: true,
-    status: 502,
-    code: null,
-    message: t`Grasp couldn't do this just now. Try again in a moment.`,
-  };
 };
 
-/** Opens the link for whoever is signed in: their interview, or why not. */
-export const openSession = async (
-  secret: string
-): Promise<OpenSession | Refused> =>
-  await posted(
-    interviewApiPath,
-    { action: "session", secret } satisfies InterviewRequest,
-    sessionSchema
-  );
+/** Opens their interview for whoever is signed in, or says why not. */
+export const openInterview = async (): Promise<InterviewSession | Refused> =>
+  await called(async (interview) => await interview.open());
 
-/** Keeps where the interview stands, as of `version`. */
+/** Keeps where the interview stands, as of `save.version`. */
 export const saveProgress = async (
-  request: Extract<InterviewRequest, { action: "save" }>,
-  { keepalive = false }: { keepalive?: boolean } = {}
-): Promise<SaveAnswer | Refused> =>
-  await posted(interviewApiPath, request, savedSchema, { keepalive });
+  save: InterviewSave
+): Promise<InterviewSaved | Refused> =>
+  await called(async (interview) => await interview.save(save));
 
-/** Deletes everything said on the link. */
-export const deleteInterview = async (
-  secret: string
-): Promise<z.output<typeof deletedSchema> | Refused> =>
-  await posted(
-    interviewApiPath,
-    { action: "delete", secret } satisfies InterviewRequest,
-    deletedSchema
-  );
+/** Deletes everything said in it. */
+export const deleteInterview = async (): Promise<InterviewDeleted | Refused> =>
+  await called(async (interview) => await interview.delete());
 
 /** They read what this is for and agree to take part, to the notice as this page shows it. */
-export const participate = async (
-  secret: string
-): Promise<z.output<typeof participationSchema> | Refused> =>
-  await posted(
-    interviewApiPath,
-    {
-      action: "participate",
-      secret,
-      notice: participationNotice.version,
-    } satisfies InterviewRequest,
-    participationSchema
+export const participate = async (): Promise<
+  InterviewParticipation | Refused
+> =>
+  await called(
+    async (interview) =>
+      await interview.participate(participationNotice.version)
   );
 
 /** They approve the facts read back to them, each at the revision they saw. */
 export const approveFacts = async (
-  secret: string,
   facts: ApprovedFact[]
-): Promise<ApprovalAnswer | Refused> =>
-  await posted(
-    interviewApiPath,
-    { action: "approve", secret, facts } satisfies InterviewRequest,
-    approvalSchema
-  );
-
-/** When core sends the reminder they asked for (ISO 8601). */
-const laterSchema = z.object({ at: z.iso.datetime() });
+): Promise<InterviewApproval | Refused> =>
+  await called(async (interview) => await interview.approve(facts));
 
 /** Not now: core reminds them at `at`, and answers the moment it keeps. */
 export const remindLater = async (
-  secret: string,
   at: string
-): Promise<z.output<typeof laterSchema> | Refused> =>
-  await posted(
-    interviewApiPath,
-    { action: "later", secret, at } satisfies InterviewRequest,
-    laterSchema
-  );
-
-/** What core keeps of what they wrote with their rating. */
-const feedbackSchema = z.object({ feedback: z.string().nullable() });
+): Promise<InterviewLater | Refused> =>
+  await called(async (interview) => await interview.remindLater(at));
 
 /** What they write with their rating, kept beside their interview; empty takes it away. */
 export const giveFeedback = async (
-  secret: string,
   feedback: string
-): Promise<z.output<typeof feedbackSchema> | Refused> =>
-  await posted(
-    interviewApiPath,
-    { action: "feedback", secret, feedback } satisfies InterviewRequest,
-    feedbackSchema
-  );
+): Promise<InterviewFeedback | Refused> =>
+  await called(async (interview) => await interview.giveFeedback(feedback));
 
 /** They withdraw: nothing of their interview is used from now on. */
-export const withdrawInterview = async (
-  secret: string
-): Promise<z.output<typeof withdrawnSchema> | Refused> =>
-  await posted(
-    interviewApiPath,
-    { action: "withdraw", secret } satisfies InterviewRequest,
-    withdrawnSchema
-  );
+export const withdrawInterview = async (): Promise<
+  InterviewWithdrawal | Refused
+> => await called(async (interview) => await interview.withdraw());
 
 /**
- * The secret in the page's link: what follows its `#`; or, back from
- * signing in, the one this tab kept while it was away (`keepWhileSigningIn`),
- * put back in the address and forgotten here.
- *
- * Back from signing in, what anyone typed in Grasp on this browser and
- * didn't send is forgotten: this page opens no connection, so it never
- * learns who signed in, to keep only theirs (core-connection.ts
- * `forgetTyped`), and an interview's session alone can't use it.
+ * Opens the interview's live conversation, through core: what the page
+ * starts it with (a conversation token for Grasp's ElevenLabs agent),
+ * never Grasp's key.
  */
-export const linkSecret = (): string => {
-  const inLink = window.location.hash.slice(1);
-  const { secret: kept, search: keptSearch } = takeKeptWhileSigningIn();
-  if (kept !== null) {
-    forgetTyped();
+export const openVoice = async (
+  open: VoiceOpen
+): Promise<VoiceSessionJoin | Refused> =>
+  await called(async (interview) => await interview.openVoice(open));
+
+/** Tells core the page left the conversation, on the pass it was opened with. */
+export const closeVoice = async (pass: string): Promise<void> => {
+  await called(async (interview) => {
+    await interview.closeVoice(pass);
+  });
+};
+
+/**
+ * The page goes (`pagehide`): its last save and the live conversation it
+ * left, sent at once, kept alive by the browser (`POST
+ * /api/interviews/leave`), as the connection is not. One the browser
+ * won't keep alive (all it keeps alive at once is 64 KiB,
+ * `interviewLeaveMaxBytes`) goes over the connection instead, as far as
+ * it gets.
+ */
+export const farewell = (leaving: InterviewLeave): void => {
+  if (reach === null) {
+    return;
   }
-  if (inLink !== "" || kept === null) {
-    return inLink;
+  const overConnection = (): void => {
+    if (leaving.pass !== undefined) {
+      void closeVoice(leaving.pass);
+    }
+    if (leaving.save !== undefined) {
+      void saveProgress(leaving.save);
+    }
+  };
+  const body = JSON.stringify(leaving);
+  if (new Blob([body]).size > interviewLeaveMaxBytes) {
+    overConnection();
+    return;
   }
-  // What the address asked for besides the secret comes back with it, unless
-  // the way back brought its own (a sign-in's `?error=`).
-  const search =
-    window.location.search === "" ? keptSearch : window.location.search;
-  window.history.replaceState(
-    null,
-    "",
-    `${window.location.pathname}${search}#${kept}`
-  );
-  return kept;
+  // Sent before anything else runs: the browser keeps alive only what
+  // started while the page was still there.
+  void (async () => {
+    try {
+      await fetch(interviewLeavePath, {
+        method: "POST",
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body,
+      });
+    } catch {
+      overConnection();
+    }
+  })();
 };
 
 /** How long a recording may take to be written down. */
@@ -349,7 +328,6 @@ export const hearRecording = async ({
   audio: Blob;
 }): Promise<{ heard: string } | { reason: "failed" | "limited" }> => {
   const form = new FormData();
-  form.set("secret", fields.secret);
   form.set("locale", fields.locale);
   form.set(
     "seconds",
@@ -372,37 +350,4 @@ export const hearRecording = async ({
   } catch {
     return { reason: "failed" };
   }
-};
-
-const voiceJoiningShape = {
-  location: z.enum(["eu-residency", "us"]),
-  context: z.string(),
-  pass: z.string().min(1),
-};
-const voiceJoinSchema = z.union([
-  z.object({ ...voiceJoiningShape, conversationToken: z.string().min(1) }),
-  // A typed conversation, over a WebSocket: only a secure address of ElevenLabs's own.
-  z.object({
-    ...voiceJoiningShape,
-    signedUrl: z
-      .url({ protocol: /^wss$/u, hostname: /(?:^|\.)elevenlabs\.io$/u })
-      .max(4096),
-  }),
-]) satisfies z.ZodType<VoiceSessionJoin>;
-
-/**
- * Opens the interview's live conversation, through core
- * (`/api/interview/voice`): what the page starts it with (a conversation
- * token for Grasp's ElevenLabs agent), never Grasp's key.
- */
-export const openVoice = async (
-  request: Extract<InterviewVoiceRequest, { action: "open" }>
-): Promise<VoiceSessionJoin | Refused> =>
-  await posted(interviewVoicePath, request, voiceJoinSchema);
-
-/** Tells core the page left the conversation: also as the page is left, so it outlives the page. */
-export const closeVoice = async (
-  request: Extract<InterviewVoiceRequest, { action: "close" }>
-): Promise<void> => {
-  await posted(interviewVoicePath, request, z.unknown(), { keepalive: true });
 };

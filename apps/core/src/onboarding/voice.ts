@@ -2,21 +2,12 @@ import {
   agentConversationId,
   platformRouteOf,
 } from "@grasp-os/shared/ai-providers";
-import {
-  fromBase64Url,
-  sha256Hex,
-  toBase64Url,
-} from "@grasp-os/shared/encoding";
-import { requestErrors } from "@grasp-os/shared/errors";
+import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
-import {
-  interviewVoiceMaxBytes,
-  interviewVoiceRequestSchema,
-} from "@grasp-os/shared/interview-voice";
 import type {
-  InterviewVoiceRequest,
   VoiceSessionJoin,
+  voiceOpenSchema,
 } from "@grasp-os/shared/interview-voice";
 import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { log } from "@grasp-os/shared/log";
@@ -25,33 +16,29 @@ import { companyNameOf } from "@grasp-os/shared/organization";
 import { z } from "zod";
 
 import { derivedHmacKey } from "../derived-keys.ts";
-import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
-import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { ListeningRefusal, TurnContext } from "./store.ts";
+import type { LinkCaller, ListeningRefusal, TurnContext } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
-// agent (`platformAi.agent`), as the page asks for it at
-// /api/interview/voice (@grasp-os/shared/interview-voice). ElevenLabs
+// agent (`platformAi.agent`), as the page asks for it over core's
+// connection (interview-rpc.ts, @grasp-os/shared/interview-voice). ElevenLabs
 // listens, Stephen answers and speaks there, and the person can talk over
 // him, or types to him in a conversation without sound. The agent writes
 // down what was said itself, as it talks, through a tool the page holds
 // (the page's interview/live.ts, `note`): core calls no model for it.
 //
-// - Open: who they are comes from the store, on their own link
+// - Open: who they are comes from the store, from their own interview
 //   (`turnContext`). Core asks ElevenLabs for a conversation token
 //   through the model gateway, with Grasp's key, which connect holds, and
 //   answers the page the token, who the agent talks with, which the page
-//   tells it as context, and a pass that ties the conversation to the link
-//   and the account it was opened for. The page starts the conversation
-//   with ElevenLabs's own SDK.
+//   tells it as context, and a pass that ties the conversation to the
+//   interview and the account it was opened for. The page starts the
+//   conversation with ElevenLabs's own SDK.
 // - Close: the page left the conversation, which it ends at ElevenLabs
 //   itself.
 //
@@ -140,8 +127,8 @@ const quotedMax = 80;
 // ---- The pass ----------------------------------------------------------
 
 const passClaimsSchema = z.strictObject({
-  /** The link's secret mark: the conversation belongs to that link. */
-  link: z.string().min(1),
+  /** Whose interview: the conversation belongs to it. */
+  person: z.string().min(1),
   /** The account it was opened for. */
   account: z.string().min(1),
   /** The conversation's own hold on the day's listening (store `reserveListening`). */
@@ -166,15 +153,14 @@ const passOf = async (env: Env, claims: PassClaims): Promise<string> => {
 };
 
 /**
- * The conversation `pass` is for, when core made it for this link and
- * account and it still holds; null otherwise.
+ * The interview and the conversation `pass` is for, when core made it for
+ * `account` and it still holds; null otherwise.
  */
 const heldByPass = async (
   env: Env,
   pass: string,
-  link: string,
   account: string
-): Promise<string | null> => {
+): Promise<{ person: string; hold: string } | null> => {
   const [payload, mac, ...rest] = pass.split(".");
   if (payload === undefined || mac === undefined || rest.length > 0) {
     return null;
@@ -193,10 +179,9 @@ const heldByPass = async (
       JSON.parse(new TextDecoder().decode(fromBase64Url(payload)))
     );
     return claims.success &&
-      claims.data.link === link &&
       claims.data.account === account &&
       Date.now() < claims.data.until
-      ? claims.data.hold
+      ? { person: claims.data.person, hold: claims.data.hold }
       : null;
   } catch {
     return null;
@@ -239,7 +224,7 @@ const signedConversationOf = (
   return named.success ? named.data : null;
 };
 
-// ---- The route ----------------------------------------------------------
+// ---- Open and close ----------------------------------------------------
 
 /** A 2xx answer's JSON; undefined for any other answer, or one that isn't JSON. Read once, whole. */
 const jsonOrNothing = async (answered: Response): Promise<unknown> => {
@@ -255,20 +240,13 @@ const jsonOrNothing = async (answered: Response): Promise<unknown> => {
   }
 };
 
-/** Why the conversation didn't open, as the page is told it: its code, and core's English for it. */
-const failed = (code: InterviewErrorCode, status: number): Response =>
-  Response.json(
-    { error: interviewErrors.create(code).message, status, code },
-    { status, headers: linkHeaders }
-  );
-
 /** Why no conversation was held, as the page is told it. */
 const notHeld = {
-  elsewhere: () => failed("interview.voice_elsewhere", 409),
-  busy: () => failed("interview.voice_busy", 503),
-  closing: () => failed("interview.voice_closing", 503),
-  spent: () => failed("interview.voice_spent", 429),
-} as const satisfies Record<ListeningRefusal, () => Response>;
+  elsewhere: "interview.voice_elsewhere",
+  busy: "interview.voice_busy",
+  closing: "interview.voice_closing",
+  spent: "interview.voice_spent",
+} as const satisfies Record<ListeningRefusal, InterviewErrorCode>;
 
 /**
  * A name or label someone else set (the person's name, their team, the
@@ -284,14 +262,6 @@ const quoted = (text: string): string =>
     .slice(0, quotedMax)
     .trim()}"`;
 
-interface Asked {
-  env: Env;
-  context: TurnContext;
-  secretMark: string;
-  account: string;
-  requestId: string;
-}
-
 /**
  * What Grasp's ElevenLabs agent is told as a conversation begins, as a
  * contextual update: what is known of who it talks with, the language
@@ -303,7 +273,7 @@ interface Asked {
 const agentContextOf = (
   context: TurnContext,
   company: string,
-  asked: Extract<InterviewVoiceRequest, { action: "open" }>,
+  asked: z.output<typeof voiceOpenSchema>,
   before: readonly { from: "person" | "stephen"; text: string }[]
 ): string => {
   const team = context.team.trim();
@@ -432,34 +402,39 @@ const settle = async (
 };
 
 /**
- * Opens a conversation with Grasp's ElevenLabs agent, and answers the
- * page what it starts it with: a token for it, asked with Grasp's key
- * through the gateway, and what the agent is told as it begins
- * (`agentContextOf`).
+ * Opens a conversation with Grasp's ElevenLabs agent for `caller`'s own
+ * interview, and answers the page what it starts it with: a token for it,
+ * asked with Grasp's key through the gateway, and what the agent is told
+ * as it begins (`agentContextOf`). Refused with an `interviewErrors` code.
  */
-const open = async (
-  { env, context, secretMark, account, requestId }: Asked,
-  asked: Extract<InterviewVoiceRequest, { action: "open" }>
-): Promise<Response> => {
+export const openVoice = async (
+  env: Env,
+  caller: LinkCaller,
+  asked: z.output<typeof voiceOpenSchema>
+): Promise<VoiceSessionJoin> => {
+  const store = onboardingStore(env);
+  // Who they are, and that their interview may be saved now.
+  const found = await store.turnContext(caller.account);
+  if (!found.ok) {
+    throw interviewErrors.create(found.code);
+  }
+  const context = found.value;
   // A conversation listens as live transcription does, and from the same
   // budget a day: each one opened is charged at the longest it can run,
-  // so a link can't open them without end.
-  const listening = await onboardingStore(env).transcriptionOnLink(
-    secretMark,
-    account
-  );
+  // so an interview can't open them without end.
+  const listening = await store.transcriptionOnLink(caller.account);
   if (!listening.ok) {
-    return linkRefusal(listening.code, requestId);
+    throw interviewErrors.create(listening.code);
   }
-  const { who } = listening.value;
+  const { who, person } = listening.value;
   const { agent } = platformAi;
   const seconds = agent.maxConversationSeconds;
   // The ones before that are over now give back what they didn't use
-  // first; those no longer live don't hold the link.
+  // first; those no longer live don't hold the interview.
   const { over, unjoined } = await settle(
     env,
     who,
-    await onboardingStore(env).heldConversations(who)
+    await store.heldConversations(who)
   );
   // What the agent is told is ready before anything is held: nothing
   // fails between holding the listening and asking ElevenLabs.
@@ -468,7 +443,7 @@ const open = async (
   // conversations opened side by side can't each find the budget unspent;
   // given back when none opens. Its own name, in its pass.
   const hold = crypto.randomUUID();
-  const held = await onboardingStore(env).reserveListening(who, {
+  const held = await store.reserveListening(who, {
     hold,
     seconds,
     budget: conversationsRoom,
@@ -476,16 +451,17 @@ const open = async (
     unjoined,
   });
   if ("refused" in held) {
-    log.warn("interview.voice_not_held", { requestId, why: held.refused });
-    return notHeld[held.refused]();
+    log.warn("interview.voice_not_held", { why: held.refused });
+    throw interviewErrors.create(notHeld[held.refused]);
   }
   const notOpened = async (
     why: { code: string } | { status: number }
-  ): Promise<Response> => {
-    log.warn("interview.voice_not_opened", { requestId, ...why });
-    await onboardingStore(env).releaseListening(who, hold);
-    return failed("interview.voice_not_started", 503);
+  ): Promise<never> => {
+    log.warn("interview.voice_not_opened", why);
+    await store.releaseListening(who, hold);
+    throw interviewErrors.create("interview.voice_not_started");
   };
+  const requestId = crypto.randomUUID();
   let answered: Response;
   try {
     answered = await models(env).converse(
@@ -529,8 +505,8 @@ const open = async (
     log.warn("interview.voice_unnamed", { requestId });
   }
   // In the onboarding's use, at what it holds until it is settled.
-  await onboardingStore(env).conversationOpened(who, hold, conversation);
-  const join: VoiceSessionJoin = {
+  await store.conversationOpened(who, hold, conversation);
+  return {
     ...joinWith,
     location: route?.region === "eu" ? "eu-residency" : "us",
     context: agentContextOf(
@@ -540,96 +516,42 @@ const open = async (
       asked.event === "start" ? [] : asked.before
     ),
     pass: await passOf(env, {
-      link: secretMark,
-      account,
+      person,
+      account: caller.account,
       hold,
       until: Date.now() + passMs,
     }),
   };
-  return Response.json(join, { headers: linkHeaders });
 };
 
-/** Someone's live conversation, as the page asks for it: open, or close. */
-export const interviewVoiceResponse = async (
-  request: Request,
+/**
+ * The page left the conversation `pass` is for, which it ended at
+ * ElevenLabs itself: taken on its pass alone, signed for this account,
+ * also once they withdrew or the interviews were paused. What it didn't
+ * use is given back only as ElevenLabs reports it (`settle`).
+ */
+export const closeVoice = async (
   env: Env,
-  requestId: string
-): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      405,
-      requestErrors.create("request.not_found"),
-      requestId
+  caller: LinkCaller,
+  pass: string
+): Promise<void> => {
+  const closing = await heldByPass(env, pass, caller.account);
+  if (closing === null) {
+    log.warn("interview.voice_pass_refused", {});
+    throw interviewErrors.create("interview.invalid");
+  }
+  // Counted as a call on the interview: a page can't have core ask
+  // ElevenLabs without end.
+  const store = onboardingStore(env);
+  const listener = await store.listenerOf(closing.person);
+  if (listener === "limited") {
+    throw interviewErrors.create("interview.limited");
+  }
+  if (listener !== null) {
+    await settle(
+      env,
+      listener.who,
+      await store.heldConversations(listener.who, closing.hold)
     );
   }
-  // Who asks, before anything they sent is read (interview-caller.ts).
-  const asking = await interviewCaller(env, request.headers, {
-    allowLinkOpen: true,
-  });
-  if (isNoCaller(asking)) {
-    return noCallerRefusal(asking, requestId);
-  }
-  const length = Number(request.headers.get("content-length") ?? 0);
-  const raw =
-    length > interviewVoiceMaxBytes
-      ? undefined
-      : await boundedText(request.body, interviewVoiceMaxBytes);
-  const parsed = interviewVoiceRequestSchema.safeParse(
-    raw === undefined ? undefined : jsonOf(raw)
-  );
-  if (!parsed.success) {
-    return linkRefusal("interview.invalid", requestId);
-  }
-  const asked = parsed.data;
-  const secretMark = await sha256Hex(asked.secret);
-  const caller = linkHolder(asking, secretMark);
-  // A close is taken on its pass alone, signed for this link and this
-  // account: also once they withdrew or the interviews were paused. The
-  // page ended the conversation at ElevenLabs itself; what it didn't use
-  // is given back only as ElevenLabs reports it (`settle`).
-  if (asked.action === "close") {
-    const closing = await heldByPass(
-      env,
-      asked.pass,
-      secretMark,
-      caller.account
-    );
-    if (closing === null) {
-      log.warn("interview.voice_pass_refused", { requestId });
-      return linkRefusal("interview.invalid", requestId);
-    }
-    // Counted as a call on the link: a page can't have core ask ElevenLabs without end.
-    const listener = await onboardingStore(env).listenerOnLink(secretMark);
-    if (listener === "limited") {
-      return linkRefusal("interview.limited", requestId);
-    }
-    if (listener !== null) {
-      await settle(
-        env,
-        listener.who,
-        await onboardingStore(env).heldConversations(listener.who, closing)
-      );
-    }
-    return new Response(null, { status: 204, headers: linkHeaders });
-  }
-  const found = await onboardingStore(env).turnContext(
-    secretMark,
-    caller.account
-  );
-  if (!found.ok) {
-    if (found.code === "interview.link_invalid") {
-      log.warn("interview.link_invalid", { requestId });
-    }
-    return linkRefusal(found.code, requestId);
-  }
-  return await open(
-    {
-      env,
-      context: found.value,
-      secretMark,
-      account: caller.account,
-      requestId,
-    },
-    asked
-  );
 };

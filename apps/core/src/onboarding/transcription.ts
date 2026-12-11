@@ -1,6 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
@@ -32,7 +31,7 @@ import {
   liveTranscriptionModel,
   platformTranscription,
 } from "../transcription.ts";
-import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
+import { interviewCaller, sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
 
@@ -52,9 +51,9 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   deployment's own origin (426 without the upgrade, 403 from any other
 //   origin, or none). The URL carries nothing secret.
 // - The page's first frame, within `startWaitMs`, is text: `{"type":
-//   "start", "language", "sampleRate", "previousText"?, "link"?:
-//   {"secret"}}` (`transcriptionStartSchema`). With `link`, someone's own
-//   interview link, for the account it belongs to, by the session cookie
+//   "start", "language", "sampleRate", "previousText"?, "interview"?:
+//   {}}` (`transcriptionStartSchema`). With `interview`, someone's
+//   own interview, for the account it belongs to, by the session cookie
 //   the upgrade carried (interview-caller.ts); without, whoever is signed
 //   in, by that cookie, dictating.
 // - Core answers `{"type": "ready", "session", "maxSeconds"}` once the
@@ -72,14 +71,14 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //
 // What it must not do, and what stops it:
 //
-// - Listen for anyone (GRA-361, C4): only someone's own link, for the
+// - Listen for anyone (GRA-361, C4): only someone's own interview, for the
 //   account it belongs to, signed in, while it may be saved (the store's
-//   `transcriptionOnLink`, as a line said), or someone signed in. Another
-//   person's link, an unknown one and a removed person's answer as at the
-//   speech endpoint. Nothing reaches the upstream before that, and nothing
+//   `transcriptionOnLink`, as a line said), or someone signed in. Someone
+//   with no interview and a removed person answer as at the speech
+//   endpoint. Nothing reaches the upstream before that, and nothing
 //   but `start` is read until it.
-// - Keep listening once that no longer holds (GRA-361, L7, L8): the link
-//   and its session, or the session of whoever is signed in, is checked
+// - Keep listening once that no longer holds (GRA-361, L7, L8): the
+//   interview and its session, or the session of whoever is signed in, is checked
 //   again every `sessionRecheckMs` while the socket is open (it carries
 //   audio all the while, so it is always in use, as a `/rpc` connection
 //   is while it is asked or sent something), and a socket ends once it
@@ -94,17 +93,17 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   person signed in has minutes a day (`heardBudgets`), which a socket
 //   holds as it opens (the store's `transcriptionOpened`), so sockets
 //   opened side by side share one budget; the router limits sockets
-//   opened per address.
+//   opened per address (`VOICE_RATE_LIMIT`).
 //   The model gateway admits each socket as it opens, for the seconds it
 //   holds, before the upstream is opened (models.ts, `listen`), judged by
 //   the rules as any model call; once it closed, it is charged the
 //   seconds it heard, and audited as a model call, never with anything
 //   heard.
-// - Name someone in the company's records: a session on a link is noted
+// - Name someone in the company's records: a session in an interview is noted
 //   in the onboarding's own log, which only staff read; one of Grasp's
 //   staff is in the audit log, opened and closed, with its ID and
-//   seconds. The gateway's `model.call` for a session on a link is the
-//   system's, as a line said on one is: it names neither the person nor
+//   seconds. The gateway's `model.call` for a session in an interview is
+//   the system's, as a line said in one is: it names neither the person nor
 //   the session.
 //
 // Every member may dictate (GRA-1998), where only admins could listen.
@@ -135,8 +134,8 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 // - Accepted, as decided: dictation is on Grasp's key, so it is in
 //   Grasp's own spend and never in the organization's spend overview or
 //   under its month's limit; what bounds it is the members times 1,800
-//   seconds a day. And someone signed in who has an interview link has
-//   both budgets, the link's for their interview and their own.
+//   seconds a day. And someone signed in who has an interview has both
+//   budgets, the interview's and their own.
 // - Spending someone else's minutes: the budget is keyed by the session's
 //   user ID, never by anything the page sends. The start names no person.
 // - A member removed, erased or signed out while a socket is open: the
@@ -156,10 +155,10 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   cost, never per frame and never anything heard; refused by the
 //   gateway, one `model.refused`. It is not the onboarding's: nothing is
 //   written as `onboarding.transcription.*`, and none of it counts in the
-//   onboarding's use. A start says only whose interview it is, so core
-//   can't tell why an admin listens without a link: an admin is a member
+//   onboarding's use. A start says only that it is for an interview, so
+//   core can't tell why an admin listens outside one: an admin is a member
 //   and theirs is dictation, as nothing of the onboarding's pages opens
-//   one without a link.
+//   one outside an interview.
 // - The words transcription listens out for (`listeningTerms`): a
 //   dictation gets the company's own, as an admin's did, never a team's
 //   names. They go to the provider as hints, and come back only when
@@ -237,27 +236,20 @@ interface Hearer {
 }
 
 /**
- * Why someone's link no longer lets them listen, or `undefined`: their
- * session, as the upgrade carried it, ended or is someone else's
- * (interview-caller.ts), or the link no longer lets them.
+ * Why someone's interview no longer lets them listen, or `undefined`:
+ * their session, as the upgrade carried it, ended or is someone else's
+ * (interview-caller.ts), or their interview no longer lets them.
  */
-const linkStill = async (
+const interviewStill = async (
   env: Env,
   headers: Headers,
-  secretMark: string,
   account: string
 ): Promise<CodedError | undefined> => {
-  const asking = await interviewCaller(env, headers, { allowLinkOpen: true });
-  if (
-    isNoCaller(asking) ||
-    linkHolder(asking, secretMark).account !== account
-  ) {
+  const asking = await sessionCaller(env, headers);
+  if (asking === undefined || asking.account !== account) {
     return interviewErrors.create("interview.sign_in");
   }
-  const found = await onboardingStore(env).transcriptionStill(
-    secretMark,
-    account
-  );
+  const found = await onboardingStore(env).transcriptionStill(account);
   return found.ok ? undefined : interviewErrors.create(found.code);
 };
 
@@ -276,32 +268,22 @@ const signedInStill = async (
     : authErrors.create("auth.unauthenticated");
 };
 
-/** Whom a session on someone's link is for, or why their link refuses it. */
-const onLink = async (
+/** Whom a session in someone's interview is for, or why their interview refuses it. */
+const inInterview = async (
   env: Env,
-  headers: Headers,
-  link: NonNullable<Start["link"]>,
-  requestId: string
+  headers: Headers
 ): Promise<Hearer | CodedError> => {
-  // The session the upgrade carried names whose interview it may be
+  // The session the upgrade carried names whose interview it is
   // (interview-caller.ts).
-  const asking = await interviewCaller(env, headers, { allowLinkOpen: true });
-  if (isNoCaller(asking)) {
+  const asking = await interviewCaller(env, headers);
+  if (typeof asking === "string") {
     return asking === "sign_in"
       ? interviewErrors.create("interview.sign_in")
       : requestErrors.create("request.forbidden");
   }
-  const secretMark = await sha256Hex(link.secret);
-  const { account } = linkHolder(asking, secretMark);
-  const found = await onboardingStore(env).transcriptionOnLink(
-    secretMark,
-    account
-  );
+  const { account } = asking;
+  const found = await onboardingStore(env).transcriptionOnLink(account);
   if (!found.ok) {
-    if (found.code === "interview.link_invalid") {
-      // Never the secret: only that one opened nothing.
-      log.warn("interview.link_invalid", { requestId });
-    }
     return interviewErrors.create(found.code);
   }
   const { who, heard, person } = found.value;
@@ -309,16 +291,16 @@ const onLink = async (
     who,
     heard,
     budget: heardBudgets.link,
-    // As a line said on a link: by the system, never in anyone's name.
+    // As a line said in an interview: by the system, never in anyone's name.
     by: { type: "system" },
     listening: onboardingListening,
     onboarding: { counted: "interviews", person },
-    still: async () => await linkStill(env, headers, secretMark, account),
+    still: async () => await interviewStill(env, headers, account),
   };
 };
 
 /**
- * Whom a session without a link is for, or why it is refused: someone
+ * Whom a session outside an interview is for, or why it is refused: someone
  * signed in, dictating, Grasp's staff included.
  */
 const forSignedIn = async (
@@ -469,9 +451,9 @@ class Relay {
     let hearer: Hearer | CodedError;
     try {
       hearer =
-        start.link === undefined
+        start.interview === undefined
           ? await forSignedIn(this.#env, this.#headers)
-          : await onLink(this.#env, this.#headers, start.link, this.#requestId);
+          : await inInterview(this.#env, this.#headers);
     } catch {
       log.error("transcription.check_failed", { requestId: this.#requestId });
       this.#fail(transcriptionErrors.create("transcription.failed"));

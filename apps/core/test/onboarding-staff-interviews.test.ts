@@ -7,8 +7,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import {
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   sentToOf,
   signedInAs,
@@ -83,22 +83,18 @@ const running = async () => {
     by
   );
   await store.releaseDue();
-  const path = (await store.linkOf(ids.oli)) ?? "";
   // Oli opens it, signed in as the address it went to, as the page does.
-  const { link: oli } = await openLinkAs(
-    path.split("#")[1] ?? "",
+  const { link: oli } = await openedAs(
     await signedInAs(await sentToOf(ids.oli))
   );
   // They take part before anything they say is kept, as their page has them.
   await participate(oli);
-  const saved = await onLink({
-    action: "save",
-    ...oli,
+  const saved = await interviewOf(oli).save({
     version: 0,
     progress: progress(),
   });
-  if (!saved.ok) {
-    throw new Error(`Oli's interview wasn't kept (${saved.status})`);
+  if (!saved.saved) {
+    throw new Error(`Oli's interview wasn't kept (version ${saved.version})`);
   }
   return { store, ids, oli };
 };

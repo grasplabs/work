@@ -135,13 +135,9 @@ describe("a lean page's modules", () => {
     [`${src}/i18n.ts`]: {
       dyn: [`${src}/locales/en/messages.po`, "\0lean-catalog:setup:en.lean"],
     },
-    [`${src}/interview-routes.tsx`]: { stat: [`${src}/routes/interview.tsx`] },
-    [`${src}/routes/interview.tsx`]: {
-      dyn: [`${src}/routes/interview.tsx?tsr-split=component`],
-    },
-    [`${src}/routes/interview.tsx?tsr-split=component`]: {
-      stat: [`${src}/interview/talk.tsx`],
-    },
+    [`${src}/interview-routes.tsx`]: { stat: [`${src}/interview/route.tsx`] },
+    // A route of its own tree, made in code: nothing split off it.
+    [`${src}/interview/route.tsx`]: { stat: [`${src}/interview/talk.tsx`] },
     [`${src}/interview/talk.tsx`]: { dyn: [`${src}/interview/audio.ts`] },
     [`${src}/interview/audio.ts`]: {},
     [`${src}/app-routes.tsx`]: { stat: [`${src}/routeTree.gen.ts`] },
@@ -182,10 +178,9 @@ describe("a lean page's modules", () => {
       "i18n.ts",
       "interview-routes.tsx",
       "interview/audio.ts",
+      "interview/route.tsx",
       "interview/talk.tsx",
       "main.tsx",
-      "routes/interview.tsx",
-      "routes/interview.tsx?tsr-split=component",
     ]);
   });
 

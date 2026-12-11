@@ -13,18 +13,21 @@ import type { RpcAccountingLimits } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, WebSocketTransport } from "capnweb";
 
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
+import { memberOf, readSession, sessionNow } from "./auth/identity.ts";
 import { checkedInCall } from "./call-context.ts";
 import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendBuild } from "./frontend.ts";
 import { connectionSession } from "./guest-access.ts";
 import { mailSends } from "./mail.ts";
+import type { CallCount, InterviewRpc } from "./onboarding/interview-rpc.ts";
 import { isOwnOrigin } from "./own-origin.ts";
 import { recheckFrameSchema } from "./person-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   coreRpcAccounting,
   CoreRpcTarget,
+  interviewRpcAccounting,
   isolateRpcHeld,
   signedOutRpcAccounting,
 } from "./rpc-target.ts";
@@ -40,21 +43,27 @@ import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
 export class CoreRpc extends CoreRpcTarget implements CoreApi {
+  readonly #env: Env;
+  readonly #headers: Headers;
   readonly #options: SignInOption[];
-  readonly #guestSignIn: boolean;
-  readonly #assets: Fetcher;
   readonly #session: SessionRpc | undefined;
+  /** The connection's calls on interviews (onboarding/interview-rpc.ts). */
+  readonly #interviewCalls: CallCount = { since: 0, made: 0 };
 
+  /**
+   * For the connection whose upgrade carried `headers` (only its cookie),
+   * signed in as `session`'s member, if any.
+   */
   constructor(
+    env: Env,
+    headers: Headers,
     options: SignInOption[],
-    guestSignIn: boolean,
-    assets: Fetcher,
     session?: SessionRpc
   ) {
     super();
+    this.#env = env;
+    this.#headers = headers;
     this.#options = options;
-    this.#guestSignIn = guestSignIn;
-    this.#assets = assets;
     this.#session = session;
   }
 
@@ -69,7 +78,7 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
   }
 
   guestSignIn(): boolean {
-    return this.#guestSignIn;
+    return mailSends(this.#env);
   }
 
   authenticate(): SessionRpc {
@@ -79,8 +88,21 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
     return this.#session;
   }
 
+  /**
+   * The signed-in person's own interview: a member's, or a session's for
+   * their interview alone, which `authenticate` refuses, so it reaches
+   * nothing else (onboarding/interview-rpc.ts). Each of its calls reads
+   * the session again, counted against the connection's calls on
+   * interviews. What it reaches loads only for a connection that asks for
+   * it.
+   */
+  async interview(): Promise<InterviewRpc> {
+    const { InterviewRpc } = await import("./onboarding/interview-rpc.ts");
+    return new InterviewRpc(this.#env, this.#headers, this.#interviewCalls);
+  }
+
   async frontendBuild(): Promise<string | null> {
-    return await frontendBuild(this.#assets);
+    return await frontendBuild(this.#env.ASSETS);
   }
 }
 
@@ -550,26 +572,33 @@ const sessionApi = async (
 };
 
 /**
- * What a browser's connection over `server` reaches: signed in as the
- * session `headers` carry (only the upgrade request's cookie), if it holds
- * one. Every target the browser can reach from here extends
- * `CoreRpcTarget` (test/rpc-targets.test.ts walks them all).
+ * What a browser's connection over `server` reaches, and what it may hold:
+ * signed in as the session `headers` carry (only the upgrade request's
+ * cookie), if it holds one, which is read once. Every target the browser
+ * can reach from here extends `CoreRpcTarget` (test/rpc-targets.test.ts
+ * walks them all).
  */
-/** A connection's API, and whether it is signed in. */
 const browserConnection = async (
   env: Env,
   headers: Headers,
   server: WebSocket
 ): Promise<{
   api: CoreRpc;
-  signedIn: boolean;
+  accounting: RpcAccountingLimits;
   endConnection: (() => void) | undefined;
 }> => {
   // No cookie, no session to read: the sign-in page's connection reads
   // none, nor loads what reading one takes (auth/auth.ts, its SSO plugin).
-  const signedIn = headers.has("cookie")
-    ? await connectionSession(env, headers)
+  const found = headers.has("cookie")
+    ? await readSession(env, headers)
     : undefined;
+  const signedIn =
+    found === undefined || found.read.interview
+      ? undefined
+      : await sessionNow(env, found, {
+          guests: true,
+          member: await memberOf(env, found.read.userId),
+        });
   const opened = signedIn
     ? await sessionApi(
         {
@@ -582,14 +611,18 @@ const browserConnection = async (
         server
       )
     : undefined;
+  // No member's: as much as an interview takes for a session of anyone
+  // but staff (for their interview alone, or an account no member's);
+  // otherwise little.
+  let accounting = signedOutRpcAccounting;
+  if (opened !== undefined) {
+    accounting = coreRpcAccounting;
+  } else if (found !== undefined && !found.read.staff) {
+    accounting = interviewRpcAccounting;
+  }
   return {
-    api: new CoreRpc(
-      await signInOptions(env),
-      mailSends(env),
-      env.ASSETS,
-      opened?.session
-    ),
-    signedIn: opened !== undefined,
+    api: new CoreRpc(env, headers, await signInOptions(env), opened?.session),
+    accounting,
     // A connection signed out follows nothing, and reads no session.
     endConnection: opened?.endConnection,
   };
@@ -766,17 +799,11 @@ export const rpcResponse = async (
   server.accept();
   // A connection that isn't signed in holds little; every connection of the
   // isolate together holds no more than `isolateRpcHeld`.
-  const { api, signedIn, endConnection } = await browserConnection(
+  const { api, accounting, endConnection } = await browserConnection(
     env,
     headers,
     server
   );
-  serveRpc(
-    server,
-    api,
-    signedIn ? coreRpcAccounting : signedOutRpcAccounting,
-    requestId,
-    endConnection
-  );
+  serveRpc(server, api, accounting, requestId, endConnection);
   return new Response(null, { status: 101, webSocket: client });
 };

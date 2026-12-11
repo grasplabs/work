@@ -54,7 +54,7 @@ const SettingsLayout = () => {
             <Outlet />
           </>
         ) : (
-          <Container size={current?.roomy === true ? "lg" : "sm"}>
+          <Container size="sm">
             {header}
             <Outlet />
           </Container>

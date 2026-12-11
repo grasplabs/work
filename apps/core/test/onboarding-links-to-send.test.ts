@@ -1,4 +1,5 @@
 import type { RosterInput } from "@grasp-os/shared/onboarding";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -50,8 +51,8 @@ const started = async () => {
   return { api, userId };
 };
 
-/** A link's path: the interview page, its secret after the `#`. */
-const linkPath = /^\/interview#[A-Za-z0-9_-]{43}$/u;
+/** A link's path: the interviews' page, where they sign in, and nothing after it. */
+const linkPath = new RegExp(`^${interviewPagePath}$`, "u");
 
 describe("the links the admin sends", () => {
   it("list everyone who takes part, with their link once it is out, new while no mail carried it", async () => {

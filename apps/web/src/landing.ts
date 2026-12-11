@@ -48,8 +48,8 @@ export const onboardingIsBehind = async (
   }
 };
 
-/** The interviews' own page under Settings, which its admins keep while they run: how far they are, and the links. */
-const interviewsSettings = "/settings/interviews";
+/** The interviews' own page in the Brain, which its admins keep while they run: how far they are, and the links. */
+const interviewsPage = "/brain/interviews";
 
 /**
  * Where someone on their way to `path` goes instead while the onboarding
@@ -72,5 +72,8 @@ export const heldWhileOnboarding = ({
   if (!isAdmin(identity.role)) {
     return "/waiting";
   }
-  return path === interviewsSettings ? null : "/setup";
+  // As the router matches it: in any case, with or without a trailing slash.
+  return path.toLowerCase().replace(/\/+$/u, "") === interviewsPage
+    ? null
+    : "/setup";
 };

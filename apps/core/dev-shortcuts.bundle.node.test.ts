@@ -21,9 +21,9 @@ import { bundleCore } from "./bundle.ts";
 // (src/onboarding/dev-reset.ts, which src/routes.ts imports), the
 // router-secret check let off for this machine (src/router-secret.ts's
 // `isLocalDevRequest`), and the onboarding store's shortcuts
-// (src/onboarding/store.ts): whoever is signed in holds every interview
-// link, no link has a rate limit, an account takes over a link another
-// opened, and the onboarding and today's voice start over. Each sits
+// (src/onboarding/store.ts): whoever is signed in reaches the dev
+// interview, no call has a rate limit, and the onboarding and today's
+// voice start over. Each sits
 // behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
 // holds none of it: no route, no handler, no read of the runtime flag
 // `DEV_SKIP_ROUTER_SECRET`, and no variable set on a deployment can switch
@@ -54,7 +54,7 @@ const devNeedles = [
   "/api/dev/",
   "devRoutes",
   "devResetResponse",
-  "devInterviewLinkResponse",
+  "devInterviewResponse",
   "devVoiceBudgetResponse",
   "isLocalPost",
   "isLocalDevRequest",

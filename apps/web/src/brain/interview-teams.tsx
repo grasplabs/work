@@ -43,6 +43,7 @@ import { useId, useState } from "react";
 
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
+import { RowAlert, SettingsGroup } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import {
   everyoneTalked,
@@ -53,9 +54,8 @@ import {
   stillToTalk,
 } from "./interview-rows.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";
-import { RowAlert, SettingsGroup } from "./section.tsx";
 
-// Settings › Interviews › Teams: every team that takes part in one table,
+// Brain › Interviews › Teams: every team that takes part in one table,
 // in numbers, never what anyone said. Its lead is named, as the staff
 // list names them. The admin ticks teams and sends them Grasp's reminder
 // in one press (`onboarding.nudge`, once per team): it goes to whoever in

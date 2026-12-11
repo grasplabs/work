@@ -1,5 +1,5 @@
 import {
-  devInterviewLinkPath,
+  devInterviewPath,
   devResetPath,
   devVoiceBudgetPath,
 } from "@grasp-os/shared/dev-reset";
@@ -63,15 +63,14 @@ const devResetResponse = async (
 };
 
 /**
- * `POST /api/dev/onboarding/interview-link`, on a local stack only: the
- * path of the interview link of whoever is signed in there, or else of
- * noor@acme.test, or else of the first person on the list, so the page
- * opens `/interview#dev` as that link (the web's routes/interview.tsx)
- * however often the onboarding started over or was seeded again. On a
- * local stack any account signed in opens any link (the store's
- * `#heldAt`).
+ * `POST /api/dev/onboarding/interview`, on a local stack only: gives
+ * whoever is signed in there the interview of whoever has their address on
+ * the list, or else noor@acme.test's, made ready to open, so the page's
+ * `/interviews?dev` opens one (the web's interview/route.tsx) however
+ * often the onboarding started over or was seeded again
+ * (the store's `devInterviewFor`).
  */
-const devInterviewLinkResponse = async (
+const devInterviewResponse = async (
   request: Request,
   env: Env,
   requestId: string
@@ -87,13 +86,8 @@ const devInterviewLinkResponse = async (
       requestId
     );
   }
-  const path = await onboardingStore(env).devLinkFor(caller.address ?? "");
-  return path === null
-    ? notFound(requestId)
-    : Response.json(
-        { path },
-        { headers: { "referrer-policy": "no-referrer" } }
-      );
+  const given = await onboardingStore(env).devInterviewFor(caller);
+  return given ? new Response(null, { status: 204 }) : notFound(requestId);
 };
 
 /**
@@ -127,6 +121,6 @@ export const devRoutes: ReadonlyMap<
   (request: Request, env: Env, requestId: string) => Promise<Response>
 > = new Map([
   [devResetPath, devResetResponse],
-  [devInterviewLinkPath, devInterviewLinkResponse],
+  [devInterviewPath, devInterviewResponse],
   [devVoiceBudgetPath, devVoiceBudgetResponse],
 ]);

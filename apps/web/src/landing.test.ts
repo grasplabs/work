@@ -23,10 +23,28 @@ describe("someone signed in while the company onboards", () => {
       to: "/setup",
     },
     {
-      who: "an admin on the interviews' own settings",
+      who: "an admin on the interviews' own page",
       identity: admin,
-      path: "/settings/interviews",
+      path: "/brain/interviews",
       to: null,
+    },
+    {
+      who: "an admin on the interviews' own page, its address ending in a slash",
+      identity: admin,
+      path: "/brain/interviews/",
+      to: null,
+    },
+    {
+      who: "an admin on the interviews' own page, its address in capitals",
+      identity: admin,
+      path: "/Brain/Interviews",
+      to: null,
+    },
+    {
+      who: "an admin in the rest of the Brain",
+      identity: admin,
+      path: "/brain",
+      to: "/setup",
     },
     { who: "a member", identity: member, path: "/", to: "/waiting" },
     {

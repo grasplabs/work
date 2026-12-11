@@ -274,7 +274,7 @@ const areaCodes: [string, string][] = [
     permissionErrors.create("permission.person_inactive").message,
   ],
   ...personCodes(interviewErrors, {
-    "interview.link_invalid": true,
+    "interview.not_found": true,
     "interview.not_yet": true,
     "interview.paused": true,
     "interview.closed": true,

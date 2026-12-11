@@ -31,10 +31,6 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
-import {
-  keepWhileSigningIn,
-  takeKeptWhileSigningIn,
-} from "./interview/signing-in.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
@@ -323,14 +319,13 @@ const noneTyped = { draft: "", setup: false, lines: false };
 /**
  * What a person leaves open in this tab besides what they typed: a chat,
  * an App they just made and a notice they closed in another, and, for a
- * sign-in under way, a chat link and an interview link.
+ * sign-in under way, a chat link.
  */
 const leftOpen = (): void => {
   setActiveChat("their-chat");
   markMade("invoice-desk");
   closeNotice("invoice-desk", "emptied-1");
   keepChatLink("their-chat-link-secret");
-  keepWhileSigningIn("their-interview-secret");
 };
 
 /** What of `leftOpen` this tab still holds. */
@@ -339,7 +334,6 @@ const stillOpen = () => ({
   madeTip: showsMadeTip("invoice-desk"),
   noticeClosed: isClosed("invoice-desk", "emptied-1"),
   chatLink: pendingChatLink() !== undefined,
-  interviewLink: takeKeptWhileSigningIn().secret !== null,
 });
 
 const noneOpen = {
@@ -347,7 +341,6 @@ const noneOpen = {
   madeTip: false,
   noticeClosed: false,
   chatLink: false,
-  interviewLink: false,
 };
 
 /** What the document says of whether the tab is shown, saying nothing of it. */
@@ -679,7 +672,7 @@ describe("the tab's one connection to core", () => {
     await refusal(core.session());
 
     expect({ open: stillOpen(), typed: typedOf("one") }).toStrictEqual({
-      open: { ...noneOpen, chatLink: true, interviewLink: true },
+      open: { ...noneOpen, chatLink: true },
       typed: allTyped,
     });
   });

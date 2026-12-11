@@ -109,8 +109,8 @@ describe("the catalog preload", () => {
 
 describe("the lean pages' preload", () => {
   it.each([
-    ["/interview", "interview"],
-    ["/interview/", "interview"],
+    ["/interviews", "interview"],
+    ["/Interviews/", "interview"],
     ["/setup", "setup"],
     ["/Setup/", "setup"],
   ] as const)(
@@ -123,7 +123,7 @@ describe("the lean pages' preload", () => {
     }
   );
 
-  it.each(["/", "/inbox", "/interviews", "/setup-later"])(
+  it.each(["/", "/inbox", "/interview", "/setup-later"])(
     "links the whole of both on %s",
     (pathname) => {
       expect(linked("grasp-locale=de", [], pathname)).toStrictEqual([

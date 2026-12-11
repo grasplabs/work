@@ -11,13 +11,13 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   approve,
-  codeOf,
   holdAlarm,
-  onLink,
+  interviewOf,
   openedFor,
   revisionsOf,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
+import { outcome } from "./sign-in.ts";
 
 // What counts of an interview (the store's agreement): the person agrees
 // to what Stephen wrote down, and only what they agreed to reaches the
@@ -72,8 +72,10 @@ const save = async (
   version: number,
   progress: InterviewProgress
 ): Promise<number> => {
-  const response = await onLink({ action: "save", ...link, version, progress });
-  const saved: InterviewSaved = await response.json();
+  const saved: InterviewSaved = await interviewOf(link).save({
+    version,
+    progress,
+  });
   if (!saved.saved) {
     throw new Error(`Not saved: version ${saved.version}`);
   }
@@ -174,7 +176,7 @@ describe("what counts of an interview", { timeout: 60_000 }, () => {
     await save(link, 0, progressOf("completed", [weigh]));
     await approve(link, [weigh]);
     const before = await drawingOf(person);
-    await onLink({ action: "delete", ...link });
+    await interviewOf(link).delete();
     expect({ before, after: await drawingOf(person) }).toStrictEqual({
       before: { due: true, records: ["Weigh the parcel."] },
       after: { due: false, records: [] },
@@ -198,8 +200,7 @@ describe("what counts of an interview", { timeout: 60_000 }, () => {
     );
     const flagged = await drawingOf(person);
     const shown = async () => {
-      const session = await onLink({ action: "session", ...link });
-      const { progress }: InterviewSession = await session.json();
+      const { progress }: InterviewSession = await interviewOf(link).open();
       return progress?.facts.map(({ id, agreed }) => [id, agreed ?? false]);
     };
     const flaggedShown = await shown();
@@ -278,25 +279,19 @@ describe("what counts of an interview", { timeout: 60_000 }, () => {
     const weigh = fact("f1", "Weigh the parcel.");
     await save(link, 0, progressOf("completed", [weigh]));
 
-    const first = await approve(link, [weigh]);
-    const firstBody: InterviewApproval = await first.json();
+    const firstBody: InterviewApproval = await approve(link, [weigh]);
     const input = await store.drawInput(person);
     await store.drawn(person, input?.generation ?? "");
     // The answer was lost: the page asks again, the same.
-    const again = await approve(link, [weigh]);
-    const againBody: InterviewApproval = await again.json();
+    const againBody: InterviewApproval = await approve(link, [weigh]);
 
     expect({
-      first: first.status,
-      again: again.status,
       same: JSON.stringify(againBody) === JSON.stringify(firstBody),
       receipt: firstBody.approved
         ? /^rb-[0-9a-f]{32}$/u.test(firstBody.receipt)
         : false,
       drawing: await drawingOf(person),
     }).toStrictEqual({
-      first: 200,
-      again: 200,
       same: true,
       receipt: true,
       drawing: { due: false, records: ["Weigh the parcel."] },
@@ -311,28 +306,25 @@ describe("what counts of an interview", { timeout: 60_000 }, () => {
     // Another tab saved the change meanwhile; this one approves what it read.
     await save(link, version, progressOf("completed", [changed]));
 
-    const stale = await approve(link, [label]);
-    const staleBody: InterviewApproval = await stale.json();
-    const unknown = await onLink({
-      action: "approve",
-      ...link,
-      facts: await revisionsOf([fact("f9", "Never written down.")]),
-    });
+    const staleBody: InterviewApproval = await approve(link, [label]);
+    const unknown = await interviewOf(link).approve(
+      await revisionsOf([fact("f9", "Never written down.")])
+    );
 
     expect({
-      stale: stale.status,
+      stale: staleBody.approved,
       kept: staleBody.approved
         ? null
         : staleBody.progress?.facts.map(({ record, agreed }) => [
             record,
             agreed ?? false,
           ]),
-      unknown: unknown.status,
+      unknown: unknown.approved,
       drawing: await drawingOf(person),
     }).toStrictEqual({
-      stale: 409,
+      stale: false,
       kept: [["Write the weight on the parcel.", false]],
-      unknown: 409,
+      unknown: false,
       drawing: { due: false, records: [] },
     });
   });
@@ -344,22 +336,19 @@ describe("what counts of an interview", { timeout: 60_000 }, () => {
     await approve(link, [weigh]);
     const before = await drawingOf(person);
 
-    const withdrawn = await onLink({ action: "withdraw", ...link });
-    const again = await onLink({ action: "withdraw", ...link });
-    const [first, second] = [await withdrawn.json(), await again.json()];
+    const first = await interviewOf(link).withdraw();
+    const second = await interviewOf(link).withdraw();
 
     expect({
       before,
-      withdrawn: withdrawn.status,
       same: JSON.stringify(first) === JSON.stringify(second),
       after: await drawingOf(person),
-      approve: await codeOf(await approve(link, [weigh])),
+      approve: await outcome(approve(link, [weigh])),
     }).toStrictEqual({
       before: { due: true, records: ["Weigh the parcel."] },
-      withdrawn: 200,
       same: true,
       after: { due: false, records: [] },
-      approve: [410, "interview.withdrawn"],
+      approve: "interview.withdrawn",
     });
   });
 });

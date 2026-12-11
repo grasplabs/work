@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewProgress,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import { participationNotice } from "@grasp-os/shared/interview-links";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -25,13 +27,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import type { OpenSession } from "./api.ts";
-import { forgetGuided } from "./guide.tsx";
-import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
-import { stopLoop } from "./loop.ts";
-import { micProblem } from "./mic.ts";
-import { InterviewPage } from "./page.tsx";
-import { piecesOf, useSaying } from "./speech.ts";
+import { piecesOf } from "./speech.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 // How soon Stephen is heard as the interview starts: from their yes to the
@@ -66,6 +62,38 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // time one is given goes to it, however busy the machine is.
 await Promise.all([import("../locales/en/messages.po"), agentSdkLoaded()]);
 
+/**
+ * The page's modules, loaded afresh for each test: a page that let go of
+ * a conversation asked ahead never asks one ahead again (live.ts
+ * `letGoOnce`), as a page opened anew does.
+ */
+const pageModules = async () => {
+  const [api, guide, kept, loop, mic, page, speech, testing] =
+    await Promise.all([
+      import("./api.ts"),
+      import("./guide.tsx"),
+      import("./kept.ts"),
+      import("./loop.ts"),
+      import("./mic.ts"),
+      import("./page.tsx"),
+      import("./speech.ts"),
+      import("./test-interview.ts"),
+    ]);
+  return {
+    leaveInterview: api.leaveInterview,
+    forgetGuided: guide.forgetGuided,
+    holdInterview: kept.holdInterview,
+    progressNow: kept.progressNow,
+    releaseInterview: kept.releaseInterview,
+    stopLoop: loop.stopLoop,
+    micProblem: mic.micProblem,
+    InterviewPage: page.InterviewPage,
+    useSaying: speech.useSaying,
+    reachFakeInterview: testing.reachFakeInterview,
+  };
+};
+let m: Awaited<ReturnType<typeof pageModules>>;
+
 let root: Root | undefined;
 
 const now = Date.parse("2026-12-07T10:00:00Z");
@@ -85,7 +113,7 @@ const invited: InterviewProgress = {
   addedAt: 0,
 };
 
-const session: OpenSession = {
+const session: InterviewSession = {
   state: "open",
   name: "Oli",
   team: "Ops",
@@ -128,10 +156,6 @@ const spokenSchema = z.looseObject({
   text: z.string(),
   speaker: z.string(),
   tone: z.string().optional(),
-});
-const voiceSchema = z.looseObject({
-  action: z.string(),
-  textOnly: z.boolean().optional(),
 });
 
 /** His line as they press "I'm ready", before the conversation takes over. */
@@ -211,14 +235,11 @@ const after = async (ms: number): Promise<void> => {
   });
 };
 
-/** Core as faked: lines it says come back as nothing to play (read at the pace of speech). */
+/** Core's routes as faked: lines it says come back as nothing to play (read at the pace of speech). */
 const core = () =>
   vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
     async (input, init) => {
       const body = typeof init?.body === "string" ? init.body : "{}";
-      if (body.includes('"participate"')) {
-        order.push("participate");
-      }
       await Promise.resolve();
       if (input === "/api/speech") {
         const asked = spokenSchema.parse(JSON.parse(body));
@@ -228,28 +249,39 @@ const core = () =>
         }
         return new Response("{}", { status: 200 });
       }
-      if (input === interviewVoicePath) {
-        const { action, textOnly } = voiceSchema.parse(JSON.parse(body));
-        voiceAsked.push(action);
-        if (action === "open") {
-          opened.push(textOnly === true);
-        }
-        return action === "open"
-          ? Response.json({
-              conversationToken: "token",
-              location: "eu-residency",
-              context: "You are talking with Oli.",
-              pass: "pass",
-            })
-          : new Response(null, { status: 204 });
-      }
-      return Response.json(
-        body.includes('"participate"')
-          ? { notice: participationNotice.version, at: "2026-12-07T10:00:00Z" }
-          : { saved: true, version: 2 }
-      );
+      throw new TypeError("Failed to fetch");
     }
   );
+
+/** Core's interview as faked: their yes and saves kept, the conversation opened and closed. */
+const reachCore = (): void => {
+  m.reachFakeInterview({
+    participate: async () => {
+      order.push("participate");
+      await Promise.resolve();
+      return {
+        notice: participationNotice.version,
+        at: "2026-12-07T10:00:00Z",
+      };
+    },
+    save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    openVoice: async ({ textOnly }) => {
+      voiceAsked.push("open");
+      opened.push(textOnly === true);
+      await Promise.resolve();
+      return {
+        conversationToken: "token",
+        location: "eu-residency",
+        context: "You are talking with Oli.",
+        pass: "pass",
+      };
+    },
+    closeVoice: async () => {
+      voiceAsked.push("close");
+      await Promise.resolve();
+    },
+  });
+};
 
 /** How the browser stands with the microphone, as a test sets it. */
 interface Browser {
@@ -265,14 +297,13 @@ const givenStream = () => {
   return { getTracks: () => tracks, getAudioTracks: () => tracks };
 };
 
-/** The page on a link of its own (`mark`), at `progress`. */
+/** The page at `progress`. */
 const mounted = async (
-  mark: string,
   progress: InterviewProgress,
   { mic = "refused", permission = "prompt" }: Browser = {}
 ): Promise<void> => {
-  const secret = mark.repeat(43);
   vi.stubGlobal("fetch", core());
+  reachCore();
   vi.stubGlobal("AudioContext", FakeAudioContext);
   // Where the browser could join a spoken conversation (none is joined here).
   vi.stubGlobal("RTCPeerConnection", vi.fn());
@@ -297,13 +328,13 @@ const mounted = async (
           : await Promise.reject(new TypeError("microphone")),
     },
   });
-  holdInterview({ secret, kind: "own", version: 1, progress });
-  forgetGuided(secret);
+  m.holdInterview({ kind: "own", version: 1, progress });
+  m.forgetGuided();
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <InterviewPage session={{ ...session, progress }} />,
+    component: () => <m.InterviewPage session={{ ...session, progress }} />,
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
@@ -323,13 +354,12 @@ const mounted = async (
   });
 };
 
-/** The start, language picked, waiting for their yes, on a link of its own (`mark`). */
+/** The start, language picked, waiting for their yes. */
 const atTheStart = async (
-  mark: string,
   progress: InterviewProgress = invited,
   browser: Browser = {}
 ): Promise<void> => {
-  await mounted(mark, progress, browser);
+  await mounted(progress, browser);
   await act(async () => {
     button("English")?.click();
     await vi.advanceTimersByTimeAsync(1000);
@@ -345,7 +375,7 @@ const atTheStart = async (
 };
 
 /** The line the page says, as it says it. */
-const Saying = () => <output>{useSaying()?.text}</output>;
+const Saying = () => <output>{m.useSaying()?.text}</output>;
 
 /** Through the guide's steps (those this window shows) to its last: "I'm ready" offered. */
 const toReady = async (): Promise<void> => {
@@ -361,7 +391,9 @@ const toReady = async (): Promise<void> => {
 };
 
 describe("the voice as the interview starts", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
+    m = await pageModules();
     vi.useFakeTimers({ now });
     for (const context of contexts) {
       context.state = "suspended";
@@ -373,11 +405,12 @@ describe("the voice as the interview starts", () => {
   afterEach(async () => {
     await act(async () => {
       root?.unmount();
-      stopLoop({ keep: false });
+      m.stopLoop({ keep: false });
       await vi.runOnlyPendingTimersAsync();
     });
     root = undefined;
-    releaseInterview();
+    m.releaseInterview();
+    m.leaveInterview();
     spoken.length = 0;
     voiceAsked.length = 0;
     opened.length = 0;
@@ -393,7 +426,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("asks for the guide's first words while they read the start, a sentence each, in the guide's voice", async () => {
-    await atTheStart("a");
+    await atTheStart();
 
     expect(spoken).toStrictEqual(
       piecesOf(opening).map(({ text }) => ({ text, tone: "warm, relaxed" }))
@@ -401,7 +434,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("lets his voice be heard on the press of Let’s start itself, before core answered", async () => {
-    await atTheStart("b");
+    await atTheStart();
     const before = resumes;
     act(() => {
       button("Let’s start")?.click();
@@ -413,7 +446,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("says the guide's steps a sentence at a time, each fetched ahead the same way, never a whole line as one", async () => {
-    await atTheStart("c");
+    await atTheStart();
     // Every control the guide tells about stands on screen with a size, as in a browser.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
       DOMRect.fromRect({ x: 0, y: 0, width: 120, height: 40 })
@@ -439,7 +472,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("asks core for the conversation and the microphone only on I’m ready, never while waiting for it, and lets go of it when the guide is left", async () => {
-    await atTheStart("d");
+    await atTheStart();
     await act(async () => {
       button("Let’s start")?.click();
       await vi.advanceTimersByTimeAsync(1000);
@@ -473,7 +506,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("lets go of the conversation asked on I’m ready as the loop stops: paused, withdrawn or taken over", async () => {
-    await atTheStart("e");
+    await atTheStart();
     await act(async () => {
       button("Let’s start")?.click();
       await vi.advanceTimersByTimeAsync(1000);
@@ -486,7 +519,7 @@ describe("the voice as the interview starts", () => {
     const pressed = [...voiceAsked];
     // Core told at once, before anything else runs: nothing on the clock moves.
     await act(async () => {
-      stopLoop();
+      m.stopLoop();
       for (let turn = 0; turn < 10; turn += 1) {
         // oxlint-disable-next-line no-await-in-loop -- one turn after the other
         await Promise.resolve();
@@ -501,7 +534,7 @@ describe("the voice as the interview starts", () => {
 
   it("never starts his line on I’m ready once the guide gave up waiting for it, though the voice sends it after all", async () => {
     bridgeComes = Promise.withResolvers<null>();
-    await atTheStart("i");
+    await atTheStart();
     await act(async () => {
       button("Let’s start")?.click();
       await vi.advanceTimersByTimeAsync(1000);
@@ -529,7 +562,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("asks someone back with lines said already for the microphone on their press, before their yes goes to core, and talks on with it", async () => {
-    await atTheStart("f", returning, { mic: "given" });
+    await atTheStart(returning, { mic: "given" });
     act(() => {
       button("Let’s start")?.click();
     });
@@ -538,12 +571,15 @@ describe("the voice as the interview starts", () => {
 
     expect({
       onThePress,
+      order,
       micAsks,
       guide: button("I’m ready") !== undefined,
       // Out loud, not put to typing (here it can't join the voice, so it types after that).
       out: opened[0],
     }).toStrictEqual({
-      onThePress: ["mic", "participate"],
+      // Asked on the press itself, then their yes goes to core.
+      onThePress: ["mic"],
+      order: ["mic", "participate"],
       // The conversation that opens takes the microphone given on the press.
       micAsks: 1,
       guide: false,
@@ -552,7 +588,7 @@ describe("the voice as the interview starts", () => {
   });
 
   it("asks for the microphone where the browser can't tell its permission, and says why when it is refused, never typing without a word", async () => {
-    await atTheStart("g", returning, { permission: "unknown" });
+    await atTheStart(returning, { permission: "unknown" });
     act(() => {
       button("Let’s start")?.click();
     });
@@ -561,14 +597,14 @@ describe("the voice as the interview starts", () => {
 
     expect({
       onThePress,
-      mode: progressNow().mode,
+      mode: m.progressNow().mode,
       // What the bar at the top says (composer.tsx): the browser blocked it.
-      problem: micProblem(),
+      problem: m.micProblem(),
     }).toStrictEqual({ onThePress: 1, mode: "type", problem: "blocked" });
   });
 
   it("lets his voice and the microphone be had on the press that adds something once it is all done", async () => {
-    await mounted("h", completed, { mic: "given" });
+    await mounted(completed, { mic: "given" });
     await vi.waitFor(async () => {
       await after(100);
       if (button("Forgot something? Add it") === undefined) {

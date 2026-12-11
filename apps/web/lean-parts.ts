@@ -244,9 +244,9 @@ export const leanModules = (
   const { route, routes } = leanPages[page];
   // The graph's ids are paths with forward slashes on every system, as Vite
   // writes them, so these are too.
-  const ownRoute = path.posix.join(srcDir, "routes", route);
+  const ownRoute = path.posix.join(srcDir, route);
   const ownRoutes = path.posix.join(srcDir, routes);
-  // Every route tree main.tsx may load (boot-path.ts): the app's, which is
+  // Every route tree main.tsx may load (lean-pages.ts `routesAt`): the app's, which is
   // an entry of the build too (vite.config.ts) that only the pages it
   // serves run, and each lean page's.
   const routeTrees = new Set([

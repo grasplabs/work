@@ -20,6 +20,7 @@ import type { Crumb } from "../frame/site-header.tsx";
 import { brainSections } from "./brain-sections.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { groupLabel } from "./brain.ts";
+import { InterviewsLoading } from "./interviews-loading.tsx";
 import { PageSkeletonList } from "./page-skeletons.tsx";
 
 // The Brain while its records are read on the way in (the layout's
@@ -92,6 +93,7 @@ type BrainPage =
   | "activity"
   | "memory"
   | "opportunities"
+  | "interviews"
   | "sources"
   | "section"
   | "note";
@@ -113,6 +115,9 @@ const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
   }
   if (at("/brain/opportunities")) {
     return { page: "opportunities", section: undefined };
+  }
+  if (at("/brain/interviews")) {
+    return { page: "interviews", section: undefined };
   }
   if (at("/brain/sources")) {
     return { page: "sources", section: undefined };
@@ -152,6 +157,9 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
   }
   if (page === "map") {
     return null;
+  }
+  if (page === "interviews") {
+    return <InterviewsLoading />;
   }
   return (
     <div {...stylex.props(styles.pane)}>
@@ -232,6 +240,7 @@ export const BrainPending = () => {
         }),
       },
     ],
+    interviews: [{ label: brain, to: "/brain" }, { label: t`Interviews` }],
     sources: [
       { label: brain, to: "/brain" },
       { label: t({ message: "Sources", context: "the Brain's sources page" }) },

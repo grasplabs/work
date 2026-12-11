@@ -1,11 +1,18 @@
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import {
   factRevision,
-  interviewApiPath,
   participationNotice,
 } from "@grasp-os/shared/interview-links";
-import type { InterviewFact } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewApi,
+  InterviewApproval,
+  InterviewFact,
+  InterviewParticipation,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
+import type { CoreApi } from "@grasp-os/shared/rpc";
+import type { RpcStub } from "capnweb";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
@@ -17,13 +24,20 @@ import { createIdp } from "./fake-idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import { entraPerson, routed, signedIn, unique, whoami } from "./sign-in.ts";
+import {
+  entraPerson,
+  openRpc,
+  refusalCode,
+  signedIn,
+  unique,
+  whoami,
+} from "./sign-in.ts";
 
-// What the tests of an interview's endpoints share (interview-voice.test.ts,
-// interview-agreement.test.ts): someone's link, opened signed in with the
-// company's sign-in as the person it was sent to, and the organization's
-// provider with Stephen's two models, faked behind connect
-// (test/model-provider.ts).
+// What the tests of an interview share (interview-voice.test.ts,
+// interview-agreement.test.ts): someone's interview, opened over core's
+// connection (`CoreApi.interview`) signed in with the company's sign-in as
+// the person it was sent to, and the organization's provider with
+// Stephen's two models, faked behind connect (test/model-provider.ts).
 
 /**
  * The models the organization chose for these tests, its default first:
@@ -40,7 +54,7 @@ const dayMs = 24 * 60 * 60 * 1000;
 /** A provider request, as far as these tests read it: its model. */
 const requestModel = z.object({ model: z.unknown() });
 
-/** A refusal's status and code. */
+/** A plain route's refusal (speech, hear, transcription): its status and code. */
 export const codeOf = async (response: Response) => {
   const parsed = errorPayloadSchema.safeParse(await response.json());
   return [response.status, parsed.success ? parsed.data.code : null];
@@ -71,12 +85,11 @@ export const onTestDay = (): void => {
 };
 
 /**
- * A link as the page holds it: its secret, and the session cookie of the
+ * Someone's interview as the page holds it: the session cookie of the
  * person signed in with the company's sign-in, which the browser sends with
- * each of its calls (GRA-1790).
+ * the connection's upgrade (GRA-1790).
  */
 export interface Device {
-  secret: string;
   cookie: string;
 }
 
@@ -126,33 +139,76 @@ export const signedInAs = async (
 };
 
 /**
- * One call of `path`, as the page makes it: `cookie` goes as the browser's
- * cookie, never in the body, and the rest as JSON.
+ * `device`'s interview, as the page reaches it over core's connection
+ * (`CoreApi.interview`): each call on a connection of its own, opened with
+ * the device's cookie from the deployment's own page, as a page that
+ * loads again opens one. A refusal is thrown with its code (`refusalOf`).
  */
-export const postedOnLink = async (
-  path: string,
-  { cookie = "", ...body }: Record<string, unknown> & { cookie?: string },
+export const interviewOf = (
+  device: Device,
   coreEnv: Env = env
-): Promise<Response> =>
-  await routed(
-    path,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "sec-fetch-site": "same-origin",
-        cookie,
-      },
-      body: JSON.stringify(body),
+): InterviewApi => {
+  const on = async <T>(
+    call: (interview: ReturnType<RpcStub<CoreApi>["interview"]>) => Promise<T>
+  ): Promise<T> => {
+    const { core } = await openRpc(
+      device.cookie === "" ? undefined : device.cookie,
+      { coreEnv }
+    );
+    try {
+      return await call(core.interview());
+    } finally {
+      core[Symbol.dispose]();
+    }
+  };
+  return {
+    open: async () => await on(async (interview) => await interview.open()),
+    save: async (save) =>
+      await on(async (interview) => await interview.save(save)),
+    delete: async () => await on(async (interview) => await interview.delete()),
+    participate: async (notice) =>
+      await on(async (interview) => await interview.participate(notice)),
+    approve: async (facts) =>
+      await on(async (interview) => await interview.approve(facts)),
+    withdraw: async () =>
+      await on(async (interview) => await interview.withdraw()),
+    remindLater: async (at) =>
+      await on(async (interview) => await interview.remindLater(at)),
+    giveFeedback: async (feedback) =>
+      await on(async (interview) => await interview.giveFeedback(feedback)),
+    openVoice: async (open) =>
+      await on(async (interview) => await interview.openVoice(open)),
+    closeVoice: async (pass) => {
+      await on(async (interview) => {
+        await interview.closeVoice(pass);
+      });
     },
-    coreEnv
-  );
+  };
+};
 
-/** One of the link's calls, as the page makes it (`postedOnLink`). */
-export const onLink = async (
-  body: Record<string, unknown> & { cookie?: string },
-  coreEnv: Env = env
-): Promise<Response> => await postedOnLink(interviewApiPath, body, coreEnv);
+/** A refusal, as the page reads it: its code and what it says. */
+export interface Refusal {
+  code: string;
+  message: string;
+}
+
+/**
+ * What `call` was refused with (`Refusal`), or "ok" when it answered: for a
+ * test that compares refusals whole.
+ */
+export const refusalOf = async (
+  call: Promise<unknown>
+): Promise<Refusal | "ok"> => {
+  try {
+    await call;
+    return "ok";
+  } catch (error) {
+    return {
+      code: refusalCode(error),
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+};
 
 /**
  * The address `person`'s link went to, which signs in to open it: as the
@@ -174,27 +230,30 @@ export const sentToOf = async (person: string): Promise<string> => {
   );
 };
 
-/** The account a link's session is for: what the store names it by. */
+/** The account an interview's session is for: what the store names it by. */
 export const accountOf = async ({ cookie }: Device): Promise<string> => {
   const { userId } = await whoami(cookie);
   return userId;
 };
 
 /**
- * `secret`'s link opened by whoever `cookie` signs in, as the page opens it
- * first: what it answered, and the link as the page holds it.
+ * The interview whoever `cookie` signs in has, opened as the page opens it
+ * first: what it answered, and the interview as the page holds it. Throws
+ * its refusal.
  */
-export const openLinkAs = async (secret: string, cookie: string) => {
-  const response = await onLink({ action: "session", secret, cookie });
-  return { response, link: { secret, cookie } };
+export const openedAs = async (
+  cookie: string
+): Promise<{ session: InterviewSession; link: Device }> => {
+  const device: Device = { cookie };
+  return { session: await interviewOf(device).open(), link: device };
 };
 
 /** They agree to take part, to the notice as it is now (or `notice`). */
 export const participate = async (
   device: Device,
   notice: number = participationNotice.version
-): Promise<Response> =>
-  await onLink({ action: "participate", ...device, notice });
+): Promise<InterviewParticipation> =>
+  await interviewOf(device).participate(notice);
 
 /** Each fact not taken out, at its revision as it stands: what approving it names. */
 export const revisionsOf = async (
@@ -213,12 +272,8 @@ export const revisionsOf = async (
 export const approve = async (
   device: Device,
   facts: readonly InterviewFact[]
-): Promise<Response> =>
-  await onLink({
-    action: "approve",
-    ...device,
-    facts: await revisionsOf(facts),
-  });
+): Promise<InterviewApproval> =>
+  await interviewOf(device).approve(await revisionsOf(facts));
 
 /**
  * What a page does once someone agreed to the read-back: takes part, if it
@@ -229,7 +284,10 @@ export const approveAgreed = async (
   facts: readonly InterviewFact[]
 ): Promise<void> => {
   await participate(device);
-  const agreed = facts.filter(({ agreed: yes }) => yes === true);
+  // Only what is still in it: a fact taken out is approved by no one.
+  const agreed = facts.filter(
+    ({ agreed: yes, out }) => yes === true && out !== true
+  );
   if (agreed.length > 0) {
     await approve(device, agreed);
   }
@@ -237,9 +295,9 @@ export const approveAgreed = async (
 
 /**
  * A fresh onboarding running since yesterday, with one person (`name`) in
- * one team (`team`, no lead) whose link is out, opened signed in as them,
- * and who agreed to take part unless `participating` is false: their link
- * as the page holds it, and who they are.
+ * one team (`team`, no lead) whose interview went out, opened signed in as
+ * them, and who agreed to take part unless `participating` is false: their
+ * interview as the page holds it (`link`), and who they are.
  */
 export const openedFor = async ({
   participating = true,
@@ -272,16 +330,14 @@ export const openedFor = async ({
     by
   );
   await store.releaseDue();
-  const link = await store.linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: device } = await openLinkAs(secret, await signedInAs(email));
+  const { link: device } = await openedAs(await signedInAs(email));
   if (participating) {
     await participate(device);
   }
   return { link: device, person };
 };
 
-/** The same, as the page holds it: the link's secret and the session. */
+/** The same, as the page holds it: the session (`Device`). */
 export const opened = async () => {
   const { link } = await openedFor();
   return link;

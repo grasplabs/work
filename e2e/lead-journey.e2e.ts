@@ -1,10 +1,10 @@
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { expect } from "@playwright/test";
 
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { playAgent, shortInterview } from "./interview-agent.ts";
 import type { ShortInterview } from "./interview-agent.ts";
-import { interviewLinkOf } from "./interview-link.ts";
 import {
   addressOf,
   personIn,
@@ -96,7 +96,7 @@ test("a lead has their interview about their team, agrees to its summary, and th
   // The screens before it, signed in as Lea, the guide read through.
   await signedInFor(page, addressOf(ids.lea));
   await installReadingClock(page);
-  await page.goto(await interviewLinkOf(ids.lea));
+  await page.goto(interviewPagePath);
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();

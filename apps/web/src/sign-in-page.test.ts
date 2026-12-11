@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { authErrors } from "@grasp-os/shared/errors";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -16,13 +17,14 @@ import { coreStandIn } from "./test-core.ts";
 // The sign-in page (`/sign-in`) as its route loads, on the tab's real
 // connection to a stand-in core that says nobody is signed in, and core's
 // own session read faked as `fetch` answers it. While the company's
-// onboarding keeps Grasp closed, someone an interview link went to who
-// signs in here gets a session for their interview alone, which the
-// connection never sees, as a guest nothing is shared with yet does: the
-// page reads it, and keeps nobody's typed text for them, as an
-// interview's own sign-in doesn't (core-connection.ts
-// `forgetTyped`). Nobody signed in at all forgets none of it: it stays
-// for the person whose session it was, until the next sign-in.
+// onboarding keeps Grasp closed, someone an interview went to who signs
+// in here gets a session for their interview alone, which the connection
+// never sees, as a guest nothing is shared with yet does: the page reads
+// it, and keeps nobody's typed text for them, as an interview's own
+// sign-in doesn't (core-connection.ts `forgetTyped`); the one with an
+// interview goes to it, the page loaded anew there. Nobody signed in at
+// all forgets none of it: it stays for the person whose session it was,
+// until the next sign-in.
 
 // The page's own code, which its route's component brings in a file of its own
 // (the router plugin's code splitting): fetched while this file loads, before
@@ -80,8 +82,11 @@ const routerOn = (core: CoreConnection) =>
     context: { core },
   });
 
-/** The sign-in page loaded, core's session read answering `session`. */
-const loaded = async (session: unknown): Promise<void> => {
+/**
+ * The sign-in page loaded, core's session read answering `session`: where
+ * the page went, loaded anew, if it went anywhere.
+ */
+const loaded = async (session: unknown): Promise<string[]> => {
   vi.stubGlobal(
     "fetch",
     vi.fn<(input: string) => Promise<Response>>(async () => {
@@ -89,24 +94,36 @@ const loaded = async (session: unknown): Promise<void> => {
       return Response.json(session);
     })
   );
+  const went: string[] = [];
+  vi.spyOn(window.location, "replace").mockImplementation((address) => {
+    went.push(String(address));
+  });
+  vi.spyOn(window.location, "assign").mockImplementation((address) => {
+    went.push(String(address));
+  });
   await routerOn(signedOut()).load();
+  return went;
 };
 
 describe("the sign-in page", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     localStorage.clear();
   });
 
-  it("keeps nobody's typed text once someone is signed in for their interview alone", async () => {
+  it("sends someone signed in for their interview alone to it, loaded anew, keeping nobody's typed text", async () => {
     typed();
 
-    await loaded({
+    const went = await loaded({
       session: { interview: true },
       user: { email: "noor@acme.test" },
     });
 
-    expect(stillTyped()).toStrictEqual({ draft: false, setup: false });
+    expect({ went, typed: stillTyped() }).toStrictEqual({
+      went: [interviewPagePath],
+      typed: { draft: false, setup: false },
+    });
   });
 
   it("keeps nobody's typed text once a guest is signed in that nothing is shared with yet", async () => {

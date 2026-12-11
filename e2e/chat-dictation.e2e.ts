@@ -91,8 +91,8 @@ test("a person dictates into the box, sees what is heard as it is, and sends it 
   await expect(box).toHaveText("For finance:");
   await page.getByRole("button", { name: "Done" }).click();
   await expect(box).toHaveText(`For finance: ${said}`);
-  // A member's own line, opened with no interview link.
-  expect(starts.map(({ link }) => link)).toStrictEqual([undefined]);
+  // A member's own line, opened for no interview.
+  expect(starts.map(({ interview }) => interview)).toStrictEqual([undefined]);
 
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(

@@ -4,7 +4,7 @@ import {
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { toHex } from "@grasp-os/shared/encoding";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
@@ -25,6 +25,7 @@ import {
   crmWorkflow,
 } from "./hubspot-workflow.ts";
 import { mockIdp } from "./idp.ts";
+import { signedInAs } from "./interview-link.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -50,7 +51,7 @@ import { adminCallSecret } from "./test-env.ts";
 //   router.
 // - Someone who holds a credential of this client but not the admin's
 //   key: a member's session, the company's admin's, a Grasp staff
-//   session, or an interview link.
+//   session, or one signed in for their interview.
 // - A read the company can't see in its audit log, or one served when the
 //   log can't take it.
 // - What someone said in their interview reaching the admin.
@@ -193,15 +194,12 @@ const running = async () => {
     by
   );
   await store.releaseDue();
-  const link = (await store.linkOf(ids.lea)) ?? "";
-  const secret = link.split("#")[1] ?? "";
-  const mark = await sha256Hex(secret);
-  // Opened as Lea's account, signed in as the address her link went to.
+  // Opened as Lea's account, signed in as the address her interview went to.
   const account = "lea's account";
-  await store.openLink(mark, { account, address: "lea@acme.test" });
+  await store.openInterview({ account, address: "lea@acme.test" });
   // She takes part before anything she says is kept, as her page has her.
-  await store.participate(mark, account, participationNotice.version);
-  await store.saveInterview(mark, account, 0, progress());
+  await store.participate(account, participationNotice.version);
+  await store.saveInterview(account, 0, progress());
   await store.meter({
     purpose: "interviews",
     model: `claude-opus-${id}`,
@@ -210,7 +208,7 @@ const running = async () => {
     tokensOut: 400,
   });
   // A model of its own, as the store's usage adds up over this file's tests.
-  return { ids, secret, model: `claude-opus-${id}` };
+  return { ids, model: `claude-opus-${id}` };
 };
 
 /** The snapshot reads `events` recorded. */
@@ -299,29 +297,23 @@ describe("who reads the admin snapshot", () => {
     });
   });
 
-  it("gives a member, the company's admin, a Grasp staff session and an interview link nothing", async () => {
-    const { secret } = await running();
+  it("gives a member, the company's admin, a Grasp staff session and someone signed in for their interview nothing", async () => {
+    await running();
     const member = await signedInWithRole(idp, "user");
     const admin = await signedInWithRole(idp, "admin");
     const staff = await signedIn(idp, "grasp-staff", staffPerson());
+    // Lea, signed in with the company's sign-in as the address her
+    // interview went to.
+    const lea = await signedInAs("lea@acme.test");
     const fresh = bodyAt();
-    const withLink = JSON.stringify({
-      sentAt: new Date().toISOString(),
-      staff: { email: staffEmail },
-      secret,
-    });
     const responses: Response[] = [];
     const events = await auditedDuring(async () => {
-      const secretSha256Hex = await sha256Hex(secret);
       responses.push(
         ...(await Promise.all([
           ask(fresh, { cookie: member.session }),
           ask(fresh, { cookie: admin.session }),
           ask(fresh, { cookie: staff }),
-          // The link's secret, as the body and as a signature would carry it.
-          ask(withLink),
-          ask(withLink, { signature: secretSha256Hex }),
-          ask(JSON.stringify({ action: "session", secret })),
+          ask(fresh, { cookie: lea }),
         ]))
       );
     });
@@ -333,7 +325,7 @@ describe("who reads the admin snapshot", () => {
       named: texts.some((text) => text.includes("Lea Lund")),
       reads: snapshotReads(events),
     }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 401],
+      statuses: [401, 401, 401, 401],
       named: false,
       reads: [],
     });
@@ -479,12 +471,10 @@ describe("the admin snapshot", () => {
     await store.releaseDue();
     await Promise.all(
       leads.map(async (lead) => {
-        const secret = ((await store.linkOf(lead)) ?? "").split("#")[1] ?? "";
-        const mark = await sha256Hex(secret);
         const account = `${lead}'s account`;
-        await store.openLink(mark, { account, address: `${lead}@acme.test` });
-        await store.participate(mark, account, participationNotice.version);
-        await store.saveInterview(mark, account, 0, progress());
+        await store.openInterview({ account, address: `${lead}@acme.test` });
+        await store.participate(account, participationNotice.version);
+        await store.saveInterview(account, 0, progress());
       })
     );
 

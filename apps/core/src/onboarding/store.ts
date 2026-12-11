@@ -19,11 +19,10 @@ import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import type { StatementKind } from "@grasp-os/shared/brain";
 import { brainRecordSchema } from "@grasp-os/shared/brain-records";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
-import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   erasedFact,
   factRevision,
-  interviewPagePath,
   interviewProgressSchema,
   isErased,
   onlyForAsking,
@@ -124,6 +123,7 @@ import type {
   AdminDeckView,
   OpportunityDeck,
 } from "@grasp-os/shared/opportunity-deck";
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import {
   and,
   asc,
@@ -178,7 +178,6 @@ import {
   interviews,
   linesToForget,
   spokenKeys,
-  linkCodes,
   documents,
   kickoff,
   links,
@@ -253,12 +252,6 @@ import type { CompanyTeam } from "./company-teams.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
-import {
-  isLinkAccount,
-  linkAccountPrefix,
-  linkCallerFor,
-  linkOpenEnabled,
-} from "./interview-caller.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -267,7 +260,6 @@ import {
   storedAnswersSchema,
   storedReadingSchema,
 } from "./kickoff.ts";
-import { linkSecretOf } from "./link-secret.ts";
 import { linkMail, reminderMail, updateMail } from "./mail-text.ts";
 import type { Proposer } from "./proposals.ts";
 import { referralOf, referred } from "./referral.ts";
@@ -310,18 +302,11 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   here (rpc.ts).
 // - A change without a trace: every change by the admin or staff is in the
 //   audit log, with ids and counts, never names or words.
-// - A link opening what isn't its own (GRA-287, GRA-1790, links.ts): the
-//   store is given only the hash of a link's secret and the account signed
-//   in, and opens one person's interview for the one account it belongs
-//   to: the first whose verified address it was sent to (`#heldAt`). On a
-//   staging test company only, where a link's secret alone opens it
-//   (interview-caller.ts `linkOpenEnabled`), the link's own account opens
-//   it too (`#openByLink`), once opened by its secret, and every other check
-//   below holds as ever. That account is nobody's: it never takes a link
-//   from a person's account, opens nothing once the store's own env no
-//   longer lets it, leaves the link for its person to take by their
-//   verified address, puts nothing in a personal Brain, and is erased
-//   with the entry (`isLinkAccount`).
+// - Someone opening an interview that isn't their own (GRA-287, GRA-1790,
+//   interview-rpc.ts): the store is given only the account signed in and
+//   the address the company's sign-in verified for it, and opens one
+//   person's interview for the one account it belongs to: the first whose
+//   verified address it was sent to (`#heldAt`).
 //   What each person does on their link is in the onboarding's own log,
 //   which only staff read, never in the audit log, which the company's
 //   admin reads: what someone does with what they said is theirs. A
@@ -335,7 +320,7 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   before the change commits, `#recountStanding`), and Stephen's lines
 //   kept from it (spoken-lines.ts). A drawing or an intake under way when
 //   it goes is thrown away, or what it noted forgotten, as it ends.
-// - A mail going twice, or a link's secret kept or logged: mail goes
+// - A mail going twice, or a link to someone gone from the list: mail goes
 //   through the outbox (mail-outbox.ts), once by its key, the link filled
 //   in only as the mail is sent. Each link goes by email on its day, and
 //   one reminder after `remindAfterWorkingDays`; the admin's update twice
@@ -598,9 +583,9 @@ const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
 const secondsBefore = (time: number, seconds: number): string =>
   new Date(time - seconds * 1000).toISOString();
 
-/** Why a link refused a request, as links.ts answers it. */
+/** Why someone's interview refused a request (interview-rpc.ts). */
 export type LinkRefusal =
-  | "interview.link_invalid"
+  | "interview.not_found"
   | "interview.not_yet"
   | "interview.paused"
   | "interview.closed"
@@ -615,8 +600,8 @@ export type LinkRefusal =
   | "interview.invalid";
 
 /**
- * Who opens a link (links.ts): the account their session is for, and the
- * address the company's sign-in verified for it.
+ * Who opens an interview (interview-caller.ts): the account their session
+ * is for, and the address the company's sign-in verified for it.
  */
 export interface LinkCaller {
   account: string;
@@ -630,7 +615,7 @@ export type LinkAnswer<T> =
 
 /**
  * What core settles with the new Brain after a request on someone's link
- * (links.ts, onboarding/new-brain.ts): whose link it is, and the teams
+ * (interview-rpc.ts, onboarding/new-brain.ts): whose link it is, and the teams
  * whose claims they backed before it. Only for whoever holds the link, so
  * anyone else's request does nothing more on a real link than on one that
  * never was.
@@ -1069,7 +1054,7 @@ const admissionSql = (person: string): SQL =>
 /** An address as `links.sent_to_email` keeps it, and a sign-in's is compared. */
 const foldedAddress = (email: string): string => email.trim().toLowerCase();
 
-/** Whose interview a local stack opens when nobody signed in is on the list (`devLinkFor`). */
+/** Whose interview a local stack opens when nobody signed in is on the list (`devInterviewFor`). */
 const devPerson = {
   id: "dev-noor",
   team: "dev-finance",
@@ -1197,16 +1182,6 @@ const interviewDueSql = `CASE WHEN l.user_id IS NULL OR l.erased_at IS NOT NULL 
   || '|' || coalesce((SELECT p.withdrawn_at FROM participations p WHERE p.person = l.person), '-')
   || '|' || (SELECT count(*) || ':' || coalesce(max(a.at), '') FROM approvals a WHERE a.person = l.person)
   END`;
-
-/**
- * A link no person's account holds: none, or only its own (a link's
- * secret alone, `isLinkAccount`). Mail sent with it still says where it
- * went, so its person can take it by that address.
- */
-const unownedLink = or(
-  isNull(links.account),
-  like(links.account, `${linkAccountPrefix}%`)
-);
 
 /** A drawing as the store keeps it; null when there is none. */
 const drawingOf = (stored: string | null): DrawnWork | null =>
@@ -1904,7 +1879,6 @@ export class Onboarding extends CoreObject {
       ...roster.people.map(({ email }) => email),
       ...this.#addressesHeld(),
     ]);
-    const fresh = await this.#freshCodes(roster);
     const said = this.ctx.storage.transactionSync(() => {
       if (
         this.#addressesHeld().some(
@@ -1914,7 +1888,7 @@ export class Onboarding extends CoreObject {
         return null;
       }
       const before = this.#roster();
-      const { removed, erased, forgetting } = this.#writeRoster(roster, fresh, {
+      const { removed, erased, forgetting } = this.#writeRoster(roster, {
         late: false,
         minted,
         hashes,
@@ -2032,29 +2006,6 @@ export class Onboarding extends CoreObject {
       .run();
   }
 
-  /** A link code for everyone on `roster` who has none yet and wasn't erased. */
-  async #freshCodes(
-    roster: Roster
-  ): Promise<{ person: string; linkId: string; mark: string }[]> {
-    const coded = new Set(
-      this.#db
-        .select({ person: linkCodes.person })
-        .from(linkCodes)
-        .all()
-        .map(({ person }) => person)
-    );
-    const erased = this.#erasedPeople();
-    return await Promise.all(
-      roster.people
-        .filter(({ id }) => !coded.has(id) && !erased.has(id))
-        .map(async ({ id }) => {
-          const linkId = randomToken();
-          const mark = await sha256Hex(await linkSecretOf(this.env, linkId));
-          return { person: id, linkId, mark };
-        })
-    );
-  }
-
   /** Writes who else leads each team of `roster` (`teamCoLeads`), in place of every one kept, in the caller's transaction. */
   #writeCoLeads(roster: Roster): void {
     this.#db.delete(teamCoLeads).run();
@@ -2083,7 +2034,6 @@ export class Onboarding extends CoreObject {
 
   #writeRoster(
     roster: Roster,
-    fresh: readonly { person: string; linkId: string; mark: string }[],
     {
       late,
       minted,
@@ -2150,19 +2100,6 @@ export class Onboarding extends CoreObject {
         .run();
     }
     const written = this.#writePeople(roster.people, hashes, now);
-    // Checked again here: someone erased since their code was made
-    // (`#freshCodes` waits) gets none.
-    const closed = this.#erasedPeople();
-    for (const code of fresh.filter(({ person }) => !closed.has(person))) {
-      this.#db.insert(linkCodes).values(code).onConflictDoNothing().run();
-    }
-    // Whoever left keeps nothing: no link, nothing said, no state.
-    const stale = this.#db
-      .select({ person: linkCodes.person })
-      .from(linkCodes)
-      .all()
-      .map(({ person }) => person)
-      .filter((person) => !kept.has(person));
     // A piece of work goes with its team, and who is asked about it goes
     // with them, or when they move to another team.
     const teamOf = new Map(roster.people.map(({ id, team }) => [id, team]));
@@ -2188,7 +2125,8 @@ export class Onboarding extends CoreObject {
     }
     const erased: string[] = [...written.closed];
     const forgetting: string[] = [...written.forgetting];
-    for (const person of new Set([...gone, ...stale])) {
+    // Whoever left keeps nothing: no link, nothing said, no state.
+    for (const person of gone) {
       this.#keepLeftAddresses(
         person,
         before?.people.find(({ id }) => id === person)?.email,
@@ -2202,7 +2140,6 @@ export class Onboarding extends CoreObject {
         .delete(participations)
         .where(eq(participations.person, person))
         .run();
-      this.#db.delete(linkCodes).where(eq(linkCodes.person, person)).run();
       this.#db.delete(links).where(eq(links.person, person)).run();
       dropMailAbout(this.ctx.storage.sql, person);
     }
@@ -2494,62 +2431,36 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The path of someone's link, its secret after the `#`; none for anyone
-   * not on the roster, or erased. Someone on it without a code yet (on the
-   * roster before links were, or added by a save that raced another) gets
-   * one now.
+   * The path of someone's link: the interviews' page, where they sign in
+   * and their interview opens for their account (GRA-1790). None for
+   * anyone not on the roster, or erased.
    */
-  async linkOf(person: string): Promise<string | null> {
-    if (!this.#onRoster(person) || this.#erased(person)) {
-      return null;
-    }
-    const codeOf = () =>
-      this.#db
-        .select({ linkId: linkCodes.linkId })
-        .from(linkCodes)
-        .where(eq(linkCodes.person, person))
-        .all()[0];
-    let code = codeOf();
-    if (code === undefined) {
-      const linkId = randomToken();
-      const mark = await sha256Hex(await linkSecretOf(this.env, linkId));
-      // Unless someone made one meanwhile, they left the roster, or they
-      // were erased.
-      this.ctx.storage.transactionSync(() => {
-        if (this.#onRoster(person) && !this.#erased(person)) {
-          this.#db
-            .insert(linkCodes)
-            .values({ person, linkId, mark })
-            .onConflictDoNothing()
-            .run();
-        }
-      });
-      code = codeOf();
-    }
-    return code === undefined
-      ? null
-      : `${interviewPagePath}#${await linkSecretOf(this.env, code.linkId)}`;
+  linkOf(person: string): string | null {
+    return this.#onRoster(person) && !this.#erased(person)
+      ? interviewPagePath
+      : null;
   }
 
   /**
-   * On a local stack only (`vp run dev`): the link path of whoever has
-   * `address` on the list, or else of noor@acme.test, made ready to open
-   * whatever state the onboarding is in (dev-reset.ts
-   * `devInterviewLinkResponse`). What is missing for that is put in place:
+   * On a local stack only (`vp run dev`): the interview of whoever has
+   * `caller`'s address on the list, or else of noor@acme.test, made ready
+   * to open whatever state the onboarding is in and given to `caller`'s
+   * account, whichever account held it (dev-reset.ts
+   * `devInterviewResponse`). What is missing for that is put in place:
    * Noor in a team on the list, a plan running from today, the agreements
-   * in, the interviews not paused, and her link sent. None anywhere else.
+   * in, the interviews not paused, and her link sent. False anywhere else.
    * All of it sits behind the build-time `import.meta.env.DEV`, so a
    * release holds none of it (dev-shortcuts.bundle.node.test.ts).
    */
-  async devLinkFor(
-    address: string,
+  devInterviewFor(
+    caller: LinkCaller,
     now: string = new Date().toISOString()
-  ): Promise<string | null> {
+  ): boolean {
     if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
       const listed = this.#roster()?.people ?? [];
       const named = (to: string) =>
         listed.find(({ email }) => foldedAddress(email) === foldedAddress(to));
-      const person = named(address) ?? named(devPerson.email);
+      const person = named(caller.address) ?? named(devPerson.email);
       const id = person?.id ?? devPerson.id;
       this.ctx.storage.transactionSync(() => {
         if (person === undefined) {
@@ -2632,7 +2543,6 @@ export class Onboarding extends CoreObject {
         if (link?.erasedAt !== null && link !== undefined) {
           // Erased for good: a new start, as staff would give one.
           this.#db.delete(links).where(eq(links.person, id)).run();
-          this.#db.delete(linkCodes).where(eq(linkCodes.person, id)).run();
         }
         this.#db
           .insert(links)
@@ -2640,36 +2550,41 @@ export class Onboarding extends CoreObject {
           .onConflictDoNothing()
           .run();
       });
-      return await this.linkOf(id);
+      return this.ctx.storage.transactionSync(() => {
+        const roster = this.#roster();
+        if (roster === null) {
+          return false;
+        }
+        this.#letGoElsewhere(id, caller.account, roster, true);
+        this.#db
+          .update(links)
+          .set({ account: caller.account })
+          .where(eq(links.person, id))
+          .run();
+        return true;
+      });
     }
-    return null;
+    return false;
   }
 
   /**
-   * What a link opens, for the signed-in `caller` (links.ts): the account
-   * it belongs to, or, before it belongs to any, one whose address the
-   * company's sign-in verified is the one it was sent to (`#holds`). The
+   * The interview of the signed-in `caller` (interview-rpc.ts): the one
+   * their account holds, or, before any account holds it, the one sent to
+   * the address the company's sign-in verified for them (`#heldAt`). The
    * first such opening makes the interview that account's, for good
    * (`links.account`, GRA-1790): from then on that account alone opens it,
-   * whatever the list says. Anyone else is told it opens nothing, as for a
-   * link that never was.
+   * whatever the list says. Anyone else is told they have no interview.
    */
-  openLink(
-    secretMark: string,
+  openInterview(
     caller: LinkCaller,
     now: string = new Date().toISOString()
   ): LinkAnswer<InterviewSession> {
     const found = this.ctx.storage.transactionSync(() => {
-      const opened = this.#onLink(secretMark, caller, now, "open");
+      const opened = this.#onLink(caller, now, "open");
       if (!opened.ok) {
         return opened;
       }
-      const taken = this.#takeLink(
-        opened.value,
-        caller,
-        this.#openByLink(secretMark, caller),
-        now
-      );
+      const taken = this.#takeLink(opened.value, caller, now);
       return taken ?? opened;
     });
     if (!found.ok) {
@@ -2704,12 +2619,10 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * For `openLink`, in its transaction: makes `link` the caller's when
-   * this opening is what takes it, and notes its first opening; on a
-   * local stack, the account that opened it last (`#heldAt`); by its
-   * secret alone (`byLink`), the link's own account, never over a
-   * person's. A refusal when the caller's account holds the interview of
-   * someone still listed; null otherwise.
+   * For `openInterview`, in its transaction: makes `link` the caller's
+   * when this opening is what takes it, and notes its first opening. A
+   * refusal when the caller's account holds the interview of someone
+   * still listed; null otherwise.
    */
   #takeLink(
     {
@@ -2722,42 +2635,23 @@ export class Onboarding extends CoreObject {
       roster: Roster;
     },
     caller: LinkCaller,
-    byLink: boolean,
     now: string
   ): LinkAnswer<never> | null {
-    const local =
-      import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
-    // A link's own account (`isLinkAccount`) holds it for nobody: its
-    // person takes it by their verified address as one no account has.
-    const unowned = link.account === null || isLinkAccount(link.account);
-    const takenOver = local && link.account !== caller.account;
-    if (
-      !(unowned && link.account !== caller.account) &&
-      link.openedAt !== null &&
-      !takenOver
-    ) {
+    if (link.account !== null && link.openedAt !== null) {
       return null;
     }
-    if (
-      !this.#letGoElsewhere(person.id, caller.account, roster, local || byLink)
-    ) {
-      return refused("interview.link_invalid");
+    if (!this.#letGoElsewhere(person.id, caller.account, roster, false)) {
+      return refused("interview.not_found");
     }
     // Theirs from this moment, in the same transaction that found the
     // address theirs (`#holds`). The address it was opened under stays
-    // its address: by its secret alone, the list's, as no sign-in
-    // verified one, and none where the list has none. By its secret
-    // alone, a link a person's account holds stays theirs.
-    const openedUnder = foldedAddress(
-      byLink ? person.email : (caller.address ?? "")
-    );
+    // its address.
     this.#db
       .update(links)
       .set({
         openedAt: link.openedAt ?? now,
-        account: byLink && !unowned ? link.account : caller.account,
-        sentTo:
-          link.sentTo ?? (byLink && openedUnder === "" ? null : openedUnder),
+        account: caller.account,
+        sentTo: link.sentTo ?? foldedAddress(caller.address ?? ""),
       })
       .where(eq(links.person, person.id))
       .run();
@@ -2771,7 +2665,7 @@ export class Onboarding extends CoreObject {
    * For `#takeLink`, in its transaction: lets go of any other interview
    * `account` holds, so it holds `person`'s alone; false, letting go of
    * nothing, when one of them is still listed, unless it is taken
-   * `anyway` (on a local stack, or by a link's secret alone).
+   * `anyway` (on a local stack).
    */
   #letGoElsewhere(
     person: string,
@@ -2853,7 +2747,6 @@ export class Onboarding extends CoreObject {
    * reached it. It holds all that one did and what changed since.
    */
   async saveInterview(
-    secretMark: string,
     account: string,
     version: number,
     progress: InterviewProgress,
@@ -2863,7 +2756,6 @@ export class Onboarding extends CoreObject {
     return await this.#fallenFirst(
       async (again) =>
         await this.#saveInterviewOnce(
-          secretMark,
           account,
           version,
           progress,
@@ -2879,7 +2771,6 @@ export class Onboarding extends CoreObject {
    * then not counted (`asCall`) against the link's calls a second time.
    */
   async #saveInterviewOnce(
-    secretMark: string,
     account: string,
     version: number,
     progress: InterviewProgress,
@@ -2887,7 +2778,7 @@ export class Onboarding extends CoreObject {
     now: string,
     asCall: boolean
   ): Promise<LinkActed<InterviewSaved>> {
-    const found = this.#onLink(secretMark, { account }, now, "save", asCall);
+    const found = this.#onLink({ account }, now, "save", asCall);
     if (!found.ok) {
       return found;
     }
@@ -2999,12 +2890,11 @@ export class Onboarding extends CoreObject {
    * someone who withdrew can't take part again in this interview.
    */
   participate(
-    secretMark: string,
     account: string,
     notice: number,
     now: string = new Date().toISOString()
   ): LinkAnswer<InterviewParticipation> {
-    const found = this.#onLink(secretMark, { account }, now, "save");
+    const found = this.#onLink({ account }, now, "save");
     if (!found.ok) {
       return found;
     }
@@ -3053,12 +2943,11 @@ export class Onboarding extends CoreObject {
    * on their link.
    */
   remindLater(
-    secretMark: string,
     account: string,
     at: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<InterviewLater> {
-    const found = this.#onLink(secretMark, { account }, now, "save");
+    const found = this.#onLink({ account }, now, "save");
     if (!found.ok) {
       return found;
     }
@@ -3104,12 +2993,11 @@ export class Onboarding extends CoreObject {
    * their interview. Empty takes it away. It goes with their interview.
    */
   giveFeedback(
-    secretMark: string,
     account: string,
     feedback: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<InterviewFeedback> {
-    const found = this.#onLink(secretMark, { account }, now, "save");
+    const found = this.#onLink({ account }, now, "save");
     if (!found.ok) {
       return found;
     }
@@ -3160,14 +3048,13 @@ export class Onboarding extends CoreObject {
    * The same approval asked again answers its first receipt.
    */
   async approve(
-    secretMark: string,
     account: string,
     facts: readonly ApprovedFact[],
     now: string = new Date().toISOString()
   ): Promise<LinkActed<InterviewApproval>> {
     // From the request alone, before anything here is read.
     const receipt = await receiptOf(facts);
-    const found = this.#onLink(secretMark, { account }, now, "save");
+    const found = this.#onLink({ account }, now, "save");
     if (!found.ok) {
       return found;
     }
@@ -3245,13 +3132,11 @@ export class Onboarding extends CoreObject {
    * withdrawing again answers as the first time.
    */
   async withdraw(
-    secretMark: string,
     account: string,
     now: string = new Date().toISOString()
   ): Promise<LinkActed<InterviewWithdrawal>> {
     return await this.#fallenFirst(
-      async (again) =>
-        await this.#withdrawOnce(secretMark, account, now, !again)
+      async (again) => await this.#withdrawOnce(account, now, !again)
     );
   }
 
@@ -3260,12 +3145,11 @@ export class Onboarding extends CoreObject {
    * not counted (`asCall`) against the link's calls a second time.
    */
   async #withdrawOnce(
-    secretMark: string,
     account: string,
     now: string,
     asCall: boolean
   ): Promise<LinkActed<InterviewWithdrawal>> {
-    const found = this.#onLink(secretMark, { account }, now, "delete", asCall);
+    const found = this.#onLink({ account }, now, "delete", asCall);
     if (!found.ok) {
       return found;
     }
@@ -3311,11 +3195,10 @@ export class Onboarding extends CoreObject {
    * names their piece of work: Stephen then asks which one it is.
    */
   async turnContext(
-    secretMark: string,
     account: string,
     now: string = new Date().toISOString()
   ): Promise<LinkAnswer<TurnContext>> {
-    const first = this.#onLink(secretMark, { account }, now, "save");
+    const first = this.#onLink({ account }, now, "save");
     if (!first.ok) {
       return first;
     }
@@ -3323,7 +3206,7 @@ export class Onboarding extends CoreObject {
     // the turn: everything after is read at once, the link checked again.
     const routine = await this.#routineAskedOf(first.value.person.id);
     // Checked again, not counted again: one request is one call.
-    const found = this.#onLink(secretMark, { account }, now, "save", false);
+    const found = this.#onLink({ account }, now, "save", false);
     if (!found.ok) {
       return found;
     }
@@ -4626,13 +4509,11 @@ export class Onboarding extends CoreObject {
    * audit log: its moment would tell the admin whose it was.
    */
   async deleteInterview(
-    secretMark: string,
     account: string,
     now: string = new Date().toISOString()
   ): Promise<LinkActed<{ deleted: true }>> {
     return await this.#fallenFirst(
-      async (again) =>
-        await this.#deleteInterviewOnce(secretMark, account, now, !again)
+      async (again) => await this.#deleteInterviewOnce(account, now, !again)
     );
   }
 
@@ -4641,12 +4522,11 @@ export class Onboarding extends CoreObject {
    * fall, then not counted (`asCall`) against the link's calls a second time.
    */
   async #deleteInterviewOnce(
-    secretMark: string,
     account: string,
     now: string,
     asCall: boolean
   ): Promise<LinkActed<{ deleted: true }>> {
-    const found = this.#onLink(secretMark, { account }, now, "delete", asCall);
+    const found = this.#onLink({ account }, now, "delete", asCall);
     if (!found.ok) {
       return found;
     }
@@ -5156,7 +5036,7 @@ export class Onboarding extends CoreObject {
    * themselves. A link is new to them until they take it. Not whoever
    * core erased: their link is closed for good (`#erasedPeople`).
    */
-  async linksToSend(): Promise<LinkToSend[]> {
+  linksToSend(): LinkToSend[] {
     const roster = this.#roster();
     if (roster === null) {
       return [];
@@ -5177,21 +5057,19 @@ export class Onboarding extends CoreObject {
     );
     // Everyone's link mail read once: the list can be thousands.
     const mails = this.#linkMails();
-    return await Promise.all(
-      listed.map(async (person) => {
-        const taken = out.get(person.id);
-        const mail = mails.get(person.id);
-        return {
-          person: person.id,
-          name: person.name,
-          team: teamName.get(person.team) ?? "",
-          email: person.email,
-          path: taken === undefined ? null : await this.linkOf(person.id),
-          fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
-          mailFailed: mail === "failed",
-        };
-      })
-    );
+    return listed.map((person) => {
+      const taken = out.get(person.id);
+      const mail = mails.get(person.id);
+      return {
+        person: person.id,
+        name: person.name,
+        team: teamName.get(person.team) ?? "",
+        email: person.email,
+        path: taken === undefined ? null : interviewPagePath,
+        fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
+        mailFailed: mail === "failed",
+      };
+    });
   }
 
   /**
@@ -5267,13 +5145,12 @@ export class Onboarding extends CoreObject {
    * (`#noteSpoken`).
    */
   speechOnLink(
-    secretMark: string,
     account: string,
     stored: string,
     budget: number,
     now: string = new Date().toISOString()
   ): LinkAnswer<{ who: string; said: number }> {
-    const found = this.#voiceOnLink(secretMark, account, now);
+    const found = this.#voiceOnLink(account, now);
     if (found.ok) {
       const { who, said } = found.value;
       this.#noteSpoken(who, stored, said < budget);
@@ -5283,11 +5160,10 @@ export class Onboarding extends CoreObject {
 
   /** `speechOnLink`'s checks, noting nothing: whom the link's voice is for, and what was said under it today. */
   #voiceOnLink(
-    secretMark: string,
     account: string,
     now: string
   ): LinkAnswer<{ who: string; said: number }> {
-    const found = this.#onLink(secretMark, { account }, now, "save");
+    const found = this.#onLink({ account }, now, "save");
     if (!found.ok) {
       return found;
     }
@@ -5395,11 +5271,10 @@ export class Onboarding extends CoreObject {
    * heard under it today, and the person, for the onboarding's own log.
    */
   transcriptionOnLink(
-    secretMark: string,
     account: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<{ who: string; heard: number; person: string }> {
-    const found = this.#voiceOnLink(secretMark, account, now);
+    const found = this.#voiceOnLink(account, now);
     if (!found.ok) {
       return found;
     }
@@ -5419,11 +5294,10 @@ export class Onboarding extends CoreObject {
    * so it doesn't count as a call on the link.
    */
   transcriptionStill(
-    secretMark: string,
     account: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<null> {
-    const found = this.#onLink(secretMark, { account }, now, "save", false);
+    const found = this.#onLink({ account }, now, "save", false);
     if (!found.ok) {
       return found;
     }
@@ -5792,24 +5666,25 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Who the link `secretMark` listens as, whatever its state, as a close
-   * is taken, counted as a call on the link (`#withinLimit`): null when no
-   * link has that mark, `limited` past the link's calls a minute.
+   * Who `person`'s link listens as, whatever its state, as a close is
+   * taken on a pass core signed for them (voice.ts), counted as a call on
+   * the link (`#withinLimit`): null when they have no link, `limited`
+   * past the link's calls a minute.
    */
-  listenerOnLink(
-    secretMark: string,
+  listenerOf(
+    person: string,
     now: string = new Date().toISOString()
   ): { who: string } | "limited" | null {
-    const [code] = this.#db
-      .select({ person: linkCodes.person })
-      .from(linkCodes)
-      .where(eq(linkCodes.mark, secretMark))
+    const [link] = this.#db
+      .select({ person: links.person })
+      .from(links)
+      .where(eq(links.person, person))
       .all();
-    if (code === undefined) {
+    if (link === undefined) {
       return null;
     }
-    return this.#withinLimit(code.person, now)
-      ? { who: heardKey(`${linkWho}${code.person}`) }
+    return this.#withinLimit(person, now)
+      ? { who: heardKey(`${linkWho}${person}`) }
       : "limited";
   }
 
@@ -7388,12 +7263,9 @@ export class Onboarding extends CoreObject {
       .run();
     // A link someone else's account opened is theirs (GRA-1790), and so is
     // its interview: only the address that was the erased person's goes.
-    // A link's own account (`isLinkAccount`) is nobody's: its entry's
-    // erasure takes all of it.
     if (
       link !== undefined &&
       link.account !== null &&
-      !isLinkAccount(link.account) &&
       link.account !== account
     ) {
       return { erased: "address", forgetting: [] };
@@ -7416,7 +7288,6 @@ export class Onboarding extends CoreObject {
       forgetting = this.#deleteRows(person, { type: "system" }, now);
       erased = "closed";
     }
-    this.#db.delete(linkCodes).where(eq(linkCodes.person, person)).run();
     this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
     this.#db.delete(mailOutbox).where(eq(mailOutbox.about, person)).run();
     return { erased, forgetting };
@@ -7457,8 +7328,7 @@ export class Onboarding extends CoreObject {
    * (`email`, as the list had it) and the one its link went to. Leaving
    * deletes the link, the one tie between them and the account, so an
    * erasure of the account later still finds them (`eraseEntries`). None
-   * for a link no account opened, nor one only its own account did
-   * (`isLinkAccount`): nothing shows whose address it was.
+   * for a link no account opened: nothing shows whose address it was.
    */
   #keepLeftAddresses(
     person: string,
@@ -7470,11 +7340,7 @@ export class Onboarding extends CoreObject {
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (
-      link === undefined ||
-      link.account === null ||
-      isLinkAccount(link.account)
-    ) {
+    if (link === undefined || link.account === null) {
       return;
     }
     for (const address of [email, link.sentTo]) {
@@ -8027,7 +7893,7 @@ export class Onboarding extends CoreObject {
           }
           return sent;
         },
-        fill: async (person) => await this.#linkFill(person),
+        fill: (person) => this.#linkFill(person),
         wanted: (mail) => this.#mailWanted(mail),
         settled: (state) => {
           this.#mailSettled(state, now);
@@ -8439,7 +8305,7 @@ export class Onboarding extends CoreObject {
     this.#db
       .update(links)
       .set({ sentTo: null })
-      .where(and(eq(links.person, person), unownedLink))
+      .where(and(eq(links.person, person), isNull(links.account)))
       .run();
   }
 
@@ -8450,10 +8316,10 @@ export class Onboarding extends CoreObject {
 
   /**
    * What fills the `{{link}}` slot of a mail with someone's link: the
-   * link, made as the mail goes. Null once it can't be: they are off the
+   * link, read as the mail goes. Null once it can't be: they are off the
    * roster, or their link isn't out; or the deployment has no address.
    */
-  async #linkFill(person: string): Promise<Record<string, string> | null> {
+  #linkFill(person: string): Record<string, string> | null {
     const origin = signInConfig(this.env)?.origin;
     const [sent] = this.#db
       .select({ person: links.person })
@@ -8463,7 +8329,7 @@ export class Onboarding extends CoreObject {
     if (origin === undefined || sent === undefined) {
       return null;
     }
-    const path = await this.linkOf(person);
+    const path = this.linkOf(person);
     return path === null ? null : { link: `${origin}${path}` };
   }
 
@@ -9625,7 +9491,7 @@ export class Onboarding extends CoreObject {
     this.#db
       .update(links)
       .set({ sentTo: address })
-      .where(and(eq(links.person, person), unownedLink))
+      .where(and(eq(links.person, person), isNull(links.account)))
       .run();
   }
 
@@ -9690,10 +9556,7 @@ export class Onboarding extends CoreObject {
    * they approved, readable by the account it belongs to, and its mark,
    * which names exactly that: the account and each approved fact at its
    * revision (`#admittedKeys`, a hash of what was read back and kept).
-   * Null for nothing (no account, erased, withdrawn, or nothing approved),
-   * and for a link only its own account opened (`isLinkAccount`): that
-   * account is nobody's, so no personal Brain of anyone's gets it. What the
-   * team's claims take of it is read by person, not account, as ever.
+   * Null for nothing (no account, erased, withdrawn, or nothing approved).
    */
   #interviewWanted(
     person: string
@@ -9703,12 +9566,7 @@ export class Onboarding extends CoreObject {
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (
-      link === undefined ||
-      link.account === null ||
-      isLinkAccount(link.account) ||
-      link.erasedAt !== null
-    ) {
+    if (link === undefined || link.account === null || link.erasedAt !== null) {
       return null;
     }
     const text = this.#admitted(person)
@@ -10795,7 +10653,7 @@ export class Onboarding extends CoreObject {
   /**
    * The teams whose standing claims `person` backs now, from the rows the
    * intake keeps of who each claim rests on (`brain_sent`): asked before a
-   * request of theirs that may drop them (onboarding/links.ts), whose
+   * request of theirs that may drop them (onboarding/interview-rpc.ts), whose
    * recount forgets those rows. At most the claims they back.
    */
   claimTeamsOf(person: string): string[] {
@@ -12152,16 +12010,17 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The person a link's secret is theirs, when the link may be used for
-   * `use` now: on the roster, sent, counted within its limit; to open or
-   * save, also while the interviews run; to save, also before they close.
-   * An unknown link and a removed person's answer the same.
+   * The person whose interview `caller` asks for, when their link may be
+   * used for `use` now: on the roster, sent, held by the caller
+   * (`#heldAt`), counted within its limit; to open or save, also while the
+   * interviews run; to save, also before they close. No interview of
+   * theirs, an unknown link and a removed person's answer the same.
    */
   #onLink(
-    secretMark: string,
     /**
-     * Who asks: the account signed in (links.ts), and, to open a link that
-     * belongs to no account yet, the address the company's sign-in verified.
+     * Who asks: the account signed in (interview-caller.ts), and, to open
+     * an interview no account holds yet, the address the company's
+     * sign-in verified for it.
      */
     caller: { account: string; address?: string },
     now: string,
@@ -12174,37 +12033,28 @@ export class Onboarding extends CoreObject {
     roster: Roster;
     plan: Plan;
   }> {
-    const [code] = this.#db
-      .select({ person: linkCodes.person })
-      .from(linkCodes)
-      .where(eq(linkCodes.mark, secretMark))
-      .all();
     const roster = this.#roster();
-    const person = roster?.people.find(({ id }) => id === code?.person);
+    const id =
+      roster === null ? undefined : this.#personAsked(caller, roster, use);
+    const person = roster?.people.find((listed) => listed.id === id);
     if (roster === null || person === undefined) {
-      return refused("interview.link_invalid");
+      return refused("interview.not_found");
     }
     const [link] = this.#db
       .select()
       .from(links)
       .where(eq(links.person, person.id))
       .all();
-    // Someone else's link answers as one that never was: whose it is, and
+    // Someone else's interview answers as none at all: whose it is, and
     // whether it is open, paused, over or busy, is for its own person
     // alone. So only the calls of whoever holds it count against its limit:
     // nobody else can hold its person up.
     if (
       link === undefined ||
       link.erasedAt !== null ||
-      this.#heldAt(
-        link,
-        person.email,
-        caller,
-        use === "open",
-        this.#openByLink(secretMark, caller)
-      ) === null
+      this.#heldAt(link, person.email, caller, use === "open") === null
     ) {
-      return refused("interview.link_invalid");
+      return refused("interview.not_found");
     }
     if (call && !this.#withinLimit(person.id, now)) {
       return refused("interview.limited");
@@ -12253,39 +12103,18 @@ export class Onboarding extends CoreObject {
    * that belongs to no account yet, an account whose verified address is
    * the one the link was last sent to (`listed`, the list's address, for a
    * link no mail carried), that no other link went to, and that holds no
-   * other interview. A link with no address at all is held by nobody,
-   * but by its own account where its secret alone opens it (`byLink`):
-   * opened by it first, as by anyone. That account (`isLinkAccount`)
-   * holds nothing otherwise, whatever the link says, so nothing opens by a
-   * secret alone once the store's own env no longer lets it; a link it
-   * holds counts as one no account has.
+   * other interview. A link with no address at all is held by nobody.
    */
   #heldAt(
     link: typeof links.$inferSelect,
     listed: string,
     caller: { account: string; address?: string },
-    open: boolean,
-    byLink: boolean
+    open: boolean
   ): string | null {
     if (caller.account === "") {
       return null;
     }
-    // On a local stack only (`vp run dev`): whoever is signed in holds
-    // every link, so whoever works on the interview opens it under any
-    // account (`devLinkFor`). Never set anywhere else. On a staging test
-    // company where its secret alone opens it, its own account holds it.
-    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
-      return link.sentTo ?? foldedAddress(listed);
-    }
-    if (byLink) {
-      return open || link.openedAt !== null
-        ? (link.sentTo ?? foldedAddress(listed))
-        : null;
-    }
-    if (isLinkAccount(caller.account)) {
-      return null;
-    }
-    if (link.account !== null && !isLinkAccount(link.account)) {
+    if (link.account !== null) {
       return link.account === caller.account ? (link.sentTo ?? "") : null;
     }
     return open ? this.#heldByAddress(link, listed, caller) : null;
@@ -12325,16 +12154,40 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Whether `caller` holds the link whose secret's hash is `secretMark` by
-   * the secret alone: only where that opens it here (`linkOpenEnabled`,
-   * asked again of the store's own env), and only as the link's own
-   * account, which no session's account ever is.
+   * Whose interview `caller` asks for (`#onLink` checks it is theirs): the
+   * one listed whose link their account holds; else, to open, the one
+   * whose link went to the address the company's sign-in verified for them
+   * (the list's address, for a link no mail carried).
    */
-  #openByLink(secretMark: string, caller: { account: string }): boolean {
-    return (
-      linkOpenEnabled(this.env) &&
-      caller.account === linkCallerFor(secretMark).account
+  #personAsked(
+    caller: { account: string; address?: string },
+    roster: Roster,
+    use: "open" | "save" | "delete"
+  ): string | undefined {
+    if (caller.account === "") {
+      return undefined;
+    }
+    const listed = new Set(roster.people.map(({ id }) => id));
+    const held = this.#db
+      .select({ person: links.person })
+      .from(links)
+      .where(eq(links.account, caller.account))
+      .all()
+      .find(({ person }) => listed.has(person))?.person;
+    const address = foldedAddress(caller.address ?? "");
+    if (held !== undefined || use !== "open" || address === "") {
+      return held;
+    }
+    const addressed = new Map(
+      this.#db
+        .select({ person: links.person, sentTo: links.sentTo })
+        .from(links)
+        .all()
+        .map(({ person, sentTo }) => [person, sentTo])
     );
+    return roster.people.find(
+      ({ id, email }) => (addressed.get(id) ?? foldedAddress(email)) === address
+    )?.id;
   }
 
   /** Counts a call on someone's link; false past `linkCallsPerMinute`. */

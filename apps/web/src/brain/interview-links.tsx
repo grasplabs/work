@@ -47,14 +47,14 @@ import { copyText } from "../copy.ts";
 import { downloadCsv } from "../csv.ts";
 import { failureText } from "../error-words.ts";
 import { fullLink, linksCsv } from "../onboarding/links-to-send.ts";
+import { RowAlert, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { needsAdmin, statusRank } from "./interview-rows.ts";
 import type { LinkRow, LinkStatus } from "./interview-rows.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";
-import { RowAlert, SettingsGroup } from "./section.tsx";
 
-// Settings › Interviews › Links: everyone whose link is out, in one table,
+// Brain › Interviews › Links: everyone whose link is out, in one table,
 // with what of it needs the admin first. Whose link mail failed for good
 // (the campaign's `mail` asks): their address to put right, which sends it
 // again (`onboarding.correctAddress`, only for a failed mail), or their

@@ -1,3 +1,7 @@
+import {
+  interviewPagePath,
+  isInterviewPagePath,
+} from "@grasp-os/shared/page-paths";
 import type { SignInOption } from "@grasp-os/shared/rpc";
 import { LockIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -79,10 +83,9 @@ const otherSessionSchema = z.object({
 
 /**
  * Whom this browser is signed in for, when not a member. While the gate is
- * closed, someone a link went to who signed in here gets a session for
- * their interview alone: they are told Grasp isn't open yet, as anyone the
- * gate turns away is, and where their link is, rather than asked to sign
- * in again and again. A guest is told nothing is shared with them yet.
+ * closed, someone an interview went to who signed in here gets a session
+ * for their interview alone: they go to it, rather than asked to sign in
+ * again and again. A guest is told nothing is shared with them yet.
  */
 const otherSession = async (): Promise<{
   interviewOnly: boolean;
@@ -110,7 +113,6 @@ interface WaysInProps {
   signInOptions: readonly SignInOption[];
   /** A guest signs in here with a code sent by email. */
   guestSignIn: boolean;
-  interviewOnly: boolean;
   error: string | undefined;
   returnTo: string;
   /** Grasp staff's own page (`?by=staff`): their way in alone, kept off the company's. */
@@ -131,7 +133,6 @@ const WaysIn = ({
   connected,
   signInOptions,
   guestSignIn,
-  interviewOnly,
   error,
   returnTo,
   staff,
@@ -149,7 +150,6 @@ const WaysIn = ({
       ? `${signInPath}?by=staff&returnTo=${encodeURIComponent(returnTo)}`
       : returnTo
   );
-  const code = error ?? (interviewOnly ? "not_open_yet" : undefined);
   const notice = ((): SignInNotice | undefined => {
     if (!connected) {
       return {
@@ -163,15 +163,15 @@ const WaysIn = ({
     // Staff's own page where the company has turned staff access off: no
     // way in to offer, and the page says why rather than stand empty.
     if (
-      code === undefined &&
+      error === undefined &&
       staff &&
       !signInOptions.some(({ providerId }) => providerId === staffProviderId)
     ) {
       return { plain: true, words: t`Grasp's team can't sign in.` };
     }
-    return code === undefined
+    return error === undefined
       ? undefined
-      : { plain: plainCodes.has(code), words: signInErrorMessage(code) };
+      : { plain: plainCodes.has(error), words: signInErrorMessage(error) };
   })();
   const ways = connected ? signInOptions : [];
   return (
@@ -215,7 +215,7 @@ const WaysIn = ({
  * nothing of theirs to see yet.
  */
 const SignIn = () => {
-  const { connected, signInOptions, guestSignIn, interviewOnly, guest } =
+  const { connected, signInOptions, guestSignIn, guest } =
     Route.useLoaderData();
   const { error, returnTo, by } = Route.useSearch();
   const { core } = Route.useRouteContext();
@@ -248,7 +248,6 @@ const SignIn = () => {
       connected={connected}
       error={error}
       guestSignIn={guestSignIn}
-      interviewOnly={interviewOnly}
       returnTo={returnTo}
       signInOptions={signInOptions}
       staff={by === "staff"}
@@ -270,8 +269,12 @@ export const Route = createFileRoute("/sign-in")({
   loader: async ({ context: { core }, deps }) => {
     const status = await loadCoreStatus(core);
     if (status.identity !== undefined) {
+      const targetPath = new URL(deps.returnTo, "https://local").pathname;
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ href: deps.returnTo });
+      throw redirect({
+        href: deps.returnTo,
+        ...(isInterviewPagePath(targetPath) ? { reloadDocument: true } : {}),
+      });
     }
     const other = await otherSession();
     // Signed in for an interview alone, or as a guest: someone the
@@ -281,7 +284,13 @@ export const Route = createFileRoute("/sign-in")({
     if (other.interviewOnly || other.guest !== null) {
       forgetTyped();
     }
-    return { ...status, ...other };
+    // Their interview is all they may open: the page loads anew there,
+    // outside the app (lean-pages.ts).
+    if (other.interviewOnly) {
+      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
+      throw redirect({ href: interviewPagePath, reloadDocument: true });
+    }
+    return { ...status, guest: other.guest };
   },
   component: SignIn,
 });

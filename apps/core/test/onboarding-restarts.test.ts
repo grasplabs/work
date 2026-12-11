@@ -4,8 +4,6 @@ import type {
   InterviewProgress,
   InterviewSaved,
 } from "@grasp-os/shared/interview-links";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
-import type { VoiceSessionJoin } from "@grasp-os/shared/interview-voice";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -18,17 +16,16 @@ import { platformElevenLabsKey } from "./connect-providers.ts";
 import {
   answering,
   approveAgreed,
-  onLink,
+  interviewOf,
+  openedAs,
   openedFor,
-  openLinkAs,
   participate,
-  postedOnLink,
   signedInAs,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { carrying, plan, release } from "./platform-providers.ts";
-import { unique } from "./sign-in.ts";
+import { outcome, unique } from "./sign-in.ts";
 
 // The onboarding's durability (GRA-339): its Worker restarted while a
 // conversation of someone's interview is being closed, and in the middle
@@ -82,7 +79,7 @@ const restart = async (): Promise<void> => {
   await until(() => done.aborted);
 };
 
-/** Saves the page's progress on the link, from the version it holds. */
+/** Saves the page's progress in the interview, from the version it holds. */
 const save = async (
   link: Device,
   version: number,
@@ -90,8 +87,7 @@ const save = async (
 ): Promise<InterviewSaved> => {
   // They take part before anything they say is kept, as their page has them.
   await participate(link);
-  const response = await onLink({ action: "save", ...link, version, progress });
-  return await response.json();
+  return await interviewOf(link).save({ version, progress });
 };
 
 /** The page's progress with `lines` said so far, and `facts` agreed or not. */
@@ -156,9 +152,7 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
         },
       },
     ]);
-    const opening = await postedOnLink(interviewVoicePath, {
-      ...link,
-      action: "open",
+    const { pass } = await interviewOf(link).openVoice({
       event: "resume",
       locale: "en",
       facts: [{ id: fact.id, tag: fact.tag, text: fact.text }],
@@ -166,15 +160,10 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
       minutes: 4,
       before: [asked, answer],
     });
-    const { pass }: VoiceSessionJoin = await opening.json();
     const held = await onboardingStore(env).voiceSaid(who);
 
     // The page closes it; ElevenLabs is asked how it ran, and the object restarts meanwhile.
-    const closing = postedOnLink(interviewVoicePath, {
-      ...link,
-      action: "close",
-      pass,
-    });
+    const closing = outcome(interviewOf(link).closeVoice(pass));
     await vi.waitFor(
       async () => {
         const read = await carrying(`/v1/convai/conversations/${talk}`);
@@ -187,32 +176,25 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     await restart();
     await release(talk);
     const closed = await closing;
-    await closed.body?.cancel();
     const settled = await onboardingStore(env).voiceSaid(who);
     // Closed once more: nothing more comes back.
-    const again = await postedOnLink(interviewVoicePath, {
-      ...link,
-      action: "close",
-      pass,
-    });
-    await again.body?.cancel();
+    await interviewOf(link).closeVoice(pass);
 
     // A page that never heard back saves once more: refused, as stale.
     const twice = await save(link, 0, progressOf([asked, answer], [fact]));
-    // What the page reads back when it opens their link again.
-    const { response: reopened } = await openLinkAs(link.secret, link.cookie);
-    const kept: { progress: InterviewProgress | null } = await reopened.json();
+    // What the page reads back when it opens their interview again.
+    const kept = await interviewOf(link).open();
     expect({
       held,
-      closed: closed.status,
+      closed,
       settled,
       again: await onboardingStore(env).voiceSaid(who),
       saved: [before.saved, twice.saved],
-      lines: kept?.progress?.lines.map(({ text }) => text),
-      facts: kept?.progress?.facts.map(({ text }) => text),
+      lines: kept.progress?.lines.map(({ text }) => text),
+      facts: kept.progress?.facts.map(({ text }) => text),
     }).toStrictEqual({
       held: platformAi.agent.maxConversationSeconds,
-      closed: 204,
+      closed: "ok",
       settled: 120,
       again: 120,
       saved: [true, false],
@@ -270,10 +252,7 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     const first = await store.releaseDue();
 
     // Lea agrees to her interview.
-    const leasLink = await store.linkOf(ids.lea);
-    const secret = leasLink?.split("#")[1] ?? "";
-    const { link: lea } = await openLinkAs(
-      secret,
+    const { link: lea } = await openedAs(
       await signedInAs(`${ids.lea}@acme.test`)
     );
     const agreed = progressOf(

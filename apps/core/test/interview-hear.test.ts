@@ -18,11 +18,12 @@ import { routed, unique } from "./sign-in.ts";
 // live line can't be used (src/onboarding/hear.ts). OpenAI's transcription,
 // Grasp's own by default (@grasp-os/shared/platform-ai), is the outside
 // system: a fake behind connect's fetch that writes every recording down
-// as the same words. Connect, the store, the link checks and the counting
-// are real. The ways it can fail, tried here:
+// as the same words. Connect, the store, the interview's checks and the
+// counting are real. The ways it can fail, tried here:
 //
-// - Writing down for a link that isn't one, on another device, or for a
-//   link that heard all it may today; with no transcription set up.
+// - Writing down for anyone but the account the interview belongs to, for
+//   a request another site sent, or for an interview that heard all it may
+//   today; with no transcription set up.
 // - A request that isn't a recording, or is too large.
 // - The recording kept anywhere: the store, the database, the audit log.
 // - Listening out for words the page chose, or for more than 30.
@@ -127,29 +128,33 @@ const gatewayEvents = async (head: number) => {
     }));
 };
 
-/** What the page sends: a body, with the browser's session cookie. */
+/** What the page sends: a body, with the browser's session cookie, from its own site unless `site` says otherwise. */
 interface Sent {
   body: FormData | string;
   cookie: string;
+  site?: string;
 }
 
-/** A recording as the page sends it, with the link and what it measured. */
+/** A recording as the page sends it, in the interview it holds, with what it measured. */
 const recording = (
   link: Device,
   { seconds = "2.4", audio = newAudio(), type = "audio/webm" } = {}
 ): Sent & { body: FormData } => {
   const form = new FormData();
-  form.set("secret", link.secret);
   form.set("locale", "en");
   form.set("seconds", seconds);
   form.set("audio", new File([audio], "stretch", { type }));
   return { body: form, cookie: link.cookie };
 };
 
-const hear = async ({ body, cookie }: Sent): Promise<Response> =>
+const hear = async ({
+  body,
+  cookie,
+  site = "same-origin",
+}: Sent): Promise<Response> =>
   await routed(interviewHearPath, {
     method: "POST",
-    headers: { cookie, "sec-fetch-site": "same-origin" },
+    headers: { cookie, "sec-fetch-site": site },
     body,
   });
 
@@ -213,16 +218,21 @@ const companyNamed = async (): Promise<string> => {
 };
 
 describe(
-  "a recording written down on someone's link",
+  "a recording written down in someone's interview",
   { timeout: 60_000 },
   () => {
-    it("writes a link's recording down through the gateway, keeps nothing of it, and counts its seconds", async () => {
+    it("writes an interview's recording down through the gateway, keeps nothing of it, and counts its seconds", async () => {
       const { link } = await openedFor();
       const before = await heardCounted();
       const audio = newAudio();
       const result = await hearing(async () => {
         const response = await hear(recording(link, { audio }));
-        return { status: response.status, body: await response.json() };
+        return {
+          status: response.status,
+          body: await response.json(),
+          referrer: response.headers.get("referrer-policy"),
+          cache: response.headers.get("cache-control"),
+        };
       });
       const [request] = await askedWith(audio);
       const stored = await everythingStored();
@@ -235,7 +245,12 @@ describe(
         counted: (await heardCounted()) - before,
         kept: stored.includes(marker),
       }).toStrictEqual({
-        result: { status: 200, body: { heard: writtenText } },
+        result: {
+          status: 200,
+          body: { heard: writtenText },
+          referrer: "no-referrer",
+          cache: "no-store",
+        },
         path: "/v1/audio/transcriptions",
         model: ["gpt-4o-transcribe"],
         language: ["en"],
@@ -349,13 +364,9 @@ describe(
     });
 
     it.each([
-      ["an unknown link", "unknown", [404, "interview.link_invalid"]],
+      ["a request another site sent", "crossSite", [403, "request.forbidden"]],
       ["nobody signed in", "signedOut", [401, "interview.sign_in"]],
-      [
-        "someone else signed in",
-        "someoneElse",
-        [404, "interview.link_invalid"],
-      ],
+      ["someone else signed in", "someoneElse", [404, "interview.not_found"]],
       ["no recording", "noAudio", [400, "hear.invalid"]],
       ["a recording too large", "tooLarge", [400, "hear.invalid"]],
       ["not a form", "notForm", [400, "hear.invalid"]],
@@ -366,8 +377,10 @@ describe(
         const someoneElse = await signedInAs(`someone-${unique()}@acme.test`);
         const audio = newAudio();
         const bodies: Record<typeof kind, () => Sent> = {
-          unknown: () =>
-            recording({ ...link, secret: "a".repeat(43) }, { audio }),
+          crossSite: () => ({
+            ...recording(link, { audio }),
+            site: "cross-site",
+          }),
           signedOut: () => ({ ...recording(link, { audio }), cookie: "" }),
           someoneElse: () => ({
             ...recording(link, { audio }),
@@ -381,7 +394,7 @@ describe(
           tooLarge: () =>
             recording(link, { audio: `${audio}${"x".repeat(1024 * 1024)}` }),
           notForm: () => ({
-            body: JSON.stringify({ secret: link.secret, audio }),
+            body: JSON.stringify({ locale: "en", audio }),
             cookie: link.cookie,
           }),
         };
@@ -398,7 +411,7 @@ describe(
       }
     );
 
-    it("refuses a link that heard all it may today", async () => {
+    it("refuses an interview that heard all it may today", async () => {
       const { link, person } = await openedFor();
       await onboardingStore(env).countHeard(
         `link:${person}:heard`,

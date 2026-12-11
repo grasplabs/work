@@ -20,6 +20,7 @@ import type { DirectoryGroupsApi } from "./directory.ts";
 import type { DraftsApi, VersionsApi } from "./drafts.ts";
 import type { HeldStartsApi } from "./held-starts.ts";
 import type { InstructionsApi } from "./instruction-files.ts";
+import type { InterviewApi } from "./interview-links.ts";
 import type { MembersApi } from "./members.ts";
 import type { ModelsApi } from "./models.ts";
 import type { NotificationsApi } from "./notifications.ts";
@@ -280,6 +281,13 @@ export interface CoreApi {
    * with. Throws `auth.unauthenticated` when there is none.
    */
   authenticate: () => SessionApi;
+  /**
+   * The signed-in person's own interview, for the session the connection
+   * was opened with: a member's, or one for their interview alone, which
+   * reaches nothing else (core's onboarding/interview-rpc.ts). Each call
+   * reads the session again.
+   */
+  interview: () => Promise<InterviewApi>;
   /**
    * The build of the frontend core serves now: its entry file's name, as
    * a page names its own (`entryBuild`); null where core serves none.

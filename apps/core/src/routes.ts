@@ -23,8 +23,7 @@ import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
-import { interviewApiPath } from "@grasp-os/shared/interview-links";
-import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
+import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
 import { adminDeckPath } from "@grasp-os/shared/opportunity-deck";
@@ -67,11 +66,10 @@ import { errorResponse } from "./errors.ts";
 import { frontendResponse } from "./frontend.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { hearResponse } from "./onboarding/hear.ts";
-import { interviewResponse } from "./onboarding/links.ts";
+import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
-import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import {
   connectVersionResponse,
@@ -126,29 +124,22 @@ const authResponse = async (
 };
 
 /**
- * The pages a link opens, with the link's secret in the body. Someone's
- * own interview needs the session of the account it belongs to too, which
- * only these routes read for it (src/onboarding/links.ts,
- * interview-caller.ts); its lines are said at the speech endpoint, also for an admin signed in
- * (src/onboarding/speech.ts), and what they say is written down over a
- * WebSocket, which also takes a member's dictation
- * (src/onboarding/transcription.ts). An interview held as one live voice
- * session is opened, written down and closed at its own route
- * (src/onboarding/voice.ts).
+ * An interview's plain routes, beside its calls over core's connection
+ * (src/onboarding/interview-rpc.ts), each reading the session of the
+ * account it belongs to (interview-caller.ts): its lines are said at the
+ * speech endpoint, also for an admin signed in (src/onboarding/speech.ts);
+ * what they say is written down over a WebSocket, which also takes a
+ * member's dictation (src/onboarding/transcription.ts), or from a
+ * recording (src/onboarding/hear.ts); and the page's farewell
+ * (src/onboarding/leave.ts).
  */
-const linkResponse = async (
+const voiceResponse = async (
   pathname: string,
   request: Request,
   env: Env,
   requestId: string,
   ctx: Pick<ExecutionContext, "waitUntil">
 ): Promise<Response | undefined> => {
-  if (pathname === interviewApiPath) {
-    return await interviewResponse(request, env, requestId);
-  }
-  if (pathname === interviewVoicePath) {
-    return await interviewVoiceResponse(request, env, requestId);
-  }
   if (pathname === speechPath) {
     return await speechResponse(request, env, requestId);
   }
@@ -157,6 +148,9 @@ const linkResponse = async (
   }
   if (pathname === interviewHearPath) {
     return await hearResponse(request, env, requestId);
+  }
+  if (pathname === interviewLeavePath) {
+    return await leaveResponse(request, env, requestId);
   }
   return undefined;
 };
@@ -350,7 +344,7 @@ export const route = async (
   if (handler !== undefined) {
     return await handler(request, env, requestId);
   }
-  const linked = await linkResponse(pathname, request, env, requestId, ctx);
+  const linked = await voiceResponse(pathname, request, env, requestId, ctx);
   if (linked !== undefined) {
     return linked;
   }

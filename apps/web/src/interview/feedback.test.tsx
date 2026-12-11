@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
-import { interviewRequestSchema } from "@grasp-os/shared/interview-links";
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewApi,
+  InterviewProgress,
+  InterviewSaved,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -23,7 +27,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { OpenSession } from "./api.ts";
+import { leaveInterview } from "./api.ts";
 import {
   approveWhenKept,
   holdInterview,
@@ -33,9 +37,14 @@ import {
 } from "./kept.ts";
 import { InterviewPage } from "./page.tsx";
 import { approved } from "./progress.ts";
+import {
+  coreFailing,
+  reachFakeInterview,
+  refusedWith,
+} from "./test-interview.ts";
 
 // What they write with their rating at the end of the interview, against
-// core's route faked as `fetch` answers it. Core takes their words only once
+// core's interview faked as it answers the page (test-interview.ts). Core takes their words only once
 // it keeps the interview completed (`interview.invalid` before), and the
 // save of their agreeing may still be on its way, or waiting behind
 // another, as they send them: the page has core keep it first, once, and
@@ -75,7 +84,7 @@ const readBack: InterviewProgress = {
   addedAt: 0,
 };
 
-const session: OpenSession = {
+const session: InterviewSession = {
   state: "open",
   name: "Oli",
   team: "Ops",
@@ -92,8 +101,8 @@ const session: OpenSession = {
   removing: false,
 };
 
-/** A save as faked core answers it, from what it was sent. */
-type SaveAnswer = (progress: InterviewProgress) => Promise<Response>;
+/** A save as faked core answers it, from what it was sent; one that fails throws, as core's call does. */
+type SaveAnswer = (progress: InterviewProgress) => Promise<InterviewSaved>;
 
 /**
  * Core as faked here: whether it keeps the interview completed
@@ -111,45 +120,35 @@ const core: {
 const keeps: SaveAnswer = async (progress) => {
   await Promise.resolve();
   core.completed ||= progress.person === "completed";
-  return Response.json({ saved: true, version: 2 });
+  return { saved: true, version: 2 };
 };
 
-/** What core is asked to do with their words, as core answers it. */
-const feedbackAnswer = (words: string): Response => {
-  if (!core.completed) {
-    return Response.json(
-      {
-        code: "interview.invalid",
-        message: "That isn't something an interview takes.",
-      },
-      { status: 400 }
-    );
-  }
-  core.feedback = words === "" ? null : words;
-  return Response.json({ feedback: core.feedback });
-};
-
-/** What the page asks of core, read as core reads it. */
-const answer = async (body: string): Promise<Response> => {
-  const request = interviewRequestSchema.parse(JSON.parse(body));
-  core.asked.push(request.action);
-  if (request.action === "save") {
+/** Core's interview as faked here: each call noted in `core.asked`, as core answers it. */
+const interview: Partial<InterviewApi> = {
+  save: async ({ progress }) => {
+    core.asked.push("save");
     // Each save in turn as the test says, then kept.
     const answers = core.saves.shift() ?? keeps;
-    return await answers(request.progress);
-  }
-  await Promise.resolve();
-  if (request.action === "approve") {
-    return Response.json({
+    return await answers(progress);
+  },
+  approve: async () => {
+    core.asked.push("approve");
+    await Promise.resolve();
+    return {
       approved: true,
       receipt: "receipt",
       at: "2026-12-04T10:01:00.000Z",
-    });
-  }
-  if (request.action === "feedback") {
-    return feedbackAnswer(request.feedback);
-  }
-  return Response.json({ saved: true, version: 2 });
+    };
+  },
+  giveFeedback: async (words) => {
+    core.asked.push("feedback");
+    await Promise.resolve();
+    if (!core.completed) {
+      throw refusedWith("interview.invalid");
+    }
+    core.feedback = words === "" ? null : words;
+    return { feedback: core.feedback };
+  },
 };
 
 /** A save that waits for `go` before core answers it as `then` does: kept, unless said otherwise. */
@@ -168,22 +167,16 @@ const held = (
   };
 };
 
-/** Core can't be reached for a save just now. */
+/** Core can't keep a save just now. */
 const unavailable: SaveAnswer = async () => {
   await Promise.resolve();
-  return Response.json(
-    { code: "unavailable", message: "Try again." },
-    { status: 503 }
-  );
+  throw coreFailing();
 };
 
 /** Core refuses for good: the interviews are over. */
 const closedForGood: SaveAnswer = async () => {
   await Promise.resolve();
-  return Response.json(
-    { code: "interview.closed", message: "The interviews are over." },
-    { status: 403 }
-  );
+  throw refusedWith("interview.closed");
 };
 
 /**
@@ -279,14 +272,16 @@ const opened = async (
   progress: InterviewProgress,
   before: () => void = () => {}
 ): Promise<void> => {
+  // Nothing else the page asks for reaches a network.
   vi.stubGlobal(
     "fetch",
-    vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async (_input, init) =>
-        await answer(typeof init?.body === "string" ? init.body : "{}")
-    )
+    vi.fn<typeof fetch>(async () => {
+      await Promise.resolve();
+      throw new TypeError("Failed to fetch");
+    })
   );
-  holdInterview({ secret: "s".repeat(43), kind: "own", version: 1, progress });
+  reachFakeInterview(interview);
+  holdInterview({ kind: "own", version: 1, progress });
   before();
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -367,6 +362,7 @@ describe("their words with the rating, at the end of the interview", () => {
     });
     root = undefined;
     releaseInterview();
+    leaveInterview();
     core.completed = false;
     core.feedback = null;
     core.asked.length = 0;
@@ -455,10 +451,7 @@ describe("their words with the rating, at the end of the interview", () => {
       await promise;
       // Another window agreed meanwhile: core keeps its copy, completed.
       core.completed = true;
-      return Response.json(
-        { saved: false, version: 5, progress: approved(readBack) },
-        { status: 409 }
-      );
+      return { saved: false, version: 5, progress: approved(readBack) };
     });
     await opened(readBack, agree);
     await rateAndWrite("Great", "Lovely");

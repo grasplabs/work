@@ -5,7 +5,6 @@ import {
   interviewLimits,
   interviewLineSchema,
   interviewPhases,
-  interviewSecretSchema,
 } from "./interview-links.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
@@ -19,11 +18,7 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 // The agent writes down what was said itself, as it talks, through a tool
 // the page holds (`note`, the web app's interview/live.ts): the page checks
 // each fact against what it heard and keeps it. Core writes nothing down.
-
-export const interviewVoicePath = "/api/interview/voice";
-
-/** The most bytes one request may carry: its facts and the conversation before, on a resume. */
-export const interviewVoiceMaxBytes = 768 * 1024;
+// The page opens and closes it over core's connection (`InterviewApi`).
 
 /**
  * The name of a function Stephen calls in a conversation, as a client
@@ -33,9 +28,15 @@ export const interviewVoiceMaxBytes = 768 * 1024;
  */
 export const partFunction = "part";
 
-/** Where the interview stands, as the page holds it: what it opens a conversation with. */
-const standing = {
-  secret: interviewSecretSchema,
+/**
+ * Open a conversation: at the start, or again when they come back to an
+ * interview they left (`resume`), to add something after agreeing to it
+ * (`add`), or when they switch the language on screen (`language`), with
+ * where the interview stands as the page holds it, and the conversation so
+ * far, which a new one doesn't know.
+ */
+export const voiceOpenSchema = z.strictObject({
+  event: z.enum(["start", "resume", "add", "language"]),
   locale: interviewLocaleSchema,
   facts: z
     .array(interviewFactSchema.pick({ id: true, tag: true, text: true }))
@@ -53,44 +54,22 @@ const standing = {
     .array(interviewLineSchema.pick({ from: true, text: true }))
     .max(interviewLimits.lines)
     .default([]),
-};
+  /**
+   * Without sound: they type. Held over a WebSocket, which ElevenLabs's
+   * text-only conversations need, so core answers a signed address to
+   * join it with (`signedUrl`), not a token.
+   */
+  textOnly: z.boolean().default(false),
+});
+export type VoiceOpen = z.input<typeof voiceOpenSchema>;
 
-/** The signed pass that ties a conversation to the link it was opened on (core's voice.ts). */
+/**
+ * The signed pass that ties a conversation to the interview and the
+ * account it was opened for (core's voice.ts): what the page closes it
+ * with, whatever the interview's state. Core asks ElevenLabs how long it
+ * ran; the close itself says nothing of that.
+ */
 export const voicePassSchema = z.string().min(1).max(1024);
-
-export const interviewVoiceRequestSchema = z.discriminatedUnion("action", [
-  /**
-   * Open a conversation: at the start, or again when they come back to an
-   * interview they left (`resume`), to add something after agreeing to
-   * it (`add`), or when they switch the language on screen (`language`),
-   * with the conversation so far, which a new one doesn't know.
-   */
-  z.strictObject({
-    action: z.literal("open"),
-    event: z.enum(["start", "resume", "add", "language"]),
-    ...standing,
-    /**
-     * Without sound: they type. Held over a WebSocket, which ElevenLabs's
-     * text-only conversations need, so core answers a signed address to
-     * join it with (`signedUrl`), not a token.
-     */
-    textOnly: z.boolean().default(false),
-  }),
-  /**
-   * The page left the conversation, which it ended at ElevenLabs itself:
-   * it is over, paused, or they withdrew. Taken on the pass alone,
-   * whatever the link's state. Core asks ElevenLabs how long it ran; the
-   * close itself says nothing of that.
-   */
-  z.strictObject({
-    action: z.literal("close"),
-    secret: interviewSecretSchema,
-    pass: voicePassSchema,
-  }),
-]);
-export type InterviewVoiceRequest = z.output<
-  typeof interviewVoiceRequestSchema
->;
 
 /**
  * A conversation with Grasp's ElevenLabs agent as the page starts it,

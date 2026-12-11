@@ -30,7 +30,11 @@ import {
   settled,
 } from "./brain-next-interviews-harness.ts";
 import { mockIdpWith } from "./idp.ts";
-import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
+import {
+  answering,
+  eachAloneInTheStore,
+  interviewOf,
+} from "./interview-link.ts";
 import {
   agree,
   anonymous,
@@ -366,11 +370,10 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
     let withdrew: boolean;
     try {
-      const answer = await onLink(
-        { action: "withdraw", ...(await openLink(ids.lea)) },
-        erasuresFailing()
-      );
-      withdrew = answer.ok;
+      withdrew =
+        (await outcome(
+          interviewOf(await openLink(ids.lea), erasuresFailing()).withdraw()
+        )) === "ok";
     } finally {
       await restore();
     }
@@ -482,7 +485,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       ),
     }));
     const moved = await readNow();
-    await onLink({ action: "withdraw", ...(await openLink(ids.max)) });
+    await interviewOf(await openLink(ids.max)).withdraw();
     expect({ before, moved, withdrawn: await readNow() }).toStrictEqual({
       before: {
         claims: [zendeskClaim.text],
@@ -758,7 +761,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
     const before = await recalled(max, "ticket", "drawing");
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     expect({
       before: before.length > 0,
       recalled: await recalled(max, "ticket", "drawing"),

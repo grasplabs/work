@@ -9,8 +9,6 @@ import type {
   OnboardingFlow,
 } from "@grasp-os/shared/onboarding-flow";
 
-import type { OrgSection } from "./sections.ts";
-
 // Which of an onboarding's steps, as Grasp's staff follow them (Steps),
 // a company's flow has: a step whose part of the flow is off isn't shown,
 // since nothing will ever happen on it.
@@ -44,20 +42,23 @@ export const stagesIn = (flow?: OnboardingFlow): Stage[] => {
  * The steps Steps opens nothing for, each shown in a section of its own
  * with what staff do there: what was agreed in the Contract, the team
  * leads and the interviews in Interviews. Their step goes there: the
- * section, and its tab where that isn't its first.
+ * section's page, and its tab where that isn't its first.
  */
 const opensElsewhere = {
-  agreed: { section: "details", search: { tab: "contract" } },
-  leads: { section: "interviews", search: { tab: "people" } },
-  interviews: { section: "interviews", search: {} },
+  agreed: {
+    to: "/organizations/$clientId/details",
+    search: { tab: "contract" },
+  },
+  leads: { to: "/organizations/$clientId/interviews/people", search: {} },
+  interviews: { to: "/organizations/$clientId/interviews", search: {} },
 } as const satisfies Partial<
-  Record<Stage, { section: OrgSection; search: { tab?: string } }>
+  Record<Stage, { to: string; search: { tab?: string } }>
 >;
 
 const isElsewhere = (stage: Stage): stage is keyof typeof opensElsewhere =>
   Object.hasOwn(opensElsewhere, stage);
 
-/** Where a step another section shows goes: its section and tab; none for a step that opens here. */
+/** Where a step another section shows goes: its page and tab; none for a step that opens here. */
 export const elsewhereOf = (stage: Stage) =>
   isElsewhere(stage) ? opensElsewhere[stage] : undefined;
 

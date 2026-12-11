@@ -6,9 +6,9 @@ import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import {
   frontendDirectives,
   interviewDirectives,
-  isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
+import { isInterviewPagePath } from "@grasp-os/shared/page-paths";
 import { getConfig } from "@lingui/conf";
 import { lingui } from "@lingui/vite-plugin";
 import stylex from "@stylexjs/unplugin/vite";

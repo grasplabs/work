@@ -1,4 +1,3 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import {
@@ -17,14 +16,18 @@ import { models } from "../models.ts";
 import type { Listening } from "../models.ts";
 import { boundedBytes } from "../request-body.ts";
 import { transcriptionModel } from "../transcription.ts";
-import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
-import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
+import { interviewCaller } from "./interview-caller.ts";
+import {
+  interviewHeaders,
+  interviewRefusal,
+  noCallerRefusal,
+} from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { heardBudgets } from "./transcription.ts";
 
-// `POST /api/interview/hear` (`@grasp-os/shared/interview-hear`): a
-// stretch of what someone said on their interview link, written down from
-// its recording, when the live line (`GET /api/transcription`,
+// `POST /api/interviews/hear` (`@grasp-os/shared/interview-hear`): a
+// stretch of what someone said in their interview, written down from its
+// recording, when the live line (`GET /api/transcription`,
 // transcription.ts) couldn't be used or its words didn't come in time.
 // Ported from the prototype (grasplabs/prototype, packages/grasp:
 // worker/interview.ts, `hear`).
@@ -39,19 +42,18 @@ import { heardBudgets } from "./transcription.ts";
 //
 // What it must not do, and what stops it:
 //
-// - Write down anything for anyone: only someone's own link, for the
+// - Write down anything for anyone: only someone's own interview, for the
 //   account it belongs to, signed in (interview-caller.ts), while it may be
-//   saved (the store's
-//   `transcriptionOnLink`, as the live line). Nothing reaches the upstream
-//   before that.
+//   saved (the store's `transcriptionOnLink`, as the live line). Nothing
+//   reaches the upstream before that.
 // - Keep the audio: the recording is read, sent on and dropped. Nothing
 //   heard is logged, counted or audited; only its seconds are counted.
 // - Run up the bill: a recording is at most `hearMaxBytes` and
 //   `hearSecondsMax` long; the model gateway admits it for its seconds,
 //   and charges and audits what was heard once it is written down, never
 //   anything heard. The minutes a day the live line has (`heardBudgets`)
-//   bound it; the router limits the endpoint per address, as every link
-//   endpoint.
+//   bound it; the router limits the endpoint per address
+//   (`INTERVIEW_RATE_LIMIT`).
 
 /** What the gateway is told every recording is for. */
 const purpose = "onboarding.hear";
@@ -101,7 +103,7 @@ const writtenSchema = z.object({ text: z.string() });
 
 /** An answer of this endpoint: never a referrer, never kept by a browser. */
 const answered = (answer: HearAnswer): Response =>
-  Response.json(answer, { headers: linkHeaders });
+  Response.json(answer, { headers: interviewHeaders });
 
 const refused = (
   status: number,
@@ -109,7 +111,7 @@ const refused = (
   requestId: string
 ): Response => {
   const response = errorResponse(status, error, requestId);
-  for (const [name, value] of Object.entries(linkHeaders)) {
+  for (const [name, value] of Object.entries(interviewHeaders)) {
     response.headers.set(name, value);
   }
   return response;
@@ -140,7 +142,6 @@ const formOf = async (request: Request): Promise<Asked | null> => {
     return null;
   }
   const fields = hearFieldsSchema.safeParse({
-    secret: form.get("secret"),
     locale: form.get("locale"),
     seconds: form.get("seconds"),
   });
@@ -230,7 +231,7 @@ const admitted = async (
   }
 };
 
-/** `POST /api/interview/hear`: a recording on someone's link, written down. */
+/** `POST /api/interviews/hear`: a recording in someone's interview, written down. */
 export const hearResponse = async (
   request: Request,
   env: Env,
@@ -244,10 +245,8 @@ export const hearResponse = async (
     );
   }
   // Who asks, before anything they sent is read (interview-caller.ts).
-  const asking = await interviewCaller(env, request.headers, {
-    allowLinkOpen: true,
-  });
-  if (isNoCaller(asking)) {
+  const asking = await interviewCaller(env, request.headers);
+  if (typeof asking === "string") {
     return noCallerRefusal(asking, requestId);
   }
   const asked = await formOf(request);
@@ -255,17 +254,9 @@ export const hearResponse = async (
     return refused(400, hearErrors.create("hear.invalid"), requestId);
   }
   const store = onboardingStore(env);
-  const secretMark = await sha256Hex(asked.secret);
-  const found = await store.transcriptionOnLink(
-    secretMark,
-    linkHolder(asking, secretMark).account
-  );
+  const found = await store.transcriptionOnLink(asking.account);
   if (!found.ok) {
-    if (found.code === "interview.link_invalid") {
-      // Never the secret: only that one opened nothing.
-      log.warn("interview.link_invalid", { requestId });
-    }
-    return linkRefusal(found.code, requestId);
+    return interviewRefusal(found.code, requestId);
   }
   const { who, heard, person } = found.value;
   if (heard >= heardBudgets.link) {

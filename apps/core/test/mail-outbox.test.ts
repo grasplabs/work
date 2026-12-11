@@ -15,8 +15,6 @@ import {
   setStoreEnv,
 } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { auditedDuring } from "./sign-in.ts";
 
 // The mail outbox (src/mail-outbox.ts), in the onboarding's store, with
 // Email Sending stood in for (test/mail-capture.ts). The ways it can fail,
@@ -31,13 +29,8 @@ import { auditedDuring } from "./sign-in.ts";
 //   told of either.
 // - A mail that can never go retried for nothing, or failing unseen: a
 //   suppressed recipient, a sender not verified, no sender at all.
-// - Someone's link in a log or the audit log, rather than only in their
-//   mail.
 
 const minuteMs = 60 * 1000;
-
-/** Someone's link, as their mail has it. */
-const linkPattern = new RegExp(`${clientOrigin}/interview#[A-Za-z0-9_-]+`, "u");
 
 /** A store of its own, apart from the deployment's. */
 const newStore = () => env.ONBOARDING.getByName(`mail-${crypto.randomUUID()}`);
@@ -500,69 +493,6 @@ describe("the mail outbox", () => {
       waiting: [undefined, undefined, 1],
       noFrom: "mail.no_from",
       log: ["mail.note.failed.no_from"],
-    });
-  });
-
-  it("puts someone's link in their mail only: never in the logs or the audit log", async () => {
-    const store = newStore();
-    const by = { type: "system" } as const;
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
-    await store.saveRoster(
-      {
-        teams: [{ id: "ops", name: "Ops", lead: null, does: "", off: false }],
-        people: [
-          {
-            id: "oli",
-            name: "Oli",
-            email: "oli@acme.test",
-            team: "ops",
-            title: "",
-            away: false,
-          },
-        ],
-      },
-      by
-    );
-    await store.savePlan({ start: yesterday.slice(0, 10), days: 14 }, by);
-    await store.setAgreements(
-      { processing: true, assessment: true, council: "none" },
-      by
-    );
-    const mail = await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
-    const logged = [
-      vi.spyOn(console, "log"),
-      vi.spyOn(console, "info"),
-      vi.spyOn(console, "warn"),
-      vi.spyOn(console, "error"),
-    ];
-    // Their link goes out by email: refused at first, then sent.
-    const audited = await auditedDuring(async () => {
-      await store.releaseDue();
-      await store.deliverMail();
-      await store.deliverMail(Date.now() + 6 * minuteMs);
-    });
-    const [sent] = mail.sent;
-    const link = linkPattern.exec(sent?.text ?? "")?.[0] ?? "";
-    const secret = link.split("#")[1] ?? "";
-    const logs = JSON.stringify(logged.flatMap((spy) => spy.mock.calls));
-    expect({
-      link: link.startsWith(`${clientOrigin}/interview#`),
-      secret: secret.length,
-      // The link is the button's whole href; its characters need no escaping.
-      html: sent?.html?.includes(`<a href="${link}" `),
-      inLogs: logs.includes(secret),
-      inAudit: JSON.stringify(audited).includes(secret),
-      // The retry was logged: the logs were looked at, not empty.
-      retried: logs.includes("mail.retry"),
-      log: await mailLog(store),
-    }).toStrictEqual({
-      link: true,
-      secret: 43,
-      html: true,
-      inLogs: false,
-      inAudit: false,
-      retried: true,
-      log: [{ what: "mail.link.sent", person: "oli" }],
     });
   });
 });

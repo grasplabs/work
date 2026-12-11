@@ -282,9 +282,9 @@ describe("the tab's connection to core, opened in the page's head", () => {
     expect(FakeSocket.opened).toHaveLength(2);
   });
 
-  it("isn't opened at an interview link, whose page opens no connection as it starts", () => {
-    headRuns("/Interview/");
+  it("is opened at the interviews' page too, whose interview reaches core over it", () => {
+    headRuns("/Interviews/");
 
-    expect(FakeSocket.opened).toHaveLength(0);
+    expect(FakeSocket.opened).toHaveLength(1);
   });
 });

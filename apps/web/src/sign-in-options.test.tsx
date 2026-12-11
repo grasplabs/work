@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -45,7 +46,7 @@ const pressed = () => {
         <SignInOptions
           error={undefined}
           options={[{ providerId: "google", label: "Google", staff: false }]}
-          returnTo="/interview"
+          returnTo={interviewPagePath}
         />
       </I18nProvider>
     );

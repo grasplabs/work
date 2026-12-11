@@ -1,4 +1,3 @@
-import { randomToken } from "@grasp-os/shared/encoding";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { speechPath } from "@grasp-os/shared/voice";
@@ -16,16 +15,17 @@ import { secondsPerCharacter } from "./ai-providers-fake.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  onLink,
-  openLinkAs,
+  interviewOf,
+  openedAs,
   participate,
   signedInAs,
 } from "./interview-link.ts";
+import type { Device } from "./interview-link.ts";
 import { carrying, plan } from "./platform-providers.ts";
 import { routed, signedInWithRole, unique, uniqueLetters } from "./sign-in.ts";
 
 // The onboarding's lines said out loud (src/onboarding/speech.ts), over
-// the endpoint, as the page asks for them: on someone's interview link, or
+// the endpoint, as the page asks for them: in someone's interview, or
 // for an admin signed in. ElevenLabs, Grasp's own speech feature's
 // provider (src/platform-ai.ts), is the outside system: a fake
 // behind connect's fetch, which says each character in 30 ms. Connect, the
@@ -95,9 +95,9 @@ const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const newLine = (): string => `Hello there, ${uniqueLetters()}.`;
 
 /**
- * An onboarding running since yesterday, with one person whose link is
- * out, opened signed in as them: who they are, and their link as the page
- * holds it.
+ * An onboarding running since yesterday, with one person whose interview
+ * went out, opened signed in as them: who they are, and their interview as
+ * the page holds it.
  */
 const opened = async () => {
   const store = onboardingStore(env);
@@ -124,25 +124,23 @@ const opened = async () => {
     by
   );
   await store.releaseDue();
-  const link = await store.linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: device } = await openLinkAs(
-    secret,
+  const { link: device } = await openedAs(
     await signedInAs(`${person}@acme.test`)
   );
   return { person, link: device };
 };
 
 /**
- * Asks for `body` to be said, as the page does: a link in it is its secret
- * alone, and its session goes as the browser's cookie.
+ * Asks for `body` to be said, as the page does: in the interview `link`
+ * holds, whose session goes as the browser's cookie, or for whoever
+ * `headers` sign in.
  */
 const speak = async (
   {
     link,
     ...body
   }: (SpeechRequestBody | Record<string, unknown>) & {
-    link?: { secret: string; cookie?: string };
+    link?: Partial<Device>;
   },
   headers: Record<string, string> = {}
 ): Promise<Response> =>
@@ -155,7 +153,7 @@ const speak = async (
       ...headers,
     },
     body: JSON.stringify(
-      link === undefined ? body : { ...body, link: { secret: link.secret } }
+      link === undefined ? body : { ...body, interview: {} }
     ),
   });
 
@@ -185,7 +183,7 @@ const voiceCounted = async (purpose: string): Promise<number> => {
 };
 
 describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
-  it("says a line on someone's link with when each word is said, and the second time from the cache, for nothing", async () => {
+  it("says a line in someone's interview with when each word is said, and the second time from the cache, for nothing", async () => {
     const { link } = await opened();
     const text = newLine();
     const before = await voiceCounted("interviews");
@@ -201,11 +199,17 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     const said = Math.round(text.length * secondsPerCharacter * 1000);
     expect({
       status: result.first.status,
+      // Never a referrer, never kept by a browser.
+      headers: [
+        first.headers.get("referrer-policy"),
+        first.headers.get("cache-control"),
+      ],
       mime: answer.mime,
       words: answer.words.map(({ text: word }) => word),
       ends: answer.words.at(-1)?.endMs,
     }).toStrictEqual({
       status: 200,
+      headers: ["no-referrer", "no-store"],
       mime: "audio/mpeg",
       words: text.split(" "),
       ends: said,
@@ -268,8 +272,8 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
   });
 
   it.each([
-    ["a link that isn't one", "unknown", 404, "interview.link_invalid"],
-    ["someone else signed in", "elsewhere", 404, "interview.link_invalid"],
+    ["a request another site sent", "crossSite", 403, "request.forbidden"],
+    ["someone else signed in", "elsewhere", 404, "interview.not_found"],
     ["nobody signed in", "signedOut", 401, "interview.sign_in"],
     // Before taking part the voice reads them what this is; once they
     // withdrew it says nothing more (GRA-329, T5).
@@ -280,22 +284,25 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
       const { link } = await opened();
       if (kind === "withdrawn") {
         await participate(link);
-        await onLink({ action: "withdraw", ...link });
+        await interviewOf(link).withdraw();
       }
       const asked = {
-        unknown: { ...link, secret: randomToken() },
+        crossSite: link,
         elsewhere: {
           ...link,
           cookie: await signedInAs(`someone-${unique()}@acme.test`),
         },
-        signedOut: { secret: link.secret, cookie: "" },
+        signedOut: {},
         withdrawn: link,
       }[kind];
 
       const text = newLine();
 
       const result = await codeOf(
-        await speak({ text, language: "en", link: asked })
+        await speak(
+          { text, language: "en", link: asked },
+          kind === "crossSite" ? { "sec-fetch-site": "cross-site" } : {}
+        )
       );
 
       expect(result).toStrictEqual([status, code]);
@@ -392,7 +399,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("refuses a new line once the link's voice for the day is used up, and still says one it said before", async () => {
+  it("refuses a new line once the interview's voice for the day is used up, and still says one it said before", async () => {
     const { person, link } = await opened();
     const before = newLine();
     const after = newLine();

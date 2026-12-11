@@ -12,7 +12,7 @@ import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
 // The whole app: every route, loaded by main.tsx at every address but the
-// interview's (boot-path.ts).
+// interviews' page and what is under it (lean-pages.ts `routesAt`).
 
 // The tab's one connection to core, made once and handed to every route
 // and every App frame. When the person's session ends, the frames stop,

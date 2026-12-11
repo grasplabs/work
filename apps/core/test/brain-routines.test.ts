@@ -20,7 +20,7 @@ import {
   accountOf,
   answering,
   eachAloneInTheStore,
-  onLink,
+  interviewOf,
 } from "./interview-link.ts";
 import {
   agree,
@@ -543,7 +543,7 @@ describe("routines in the new Brain", { timeout: 120_000 }, () => {
   it("take a routine down as a withdrawal of someone it rests on commits, and leave nothing of it once the drawing is erased", async () => {
     const { ids, max, drawing } = await drawnTeam();
     const before = await routineOn(max, drawing ?? "");
-    await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+    await interviewOf(await openLink(ids.pim)).withdraw();
     const withdrawn = await routineOn(max, drawing ?? "");
     await eraseOwedOnboardingSources(env);
     expect({

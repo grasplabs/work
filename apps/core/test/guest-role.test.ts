@@ -16,7 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { recallAs } from "../src/brain-next.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
-import { onLink, openedFor } from "./interview-link.ts";
+import { interviewOf, openedFor } from "./interview-link.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   callAuth,
@@ -295,17 +295,18 @@ describe("a guest", { timeout: 60_000 }, () => {
     });
   });
 
-  it("opens no interview, even one whose link went to their address", async () => {
+  it("opens no interview, even one sent to their address", async () => {
     const { link } = await openedFor();
-    const before = await onLink({ action: "session", ...link });
+    const before = await outcome(interviewOf(link).open());
     const { userId } = await whoami(link.cookie);
     await makeGuest(userId);
 
-    const after = await onLink({ action: "session", ...link });
+    const after = await outcome(interviewOf(link).open());
 
-    expect([before.status, await answerOf(after)]).toStrictEqual([
-      200,
-      await answerOf(await onLink({ action: "session", secret: link.secret })),
+    // As for nobody signed in.
+    expect([before, after]).toStrictEqual([
+      "ok",
+      await outcome(interviewOf({ cookie: "" }).open()),
     ]);
   });
 

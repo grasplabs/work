@@ -8,15 +8,14 @@ import * as stylex from "@stylexjs/stylex";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { bootOf } from "./boot-path.ts";
 import { reportError, reportUncaughtErrors } from "./error-reports.ts";
 import { startI18n } from "./i18n.ts";
-import { partAt } from "./lean-pages.ts";
+import { partAt, routesAt } from "./lean-pages.ts";
 import { runsEntry } from "./newer-build.ts";
 import { loadStartStyles } from "./page-parts.ts";
 
 // The one file every page loads: it asks for the page's routes at once,
-// alongside its language. At an interview link that is the interview
+// alongside its language. At the interviews' page that is the interview
 // alone (interview-routes.tsx), so the people who take one wait for
 // nothing of the app they never see; everywhere else, the whole app
 // (app-routes.tsx). What fails to arrive is said as words that do not.
@@ -34,7 +33,7 @@ runsEntry(import.meta.url);
 const loadRoutes = async () => {
   try {
     const loaded =
-      bootOf(window.location.pathname) === "interview"
+      routesAt(window.location.pathname) === "interview"
         ? await import("./interview-routes.tsx")
         : await import("./app-routes.tsx");
     ({ routePattern } = loaded);

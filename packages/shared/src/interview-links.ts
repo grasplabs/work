@@ -2,30 +2,19 @@ import { z } from "zod";
 
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
+import type { VoiceOpen, VoiceSessionJoin } from "./interview-voice.ts";
 import { canonicalJson } from "./json.ts";
 import { interviewerSchema } from "./onboarding.ts";
 import type { InterviewKind } from "./onboarding.ts";
 
-// Everyone who takes part in the onboarding has a link of their own
-// (core's onboarding/links.ts). It opens their interview, and nothing
-// else, from the day it goes out until the interviews close, for them
-// alone: they sign in with the company's sign-in, and the first account
-// to open it whose address the link was sent to is the one the interview
-// belongs to from then on (GRA-1790). The link's secret is 256 bits, only
-// ever in the URL's fragment and in request bodies; core keeps only its
-// hash. Anyone else holding the link, the company's admin who handed it
-// out included, is told it opens nothing, as for a link that never was.
-
-/** Where the interview's page talks to core: one POST per action. */
-export const interviewApiPath = "/api/interview";
-
-/** Where an interview link leads: the page, with the secret after the `#`. */
-export const interviewPagePath = "/interview";
-
-/** A link's secret: 32 random bytes, base64url. */
-export const interviewSecretSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{43}$/u, "An interview link's secret");
+// Everyone who takes part in the onboarding has an interview of their own
+// (core's onboarding/interview-rpc.ts). It opens from the day it goes out
+// until the interviews close, for them alone: they sign in with the
+// company's sign-in, and the first account to open the interviews' page
+// whose address the interview was sent to is the one it belongs to from
+// then on (GRA-1790). Anyone else signed in is told they have none. The
+// page reaches it over core's connection (`InterviewApi`), as every page
+// reaches core.
 
 /**
  * The parts of an interview, in order: someone's work as a whole (`week`),
@@ -419,81 +408,45 @@ export const approvedFactSchema = z.strictObject({
 });
 export type ApprovedFact = z.output<typeof approvedFactSchema>;
 
-/** The most one save may carry, as its request's bytes. */
-export const interviewRequestMaxBytes = 768 * 1024;
+/**
+ * A save (`InterviewApi.save`): the version this copy was saved as (0
+ * before it ever was), where the interview stands, and the page that sends
+ * it, with how many saves it sent with this one: a later save of the page
+ * that made the version kept goes on from it, though the version it made
+ * never reached the page (its answer lost, or still on its way as the page
+ * closed).
+ */
+export const interviewSaveSchema = z.strictObject({
+  version: z.int().min(0),
+  progress: interviewProgressSchema,
+  page: z.strictObject({ id: z.uuid(), save: z.int().min(1) }).optional(),
+});
+export type InterviewSave = z.input<typeof interviewSaveSchema>;
 
-/** What the interview's page sends. */
-export const interviewRequestSchema = z.discriminatedUnion("action", [
-  z.strictObject({
-    action: z.literal("session"),
-    secret: interviewSecretSchema,
-  }),
-  z.strictObject({
-    action: z.literal("save"),
-    secret: interviewSecretSchema,
-    /** The version this copy was saved as, 0 before it ever was. */
-    version: z.int().min(0),
-    progress: interviewProgressSchema,
-    /**
-     * The page that sends it, and how many saves it sent with this one:
-     * a later save of the page that made the version kept goes on from
-     * it, though the version it made never reached the page (its answer
-     * lost, or still on its way as the page closed).
-     */
-    page: z.strictObject({ id: z.uuid(), save: z.int().min(1) }).optional(),
-  }),
-  z.strictObject({
-    action: z.literal("delete"),
-    secret: interviewSecretSchema,
-  }),
-  /** They read what the interview is for and agree to take part (`participationNotice`). */
-  z.strictObject({
-    action: z.literal("participate"),
-    secret: interviewSecretSchema,
-    notice: z.int().min(1),
-  }),
-  /** They approve the facts read back, each at the revision they saw. */
-  z.strictObject({
-    action: z.literal("approve"),
-    secret: interviewSecretSchema,
-    facts: z
-      .array(approvedFactSchema)
-      .min(1)
-      .max(interviewLimits.facts)
-      .refine(
-        (facts) => new Set(facts.map(({ id }) => id)).size === facts.length,
-        "Each fact once"
-      ),
-  }),
-  /** They withdraw: nothing of their interview is used from now on. */
-  z.strictObject({
-    action: z.literal("withdraw"),
-    secret: interviewSecretSchema,
-  }),
-  /**
-   * Not now: they ask for a reminder at `at`, a moment the page picked on
-   * their own clock (a morning is theirs, not core's).
-   */
-  z.strictObject({
-    action: z.literal("later"),
-    secret: interviewSecretSchema,
-    at: z.iso.datetime(),
-  }),
-  /**
-   * What they write with their rating, once they finished: kept beside
-   * their interview, never in it (`interviewProgressSchema`), so a release
-   * that doesn't know it reads the interview as it did. Empty takes it
-   * away.
-   */
-  z.strictObject({
-    action: z.literal("feedback"),
-    secret: interviewSecretSchema,
-    feedback: z.string().max(interviewFeedbackLimit),
-  }),
-]);
-export type InterviewRequest = z.input<typeof interviewRequestSchema>;
+/** The version of the notice they read and agree to (`participationNotice`). */
+export const interviewNoticeSchema = z.int().min(1);
 
-/** What a link opens for the account it belongs to. */
+/** The facts read back that they approve, each at the revision they saw. */
+export const approvedFactsSchema = z
+  .array(approvedFactSchema)
+  .min(1)
+  .max(interviewLimits.facts)
+  .refine(
+    (facts) => new Set(facts.map(({ id }) => id)).size === facts.length,
+    "Each fact once"
+  );
+
+/** When to remind them: a moment the page picked on their own clock (a morning is theirs, not core's). */
+export const remindAtSchema = z.iso.datetime();
+
+/**
+ * What they write with their rating, once they finished: kept beside their
+ * interview, never in it (`interviewProgressSchema`), so a release that
+ * doesn't know it reads the interview as it did. Empty takes it away.
+ */
+export const interviewFeedbackSchema = z.string().max(interviewFeedbackLimit);
+
+/** What the interviews' page opens for the account an interview belongs to. */
 export interface InterviewSession {
   state: "open";
   /** Their first name, their team, and their lead's first name. */
@@ -514,7 +467,7 @@ export interface InterviewSession {
   reminds: boolean;
   /**
    * The 7 days (DELETE_DAYS) after they first approved what was read back
-   * are over: the link only reads, and nothing is added or deleted through it.
+   * are over: the interview only reads, and nothing is added or deleted.
    */
   readOnly: boolean;
   /**
@@ -523,7 +476,7 @@ export interface InterviewSession {
    * from what they agreed to there, never what the page last said.
    */
   progress: InterviewProgress | null;
-  /** What they wrote with their rating (the `feedback` request); null when nothing. */
+  /** What they wrote with their rating (`InterviewApi.giveFeedback`); null when nothing. */
   feedback: string | null;
   version: number;
   /** They withdrew: what they said is theirs to read and delete, and nothing more is taken. */
@@ -580,12 +533,52 @@ export interface InterviewFeedback {
   feedback: string | null;
 }
 
-/** Why an interview link refused something. */
+/**
+ * What deleting answers, and `removing` while what the Brain kept of it is
+ * still being removed (the request's erasures didn't all land; core's
+ * clock finishes them).
+ */
+export interface InterviewDeleted {
+  deleted: true;
+  removing?: true;
+}
+
+/**
+ * The signed-in person's own interview, over core's connection
+ * (`CoreApi.interview`): the one their account holds, or the first time,
+ * the one sent to the address the company's sign-in verified for them.
+ * Every call refuses with an `interviewErrors` code: `interview.sign_in`
+ * with no session that may open one, `interview.not_found` when they have
+ * none, as for anyone else.
+ */
+export interface InterviewApi {
+  /** Their interview, opened: the first opening makes it their account's, for good. */
+  open: () => Promise<InterviewSession>;
+  /** Keeps where it stands, as of `save.version`; an older copy is answered with the one kept. */
+  save: (save: InterviewSave) => Promise<InterviewSaved>;
+  /** Deletes everything said in it. */
+  delete: () => Promise<InterviewDeleted>;
+  /** They read what it is for (`participationNotice`) and agree to take part. */
+  participate: (notice: number) => Promise<InterviewParticipation>;
+  /** They approve the facts read back, each at the revision they saw. */
+  approve: (facts: ApprovedFact[]) => Promise<InterviewApproval>;
+  /** They withdraw: nothing of it is used from now on. */
+  withdraw: () => Promise<InterviewWithdrawal>;
+  /** Not now: a reminder at `at` (ISO 8601). */
+  remindLater: (at: string) => Promise<InterviewLater>;
+  /** What they write with their rating; empty takes it away. */
+  giveFeedback: (feedback: string) => Promise<InterviewFeedback>;
+  /** Opens its live conversation with Grasp's ElevenLabs agent (interview-voice.ts). */
+  openVoice: (open: VoiceOpen) => Promise<VoiceSessionJoin>;
+  /** The page left the conversation, which it ended at ElevenLabs itself: taken on its pass alone. */
+  closeVoice: (pass: string) => Promise<void>;
+}
+
+/** Why an interview refused something. */
 export const interviewErrors = defineErrorFamily({
-  "interview.link_invalid":
-    "This link doesn't work. Ask whoever sent it for a new one.",
-  "interview.not_yet":
-    "Your interview isn't open yet. Come back to this link once it is.",
+  "interview.not_found":
+    "No interview is waiting for this account. Sign in with the work account your invitation was sent to.",
+  "interview.not_yet": "Your interview isn't open yet. Come back once it is.",
   "interview.paused":
     "The interviews are paused for now. Try again a little later.",
   "interview.closed": "The interviews are over. Thank you for your time.",
@@ -603,10 +596,10 @@ export const interviewErrors = defineErrorFamily({
   "interview.finished":
     "You talked with Stephen already. There is nothing to remind you of.",
   "interview.no_address":
-    "We have no email address to remind you at. This link stays open: come back when it suits you.",
+    "We have no email address to remind you at. Your interview stays open: come back when it suits you.",
   "interview.no_mail":
-    "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you.",
-  // Why the live conversation (`/voice`) didn't open.
+    "Grasp sends no email here, so it can't remind you. Your interview stays open: come back when it suits you.",
+  // Why the live conversation (`InterviewApi.openVoice`) didn't open.
   "interview.voice_elsewhere":
     "Your interview is already open in another window. Close it there, then try again.",
   "interview.voice_busy":

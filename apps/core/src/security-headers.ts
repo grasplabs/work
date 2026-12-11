@@ -9,11 +9,11 @@ import { catalogLogoPath } from "@grasp-os/shared/connect";
 import {
   frontendDirectives,
   interviewDirectives,
-  isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
 import { organizationLogoPrefix } from "@grasp-os/shared/organization";
+import { isInterviewPagePath } from "@grasp-os/shared/page-paths";
 import { pageSandbox } from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
 

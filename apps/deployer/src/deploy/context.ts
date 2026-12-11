@@ -249,19 +249,6 @@ export const usualHostsOf = (env: {
   return providers.length === 0 ? undefined : providers.join(",");
 };
 
-/**
- * Whether every client the deployer deploys has its core open an interview
- * link by its secret alone, with no sign-in (core's `INTERVIEW_LINK_OPEN`):
- * for testing the interviews on a staging test company. From the
- * deployer's var of the same name, at exactly "true", and only on staging:
- * production's admin gives it to no client, whatever its vars say.
- */
-export const interviewLinkOpenOf = (env: {
-  STAGE?: string;
-  INTERVIEW_LINK_OPEN?: string;
-}): boolean => env.STAGE === "staging" && env.INTERVIEW_LINK_OPEN === "true";
-
-/** Everything a deploy works with, from `env`. Throws while no domain is set. */
 /** What the client's operation works with (src/hosting/operation.ts). */
 export interface DeployContext {
   /** The Cloudflare API, as the deployer. */
@@ -277,12 +264,6 @@ export interface DeployContext {
    * never on production.
    */
   usualHosts?: string;
-  /**
-   * Whether the clients the deployer deploys open an interview link by its
-   * secret alone (`interviewLinkOpenOf`): never unless given, and never on
-   * production.
-   */
-  interviewLinkOpen?: boolean;
   /** The time now: `new Date()` unless a test sets it. */
   now?: () => Date;
   router: {
@@ -342,7 +323,6 @@ export const deployContext = async (env: Env): Promise<DeployContext> => {
     store: env.RELEASES,
     secrets: await deploySecrets(env),
     ...(usualHosts === undefined ? {} : { usualHosts }),
-    ...(interviewLinkOpenOf(env) ? { interviewLinkOpen: true } : {}),
     router: {
       hosts: env.ROUTER_HOSTS,
       domain,

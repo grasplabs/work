@@ -233,19 +233,6 @@ export const links = sqliteTable("links", {
 });
 
 /**
- * What each person's link is made from: a random id of its own, which
- * core's key turns into the link's secret (onboarding/links.ts), and the
- * SHA-256 (hex) of that secret, which a request's is looked up by. The
- * secret itself is kept nowhere. Made when someone is added to the
- * roster, gone when they leave it, so someone added back gets a new link.
- */
-export const linkCodes = sqliteTable("link_codes", {
-  person: text().primaryKey(),
-  linkId: text("link_id").notNull(),
-  mark: text().notNull().unique(),
-});
-
-/**
  * What was said in each interview, as the person's page last saved it
  * (its version is the link's). Only the account the link belongs to
  * reads it back, and Grasp's staff.
@@ -767,8 +754,7 @@ export const spokenKeys = sqliteTable(
  * Mail the onboarding sends (mail-outbox.ts), each once, by its key: a mail
  * queued again under a key it holds already is not sent again. A mail with
  * someone's link names whose (`fill`) and holds a slot for it, filled in
- * only as it is sent, so the link's secret is kept here no more than
- * anywhere else (link-secret.ts).
+ * only as it is sent, so no link goes to someone no longer on the list.
  */
 export const mailOutbox = sqliteTable(
   "mail_outbox",
@@ -794,7 +780,7 @@ export const mailOutbox = sqliteTable(
   },
   (table) => [
     index("mail_outbox_due").on(table.state, table.nextAt),
-    // Someone's mails, read per person by Settings › Interviews and staff.
+    // Someone's mails, read per person by Brain › Interviews and staff.
     index("mail_outbox_about").on(table.about),
   ]
 );

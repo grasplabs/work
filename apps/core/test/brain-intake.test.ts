@@ -14,7 +14,7 @@ import {
   answering,
   answeringWith,
   eachAloneInTheStore,
-  onLink,
+  interviewOf,
 } from "./interview-link.ts";
 import {
   agree,
@@ -389,7 +389,7 @@ describe(
             person
           );
         });
-        await onLink({ action: "withdraw", ...(await openLink(person)) });
+        await interviewOf(await openLink(person)).withdraw();
         await dated();
       };
       await withdrawn(ids.pim);

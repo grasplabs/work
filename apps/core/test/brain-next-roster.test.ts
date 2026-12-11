@@ -18,7 +18,11 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { allEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { mockIdp } from "./idp.ts";
-import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
+import {
+  answering,
+  eachAloneInTheStore,
+  interviewOf,
+} from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
 import { agree, fact, openLink, team } from "./onboarding-team.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -225,7 +229,7 @@ describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
     const adminView = JSON.stringify(await admin.api.onboarding.view());
 
     // She deletes her interview.
-    await onLink({ action: "delete", ...(await openLink(ids.lea)) });
+    await interviewOf(await openLink(ids.lea)).delete();
     await store.releaseDue();
     await handOverNow();
     const after = await readNow();
@@ -282,7 +286,7 @@ describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
     };
     const before = await mapped();
 
-    await onLink({ action: "withdraw", ...(await openLink(ids.lea)) });
+    await interviewOf(await openLink(ids.lea)).withdraw();
 
     expect({ before, after: await mapped() }).toStrictEqual({
       before: `Handles the ${marker} tickets`,

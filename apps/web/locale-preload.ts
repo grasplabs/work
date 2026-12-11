@@ -1,8 +1,8 @@
+import { pageAt } from "@grasp-os/shared/page-paths";
 import type { Plugin } from "vite-plus";
 
 import {
   isLeanPage,
-  leanPageAt,
   leanPages,
   leanPaths,
   stylesMeta,
@@ -32,7 +32,7 @@ export type PartFiles = Record<Part, string>;
  * it chooses the language as src/i18n.ts does, with the same function
  * (src/locale-choice.ts), from the cookie the choice is kept in and the
  * browser's languages, and the part as src/main.tsx does, from the page's
- * path, with the same function (src/lean-pages.ts).
+ * path, with the same function (`pageAt`, src/lean-pages.ts `partAt`).
  */
 export const preloadScript = (
   catalogs: Record<string, PartFiles>,
@@ -40,9 +40,8 @@ export const preloadScript = (
 ): string => `{
   const catalogs = ${JSON.stringify(catalogs)};
   const pickLocale = ${pickLocale.toString()};
-  const leanPageAt = ${leanPageAt.toString()};
-  const part =
-    leanPageAt(location.pathname, ${JSON.stringify(leanPaths)}) ?? "whole";
+  const pageAt = ${pageAt.toString()};
+  const part = pageAt(location.pathname, ${JSON.stringify(leanPaths)}) ?? "whole";
   const chosen = document.cookie
     .split("; ")
     .find((pair) => pair.startsWith("${localeCookie}="))

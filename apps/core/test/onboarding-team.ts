@@ -15,9 +15,9 @@ import {
   answering,
   answeringWith,
   approveAgreed,
+  interviewOf,
+  openedAs,
   participate,
-  onLink,
-  openLinkAs,
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
@@ -133,28 +133,25 @@ export const team = async (
 
 export type Ids = Awaited<ReturnType<typeof team>>;
 
-/** The links opened so far, by person: signed in once, as the page stays. */
+/** The interviews opened so far, by person: signed in once, as the page stays. */
 const opened = new Map<string, Device>();
 
-/** Forgets someone's opened link, as after a new start gives them another: the next `openLink` opens the one they have now. */
+/** Forgets someone's opened interview, as after a new start: the next `openLink` signs in and opens it again. */
 export const linkReplaced = (person: string): void => {
   opened.delete(person);
 };
 
 /**
- * Someone's link opened as the page opens it: signed in with the company's
- * sign-in as the address the list has for them, their link's secret and
- * that session.
+ * Someone's interview opened as the page opens it: signed in with the
+ * company's sign-in as the address their interview went to, and that
+ * session (`Device`).
  */
 export const openLink = async (person: string): Promise<Device> => {
   const open = opened.get(person);
   if (open !== undefined) {
     return open;
   }
-  const link = await onboardingStore(env).linkOf(person);
-  const secret = link?.split("#")[1] ?? "";
-  const { link: device } = await openLinkAs(
-    secret,
+  const { link: device } = await openedAs(
     await signedInAs(await sentToOf(person))
   );
   opened.set(person, device);
@@ -187,15 +184,16 @@ export const anonymous = ({
 }: InterviewFact): InterviewFact => shared;
 
 /**
- * Saves someone's interview as agreed to, with `facts`, after `lines`, on
- * their link as their page does: core's answer, kept or refused.
+ * Saves someone's interview as agreed to, with `facts`, after `lines`, as
+ * their page does: core's answer, kept or the copy kept; a refusal is
+ * thrown.
  */
 export const saveAgreed = async (
   person: string,
   facts: InterviewFact[],
   version = 0,
   lines: InterviewLine[] = [{ from: "stephen", text: "What starts one?" }]
-): Promise<Response> => {
+): Promise<InterviewSaved> => {
   const link = await openLink(person);
   const progress: InterviewProgress = {
     person: "completed",
@@ -210,13 +208,13 @@ export const saveAgreed = async (
     adding: false,
     addedAt: 0,
   };
-  return await onLink({ action: "save", ...link, version, progress });
+  return await interviewOf(link).save({ version, progress });
 };
 
 /**
- * Saves someone's interview as agreed to (`saveAgreed`), and approves on
- * their link those of its facts marked agreed, as they stand; returns the
- * new version.
+ * Saves someone's interview as agreed to (`saveAgreed`), and approves in
+ * it those of its facts marked agreed, as they stand; returns the new
+ * version.
  */
 export const agree = async (
   person: string,
@@ -226,8 +224,7 @@ export const agree = async (
 ): Promise<number> => {
   // They take part before anything they say is kept, as their page has them.
   await participate(await openLink(person));
-  const response = await saveAgreed(person, facts, version, lines);
-  const saved: InterviewSaved = await response.json();
+  const saved = await saveAgreed(person, facts, version, lines);
   await approveAgreed(await openLink(person), facts);
   return saved.version;
 };

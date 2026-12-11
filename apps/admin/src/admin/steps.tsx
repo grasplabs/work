@@ -216,7 +216,7 @@ const StageTabs = ({
             <Link
               params={{ clientId }}
               search={elsewhere.search}
-              to={sectionTo[elsewhere.section]}
+              to={elsewhere.to}
             >
               <StageName leaves stage={each} status={status} />
             </Link>

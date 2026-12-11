@@ -12,9 +12,9 @@ import { routed } from "./sign-in.ts";
 // story), in Stephen's voice in English; and whether the voice's cache
 // still keeps a piece, under the key the endpoint kept it by.
 
-/** Asks for `text` to be said on someone's link, as the interview page does. */
+/** Asks for `text` to be said in someone's interview, as the interview page does. */
 export const sayOnLink = async (
-  { secret, cookie }: { secret: string; cookie: string },
+  { cookie }: { cookie: string },
   text: string
 ): Promise<number> => {
   const response = await routed(speechPath, {
@@ -24,7 +24,11 @@ export const sayOnLink = async (
       "sec-fetch-site": "same-origin",
       cookie,
     },
-    body: JSON.stringify({ text, language: "en", link: { secret } }),
+    body: JSON.stringify({
+      text,
+      language: "en",
+      interview: {},
+    }),
   });
   await response.body?.cancel();
   return response.status;
@@ -50,7 +54,7 @@ export const sayForAdmin = async (
 
 /**
  * Whether the voice's cache keeps `text` as the endpoint said it: on
- * someone's link (`interview`), or for an admin (`onboarding`).
+ * someone's interview (`interview`), or for an admin (`onboarding`).
  */
 export const stillKept = async (
   text: string,

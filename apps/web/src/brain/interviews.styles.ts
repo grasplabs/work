@@ -1,7 +1,7 @@
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-// Settings › Interviews: where its Damsko parts stand.
+// Brain › Interviews: where its Damsko parts stand.
 
 export const interviewStyles = stylex.create({
   // What needs the admin, in one line under the figures; on a phone its

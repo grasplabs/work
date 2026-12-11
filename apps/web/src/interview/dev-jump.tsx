@@ -25,7 +25,7 @@ import { Fragment } from "react";
 import { isRefused, participate } from "./api.ts";
 import { tool } from "./frame.tsx";
 import { forgetGuided } from "./guide.tsx";
-import { keepNow, linkNow, progressNow, update } from "./kept.ts";
+import { isHeld, keepNow, progressNow, update } from "./kept.ts";
 import { startLoop, stopLoop } from "./loop.ts";
 import { begun, freshProgress } from "./progress.ts";
 
@@ -35,7 +35,7 @@ import { begun, freshProgress } from "./progress.ts";
 // to any phase of the conversation (with what was said before it filled
 // in), to his summary (the conversation opens and he sums it up at once,
 // loop.ts `startLoop`), or to the end, his thanks; the same as an
-// address, `/interview?jump=steps#<secret>`, read once as the page opens.
+// address, `/interviews?jump=steps`, read once as the page opens.
 // What it sets is kept in core as any change is, so a reload stays where
 // it jumped. A build for anywhere else has none of it: Vite leaves the
 // menu and everything here out. Its words are a developer's, in English,
@@ -320,16 +320,15 @@ const jumpedTo = (jump: Jump, was: InterviewProgress): InterviewProgress => {
 };
 
 /**
- * Jumps the interview on this link to `jump`, kept in core as any change
+ * Jumps the interview to `jump`, kept in core as any change
  * is; core is told they take part first, so what it keeps isn't refused.
  */
 const jumpTo = async (jump: Jump, onJumped?: () => void): Promise<void> => {
-  const link = linkNow();
-  if (link === null) {
+  if (!isHeld()) {
     return;
   }
   if (jump !== "start") {
-    const answer = await participate(link.secret);
+    const answer = await participate();
     if (isRefused(answer)) {
       console.warn(`Jumping in the interview: ${answer.message}`);
     }
@@ -363,12 +362,12 @@ const giveVoiceBack = async (): Promise<void> => {
 };
 
 /**
- * `?jump=` in the address, applied as the link opens, before the page and
- * its conversation start (routes/interview.tsx): nothing runs yet that could
+ * `?jump=` in the address, applied as the interview opens, before the page
+ * and its conversation start (route.tsx): nothing runs yet that could
  * talk over it, whatever the microphone does. Taken out of the address
  * after, so a reload carries on from there.
  */
-export const jumpOnOpen = async (secret: string): Promise<void> => {
+export const jumpOnOpen = async (): Promise<void> => {
   if (!import.meta.env.DEV) {
     return;
   }
@@ -380,14 +379,14 @@ export const jumpOnOpen = async (secret: string): Promise<void> => {
   url.searchParams.delete("jump");
   window.history.replaceState(window.history.state, "", url);
   if (asked !== "start") {
-    const answer = await participate(secret);
+    const answer = await participate();
     if (isRefused(answer)) {
       console.warn(`Jumping in the interview: ${answer.message}`);
     }
   }
   const was = progressNow();
   if (asked === "start" || asked === "guide") {
-    forgetGuided(secret);
+    forgetGuided();
   }
   update(() => jumpedTo(asked, was));
   keepNow();
