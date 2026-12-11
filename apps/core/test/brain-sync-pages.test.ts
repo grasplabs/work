@@ -622,6 +622,33 @@ describe("native sync", () => {
   );
 
   it(
+    "reads a feed its provider refuses for a block nobody at Grasp can lift again only an hour later",
+    setUpTime,
+    async () => {
+      const person = await signedInApi(idp, "user");
+      const fed = await connectSampleFeed(person, memoFeed(markerOf()));
+      // A service not switched on for Grasp's app (`sync.service_off`); a
+      // block of the company's own settings (`sync.org_blocked`) waits the
+      // same, as connect's own readers wait both.
+      await fed.world({
+        filesRefused: {
+          status: 403,
+          reason: "accessNotConfigured",
+          text: "The Sample API has not been used in project 123 before or it is disabled.",
+        },
+      });
+      later(pollMs);
+      const time = clockAt();
+      await readAt(time, fed);
+      await relistsAt(fed.connectionId, clockAt() + dayMs);
+      const waited = await waitedUntil(time + 60 * minuteMs, fed);
+      later(time + 60 * minuteMs - clockAt());
+
+      expect(waited).toStrictEqual({ early: false, due: true });
+    }
+  );
+
+  it(
     "logs the reason a provider refuses a read for, a service not switched on for Grasp as such, and nothing of a reason that isn't a code",
     setUpTime,
     async () => {

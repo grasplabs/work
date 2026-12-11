@@ -87,6 +87,8 @@ interface ProviderState {
    * for an answer that says nothing of them.
    */
   refreshGranted: string | null | undefined;
+  /** The `expires_in` of the tokens it issues, instead of an hour. */
+  expiresIn: number | undefined;
 }
 
 const sameGrant = (a: Account, b: Account): boolean =>
@@ -176,6 +178,7 @@ export const fakeProviders = () => {
     holders: new Map(),
     profile: undefined,
     refreshGranted: undefined,
+    expiresIn: undefined,
   };
   let counter = 0;
   const issue = (prefix: string): string => {
@@ -197,7 +200,7 @@ export const fakeProviders = () => {
       token_type: "Bearer",
       access_token: accessToken,
       refresh_token: refreshToken,
-      expires_in: 3600,
+      expires_in: state.expiresIn ?? 3600,
       id_token: idTokenFor(account),
       ...(typeof account.granted === "string"
         ? { scope: account.granted }
@@ -352,11 +355,13 @@ export const fakeProviders = () => {
     state.codes.clear();
     state.grants.clear();
     state.holders.clear();
+    state.exchange = undefined;
     state.refresh = undefined;
     state.revoke = undefined;
     state.rotate = undefined;
     state.profile = undefined;
     state.refreshGranted = undefined;
+    state.expiresIn = undefined;
     const passThrough = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);

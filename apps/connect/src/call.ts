@@ -10,7 +10,11 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  connectionErrors,
+  toolClassOf,
+} from "@grasp-os/shared/connect";
 import type {
   ConnectCall,
   ConnectResult,
@@ -996,6 +1000,15 @@ const findEffect = async (
 };
 
 /**
+ * The code of a call's error that is an answer of connect's own: one of
+ * connect's family, or of the connection's, which reading its credential
+ * throws before anything is sent (a renewal failed for now, its provider
+ * not answering, the block of its company's own settings).
+ */
+export const answeredCodeOf = (error: unknown): string | undefined =>
+  connectErrors.codeOf(error) ?? connectionErrors.codeOf(error);
+
+/**
  * Recovers a side effect of unknown outcome that `requireRecoverable`
  * let through: takes its key again (`retake`, so of two recoveries one
  * goes out), then sends it again (`repeat`), or looks its effect up first
@@ -1040,9 +1053,11 @@ const recover = async (
     // Claimed anew, while this call still holds it, right before it goes
     // out: a lookup that ran long sends nothing under a claim another took.
     // Its credential refused meanwhile, the call stays unknown, its key
-    // spent as a failed lookup leaves it. A pause or an inactive
-    // connection is answered as itself, to wait out or connect again;
-    // anything else as unknown.
+    // spent as a failed lookup leaves it. A pause, an inactive connection
+    // or its credential's own failure (the company's block among them) is
+    // answered as itself, to wait out, connect again or have it lifted:
+    // the lookup found nothing, and nothing went out since. Anything else
+    // as unknown.
     let fresh: CallServer;
     try {
       fresh = await sent.open();
@@ -1051,7 +1066,8 @@ const recover = async (
       const code = connectErrors.codeOf(error);
       if (
         code === "connect.rate_limited" ||
-        code === "connect.connection_inactive"
+        code === "connect.connection_inactive" ||
+        connectionErrors.codeOf(error) !== undefined
       ) {
         throw error;
       }
@@ -1384,7 +1400,7 @@ export const carryOut = async (
     return await carryOutCall(env, claims, call, progress, held, store);
   } catch (error) {
     if (progress.claimed !== true) {
-      await store.release(connectErrors.codeOf(error) ?? "internal");
+      await store.release(answeredCodeOf(error) ?? "internal");
     }
     throw error;
   }
