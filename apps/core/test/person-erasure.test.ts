@@ -101,7 +101,7 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 /** The row core keeps of `userId`. */
 const userRow = async (userId: string) =>
   await env.DB.prepare(
-    "SELECT name, email, email_verified AS verified, image FROM users WHERE id = ?"
+    "SELECT name, email, email_verified AS verified, image, backdrop FROM users WHERE id = ?"
   )
     .bind(userId)
     .first<{
@@ -109,6 +109,7 @@ const userRow = async (userId: string) =>
       email: string;
       verified: number;
       image: string | null;
+      backdrop: string | null;
     }>();
 
 /** The email core keeps of `userId`. */
@@ -803,6 +804,9 @@ describe("erasing a person", () => {
 
   it("erases their email and every sign-in, keeping only their name and ID", async () => {
     const { admin, person } = await removedPerson();
+    await env.DB.prepare("UPDATE users SET backdrop = ? WHERE id = ?")
+      .bind("dusk:grid:lime", person.userId)
+      .run();
     const name = String(person.person.name);
     const email = String(person.person.email);
     const preview = await admin.api.members.erasure(person.userId);
@@ -822,6 +826,7 @@ describe("erasing a person", () => {
       emailLooksLikeOne: row?.email.includes(email.split("@")[0] ?? email),
       verified: row?.verified,
       image: row?.image,
+      backdrop: row?.backdrop,
       accounts: await rowsOf("accounts", "user_id", person.userId),
       sessions: await rowsOf("sessions", "user_id", person.userId),
       after: await admin.api.members.erasure(person.userId),
@@ -867,6 +872,7 @@ describe("erasing a person", () => {
       emailLooksLikeOne: false,
       verified: 0,
       image: null,
+      backdrop: null,
       accounts: 0,
       sessions: 0,
       after: { name, email: null, removed: true },

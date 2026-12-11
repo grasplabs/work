@@ -1,16 +1,27 @@
 // @vitest-environment happy-dom
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
+import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { withSessionOn } from "../test-core.ts";
 import { BackdropSettings } from "./backdrop-settings.tsx";
 
-// The chat background, chosen by sight: a tile press keeps that look for
-// the person in this browser and, for a dither, offers its patterns and
-// colours; Randomize keeps another look.
+// The chat background, chosen by sight, kept on the person's account
+// (faked at the session): it opens on the look the account holds, a tile
+// press shows at once and is kept there, for a dither offering its
+// patterns and colours; Randomize keeps another look; one core didn't
+// take puts the look before back and says why.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -21,17 +32,62 @@ await import("../chat/backdrop/tiles.ts");
 
 let root: Root | undefined;
 
-const shown = (): void => {
+/** Lets every pending promise and render settle. */
+const settled = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
+/**
+ * The settings on a core whose account holds `held`, each keep going as
+ * `keep` has it; what was sent to be kept, in turn.
+ */
+const shown = async (
+  held: BackdropLook,
+  keep: (look: BackdropLook) => Promise<void> = async () => {
+    await Promise.resolve();
+  }
+): Promise<{ sent: BackdropLook[] }> => {
+  const sent: BackdropLook[] = [];
+  const core = {
+    withSession: withSessionOn({
+      backdrop: async () => await Promise.resolve(held),
+      setBackdrop: async (look: BackdropLook) => {
+        sent.push(look);
+        await keep(look);
+      },
+    }),
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <>
+          <BackdropSettings />
+          <Toaster />
+        </>
+      ),
+    }),
+    history: createMemoryHistory(),
+    context: { core },
+  });
   const host = document.createElement("div");
   document.body.append(host);
-  act(() => {
+  await act(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <BackdropSettings userId="ada" />
+        <RouterProvider router={router} />
       </I18nProvider>
     );
+    await router.load();
   });
+  await settled();
+  return { sent };
 };
 
 /** The radio a person knows by `name`. */
@@ -46,8 +102,11 @@ const radio = (name: string): HTMLInputElement => {
   return input;
 };
 
-/** The look kept for Ada in this browser. */
-const kept = (): string | null => localStorage.getItem("grasp-backdrop:ada");
+/** The backgrounds' names shown chosen. */
+const chosen = (): string[] =>
+  [...document.querySelectorAll("label")]
+    .filter((label) => label.querySelector("input")?.checked === true)
+    .map((label) => label.textContent);
 
 /** The rows' names shown. */
 const rows = (): string[] =>
@@ -55,49 +114,102 @@ const rows = (): string[] =>
     (legend) => legend.textContent ?? ""
   );
 
+const press = (name: string): void => {
+  act(() => {
+    radio(name).click();
+  });
+};
+
 describe(BackdropSettings, () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
-    localStorage.clear();
     document.body.replaceChildren();
   });
 
-  it("keeps the background pressed, and offers a dither's patterns and colours", () => {
-    shown();
-    const before = rows();
-    act(() => {
-      radio("Dusk").click();
-    });
-    const dusk = { look: kept(), rows: rows() };
-    act(() => {
-      radio("Lime").click();
-    });
+  it("opens on the look the person's account holds", async () => {
+    await shown({ backdrop: "dusk", pattern: "grid", tone: "lime" });
 
-    expect({ before, dusk, lime: kept() }).toStrictEqual({
-      before: ["Background"],
-      dusk: {
-        look: "dusk:bayer:aurora",
-        rows: ["Background", "Pattern", "Colour"],
-      },
-      lime: "dusk:bayer:lime",
+    expect({ chosen: chosen(), rows: rows() }).toStrictEqual({
+      chosen: ["Dusk", "Grid", "Lime"],
+      rows: ["Background", "Pattern", "Colour"],
     });
   });
 
-  it("randomizes to another background", () => {
-    shown();
+  it("shows the background pressed before core took it, keeps it on the account, and offers a dither's patterns and colours", async () => {
+    const taken = Promise.withResolvers<boolean>();
+    const { sent } = await shown(
+      { backdrop: "sand", pattern: "bayer", tone: "aurora" },
+      async () => {
+        await taken.promise;
+      }
+    );
+    const before = rows();
+    press("Dusk");
+    const dusk = { chosen: chosen(), rows: rows() };
+    press("Lime");
+    const lime = chosen();
+    await act(async () => {
+      taken.resolve(true);
+      await taken.promise;
+    });
+    await settled();
+
+    expect({ before, dusk, lime, sent, after: chosen() }).toStrictEqual({
+      before: ["Background"],
+      dusk: {
+        chosen: ["Dusk", "Bayer", "Aurora"],
+        rows: ["Background", "Pattern", "Colour"],
+      },
+      lime: ["Dusk", "Bayer", "Lime"],
+      sent: [
+        { backdrop: "dusk", pattern: "bayer", tone: "aurora" },
+        { backdrop: "dusk", pattern: "bayer", tone: "lime" },
+      ],
+      after: ["Dusk", "Bayer", "Lime"],
+    });
+  });
+
+  it("puts the look before back when core didn't keep the one pressed, and says why", async () => {
+    const { sent } = await shown(
+      { backdrop: "cliffs", pattern: "bayer", tone: "aurora" },
+      async () => {
+        await Promise.resolve();
+        throw Object.assign(new Error("Grasp couldn't keep this."), {
+          code: "member.backdrop_invalid",
+        });
+      }
+    );
+    press("Wave");
+    await settled();
+
+    expect({
+      sent: sent.map(({ backdrop }) => backdrop),
+      chosen: chosen(),
+      said: document.body.textContent.includes("Grasp couldn't keep this."),
+    }).toStrictEqual({ sent: ["wave"], chosen: ["Cliffs"], said: true });
+  });
+
+  it("randomizes to another background, kept on the account", async () => {
+    const { sent } = await shown({
+      backdrop: "sand",
+      pattern: "bayer",
+      tone: "aurora",
+    });
     const button = [...document.querySelectorAll("button")].find(
       (each) => each.textContent === "Randomize"
     );
     act(() => {
       button?.click();
     });
-    const backdrop = kept()?.split(":")[0];
+    await settled();
+    const [kept] = sent;
 
-    expect(
-      backdrop !== undefined && !["sand", "none"].includes(backdrop)
-    ).toBeTruthy();
+    expect({
+      sent: sent.length,
+      another: kept !== undefined && !["sand", "none"].includes(kept.backdrop),
+    }).toStrictEqual({ sent: 1, another: true });
   });
 });

@@ -1,3 +1,4 @@
+import type { BackdropScene as Scene } from "@grasp-os/shared/backdrop";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { useLingui } from "@lingui/react/macro";
@@ -6,7 +7,6 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { BackdropScene as Scene } from "../../chat/backdrop/look.ts";
 import { cardMarker } from "./app-card.stylex.ts";
 import { AppCardGround } from "./ground.tsx";
 import type { AppCardGroundHue } from "./ground.tsx";

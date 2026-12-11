@@ -1,25 +1,31 @@
-import { Button } from "@grasp-os/ui/components/button";
-import { useLingui } from "@lingui/react/macro";
-
-import { chooseLook, useLook } from "../chat/backdrop-look.ts";
 import {
   backdropKinds as backdrops,
   ditherPatterns,
   ditherTones,
-} from "../chat/backdrop/look.ts";
-import type { BackdropLook as Look } from "../chat/backdrop/look.ts";
+} from "@grasp-os/shared/backdrop";
+import type { BackdropLook as Look } from "@grasp-os/shared/backdrop";
+import { Button } from "@grasp-os/ui/components/button";
+import { toast } from "@grasp-os/ui/components/toast";
+import { useLingui } from "@lingui/react/macro";
+import { useRef } from "react";
+
+import { showLook, useLook } from "../chat/backdrop-look.ts";
 import { BackdropPreview } from "../chat/backdrop/preview.tsx";
+import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
 import { LookTiles } from "./look-tiles.tsx";
 import type { LookTilesWords } from "./look-tiles.tsx";
 import { SettingsGroup, SettingsStack } from "./section.tsx";
 
 // Settings › Appearance: what stands behind Chat's start (the person's
-// look, chat/backdrop-look.ts), chosen by sight, as the reference's Chat
-// background (#2503's settings/backdrop-settings.tsx). The look live and
+// look, kept on their account, chat/backdrop-look.ts), chosen by sight,
+// as the reference's Chat background (#2503's
+// settings/backdrop-settings.tsx). The look live and
 // large, then every background as a still picture to scroll through and
 // click, and for a dither its patterns and colours as pictures too
-// (look-tiles.tsx). Randomize picks any look. Each choice is kept as it is
-// made.
+// (look-tiles.tsx). Randomize picks any look. Each choice shows at once
+// and is kept as it is made (`session.setBackdrop`); one core didn't take
+// puts the look before it back, and says why.
 
 /** One of `items` by chance, else `fallback` (for no items). */
 const anyOf = <T,>(items: readonly T[], fallback: T): T =>
@@ -74,17 +80,48 @@ const useTileWords = (): LookTilesWords => {
   };
 };
 
+/**
+ * Shows `look` as the person's at once and keeps it on their account; one
+ * core didn't take puts back the look before it, unless another choice
+ * was made since, and says why.
+ */
+const useChooseLook = (): ((look: Look, before: Look) => void) => {
+  const core = useCore();
+  const { run } = useCoreAction();
+  // The newest choice: only its failure puts a look back.
+  const chosen = useRef(0);
+  return (look, before) => {
+    chosen.current += 1;
+    const mine = chosen.current;
+    showLook(core, look);
+    void run(
+      async (session) => {
+        await session.setBackdrop(look);
+      },
+      (reason) => {
+        if (mine === chosen.current) {
+          showLook(core, before);
+        }
+        toast.error(reason);
+      },
+      // Kept twice is kept once.
+      { repeatable: true }
+    );
+  };
+};
+
 /** The person's background for Chat's start, chosen by sight. */
-export const BackdropSettings = ({ userId }: { userId: string }) => {
+export const BackdropSettings = () => {
   const { t } = useLingui();
-  const look = useLook(userId);
+  const look = useLook();
+  const choose = useChooseLook();
   const words = useTileWords();
   return (
     <SettingsGroup
       actions={
         <Button
           onClick={() => {
-            chooseLook(userId, randomLook(look));
+            choose(randomLook(look), look);
           }}
           size="sm"
           variant="outline"
@@ -98,8 +135,8 @@ export const BackdropSettings = ({ userId }: { userId: string }) => {
         <BackdropPreview look={look} />
         <LookTiles
           look={look}
-          onLook={(chosen) => {
-            chooseLook(userId, chosen);
+          onLook={(next) => {
+            choose(next, look);
           }}
           words={words}
         />

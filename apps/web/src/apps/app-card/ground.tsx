@@ -1,10 +1,9 @@
+import { sceneKinds } from "@grasp-os/shared/backdrop";
+import type { BackdropScene as Scene } from "@grasp-os/shared/backdrop";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
-
-import { sceneKinds } from "../../chat/backdrop/look.ts";
-import type { BackdropScene as Scene } from "../../chat/backdrop/look.ts";
 
 // An App card's drawn ground: one of the backdrop's scenes (chat/backdrop/shader.ts), dithered
 // from night to lime and turned to a hue of its own, drawn once as a still picture when the card

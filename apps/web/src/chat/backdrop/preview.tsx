@@ -1,3 +1,5 @@
+import { schemeOf } from "@grasp-os/shared/backdrop";
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import {
   PromptInput,
   PromptInputBody,
@@ -13,8 +15,6 @@ import { useRef } from "react";
 
 import { backdrop as tokens } from "./backdrop.stylex.ts";
 import { BackdropField } from "./field.tsx";
-import { schemeOf } from "./look.ts";
-import type { BackdropLook } from "./look.ts";
 
 // A look as Chat's own page shows it, small and live (#2503's library's
 // BackdropPreview): the backdrop in a window as wide as a screen, the

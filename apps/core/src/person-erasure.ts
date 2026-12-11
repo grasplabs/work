@@ -204,9 +204,9 @@ const erasedEmail = (userId: string): string =>
 /**
  * Their identity: their email (the address `users` keeps becomes one that
  * reaches nobody, and names nobody), whether it was verified, their
- * picture, every sign-in account and every session, a guest's sign-in
- * code, and the weeks the audit log counts them active in. Their name and
- * ID stay.
+ * picture, their chat background, every sign-in account and every session,
+ * a guest's sign-in code, and the weeks the audit log counts them active
+ * in. Their name and ID stay.
  * What each account named them by stays as a keyed hash, written in the
  * batch that deletes the accounts, so there is never a moment when neither
  * keeps them out. Only the accounts whose subjects were hashed go: one
@@ -301,6 +301,7 @@ const identity: ErasureStep = {
           email: erasedEmail(userId),
           emailVerified: false,
           image: null,
+          backdrop: null,
           updatedAt: new Date(),
         })
         .where(eq(users.id, userId)),

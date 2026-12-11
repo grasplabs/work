@@ -1,3 +1,5 @@
+import { isDither, isSand, isScene } from "@grasp-os/shared/backdrop";
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
 // The backdrop itself: one canvas, behind what stands in the box it fills. Light on purpose: what
 // draws (sand.ts, shader.ts) is loaded the first time the canvas comes into view, and the scene
 // pictures only when a scene draws. It draws while it is in view and the tab is seen, and holds its
@@ -11,8 +13,6 @@ import type { RefObject } from "react";
 import { backdrop as tokens } from "./backdrop.stylex.ts";
 import { nothingDrawn } from "./drawing.ts";
 import type { DrawOptions, Drawing } from "./drawing.ts";
-import { isDither, isSand, isScene } from "./look.ts";
-import type { BackdropLook } from "./look.ts";
 
 const styles = stylex.create({
   // Behind everything that stands in the box (which isolates it), whatever that is.

@@ -14,7 +14,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
@@ -38,8 +38,9 @@ import { useAsk } from "./use-ask.ts";
 
 // Chat's own page (routes/_shell.index.tsx): where to start. The question
 // "What should we look at today?", centred, with the box to ask in, on
-// the person's background (their look, backdrop-look.ts, chosen in
-// Settings › Appearance; sand until they choose), with no bar over the
+// the person's background (their look, kept on their account,
+// backdrop-look.ts, chosen in Settings › Appearance; sand until they
+// choose), with no bar over the
 // page, as on #2503.
 // Make something comes here too (`make`, from `?make=app` or
 // `?make=workflow`): what to get done, how to say it and
@@ -231,8 +232,7 @@ export const ChatStart = ({
   const { t, i18n } = useLingui();
   const { offered, modelsUnavailable, retry } = useGlobalChat();
   // What stands behind: the person's look, chosen in Settings › Appearance.
-  const { identity } = useRouteContext({ from: "/_shell" });
-  const look = useLook(identity.userId);
+  const look = useLook();
   // The column the backdrop keeps clear of.
   const column = useRef<HTMLDivElement>(null);
   // With no bar over the page, the sidebar's trigger where the sidebar is away.

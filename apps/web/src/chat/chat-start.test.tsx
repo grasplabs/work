@@ -2,6 +2,8 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Blueprint } from "@grasp-os/shared/apps";
+import { defaultLook } from "@grasp-os/shared/backdrop";
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import type {
   ChatFile,
   ChatMake,
@@ -42,7 +44,6 @@ import { examplesFor } from "../make/examples.ts";
 import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
-import { chooseLook } from "./backdrop-look.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
 import { ChatStart } from "./chat-start.tsx";
@@ -135,6 +136,7 @@ const shown = async (
     creates = [],
     taking = Promise.resolve(true),
     otherBuildLive = false,
+    look = defaultLook,
   }: {
     from?: Opportunity;
     /** What core says the models are, once it does. */
@@ -154,6 +156,8 @@ const shown = async (
      * which the page's next navigation loads anew for (newer-build.ts).
      */
     otherBuildLive?: boolean;
+    /** The look the person's account holds. */
+    look?: BackdropLook;
   } = {}
 ) => {
   const asked: string[] = [];
@@ -231,7 +235,10 @@ const shown = async (
   };
   const core = {
     withSession: async <T,>(
-      action: (session: { chats: typeof chats }) => Promise<T>,
+      action: (session: {
+        chats: typeof chats;
+        backdrop: () => Promise<BackdropLook>;
+      }) => Promise<T>,
       signal?: AbortSignal,
       repeat?: Repeat
     ): Promise<T> => {
@@ -239,7 +246,10 @@ const shown = async (
       if (offline) {
         throw new CoreTimeoutError(timeoutMs);
       }
-      return await withSessionOn({ chats })(action, signal, repeat);
+      return await withSessionOn({
+        chats,
+        backdrop: async () => await Promise.resolve(look),
+      })(action, signal, repeat);
     },
     get reach() {
       return reached.reach;
@@ -1274,13 +1284,10 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("puts the scene the person chose in Appearance behind it, not the default sand", async () => {
-    chooseLook(identity.userId, {
-      backdrop: "cliffs",
-      pattern: "bayer",
-      tone: "aurora",
+  it("puts the scene the person's account holds behind it, not the default sand", async () => {
+    await shown(undefined, undefined, {
+      look: { backdrop: "cliffs", pattern: "bayer", tone: "aurora" },
     });
-    await shown();
 
     expect(
       [

@@ -1,3 +1,5 @@
+import type { BackdropSand } from "@grasp-os/shared/backdrop";
+
 // The sand backdrops behind Chat's start, as #2503's library draws them:
 // grains on a plate that sings, settling along the lines where it rests (a
 // Chladni figure), its tone changing every few seconds, clear of the words
@@ -5,7 +7,6 @@
 // Loaded only once the backdrop comes into view.
 import { nothingDrawn } from "./drawing.ts";
 import type { DrawOptions, Drawing } from "./drawing.ts";
-import type { BackdropSand } from "./look.ts";
 
 interface Box {
   left: number;

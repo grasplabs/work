@@ -381,6 +381,8 @@ export const memberErrors = defineErrorFamily({
   "member.role_invalid": "That isn't a role here.",
   "member.name_invalid":
     "Enter a name of up to 100 characters on one line, with at least one letter or digit.",
+  "member.backdrop_invalid":
+    "That isn't a background Grasp offers. Reload the page, and choose one again.",
   "member.role_changed":
     "Another admin changed their role at the same time. Check it, and try again.",
   "member.last_admin":

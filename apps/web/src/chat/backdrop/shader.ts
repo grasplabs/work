@@ -1,3 +1,14 @@
+import type {
+  BackdropDither,
+  BackdropPattern,
+  BackdropScene,
+  BackdropTone,
+} from "@grasp-os/shared/backdrop";
+import {
+  ditherPatterns,
+  ditherTones,
+  isScene,
+} from "@grasp-os/shared/backdrop";
 // The scenes and the dithers behind Chat's start, as #2503's library draws
 // them with WebGL: a scene a picture dithered all over from night to lime,
 // a dither a field of silk set as ink by Bayer's threshold, in a pattern and
@@ -7,13 +18,6 @@ import { durations } from "@grasp-os/ui/lib/tokens.values";
 
 import { nothingDrawn } from "./drawing.ts";
 import type { DrawOptions, Drawing } from "./drawing.ts";
-import type {
-  BackdropDither,
-  BackdropPattern,
-  BackdropScene,
-  BackdropTone,
-} from "./look.ts";
-import { ditherPatterns, ditherTones, isScene } from "./look.ts";
 
 const VERTEX = `
 attribute vec2 a_pos;

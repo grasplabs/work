@@ -1,3 +1,15 @@
+import {
+  backdropKinds as backdrops,
+  ditherPatterns,
+  ditherTones,
+  isDither as isDithered,
+} from "@grasp-os/shared/backdrop";
+import type {
+  BackdropKind as Backdrop,
+  BackdropLook as Look,
+  BackdropPattern as DitherPattern,
+  BackdropTone as DitherTone,
+} from "@grasp-os/shared/backdrop";
 import { focusWithin } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -10,18 +22,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import {
-  backdropKinds as backdrops,
-  ditherPatterns,
-  ditherTones,
-  isDither as isDithered,
-} from "../chat/backdrop/look.ts";
-import type {
-  BackdropKind as Backdrop,
-  BackdropLook as Look,
-  BackdropPattern as DitherPattern,
-  BackdropTone as DitherTone,
-} from "../chat/backdrop/look.ts";
 import { BackdropTile } from "../chat/backdrop/tile.tsx";
 
 // Choosing a look by sight (settings/backdrop-settings.tsx): every
