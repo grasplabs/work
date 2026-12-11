@@ -659,11 +659,15 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         reason,
       })),
     }).toStrictEqual({
-      shown: "connect.never",
+      shown: "connect.confirmation_required",
       reachedFirst: 0,
       filed: "ok",
       audited: [
-        { action: "items.update", ended: "refused", reason: "connect.never" },
+        {
+          action: "items.update",
+          ended: "refused",
+          reason: "connect.confirmation_required",
+        },
         { action: "items.update", ended: "ok", reason: undefined },
       ],
     });

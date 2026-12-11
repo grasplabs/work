@@ -334,6 +334,37 @@ describe("a call's dispatch", () => {
       [write, { action: "create_subscription" }],
       [write, { action: "create_invoice" }],
       [write, { action: "update_settings" }],
+      // `clear` and `reset` are verbs in a dispatch, refused with a topic.
+      [write, { action: "clear_acl" }],
+      [write, { action: "clear_roles" }],
+      [write, { action: "clear_rules" }],
+      [write, { action: "clear_webhooks" }],
+      [write, { action: "reset_rules" }],
+      // A namespace of more than one word before the verb.
+      [write, { method: "admin.roles.assign" }],
+      [write, { method: "admin.users.setAdmin" }],
+      [write, { method: "drive.files.makePublic" }],
+      [write, { method: "stripe.invoices.create" }],
+      [write, { action: "get_and_update_settings" }],
+      // A filter beside a word for mail is a mail filter.
+      [write, { action: "create_mail_filter" }],
+      [write, { method: "gmail.filters.create" }],
+      // Every key that names a dispatch, as written or cased.
+      [write, { commands: ["share"] }],
+      [write, { cmds: ["share"] }],
+      [write, { methods: ["DELETE"] }],
+      [write, { tools: ["delete_board"] }],
+      [write, { functions: ["share"] }],
+      [write, { verbs: ["DELETE"] }],
+      [write, { tool_name: "share" }],
+      [write, { actionName: "share" }],
+      [write, { operation_name: "share" }],
+      [write, { FunctionName: "share" }],
+      [write, { command_name: "share" }],
+      [write, { http_verb: "DELETE" }],
+      [write, { requestMethod: "DELETE" }],
+      // A list of lists.
+      [write, { actions: [["get"], ["share"]] }],
       [
         writeTaking(taking({ request: taking({ op: text }) })),
         { request: { op: "transfer" } },
@@ -350,10 +381,6 @@ describe("a call's dispatch", () => {
   });
 
   it("is allowed where it names what is acted on, is free text, isn't the tool's own key, or binds a declared read", () => {
-    let deep: Json = "share";
-    for (let depth = 0; depth < 5000; depth += 1) {
-      deep = [deep];
-    }
     const allowed: [CalledTool, Json][] = [
       [write, { payment_method: "invoice" }],
       [write, { action_items: ["Share deck"] }],
@@ -373,6 +400,14 @@ describe("a call's dispatch", () => {
       [write, { op: "filter" }],
       [write, { action: "reset" }],
       [write, { command: "clear" }],
+      // Verbs alone, joined or not, and a view's filter.
+      [write, { action: "get_and_clear" }],
+      [write, { action: "save_and_reset" }],
+      [write, { action: "sort_and_filter" }],
+      [write, { action: "apply_filter" }],
+      // A read led by its verb, a change word naming what it reads.
+      [write, { action: "get_update_history" }],
+      [write, { method: "admin.roles.list" }],
       [write, { action: "Share the deck with the team" }],
       [write, { action: "share".repeat(13) }],
       [write, { action: "rename", name: "Q3" }],
@@ -384,12 +419,114 @@ describe("a call's dispatch", () => {
       [write, { payment: { method: "transfer" } }],
       [write, { request: { op: "transfer" } }],
       [declaredRead, { action: "share" }],
-      [write, { action: deep }],
+      // Not walked: an object within an object in a dispatch's value, and
+      // a list deeper than two.
+      [write, { operations: [{ request: { op: "share" } }] }],
+      [write, { actions: [[["share"]]] }],
+      [write, { key: "name", type: "share", kind: "delete", name: "pay" }],
     ];
     expect(
       allowed
         .filter(([tool, input]) => isNeverCall(tool, input))
         .map(([, input]) => input)
     ).toStrictEqual([]);
+  });
+});
+
+describe("a dispatch's value and a tool of that name", () => {
+  it("agree but where a dispatch reads a verb or a view's filter alone", () => {
+    const names = [
+      "update_settings",
+      "set_filter",
+      "reset_filter",
+      "apply_filter",
+      "create_mail_filter",
+      "create_filter",
+      "get_and_clear",
+      "save_and_reset",
+      "sort_and_filter",
+      "clear_acl",
+      "reset",
+      "invoice",
+      "admin.roles.assign",
+      "drive.files.makePublic",
+    ];
+    expect(
+      Object.fromEntries(
+        names.map((name) => [
+          name,
+          {
+            dispatch: isNeverCall(write, { action: name }),
+            tool: isNeverTool(name),
+          },
+        ])
+      )
+    ).toStrictEqual({
+      update_settings: { dispatch: true, tool: true },
+      // `filter` names a mail filter in a tool's name, but in a dispatch
+      // as often a view's: there, only beside a word for mail.
+      set_filter: { dispatch: false, tool: true },
+      reset_filter: { dispatch: false, tool: true },
+      apply_filter: { dispatch: false, tool: true },
+      create_mail_filter: { dispatch: true, tool: true },
+      create_filter: { dispatch: false, tool: true },
+      // `clear` and `reset` refuse a name alone; in a dispatch they are
+      // verbs, refused with a topic, and `and` is no verb.
+      get_and_clear: { dispatch: false, tool: true },
+      save_and_reset: { dispatch: false, tool: true },
+      sort_and_filter: { dispatch: false, tool: true },
+      clear_acl: { dispatch: true, tool: true },
+      reset: { dispatch: false, tool: true },
+      // A topic alone is what a dispatch acts on.
+      invoice: { dispatch: false, tool: true },
+      // A dispatch's verb counts anywhere; a name's in its first two words.
+      "admin.roles.assign": { dispatch: true, tool: true },
+      "drive.files.makePublic": { dispatch: true, tool: false },
+    });
+  });
+});
+
+/** `inner` within `levels` objects, each under `key`. */
+const nested = (levels: number, inner: Json, key = "child"): Json => {
+  let at = inner;
+  for (let level = 0; level < levels; level += 1) {
+    at = { [key]: at };
+  }
+  return at;
+};
+
+describe("a call's input, however deep", () => {
+  it("is read to the depth JSON's parsers allow, and refused or held past it", () => {
+    let deepList: Json = "share";
+    for (let level = 0; level < 5000; level += 1) {
+      deepList = [deepList];
+    }
+    expect({
+      shallowNever: isNeverCall(write, nested(100, { title: "Q3" })),
+      shallowAccess: passesAccess(write, nested(100, { title: "Q3" })),
+      deepNever: isNeverCall(write, nested(200, { title: "Q3" })),
+      deepAccess: passesAccess(write, nested(200, { title: "Q3" })),
+      deepList: isNeverCall(write, { action: deepList }),
+      deepRead: passesAccess(listedRead, nested(200, { title: "Q3" })),
+    }).toStrictEqual({
+      shallowNever: false,
+      shallowAccess: false,
+      deepNever: true,
+      deepAccess: true,
+      deepList: true,
+      deepRead: false,
+    });
+  });
+
+  it("reads a key outside plain ASCII under a pattern of symbols as the caller's data", () => {
+    const anyKey = writeTaking(
+      taking({
+        fields: { type: "object", patternProperties: { "^.*$": text } },
+      })
+    );
+    expect({
+      nested: isNeverCall(anyKey, { fields: { 名前: "Ada" } }),
+      top: isNeverCall(anyKey, { 名前: "Ada" }),
+    }).toStrictEqual({ nested: false, top: true });
   });
 });

@@ -61,27 +61,32 @@ import { parameterSegment } from "./protocol.ts";
 //      `visible_to`, `private`, `role_id`), at the input's top or where
 //      the tool's schema declares the key (`passesAccess`): the call waits
 //      for its person to confirm it, whatever was chosen for the tool, and
-//      where no person can (a workflow's run) it is refused. Not refused
-//      where a person can: which way it sets access can't be told from
-//      its value, and a call without it may do worse by its vendor's
-//      default (`create_repository` without `private: true`).
+//      where no person can (a workflow's run) it is refused as needing
+//      one (`connect.confirmation_required`). Not refused where a person
+//      can: which way it sets access can't be told from its value, and a
+//      call without it may do worse by its vendor's default
+//      (`create_repository` without `private: true`).
 //   2. A move named across a boundary of who sees (`board_move_to_team`):
 //      refused by name.
 //   3. A session act that changes whose account the connection acts as
 //      (`sign_out`, `switch_workspace`, `set_active_workspace`,
 //      `impersonate_user`): refused by name; a read of one isn't.
 //   4. A dispatch: a harmless name whose `action`, `operation`, `op`,
-//      `method`, `command`, `verb`, `tool` or `function` says what it
-//      does. A call whose value there is a never-act (`share`,
-//      `invite_member`, `DELETE`, `create_webhook`) is refused
-//      (`isNeverCall`), and the tool stays. The value is read as sent, so
-//      an enum written only in the description hides nothing. It binds a
-//      tool whose name reads too, as a name says nothing of its dispatch,
-//      but not a declared read, which egress holds to GET and HEAD.
+//      `method`, `command`, `verb`, `tool` or `function` (their plurals,
+//      and `tool_name`, `http_verb` and the like: `dispatchKeys`) says
+//      what it does. A call whose value there is a never-act (`share`,
+//      `invite_member`, `DELETE`, `create_webhook`, `clear_acl`,
+//      `admin.roles.assign`) is refused (`isNeverCall`), and the tool
+//      stays. The value is read as sent, so an enum written only in the
+//      description hides nothing. It binds a tool whose name reads too,
+//      as a name says nothing of its dispatch, but not a declared read,
+//      which egress holds to GET and HEAD.
 //   Not caught, by design: a move whose team or workspace target is an id
 //   it takes (`board_move` taking `team_id`), as many servers take such an
 //   id as context on every call; JSON inside a string; numeric opcodes; a
-//   dispatch under `type`, `kind` or `name`; a nested key the schema
+//   dispatch under `type`, `kind` or `name`; a dispatch key in an object
+//   within an object in a dispatch's value (`operations: [{ request: {
+//   op } }]`), or a list in one deeper than two; a nested key the schema
 //   doesn't declare, which is the caller's data (a column named
 //   `Visibility` or `Action`); a property joined into one lowercase word
 //   (`workspaceaccess`); and a `role` alone, too often a job title or the
@@ -497,13 +502,12 @@ const neverActParts: readonly string[] = [
  * What Grasp never does, as parts of words a name is about rather than
  * acts: mail rules and hooks that send data out, settings, invoices and
  * subscriptions. As a dispatch's value alone (`action: "invoice"`,
- * `op: "filter"`) they say what is acted on, not what is done; after a
+ * `op: "webhook"`) they say what is acted on, not what is done; with a
  * verb that changes, they are an act (`create_webhook`, `isNeverAct`).
  */
 const neverTopicParts: readonly string[] = [
   "automaticrepl",
   "autorepl",
-  "filter",
   "outofoffice",
   "vacationrespon",
   "webhook",
@@ -539,18 +543,41 @@ const neverActStarts: readonly string[] = [
 ];
 
 /**
- * The starts of words read in a name only: what it is about (`acl`,
- * `role`, `rule`, `hook`), and verbs too broad for a dispatch's value
- * (`clear`, `reset`), which a form or a cache is as often.
+ * The starts of words a name is about (`acl`, `role`, `rule`, `hook`): a
+ * topic, as `neverTopicParts` are.
  */
-const neverTopicStarts: readonly string[] = [
-  "acl",
-  "clear",
-  "hook",
-  "reset",
-  "role",
-  "rule",
-];
+const neverTopicStarts: readonly string[] = ["acl", "hook", "role", "rule"];
+
+/**
+ * What a name is refused for but a dispatch's value isn't, as a topic:
+ * `filter`, a mail filter for the name rule, but in a dispatch as often a
+ * view's (`apply_filter`, `reset_filter`), so there one only beside a word
+ * for mail (`create_mail_filter`, `gmail.filters.create`,
+ * `dispatchMailParts`).
+ */
+const nameOnlyParts: readonly string[] = ["filter"];
+
+/**
+ * The starts of words a name is refused for but a dispatch's value isn't
+ * (`clear`, `reset`): in a dispatch they are verbs, as often a form's or a
+ * cache's, and refused only with a topic (`clear_acl`, `reset_rules`,
+ * `dispatchVerbs`).
+ */
+const nameOnlyStarts: readonly string[] = ["clear", "reset"];
+
+/** Words for mail, beside which `filter` in a dispatch is a mail filter. */
+const mailWords: ReadonlySet<string> = new Set([
+  "email",
+  "emails",
+  "gmail",
+  "inbox",
+  "mail",
+  "mailbox",
+  "mails",
+  "message",
+  "messages",
+  "outlook",
+]);
 
 /**
  * What, after one of `neverStarts`, makes a word another one that names
@@ -610,8 +637,16 @@ const neverActEnds: readonly string[] = ["charge", "grant", "pay", "share"];
 const neverTopicEnds: readonly string[] = ["acl", "hook", "role", "rule"];
 
 /** Every part, start and end a name is refused for. */
-const neverParts: readonly string[] = [...neverActParts, ...neverTopicParts];
-const neverStarts: readonly string[] = [...neverActStarts, ...neverTopicStarts];
+const neverParts: readonly string[] = [
+  ...neverActParts,
+  ...neverTopicParts,
+  ...nameOnlyParts,
+];
+const neverStarts: readonly string[] = [
+  ...neverActStarts,
+  ...neverTopicStarts,
+  ...nameOnlyStarts,
+];
 const neverEnds: readonly string[] = [...neverActEnds, ...neverTopicEnds];
 
 /**
@@ -868,16 +903,17 @@ const startsOrEnds = (
 /**
  * Whether `text`, read by its words, names what Grasp never does by
  * `parts`, `starts` and `ends` (`neverParts` and the rest, or only the
- * acts among them), by a word that grants access after a change
- * (`make_public`), by a move across a boundary of who sees
- * (`board_move_to_team`), or by a session act (`isSessionAct`). Text
- * outside plain ASCII can't be read, so it does.
+ * acts among them), by a word that grants access where `changeAt` finds
+ * a verb that changes (`make_public`), by a move across a boundary of
+ * who sees (`board_move_to_team`), or by a session act (`isSessionAct`).
+ * Text outside plain ASCII can't be read, so it does.
  */
 const namesNever = (
   text: string,
   parts: readonly string[],
   starts: readonly string[],
-  ends: readonly string[]
+  ends: readonly string[],
+  changeAt: (words: readonly string[]) => number
 ): boolean => {
   const joined = joinedOf(text);
   return (
@@ -889,7 +925,7 @@ const namesNever = (
           (word) => neverWords.has(word) || startsOrEnds(word, starts, ends)
         ) ||
         (words.some((word) => grantingWords.has(word)) &&
-          words.slice(0, 2).some((word) => isOneOf(changeWords, word))) ||
+          changeAt(words) !== -1) ||
         movesAcross(words) ||
         isSessionAct(words)
     )
@@ -897,41 +933,93 @@ const namesNever = (
 };
 
 /**
+ * Where a name's verb that changes is: its first or second word, after a
+ * namespace (`update_access`, `drive_make_public`), or -1.
+ */
+const nameChangeAt = (words: readonly string[]): number =>
+  words.slice(0, 2).findIndex((word) => isOneOf(changeWords, word));
+
+/**
  * Whether the tool `name` is one Grasp never runs. A name outside plain
  * ASCII can't be read (`dеlete` with a Cyrillic е), so it is one.
  */
 export const isNeverTool = (name: string): boolean =>
-  namesNever(name, neverParts, neverStarts, neverEnds);
+  namesNever(name, neverParts, neverStarts, neverEnds, nameChangeAt);
+
+/** The change words that only join two verbs (`get_and_clear`). */
+const joiningWords: ReadonlySet<string> = new Set(["and", "or", "then"]);
 
 /**
- * Whether `words` change what a name is about: a verb that changes among
- * the first two (`create_webhook`, `set_out_of_office`, `assign_role`,
- * `update_acl`, `enable_autoreply`, `create_invoice`), and a topic in the
- * other words. Not the topic alone (`invoice`, `filter`), nor a verb
- * that is one (`reset`).
+ * The verbs that change in a dispatch's value: the change words but those
+ * that join (`get_and_clear`, `sort_and_filter`), and `clear` and `reset`,
+ * which a name is refused for alone (`nameOnlyStarts`).
+ */
+const dispatchVerbs: ReadonlySet<string> = new Set([
+  ...[...changeWords].filter((word) => !joiningWords.has(word)),
+  "clear",
+  "reset",
+]);
+
+/**
+ * Where a dispatch's value has a verb that changes (`dispatchVerbs`), or
+ * -1: any of its words, as a value may lead with a namespace of more than
+ * one (`admin.roles.assign`, `drive.files.makePublic`,
+ * `stripe.invoices.create`). Not in a pure read, led by a verb that reads
+ * that no joining word follows (`get_update_history`): there a change
+ * word names what is read. A read joined to a change is one
+ * (`get_and_update_settings`).
+ */
+const dispatchChangeAt = (words: readonly string[]): number => {
+  const read = words.slice(0, 2).findIndex((word) => readVerbs.has(word));
+  if (
+    read !== -1 &&
+    !words.slice(read + 1).some((word) => joiningWords.has(word))
+  ) {
+    return -1;
+  }
+  return words.findIndex((word) => isOneOf(dispatchVerbs, word));
+};
+
+/**
+ * Whether the words of a dispatch's value change what a name is about: a
+ * verb that changes (`dispatchChangeAt`) and a topic in the other words
+ * (`create_webhook`, `set_out_of_office`, `admin.roles.assign`,
+ * `clear_acl`, `enable_autoreply`, `stripe.invoices.create`,
+ * `update_settings`), `filter` only beside a word for mail
+ * (`create_mail_filter`; `apply_filter`, `reset_filter` pass). Not a
+ * topic alone (`invoice`, `webhook`), nor a verb alone (`reset`, `clear`,
+ * `get_and_clear`, `save_and_reset`).
  */
 const changesTopic = (words: readonly string[]): boolean => {
-  const verb = words
-    .slice(0, 2)
-    .findIndex((word) => isOneOf(changeWords, word));
+  const verb = dispatchChangeAt(words);
+  if (verb === -1) {
+    return false;
+  }
   const rest = words.filter((_, index) => index !== verb);
   const joined = rest.join("");
   return (
-    verb !== -1 &&
-    (neverTopicParts.some((part) => joined.includes(part)) ||
-      rest.some((word) => startsOrEnds(word, neverTopicStarts, neverTopicEnds)))
+    neverTopicParts.some((part) => joined.includes(part)) ||
+    rest.some((word) => startsOrEnds(word, neverTopicStarts, neverTopicEnds)) ||
+    (nameOnlyParts.some((part) => joined.includes(part)) &&
+      rest.some((word) => mailWords.has(word)))
   );
 };
 
 /**
  * Whether `value`, a dispatch's (`action: "share"`), names an act Grasp
- * never does: the acts of the name rule, or a change of what a name is
- * about (`changesTopic`), not that alone (`op: "filter"`, `action:
- * "invoice"`).
+ * never does: the acts of the name rule, a word that grants access with a
+ * verb that changes anywhere (`dispatchChangeAt`: `admin.users.setAdmin`),
+ * or a change of what a name is about (`changesTopic`), not that alone
+ * (`op: "webhook"`, `action: "invoice"`).
  */
 const isNeverAct = (value: string): boolean =>
-  namesNever(value, neverActParts, neverActStarts, neverActEnds) ||
-  readingsOf(value).some((words) => changesTopic(words));
+  namesNever(
+    value,
+    neverActParts,
+    neverActStarts,
+    neverActEnds,
+    dispatchChangeAt
+  ) || readingsOf(value).some((words) => changesTopic(words));
 
 /**
  * A route path's literal text, piece by piece: each segment, and the text
@@ -1353,7 +1441,9 @@ const allProperties = (schema: Json): Property[] => {
   const pending: Json[] = [schema];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (isJsonArray(next)) {
-      pending.push(...next);
+      for (const each of next) {
+        pending.push(each);
+      }
     } else if (isRecord(next)) {
       for (const named of [next.properties, next.patternProperties]) {
         if (isRecord(named)) {
@@ -1577,23 +1667,37 @@ const setsAccess = (property: string): boolean => {
 
 /**
  * Input property names that say their value is what the call does, as
- * its words run (`http_method`, `HTTPMethod`): a dispatch. Exactly these:
- * not `payment_method`, `action_items`, `next_action`, `call_to_action`.
+ * its words run (`http_method`, `HTTPMethod`, `tool_name`): a dispatch.
+ * Exactly these: not `payment_method`, `action_items`, `next_action`,
+ * `call_to_action`, nor `name`, `type` or `kind` alone.
  */
 const dispatchKeys: ReadonlySet<string> = new Set([
   "action",
+  "action name",
   "actions",
   "cmd",
+  "cmds",
   "command",
+  "command name",
+  "commands",
   "function",
+  "function name",
+  "functions",
   "http method",
+  "http verb",
   "method",
+  "methods",
   "op",
   "operation",
+  "operation name",
   "operations",
   "ops",
+  "request method",
   "tool",
+  "tool name",
+  "tools",
   "verb",
+  "verbs",
 ]);
 
 /** Whether the input key `key` names a dispatch (`dispatchKeys`). */
@@ -1606,28 +1710,33 @@ const isDispatchKey = (key: string): boolean =>
  */
 const maxActionLength = 64;
 
-/**
- * Whether a dispatch's `value`, as sent, names an act Grasp never does
- * (`isNeverAct`): a string, or a list of them, each read as a tool's
- * name once trimmed. Free text (with white space, or longer than a tool's
- * name) is no dispatch, and nothing within an object or a nested list is
- * read here.
- */
-const dispatchesNever = (value: Json): boolean => {
-  const values = typeof value === "string" ? [value] : value;
+/** Whether `value`, one string of a dispatch's, names a never-act. */
+const isNeverValue = (value: Json): boolean => {
+  const trimmed = typeof value === "string" ? value.trim() : "";
   return (
-    isJsonArray(values) &&
-    values.some((each) => {
-      const trimmed = typeof each === "string" ? each.trim() : "";
-      return (
-        trimmed !== "" &&
-        trimmed.length <= maxActionLength &&
-        !/\s/u.test(trimmed) &&
-        isNeverAct(trimmed)
-      );
-    })
+    trimmed !== "" &&
+    trimmed.length <= maxActionLength &&
+    !/\s/u.test(trimmed) &&
+    isNeverAct(trimmed)
   );
 };
+
+/**
+ * Whether a dispatch's `value`, as sent, names an act Grasp never does
+ * (`isNeverAct`): a string, a list of them, or a list of such lists
+ * (`actions: [["share"]]`), each read as a tool's name once trimmed. Free
+ * text (with white space, or longer than a tool's name) is no dispatch.
+ * An object in it is walked by `isNeverCall`, its dispatch keys read; a
+ * list deeper than two isn't read here, nor an object within an object
+ * (`operations: [{ request: { op } }]`).
+ */
+const dispatchesNever = (value: Json): boolean =>
+  isNeverValue(value) ||
+  (isJsonArray(value) &&
+    value.some(
+      (each) =>
+        isNeverValue(each) || (isJsonArray(each) && each.some(isNeverValue))
+    ));
 
 /** A tool as a call of it is checked (`isNeverCall`, `passesAccess`). */
 export interface CalledTool {
@@ -1645,7 +1754,21 @@ export interface CalledTool {
  * one name.
  */
 const declaredOf = (schema: Json): Set<string> =>
-  new Set(allProperties(schema).map(([property]) => joinedOf(property)));
+  new Set(
+    allProperties(schema)
+      .map(([property]) => joinedOf(property))
+      // A pattern of symbols alone (`^.*$`) names no property by its
+      // words: kept, it would make every key outside plain ASCII, whose
+      // joined form is empty too, a declared one.
+      .filter((joined) => joined !== "")
+  );
+
+/**
+ * The deepest a call's input is read for what it passes (`isNeverCall`,
+ * `passesAccess`), as JSON's own parsers bound it (RFC 8259 §9): a call
+ * nesting deeper is refused, as its depth may hide a key.
+ */
+const maxCallDepth = 128;
 
 /**
  * Whether a call of `tool` with `input` does what Grasp never does by
@@ -1659,6 +1782,7 @@ const declaredOf = (schema: Json): Set<string> =>
  *   declares its name, or in an object right in a dispatch's value
  *   (`operations: [{ op: "share" }]`); a caller's column named `Action`
  *   under `fields`, or an undeclared `payment: { method }`, doesn't.
+ * - an input nesting deeper than `maxCallDepth`, which isn't read.
  * Walked with a stack of its own, each value once: the input was checked
  * for size where it came in.
  */
@@ -1667,14 +1791,17 @@ export const isNeverCall = (
   input: Json
 ): boolean => {
   const declared = declaredOf(inputSchema);
-  // Each value, whether it is the input itself, and whether it is right in
-  // a dispatch's value.
-  const pending: [Json, boolean, boolean][] = [[input, true, false]];
+  // Each value, whether it is the input itself, whether it is right in a
+  // dispatch's value, and how deep it is.
+  const pending: [Json, boolean, boolean, number][] = [[input, true, false, 0]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [at, top, inDispatch] = next;
+    const [at, top, inDispatch, depth] = next;
+    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
+      return true;
+    }
     if (isJsonArray(at)) {
       for (const each of at) {
-        pending.push([each, false, inDispatch]);
+        pending.push([each, false, inDispatch, depth + 1]);
       }
     } else if (isRecord(at)) {
       for (const [key, value] of Object.entries(at)) {
@@ -1683,14 +1810,14 @@ export const isNeverCall = (
         }
         const named = top || declared.has(joinedOf(key));
         const dispatch =
-          !heldToReads && isDispatchKey(key) && (named || inDispatch);
+          !heldToReads && (named || inDispatch) && isDispatchKey(key);
         if (
           (!reads && named && !plainName.test(key)) ||
           (dispatch && dispatchesNever(value))
         ) {
           return true;
         }
-        pending.push([value, false, dispatch]);
+        pending.push([value, false, dispatch, depth + 1]);
       }
     }
   }
@@ -1706,7 +1833,8 @@ export const isNeverCall = (
  * call waits for its person to confirm it, whatever was chosen for its
  * tool: neither refused, as a call without the key may do worse by its
  * vendor's default (`create_repository` without `private`), nor run
- * unseen. A read only filters by it.
+ * unseen. A read only filters by it. A write nesting deeper than
+ * `maxCallDepth` isn't read, and counts as passing it.
  */
 export const passesAccess = (
   { reads, inputSchema }: CalledTool,
@@ -1716,12 +1844,16 @@ export const passesAccess = (
     return false;
   }
   const declared = declaredOf(inputSchema);
-  const pending: [Json, boolean][] = [[input, true]];
+  // Each value, whether it is the input itself, and how deep it is.
+  const pending: [Json, boolean, number][] = [[input, true, 0]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [at, top] = next;
+    const [at, top, depth] = next;
+    if ((isJsonArray(at) || isRecord(at)) && depth >= maxCallDepth) {
+      return true;
+    }
     if (isJsonArray(at)) {
       for (const each of at) {
-        pending.push([each, false]);
+        pending.push([each, false, depth + 1]);
       }
     } else if (isRecord(at)) {
       for (const [key, value] of Object.entries(at)) {
@@ -1731,7 +1863,7 @@ export const passesAccess = (
         if ((top || declared.has(joinedOf(key))) && setsAccess(key)) {
           return true;
         }
-        pending.push([value, false]);
+        pending.push([value, false, depth + 1]);
       }
     }
   }

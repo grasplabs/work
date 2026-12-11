@@ -477,28 +477,36 @@ const mustHold = (
 ): boolean => held === undefined && authority.mode === "interactive";
 
 /**
- * Refuses, as what Grasp never does, by what the call passes, before it
- * is held or anything goes out: a dispatch's never-act (`isNeverCall`:
- * `action: "share"`), whoever calls; and a write that passes who may reach
- * something (`passesAccess`: `private: true`) where nobody can confirm it.
- * Such a write waits for its person whatever was chosen for its tool, as
- * every side effect a person is there for does (`mustHold`); a workflow's
- * run, or an agent's turn nobody asked for, has nobody to hold it for.
+ * Reads what the call passes, before it is held or anything goes out.
+ * Refuses a dispatch's never-act (`isNeverCall`: `action: "share"`),
+ * whoever calls, as `connect.never`. Says whether it is a write that
+ * passes who may reach something (`passesAccess`: `private: true`), which
+ * waits for its person whatever was chosen for its tool, and refuses one
+ * where no person attends (a workflow's run, or an agent's turn nobody
+ * asked for) as `connect.confirmation_required`. A held action its person
+ * just confirmed (`held`) passes. Says too whether a person confirms it
+ * before it runs, were it a side effect (`confirms`).
+ *
+ * The refusal is gated on the mode alone, and the caller holds on
+ * `holdsAccess` itself, not only through `mustHold`: an interactive call
+ * that passes access is always held, so a change to which side effects
+ * `mustHold` holds can never turn this hold into a refusal, or into a
+ * write run unseen.
  */
 const requirePassable = (
   claims: CapabilityClaims,
   held: HeldAction | undefined,
   checked: CalledTool,
   input: Input
-): void => {
-  if (
-    isNeverCall(checked, input) ||
-    (!mustHold(claims, held) &&
-      held === undefined &&
-      passesAccess(checked, input))
-  ) {
+): { holdsAccess: boolean; confirms: boolean } => {
+  if (isNeverCall(checked, input)) {
     throw connectErrors.create("connect.never");
   }
+  const holdsAccess = held === undefined && passesAccess(checked, input);
+  if (holdsAccess && claims.authority.mode !== "interactive") {
+    throw connectErrors.create("connect.confirmation_required");
+  }
+  return { holdsAccess, confirms: holdsAccess || mustHold(claims, held) };
 };
 
 /**
@@ -1275,7 +1283,12 @@ const carryOutCall = async (
     open,
     openLookup,
   } = found;
-  requirePassable(claims, held, checked, input);
+  const { holdsAccess, confirms } = requirePassable(
+    claims,
+    held,
+    checked,
+    input
+  );
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
@@ -1299,10 +1312,10 @@ const carryOutCall = async (
     requireRecoverable(recovering, {
       recovery: sideEffect ? recovery : "none",
       release,
-      mustConfirm: mustHold(claims, held),
+      mustConfirm: confirms,
     });
   }
-  if (sideEffect && mustHold(claims, held)) {
+  if (holdsAccess || (sideEffect && confirms)) {
     // A call no person is there for (`unattended`) brings its own key,
     // never one connect makes: without one its side effect is refused,
     // not held.

@@ -1584,12 +1584,18 @@ describe("a connector's tools", () => {
       // Reads only filter by who may see what.
       tool("list_boards", takes({ visibility: text, workspace_id: text })),
       tool("search_boards", takes({ query: text })),
+      // A dispatch by a tool's name, or by lists of commands.
+      tool(
+        "run_admin",
+        takes({ tool_name: text, commands: { type: "array" } })
+      ),
     ];
     const { anna, connectionId, agent } = await connected();
     await Promise.all(
       [
         ["create_repository", "write"],
         ["manage_board", "write"],
+        ["run_admin", "write"],
         // A read its admin chose to confirm: held, its filter a filter.
         ["list_boards", "write"],
         ["search_boards", "read"],
@@ -1644,6 +1650,13 @@ describe("a connector's tools", () => {
       query: "Q3",
       action: "share",
     });
+    const assigned = await call("run_admin", {
+      tool_name: "admin.roles.assign",
+    });
+    const cleared = await call("run_admin", {
+      commands: [["get"], ["clear_webhooks"]],
+    });
+    const viewFiltered = await call("run_admin", { tool_name: "apply_filter" });
     linear.next = undefined;
     const events = await audit.events();
     const calls = events
@@ -1663,6 +1676,9 @@ describe("a connector's tools", () => {
         confirmedRequest,
         filtered,
         searched,
+        assigned,
+        cleared,
+        viewFiltered,
       },
       sent: linear.calls
         .filter(({ method }) => method === "tools/call")
@@ -1679,6 +1695,9 @@ describe("a connector's tools", () => {
         confirmedRequest: "connect.never",
         filtered: "ok",
         searched: "connect.never",
+        assigned: "connect.never",
+        cleared: "connect.never",
+        viewFiltered: "ok",
       },
       // Only the call its person confirmed.
       sent: [["create_repository", { name: "plans", private: true }]],
@@ -1691,6 +1710,9 @@ describe("a connector's tools", () => {
         ["manage_board", "refused", "connect.never"],
         ["list_boards", "held", undefined],
         ["search_boards", "refused", "connect.never"],
+        ["run_admin", "refused", "connect.never"],
+        ["run_admin", "refused", "connect.never"],
+        ["run_admin", "held", undefined],
       ],
     });
   });
@@ -1810,23 +1832,25 @@ describe("a connector's tools", () => {
       sent: linear.calls
         .filter(({ name }) => name !== undefined && names.includes(name))
         .map(({ name }) => name),
-      refused: events.filter(
-        ({ action, detail }) =>
-          action === "connection.call" && detail.outcome === "refused"
-      ).length,
+      refused: events
+        .filter(
+          ({ action, detail }) =>
+            action === "connection.call" && detail.outcome === "refused"
+        )
+        .map(({ detail }) => detail.reason),
     }).toStrictEqual({
       ends: {
-        shown: "connect.never",
+        shown: "connect.confirmation_required",
         titled: "ok",
-        opened: "connect.never",
+        opened: "connect.confirmation_required",
         column: "ok",
-        referenced: "connect.never",
-        listed: "connect.never",
-        cased: "connect.never",
+        referenced: "connect.confirmation_required",
+        listed: "connect.confirmation_required",
+        cased: "connect.confirmation_required",
         note: "ok",
       },
       sent: ["update_deal", "update_list", "post_note"],
-      refused: 5,
+      refused: Array.from({ length: 5 }, () => "connect.confirmation_required"),
     });
   });
 });

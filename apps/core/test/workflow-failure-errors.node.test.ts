@@ -1,3 +1,5 @@
+import { connectErrors } from "@grasp-os/shared/connect";
+import { isRetryable } from "@grasp-os/shared/workflows";
 import type { SealedTask } from "@grasp-os/workflow-schema/sealed";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -174,6 +176,51 @@ describe("a step's failure, as a catch sees it", () => {
       modelTimedOut: false,
       modelRateLimited: true,
       modelBudgetBusy: true,
+    });
+  });
+
+  it("fails a connector call refused for what it does once, never retried, saying what to do instead", () => {
+    const connector: SealedTask = {
+      id: "publish",
+      pointer: "/steps/0/try/0",
+      kind: "call",
+      steps: ["task"],
+      scope: [],
+      call: {
+        name: "grasp.connector",
+        binding: "repos",
+        operation: "repos.create",
+        arguments: { literal: null },
+      },
+    };
+    const refused = (code: string) => {
+      const failure = failureOf(
+        { name: "Error", message: "", code },
+        connector,
+        false
+      );
+      return {
+        // The engine tries a step again only for what it holds retryable.
+        triedAgain: isRetryable({ code }),
+        retried: retryable(failure, connector),
+        message: failure.catchable ? failure.error.message : undefined,
+      };
+    };
+    expect({
+      confirmation: refused("connect.confirmation_required"),
+      never: refused("connect.never"),
+    }).toStrictEqual({
+      // Connect's own words: what to do instead, never "The task failed."
+      confirmation: {
+        triedAgain: false,
+        retried: false,
+        message: connectErrors.create("connect.confirmation_required").message,
+      },
+      never: {
+        triedAgain: false,
+        retried: false,
+        message: connectErrors.create("connect.never").message,
+      },
     });
   });
 });

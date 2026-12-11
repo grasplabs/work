@@ -4258,6 +4258,14 @@ export const connectErrors = defineErrorFamily({
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",
+  /**
+   * A write that sets who can reach something (`visibility`, `private`,
+   * `role_id`) called where no person attends to confirm it: a workflow's
+   * run, or an agent's turn nobody asked for. Where a person attends, it
+   * waits for them instead.
+   */
+  "connect.confirmation_required":
+    "This action changes who can see or reach something, and nobody was there to confirm it, so it wasn't done. Do it from a chat or an App, where you can confirm it, or leave out what it sets about access.",
   "connect.app_reads_limited":
     "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.",
   "connect.resource_not_pointed":
