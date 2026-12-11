@@ -632,6 +632,19 @@ export const leftAddresses = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.hash] })]
 );
 
+/**
+ * How each agreed interview did its job, for Grasp's staff (GRA-2604,
+ * onboarding/interview-review.ts): its review as JSON
+ * (`@grasp-os/shared/interview-review`), fixed words only, never anything
+ * said in it; and when it was written. Goes with the interview, and when
+ * its person withdraws.
+ */
+export const interviewReviews = sqliteTable("interview_reviews", {
+  person: text().primaryKey(),
+  review: text().notNull(),
+  at: text().notNull(),
+});
+
 export const drawFailures = sqliteTable("draw_failures", {
   item: text().primaryKey(),
   tries: integer().notNull(),

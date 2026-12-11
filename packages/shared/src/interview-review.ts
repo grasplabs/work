@@ -1,0 +1,66 @@
+import { z } from "zod";
+
+import { RECORD_FIELDS } from "./admin/interviews.ts";
+import { interviewPhases } from "./interview-links.ts";
+
+// How one interview did its job, for Grasp's staff (GRA-2604): a review
+// the company's own core writes once someone agreed to theirs (core's
+// onboarding/interview-review.ts), and the admin reads in its snapshot.
+// It says how the interview went, never what was said: it is made only
+// of the fixed words below, a grade for each of three things, the kinds
+// of problem it had and the part each was in, and the parts of the record
+// it left open. There is no field for words of its own, so nothing anyone
+// said can ride along in one.
+
+/** How well one side of an interview went. */
+export const reviewGrades = ["good", "mixed", "poor"] as const;
+export type ReviewGrade = (typeof reviewGrades)[number];
+
+/**
+ * What can go wrong in an interview, by kind: it stalled (an answer
+ * didn't come, or Stephen didn't move on), went in circles (the same
+ * question again, or back over ground already covered), Stephen
+ * misunderstood (wrote down or built on what they didn't mean), or it was
+ * cut short (it ended before its parts were through).
+ */
+export const reviewProblems = [
+  "stalled",
+  "circled",
+  "misunderstood",
+  "cut_short",
+] as const;
+export type ReviewProblem = (typeof reviewProblems)[number];
+
+/** The most problems one review names: each kind once in each part. */
+const problemsMost = reviewProblems.length * interviewPhases.length;
+
+/**
+ * One interview's review: whether the person's work was covered, whether
+ * the conversation moved, and whether Stephen understood them; each
+ * problem it had and the part of the interview it was in; and the parts
+ * of the record the interview left open. Read with `z.object`, as the
+ * admin's snapshot is, so a field a later core adds is dropped, not
+ * refused.
+ */
+export const interviewReviewSchema = z.object({
+  coverage: z.enum(reviewGrades),
+  flow: z.enum(reviewGrades),
+  understanding: z.enum(reviewGrades),
+  problems: z
+    .array(
+      z.object({
+        kind: z.enum(reviewProblems),
+        part: z.enum(interviewPhases),
+      })
+    )
+    .max(problemsMost),
+  open: z.array(z.enum(RECORD_FIELDS)).max(RECORD_FIELDS.length),
+});
+export type InterviewReview = z.output<typeof interviewReviewSchema>;
+
+/** Whether an interview went well: every side of it good, and no problem in it. */
+export const wentWell = (review: InterviewReview): boolean =>
+  review.coverage === "good" &&
+  review.flow === "good" &&
+  review.understanding === "good" &&
+  review.problems.length === 0;

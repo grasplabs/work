@@ -7,6 +7,7 @@ import {
   interviewPhases,
   personStates,
 } from "./interview-links.ts";
+import { interviewReviewSchema } from "./interview-review.ts";
 import { defaultFlow, onboardingFlowSchema } from "./onboarding-flow.ts";
 import { staffWorksSchema } from "./onboarding-staff.ts";
 import {
@@ -29,7 +30,8 @@ import { roleSchema } from "./roles.ts";
 // summary it names people, so every read is in the company's audit log.
 //
 // Interviews are here as numbers only: what anyone said, the facts Stephen
-// wrote down and the transcripts stay in the company's Grasp. The work
+// wrote down and the transcripts stay in the company's Grasp. Each one's
+// review says how it went in fixed words, never what was said in it. The work
 // drawn from them is
 // here as the analyst drew it, for staff steer it from the admin: its
 // steps, and what each person told of it as counts and yes or no, never
@@ -134,6 +136,12 @@ export const adminInterviewSchema = z.object({
   feedback: z.string().max(interviewFeedbackLimit).nullable().optional(),
   typed: z.boolean(),
   interviewer: interviewerSchema.nullable(),
+  /**
+   * How the interview did its job, once core reviewed it (GRA-2604): fixed words only, never what
+   * was said (`@grasp-os/shared/interview-review`); null before it is reviewed. Missing from a
+   * core older than this field (expand, then contract).
+   */
+  review: interviewReviewSchema.nullable().optional(),
 });
 export type AdminInterview = z.output<typeof adminInterviewSchema>;
 

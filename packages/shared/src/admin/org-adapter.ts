@@ -213,6 +213,10 @@ const factsOf = (interview: HeldInterview): { facts: number; out: number } =>
     out: interview.progress.facts.filter((fact) => fact.out === true).length,
   };
 
+/** How an interview did its job, as a client's core reviewed it: none before, or where it doesn't say. */
+const reviewOf = (interview: HeldInterview): Interview["review"] =>
+  interview.review ?? null;
+
 /** When an interview started, as a client's core says: none it doesn't say. */
 const heldBy = (interview: HeldInterview): { startedAt?: string } =>
   interview.progress.startedAt === null
@@ -393,8 +397,7 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
         telling,
         filled: telling ? filledBy(telling) : [],
         ...factsOf(interview),
-        mistakes: 0,
-        kinds: [],
+        review: reviewOf(interview),
         followUps: work
           ? (snapshot.works.find((each) => each.id === work.id)?.drawn?.open
               .length ?? 0)

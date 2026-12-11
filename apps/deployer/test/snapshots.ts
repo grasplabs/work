@@ -404,12 +404,13 @@ const at = (ms: number) => new Date(ms).toISOString();
 /**
  * A company three days into its interviews, with one team of three: its
  * lead Ana talked for 12 minutes and gave it a 5, in an interview kept
- * as held by Claire, from when she held interviews; Ben typed to
+ * as held by Claire, from when she held interviews, which core reviewed:
+ * it went in circles at the steps and left the volume open; Ben typed to
  * Stephen for 7 minutes and stopped at the steps; Cleo has her link; and
  * Dan has been talking to Stephen for 4 minutes, still at his story.
  * Its core also answers with what a core must never send (what was said,
- * the facts' words and a link's code), as an older or broken one might:
- * the admin's read drops it.
+ * the facts' words and a link's code, and what was said written into the
+ * review), as an older or broken one might: the admin's read drops it.
  */
 export const interviewingSnapshot = (): AdminSnapshot => {
   const empty = emptyAdminSnapshot("Acme");
@@ -445,6 +446,16 @@ export const interviewingSnapshot = (): AdminSnapshot => {
     rating: 5,
     typed: false,
     interviewer: "claire" as const,
+    review: {
+      coverage: "mixed" as const,
+      flow: "good" as const,
+      understanding: "good" as const,
+      problems: [
+        { kind: "circled" as const, part: "steps" as const, why: said },
+      ],
+      open: ["volume" as const],
+      note: fact,
+    },
     lines: [{ who: "person", text: said }],
     transcript: said,
     factTexts: [fact],

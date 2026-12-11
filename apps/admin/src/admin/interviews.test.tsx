@@ -101,6 +101,8 @@ describe("an organization's interviews", () => {
           "Minutes",
           "Facts agreed",
           ">0 of 2<",
+          // And how it went, as core reviewed it, under where it stands.
+          "Mixed · Covered part of the work · Went in circles in Step by step · Left open: volume",
           "What anyone said stays in the company’s own Grasp.",
           // Everyone still without their one reminder, to mark at once.
           "people can still be reminded, once each.",
@@ -110,6 +112,11 @@ describe("an organization's interviews", () => {
           "1 of 1 said how it was",
           "5.0 of 5",
           "1 of 3",
+          // How the interviews went, as core reviewed them.
+          "How the interviews went",
+          "0 of 1",
+          "Went in circles",
+          "1 of 1 reviewed interviews had trouble.",
         ]),
         setup: missingIn(setup.html, [
           "How Stephen is set up here",

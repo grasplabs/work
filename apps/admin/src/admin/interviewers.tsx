@@ -2,17 +2,20 @@
  * Stephen at one organization, ported from the prototype
  * (grasplabs/prototype `components/admin/org-stephen.tsx`): two of the
  * Interviews section's tabs. How he did there, as the model counts it
- * (`stephenOf`): what the people who talked to him thought of it, and how
- * many who started also finished. And how he is set up for the company.
+ * (`stephenOf`): what the people who talked to him thought of it, how
+ * many who started also finished, and what core's review of each agreed
+ * interview found (GRA-2604): how many went well, and how many had each
+ * kind of problem. Counts only: a review says how an interview went in
+ * fixed words, never what was said. And how he is set up for the company.
  *
  * His setup is changed from here (stephen-setup.tsx), kept in the
- * company's Grasp. Not here, as the prototype has it: what a review of
- * each interview found (core runs no such review, so the model says none
- * is `reviewed`).
+ * company's Grasp.
  */
 import type { OrgView } from "@grasp-os/shared/admin/onboarding-admin";
 import { stephenOf } from "@grasp-os/shared/admin/onboarding-admin-record";
+import type { StephenStats } from "@grasp-os/shared/admin/onboarding-admin-record";
 import { RATINGS } from "@grasp-os/shared/admin/org-record";
+import { reviewProblems } from "@grasp-os/shared/interview-review";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { ChartBarList } from "@grasp-os/ui/components/chart";
@@ -40,6 +43,7 @@ import type { ReactNode } from "react";
 import { noInterviewsYet } from "./interviews.tsx";
 import { SetupActions } from "./stephen-setup.tsx";
 import type { SetupRead } from "./stephen-setup.tsx";
+import { reviewProblemWords } from "./words.ts";
 
 const styles = stylex.create({
   // The page's parts, a step further apart than the lines within each.
@@ -74,9 +78,63 @@ const ratingWords = (rating: number): string => {
 };
 
 /**
+ * How the agreed interviews went, as core's review of each found: how
+ * many went well of those reviewed, and how many had each kind of
+ * problem, the most common first. Counts only.
+ */
+const HowTheyWent = ({
+  reviewed,
+  held,
+}: {
+  reviewed: StephenStats["reviewed"];
+  held: number;
+}) => (
+  <Part aria-labelledby="went">
+    <SectionHeader
+      description="Once someone agrees to their interview, the company’s Grasp reviews how it did its job: how it went, never what was said."
+      id="went"
+      title="How the interviews went"
+      variant="group"
+    />
+    {reviewed.count === 0 ? (
+      <Quiet>No interview is reviewed yet.</Quiet>
+    ) : (
+      <div {...stylex.props(styles.part)}>
+        <StatGroup aria-label="How the interviews went" columns={2}>
+          <Stat
+            change="of the interviews reviewed"
+            label="Went well"
+            value={`${reviewed.well} of ${reviewed.count}`}
+          />
+          <Stat
+            change="of the interviews agreed to"
+            label="Reviewed"
+            value={`${reviewed.count} of ${held}`}
+          />
+        </StatGroup>
+        <ChartBarList
+          aria-label="Interviews with each problem"
+          config={{ interviews: { label: "Interviews" } }}
+          data={reviewProblems
+            .map((kind) => ({
+              problem: reviewProblemWords[kind],
+              interviews: reviewed.problems[kind],
+            }))
+            .toSorted((a, b) => b.interviews - a.interviews)}
+          nameKey="problem"
+          sortOrder="none"
+          summary={`${reviewed.count - reviewed.well} of ${reviewed.count} reviewed interviews had trouble.`}
+        />
+      </div>
+    )}
+  </Part>
+);
+
+/**
  * How Stephen did in this company's interviews, in short: what people
  * thought of it and how many who started also finished, as two figures,
- * then how many gave each rating. Counts only.
+ * then how many gave each rating; and how the interviews went, as core
+ * reviewed them. Counts only.
  */
 export const InterviewersDoing = ({ view }: { view: OrgView }) => {
   const stats = stephenOf(view);
@@ -85,45 +143,48 @@ export const InterviewersDoing = ({ view }: { view: OrgView }) => {
   }
   const { count, average, by } = stats.rating;
   return (
-    <Part aria-labelledby="thought">
-      <SectionHeader
-        description="At the end of their interview, people can say how it was: from 1 to 5."
-        id="thought"
-        title="What people thought of it"
-        variant="group"
-      />
-      <div {...stylex.props(styles.part)}>
-        <StatGroup aria-label="What people thought of it" columns={2}>
-          <Stat
-            change={
-              count === 0
-                ? "Nobody has said yet"
-                : `${count} of ${stats.held} said how it was`
-            }
-            label="Rating"
-            value={count === 0 ? "None yet" : `${decimal(average)} of 5`}
-          />
-          <Stat
-            change="who started also agreed"
-            label="Finished"
-            value={`${stats.held} of ${stats.started}`}
-          />
-        </StatGroup>
-        {count > 0 ? (
-          <ChartBarList
-            aria-label="How many gave each"
-            config={{ people: { label: "People" } }}
-            data={RATINGS.toReversed().map((rating) => ({
-              rating: ratingWords(rating),
-              people: by[rating] ?? 0,
-            }))}
-            nameKey="rating"
-            sortOrder="none"
-            summary={`${count} people said how it was: ${decimal(average)} of 5 on average.`}
-          />
-        ) : null}
-      </div>
-    </Part>
+    <div {...stylex.props(styles.parts)}>
+      <Part aria-labelledby="thought">
+        <SectionHeader
+          description="At the end of their interview, people can say how it was: from 1 to 5."
+          id="thought"
+          title="What people thought of it"
+          variant="group"
+        />
+        <div {...stylex.props(styles.part)}>
+          <StatGroup aria-label="What people thought of it" columns={2}>
+            <Stat
+              change={
+                count === 0
+                  ? "Nobody has said yet"
+                  : `${count} of ${stats.held} said how it was`
+              }
+              label="Rating"
+              value={count === 0 ? "None yet" : `${decimal(average)} of 5`}
+            />
+            <Stat
+              change="who started also agreed"
+              label="Finished"
+              value={`${stats.held} of ${stats.started}`}
+            />
+          </StatGroup>
+          {count > 0 ? (
+            <ChartBarList
+              aria-label="How many gave each"
+              config={{ people: { label: "People" } }}
+              data={RATINGS.toReversed().map((rating) => ({
+                rating: ratingWords(rating),
+                people: by[rating] ?? 0,
+              }))}
+              nameKey="rating"
+              sortOrder="none"
+              summary={`${count} people said how it was: ${decimal(average)} of 5 on average.`}
+            />
+          ) : null}
+        </div>
+      </Part>
+      <HowTheyWent held={stats.held} reviewed={stats.reviewed} />
+    </div>
   );
 };
 

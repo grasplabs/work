@@ -43,6 +43,8 @@ import type {
   InterviewSession,
   InterviewWithdrawal,
 } from "@grasp-os/shared/interview-links";
+import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
+import type { InterviewReview } from "@grasp-os/shared/interview-review";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
@@ -177,6 +179,7 @@ import {
   erasedAddresses,
   events,
   leftAddresses,
+  interviewReviews,
   interviewStates,
   interviews,
   linesToForget,
@@ -255,6 +258,7 @@ import type { CompanyTeam } from "./company-teams.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
+import { reviewInterview } from "./interview-review.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -1377,6 +1381,8 @@ export interface AdminInterviewFacts {
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they chose to share with their team (GRA-1987). */
   shared: number;
+  /** How the interview did its job, once reviewed (`reviewNext`): fixed words only. */
+  review: InterviewReview | null;
 }
 
 /** `text` as JSON, or undefined when it isn't JSON, for a schema to refuse. */
@@ -3207,6 +3213,8 @@ export class Onboarding extends CoreObject {
         .where(eq(participations.person, person.id))
         .run();
       this.#admissionChanged(person, false, true, now);
+      // Its review goes too: nothing of theirs is used from now on.
+      this.#forgetReview(person.id);
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
       this.#forgetDeck();
@@ -3896,6 +3904,214 @@ export class Onboarding extends CoreObject {
     if (owed.length > 0) {
       await this.#alarmBy(Date.now() + drawNextMs);
     }
+  }
+
+  /**
+   * Whose agreed interviews are owed a review (`reviewNext`), the longest
+   * waiting first, with when each is due: someone taking part, not
+   * withdrawn, whose interview has none yet. One asked or failed is due
+   * once its row in `draw_failures` says so; one given up never is.
+   */
+  #reviewsDue(): { person: string; after: number }[] {
+    return this.#db
+      .select({
+        person: interviewStates.person,
+        after: drawFailures.after,
+      })
+      .from(interviewStates)
+      .innerJoin(
+        participations,
+        eq(participations.person, interviewStates.person)
+      )
+      .leftJoin(
+        interviewReviews,
+        eq(interviewReviews.person, interviewStates.person)
+      )
+      .leftJoin(
+        drawFailures,
+        eq(drawFailures.item, sql`'review:' || ${interviewStates.person}`)
+      )
+      .where(
+        and(
+          isNotNull(interviewStates.completedAt),
+          isNull(participations.withdrawnAt),
+          isNull(interviewReviews.person),
+          or(isNull(drawFailures.after), ne(drawFailures.after, givenUpAt))
+        )
+      )
+      .orderBy(asc(interviewStates.completedAt), asc(interviewStates.person))
+      .all()
+      .map(({ person, after }) => ({
+        person,
+        after: after === null ? 0 : Date.parse(after),
+      }));
+  }
+
+  /**
+   * Which of `person`'s interviews a review would be of: its start, its
+   * agreement and how often something they approved stopped counting, or
+   * null when none may be reviewed (none agreed to, or they withdrew). A
+   * review written while it changed (a delete, a new start, a withdrawal,
+   * an edit) is of another, and is thrown away.
+   */
+  #reviewMark(person: string): string | null {
+    const [row] = this.#db
+      .select({
+        startedAt: interviewStates.startedAt,
+        completedAt: interviewStates.completedAt,
+        revocations: interviewStates.revocations,
+        withdrawnAt: participations.withdrawnAt,
+      })
+      .from(interviewStates)
+      .innerJoin(
+        participations,
+        eq(participations.person, interviewStates.person)
+      )
+      .where(eq(interviewStates.person, person))
+      .all();
+    if (
+      row === undefined ||
+      row.completedAt === null ||
+      row.withdrawnAt !== null
+    ) {
+      return null;
+    }
+    return `${row.startedAt ?? ""}|${row.completedAt}|${row.revocations}`;
+  }
+
+  /** Takes out `person`'s review, and its tries, in the caller's transaction. */
+  #forgetReview(person: string): void {
+    this.#db
+      .delete(interviewReviews)
+      .where(eq(interviewReviews.person, person))
+      .run();
+    this.#db
+      .delete(drawFailures)
+      .where(eq(drawFailures.item, `review:${person}`))
+      .run();
+  }
+
+  /**
+   * Reviews the next agreed interview owed one (GRA-2604,
+   * interview-review.ts), for Grasp's staff: claimed first, past the
+   * longest a model call takes (its row in `draw_failures`), so no second
+   * run asks it meanwhile and a run cut off asks again once the claim runs
+   * out; then asked, from the lines they kept. Kept only while the same
+   * interview stands (`#reviewMark`). What fails, or doesn't fit the
+   * review's schema, is tried again as a team's intake is (`intakeRetryMs`),
+   * then given up: that interview stays without a review, and nothing
+   * waits on it. Returns whose it reviewed or tried, or null.
+   */
+  async reviewNext(now: number = Date.now()): Promise<string | null> {
+    const due = this.#reviewsDue().find(({ after }) => after <= now);
+    if (due === undefined) {
+      return null;
+    }
+    const { person } = due;
+    const item = `review:${person}`;
+    // Read again at each step, as the call may take a minute: `now` is a
+    // test's to move.
+    const started = Date.now();
+    const clock = (): number => now + Date.now() - started;
+    const [failed] = this.#db
+      .select({ tries: drawFailures.tries })
+      .from(drawFailures)
+      .where(eq(drawFailures.item, item))
+      .all();
+    const tries = failed?.tries ?? 0;
+    const mark = this.#reviewMark(person);
+    const [state] = this.#db
+      .select({ kind: interviewStates.kind })
+      .from(interviewStates)
+      .where(eq(interviewStates.person, person))
+      .all();
+    const progress = this.#storedProgress(person);
+    if (mark === null || state === undefined || progress === null) {
+      // Nothing it could be written from, as the interview is kept:
+      // given up, so it isn't due again and again.
+      this.#db
+        .insert(drawFailures)
+        .values({ item, tries, after: givenUpAt })
+        .onConflictDoUpdate({
+          target: drawFailures.item,
+          set: { after: givenUpAt },
+        })
+        .run();
+      return person;
+    }
+    const claimed = new Date(clock() + proposeClaimMs).toISOString();
+    this.#db
+      .insert(drawFailures)
+      .values({ item, tries, after: claimed })
+      .onConflictDoUpdate({
+        target: drawFailures.item,
+        set: { after: claimed },
+      })
+      .run();
+    const at = new Date(clock()).toISOString();
+    try {
+      const review = await reviewInterview(
+        this.env,
+        {
+          kind: state.kind,
+          lines: progress.lines
+            .filter((line) => line.removed !== true)
+            .map(({ from, text }) => ({ from, text })),
+          phase: progress.phase,
+          // As the admin counts them: kept, and taken out (erased too).
+          facts: progress.facts.filter((fact) => fact.out !== true).length,
+          out: progress.facts.filter((fact) => fact.out === true).length,
+        },
+        (took) => {
+          this.meter(took, at);
+        }
+      );
+      this.ctx.storage.transactionSync(() => {
+        // Deleted, begun anew, withdrawn or edited meanwhile: kept for
+        // none of it. Whatever stands now is due again, or not at all.
+        if (this.#reviewMark(person) !== mark) {
+          this.#db
+            .delete(drawFailures)
+            .where(eq(drawFailures.item, item))
+            .run();
+          return;
+        }
+        this.#db
+          .insert(interviewReviews)
+          .values({
+            person,
+            review: JSON.stringify(review),
+            at: new Date(clock()).toISOString(),
+          })
+          .onConflictDoNothing()
+          .run();
+        this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
+      });
+    } catch (error) {
+      const failures = tries + 1;
+      log.error("onboarding.review_failed", {
+        tries: failures,
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      const wait = intakeRetryMs(failures);
+      const after =
+        wait === undefined ? givenUpAt : new Date(clock() + wait).toISOString();
+      this.ctx.storage.transactionSync(() => {
+        // Only while that interview stands: one gone meanwhile took its
+        // row with it, and a new start begins its tries afresh.
+        if (this.#reviewMark(person) === mark) {
+          this.#db
+            .insert(drawFailures)
+            .values({ item, tries: failures, after })
+            .onConflictDoUpdate({
+              target: drawFailures.item,
+              set: { tries: failures, after },
+            })
+            .run();
+        }
+      });
+    }
+    return person;
   }
 
   async #intakeDue(now: number): Promise<string | null> {
@@ -7769,6 +7985,20 @@ export class Onboarding extends CoreObject {
       })
       .from(links)
       .all();
+    // Each review as its schema reads it; one this core can't read is none.
+    const reviews = new Map(
+      this.#db
+        .select({
+          person: interviewReviews.person,
+          review: interviewReviews.review,
+        })
+        .from(interviewReviews)
+        .all()
+        .flatMap(({ person, review }) => {
+          const read = interviewReviewSchema.safeParse(parsedJson(review));
+          return read.success ? [[person, read.data] as const] : [];
+        })
+    );
     return {
       told: (row?.toldAt ?? null) !== null || sent.length > 0,
       mapped: this.#db
@@ -7785,6 +8015,7 @@ export class Onboarding extends CoreObject {
         .map((state) => ({
           ...state,
           ...(countsBy.get(state.person) ?? noCounts),
+          review: reviews.get(state.person) ?? null,
         })),
     };
   }
@@ -7876,6 +8107,11 @@ export class Onboarding extends CoreObject {
       });
       await step("opinions", async () => {
         await this.opinionsNext();
+      });
+      // How each agreed interview did its job, for Grasp's staff
+      // (GRA-2604): one a run, last, as nobody waits for it.
+      await step("review", async () => {
+        await this.reviewNext();
       });
     } finally {
       // Set again whatever failed above, so what is left is tried again.
@@ -11809,6 +12045,7 @@ export class Onboarding extends CoreObject {
       ...drawing.map(({ after }) => after),
       ...proposing,
       ...arranging,
+      ...this.#reviewsDue().map(({ after }) => after),
       ...this.#brainDueAt(now).flatMap(({ team, after }) =>
         drawn.has(team) ? [] : [after]
       ),
@@ -12550,6 +12787,7 @@ export class Onboarding extends CoreObject {
       .run();
     this.#db.delete(approvals).where(eq(approvals.person, person)).run();
     this.#db.delete(readbacks).where(eq(readbacks.person, person)).run();
+    this.#forgetReview(person);
     // A roster fix still to make from what they agreed to rests on it, and
     // goes with it. A referral names nobody else: whom it names is worked
     // out from the roster only as it is made (`#referOne`).

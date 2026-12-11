@@ -1,10 +1,7 @@
 import {
   adminSnapshotPath,
-  adminSnapshotPurpose,
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
@@ -16,6 +13,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import {
+  ask,
+  askAsConsole,
+  bodyAt,
+  signatureOf,
+  staffEmail,
+} from "./admin-snapshot-read.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import {
@@ -32,7 +36,6 @@ import {
   coreOrigin,
   keepStaffOut,
   openRpc,
-  routed,
   signedIn,
   signedInApi,
   signedInWithRole,
@@ -61,61 +64,6 @@ const idp = mockIdp();
 
 /** Words nobody else uses, to look for where they must not be. */
 const sentinel = "Periwinkle abacus under the harbour bridge";
-
-/** The Grasp staff member the admin says is asking. */
-const staffEmail = "ada.lovelace@grasp.test";
-
-/** `body`'s signature as the admin makes it, with the key `secret` gives. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = adminSnapshotPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
-
-const bodyAt = (sentAt = new Date().toISOString(), email = staffEmail) =>
-  JSON.stringify({ sentAt, staff: { email } });
-
-/** Asks core for the snapshot through the router, with `headers` as given. */
-const ask = async (
-  body: string,
-  {
-    signature = null,
-    cookie = null,
-    method = "POST",
-    coreEnv = env,
-  }: {
-    signature?: string | null;
-    cookie?: string | null;
-    method?: string;
-    coreEnv?: Env;
-  } = {}
-): Promise<Response> => {
-  const headers = new Headers({ "content-type": "application/json" });
-  if (signature !== null) {
-    headers.set(platformUpdateSignatureHeader, signature);
-  }
-  if (cookie !== null) {
-    headers.set("cookie", cookie);
-  }
-  return await routed(
-    adminSnapshotPath,
-    { method, headers, ...(method === "POST" ? { body } : {}) },
-    coreEnv
-  );
-};
-
-/** Asks as the admin does: signed, now, for `staffEmail`. */
-const askAsConsole = async (coreEnv: Env = env): Promise<Response> => {
-  const body = bodyAt();
-  return await ask(body, { signature: await signatureOf(body), coreEnv });
-};
 
 /** What the lead said: their words, and facts Stephen wrote from them. */
 const progress = (): InterviewProgress => ({
@@ -417,6 +365,8 @@ describe("the admin snapshot", () => {
           feedback: null,
           typed: true,
           interviewer: null,
+          // Not agreed to: not reviewed.
+          review: null,
           started: true,
           updated: today,
         },

@@ -1,4 +1,5 @@
 import { interviewFeedbackLimit } from "../interview-links.ts";
+import type { InterviewReview } from "../interview-review.ts";
 import { interviewLocales } from "../onboarding.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 import type { DocumentReading } from "./document-reading.ts";
@@ -459,6 +460,8 @@ export interface HeldInterview {
    * took out in the read-back. With it, `progress` holds no lines or facts, and none are missing.
    */
   counted?: { facts: number; out: number };
+  /** How it did its job, as the client's core reviewed it (`AdminInterview.review`); none before, and none for an organization of the prototype's. */
+  review?: InterviewReview | null;
 }
 
 /** Where one interview stands, without what was said in it: all the plan, the links and the numbers need, cheap to read on every change. */

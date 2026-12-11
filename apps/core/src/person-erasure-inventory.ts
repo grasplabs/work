@@ -541,6 +541,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.readbacks": { erased: "interview" },
   "onboarding.approvals": { erased: "interview" },
   "onboarding.interview_states": { erased: "interview" },
+  // How their interview did its job, in fixed words: goes with it.
+  "onboarding.interview_reviews": { erased: "interview" },
   "onboarding.counted": { kept: "who was counted in the admin's numbers" },
   "onboarding.asked_about": { erased: "interview" },
   "onboarding.brain_sent": { erased: "interview" },
@@ -960,6 +962,7 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.opinion_people": ["person"],
   "onboarding.counted": ["person"],
   "onboarding.interview_states": ["person"],
+  "onboarding.interview_reviews": ["person"],
   "onboarding.interviews": ["person"],
   "onboarding.links": ["person", "sent_to_email", "user_id"],
   "onboarding.participations": ["person"],

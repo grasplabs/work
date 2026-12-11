@@ -220,25 +220,5 @@ export const VISION_FIELDS = [
 ] as const;
 export type VisionField = (typeof VISION_FIELDS)[number];
 
-/** The ways an interviewer goes wrong, by kind: each guards a question before it is asked and scores the transcript after. */
-export const MISTAKES: Record<
-  | "formulation"
-  | "order"
-  | "omission"
-  | "communication"
-  | "behaviour"
-  | "interaction"
-  | "planning",
-  number
-> = {
-  formulation: 7,
-  order: 3,
-  omission: 3,
-  communication: 2,
-  behaviour: 2,
-  interaction: 4,
-  planning: 1,
-};
-
 /** Stephen may talk at most this share of an interview. */
 export const TALK_SHARE = 0.2;

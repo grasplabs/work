@@ -25,6 +25,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
   noRegionsOwed,
+  noReviewsOwed,
   participate,
 } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -497,6 +498,7 @@ const alarmOnce = async (
   await intakesDone();
   // So the alarm asks only for the opinions.
   await noRegionsOwed();
+  await noReviewsOwed();
   await runInDurableObject(onboardingStore(env), async (_, state) => {
     await state.storage.deleteAlarm();
   });

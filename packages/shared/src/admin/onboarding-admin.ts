@@ -1,3 +1,4 @@
+import type { InterviewReview } from "../interview-review.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
   needsSplit,
@@ -14,7 +15,6 @@ import type {
   WorkflowEvidence,
   WorkflowRules,
   WorkflowState,
-  MISTAKES,
 } from "./interviews.ts";
 import { DEFAULT_THRESHOLD, LISTEN_DAYS, WEIGHTS } from "./onboarding.ts";
 import type { DirectoryTeam } from "./onboarding.ts";
@@ -881,13 +881,12 @@ export interface Interview {
   minutes: number | null;
   typed: boolean;
   telling: Telling | null;
-  /** The review afterwards: the fields it filled, the facts written down, how many the person took out, and Stephen's own mistakes. */
+  /** What it brought: the fields it filled, the facts written down, and how many the person took out. */
   filled: RecordField[];
   facts: number;
   out: number;
-  mistakes: number;
-  /** What kind each of those mistakes was. */
-  kinds: MistakeKind[];
+  /** How it did its job, as the company's core reviewed it once it was agreed to; none before (`@grasp-os/shared/interview-review`). */
+  review: InterviewReview | null;
   /** What they could not say when asked: each becomes a question for the next person. */
   followUps: number;
   /** One in five is read by a person at Grasp. */
@@ -900,8 +899,6 @@ export interface Interview {
   startedAt?: string;
 }
 
-/** The kinds of mistake an interviewer makes, as the review scores them. */
-export type MistakeKind = keyof typeof MISTAKES;
 /** What Grasp did by hand that changes who talks and what counts: nothing, unless given. */
 export type ByHand = Partial<
   Pick<OrgState, "rules" | "settled" | "deleted" | "away" | "counted">

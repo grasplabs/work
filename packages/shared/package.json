@@ -141,6 +141,7 @@
     "./interview-leave": "./src/interview-leave.ts",
     "./interviewers/stephen": "./src/interviewers/stephen.ts",
     "./interview-links": "./src/interview-links.ts",
+    "./interview-review": "./src/interview-review.ts",
     "./interview-turn": "./src/interview-turn.ts",
     "./interview-voice": "./src/interview-voice.ts",
     "./kickoff": "./src/kickoff.ts",
