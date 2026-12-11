@@ -274,6 +274,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.skill_deletions": { erased: "brain" },
   "core.improvement_signals": { kept: "IDs and counts only" },
   "core.notifications": { erased: "channels" },
+  // What a person set aside of their Home feed (waiting-rpc.ts), by item ID.
+  "core.home_item_state": { erased: "channels" },
   // What they asked Stephen.
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
@@ -875,6 +877,7 @@ export const reviewedPersonColumns: Readonly<
   "core.erased_subjects": ["subject_hash", "user_id"],
   "core.event_sources": ["created_by"],
   "core.hidden_connectors": ["hidden_by"],
+  "core.home_item_state": ["user_id"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
   "core.kept_events": ["owner_id"],
