@@ -98,7 +98,7 @@ const shown = async (noteId: string, role: Role): Promise<string[]> => {
       const workspace: Workspace = { ...testWorkspace(), gaps };
       return {
         state: "ready" as const,
-        data: { workspace, brain: buildBrain(workspace) },
+        data: { workspace, brain: buildBrain(workspace), syncs: [] },
       };
     },
     component: Outlet,

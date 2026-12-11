@@ -108,6 +108,12 @@ export const brainModules = {
   // as the turn reads, as data, and nothing more; probed in
   // turn-recall.test.ts and agent-brain.test.ts.
   "apps/core/src/brain-search.ts": "core",
+  // Writing help in a document: hands the model what core's recallAs gave
+  // the person asking, from what their teams and the company may read
+  // (never their own store), as data; and hands the person, of it, only
+  // the first line and source of a passage or memory a suggestion rests
+  // on, as cited; probed in document-ai.test.ts.
+  "apps/core/src/document-ai.ts": "core",
   // Checks what a chat once handed over with core's readableVersionsAs and
   // readableMemoriesAs, and hands on only which of those it may still
   // send, never what they say.

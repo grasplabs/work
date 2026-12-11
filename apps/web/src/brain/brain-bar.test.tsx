@@ -83,7 +83,7 @@ const brainOn = async (start: string) => {
     // The brain as its layout reads it.
     loader: () => ({
       state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
+      data: { workspace, brain: buildBrain(workspace), syncs: [] },
     }),
   };
   // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.

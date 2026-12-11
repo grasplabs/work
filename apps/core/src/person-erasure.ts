@@ -42,6 +42,7 @@ import {
   stillDeletingTooLong,
 } from "./brain-next.ts";
 import { endHandOversOf } from "./brain-sources.ts";
+import { deleteBrainUploadFiles } from "./brain-uploads.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
@@ -884,8 +885,9 @@ const apps: ErasureStep = {
 /**
  * What the Brain keeps that only they may read (brain-next.ts
  * `erasePerson`): whatever was added for them alone, their own
- * instruction file included, every version; then core's record of
- * their uploads for themselves alone. Its place among the areas doesn't matter, and nothing
+ * instruction file included, every version; then the files their
+ * uploads for themselves alone came from, and core's record of those
+ * uploads. Its place among the areas doesn't matter, and nothing
  * orders a retry's pending areas: nothing of theirs lands after it,
  * whichever areas are still pending, as they were removed before they
  * could be erased, producers hand over nothing for someone no longer a
@@ -911,7 +913,22 @@ const brainSources: ErasureStep = {
       // (brain-uploads.ts) name nothing the Brain still holds, and nobody
       // else may delete them, so their rows go with the area's completion.
       // What they uploaded for a team or everyone is the company's, and
-      // keeps naming them by ID.
+      // keeps naming them by ID. The files those uploads came from go
+      // first, while their rows still name them: a failure leaves the area
+      // pending, and the next attempt finds them again.
+      const own = await db
+        .select({ id: brainUploads.id })
+        .from(brainUploads)
+        .where(
+          and(
+            eq(brainUploads.uploadedBy, userId),
+            eq(brainUploads.readers, "me")
+          )
+        );
+      for (const { id } of own) {
+        // oxlint-disable-next-line no-await-in-loop -- one upload at a time
+        await deleteBrainUploadFiles(env, id);
+      }
       await db.batch([
         db
           .delete(brainUploads)

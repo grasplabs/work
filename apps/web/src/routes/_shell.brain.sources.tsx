@@ -1,28 +1,42 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { createFileRoute, useRouteContext } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useNavigate,
+  useRouteContext,
+} from "@tanstack/react-router";
 
 import { useBrainData } from "../brain/brain-data.ts";
 import { SourcesPage } from "../brain/sources-page.tsx";
+import { searchOf, sourcesSearchOf, viewOf } from "../brain/sources-view.ts";
 
-// Brain › Sources: every source the person may read, of every kind, and
-// its search (GRA-1734). The Brain's own sources and the connections are
-// the ones the brain's layout already read (`brain.read`).
+// Brain › Sources: every source the person may read, of every kind, on a
+// shelf per who the Brain may answer with it for, and its search
+// (GRA-1734). The address names the shelf (`scope`), the team picked on
+// Teams, and the source open in the reader at a version (`producer`,
+// `id`, `version`), or a new document being written (`compose`), so a
+// link opens it; whether the person may read it is
+// core's to answer as the reader asks. The Brain's own sources and how
+// the connections sync are what the brain's layout already read.
 
 const Sources = () => {
-  const { workspace } = useBrainData();
+  const { workspace, syncs } = useBrainData();
   const { identity } = useRouteContext({ from: "/_shell" });
+  const navigate = useNavigate();
   return (
     <SourcesPage
-      connections={workspace.connections.filter(
-        ({ status }) => status === "connected"
-      )}
-      sources={workspace.sources}
-      teams={identity.teams}
       admin={isAdmin(identity.role)}
+      onView={(view) => {
+        void navigate({ to: "/brain/sources", search: searchOf(view) });
+      }}
+      sources={workspace.sources}
+      syncs={syncs}
+      teams={identity.teams}
+      view={viewOf(Route.useSearch())}
     />
   );
 };
 
 export const Route = createFileRoute("/_shell/brain/sources")({
+  validateSearch: sourcesSearchOf,
   component: Sources,
 });

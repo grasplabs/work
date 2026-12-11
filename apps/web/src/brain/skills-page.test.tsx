@@ -7,11 +7,11 @@ import type {
   OwnSkillShare,
   SkillAudienceAsked,
   SkillProposal,
-  SkillShare,
   SkillShareRequest,
   SkillsOverview,
   SkillTeam,
 } from "@grasp-os/shared/skills";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -22,18 +22,28 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { Editor } from "@tiptap/react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { markdownOf } from "../frame/document-editor/markdown.ts";
 import { SkillsPage } from "./skills-page.tsx";
+import type { SkillOpen } from "./skills-page.tsx";
 
 // The skills page, against core's `skills` as the page reaches it over
-// RPC, faked: the person's own skills, saved from the editor and shared;
-// the company's; and, for an admin, a share waiting with the exact text
-// approving it adds, approved from the page; a refusal is said. From an
-// opportunity an admin drafts as a skill, the editor starts with it.
+// RPC, faked: every skill of the tab shown as a card, each a miniature of
+// its skill's own instructions, never its YAML, what waits for the person
+// first and then the skills in use, a draft with its state as a pill; a
+// card opens its skill as the whole page, in the Artifact workspace, a
+// document, with what the person may do: their own skill to write in
+// place, to share and delete from its "…" and its details, and to try in
+// the chat; a proposal to add or dismiss; a share to approve or decline
+// and a shared skill to retire, for an admin. New skill writes one on the
+// page (its title, when Grasp uses it, its instructions in the document
+// editor); from an opportunity an admin drafts as a skill, the page opens
+// with it. Back, Skills and Escape close it onto the library.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -61,6 +71,26 @@ const other: ListedSkill = {
   description: "Plan a trip",
 };
 
+/** Each own skill's `SKILL.md`, as core reads it. */
+const ownTexts: Record<string, string> = {
+  "quote-a-tender": [
+    "---",
+    "name: quote-a-tender",
+    "description: When a tender comes in",
+    "requires:",
+    "  connections: [microsoft]",
+    "---",
+    "",
+    "# Quoting a tender",
+    "",
+    "- Ask for the **deadline**",
+    "- Check the margin",
+    "",
+  ].join("\n"),
+  "plan-a-trip":
+    "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the train first.\n",
+};
+
 const asked = "---\nname: close-the-month\ndescription: Close it\n---\nSteps.";
 
 const request: SkillShareRequest = {
@@ -84,7 +114,7 @@ const shareOf = (
   name: string,
   audience: OwnSkillShare["audience"] = forCompany
 ): OwnSkillShare => ({
-  id: `share-of-${name}`,
+  id: `share-of-${name}-${audience.kind}`,
   name,
   audience,
   status: "pending",
@@ -113,42 +143,64 @@ const proposalOf = (key: string, name: string): SkillProposal => ({
   },
 });
 
-/** Shows the page on a faked core, as an admin or not, refusing saves with `refusal`. */
+const sales: SkillTeam = { id: "t-1", name: "Sales" };
+
+/** The page, with what is open kept as the route keeps it in the address. */
+const Harness = ({
+  from,
+  onTryInChat,
+}: {
+  from: Opportunity | undefined;
+  onTryInChat: (text: string) => void;
+}) => {
+  const [opened, setOpened] = useState<SkillOpen | undefined>(
+    from === undefined ? undefined : { kind: "new" }
+  );
+  return (
+    <SkillsPage
+      onOpen={setOpened}
+      onTryInChat={onTryInChat}
+      opened={opened}
+      opportunity={
+        from === undefined
+          ? undefined
+          : Promise.resolve({ state: "ready", data: from })
+      }
+    />
+  );
+};
+
+/** Shows the page on a faked core, as an admin or not. */
 const shown = async ({
   admin,
   refusal,
   existing = [],
   waiting = request,
-  held = {},
   approveRefusal,
   company = ["file-expenses"],
-  replacing = [],
-  retiring = [],
   overviewRefusals = [],
   teams = [],
   team = [],
   teamSkills = [],
   from,
   proposed = [],
+  more = [],
 }: {
   admin: boolean;
-  /** The opportunity the editor starts with, as an admin drafts it. */
+  /** The person's own skills besides the two every test has. */
+  more?: ListedSkill[];
+  /** The opportunity the composer starts with, as an admin drafts it. */
   from?: Opportunity;
+  /** Refuses saving with this. */
   refusal?: string;
   /** The person's shares already there. */
   existing?: OwnSkillShare[];
   /** The share that waits for an admin. */
   waiting?: SkillShareRequest;
-  /** Calls held until their promise settles: `save`, `read <name>`. */
-  held?: Record<string, Promise<unknown>>;
   /** Refuses approving with this, after core moved the share on. */
   approveRefusal?: string;
   /** The names of the company's live skills. */
   company?: string[];
-  /** Of the company's skills, those with a newer approved version on its way. */
-  replacing?: string[];
-  /** Of the company's skills, those with a retirement on its way. */
-  retiring?: string[];
   /** Which reads of the page core refuses, counting from 1. */
   overviewRefusals?: number[];
   /** The teams the person is in. */
@@ -161,16 +213,13 @@ const shown = async ({
   proposed?: SkillProposal[];
 }) => {
   const calls: string[] = [];
-  const owned = [own, other];
-  const onItsWayOf = (name: string) => {
-    if (replacing.includes(name)) {
-      return "version" as const;
-    }
-    return retiring.includes(name) ? ("retirement" as const) : null;
-  };
+  const saved: string[] = [];
+  const tried: string[] = [];
+  const owned = [own, other, ...more];
   const shares: OwnSkillShare[] = [...existing];
   let requests = [waiting];
   let proposals = [...proposed];
+  let overviews = 0;
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
       await Promise.resolve();
@@ -187,6 +236,7 @@ const shown = async ({
         description: accepted?.description ?? "",
       };
       owned.push(skill);
+      ownTexts[skill.name] = accepted?.text ?? "";
       return skill;
     },
     dismissProposal: async (key: string) => {
@@ -197,11 +247,8 @@ const shown = async ({
     overview: async (): Promise<SkillsOverview> => {
       await Promise.resolve();
       calls.push("overview");
-      if (
-        overviewRefusals.includes(
-          calls.filter((call) => call === "overview").length
-        )
-      ) {
+      overviews += 1;
+      if (overviewRefusals.includes(overviews)) {
         throw new Error("Out of reach.");
       }
       return {
@@ -210,7 +257,7 @@ const shown = async ({
           name,
           description: "File",
           version: 1,
-          onItsWay: onItsWayOf(name),
+          onItsWay: null,
         })),
         team,
         teams,
@@ -222,7 +269,7 @@ const shown = async ({
     save: async (text: string) => {
       await Promise.resolve();
       calls.push(`save ${text.split("\n")[1]}`);
-      await held.save;
+      saved.push(text);
       if (refusal !== undefined) {
         throw new Error(refusal);
       }
@@ -237,7 +284,7 @@ const shown = async ({
       if (audience === "company") {
         calls.push(`share ${name}@${version}`);
         const share = shareOf(name);
-        shares.push(share);
+        shares.unshift(share);
         return share;
       }
       calls.push(`share ${name}@${version} with ${audience.team}`);
@@ -248,7 +295,7 @@ const shown = async ({
           name: teams.find(({ id }) => id === audience.team)?.name ?? null,
         },
       });
-      shares.push(share);
+      shares.unshift(share);
       return share;
     },
     retire: async (name: string, audience: SkillAudienceAsked) => {
@@ -262,12 +309,10 @@ const shown = async ({
     approve: async (id: string) => {
       await Promise.resolve();
       calls.push(`approve ${id}`);
+      requests = [];
       if (approveRefusal !== undefined) {
-        // Its person asked again meanwhile: the card is gone.
-        requests = [];
         throw new Error(approveRefusal);
       }
-      requests = [];
       return { ...request, status: "approved" as const, version: 1 };
     },
     remove: async (name: string) => {
@@ -281,11 +326,13 @@ const shown = async ({
     read: async (scope: string, name: string) => {
       await Promise.resolve();
       calls.push(`read ${scope} ${name}`);
-      await held[`read ${name}`];
       return {
         name,
         version: 1,
-        text: `---\nname: ${name}\ndescription: Read\n---\n`,
+        text:
+          scope === "own"
+            ? (ownTexts[name] ?? "")
+            : `---\nname: ${name}\ndescription: File\n---\n## Filing\n\nFile every receipt.\n`,
       };
     },
     decline: async (id: string) => {
@@ -305,12 +352,11 @@ const shown = async ({
     getParentRoute: () => rootRoute,
     path: "/",
     component: () => (
-      <SkillsPage
-        opportunity={
-          from === undefined
-            ? undefined
-            : Promise.resolve({ state: "ready", data: from })
-        }
+      <Harness
+        from={from}
+        onTryInChat={(text) => {
+          tried.push(text);
+        }}
       />
     ),
   });
@@ -325,49 +371,25 @@ const shown = async ({
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
+        {/* The App shell's, which the workspace's bar holds the sidebar's button of. */}
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
       </I18nProvider>
     );
     await router.load();
   });
   await settle();
-  return { calls, owned };
+  return { calls, saved, tried };
 };
 
-/** The button whose text is `label`. */
-const button = (label: string): HTMLButtonElement => {
-  const found = [...document.querySelectorAll("button")].find(
-    (each) => each.textContent === label
-  );
-  if (found === undefined) {
-    throw new Error(`No button ${label}`);
-  }
-  return found;
-};
-
-const click = async (label: string): Promise<void> => {
-  await act(async () => {
-    button(label).click();
-    await Promise.resolve();
-  });
-  await settle();
-};
-
-/** The badge on the person's share of `name`. */
-const stateOf = (name: string): string | null | undefined =>
-  [...document.querySelectorAll("li")]
-    .find((item) => item.textContent?.startsWith(name))
-    ?.querySelector('[data-slot="badge"]')?.textContent;
-
-/** The buttons whose text is `label`, in page order. */
-const buttons = (label: string): HTMLButtonElement[] =>
-  [...document.querySelectorAll("button")].filter(
-    (each) => each.textContent === label
-  );
+/** The calls that change something, in order: no reads. */
+const changes = (calls: readonly string[]): string[] =>
+  calls.filter((call) => call !== "overview" && !call.startsWith("read "));
 
 /** Clicks `target`, then lets the page settle. */
-const press = async (target: HTMLElement | undefined): Promise<void> => {
-  if (target === undefined) {
+const press = async (target: HTMLElement | null | undefined): Promise<void> => {
+  if (target === null || target === undefined) {
     throw new Error("Nothing to press");
   }
   await act(async () => {
@@ -377,38 +399,178 @@ const press = async (target: HTMLElement | undefined): Promise<void> => {
   await settle();
 };
 
-/**
- * The open alert dialog's answer whose text starts with `text`: its
- * text also holds the words it shows while working and when it failed.
- */
-const answer = (text: string): HTMLButtonElement | undefined =>
+/** The buttons whose text is `label`, in page order. */
+const buttons = (label: string, within: ParentNode = document): HTMLElement[] =>
+  [...within.querySelectorAll<HTMLElement>("button")].filter(
+    (each) => each.textContent === label
+  );
+
+/** The skill open in the Artifact workspace, or null while none is. */
+const workspace = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="artifact-workspace"]');
+
+/** The open workspace's words, its details among them while they are open. */
+const workspaceText = (): string => workspace()?.textContent ?? "";
+
+/** Presses the open workspace's button `label`. */
+const inWorkspace = async (label: string): Promise<void> => {
+  const found = workspace();
+  if (found === null) {
+    throw new Error("No workspace");
+  }
+  await press(buttons(label, found)[0]);
+};
+
+/** Closes the open workspace with its Back button. */
+const back = async (): Promise<void> => {
+  await press(
+    workspace()?.querySelector<HTMLElement>(
+      'button[aria-label="Back to skills"]'
+    ) ?? undefined
+  );
+};
+
+/** Opens the "…" of the skill open in the workspace. */
+const more = async (): Promise<void> => {
+  await press(
+    workspace()?.querySelector<HTMLElement>('[aria-label^="More, "]') ??
+      undefined
+  );
+};
+
+/** The menu item `label` of the open menu. */
+const menuItem = (label: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (each) => each.textContent === label
+  );
+
+/** Opens or closes the workspace's details, its inspector, from its "…". */
+const details = async (): Promise<void> => {
+  if (menuItem("Details") === undefined) {
+    await more();
+  }
+  await press(menuItem("Details"));
+};
+
+/** The details' words, while they are open. */
+const detailsText = (): string =>
+  workspace()?.querySelector('aside[aria-label="Details"]')?.textContent ?? "";
+
+/** The card on the shown tab that opens `name`. */
+const card = (name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("[data-card-open]")].find(
+    (each) => each.textContent === name
+  );
+
+/** The titles of the cards on the shown tab, in order. */
+const cards = (): string[] =>
   [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      '[role="alertdialog"] button'
+    ...document.querySelectorAll<HTMLElement>(
+      '[role="tabpanel"] [data-card-open]'
     ),
+  ].map((each) => each.textContent);
+
+/** The pill on the card of `name` that says where it stands; none for a skill in use. */
+const standing = (name: string): string | undefined =>
+  card(name)?.closest("article")?.querySelector("[data-slot=badge]")
+    ?.textContent;
+
+/** The open workspace's title: the skill's as people read it. */
+const title = (): string | null | undefined =>
+  workspace()?.getAttribute("aria-label");
+
+/** The items of the open menu. */
+const menuItems = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (each) => each.textContent
+  );
+
+/** The open alert dialog's answer whose text starts with `text`. */
+const answer = (text: string): HTMLElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button'),
   ].find((each) => each.textContent.startsWith(text));
 
-/** The page's skill editor. */
-const editor = (): HTMLTextAreaElement => {
-  const found = document.querySelector("textarea");
+/** The open workspace's field labelled, or named, `label`. */
+const field = (label: string): HTMLInputElement | HTMLTextAreaElement => {
+  const named = [
+    ...document.querySelectorAll<HTMLLabelElement>(
+      '[data-slot="artifact-workspace"] label'
+    ),
+  ].find((each) => each.textContent.trim() === label);
+  const found =
+    document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `[id="${named?.htmlFor ?? ""}"]`
+    ) ??
+    document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `[data-slot="artifact-workspace"] :is(input, textarea)[aria-label="${label}"]`
+    );
   if (found === null) {
-    throw new Error("No editor");
+    throw new Error(`No ${label} field`);
   }
   return found;
 };
 
-const at = (
-  name: string,
-  status: SkillShare["status"],
-  version: number | null,
-  superseded = false
-) => ({
-  ...shareOf(name),
-  id: `share-${name}`,
-  status,
-  version,
-  superseded,
-});
+/** Sets `value` in the field labelled `label`, as React hears a person type it. */
+const enter = async (label: string, value: string): Promise<void> => {
+  const target = field(label);
+  await act(async () => {
+    const prototype = Reflect.getPrototypeOf(target) ?? {};
+    Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+      target,
+      value
+    );
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** The skill's instructions on the page: the document editor's own editor. */
+const instructions = (): Editor => {
+  const found: unknown = Reflect.get(
+    workspace()?.querySelector(
+      '[data-slot="document-editor-document"][aria-label="Instructions"]'
+    ) ?? {},
+    "editor"
+  );
+  if (!(found instanceof Editor)) {
+    throw new TypeError("No instructions");
+  }
+  return found;
+};
+
+/** Writes `markdown` as the instructions, as a person writing them would. */
+const write = async (markdown: string): Promise<void> => {
+  await act(async () => {
+    instructions().commands.setContent(markdown, { contentType: "markdown" });
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** The heading of the instructions shown, at `level`. */
+const instructionsHeading = (level: number): string | undefined =>
+  workspace()?.querySelector(
+    `[data-slot="document-editor-document"] h${String(level)}`
+  )?.textContent;
+
+/** Chooses the tab `label`. */
+const tab = async (label: string): Promise<void> => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[role="tab"]'),
+  ].find((each) => each.textContent.startsWith(label));
+  await act(async () => {
+    found?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    found?.click();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** The scope tab that is chosen. */
+const chosenTab = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
 
 describe("the skills page", () => {
   afterEach(() => {
@@ -419,60 +581,548 @@ describe("the skills page", () => {
     document.body.replaceChildren();
   });
 
-  it("saves and shares the person's own skill, and shows what waits for an admin", async () => {
+  it("shows every skill as a card with a miniature of its own instructions, never its YAML", async () => {
     const { calls } = await shown({ admin: false });
-    await click("Save");
-    await click("Share with the company");
-    const text = document.body.textContent ?? "";
+    const page = document.body.textContent;
     expect({
-      calls,
-      ownListed: text.includes("quote-a-tender"),
-      companyListed: text.includes("file-expenses"),
-      waiting: button("Waiting for an admin").disabled,
-      requests: text.includes("Shares waiting for you"),
-      retire: [...document.querySelectorAll("button")].some(
-        (each) => each.textContent === "Retire"
-      ),
+      cards: cards(),
+      pills: cards().map(standing),
+      miniature: page.includes("Ask for the deadline"),
+      heading: page.includes("Quoting a tender"),
+      company: page.includes("File every receipt."),
+      yaml: page.includes("---") || page.includes("name: "),
+      editor: document.querySelector("textarea"),
+      reads: calls.filter((call) => call.startsWith("read ")).toSorted(),
     }).toStrictEqual({
-      calls: [
-        "overview",
-        "save name: my-skill",
-        "overview",
-        "share quote-a-tender@2",
-        "overview",
+      cards: ["File expenses", "Quote a tender", "Plan a trip"],
+      pills: [undefined, undefined, undefined],
+      miniature: true,
+      heading: true,
+      company: true,
+      yaml: false,
+      editor: null,
+      reads: [
+        "read company file-expenses",
+        "read own plan-a-trip",
+        "read own quote-a-tender",
       ],
-      ownListed: true,
-      companyListed: true,
-      waiting: true,
-      requests: false,
-      retire: false,
     });
   });
 
-  it("shows an admin each share's exact text, and approves it", async () => {
-    const { calls } = await shown({ admin: true });
-    const before = document.body.textContent ?? "";
-    await click("Approve");
+  it("opens the person's own skill as the whole page: its tool's mark and title in the tab, when Grasp uses it, its instructions as Markdown and what it needs", async () => {
+    await shown({ admin: false });
+    await press(card("Quote a tender"));
+    const text = workspaceText();
+    const bar = new Set(
+      [...(workspace()?.querySelectorAll<HTMLElement>("button") ?? [])].map(
+        (each) => each.textContent
+      )
+    );
+    await more();
+    const offered = menuItems();
+    await details();
     expect({
-      text: before.includes("Steps."),
-      asker: before.includes("Anna"),
-      replaces: before.includes(
+      title: title(),
+      badge: workspace()?.querySelector('[data-slot="badge"]')?.textContent,
+      mark: workspace()
+        ?.querySelector('[data-slot="brand-icon"]')
+        ?.getAttribute("aria-hidden"),
+      named: field("Skill name").value,
+      heading: instructionsHeading(1),
+      bold: workspace()?.querySelector("article strong")?.textContent,
+      written: instructions().isEditable,
+      description: field("When Grasp uses this").value,
+      needs: text.includes("Needs Microsoft"),
+      yaml: text.includes("---") || text.includes("requires:"),
+      actions: ["Try in chat", "Check writing", "Export", "Share"].every(
+        (label) => bar.has(label)
+      ),
+      quiet: ["Edit", "Preview", "Save"].filter((label) => bar.has(label)),
+      offered,
+      details: ["Only you", "Version 2, in use"].map((words) =>
+        detailsText().includes(words)
+      ),
+      shelf: document
+        .querySelector("[data-card-open]")
+        ?.closest<HTMLElement>("[hidden]")?.hidden,
+    }).toStrictEqual({
+      title: "Quote a tender",
+      badge: "v2",
+      mark: "true",
+      named: "Quote a tender",
+      heading: "Quoting a tender",
+      bold: "deadline",
+      written: true,
+      description: "When a tender comes in",
+      needs: true,
+      yaml: false,
+      actions: true,
+      quiet: [],
+      offered: [
+        "Import .docx / .md…",
+        "Copy link",
+        "Share with the company",
+        "Delete skill",
+        "Details",
+      ],
+      details: [true, true],
+      shelf: true,
+    });
+  });
+
+  it("closes the workspace onto the library with Back, Skills and Escape, its tab kept", async () => {
+    await shown({ admin: false });
+    await tab("Mine");
+    await press(card("Plan a trip"));
+    await back();
+    const afterBack = workspace();
+    await press(card("Plan a trip"));
+    await press(buttons("Skills", workspace() ?? document)[0]);
+    const afterClose = workspace();
+    await press(card("Plan a trip"));
+    await act(async () => {
+      workspace()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    expect({
+      afterBack,
+      afterClose,
+      afterEscape: workspace(),
+      tab: chosenTab()?.textContent,
+    }).toStrictEqual({
+      afterBack: null,
+      afterClose: null,
+      afterEscape: null,
+      tab: "Mine",
+    });
+  });
+
+  it("tries a skill in the chat: its name in the box, the skill left open beside it", async () => {
+    const { tried } = await shown({ admin: false });
+    await press(card("Plan a trip"));
+    await inWorkspace("Try in chat");
+    expect({ tried, open: title() }).toStrictEqual({
+      tried: ["Use the Plan a trip skill: "],
+      open: "Plan a trip",
+    });
+  });
+
+  it("opens a company skill to read, without Edit, and lets an admin retire it from its details", async () => {
+    const { calls } = await shown({ admin: true });
+    await press(card("File expenses"));
+    const text = workspaceText();
+    const views = workspace()?.querySelector('[aria-label="View"]') ?? null;
+    await details();
+    const inUse = detailsText().includes("Version 1");
+    await inWorkspace("Retire skill");
+    await press(answer("Retire"));
+    expect({
+      heading: instructionsHeading(2),
+      written: instructions().isEditable,
+      read: text.includes("File every receipt."),
+      inUse,
+      views,
+      edit: buttons("Edit", workspace() ?? document).length,
+      calls: changes(calls),
+    }).toStrictEqual({
+      heading: "Filing",
+      written: false,
+      read: true,
+      inUse: true,
+      views: null,
+      edit: 0,
+      calls: ["retire file-expenses"],
+    });
+  });
+
+  it("offers no Retire on a company skill to someone who isn't an admin", async () => {
+    await shown({ admin: false });
+    await press(card("File expenses"));
+    await more();
+    const offered = menuItems();
+    await details();
+    expect({
+      offered,
+      retire: buttons("Retire skill", workspace() ?? document),
+    }).toStrictEqual({
+      offered: ["Copy link", "Details"],
+      retire: [],
+    });
+  });
+
+  it("writes a new skill on the page as a document, saved as a SKILL.md, and opens it as saved", async () => {
+    const { calls, saved } = await shown({ admin: false });
+    await press(buttons("New skill")[0]);
+    const opened = title();
+    const before = buttons("Create skill")[0]?.hasAttribute("disabled");
+    await enter("Skill name", "Wöchentlicher Report ");
+    const typed = field("Skill name").value;
+    const named = workspaceText().includes("Saved as wochentlicher-report");
+    await enter("When Grasp uses this", "When the week: ends");
+    await write("1. Collect\n2. Send");
+    await inWorkspace("Create skill");
+    expect({
+      opened,
+      before,
+      typed,
+      named,
+      calls: changes(calls),
+      saved,
+      reading: title(),
+    }).toStrictEqual({
+      opened: "New skill",
+      before: true,
+      typed: "Wöchentlicher Report ",
+      named: true,
+      calls: ["save name: wochentlicher-report"],
+      saved: [
+        [
+          "---",
+          "name: wochentlicher-report",
+          'description: "When the week: ends"',
+          "---",
+          "",
+          "1. Collect",
+          "2. Send",
+          "",
+        ].join("\n"),
+      ],
+      reading: "Quote a tender",
+    });
+  });
+
+  it("cancels a new skill back onto the library", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(buttons("New skill")[0]);
+    await enter("Skill name", "a-skill");
+    await inWorkspace("Cancel");
+    expect({ open: workspace(), calls: changes(calls) }).toStrictEqual({
+      open: null,
+      calls: [],
+    });
+  });
+
+  it("writes the person's own skill in place, and saves it keeping what the page doesn't show", async () => {
+    const { saved } = await shown({ admin: false });
+    await press(card("Quote a tender"));
+    const fields = {
+      name: field("Skill name").value,
+      locked: field("Skill name").readOnly,
+      description: field("When Grasp uses this").value,
+      body: markdownOf(instructions()),
+    };
+    const unchanged = buttons("Save", workspace() ?? document).length;
+    await enter("When Grasp uses this", "When a tender arrives");
+    await inWorkspace("Save");
+    expect({ fields, unchanged, saved }).toStrictEqual({
+      fields: {
+        name: "Quote a tender",
+        locked: true,
+        description: "When a tender comes in",
+        body: "# Quoting a tender\n\n- Ask for the **deadline**\n- Check the margin",
+      },
+      unchanged: 0,
+      saved: [
+        [
+          "---",
+          "name: quote-a-tender",
+          "description: When a tender arrives",
+          "requires:",
+          "  connections: [ microsoft ]",
+          "---",
+          "",
+          "# Quoting a tender",
+          "",
+          "- Ask for the **deadline**",
+          "- Check the margin",
+          "",
+        ].join("\n"),
+      ],
+    });
+  });
+
+  it("discards what was written back to the skill as it is saved", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(card("Quote a tender"));
+    await enter("When Grasp uses this", "Something else");
+    await inWorkspace("Discard changes");
+    expect({
+      open: title(),
+      saved: field("When Grasp uses this").value,
+      calls: changes(calls),
+    }).toStrictEqual({
+      open: "Quote a tender",
+      saved: "When a tender comes in",
+      calls: [],
+    });
+  });
+
+  it("says why core refused a save, and keeps the editor", async () => {
+    await shown({ admin: false, refusal: "That isn't a task or a skill." });
+    await press(buttons("New skill")[0]);
+    await enter("Skill name", "a-skill");
+    await enter("When Grasp uses this", "Always");
+    await inWorkspace("Create skill");
+    expect({
+      said: workspaceText().includes("That isn't a task or a skill."),
+      kept: field("Skill name").value,
+    }).toStrictEqual({ said: true, kept: "a-skill" });
+  });
+
+  it("shares the person's skill with the company and a team, and says where each share stands", async () => {
+    const { calls } = await shown({ admin: false, teams: [sales] });
+    await press(card("Quote a tender"));
+    await more();
+    const offered = menuItems();
+    await press(menuItem("Share with the company"));
+    await more();
+    const again = menuItem("Waiting for an admin")?.getAttribute(
+      "aria-disabled"
+    );
+    await press(menuItem("Share with Sales"));
+    await details();
+    const text = detailsText();
+    expect({
+      offered,
+      again,
+      calls: changes(calls),
+      forCompany: text.includes("For everyone in the company"),
+      forTeam: text.includes("For the team Sales"),
+      states: [
+        ...(workspace()?.querySelectorAll(
+          'aside[aria-label="Details"] [data-slot="badge"]'
+        ) ?? []),
+      ].map((badge) => badge.textContent),
+    }).toStrictEqual({
+      offered: [
+        "Import .docx / .md…",
+        "Copy link",
+        "Share with the company",
+        "Share with Sales",
+        "Delete skill",
+        "Details",
+      ],
+      again: "true",
+      calls: ["share quote-a-tender@2", "share quote-a-tender@2 with t-1"],
+      forCompany: true,
+      forTeam: true,
+      states: ["Waiting for an admin", "Waiting for an admin"],
+    });
+  });
+
+  it("tells the person where their newest share of a skill stands for each audience", async () => {
+    await shown({
+      admin: false,
+      existing: [
+        {
+          ...shareOf("quote-a-tender"),
+          status: "approved",
+          version: 3,
+          inUse: true,
+        },
+        {
+          ...shareOf("quote-a-tender", {
+            kind: "team",
+            team: { id: "t-1", name: "Sales" },
+          }),
+          status: "declined",
+        },
+        { ...shareOf("quote-a-tender"), id: "older", status: "declined" },
+        { ...shareOf("plan-a-trip"), outdated: true },
+      ],
+    });
+    await press(card("Quote a tender"));
+    await details();
+    const states = [
+      ...(workspace()?.querySelectorAll(
+        'aside[aria-label="Details"] [data-slot="badge"]'
+      ) ?? []),
+    ].map((badge) => badge.textContent);
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const { calls } = await shown({
+      admin: false,
+      existing: [{ ...shareOf("plan-a-trip"), outdated: true }],
+    });
+    await press(card("Plan a trip"));
+    await details();
+    await inWorkspace("Share this version instead");
+    expect({ states, calls: changes(calls) }).toStrictEqual({
+      states: ["Added to the company's skills.", "Declined"],
+      calls: ["share plan-a-trip@1"],
+    });
+  });
+
+  it("deletes the person's skill from its details once they confirm, and closes it", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(card("Plan a trip"));
+    await details();
+    await inWorkspace("Delete skill");
+    await press(answer("Delete for good"));
+    expect({
+      calls: changes(calls),
+      open: workspace(),
+      listed: card("Plan a trip") !== undefined,
+    }).toStrictEqual({
+      calls: ["remove plan-a-trip"],
+      open: null,
+      listed: false,
+    });
+  });
+
+  it("shows skills proposed from the person's runs as drafts, adds one and dismisses another", async () => {
+    const { calls } = await shown({
+      admin: false,
+      proposed: [
+        proposalOf("key-1", "weekly-report"),
+        proposalOf("key-2", "monthly-report"),
+      ],
+    });
+    const proposedTab = [
+      ...document.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((each) => each.textContent.startsWith("Proposed"))?.textContent;
+    const listed = cards();
+    const pill = standing("Weekly report");
+    await press(card("Weekly report"));
+    const badge = workspace()?.querySelector(
+      '[data-slot="badge"]'
+    )?.textContent;
+    const read = workspaceText();
+    await details();
+    const basis = detailsText();
+    await inWorkspace("Add skill");
+    const added = title();
+    await back();
+    await press(card("Monthly report"));
+    await inWorkspace("Dismiss");
+    expect({
+      listed,
+      pill,
+      badge,
+      proposedTab,
+      basis: basis.includes(
+        "From your last 2 runs of send-report, version 3, which all succeeded"
+      ),
+      text: read.includes("Ask which week."),
+      added,
+      open: workspace(),
+      pillAfter: standing("Weekly report"),
+      calls: changes(calls),
+    }).toStrictEqual({
+      listed: [
+        "Weekly report",
+        "Monthly report",
+        "File expenses",
+        "Quote a tender",
+        "Plan a trip",
+      ],
+      pill: "Proposed",
+      badge: "Proposed",
+      proposedTab: "Proposed2",
+      basis: true,
+      text: true,
+      added: "Weekly report",
+      open: null,
+      pillAfter: undefined,
+      calls: ["accept key-1", "dismiss key-2"],
+    });
+  });
+
+  it("shows an admin a share waiting with its exact text, what approving replaces and who asked, and approves it", async () => {
+    const { calls } = await shown({ admin: true });
+    const pill = standing("Close the month");
+    await press(card("Close the month"));
+    const badge = workspace()?.querySelector(
+      '[data-slot="badge"]'
+    )?.textContent;
+    await details();
+    const text = workspaceText();
+    await inWorkspace("Approve");
+    expect({
+      pill,
+      badge,
+      steps: text.includes("Steps."),
+      replaces: text.includes(
         "Approving it replaces Grasp's own skill close-the-month for everyone."
       ),
-      calls,
-      after: document.body.textContent?.includes(
+      asker: text.includes("Asked by Anna"),
+      calls: changes(calls),
+      open: workspace(),
+      gone: card("Close the month"),
+    }).toStrictEqual({
+      pill: "Pending",
+      badge: "Pending approval",
+      steps: true,
+      replaces: true,
+      asker: true,
+      calls: ["approve share-1"],
+      open: null,
+      gone: undefined,
+    });
+  });
+
+  it("declines a team's share from its card's menu, having said what approving would replace for the team", async () => {
+    const { calls } = await shown({
+      admin: true,
+      waiting: {
+        ...request,
+        audience: { kind: "team", team: { id: "t-1", name: "Sales" } },
+        replaces: "company",
+      },
+    });
+    await press(card("Close the month"));
+    await details();
+    const text = detailsText();
+    await back();
+    await press(
+      document.querySelector<HTMLElement>(
+        '[aria-label="More, Close the month"]'
+      )
+    );
+    await press(menuItem("Decline"));
+    await tab("Approvals");
+    expect({
+      team: text.includes("For the team Sales"),
+      replaces: text.includes(
+        "Approving it replaces the company's own skill close-the-month for the members of Sales."
+      ),
+      calls: changes(calls),
+      none: document.body.textContent.includes(
         "Nobody is waiting for you to decide a share."
       ),
     }).toStrictEqual({
-      text: true,
-      asker: true,
+      team: true,
       replaces: true,
-      calls: ["overview", "approve share-1", "overview"],
-      after: true,
+      calls: ["decline share-1"],
+      none: true,
     });
   });
 
-  it("starts the editor with a skill for an opportunity an admin drafts, saved as their own", async () => {
+  it("says why core refused an approval, after reading the page again", async () => {
+    const { calls } = await shown({
+      admin: true,
+      approveRefusal: "Out of reach.",
+    });
+    await press(card("Close the month"));
+    await inWorkspace("Approve");
+    const text = workspaceText();
+    expect({
+      said: text.includes("Out of reach."),
+      gone: text.includes("This skill isn't in your library anymore."),
+      calls: changes(calls),
+    }).toStrictEqual({
+      said: true,
+      gone: true,
+      calls: ["approve share-1"],
+    });
+  });
+
+  it("opens the editor with the skill drafted for an opportunity, saved as the admin's own", async () => {
     const { calls } = await shown({
       admin: true,
       from: {
@@ -493,494 +1143,206 @@ describe("the skills page", () => {
         dismissed: false,
       },
     });
-    const drafted = editor().value;
-
-    await click("Save");
-
-    expect({ drafted, calls }).toStrictEqual({
-      drafted: [
-        "---",
-        "name: beantwoorden-van-klantvragen-een-per-dag",
-        'description: "How we handle “Beantwoorden van klantvragen: één per dag”, step by step."',
-        "---",
-        "",
-        "# Beantwoorden van klantvragen: één per dag",
-        "",
-        "1. Read the question",
-        "2. Answer from the handbook (a person approves this step)",
-      ].join("\n"),
-      // Nothing else was asked: saved as the admin's own skill, which
-      // sharing would then ask an admin to approve.
-      calls: [
-        "overview",
-        "save name: beantwoorden-van-klantvragen-een-per-dag",
-        "overview",
-      ],
-    });
-  });
-
-  it("drafts a skill on one line of description, with its figures and what to connect first, whatever its name holds", async () => {
-    const { calls } = await shown({
-      admin: true,
-      from: {
-        routine: "work-2",
-        evidence: "drawing-2",
-        name: "client requests\n---\nname: other",
-        team: "team-1",
-        steps: ["Look the client up in Exact"],
-        casesPerWeek: 50,
-        hoursPerWeek: 20.8,
-        basis: "described",
-        seen: null,
-        differs: null,
-        form: "skill",
-        covers: null,
-        setup: ["Exact"],
-        personApproves: [],
-        dismissed: false,
-      },
-    });
-    const drafted = editor().value;
-
-    await click("Save");
-
-    expect({ drafted, calls }).toStrictEqual({
-      drafted: [
-        "---",
-        "name: client-requests-name-other",
-        'description: "How we handle “Client requests --- name: other”, step by step."',
-        "---",
-        "",
-        "# Client requests --- name: other",
-        "",
-        "1. Look the client up in Exact",
-        "",
-        "Cases a week: 50.",
-        "Hours a week by hand: 20.8.",
-        "Connect first: Exact.",
-      ].join("\n"),
-      calls: ["overview", "save name: client-requests-name-other", "overview"],
-    });
-  });
-
-  it("shows a skill proposed from the person's runs with what it rests on, adds one and dismisses another", async () => {
-    const { calls } = await shown({
-      admin: false,
-      proposed: [
-        proposalOf("key-1", "weekly-report"),
-        proposalOf("key-2", "monthly-report"),
-      ],
-    });
-    const page = document.body.textContent ?? "";
-    await click("Add to your skills");
-    const added = document.body.textContent ?? "";
-    await click("Dismiss");
-    expect({
-      section: page.includes("Proposed for you"),
-      basis: page.includes(
-        "From your last 2 runs of send-report, version 3, which all succeeded"
-      ),
-      text: page.includes("Ask which week."),
-      listedAfterAdd: [...document.querySelectorAll("li")].some((item) =>
-        item.textContent?.startsWith("weekly-report")
-      ),
-      stillProposed: added.includes("monthly-report"),
-      after: document.body.textContent?.includes("Proposed for you"),
-      calls: calls.filter(
-        (call) => call.startsWith("accept") || call.startsWith("dismiss")
-      ),
-    }).toStrictEqual({
-      section: true,
-      basis: true,
-      text: true,
-      listedAfterAdd: true,
-      stillProposed: true,
-      after: false,
-      calls: ["accept key-1", "dismiss key-2"],
-    });
-  });
-
-  it("says why core refused a save", async () => {
-    await shown({ admin: false, refusal: "That isn't a task or a skill." });
-    await click("Save");
-    expect(document.body.textContent).toContain(
-      "That isn't a task or a skill."
-    );
-  });
-
-  it("tells the asker where each share stands, as its row says", async () => {
-    await shown({
-      admin: false,
-      existing: [
-        at("waiting", "pending", null),
-        { ...at("added", "approved", 3), inUse: true },
-        at("stuck", "approved", null),
-        at("overtaken", "approved", null, true),
-        at("refused", "declined", null),
-      ],
-    });
-
-    expect({
-      waiting: stateOf("waiting"),
-      added: stateOf("added"),
-      stuck: stateOf("stuck"),
-      overtaken: stateOf("overtaken"),
-      refused: stateOf("refused"),
-    }).toStrictEqual({
-      waiting: "Waiting for an admin",
-      added: "Added to the company's skills.",
-      stuck: "Approved, but not added to the company's skills yet.",
-      overtaken:
-        "Approved, but a later decision on this skill came before it was added.",
-      refused: "Declined",
-    });
-  });
-
-  it("offers to share the saved version instead of a waiting share of an older one", async () => {
-    const { calls } = await shown({
-      admin: false,
-      existing: [{ ...shareOf("quote-a-tender"), outdated: true }],
-    });
-    const instead = button("Share this version instead");
-    const disabledBefore = instead.disabled;
-    await click("Share this version instead");
-
-    expect({ disabledBefore, calls }).toStrictEqual({
-      disabledBefore: false,
-      calls: ["overview", "share quote-a-tender@2", "overview"],
-    });
-  });
-
-  it("reads the page again after an approval core refused, showing why and that the card is gone", async () => {
-    const { calls } = await shown({
-      admin: true,
-      approveRefusal: "Out of reach.",
-    });
-    await click("Approve");
-    const text = document.body.textContent ?? "";
-
-    expect({
-      calls,
-      said: text.includes("Out of reach."),
-      gone: text.includes("Nobody is waiting for you to decide a share."),
-    }).toStrictEqual({
-      calls: ["overview", "approve share-1", "overview"],
-      said: true,
-      gone: true,
-    });
-  });
-
-  it("keeps the editor still while it saves or reads, and applies only the read last asked for", async () => {
-    const saving = Promise.withResolvers<boolean>();
-    const firstRead = Promise.withResolvers<boolean>();
-    await shown({
-      admin: false,
-      held: { save: saving.promise, "read quote-a-tender": firstRead.promise },
-    });
-    await click("Save");
-    const whileSaving = editor().disabled;
-    await act(async () => {
-      saving.resolve(true);
-      await Promise.resolve();
-    });
-    await settle();
-    // Edit the first skill, whose read is slow, then the second.
-    const edits = [...document.querySelectorAll("button")].filter(
-      (each) => each.textContent === "Edit"
-    );
-    await act(async () => {
-      edits[0]?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await act(async () => {
-      edits[1]?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await act(async () => {
-      firstRead.resolve(true);
-      await Promise.resolve();
-    });
-    await settle();
-
-    expect({
-      whileSaving,
-      shown: editor().value.includes("name: plan-a-trip"),
-    }).toStrictEqual({ whileSaving: true, shown: true });
-  });
-
-  it("holds Delete while a skill is read into the editor, and drops a read of a skill gone from the page", async () => {
-    const reading = Promise.withResolvers<boolean>();
-    const { owned } = await shown({
-      admin: true,
-      held: { "read quote-a-tender": reading.promise },
-    });
-    await press(buttons("Edit")[0]);
-    const deleteHeld = buttons("Delete").map((each) => each.disabled);
-    // Deleted meanwhile from somewhere else; the page reads it gone.
-    owned.splice(0, 1);
-    await click("Approve");
-    await act(async () => {
-      reading.resolve(true);
-      await Promise.resolve();
-    });
-    await settle();
-
-    expect({
-      deleteHeld,
-      filled: editor().value.includes("quote-a-tender"),
-    }).toStrictEqual({ deleteHeld: [true, true], filled: false });
-  });
-
-  it("says a share added since taken out of use is no longer the company's", async () => {
-    await shown({
-      admin: false,
-      existing: [{ ...shareOf("gone-now"), status: "approved", version: 2 }],
-    });
-
-    expect(stateOf("gone-now")).toBe(
-      "Added to the company's skills, and since taken out of use."
-    );
-  });
-
-  it("lets its person ask again while an approved share is on its way, which leaves the approval standing", async () => {
-    const { calls } = await shown({
-      admin: false,
-      existing: [{ ...shareOf("quote-a-tender"), status: "approved" }],
-    });
-    await click("Share with the company");
-
-    expect(calls).toStrictEqual([
-      "overview",
-      "share quote-a-tender@2",
-      "overview",
-    ]);
-  });
-
-  it("returns focus to the editor after saving, and to the list after deleting", async () => {
-    await shown({ admin: false });
-    await click("Save");
-    const afterSave = document.activeElement === editor();
-    await press(buttons("Delete")[0]);
-    await press(answer("Delete for good"));
-
-    expect({
-      afterSave,
-      afterDelete: document.activeElement?.textContent,
-    }).toStrictEqual({ afterSave: true, afterDelete: "Your skills" });
-  });
-
-  it("keeps the page when reading it again after an action fails, and reads it again on Try again", async () => {
-    const { calls } = await shown({ admin: false, overviewRefusals: [2] });
-    await click("Save");
-    const kept = {
-      own: document.body.textContent?.includes("quote-a-tender"),
-      said: document.body.textContent?.includes("Grasp can't be reached"),
+    const drafted = {
+      name: field("Skill name").value,
+      description: field("When Grasp uses this").value,
+      body: markdownOf(instructions()),
     };
-    await click("Try again");
-
-    expect({
-      kept,
-      calls,
-      said: document.body.textContent?.includes("Grasp can't be reached"),
-      offered: buttons("Try again").length,
-    }).toStrictEqual({
-      kept: { own: true, said: true },
-      calls: ["overview", "save name: my-skill", "overview", "overview"],
-      said: false,
-      offered: 0,
-    });
-  });
-
-  it("offers Try again when the page can't be read at first, and shows it once it can", async () => {
-    const { calls } = await shown({ admin: false, overviewRefusals: [1] });
-    const refused = document.body.textContent?.includes(
-      "Grasp can't be reached"
-    );
-    await click("Try again");
-
-    expect({
-      refused,
-      calls,
-      own: document.body.textContent?.includes("quote-a-tender"),
-    }).toStrictEqual({
-      refused: true,
-      calls: ["overview", "overview"],
-      own: true,
-    });
-  });
-
-  it("shares a skill with one of the person's teams from its menu, and says whom each share is for", async () => {
-    const { calls } = await shown({
-      admin: false,
-      teams: [{ id: "t-1", name: "Sales" }],
-    });
-    await press(buttons("Share with a team")[0]);
-    const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
-      (item) => item.textContent
-    );
-    await press(
-      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-        (item) => item.textContent === "Sales"
-      )
-    );
-    const text = document.body.textContent ?? "";
-    expect({
-      offered,
-      calls,
-      forTeam: text.includes("For the team Sales"),
-      states: [...document.querySelectorAll('[data-slot="badge"]')].map(
-        (badge) => badge.textContent
-      ),
-    }).toStrictEqual({
-      offered: ["Sales"],
-      calls: ["overview", "share quote-a-tender@2 with t-1", "overview"],
-      forTeam: true,
-      states: ["Waiting for an admin"],
-    });
-  });
-
-  it("offers no team to share with to someone in none", async () => {
-    await shown({ admin: false });
-    expect(buttons("Share with a team")).toStrictEqual([]);
-  });
-
-  it("shows an admin a team share's exact text, its team, and what approving replaces for the team's members", async () => {
-    await shown({
-      admin: true,
-      waiting: {
-        ...request,
-        audience: { kind: "team", team: { id: "t-1", name: "Sales" } },
-        replaces: "company",
+    await inWorkspace("Create skill");
+    expect({ drafted, calls: changes(calls) }).toStrictEqual({
+      drafted: {
+        name: "Beantwoorden van klantvragen een per dag",
+        description:
+          "How we handle “Beantwoorden van klantvragen: één per dag”, step by step.",
+        body: [
+          "# Beantwoorden van klantvragen: één per dag",
+          "",
+          "1. Read the question",
+          "2. Answer from the handbook (a person approves this step)",
+        ].join("\n"),
       },
-    });
-    const text = document.body.textContent ?? "";
-    expect({
-      text: text.includes("Steps."),
-      team: text.includes("For the team Sales"),
-      replaces: text.includes(
-        "Approving it replaces the company's own skill close-the-month for the members of Sales."
-      ),
-      forEveryone: text.includes("for everyone"),
-    }).toStrictEqual({
-      text: true,
-      team: true,
-      replaces: true,
-      forEveryone: false,
+      calls: ["save name: beantwoorden-van-klantvragen-een-per-dag"],
     });
   });
 
-  it("lists the person's teams' skills with their team, to be read, not retired", async () => {
-    await shown({
-      admin: false,
+  it("lists a team's skill once for an admin in the team, reads it without asking core for its text, and retires it for its team", async () => {
+    const { calls } = await shown({
+      admin: true,
       company: [],
-      teams: [{ id: "t-1", name: "Sales" }],
+      teams: [sales],
       team: [
         {
           name: "pitch-a-client",
           version: 3,
           description: "Pitch",
-          team: { id: "t-1", name: "Sales" },
+          team: sales,
         },
       ],
-    });
-    const text = document.body.textContent ?? "";
-    expect({
-      listed: text.includes("pitch-a-client"),
-      withTeam: text.includes("Sales, version 3"),
-      retire: buttons("Retire").length,
-      everyTeam: text.includes("Every team's skills"),
-    }).toStrictEqual({
-      listed: true,
-      withTeam: true,
-      retire: 0,
-      everyTeam: false,
-    });
-  });
-
-  it("lists an admin every team's skill in use, a team they aren't in too, and retires one for its team alone", async () => {
-    const { calls } = await shown({
-      admin: true,
-      company: [],
       teamSkills: [
+        { team: sales, name: "pitch-a-client", version: 3, onItsWay: null },
         {
           team: { id: "t-2", name: "Legal" },
           name: "check-a-contract",
           version: 2,
-          onItsWay: null,
-        },
-        {
-          team: { id: "t-3", name: null },
-          name: "close-a-deal",
-          version: null,
-          onItsWay: "version",
-        },
-        {
-          team: { id: "t-2", name: "Legal" },
-          name: "file-a-claim",
-          version: 4,
-          onItsWay: "version",
-        },
-      ],
-    });
-    const text = document.body.textContent ?? "";
-    await click("Retire");
-    await press(answer("Retire"));
-    expect({
-      legal: text.includes("Legal, version 2"),
-      gone: text.includes("t-3, not added yet"),
-      replacing: text.includes("Legal, version 4; a new version is on its way"),
-      calls,
-    }).toStrictEqual({
-      legal: true,
-      gone: true,
-      replacing: true,
-      calls: ["overview", "retire check-a-contract for t-2", "overview"],
-    });
-  });
-
-  it("says when a newer approved version of a company skill is on its way, beside the one in use", async () => {
-    await shown({
-      admin: false,
-      company: ["file-expenses", "book-travel"],
-      replacing: ["book-travel"],
-    });
-    const lines = [...document.querySelectorAll('[data-slot="item"]')].map(
-      (item) => item.textContent
-    );
-    expect({
-      replacing: lines.some(
-        (line) =>
-          line?.startsWith("book-travel") &&
-          line.endsWith("Version 1; a new version is on its way")
-      ),
-      settled: lines.some(
-        (line) =>
-          line?.startsWith("file-expenses") && line.endsWith("Version 1")
-      ),
-    }).toStrictEqual({ replacing: true, settled: true });
-  });
-
-  it("keeps a skill whose retirement is on its way listed as in use, being taken out of use, with no Retire, for the company's and a team's alike", async () => {
-    await shown({
-      admin: true,
-      company: ["file-expenses"],
-      retiring: ["file-expenses"],
-      teamSkills: [
-        {
-          team: { id: "t-2", name: "Legal" },
-          name: "check-a-contract",
-          version: 3,
           onItsWay: "retirement",
         },
       ],
     });
-    const text = document.body.textContent ?? "";
+    await tab("Teams");
+    const listed = cards();
+    const pills = listed.map(standing);
+    await press(card("Pitch a client"));
+    await details();
+    const text = workspaceText();
+    await inWorkspace("Retire skill");
+    await press(answer("Retire"));
+    await back();
+    await press(card("Check a contract"));
+    await details();
     expect({
-      company: text.includes("Version 1; being taken out of use"),
-      team: text.includes("Legal, version 3; being taken out of use"),
-      retire: buttons("Retire").length,
-    }).toStrictEqual({ company: true, team: true, retire: 0 });
+      listed,
+      pills,
+      note: text.includes("can't be opened here yet"),
+      inUse: text.includes("Sales, version 3"),
+      description: text.includes("Pitch"),
+      retiring: detailsText().includes(
+        "Legal, version 2; being taken out of use"
+      ),
+      retireOffered: buttons("Retire skill", workspace() ?? document).length,
+      calls: calls.filter((call) => call !== "overview"),
+    }).toStrictEqual({
+      listed: ["Pitch a client", "Check a contract"],
+      pills: [undefined, "Retiring"],
+      note: true,
+      inUse: true,
+      description: true,
+      retiring: true,
+      retireOffered: 0,
+      calls: [
+        "read own quote-a-tender",
+        "read own plan-a-trip",
+        "retire pitch-a-client for t-1",
+      ],
+    });
+  });
+
+  it("finds skills by their name, as written or as their card reads it, or what they are for, and says when none is", async () => {
+    await shown({ admin: false });
+    await act(async () => {
+      const search = document.querySelector<HTMLInputElement>(
+        '[aria-label="Search skills"]'
+      );
+      if (search === null) {
+        throw new Error("No search");
+      }
+      Reflect.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(search, "a trip");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    const found = cards();
+    await act(async () => {
+      const search = document.querySelector<HTMLInputElement>(
+        '[aria-label="Search skills"]'
+      );
+      Reflect.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(search, "zebra");
+      search?.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    expect({
+      found,
+      none: document.body.textContent.includes(
+        "No skill is called or described as “zebra”"
+      ),
+    }).toStrictEqual({ found: ["Plan a trip"], none: true });
+  });
+
+  it("shows every skill of a tab as a card, however many it has", async () => {
+    await shown({
+      admin: false,
+      more: [
+        "check-hubspot-deals",
+        "answer-a-complaint",
+        "close-the-books",
+        "draft-a-brief",
+        "file-a-claim",
+        "greet-a-client",
+        "hire-a-person",
+      ].map((name) => ({ name, version: 1, description: `For ${name}` })),
+    });
+    await tab("Mine");
+    expect(cards()).toStrictEqual([
+      "Quote a tender",
+      "Plan a trip",
+      "Check hubspot deals",
+      "Answer a complaint",
+      "Close the books",
+      "Draft a brief",
+      "File a claim",
+      "Greet a client",
+      "Hire a person",
+    ]);
+  });
+
+  it("moves along its scopes with the arrow keys, Home and End, the chosen one the row's one tab stop", async () => {
+    await shown({ admin: true });
+    const key = async (name: string) => {
+      await act(async () => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: name, bubbles: true })
+        );
+        await Promise.resolve();
+      });
+      await settle();
+      return {
+        chosen: chosenTab()?.textContent,
+        focused: document.activeElement === chosenTab(),
+      };
+    };
+    act(() => {
+      chosenTab()?.focus();
+    });
+    const steps = [
+      await key("ArrowRight"),
+      await key("End"),
+      await key("ArrowRight"),
+      await key("ArrowLeft"),
+    ];
+    expect({
+      steps,
+      stops: document.querySelectorAll('[role="tab"][tabindex="0"]').length,
+      panel: document
+        .querySelector('[role="tabpanel"]')
+        ?.getAttribute("aria-labelledby"),
+    }).toStrictEqual({
+      steps: [
+        { chosen: "Company", focused: true },
+        { chosen: "Approvals1", focused: true },
+        { chosen: "All", focused: true },
+        { chosen: "Approvals1", focused: true },
+      ],
+      stops: 1,
+      panel: chosenTab()?.id,
+    });
+  });
+
+  it("offers Try again when the page can't be read at first, and shows it once it can", async () => {
+    const { calls } = await shown({ admin: false, overviewRefusals: [1] });
+    const refused = document.body.textContent.includes(
+      "Grasp can't be reached"
+    );
+    await press(buttons("Try again")[0]);
+    expect({
+      refused,
+      overviews: calls.filter((call) => call === "overview").length,
+      own: card("Quote a tender") !== undefined,
+    }).toStrictEqual({ refused: true, overviews: 2, own: true });
   });
 });

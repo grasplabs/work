@@ -17,6 +17,7 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
@@ -151,7 +152,12 @@ export const useBrainSection = (
   if (read === undefined) {
     return undefined;
   }
-  const { workspace, brain } = read;
+  const { workspace, brain, syncs } = read;
+  // The connections whose sync stopped on something a person has to do
+  // (connect it again, have it allowed): the Sources page says what.
+  const stopped = (syncs ?? []).filter(
+    ({ attention }) => attention !== null
+  ).length;
   const atlas = atlasOf(workspace, brain);
   const tree = folderTree(brain.notes);
   const noteId = pathname.startsWith("/brain/")
@@ -245,11 +251,22 @@ export const useBrainSection = (
                   current: noteId === company.id,
                 },
               ]),
-          page(
-            t({ message: "Sources", context: "the Brain's sources page" }),
-            FolderIcon,
-            "/brain/sources"
-          ),
+          {
+            ...page(
+              t({ message: "Sources", context: "the Brain's sources page" }),
+              FolderIcon,
+              "/brain/sources"
+            ),
+            ...(stopped > 0
+              ? {
+                  count: stopped,
+                  countText: t`${plural(stopped, {
+                    one: "# connection needs attention",
+                    other: "# connections need attention",
+                  })}`,
+                }
+              : {}),
+          },
           page(
             t({ message: "Memories", context: "the Brain's memories page" }),
             StickyNoteIcon,

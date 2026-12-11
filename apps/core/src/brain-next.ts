@@ -78,6 +78,7 @@ import type {
   MemoryChangeOutcome,
   MemoryId,
   MemoryType,
+  SourceList,
   NewEntity,
   ExportStatus,
   Finding,
@@ -2059,44 +2060,87 @@ export const readableConnectionsOf = async (
   );
 };
 
+/** The producers whose sources are keyed under a connection's ID, then "/". */
+const keyedByConnection: ReadonlySet<ProducerKind> = new Set<ProducerKind>([
+  "capture",
+  "sync",
+]);
+
+/**
+ * What a listing of sources is narrowed to: the producers among those the
+ * Sources page lists (`listedKinds`), one store (`own`: what is the
+ * reader's alone; `shared`: what others may read too), and what was read
+ * or synced through one connection (`keyedByConnection`). Each left out
+ * narrows nothing.
+ */
+const sourcesFilterSchema = z.strictObject({
+  producers: z
+    .array(z.enum(listedKinds))
+    .min(1)
+    .max(listedKinds.length)
+    .optional(),
+  scope: z.enum(["own", "shared"]).optional(),
+  connectionId: connectionIdSchema.optional(),
+});
+export type SourcesFilter = z.infer<typeof sourcesFilterSchema>;
+
+/** The key prefixes `filter` lists: one per producer, under its connection when it names one. */
+const prefixesOf = ({ producers, connectionId }: SourcesFilter): string[] => {
+  const kinds = [...new Set(producers ?? listedKinds)];
+  return connectionId === undefined
+    ? kinds.map((kind) => `${kind}:`)
+    : kinds
+        .filter((kind) => keyedByConnection.has(kind))
+        .map((kind) => `${kind}:${connectionId}/`);
+};
+
+/** A listing of no source. */
+const noneListed = (): SourceList => ({ sources: [], more: false });
+
 /**
  * A page of the sources the member `personId` may read, of every
  * producer's kind (never an instruction file), newest first by when their
- * current version was added, after `after` when given: what they may not
- * read takes no place in it. Of the shared store and their own, merged as
- * one store holding both would list them (`sourcesAcross`); the shared
- * one's alone while their own store fails (`ownOr`). Refused once they
- * are no longer a member.
+ * current version was added, after `after` when given, narrowed to
+ * `filter`: what they may not read takes no place in it. Of the shared
+ * store and their own, merged as one store holding both would list them
+ * (`sourcesAcross`); the shared one's alone while their own store fails
+ * (`ownOr`); one alone when `filter.scope` names it, which never reads
+ * the other. Refused once they are no longer a member.
  */
 export const listSourcesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  { after }: { after?: SourcesAfter } = {}
+  { after, filter = {} }: { after?: SourcesAfter; filter?: SourcesFilter } = {}
 ): Promise<SourcePage> => {
   const from =
     after === undefined ? undefined : checked(sourcesAfterSchema, after);
+  const narrowedTo = checked(sourcesFilterSchema, filter);
   const reader = await personReaderOf(env, personId);
+  const prefixes = prefixesOf(narrowedTo);
+  // A connection's ID among producers none of which is keyed by one: none.
+  if (prefixes.length === 0) {
+    return { sources: [], next: null };
+  }
   const request = {
     reader,
-    prefixes: listedKinds.map((kind) => `${kind}:`),
+    prefixes,
     ...(from === undefined
       ? {}
       : { after: { addedAt: from.addedAt, source: sourceKeyOf(from.source) } }),
   };
   const { sources, more } = sourcesAcross(
     await Promise.all([
-      brain(env).listSources(request),
-      ownOr(
-        async () =>
-          (await ownBrainOf(env, reader)?.listSources(request)) ?? {
-            sources: [],
-            more: false,
-          },
-        {
-          sources: [],
-          more: false,
-        }
-      ),
+      narrowedTo.scope === "own"
+        ? noneListed()
+        : brain(env).listSources(request),
+      narrowedTo.scope === "shared"
+        ? noneListed()
+        : ownOr(
+            async () =>
+              (await ownBrainOf(env, reader)?.listSources(request)) ??
+              noneListed(),
+            noneListed()
+          ),
     ])
   );
   const listed = sources.map(

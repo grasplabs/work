@@ -22,6 +22,7 @@ import {
   withTimeout,
 } from "./core.ts";
 import type { Session } from "./core.ts";
+import { clearBinaryCache } from "./frame/artifact-viewer/binary-cache.ts";
 import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
@@ -69,12 +70,14 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 
 /**
  * Forgets what a page left signed out forgets of whoever was signed in:
- * their open chats and which Apps they made or closed a notice of. Not
+ * the files the Artifact workspace kept in memory, their open chats and
+ * which Apps they made or closed a notice of. Not
  * what they typed and didn't send (`forgetTyped`), nor what the tab
  * keeps for a sign-in under way (a chat link), which the next sign-in
  * needs.
  */
 const forgetSignedOut = (): void => {
+  clearBinaryCache();
   forgetActiveChats();
   forgetMadeTips();
   forgetClosedNotices();

@@ -1,5 +1,8 @@
 import type { BrainStoreCursor } from "@grasp-os/shared/brain-memories";
-import { brainSearchBudget } from "@grasp-os/shared/brain-sources";
+import {
+  brainSearchBudget,
+  brainUploadFilePath,
+} from "@grasp-os/shared/brain-sources";
 import type {
   BrainConnectedSource,
   BrainLearned,
@@ -10,6 +13,10 @@ import type {
   BrainSourceRef,
   BrainSourcesAfter,
   BrainSourcesApi,
+  BrainSourceScope,
+  BrainSourcesFilter,
+  BrainSyncStatus,
+  BrainOriginalFile,
   BrainSourceText,
   BrainSourceVersionPage,
   BrainSharedUploadPage,
@@ -37,11 +44,15 @@ import type {
   ListedSource,
   RecalledMemory,
   SourceRef,
+  SourcesFilter,
   StoredMemory,
 } from "./brain-next.ts";
+import { syncStatusOf } from "./brain-sync.ts";
 import {
+  brainUploadFileKey,
   brainUploadOf,
   deleteBrainUpload,
+  sharedReadersOf,
   sharedUploadsFor,
   uploadToBrain,
   uploadVersionToBrain,
@@ -76,23 +87,96 @@ const refOf = (source: unknown): SourceRef =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   source as SourceRef;
 
-const listedOf = ({
-  source,
-  version,
-  addedAt,
-  firstLine,
-  personal,
-  versions,
-  readAt,
-}: ListedSource): BrainSourceListed => ({
+/** The producers whose sources are everyone's in the company, in the shared store. */
+const companyProducers: ReadonlySet<SourceRef["producer"]> = new Set([
+  "kickoff",
+  "roster",
+  "opinion",
+  "claim",
+  "drawing",
+]);
+
+/** The connection a synced item's key is under: the first part of its ID. */
+const syncedThrough = (id: string): string => id.slice(0, id.indexOf("/"));
+
+/**
+ * Who else `listed` answers for (`BrainSourceScope`): the reader alone
+ * when their own store listed it; for the shared store, by its producer
+ * (an upload by its readers, `uploads`), a synced item by its connection,
+ * whose readers are its own system's. Merely `shared` where core can't
+ * say who (an upload whose row is gone): never guessed as the company.
+ */
+const scopeOf = (
+  { source, personal }: ListedSource,
+  uploads: Awaited<ReturnType<typeof sharedReadersOf>>
+): BrainSourceScope => {
+  if (personal) {
+    return { kind: "own" };
+  }
+  if (source.producer === "sync") {
+    return { kind: "synced", connectionId: syncedThrough(source.id) };
+  }
+  if (source.producer === "upload") {
+    const upload = uploads.get(source.id);
+    if (upload === undefined) {
+      return { kind: "shared" };
+    }
+    return upload.readers === "team" && upload.teamId !== null
+      ? { kind: "team", teamId: upload.teamId, teamName: upload.teamName }
+      : { kind: "company" };
+  }
+  return companyProducers.has(source.producer)
+    ? { kind: "company" }
+    : { kind: "shared" };
+};
+
+const listedOf = (
+  { source, version, addedAt, firstLine, versions, readAt }: ListedSource,
+  scope: BrainSourceScope
+): BrainSourceListed => ({
   source,
   version,
   addedAt: addedAt.toISOString(),
   firstLine,
-  personal,
+  scope,
   versions,
   ...(readAt === undefined ? {} : { readAt: readAt.toISOString() }),
 });
+
+/**
+ * `filter` as core's Brain takes it: brain-next.ts checks it strictly
+ * (producers it lists, a store, a connection's ID), so a value the page
+ * shouldn't send is refused there.
+ */
+const filterOf = (filter: unknown): SourcesFilter =>
+  // SAFETY: brain-next.ts checks the filter against its own schema
+  // before naming anything for the Brain.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  filter as SourcesFilter;
+
+/**
+ * The file version `version` of the upload `uploadId` came from, as core
+ * keeps it (brain-uploads.ts): its address, name, type and size, read
+ * from its metadata alone; undefined when none is kept. Asked only once
+ * the Brain let the person read that version.
+ */
+const originalFileOf = async (
+  env: Env,
+  uploadId: string,
+  version: number
+): Promise<BrainOriginalFile | undefined> => {
+  const kept = await env.FILES.head(brainUploadFileKey(uploadId, version));
+  const fileName = kept?.customMetadata?.fileName;
+  const mediaType = kept?.customMetadata?.mediaType;
+  return kept === null || fileName === undefined || mediaType === undefined
+    ? undefined
+    : {
+        url: brainUploadFilePath(uploadId, version),
+        fileName,
+        mediaType,
+        bytes: kept.size,
+      };
+};
 
 /** `memory` of a pack as the page shows it. */
 const shownOf = ({
@@ -129,25 +213,37 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
     this.#check = check;
   }
 
-  async list(after?: BrainSourcesAfter | null): Promise<BrainSourcePage> {
+  async list(
+    after?: BrainSourcesAfter | null,
+    filter?: BrainSourcesFilter
+  ): Promise<BrainSourcePage> {
     return await withPerson(this.#check, async (person) => {
       // Where the page starts, as `list` answered it: brain-next.ts checks
       // it strictly (a time that is one, a source as its rules name one).
-      const { sources, next } = await listSourcesAs(
-        this.#env,
-        person.userId,
+      const { sources, next } = await listSourcesAs(this.#env, person.userId, {
         // Null, as a client may send for none, is none.
-        after === undefined || after === null
+        ...(after === undefined || after === null
           ? {}
           : {
               after: {
                 addedAt: new Date(after.addedAt),
                 source: refOf(after.source),
               },
-            }
+            }),
+        ...(filter === undefined ? {} : { filter: filterOf(filter) }),
+      });
+      // Only the shared uploads it lists: the Brain already said the
+      // person may read each.
+      const uploads = await sharedReadersOf(
+        this.#env,
+        sources.flatMap(({ source, personal }) =>
+          source.producer === "upload" && !personal ? [source.id] : []
+        )
       );
       return {
-        sources: sources.map(listedOf),
+        sources: sources.map((listed) =>
+          listedOf(listed, scopeOf(listed, uploads))
+        ),
         next:
           next === null
             ? null
@@ -184,14 +280,22 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
         source: refOf(source),
         version,
       });
-      return read === null
-        ? null
-        : {
-            source: read.source,
-            version: read.version,
-            addedAt: read.addedAt.toISOString(),
-            text: read.text,
-          };
+      if (read === null) {
+        return null;
+      }
+      // Only for one version the Brain just let them read: never a list's
+      // worth of reads of the bucket.
+      const originalFile =
+        read.source.producer === "upload"
+          ? await originalFileOf(this.#env, read.source.id, read.version)
+          : undefined;
+      return {
+        source: read.source,
+        version: read.version,
+        addedAt: read.addedAt.toISOString(),
+        text: read.text,
+        ...(originalFile === undefined ? {} : { originalFile }),
+      };
     });
   }
 
@@ -286,6 +390,57 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
                 lastReadAt: lastReadAt.toISOString(),
               },
             ];
+      });
+    });
+  }
+
+  async syncStatus(): Promise<BrainSyncStatus[]> {
+    return await withPerson(this.#check, async (person) => {
+      // Their own connections, and the shared ones their own reader holds
+      // now, as every read of theirs: never another person's own.
+      const shared = await readableConnectionsOf(this.#env, person.userId);
+      const rows = await syncStatusOf(this.#env, person.userId, shared);
+      if (rows.length === 0) {
+        return [];
+      }
+      const [owners, catalog] = await Promise.all([
+        connectionOwnersOf(
+          this.#env,
+          rows.map(({ connectionId }) => connectionId)
+        ),
+        this.#env.CONNECT.catalog(),
+      ]);
+      const ownerOf = new Map(owners.map((owner) => [owner.id, owner]));
+      const names = new Map(
+        catalog.entries.map(({ source, id, name }) => [`${source}:${id}`, name])
+      );
+      return rows.flatMap((row) => {
+        const owner = ownerOf.get(row.connectionId);
+        // A connection connect no longer holds, or one disconnected, whose
+        // sync goes with it: nothing to show.
+        if (owner === undefined || owner.status === "disconnected") {
+          return [];
+        }
+        // Their own must be theirs as connect has it too.
+        if (row.own && owner.ownerUserId !== person.userId) {
+          return [];
+        }
+        return [
+          {
+            connectionId: row.connectionId,
+            name:
+              names.get(`${owner.source}:${owner.provider}`) ?? owner.provider,
+            account: owner.accountName,
+            own: row.own,
+            state: row.state,
+            // Connect holds it as waiting to be connected again: what they
+            // have to do, whatever the sync last said.
+            attention:
+              owner.status === "needs_reauth" ? "reconnect" : row.attention,
+            items: row.items,
+            syncedAt: row.syncedAt?.toISOString() ?? null,
+          },
+        ];
       });
     });
   }

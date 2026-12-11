@@ -54,6 +54,7 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain-report.ts";
+import { brainUploadFileResponse } from "./brain-upload-file-route.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
   catalogLogoResponse,
@@ -372,6 +373,16 @@ export const route = async (
   );
   if (appPicture !== undefined) {
     return appPicture;
+  }
+  const uploadFile = await brainUploadFileResponse(
+    pathname,
+    url,
+    request,
+    env,
+    requestId
+  );
+  if (uploadFile !== undefined) {
+    return uploadFile;
   }
   if (isUnder(pathname, "/api")) {
     return errorResponse(

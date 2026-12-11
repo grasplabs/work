@@ -51,17 +51,47 @@ export interface BrainSourceRef {
 }
 
 /**
+ * Who else the Brain may answer with a source for, as far as core can
+ * say without reading anyone else's records: the person alone (`own`:
+ * nobody else, admins included); everyone in the company; one team's
+ * members (its name, null for a team since deleted); or, for an item
+ * synced from a connected system, whoever may read it where it lives
+ * (`synced`): its readers follow that system's own sharing, never a
+ * fixed audience of Grasp's. `shared` when others may read it too and
+ * core can't say who as one of those: never guessed as the company.
+ */
+export type BrainSourceScope =
+  | { kind: "own" }
+  | { kind: "company" }
+  | { kind: "team"; teamId: string; teamName: string | null }
+  | { kind: "synced"; connectionId: string }
+  | { kind: "shared" };
+
+/**
+ * What a listing of sources is narrowed to, each left out narrowing
+ * nothing: the producers (of those the Sources page lists: never a chat's
+ * turns, a chat app's or a shared connection's reads), the store (`own`:
+ * what is the person's alone; `shared`: what others may read too), and
+ * what was read or synced through one connection.
+ */
+export interface BrainSourcesFilter {
+  producers?: readonly BrainSourceProducer[];
+  scope?: "own" | "shared";
+  connectionId?: string;
+}
+
+/**
  * A source the person may read: its current version and when that was
  * added (ISO 8601), its first line as its text gives it (empty when it
- * opens with none), whether it is theirs alone (nobody else sees it,
- * admins included), and how many of its versions they may read.
+ * opens with none), who else it answers for (`scope`), and how many of
+ * its versions they may read.
  */
 export interface BrainSourceListed {
   source: BrainSourceRef;
   version: number;
   addedAt: string;
   firstLine: string;
-  personal: boolean;
+  scope: BrainSourceScope;
   versions: number;
   /**
    * When its current version was last read where it lives (ISO 8601), for
@@ -90,12 +120,75 @@ export interface BrainSourceVersionPage {
   before: number | null;
 }
 
+/**
+ * The pictures a person may upload into the Brain beside the files core
+ * reads text from (`uploadTypes`, @grasp-os/shared/uploads), by the
+ * extension their name ends in. Core reads no text from one: the Brain
+ * keeps its name and type as its text, and the file itself as it came.
+ * Each is told by its header alone, never by its name (core's
+ * files/image-header.ts), so an SVG, or anything else named as a picture,
+ * is refused.
+ */
+export const brainImageTypes = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+} as const;
+export type BrainImageExtension = keyof typeof brainImageTypes;
+
+const imageExtensionPattern = /\.(?<extension>[A-Za-z]+)$/u;
+
+const isImageExtension = (value: string): value is BrainImageExtension =>
+  Object.hasOwn(brainImageTypes, value);
+
+/** The picture type of a file name, by its extension; `undefined` for none. */
+export const brainImageExtensionOf = (
+  name: string
+): BrainImageExtension | undefined => {
+  const extension = imageExtensionPattern
+    .exec(name)
+    ?.groups?.extension?.toLowerCase();
+  return extension !== undefined && isImageExtension(extension)
+    ? extension
+    : undefined;
+};
+
+/** Where core serves the files uploaded into the Brain, as they came. */
+export const brainUploadFilesPrefix = "/api/brain/uploads/";
+
+/**
+ * Where the file version `version` of the upload `uploadId` came from is
+ * served, to whoever may read that upload now. `?download=1` asks for it
+ * as an attachment rather than to show.
+ */
+export const brainUploadFilePath = (uploadId: string, version: number) =>
+  `${brainUploadFilesPrefix}${encodeURIComponent(uploadId)}/versions/${version}/file`;
+
+/**
+ * The file a version of an upload came from, as it came: where to fetch
+ * it (`brainUploadFilePath`), its name, the type its bytes were found to
+ * be, and its size in bytes.
+ */
+export interface BrainOriginalFile {
+  url: string;
+  fileName: string;
+  mediaType: string;
+  bytes: number;
+}
+
 /** A version of a source, whole. */
 export interface BrainSourceText {
   source: BrainSourceRef;
   version: number;
   addedAt: string;
   text: string;
+  /**
+   * For an upload's version, the file it came from, when core keeps it:
+   * none for a version uploaded before core kept files.
+   */
+  originalFile?: BrainOriginalFile;
 }
 
 /**
@@ -200,6 +293,35 @@ export interface BrainConnectedSource {
   lastReadAt: string;
 }
 
+/**
+ * What a person has to do about a connection whose sync stopped: connect
+ * it again (`reconnect`), have Grasp support switch the service on for
+ * Grasp (`service_off`), or have whoever manages the service at their
+ * company allow Grasp (`org_blocked`).
+ */
+export type BrainSyncAttention = "reconnect" | "service_off" | "org_blocked";
+
+/**
+ * A connection the Brain syncs that the person may see: their own, or a
+ * shared one whose audience holds them. Its system's name and the
+ * account it reads as, whether it is theirs alone, whether it is still
+ * copying what it holds for the first time (`listing`) or going on as it
+ * changes (`syncing`), what they have to do about it when it stopped
+ * (null while it goes on), how many items the Brain holds of it, and when
+ * a read of it last went through (ISO 8601, null before the first).
+ * Never why it failed in the service's or Grasp's own words.
+ */
+export interface BrainSyncStatus {
+  connectionId: string;
+  name: string;
+  account: string | null;
+  own: boolean;
+  state: "listing" | "syncing";
+  attention: BrainSyncAttention | null;
+  items: number;
+  syncedAt: string | null;
+}
+
 /** A file to upload into the Brain: its name and itself. */
 export interface BrainUploadFile {
   /** Such as `Travel policy.docx`: its type is read from its extension. */
@@ -291,8 +413,11 @@ export interface BrainLearned {
 
 /** The Brain's sources, for the person signed in. */
 export interface BrainSourcesApi {
-  /** A page of the sources they may read, newest first, after `after`. */
-  list: (after?: BrainSourcesAfter | null) => Promise<BrainSourcePage>;
+  /** A page of the sources they may read, newest first, after `after`, narrowed to `filter`. */
+  list: (
+    after?: BrainSourcesAfter | null,
+    filter?: BrainSourcesFilter
+  ) => Promise<BrainSourcePage>;
   /** A page of a source's versions they may read, newest first, below `before`. */
   versions: (
     source: BrainSourceRef,
@@ -320,6 +445,12 @@ export interface BrainSourcesApi {
    * audience, as if it kept nothing.
    */
   connections: () => Promise<BrainConnectedSource[]>;
+  /**
+   * The native sync of each connection the person may see (their own,
+   * and the shared ones whose audience holds them), by name: none of
+   * anyone else's own.
+   */
+  syncStatus: () => Promise<BrainSyncStatus[]>;
   /**
    * Uploads `file` into the Brain for `readers`: a new source, its text
    * read from the file, findable at once. Returns its first version.

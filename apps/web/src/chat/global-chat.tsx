@@ -28,7 +28,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
-import { closeChat, useChatLayout } from "./chat-layout.ts";
+import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
   chatPresence,
@@ -323,6 +323,22 @@ export const useGlobalChat = (): GlobalChat => {
 export const useChatOpenBeside = (): string | undefined => {
   const chat = use(GlobalChatContext);
   return chat?.stage.card === true ? chat.chatId : undefined;
+};
+
+/**
+ * Starts a question in Grasp's chat: `text` in its box, to finish and send,
+ * and the chat open where this page has it. None where the chat isn't on
+ * the page, and never outside the chat's provider.
+ */
+export const useAskInChat = (): ((text: string) => void) | undefined => {
+  const chat = use(GlobalChatContext);
+  if (chat === null || !chat.available) {
+    return undefined;
+  }
+  return (text) => {
+    chat.composer.onText(text);
+    openChat(chat.placement);
+  };
 };
 
 /** Whether the chat's idle bar stands over the page's foot; never outside the chat's provider. */

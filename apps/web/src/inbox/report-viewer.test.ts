@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { matchesIn } from "./report-viewer.tsx";
+import { matchesIn } from "../frame/artifact-viewer/find.ts";
 
 // Find in the report's viewer: what it marks, in the page's words or its
 // code, which the code view draws in coloured runs.
