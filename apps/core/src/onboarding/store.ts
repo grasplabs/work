@@ -633,19 +633,6 @@ export type LinkActed<T> = LinkAnswer<T> & { work?: LinkWork };
 
 const refused = (code: LinkRefusal) => ({ ok: false, code }) as const;
 
-/** What a save keeps, and what it erases (`#erasing`). */
-interface SaveErasures {
-  progress: InterviewProgress;
-  revisions: Map<string, string>;
-  lines: number;
-  dropped: string[];
-}
-
-/** A save checked (`#savable`): the answer refusing it, or what it keeps. */
-type Savable =
-  | { answer: LinkAnswer<InterviewSaved> }
-  | { next: number; erasing: SaveErasures };
-
 /** `answer`, with the work core settles after it (`LinkActed`). */
 const acted = <T>(work: LinkWork, answer: LinkAnswer<T>): LinkActed<T> => ({
   ...answer,
@@ -1539,6 +1526,34 @@ const bringsBack = (
       isErased(fact) &&
       !progress.facts.some((each) => each.id === fact.id && isErased(each))
   );
+
+/**
+ * What a save erases (GRA-1897): lines removed and statements erased
+ * by the page or taken out at completion. Either takes everything the
+ * voice said in the interview out of the cache (`#keepErased`).
+ */
+const erasedBy = (
+  held: InterviewProgress | null,
+  progress: InterviewProgress
+): { lines: number; dropped: string[] } => {
+  const removed = (held?.lines ?? []).filter(
+    (line, at) => line.removed !== true && progress.lines[at]?.removed === true
+  );
+  // Erased now: taken out of an interview completed, or erased by the
+  // page itself as it completed, each with its words as last held.
+  const heldFacts = new Map((held?.facts ?? []).map((fact) => [fact.id, fact]));
+  const out = [
+    ...(progress.person === "completed" ? takenOut(progress) : []),
+    ...progress.facts.flatMap((fact) => {
+      const was = heldFacts.get(fact.id);
+      return isErased(fact) && was !== undefined && !isErased(was) ? [was] : [];
+    }),
+  ];
+  return {
+    lines: removed.length,
+    dropped: out.map(({ id }) => id),
+  };
+};
 
 const countsOf = (
   progress: InterviewProgress,
@@ -2796,120 +2811,101 @@ export class Onboarding extends CoreObject {
     page?: SavingPage,
     now: string = new Date().toISOString()
   ): Promise<LinkActed<InterviewSaved>> {
-    return await this.#fallenFirst(
-      async (again) =>
-        await this.#saveInterviewOnce(
-          account,
-          version,
-          progress,
-          page,
-          now,
-          !again
+    const first = this.#onLink({ account }, now, "save");
+    if (!first.ok) {
+      return first;
+    }
+    // Hash only what the page sent. A pause, a change of account, a
+    // withdrawal or another save can land while these hashes are made.
+    const keeping =
+      progress.person === "completed" ? withTakenOutErased(progress) : progress;
+    const revisions = new Map(
+      await Promise.all(
+        keeping.facts.map(
+          async (fact) => [fact.id, await factRevision(fact)] as const
         )
+      )
     );
-  }
-
-  /**
-   * `saveInterview`, once: made again by `#fallenFirst` while claims fall,
-   * then not counted (`asCall`) against the link's calls a second time.
-   */
-  async #saveInterviewOnce(
-    account: string,
-    version: number,
-    progress: InterviewProgress,
-    page: SavingPage | undefined,
-    now: string,
-    asCall: boolean
-  ): Promise<LinkActed<InterviewSaved>> {
-    const found = this.#onLink({ account }, now, "save", asCall);
-    if (!found.ok) {
-      return found;
-    }
-    const { person, roster } = found.value;
-    const work = this.#linkWork(person.id);
-    // Checked again whenever another save landed while this one's erasures
-    // were worked out; from that check to the write below nothing waits,
-    // so nothing lands between them.
-    let savable: Savable;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- one check after another
-      savable = await this.#savable(person.id, version, page, progress);
-    } while (
-      !("answer" in savable) &&
-      this.#versionOf(person.id) !== savable.next - 1
+    const result = await this.#fallenFirst(() =>
+      this.ctx.storage.transactionSync(() => {
+        const found = this.#onLink({ account }, now, "save", false);
+        if (!found.ok) {
+          return found;
+        }
+        const { person, roster, link } = found.value;
+        if (person.id !== first.value.person.id) {
+          return refused("interview.not_found");
+        }
+        const work = this.#linkWork(person.id);
+        const held = this.#held(person.id);
+        // A copy bringing a line back is stale even at the current version.
+        if (
+          !goesOnFromKept(link, version, page) ||
+          (held !== null && bringsBack(held, progress))
+        ) {
+          if (held === null && link.deletedAt !== null) {
+            return acted<InterviewSaved>(work, refused("interview.deleted"));
+          }
+          return acted<InterviewSaved>(
+            work,
+            answered({
+              saved: false,
+              version: link.version,
+              progress: this.#forSpeaker(person.id, held),
+            })
+          );
+        }
+        // Nothing they say is recorded unless they take part, to the notice as
+        // it is now (GRA-329): a save that holds anything new of theirs is
+        // refused as a turn is, though it came from a page still open on an
+        // older notice. One that only takes out, removes or erases, or moves a
+        // line to only counted anonymously, records nothing new: never kept
+        // from them, as withdrawing and deleting aren't (GRA-1987).
+        const taking = this.#participating(person.id);
+        if (taking !== null && recordsNew(held, progress)) {
+          return acted<InterviewSaved>(work, refused(taking));
+        }
+        const next = link.version + 1;
+        const erasing = erasedBy(held, progress);
+        // What counts is what they approved, at the revision they approved
+        // (GRA-329), never what the page says it agreed to: an edit, or a fact
+        // taken out, stops counting until it is approved as it is now.
+        const before = this.#admittedKeys(person.id, held);
+        const after = this.#admittedKeys(person.id, keeping, revisions);
+        const lost = before.some((key) => !after.includes(key));
+        const changed = admissionKey(before) !== admissionKey(after);
+        this.#db
+          .update(links)
+          .set({
+            version: next,
+            savedByPage: page?.id ?? null,
+            savedPageSave: page?.save ?? null,
+            savedVersion: next,
+          })
+          .where(eq(links.person, person.id))
+          .run();
+        const kept = {
+          progress: JSON.stringify(keeping),
+          updatedAt: now,
+          revisions: JSON.stringify(Object.fromEntries(revisions)),
+        };
+        this.#db
+          .insert(interviews)
+          .values({ person: person.id, ...kept })
+          .onConflictDoUpdate({ target: interviews.person, set: kept })
+          .run();
+        this.#noteSavedState(person.id, roster, progress, now);
+        if (changed) {
+          this.#admissionChanged(person, after.length > 0, lost, now);
+        }
+        const forgetting = this.#keepErased(person.id, erasing, now);
+        return { work, next, forgetting, lost, changed };
+      })
     );
-    if ("answer" in savable) {
-      return acted(work, savable.answer);
+    if ("ok" in result) {
+      return result;
     }
-    // Nothing they say is recorded unless they take part, to the notice as
-    // it is now (GRA-329): a save that holds anything new of theirs is
-    // refused as a turn is, though it came from a page still open on an
-    // older notice. One that only takes out, removes or erases, or moves a
-    // line to only counted anonymously, records nothing new: never kept
-    // from them, as withdrawing and deleting aren't (GRA-1987).
-    const taking = this.#participating(person.id);
-    if (taking !== null && recordsNew(this.#held(person.id), progress)) {
-      return acted(work, refused(taking));
-    }
-    const { next, erasing } = savable;
-    const { progress: keeping, revisions } = erasing;
-    const [state] = this.#db
-      .select()
-      .from(interviewStates)
-      .where(eq(interviewStates.person, person.id))
-      .all();
-    const startedAt =
-      state?.startedAt ?? (progress.startedAt === null ? null : now);
-    const completedAt =
-      state?.completedAt ?? (progress.person === "completed" ? now : null);
-    // What counts is what they approved, at the revision they approved
-    // (GRA-329), never what the page says it agreed to: an edit, or a fact
-    // taken out, stops counting until it is approved as it is now.
-    const before = this.#admittedKeys(person.id);
-    const after = this.#admittedKeys(person.id, keeping, revisions);
-    const lost = before.some((key) => !after.includes(key));
-    const changed = admissionKey(before) !== admissionKey(after);
-    const forgetting = this.ctx.storage.transactionSync(() => {
-      this.#db
-        .update(links)
-        .set({
-          version: next,
-          savedByPage: page?.id ?? null,
-          savedPageSave: page?.save ?? null,
-          savedVersion: next,
-        })
-        .where(eq(links.person, person.id))
-        .run();
-      const kept = {
-        progress: JSON.stringify(keeping),
-        updatedAt: now,
-        revisions: JSON.stringify(Object.fromEntries(revisions)),
-      };
-      this.#db
-        .insert(interviews)
-        .values({ person: person.id, ...kept })
-        .onConflictDoUpdate({ target: interviews.person, set: kept })
-        .run();
-      this.#noteState(
-        {
-          person: person.id,
-          kind: leads(roster, person.id) ? "lead" : "own",
-          startedAt,
-          completedAt,
-        },
-        now
-      );
-      if (startedAt !== null && (state?.startedAt ?? null) === null) {
-        this.#noted(person.id, "interview.started", now);
-      }
-      if (completedAt !== null && (state?.completedAt ?? null) === null) {
-        this.#noted(person.id, "interview.completed", now);
-      }
-      if (changed) {
-        this.#admissionChanged(person, after.length > 0, lost, now);
-      }
-      return this.#keepErased(person.id, erasing, now);
-    });
+    const { work, next, forgetting, lost, changed } = result;
     // The lines it queued go from the cache before it answers, so the
     // voice serves none of what they erased once they see it gone; what
     // the cache doesn't take waits for the alarm. Only its own: after a
@@ -2924,6 +2920,39 @@ export class Onboarding extends CoreObject {
       this.ctx.waitUntil(this.#alarmBy(Date.parse(now) + drawAfterMs));
     }
     return acted(work, answered({ saved: true, version: next }));
+  }
+
+  /** Records the first start and completion in the transaction that saves them. */
+  #noteSavedState(
+    person: string,
+    roster: Roster,
+    progress: InterviewProgress,
+    now: string
+  ): void {
+    const [state] = this.#db
+      .select()
+      .from(interviewStates)
+      .where(eq(interviewStates.person, person))
+      .all();
+    const startedAt =
+      state?.startedAt ?? (progress.startedAt === null ? null : now);
+    const completedAt =
+      state?.completedAt ?? (progress.person === "completed" ? now : null);
+    this.#noteState(
+      {
+        person,
+        kind: leads(roster, person) ? "lead" : "own",
+        startedAt,
+        completedAt,
+      },
+      now
+    );
+    if (startedAt !== null && (state?.startedAt ?? null) === null) {
+      this.#noted(person, "interview.started", now);
+    }
+    if (completedAt !== null && (state?.completedAt ?? null) === null) {
+      this.#noted(person, "interview.completed", now);
+    }
   }
 
   /**
@@ -12648,64 +12677,9 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What a save of `progress` erases of `person`'s interview as kept
-   * (GRA-1897), or "unremoved" when it brings back a line they removed or
-   * the words of a statement erased. The lines it removes, by how many;
-   * once the interview is completed, the statements they took out in the
-   * read-back, erased in the copy kept (`progress`, `erasedFact`: each
-   * keeps its id and place, so no id is given again), by id; and each
-   * kept fact's revision. Either takes everything the voice said in the
-   * interview out of the cache (`#keepErased`). Until it is completed, a
-   * statement taken out can be put back.
-   */
-  async #erasing(
-    person: string,
-    progress: InterviewProgress
-  ): Promise<SaveErasures | "unremoved"> {
-    const held = this.#storedProgress(person);
-    if (held !== null && bringsBack(held, progress)) {
-      return "unremoved";
-    }
-    const removed = (held?.lines ?? []).filter(
-      (line, at) =>
-        line.removed !== true && progress.lines[at]?.removed === true
-    );
-    // Erased now: taken out of an interview completed, or erased by the
-    // page itself as it completed, each with its words as last held.
-    const heldFacts = new Map(
-      (held?.facts ?? []).map((fact) => [fact.id, fact])
-    );
-    const out = [
-      ...(progress.person === "completed" ? takenOut(progress) : []),
-      ...progress.facts.flatMap((fact) => {
-        const was = heldFacts.get(fact.id);
-        return isErased(fact) && was !== undefined && !isErased(was)
-          ? [was]
-          : [];
-      }),
-    ];
-    const keeping =
-      progress.person === "completed" ? withTakenOutErased(progress) : progress;
-    return {
-      progress: keeping,
-      // Each fact's revision as kept, from the save alone: what an
-      // approval must name for the fact to count.
-      revisions: new Map(
-        await Promise.all(
-          keeping.facts.map(
-            async (fact) => [fact.id, await factRevision(fact)] as const
-          )
-        )
-      ),
-      lines: removed.length,
-      dropped: out.map(({ id }) => id),
-    };
-  }
-
-  /**
    * Once the interviews closed (`closesOn`), nobody can finish one any
    * more: what was taken out of each in the read-back is erased, as
-   * completing it erases it (`#erasing`). Run by the alarm, which is set
+   * completing it erases it (`erasedBy`). Run by the alarm, which is set
    * for it while anything taken out is left (`#armErasure`), paused or
    * not, and sets it again a moment later while anything is left, as
    * after a failure. Each interview is read and written in one
@@ -12760,7 +12734,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Keeps what a save erases (`#erasing`), in the transaction it is called
+   * Keeps what a save erases (`erasedBy`), in the transaction it is called
    * in: the approvals of the statements dropped, which are digests of
    * their words; and everything the voice said in the interview, to go
    * from the cache (`#queueSpokenOf`; a line being said as it goes is
@@ -12796,70 +12770,6 @@ export class Onboarding extends CoreObject {
       this.#noted(person, "interview.line_removed", now);
     }
     return forgetting;
-  }
-
-  /**
-   * Whether `person`'s save over `version` (from `page`, if named) goes on
-   * from the link as kept now, and
-   * what its erasures are: the version it makes, or the answer that
-   * refuses it. Hashing its erasures lets another save land meanwhile, so
-   * the caller asks again if one did (`saveInterview`): the closing save
-   * of a page whose own save landed meanwhile then goes on from it, and a
-   * copy that brings back a line they removed never does.
-   */
-  async #savable(
-    person: string,
-    version: number,
-    page: SavingPage | undefined,
-    progress: InterviewProgress
-  ): Promise<Savable> {
-    const [link] = this.#db
-      .select({
-        version: links.version,
-        savedByPage: links.savedByPage,
-        savedPageSave: links.savedPageSave,
-        savedVersion: links.savedVersion,
-        deletedAt: links.deletedAt,
-      })
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
-    if (link === undefined || !goesOnFromKept(link, version, page)) {
-      const held = this.#held(person);
-      if (held === null && (link?.deletedAt ?? null) !== null) {
-        return { answer: refused("interview.deleted") };
-      }
-      return {
-        answer: answered({
-          saved: false,
-          version: link?.version ?? version,
-          progress: this.#forSpeaker(person, held),
-        }),
-      };
-    }
-    const erasing = await this.#erasing(person, progress);
-    // A copy that brings back a line they removed is an older one,
-    // whichever tab sends it.
-    if (erasing === "unremoved") {
-      return {
-        answer: answered({
-          saved: false,
-          version: this.#versionOf(person) ?? version,
-          progress: this.#forSpeaker(person, this.#held(person)),
-        }),
-      };
-    }
-    return { next: link.version + 1, erasing };
-  }
-
-  /** The version of `person`'s link as kept now; null without one. */
-  #versionOf(person: string): number | null {
-    const [row] = this.#db
-      .select({ version: links.version })
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
-    return row?.version ?? null;
   }
 
   /**
