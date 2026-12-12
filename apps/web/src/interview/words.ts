@@ -60,18 +60,21 @@ export const useLoopWords = (locale: Locale): LoopWords => {
     locale,
     yes: t`Yes, that’s correct.`,
     notStarted: t`The interview could not start. Try again.`,
-    // One question about a normal week, never "what do you do here": in Dutch that was heard as
-    // "what are you doing in this interview" (2026-12-10, 12-11), and the week's work, not a job
-    // title, is what the interview maps first.
+    // A short, candid line that he is an AI still learning, so a pause or a miss is forgiven and
+    // cutting in feels allowed; who he is the guide said a minute before, so not again (Ruben). Then
+    // one question, the line's last sentence and the only one the screen shows large and a return
+    // after a break asks again: never the heads-up twice. The question is about a normal week, never
+    // "what do you do here": in Dutch that was heard as "what are you doing in this interview"
+    // (2026-12-10, 12-11), and the week's work, not a job title, is what the interview maps first.
     opening: (name, lead) => {
       if (name === "") {
         return lead
-          ? t`First what your team handles overall, then who takes care of what. In a few words, what does your team do?`
-          : t`First your work as a whole, then we zoom in on one part of it. What kind of work fills a normal week for you?`;
+          ? t`I’m an AI and still learning, so if I pause or miss something, just cut in. What does your team mainly take care of?`
+          : t`I’m an AI and still learning, so if I pause or miss something, just cut in. What kind of work fills a normal week for you?`;
       }
       return lead
-        ? t`First what your team handles overall, then who takes care of what. ${name}, in a few words, what does your team do?`
-        : t`First your work as a whole, then we zoom in on one part of it. ${name}, what kind of work fills a normal week for you?`;
+        ? t`I’m an AI and still learning, so if I pause or miss something, just cut in. ${name}, what does your team mainly take care of?`
+        : t`I’m an AI and still learning, so if I pause or miss something, just cut in. ${name}, what kind of work fills a normal week for you?`;
     },
     welcomeBack: t`Welcome back. Ready to continue?`,
     welcomeBackTo: (question) => t`Welcome back. ${question}`,
