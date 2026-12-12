@@ -228,9 +228,9 @@ export const workflowResourceErrors = defineErrorFamily({
 });
 
 /**
- * The binding kinds the host catalog serves, beside other workflows. A
- * `brain` or `files` binding is for the Brain and files steps
- * (GRA-1662); until they land, no JSON task calls one.
+ * The binding kinds the host catalog serves: every kind a workflow's
+ * permissions bind, as a workflow binds no other workflow. A `brain` or
+ * `files` binding is a Brain or files call step's.
  */
 export const catalogBindingKinds = [
   "connector",

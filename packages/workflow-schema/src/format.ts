@@ -929,9 +929,11 @@ const memberPath = (action: string): string =>
  * `google-workspace.gmail.users.messages@1` is `send`), as an
  * App's connection lists it, so `ctx.connections.mail.send` reads as an
  * App's call does. Where two of a connection's actions would read alike
- * so (`mail.readX` and `read-x`), each keeps its whole name, a path of
- * members (`ctx.connections.crm.notes.add`); the check refuses two whose
- * whole names read alike. The host always gets the action itself.
+ * so (`mail.readX` and `read-x`), or one as a member of the other
+ * (`mail.notes` and `notes.add` of a contract of group `mail`: `notes`
+ * and `notes.add`), each keeps its whole name, a path of members
+ * (`ctx.connections.crm.notes.add`); the check refuses two whose whole
+ * names read alike, or nest. The host always gets the action itself.
  */
 export const memberPathsOf = (
   document: WorkflowDocument
@@ -961,8 +963,13 @@ export const memberPathsOf = (
             ),
           ] as const
       );
-      const alike =
-        new Set(stripped.map(([, member]) => member)).size !== stripped.length;
+      const members = stripped.map(([, member]) => member);
+      const alike = members.some((member, index) =>
+        members.some(
+          (other, at) =>
+            at !== index && (other === member || other.startsWith(`${member}.`))
+        )
+      );
       return [
         alias,
         new Map(

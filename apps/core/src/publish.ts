@@ -115,10 +115,9 @@ export interface PublishSteps {
   /**
    * Whether `version` of subject `id`, live, was sealed in a format this
    * release doesn't read: its draft is then published unchanged, the same
-   * source sealed as a new version on this release. A kind without it
-   * never publishes an unchanged draft.
+   * source sealed as a new version on this release.
    */
-  outdated?: (env: Env, id: string, version: number) => Promise<boolean>;
+  outdated: (env: Env, id: string, version: number) => Promise<boolean>;
 }
 
 /** What drafts and versions read of each kind of subject. */
@@ -278,8 +277,7 @@ export const outdatedLive = async (
   id: string,
   live: number | null
 ): Promise<boolean> =>
-  live !== null &&
-  (await kinds[published(kind)].outdated?.(env, id, live)) === true;
+  live !== null && (await kinds[published(kind)].outdated(env, id, live));
 
 /**
  * Publishes `drafted`'s draft at `revision`, which changes nothing over

@@ -1399,6 +1399,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261201.1
+      '@grasp-os/workflow-schema':
+        specifier: workspace:*
+        version: link:../workflow-schema
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.2

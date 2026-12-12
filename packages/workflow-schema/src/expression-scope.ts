@@ -24,6 +24,11 @@ import type {
 // A step whose result the document doesn't type (a decision's, an event
 // wait's) is `any`: the check passes what reads it rather than refuse what
 // it can't know.
+//
+// The SDK's types written here as text (`caughtErrorType` and the rest,
+// exported for it) are held to the SDK's own declarations by a test of
+// the compiler's (expression-types.test.ts), as the generated module's
+// check reads them.
 
 /** The types an expression reads, as the compiler's check takes them. */
 export interface ExpressionScope {
@@ -47,18 +52,18 @@ export interface ExpressionTypeRequest {
 }
 
 /** A failure a catch reads as `error` (the SDK's `CaughtError`). */
-const caughtErrorType =
+export const caughtErrorType =
   "{ readonly code: string; readonly message: string; readonly details?: any; readonly step?: string }";
 
 /**
  * A decision's result, as the SDK's `Decision` types it in the generated
  * module: what an expression reads of it is typed as the build types it.
  */
-const decisionType =
+export const decisionType =
   "{ readonly timedOut: false; readonly approved: boolean; readonly by: string; readonly payload: any } | { readonly timedOut: true }";
 
 /** An event wait's result for `types`, as the SDK's `EventWait` types it. */
-const eventWaitType = (types: readonly string[]): string =>
+export const eventWaitType = (types: readonly string[]): string =>
   `{ readonly timedOut: false; readonly event: { readonly id: string; readonly type: ${types.map((type) => JSON.stringify(type)).join(" | ")}; readonly source: string; readonly subject?: string; readonly time: string; readonly data: any } } | { readonly timedOut: true }`;
 
 /** The source of `expression`, if it is one. */
@@ -71,6 +76,26 @@ const sourceOf = (expression: unknown): string | undefined =>
     : undefined;
 
 /**
+ * A condition that holds where an expression is evaluated, and the roots
+ * it reads (`CheckedWorkflow.reads`): the generated code binds `error`
+ * afresh in an inner catch and `item` in an inner loop, where any outer
+ * guard reading that root no longer holds.
+ */
+interface Guard {
+  readonly source: string;
+  readonly reads: ReadonlySet<string>;
+}
+
+const noReads: ReadonlySet<string> = new Set();
+const errorReads: ReadonlySet<string> = new Set(["error"]);
+
+/** `guards` but any reading an outer `name`, inside a step that binds its own. */
+const rebinding = (
+  guards: readonly Guard[],
+  name: "error" | "item"
+): readonly Guard[] => guards.filter(({ reads }) => !reads.has(name));
+
+/**
  * The conditions that hold where the generated code evaluates each of
  * `steps`' expressions, by pointer prefix (generate.ts): a step's own `if`
  * around its call (`<if> ? await … : null`), an `if` step's condition
@@ -79,57 +104,94 @@ const sourceOf = (expression: unknown): string | undefined =>
  * around its `do`, and a retry's `when` under the catch's `when`, as its
  * guard function joins them. Any other callback the code passes (a step's
  * `state`) is checked under none: narrowing may not reach a closure, and
- * a condition left out only makes the check stricter than the build.
+ * a condition left out only makes the check stricter than the build. A
+ * negation closes on a line of its own, so a condition that ends in a
+ * line comment still parses.
  */
 const guardsOf = (
   steps: readonly Step[],
   pointer: string,
-  around: readonly string[],
-  guards: Map<string, readonly string[]>
+  around: readonly Guard[],
+  reads: CheckedWorkflow["reads"],
+  guards: Map<string, readonly Guard[]>
 ): void => {
   for (const [index, step] of steps.entries()) {
     const at = `${pointer}/${index}`;
     guards.set(`${at}/if`, around);
     const own = sourceOf(step.if);
-    const inside = own === undefined ? around : [...around, own];
+    const inside =
+      own === undefined
+        ? around
+        : [...around, { source: own, reads: reads.get(`${at}/if`) ?? noReads }];
     // Every expression of the step's own, but what the cases below set.
     guards.set(at, inside);
     guards.set(`${at}/state`, []);
     if (step.type === "if") {
       const condition = sourceOf(step.condition) ?? "true";
-      guardsOf(step.then, `${at}/then`, [...inside, condition], guards);
+      const conditionReads = reads.get(`${at}/condition`) ?? noReads;
+      guardsOf(
+        step.then,
+        `${at}/then`,
+        [...inside, { source: condition, reads: conditionReads }],
+        reads,
+        guards
+      );
       guardsOf(
         step.else ?? [],
         `${at}/else`,
-        [...inside, `!(${condition})`],
+        [...inside, { source: `!(${condition}\n)`, reads: conditionReads }],
+        reads,
         guards
       );
     } else if (step.type === "forEach") {
+      const each = rebinding(inside, "item");
+      guards.set(`${at}/while`, each);
       const holds = sourceOf(step.while);
       guardsOf(
         step.do,
         `${at}/do`,
-        holds === undefined ? inside : [...inside, holds],
+        holds === undefined
+          ? each
+          : [
+              ...each,
+              { source: holds, reads: reads.get(`${at}/while`) ?? noReads },
+            ],
+        reads,
         guards
       );
     } else if (step.type === "try") {
-      guardsOf(step.try, `${at}/try`, inside, guards);
+      guardsOf(step.try, `${at}/try`, inside, reads, guards);
       const when = sourceOf(step.catch.when);
+      const whenGuard: Guard[] =
+        when === undefined
+          ? []
+          : [
+              {
+                source: when,
+                reads: reads.get(`${at}/catch/when`) ?? noReads,
+              },
+            ];
       // The retry's guard is `Boolean(<catch.when> && <retry.when>)`
       // (generate.ts, `retriesOf`): its `when` reads under the catch's
       // `when` alone, the code filter being the host's.
-      guards.set(`${at}/catch/retry`, when === undefined ? [] : [when]);
-      const caught = [
-        ...inside,
+      guards.set(`${at}/catch/retry`, whenGuard);
+      const caught: Guard[] = [
+        ...rebinding(inside, "error"),
         ...(step.catch.code === undefined
           ? []
-          : [`error.code === ${JSON.stringify(step.catch.code)}`]),
+          : [
+              {
+                source: `error.code === ${JSON.stringify(step.catch.code)}`,
+                reads: errorReads,
+              },
+            ]),
       ];
       guards.set(`${at}/catch/when`, caught);
       guardsOf(
         step.catch.do ?? [],
         `${at}/catch/do`,
-        when === undefined ? caught : [...caught, when],
+        [...caught, ...whenGuard],
+        reads,
         guards
       );
     }
@@ -138,9 +200,9 @@ const guardsOf = (
 
 /** The guards of the expression at `pointer`: those of its longest prefix. */
 const guardsAt = (
-  guards: ReadonlyMap<string, readonly string[]>,
+  guards: ReadonlyMap<string, readonly Guard[]>,
   pointer: string
-): readonly string[] => {
+): readonly Guard[] => {
   for (
     let prefix = pointer;
     prefix !== "";
@@ -205,11 +267,11 @@ const rootTypes = (
 });
 
 /** One of the run's own files, as a files call answers it (the SDK's `RunFile`). */
-const runFileType =
+export const runFileType =
   "{ readonly file: string; readonly name: string; readonly type: string; readonly size: number; readonly sha256: string }";
 
 /** What each action on the run's files answers (the SDK's `FilesActions`). */
-const filesTypes: Readonly<Record<FilesAction, string>> = {
+export const filesTypes: Readonly<Record<FilesAction, string>> = {
   read: `{ readonly file: ${runFileType}; readonly text: string }`,
   write: runFileType,
   list: `readonly ${runFileType}[]`,
@@ -217,17 +279,17 @@ const filesTypes: Readonly<Record<FilesAction, string>> = {
 };
 
 /** An entity, as a Brain call answers one. */
-const brainEntityType =
+export const brainEntityType =
   '{ readonly id: string; readonly kind: "person" | "team" | "customer" | "supplier" | "project" | "product" | "tool" | "routine" | "app" | "workflow" | "connection" | "term"; readonly name: string | null }';
 
 /** A memory on a card, as a Brain call answers one. */
-const brainMemoryType =
+export const brainMemoryType =
   "{ readonly id: string; readonly attribute: string | null; readonly value: string | null; readonly statement: string; readonly learnedAt: string; readonly confirmed: boolean; readonly contested: boolean }";
 
 /** What each action on the Brain answers (the SDK's `BrainActions`). */
-const brainTypes: Readonly<Record<BrainAction, string>> = {
+export const brainTypes: Readonly<Record<BrainAction, string>> = {
   recall:
-    '{ readonly items: readonly { readonly source: { readonly producer: "upload" | "chat" | "run" | "kickoff" | "roster" | "connected"; readonly id: string }; readonly version: number; readonly position: number; readonly text: string; readonly whole: boolean; readonly found: "exact" | "words" | "stop words" | "meaning" }[]; readonly notFound: readonly string[]; readonly truncated: boolean }',
+    '{ readonly items: readonly { readonly source: { readonly producer: "upload" | "chat" | "channel" | "run" | "kickoff" | "roster" | "connected"; readonly id: string }; readonly version: number; readonly position: number; readonly text: string; readonly whole: boolean; readonly found: "exact" | "words" | "stop words" | "meaning" }[]; readonly notFound: readonly string[]; readonly truncated: boolean }',
   "skills.select":
     '{ readonly skills: readonly { readonly scope: "grasp" | "company"; readonly name: string; readonly version: number; readonly description: string }[] }',
   "skills.read":
@@ -288,8 +350,8 @@ export const expressionTypeRequest = (
       ];
     }
   );
-  const guards = new Map<string, readonly string[]>();
-  guardsOf(checked.document.steps, "/steps", [], guards);
+  const guards = new Map<string, readonly Guard[]>();
+  guardsOf(checked.document.steps, "/steps", [], checked.reads, guards);
   const expressions: Record<
     string,
     { source: string; guards?: readonly string[] }
@@ -297,7 +359,7 @@ export const expressionTypeRequest = (
   for (const pointer of checked.code.keys()) {
     const source = sourceOf(at(checked.document, pointer));
     if (source !== undefined) {
-      const held = guardsAt(guards, pointer);
+      const held = guardsAt(guards, pointer).map((guard) => guard.source);
       expressions[pointer] =
         held.length === 0 ? { source } : { source, guards: held };
     }
