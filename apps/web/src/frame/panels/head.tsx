@@ -48,7 +48,8 @@ const COLUMN = `max(${size.appShellPageInline}, calc((100cqi - ${size.promptInpu
 
 const styles = stylex.create({
   // One bar's height (shellBar), the name where the page's words begin and the last button's glyph
-  // the same room from the card's end (FRESH.md F63), as the page's bar.
+  // the same room from the card's end (FRESH.md F63), as the page's bar. Its buttons are the
+  // sidebar's fold's size (`icon-xs`), so the close's glyph ends where the chat button's does.
   head: {
     position: "relative",
     display: "flex",
@@ -58,7 +59,7 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: size.appShellBar,
     paddingInlineStart: size.appShellPageInline,
-    paddingInlineEnd: `calc(${size.appShellPageInline} - (${size.controlSm} - ${size.iconSm}) / 2)`,
+    paddingInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
     color: colors.sidebarForeground,
   },
   // Floating: the head's ground is the window's handle, a control under the name and the buttons. It
@@ -290,14 +291,18 @@ const HeadControls = ({
           onClick={() => {
             onExpandedChange(!expanded);
           }}
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
         >
           <Icon icon={expanded ? Minimize2Icon : Maximize2Icon} />
         </Button>
       )}
       {items.length > 0 && (
-        <DropdownMenuMore aria-label={t`More actions`} items={items} />
+        <DropdownMenuMore
+          aria-label={t`More actions`}
+          items={items}
+          size="icon-xs"
+        />
       )}
     </>
   );
@@ -388,7 +393,7 @@ export const PanelHead = ({
           <Button
             aria-label={t`Close`}
             onClick={onClose}
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
           >
             <Icon icon={XIcon} />

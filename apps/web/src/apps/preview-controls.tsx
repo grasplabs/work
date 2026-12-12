@@ -154,7 +154,8 @@ const BAR = "@container bar";
 const styles = stylex.create({
   // The preview is what the workspace is for, so its controls stay beside
   // Share and Publish (icons where it is this narrow,
-  // drafts/share-with-team.tsx) until the bar is a phone's.
+  // drafts/share-with-team.tsx) until the bar is a phone's. One height
+  // with the bar's other icon buttons, the sidebar's fold's (`xs`).
   group: {
     display: { default: "inline-flex", [`${BAR} (width < 30rem)`]: "none" },
     // As wide as its controls: the name before it is cut instead.
@@ -323,7 +324,7 @@ const WidthChoice = ({ width }: { width: PreviewWidth }) => {
       <DropdownMenuTrigger asChild>
         <Button
           aria-label={t`Preview width: ${name}`}
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
         >
           <Icon icon={widthIcons[width]} />
@@ -514,7 +515,7 @@ const PageChoice = ({
       open={open}
     >
       <PopoverTrigger asChild>
-        <Button aria-label={t`Page: ${name}`} size="sm" variant="ghost">
+        <Button aria-label={t`Page: ${name}`} size="xs" variant="ghost">
           <span {...stylex.props(styles.name)}>{name}</span>
           <Icon icon={ChevronDownIcon} />
         </Button>
@@ -565,7 +566,7 @@ export const PreviewControls = ({
       <Button
         aria-label={t`Reload`}
         onClick={onReload}
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
       >
         <Icon icon={RefreshCwIcon} />
@@ -573,7 +574,7 @@ export const PreviewControls = ({
       {opens === undefined ? null : (
         <Button
           aria-label={t`Open in a new tab`}
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
           asChild
         >

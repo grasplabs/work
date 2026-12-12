@@ -263,7 +263,7 @@ export const RunsToggle = ({ waiting }: { waiting: number }) => {
       </span>
       <span {...stylex.props(styles.narrow)}>
         {/* Named in the kit's own tooltip, from its name; the count beside it. */}
-        <Button {...toggle} size="icon-sm">
+        <Button {...toggle} size="icon-xs">
           <Icon icon={HistoryIcon} />
         </Button>
         {number}
