@@ -2406,7 +2406,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       it("offers only the catalog's models the gateway can route for their provider, at finite list prices", () => {
         const anthropicModels: Readonly<Record<string, Model<Api>>> =
           ANTHROPIC_MODELS;
-        const [base] = Object.values(anthropicModels).filter(
+        const base = Object.values(anthropicModels).find(
           (each) => each.api === "anthropic-messages" && each.cost.input > 0
         );
         const choice = { model: "anthropic/a-model", name: "A model" };
