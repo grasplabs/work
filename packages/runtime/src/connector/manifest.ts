@@ -43,7 +43,12 @@ import {
   utf8Bytes,
 } from "./protocol.ts";
 import type { syncModes } from "./protocol.ts";
-import { endpointHost, signInSchema } from "./sign-in.ts";
+import {
+  endpointHost,
+  issuerUrlSchema,
+  plainEndpointSchema,
+  signInSchema,
+} from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
 
 // A native connector's manifest: what connect knows of it without running
@@ -797,12 +802,32 @@ export const isWhole = (
     : page._meta[droppedEventsMetaKey] === 0;
 
 /**
+ * A vendor's sign-in pinned for Grasp's app, each URL as its metadata names
+ * it, which connect compares exactly, and checked as a native sign-in's
+ * are: on a DNS name, as written, with no credentials, port, query or
+ * fragment.
+ */
+const pinnedSignInSchema = z.strictObject({
+  issuer: issuerUrlSchema,
+  authorizationEndpoint: plainEndpointSchema,
+  tokenEndpoint: plainEndpointSchema,
+  revocationEndpoint: plainEndpointSchema.optional(),
+});
+
+/**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
  * `mcp`): its URL, as the URL parser writes it, with no credentials,
  * query or fragment; how Grasp gets a client there; and where it sits.
  * `dcr`: the server registers it (RFC 7591, or a client metadata
  * document). `client`: an admin enters the client its vendor issued,
- * kept as the connector's state, never in its source. `{ header }`:
+ * kept as the connector's state, never in its source. `grasp`: Grasp's
+ * own app at the vendor, its secret the deployment's, which goes only to
+ * the endpoints `oauth` names: the vendor's issuer, authorization, token
+ * and revocation endpoints, exactly as its metadata names them, and as
+ * Grasp registered its app there. A server whose metadata names any other
+ * is refused before anything is sent with it, so a server that names
+ * another host as its sign-in never receives Grasp's secret. Only
+ * `grasp` has `oauth`. `{ header }`:
  * each person's key goes in that header. `network: "company"`: inside
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
@@ -823,8 +848,10 @@ export const mcpManifestSchema = z
     registration: z.union([
       z.literal("dcr"),
       z.literal("client"),
+      z.literal("grasp"),
       z.strictObject({ header: connectorKeyHeaderSchema }),
     ]),
+    oauth: pinnedSignInSchema.optional(),
     network: z.literal("company").optional(),
   })
   .refine(
@@ -833,6 +860,11 @@ export const mcpManifestSchema = z
         ? typeof registration === "object"
         : new URL(url).protocol === "https:",
     'A server takes https, or plain http inside the company\'s network (`network: "company"`), where it takes a key in a header'
+  )
+  .refine(
+    ({ registration, oauth }) =>
+      (registration === "grasp") === (oauth !== undefined),
+    "A server signed in to with Grasp's app (`registration: \"grasp\"`) names its vendor's sign-in (`oauth`), and no other does"
   );
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;

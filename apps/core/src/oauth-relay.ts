@@ -37,8 +37,9 @@ const relayedAuthorizationUrl = async (
  * the relay, with the state put through it. What every start of an OAuth
  * connection in core goes through, so none bypasses relay mode. Connect
  * alone decides whether a flow goes through the relay and says so
- * (`relayed`): a connector served by an MCP server never does, as connect
- * registers this origin's own callback at its server (mcp-discovery.ts).
+ * (`relayed`): a connector served by an MCP server does only where it
+ * signs in with Grasp's own app at its vendor, which names the relay; any
+ * other client of one is registered with this origin's own callback.
  */
 export const startOAuthConnection = async (
   env: Pick<Env, "ROUTER_SECRET" | "CONNECT">,

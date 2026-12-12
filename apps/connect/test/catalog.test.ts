@@ -147,6 +147,7 @@ describe("the catalog", () => {
       ["connector", "sentry", "Sentry"],
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
+      ["connector", "sample-notes", "Sample notes"],
       ["composio", "hubspot", "HubSpot"],
       ["composio", "linear", "Linear"],
       ["composio", "acme_erp", "Acme ERP"],
@@ -218,6 +219,7 @@ describe("the catalog", () => {
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
       ["sample-chat", null, [], "Chat"],
+      ["sample-notes", null, [], "Files and documents"],
       [
         "hubspot",
         "HubSpot is a CRM platform for marketing, sales and service.",
@@ -378,6 +380,7 @@ describe("the catalog", () => {
       ["sentry", "managed"],
       ["sample-tracker", "key"],
       ["sample-chat", "managed"],
+      ["sample-notes", "managed"],
       ["hubspot", "managed"],
       ["linear", "key"],
       ["acme_erp", "own"],
@@ -457,7 +460,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 21]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 22]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -470,7 +473,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 21,
+      entries: 22,
       readPastCap: false,
       readAll: false,
     });

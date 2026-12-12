@@ -37,13 +37,20 @@ import {
   tokenRevocations,
 } from "./db/schema.ts";
 import { heldDeletions } from "./held-deletions.ts";
-import { clientFor, discoverSignIn } from "./mcp-discovery.ts";
+import {
+  clientFor,
+  discoverSignIn,
+  enteredClient,
+  isPinned,
+} from "./mcp-discovery.ts";
+import type { GivenClient, PinnedSignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
 import { giveUpOwed } from "./owed-revokes.ts";
-import { appProvider, providerFor } from "./providers.ts";
+import { appClient, appProvider, providerFor } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
+  OAuthClientCredentials,
   ProviderAccount,
   ProviderConfig,
 } from "./providers.ts";
@@ -60,6 +67,21 @@ import type { Vault } from "./vault.ts";
 // made on its first connection and moved when a release moves its server
 // (`prepareBuiltIn`). The row is only state: what either connector is
 // comes from its manifest (`manifestOf`).
+//
+// A built-in may sign in with Grasp's own app at its vendor
+// (`registration: "grasp"`): its client is the deployment's entry
+// `connector:<name>` in `APP_OAUTH_CLIENTS` (`graspClientOf`), read at
+// each sign-in and renewal, and used only at the vendor's sign-in its
+// manifest pins (`mcp.oauth`): its issuer and endpoints, learned from the
+// server, must be those exactly, when its row is written and each time
+// its client is bound to a request, so a server whose metadata names
+// another host never receives Grasp's secret. Its row keeps that client's
+// ID alone, never its secret, and its flows go through the OAuth relay,
+// whose one address is what Grasp registers with the vendor. Where the deployment has no
+// such entry (on-prem, or before the vendor approved Grasp's app), an
+// admin enters the company's client, as for `registration: "client"`,
+// and once a row holds the company's client it keeps it: only an admin
+// entering a client changes the client a row holds.
 
 export type ConnectorRow = typeof connectors.$inferSelect;
 
@@ -160,12 +182,18 @@ export const connectorRow = async (
     : undefined;
 
 /** What a move of `row`, or its client entered again, changes (`ConnectorServer`). */
-const serverOf = (row: ConnectorRow): ConnectorServer => ({
+export const serverOf = (row: ConnectorRow): ConnectorServer => ({
   id: row.id,
   url: row.url,
   auth: row.auth,
   header: row.header,
+  issuer: row.issuer,
+  authorizationEndpoint: row.authorizationEndpoint,
+  tokenEndpoint: row.tokenEndpoint,
+  revocationEndpoint: row.revocationEndpoint,
+  registration: row.registration,
   clientId: row.clientId,
+  secretKept: row.clientSecret !== null,
 });
 
 /** Whether connector row `row` holds `server`: no move or new client came between. */
@@ -176,7 +204,13 @@ export const sameServer = (
   row?.url === server.url &&
   row.auth === server.auth &&
   row.header === server.header &&
-  row.clientId === server.clientId;
+  row.issuer === server.issuer &&
+  row.authorizationEndpoint === server.authorizationEndpoint &&
+  row.tokenEndpoint === server.tokenEndpoint &&
+  row.revocationEndpoint === server.revocationEndpoint &&
+  row.registration === server.registration &&
+  row.clientId === server.clientId &&
+  (row.clientSecret !== null) === server.secretKept;
 
 /**
  * Whether the connector's row still holds `server`: what was read with a
@@ -191,7 +225,7 @@ export const stillServes = async (
 
 /** Connector row `server` as it was read, as SQL: none moved or replaced since. */
 const asIs = (server: ConnectorServer): SQL =>
-  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.clientId} IS ${server.clientId}`;
+  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.issuer} IS ${server.issuer} AND ${connectors.authorizationEndpoint} IS ${server.authorizationEndpoint} AND ${connectors.tokenEndpoint} IS ${server.tokenEndpoint} AND ${connectors.revocationEndpoint} IS ${server.revocationEndpoint} AND ${connectors.registration} IS ${server.registration} AND ${connectors.clientId} IS ${server.clientId} AND (${connectors.clientSecret} IS NOT NULL) = ${server.secretKept ? 1 : 0}`;
 
 /** That the connector's row still holds `server`, as SQL, for a write. */
 export const serverStands = (server: ConnectorServer): SQL =>
@@ -227,20 +261,51 @@ export interface EnteredClient {
 }
 
 /**
+ * The key of built-in `name`'s entry in `APP_OAUTH_CLIENTS`: no app's
+ * provider can be named so, and only a built-in of the release reads it.
+ */
+const graspClientKey = (name: string): string => `connector:${name}`;
+
+/** Grasp's own app at a vendor, and the vendor's sign-in it is used at. */
+export interface GraspClient extends OAuthClientCredentials {
+  pinned: PinnedSignIn;
+}
+
+/**
+ * Grasp's own app at the vendor of built-in `name`, as the deployment has
+ * it now, with the sign-in its manifest pins: none on-prem, or before the
+ * vendor approved it.
+ */
+export const graspClientOf = (
+  env: Env,
+  name: string
+): GraspClient | undefined => {
+  const mcp = builtIn(name)?.mcp;
+  const client =
+    mcp?.registration === "grasp"
+      ? appClient(env, graspClientKey(name))
+      : undefined;
+  return mcp?.oauth === undefined || client === undefined
+    ? undefined
+    : { ...client, pinned: mcp.oauth };
+};
+
+/**
  * What connector `id` keeps of the sign-in of its server at `server`:
  * learned from the server (mcp-discovery.ts), and the client connect
- * signs in as there, the one an admin `entered` or one it registered for
- * the deployment at `origin`, its secret sealed.
+ * signs in as there, the one it was `given` (an admin's, its secret
+ * sealed; Grasp's app, by its ID alone) or one it registered for the
+ * deployment at `origin`.
  */
 export const signInRow = async (
   vault: Vault,
   id: string,
   server: URL,
   origin: string,
-  entered?: { id: string; secret?: string | undefined }
+  given?: GivenClient
 ) => {
   const signIn = await discoverSignIn(server);
-  const client = await clientFor(signIn, origin, entered);
+  const client = await clientFor(signIn, origin, given);
   return {
     resource: signIn.resource,
     auth: "oauth",
@@ -288,6 +353,10 @@ export interface EnteredBy {
   client: EnteredClient;
 }
 
+/** Whether a built-in's `registration` takes a client the company registered. */
+const takesCompanyClient = (registration: McpManifest["registration"]) =>
+  registration === "client" || registration === "grasp";
+
 /**
  * The built-in named `id`, if this release has one, refused with
  * `connection.invalid` when a client is `entered` for anything but a
@@ -298,47 +367,114 @@ const builtInTaking = (
   entered: EnteredBy | undefined
 ): BuiltIn | undefined => {
   const found = builtIn(id);
-  if (entered !== undefined && found?.mcp.registration !== "client") {
+  if (
+    entered !== undefined &&
+    (found === undefined || !takesCompanyClient(found.mcp.registration))
+  ) {
     throw connectionErrors.create("connection.invalid");
   }
   return found;
 };
 
-/**
- * Whether `row` holds the server `mcp` names, signed in to as it says:
- * one that takes the company's client, with a client an admin entered.
- */
-const holdsServer = (row: ConnectorRow, mcp: McpManifest): boolean => {
+/** The parts of a connector's row that say which server and client it holds. */
+type HeldRow = Pick<
+  ConnectorRow,
+  | "url"
+  | "auth"
+  | "header"
+  | "registration"
+  | "clientId"
+  | "issuer"
+  | "authorizationEndpoint"
+  | "tokenEndpoint"
+  | "revocationEndpoint"
+>;
+
+/** Whether `row` is for the server `mcp` names, signed in to as it says. */
+const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
   const { registration } = mcp;
   const header = typeof registration === "object" ? registration.header : null;
   return (
     row.url === mcp.url &&
     row.auth === (header === null ? "oauth" : "header") &&
-    row.header === header &&
-    (registration !== "client" || row.registration === "preregistered")
+    row.header === header
   );
 };
 
 /**
+ * Whether `row` holds the server `mcp` names, signed in to as it says:
+ * one that takes the company's client, with a client an admin entered;
+ * one that signs in with Grasp's app, with that or with the company's,
+ * which it keeps: Grasp's only while it is `grasp`, the deployment's now,
+ * at the sign-in the release pins. A row Grasp's app signed in for holds
+ * it only so: once the release signs the connector in another way, it
+ * moves, as its connections could use no client of Grasp's.
+ */
+export const holdsServer = (
+  row: HeldRow,
+  mcp: McpManifest,
+  grasp: GraspClient | undefined
+): boolean => {
+  const { registration } = mcp;
+  const companys = row.registration === "preregistered";
+  const graspsNow =
+    row.registration === "grasp" &&
+    grasp !== undefined &&
+    row.clientId === grasp.id &&
+    isPinned(row, grasp.pinned);
+  return (
+    atServer(row, mcp) &&
+    (registration !== "client" || companys) &&
+    (registration !== "grasp" || companys || graspsNow) &&
+    (row.registration !== "grasp" || graspsNow)
+  );
+};
+
+/**
+ * The client a built-in's row is made or moved with, where it is given
+ * one: the client an admin `entered`; for one that signs in with Grasp's
+ * app, that app, unless `row` holds the company's client, which only an
+ * admin replaces. One that takes the company's client and has neither
+ * throws `connection.client_required`.
+ */
+const givenClient = (
+  { mcp }: BuiltIn,
+  row: ConnectorRow | undefined,
+  entered: EnteredBy | undefined,
+  grasp: GraspClient | undefined
+): GivenClient | undefined => {
+  if (entered !== undefined) {
+    return enteredClient(entered.client);
+  }
+  if (!takesCompanyClient(mcp.registration)) {
+    return undefined;
+  }
+  if (grasp === undefined || row?.registration === "preregistered") {
+    throw connectionErrors.create("connection.client_required");
+  }
+  return { registration: "grasp", id: grasp.id, pinned: grasp.pinned };
+};
+
+/**
  * The sign-in a built-in's row is made or moved with: a key's header, or
- * the server's sign-in learned there, with the client `entered`, or else
- * one connect registers, for the deployment at `origin`. One that takes
- * a client the company registered throws `connection.client_required`
- * without one.
+ * the server's sign-in learned there, with the client it is given
+ * (`givenClient`), or else one connect registers, for the deployment at
+ * `origin`.
  */
 const builtInState = async (
   env: Env,
-  { name, mcp }: BuiltIn,
+  found: BuiltIn,
+  row: ConnectorRow | undefined,
   origin: string | undefined,
-  entered: EnteredBy | undefined
+  entered: EnteredBy | undefined,
+  grasp: GraspClient | undefined
 ) => {
+  const { name, mcp } = found;
   const { registration } = mcp;
   if (typeof registration === "object") {
     return keyRow(registration.header);
   }
-  if (registration === "client" && entered === undefined) {
-    throw connectionErrors.create("connection.client_required");
-  }
+  const given = givenClient(found, row, entered, grasp);
   const vault = await vaultFor(env);
   if (vault === undefined || origin === undefined) {
     throw connectionErrors.create("connection.provider_unavailable");
@@ -348,7 +484,7 @@ const builtInState = async (
     name,
     new URL(mcp.url),
     new URL(origin).origin,
-    entered?.client
+    given
   );
 };
 
@@ -430,7 +566,7 @@ const moveEvent = (
   entered: EnteredBy | undefined
 ): AuditEntry => {
   const { name, mcp } = found;
-  if (entered !== undefined && holdsServer(row, mcp)) {
+  if (entered !== undefined && atServer(row, mcp)) {
     return clientEntered(entered, found);
   }
   return {
@@ -565,6 +701,12 @@ const moveRow = async (
  * in through the one it replaces signs in again. One entered as another
  * admin's made or replaced the row throws `connection.client_changed`.
  *
+ * One that signs in with Grasp's app (`registration: "grasp"`) is made or
+ * moved with it where the deployment has it (`graspClientOf`), and moved
+ * again when Grasp replaces that app with another, as its connections'
+ * tokens are the old app's: without it, or once its row holds the
+ * company's client, it is as one that takes the company's client.
+ *
  * Two first connections at once of one connect registers may each
  * register, but one row is written, or moved from the URL it was made
  * for, and both use it: the other's client is never used. Throws
@@ -583,14 +725,15 @@ export const prepareBuiltIn = async (
     return;
   }
   const row = await connectorRow(env.DB, id);
+  const grasp = graspClientOf(env, id);
   if (
     row !== undefined &&
-    holdsServer(row, found.mcp) &&
+    holdsServer(row, found.mcp, grasp) &&
     entered === undefined
   ) {
     return;
   }
-  const state = await builtInState(env, found, origin, entered);
+  const state = await builtInState(env, found, row, origin, entered, grasp);
   try {
     if (row === undefined) {
       await firstRow(env, found, state, entered);
@@ -682,6 +825,47 @@ const keyWorks = async (
 };
 
 /**
+ * The client connector row `row` signs in as at `issuer`, as `clientId`,
+ * read for each request with the deployment's `Env` then. Grasp's app, with
+ * its secret as the deployment has it then, and only while it is the app
+ * the row holds, whose tokens its connections have, and the row's issuer
+ * and endpoints, which the request goes to, are those this release pins:
+ * none once Grasp removed or replaced it, or for a row written for
+ * another sign-in. Any other, the row's own, its secret opened
+ * here: none for a confidential client whose secret can't be opened.
+ */
+const rowClient = async (
+  env: Env,
+  row: ConnectorRow,
+  issuer: string,
+  clientId: string
+): Promise<(now: Env) => OAuthClientCredentials | undefined> => {
+  if (row.registration === "grasp") {
+    return (now) => {
+      const grasp = graspClientOf(now, row.id);
+      return grasp?.id === clientId && isPinned(row, grasp.pinned)
+        ? { id: grasp.id, secret: grasp.secret }
+        : undefined;
+    };
+  }
+  const vault = await vaultFor(env);
+  let secret: string | undefined;
+  try {
+    secret =
+      row.clientSecret === null || vault === undefined
+        ? undefined
+        : await vault.open(row.clientSecret, secretContext(row.id, issuer));
+  } catch (error) {
+    log.error("vault.open_failed", errorFields(error));
+  }
+  const client =
+    row.clientAuthentication === "none" || secret !== undefined
+      ? { id: clientId, secret: secret ?? "" }
+      : undefined;
+  return () => client;
+};
+
+/**
  * `row` as a provider connect signs in to, at the server its row holds
  * the sign-in of, reached as its manifest's `mcp` says.
  */
@@ -722,21 +906,7 @@ const providerOf = async (
   ) {
     return undefined;
   }
-  const vault = await vaultFor(env);
-  let secret: string | undefined;
-  try {
-    secret =
-      row.clientSecret === null || vault === undefined
-        ? undefined
-        : await vault.open(row.clientSecret, secretContext(row.id, issuer));
-  } catch (error) {
-    log.error("vault.open_failed", errorFields(error));
-  }
-  // A confidential client whose secret can't be opened has no client.
-  const client =
-    clientAuthentication === "none" || secret !== undefined
-      ? { id: clientId, secret: secret ?? "" }
-      : undefined;
+  const client = await rowClient(env, row, issuer, clientId);
   return {
     kind: "oauth",
     id: row.id,
@@ -756,7 +926,10 @@ const providerOf = async (
     tokenParams: { resource: row.resource ?? row.url },
     issuer: { id: issuer, inAnswers: row.issParameter === true },
     clientAuthentication,
-    client: () => client,
+    client,
+    // Grasp's app names the relay; any other client this deployment's
+    // own callback.
+    ...(row.registration !== "grasp" && { ownCallback: true }),
     account: async (_tokens, _tenant, _client, owner) =>
       await Promise.resolve(ownAccount(owner)),
   };

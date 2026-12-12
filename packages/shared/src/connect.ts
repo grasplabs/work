@@ -650,7 +650,9 @@ export const startConnectionSchema = z.strictObject({
   sharedMailbox: z.boolean().optional(),
   /**
    * For a built-in that signs in with a client each company registers
-   * (`registration: "client"`), the one an admin entered: on its first
+   * (`registration: "client"`, or `"grasp"` where the deployment has no
+   * app of Grasp's at its vendor or the admin prefers the company's own),
+   * the one an admin entered: on its first
    * connection in the deployment, once a release moved its server
    * (`CatalogEntry.companyClient` "needed"), or in place of the one it
    * holds, when everyone signed in through that one signs in again. Kept
@@ -1652,11 +1654,13 @@ export interface CatalogEntry {
 
   /**
    * For a built-in that signs in with a client each company registers at
-   * its vendor (`registration: "client"`): "needed" while the deployment
-   * has none for the server it names now, when an admin enters it as they
-   * connect it (`ConnectionsApi.start`'s `client`) and nobody else can
-   * connect it before that; "entered" once one is kept, which an admin can
-   * enter again in its place.
+   * its vendor (`registration: "client"`), or with Grasp's own app where
+   * the deployment has none or keeps the company's (`"grasp"`): "needed"
+   * while the deployment has none for the server it names now, when an
+   * admin enters it as they connect it (`ConnectionsApi.start`'s `client`)
+   * and nobody else can connect it before that; "entered" once one is
+   * kept, which an admin can enter again in its place. Absent where
+   * Grasp's app signs everyone in.
    */
   companyClient?: "needed" | "entered";
   /**

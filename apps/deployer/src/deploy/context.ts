@@ -88,9 +88,11 @@ type SharedSecret =
  * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every connector that
  * declares its own sign-in, Microsoft 365's (`microsoft`) and Google
  * Workspace's (`google`) among them, as JSON by provider
- * (`{"<provider>": {"id", "secret"}}`): one secret for them all, so a new
- * app is an entry in the store, never a change here or in connect
- * (connect's src/providers.ts).
+ * (`{"<provider>": {"id", "secret"}}`), and at the vendor of every
+ * built-in that signs in with Grasp's app (`registration: "grasp"`), as
+ * `connector:<name>`: one secret for them all, so a new app is an entry
+ * in the store, never a change here or in connect (connect's
+ * src/providers.ts and src/connector-providers.ts).
  *
  * Grasp's AI provider keys go to connect alone, which makes every
  * provider call (connect's src/ai-providers.ts): never to core, which

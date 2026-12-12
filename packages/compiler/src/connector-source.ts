@@ -21,7 +21,11 @@ export interface McpConnectorFields {
   title: string;
   mcp: {
     url: string;
-    registration: "dcr" | "client" | { header: string };
+    /**
+     * As a manifest takes it: `grasp` is a built-in's alone, which connect
+     * refuses for a connector made from a URL.
+     */
+    registration: "dcr" | "client" | "grasp" | { header: string };
     network?: "company";
   };
 }

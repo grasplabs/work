@@ -105,6 +105,7 @@ describe("a catalog entry's logo", () => {
       "connector:sentry": null,
       "connector:sample-tracker": null,
       "connector:sample-chat": null,
+      "connector:sample-notes": null,
       "composio:hubspot": catalogLogoUrl("composio", "hubspot"),
       "composio:linear": catalogLogoUrl("composio", "linear"),
       // Not on Composio's logo host over https, or no address at all.
