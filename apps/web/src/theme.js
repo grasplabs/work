@@ -36,11 +36,11 @@ globalThis.__zod_globalConfig = { jitless: true };
   // styles.css), as it will stand once the app has drawn it. By the address
   // alone, as the route tree places each page (routes/; checked by
   // src/outline/frameless.test.ts): the sign-in, the setup and the wait,
-  // a guest's page, a chat link, the interviews' page and anything under
-  // it (its own route tree, src/interview-routes.tsx), an App's own full
-  // page and its draft.
+  // the admin's interviews alone in the setup's frame, a guest's page, a
+  // chat link, the interviews' page and anything under it (its own route
+  // tree, src/interview-routes.tsx), an App's own full page and its draft.
   if (
-    /^\/(?:sign-in|setup|waiting|guest|chat-link)$|^\/interviews(?:\/|$)|^\/apps\/[^/]+\/(?:full|draft)(?:\/|$)/u.test(
+    /^\/(?:sign-in|setup|waiting|guest|chat-link|onboarding\/interviews)$|^\/interviews(?:\/|$)|^\/apps\/[^/]+\/(?:full|draft)(?:\/|$)/u.test(
       path
     )
   ) {

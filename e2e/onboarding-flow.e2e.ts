@@ -135,8 +135,9 @@ test("an admin waiting for Grasp's go follows the interviews on their page alone
   page,
 }) => {
   const admin = await signInConfiguredAdmin();
+  // The interviews go by the staff list: who's who comes before them.
   const flow: OnboardingFlow = {
-    ...flowWithOnly(["welcome", "interviews"]),
+    ...flowWithOnly(["welcome", "company", "interviews"]),
     opens: "go",
   };
   // Everything it changes on the shared stack inside the try, so the
