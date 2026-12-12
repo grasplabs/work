@@ -294,31 +294,61 @@ export const approveAgreed = async (
 };
 
 /**
- * A fresh onboarding running since yesterday, with one person (`name`) in
- * one team (`team`, no lead) whose interview went out, opened signed in as
- * them, and who agreed to take part unless `participating` is false: their
+ * A fresh onboarding running since yesterday, with one person (`name`,
+ * `title`) in one team (`team`, which they lead when `leads`, with
+ * `colleagues` in it) whose interview went out, opened signed in as them,
+ * and who agreed to take part unless `participating` is false: their
  * interview as the page holds it (`link`), and who they are.
  */
 export const openedFor = async ({
   participating = true,
   name = "Oli Olsen",
   team = "Ops",
+  title = "",
+  leads = false,
+  colleagues = [],
+}: {
+  participating?: boolean;
+  name?: string;
+  team?: string;
+  title?: string;
+  leads?: boolean;
+  colleagues?: readonly { name: string; title: string }[];
 } = {}) => {
   const store = onboardingStore(env);
   const person = `oli-${unique()}`;
   // An address of their own, holding nothing of their id on the list.
   const email = `person-${unique()}@acme.test`;
   const roster: Roster = {
-    teams: [{ id: "ops", name: team, lead: null, does: "", off: false }],
+    teams: [
+      {
+        id: "ops",
+        name: team,
+        lead: leads ? person : null,
+        does: "",
+        off: false,
+      },
+    ],
     people: [
       {
         id: person,
         name,
         team: "ops",
         email,
-        title: "",
+        title,
         away: false,
       },
+      ...colleagues.map((colleague) => {
+        const id = `colleague-${unique()}`;
+        return {
+          id,
+          name: colleague.name,
+          team: "ops",
+          email: `${id}@acme.test`,
+          title: colleague.title,
+          away: false,
+        };
+      }),
     ],
   };
   const by = { type: "system" } as const;

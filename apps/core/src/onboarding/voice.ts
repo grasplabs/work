@@ -69,8 +69,18 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   length, which the agent caps. Its prompt, voice and flow are its
 //   dashboard's alone. What core knows of the person goes as a contextual update
 //   (`agentContextOf`), worded as what is known of them, never as an
-//   instruction; what others set (names, teams, the company, the work
-//   the team's map has them on) goes in quotes, on one line and cut short.
+//   instruction; what others set (names, job titles, teams, the company,
+//   the work the team's map has them on, what the team told of it) goes
+//   in quotes, on one line and cut short.
+// - Tell the person what they may not read. What the agent is told goes
+//   through their page, where they can read every word, and a page they
+//   changed can tell it anything else: it is a hint about their own
+//   interview, never something core relies on. So it holds only what is
+//   theirs to read: who they are and their team as the admin set them, a
+//   lead's own team, and what the team told of their work once two
+//   others did (told-work.ts), which every member reads in the Brain.
+//   What the kickoff brought, what staff said to leave alone and the
+//   documents (the store's `known`) never go this way.
 //
 // Its audio goes between the browser and ElevenLabs, never through
 // connect: a Worker can't relay a live call. That exception to "every
@@ -123,6 +133,12 @@ const conversationsRoom =
 
 /** The most of a name or label the agent is told, as it is told it (`quoted`). */
 const quotedMax = 80;
+
+/** The most of a line of what the team told, or of what they said is their own work. */
+const toldMax = 160;
+
+/** The most of a lead's team the agent is told by name: enough to ask who takes care of what. */
+const membersMost = 12;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -254,12 +270,12 @@ const notHeld = {
  * it: data in quotes, on one line and cut short, never words that read as
  * its own.
  */
-const quoted = (text: string): string =>
+const quoted = (text: string, most = quotedMax): string =>
   `"${text
     .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu, " ")
     .replaceAll(/\s+/gu, " ")
     .trim()
-    .slice(0, quotedMax)
+    .slice(0, most)
     .trim()}"`;
 
 /**
@@ -277,12 +293,22 @@ const agentContextOf = (
   before: readonly { from: "person" | "stephen"; text: string }[]
 ): string => {
   const team = context.team.trim();
+  const title = context.title.trim();
   const work = context.work.trim();
+  const instead = context.instead.trim();
+  // An erased member counts, with no name to give (`eraseEntries`).
+  const named = context.members.filter(({ name }) => name.trim() !== "");
   return [
     context.kind === "lead"
       ? "This is an interview with a team lead about the work of their whole team."
       : "This is an interview with an employee about their own work.",
     `Their name: ${quoted(context.name)}`,
+    // As the admin typed it, which can be old or only roughly right.
+    ...(title === ""
+      ? []
+      : [
+          `Their job title as the admin entered it, not checked with them: ${quoted(title)}`,
+        ]),
     ...(team === ""
       ? []
       : [
@@ -290,6 +316,23 @@ const agentContextOf = (
             ? `The team they lead: ${quoted(team)}`
             : `Their team: ${quoted(team)}`,
         ]),
+    ...(context.kind === "lead"
+      ? [
+          `People in the team besides them: ${context.members.length}.`,
+          ...(named.length === 0
+            ? []
+            : [
+                `By name and job as the admin entered them: ${named
+                  .slice(0, membersMost)
+                  .map(({ name, title: job }) =>
+                    job.trim() === ""
+                      ? quoted(name)
+                      : `${quoted(name)} (${quoted(job)})`
+                  )
+                  .join("; ")}`,
+              ]),
+        ]
+      : []),
     ...(company === "" ? [] : [`Their company: ${quoted(company)}`]),
     `They chose to talk in ${NAMED[asked.locale]}.`,
     // Written down in the language spoken, whatever the agent's prompt is in: two interviews had
@@ -303,6 +346,23 @@ const agentContextOf = (
           `The work their team's map has them on, which nobody checked with them yet: ${quoted(work)}`,
         ]
       : []),
+    ...(instead === ""
+      ? []
+      : [
+          `They said earlier the work on the map is not theirs. Their own work, as they said it: ${quoted(instead, toldMax)}`,
+        ]),
+    // Only once two others told how it goes (told-work.ts): what the team says, never one person's,
+    // so he asks to check it and skips nothing on its word. What nobody told yet goes with it under
+    // the same rule: on one colleague's interview alone, it would say what that one left out.
+    ...(context.told.length === 0
+      ? []
+      : [
+          "How colleagues in the team described this work, never who said what, not checked with them yet:",
+          ...context.told.map((line) => `- ${quoted(line, toldMax)}`),
+          ...(context.open.length === 0
+            ? []
+            : [`Nobody in the team told yet: ${context.open.join("; ")}.`]),
+        ]),
     ...(asked.facts.length === 0
       ? []
       : [
