@@ -214,9 +214,9 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   its fixture's principal, whose role nothing changes.
 // - An effect repeated. A model's and an action's
 //   call goes out at most once per step, whatever its attempts
-//   (`SentCalls`, marked sent just before it leaves, after every check of
+//   (`RunModelCalls`, marked sent just before it leaves, after every check of
 //   its own, in the run's object, whose output gate holds the call until
-//   the mark is durable (run-object.ts, `sentCallsIn`), so no later
+//   the mark is durable (run-object.ts, `modelCallsIn`), so no later
 //   activation, an evicted one's successor included, sends it again; a
 //   later attempt fails as the one that sent it did, and one that
 //   provably billed nothing may be sent again); a connector's is keyed in
@@ -481,23 +481,16 @@ export interface HostedResourceRun {
 }
 
 /**
- * The model calls a run made (GRA-700), kept with the run (run-object.ts,
- * `modelCallsIn`): a failed attempt records none, so its calls can't be
- * counted from records on a replay. Each is kept, by its call's key,
- * before it goes out.
+ * One send per logical step, owned by the attempt that sent it. Only
+ * that attempt may record its failure or return an unbilled request.
  */
 export interface RunModelCalls {
-  /** How many were kept. */
   count: () => number;
-  /** Keeps one, with its call's key: each time it is kept, as made. */
-  keep: (key: string) => void;
-  /** Gives back the one kept with `key`: its call provably billed nothing. */
-  release: (key: string) => void;
+  sent: (key: string) => { failure: StepError | undefined } | undefined;
+  keep: (key: string, lease: string) => void;
+  keepFailure: (key: string, lease: string, error: StepError) => void;
+  release: (key: string, lease: string) => void;
 }
-
-/** The key `attempt`'s model call is kept under (`RunModelCalls`). */
-const modelCallKeyOf = (effect: Effect, attempt: StepAttempt): string =>
-  `${effect.key}:${attempt.number}:${attempt.generation}`;
 
 /**
  * The most a call's arguments may take as JSON: two of what a step records
@@ -571,30 +564,8 @@ export interface HostedSealedRun extends HostedRun {
   readonly maxSleepMs?: number;
 }
 
-/**
- * The attempts of a run's steps whose call is tried once that sent it, by
- * the engine's key of the step and the attempt's number, and what each
- * such attempt failed with: kept with the run, written before the call
- * leaves (run-object storage commits before outgoing I/O), so an attempt
- * that died before it sent anything, in its admission say, leaves none.
- */
-export interface SentCalls {
-  /** Marks that attempt `attempt` of step `key` sent its call. */
-  markSent: (key: string, attempt: number) => void;
-  /** Takes the mark back: the call provably billed nothing. */
-  unmarkSent: (key: string, attempt: number) => void;
-  /** Whether that attempt sent its call. */
-  sent: (key: string, attempt: number) => boolean;
-  /** Keeps what an attempt that sent its call failed with. */
-  keepFailure: (key: string, attempt: number, error: StepError) => void;
-  /** What that attempt failed with, if it was kept. */
-  failureOf: (key: string, attempt: number) => StepError | undefined;
-}
-
-/** What a sealed run's kind keeps with the run, across its activations. */
+/** What a sealed run keeps across its activations. */
 export interface SealedRunMemory {
-  /** Its tried-once calls that went out (`SentCalls`). */
-  sentCalls: SentCalls;
   /** The model calls it made. */
   modelCalls: RunModelCalls;
 }
@@ -783,11 +754,6 @@ const callTemplateOf = (call: SealedCall): CallTemplate | undefined => {
     }
   }
 };
-
-/** The calls whose step makes them once only (spec 13.7): a model request. */
-const triedOnceCalls: ReadonlySet<SealedCall["name"]> = new Set([
-  "grasp.model",
-]);
 
 /**
  * What a tried-once call's attempt fails with when an earlier attempt sent
@@ -2760,28 +2726,19 @@ class SealedRun implements SealedRunKind {
    * later attempt of its step fails with it.
    */
   attemptFailed(attempt: StepAttempt, error: StepError): void {
-    const calls = this.#memory.sentCalls;
-    if (calls.sent(attempt.key, attempt.number)) {
-      calls.keepFailure(attempt.key, attempt.number, error);
-    }
+    this.#memory.modelCalls.keepFailure(
+      stepIdempotencyKey(this.run.runId, attempt.step),
+      attempt.leaseId,
+      error
+    );
   }
 
-  /**
-   * Refuses `attempt` of a step whose call is tried once when an earlier
-   * attempt of it sent it (`SentCalls`). It fails as the one that sent it
-   * did, for good (`StepAttempt.final`): its step isn't tried again,
-   * whatever its code, which a retryable one's would otherwise be.
-   */
-  #requireNoneSent(attempt: StepAttempt): void {
-    const marks = this.#memory.sentCalls;
-    for (let earlier = 1; earlier < attempt.number; earlier += 1) {
-      if (marks.sent(attempt.key, earlier)) {
-        const error = triedBefore(
-          marks.failureOf(attempt.key, earlier) ?? leftOpen
-        );
-        attempt.final = error;
-        throw error;
-      }
+  #requireNoneSent(attempt: StepAttempt, key: string): void {
+    const sent = this.#memory.modelCalls.sent(key);
+    if (sent) {
+      const error = triedBefore(sent.failure ?? leftOpen);
+      attempt.final = error;
+      throw error;
     }
   }
 
@@ -2879,17 +2836,25 @@ class SealedRun implements SealedRunKind {
       }
       // Before its audit: a call refused as tried leaves no evidence of one
       // that went out.
-      if (triedOnceCalls.has(template.call.name)) {
-        this.#requireNoneSent(attempt);
+      const key = stepIdempotencyKey(this.run.runId, attempt.step);
+      if (template.call.name === "grasp.model") {
+        this.#requireNoneSent(attempt, key);
       }
       await this.#auditCall(attempt, template, args.value);
-      return await this.#made(
+      return await this.#sent(
         attempt,
         admission,
         task,
-        template,
+        template.call,
         value,
-        sensitive
+        sensitive,
+        {
+          key,
+          deadline: attempt.deadline,
+          requireHolds: () => {
+            this.#requireHolds(attempt);
+          },
+        }
       );
     });
   }
@@ -2927,64 +2892,7 @@ class SealedRun implements SealedRunKind {
     ]);
   }
 
-  /**
-   * `attempt`'s call of task `task`, its arguments matched (`value`, with
-   * the sensitive values put in): made as a resource run's call is.
-   */
-  async #made(
-    attempt: StepAttempt,
-    admission: AttemptAdmission,
-    task: SealedTask,
-    { call }: CallTemplate,
-    value: Json,
-    sensitive: Json[]
-  ): Promise<Json> {
-    const marks = this.#memory.sentCalls;
-    const once = triedOnceCalls.has(call.name);
-    const effect: Effect = {
-      key: stepIdempotencyKey(this.run.runId, attempt.step),
-      deadline: attempt.deadline,
-      requireHolds: () => {
-        this.#requireHolds(attempt);
-      },
-      // Marked as it goes out, every check of its own passed: from then on
-      // no later attempt of the step sends it again.
-      ...(once
-        ? {
-            sending: () => {
-              marks.markSent(attempt.key, attempt.number);
-            },
-          }
-        : {}),
-    };
-    try {
-      return await this.#sent(
-        attempt,
-        admission,
-        task,
-        call,
-        value,
-        sensitive,
-        effect
-      );
-    } catch (error) {
-      // Provably billed nothing: a later attempt may ask again, its model
-      // call given back, so a run waiting on its key never runs out of
-      // them. Any other failure is kept as the attempt's own
-      // (`attemptFailed`).
-      if (
-        once &&
-        call.name === "grasp.model" &&
-        unbilledAiWaitOf(error) !== undefined
-      ) {
-        marks.unmarkSent(attempt.key, attempt.number);
-        this.#memory.modelCalls.release(modelCallKeyOf(effect, attempt));
-      }
-      throw error;
-    }
-  }
-
-  /** `#made`'s work: the call, as a resource run's is made. */
+  /** Makes the matched call with its sensitive values put in. */
   async #sent(
     attempt: StepAttempt,
     admission: AttemptAdmission,
@@ -3022,7 +2930,6 @@ class SealedRun implements SealedRunKind {
       }
       case "grasp.model": {
         const parts = modelArgumentsSchema.parse(value);
-        this.#reserveModelCall(modelCallKeyOf(effect, attempt));
         try {
           return await this.#madeOrServed(
             task,
@@ -3032,11 +2939,20 @@ class SealedRun implements SealedRunKind {
               ...parts,
               outputSchema: call.outputSchema,
             },
-            effect
+            {
+              ...effect,
+              sending: () => {
+                this.#requireNoneSent(attempt, effect.key);
+                this.#reserveModelCall(effect.key, attempt.leaseId);
+              },
+            }
           );
         } catch (error) {
           // Provably billed nothing: the step waits for its provider.
           attempt.aiTrouble = unbilledAiWaitOf(error);
+          if (attempt.aiTrouble !== undefined) {
+            this.#memory.modelCalls.release(effect.key, attempt.leaseId);
+          }
           throw error;
         }
       }
@@ -3108,7 +3024,7 @@ class SealedRun implements SealedRunKind {
       return await makeCall(this.#env, calling, task.id, built, effect);
     }
     // Tried once as a real call is: `fixtureCall` marks it as it goes out
-    // (`SentCalls`), so no later attempt of its step sends it again.
+    // (`RunModelCalls`), so no later attempt of its step sends it again.
     return await fixtureCall(
       this.#env,
       fixtureRunOf(this.run),
@@ -3123,14 +3039,14 @@ class SealedRun implements SealedRunKind {
    * nothing awaited between the check and the count: `workflow.model_call_limit`
    * once none is left.
    */
-  #reserveModelCall(key: string): void {
+  #reserveModelCall(key: string, lease: string): void {
     const { maxModelCalls } = this.run;
     if (this.#memory.modelCalls.count() >= maxModelCalls) {
       throw workflowResourceErrors.create("workflow.model_call_limit", {
         limit: maxModelCalls,
       });
     }
-    this.#memory.modelCalls.keep(key);
+    this.#memory.modelCalls.keep(key, lease);
   }
 }
 

@@ -1083,8 +1083,8 @@ const open = async (
     // The caller's last word, with nothing awaited after it before the
     // request is sent: refused or cancelled, it is never sent.
     await route.reauthorize?.();
-    route.beforeSend?.();
     signal.throwIfAborted();
+    route.beforeSend?.();
     const id = crypto.randomUUID();
     response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
     let answered;

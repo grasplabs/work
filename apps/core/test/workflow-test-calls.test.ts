@@ -532,7 +532,16 @@ describe("a workflow test's model calls", { timeout: 180_000 }, () => {
     const again = { ...summarize, id: "again" };
     const app = await requestsApp(
       {
-        steps: [summarize, again, hold("1 second")],
+        steps: [
+          summarize,
+          {
+            id: "rows",
+            type: "forEach",
+            items: { $expr: "[1, 2]" },
+            do: [again],
+          },
+          hold("1 second"),
+        ],
         status: line,
       },
       { models: { ai: { line: "Hello" } } }
@@ -559,7 +568,7 @@ describe("a workflow test's model calls", { timeout: 180_000 }, () => {
       asked: provider.requests.length,
     }).toStrictEqual({
       ended: { status: "completed", result: { status: "Hello" } },
-      counts: { summarize: 1, again: 1, hold: 0, none: 0 },
+      counts: { summarize: 1, again: 2, hold: 0, none: 0 },
       invalid: "contract.invalid_args",
       asked: 0,
     });

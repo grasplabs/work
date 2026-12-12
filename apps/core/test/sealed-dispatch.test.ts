@@ -26,15 +26,14 @@ import {
   sealedActivationOf,
 } from "../src/workflows/resource-runs.ts";
 import type { HostedActivation } from "../src/workflows/resource-runs.ts";
-import type { StepError } from "../src/workflows/sealed-isolate.ts";
 import { sealedRunModules } from "../src/workflows/sealed-run.ts";
-import type { SealedRunMemory } from "../src/workflows/sealed-run.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { engineOfTest } from "./run-host.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
+import { memoryOfTest } from "./sealed-run-harness.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -152,42 +151,6 @@ const organizationsOf = async (runId: string) => {
       ({ action, detail }) =>
         action === "workflow.decision.asked" && detail?.run === runId
     ).length,
-  };
-};
-
-/** Memory of a run's tried-once calls and model calls, this test's own. */
-const memoryOfTest = (): Required<
-  Pick<SealedRunMemory, "sentCalls" | "modelCalls">
-> => {
-  const sent = new Set<string>();
-  const failures = new Map<string, StepError>();
-  const models: string[] = [];
-  return {
-    sentCalls: {
-      markSent: (key, attempt) => {
-        sent.add(`${attempt}:${key}`);
-      },
-      unmarkSent: (key, attempt) => {
-        sent.delete(`${attempt}:${key}`);
-      },
-      sent: (key, attempt) => sent.has(`${attempt}:${key}`),
-      keepFailure: (key, attempt, error) => {
-        failures.set(`${attempt}:${key}`, error);
-      },
-      failureOf: (key, attempt) => failures.get(`${attempt}:${key}`),
-    },
-    modelCalls: {
-      count: () => models.length,
-      keep: (key) => {
-        models.push(key);
-      },
-      release: (key) => {
-        const at = models.indexOf(key);
-        if (at !== -1) {
-          models.splice(at, 1);
-        }
-      },
-    },
   };
 };
 

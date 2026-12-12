@@ -40,11 +40,10 @@ import {
   sealedRunFrom,
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
-import type { SealedRunMemory } from "../src/workflows/sealed-run.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
-import { moduleOf } from "./sealed-run-harness.ts";
+import { memoryOfTest, moduleOf } from "./sealed-run-harness.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -219,17 +218,6 @@ const rowsOf = async (runId: string) => {
     .all();
   return results;
 };
-
-const memoryOfTest = (): SealedRunMemory => ({
-  sentCalls: {
-    markSent: () => {},
-    unmarkSent: () => {},
-    sent: () => false,
-    keepFailure: () => {},
-    failureOf: () => {},
-  },
-  modelCalls: { count: () => 0, keep: () => {}, release: () => {} },
-});
 
 /** A module of the test's own whose run answers the `inbox` it read. */
 const readsInbox = moduleOf("return { ...engine.inbox };");

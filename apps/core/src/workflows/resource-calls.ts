@@ -815,8 +815,13 @@ const callModel = async (
         }
       },
       beforeSend: () => {
-        effect.requireHolds();
-        effect.sending?.();
+        try {
+          effect.requireHolds();
+          effect.sending?.();
+        } catch (error) {
+          refused.by = error;
+          throw error;
+        }
       },
       // One request per call, so the run's limit of model calls
       // (`maxModelCalls`, sealed-run.ts) bounds its requests: an answer
@@ -878,7 +883,7 @@ const candidateAnswer = async (
   run: CallingRun,
   bindings: ReadonlyMap<string, CandidateBinding>,
   call: BuiltCall,
-  key: string
+  effect: Effect
 ): Promise<Json> => {
   // An App call goes through no binding: its answer is the start's under
   // the call's own key (app-calls.ts, `appCallKey`), checked against what
@@ -917,10 +922,12 @@ const candidateAnswer = async (
         return requireShape(shape.output, answer, "output");
       }
       asFileRead(shape, call.arguments);
-      return await candidateKept(shape, answer, key);
+      return await candidateKept(shape, answer, effect.key);
     }
     case "grasp.model": {
       requireModelRequest(call);
+      effect.requireHolds();
+      effect.sending?.();
       return requireShape(JSON.stringify(call.outputSchema), answer, "output");
     }
     case "grasp.brain": {
@@ -1105,7 +1112,7 @@ export const makeCall = async (
   // binding, authority or receipt is looked at, so nothing of it can
   // reach connect, a model, an App, a store or the Brain.
   if (run.candidate !== undefined) {
-    return await candidateAnswer(env, run, run.candidate, call, effect.key);
+    return await candidateAnswer(env, run, run.candidate, call, effect);
   }
   // A run an App's test started never comes here: its host answers its
   // model calls from its test (fixture-calls.ts) and refuses the rest.

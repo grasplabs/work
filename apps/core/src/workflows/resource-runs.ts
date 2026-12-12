@@ -106,7 +106,6 @@ import type {
   HostedResourceRun,
   HostedSealedRun,
   SealedRunKind,
-  SentCalls,
 } from "./sealed-run.ts";
 import { snapshotOf } from "./state-snapshots.ts";
 
@@ -832,8 +831,6 @@ export interface ResourceRunMemory {
   leaseOf: (key: string, attempt: number) => AttemptLease | undefined;
   /** The model calls it made (`RunModelCalls`). */
   modelCalls?: RunModelCalls;
-  /** A sealed build's calls tried once that went out (sealed-run.ts). */
-  sentCalls?: SentCalls;
   /**
    * Keeps the task whose step's failure the run ends with, as the run's
    * host names it (`SealedRunKind.endingTask`), before it ends.
@@ -1093,8 +1090,8 @@ export const sealedActivation = async (
   modules: () => Record<string, string>
 ): Promise<unknown> => {
   const { runId } = run;
-  const { sentCalls, modelCalls } = memory;
-  if (sentCalls === undefined || modelCalls === undefined) {
+  const { modelCalls } = memory;
+  if (modelCalls === undefined) {
     throw new Error(`Run ${runId} has no object to keep its calls with`);
   }
   const calls: AttemptCall[] = [];
@@ -1104,7 +1101,7 @@ export const sealedActivation = async (
     env,
     engineStep,
     (controls) => {
-      kind = sealedRun(env, run, { sentCalls, modelCalls })(controls);
+      kind = sealedRun(env, run, { modelCalls })(controls);
       return kind;
     },
     {

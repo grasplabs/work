@@ -6,7 +6,7 @@ import {
   cancelRepairAfterMs,
   repairResourceTerminations,
 } from "../src/workflows/resource-runs.ts";
-import { sentCallsIn } from "../src/workflows/run-object.ts";
+import { modelCallsIn } from "../src/workflows/run-object.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -90,22 +90,17 @@ describe("an independent workflow's run object", { timeout: 60_000 }, () => {
     await sleeping(run, "hold:task");
 
     const kept = await runInDurableObject(runObject(run), (_object, state) => {
-      const marks = sentCallsIn(state.storage.sql);
-      marks.markSent("key:greet", 1);
-      marks.keepFailure("key:greet", 2, {
-        name: "Error",
-        message: "The provider refused it.",
-        code: "model.unavailable",
-      });
-      // A mark and a failure of one attempt both stay.
-      marks.markSent("key:greet", 3);
-      marks.keepFailure("key:greet", 3, { name: "Error", message: "Late" });
+      const marks = modelCallsIn(state.storage.sql);
+      marks.keep("greet", "first");
+      marks.release("greet", "first");
+      marks.keep("greet", "second");
+      marks.keepFailure("greet", "second", { name: "Error", message: "Late" });
+      marks.release("greet", "first");
+      marks.keepFailure("greet", "first", { name: "Error", message: "Stale" });
       return {
-        sent: [1, 2, 3, 4].map((attempt) => marks.sent("key:greet", attempt)),
-        failures: [1, 2, 3].map((attempt) =>
-          marks.failureOf("key:greet", attempt)
-        ),
-        otherStep: marks.sent("key:other", 1),
+        count: marks.count(),
+        sent: marks.sent("greet"),
+        otherStep: marks.sent("other"),
       };
     });
     await builder.api.workflowResources.terminateRun(id, run);
@@ -119,27 +114,19 @@ describe("an independent workflow's run object", { timeout: 60_000 }, () => {
     const afterPurge = await runInDurableObject(
       runObject(run),
       (_object, state) => {
-        const marks = sentCallsIn(state.storage.sql);
-        marks.markSent("key:greet", 1);
-        return marks.sent("key:greet", 1);
+        const marks = modelCallsIn(state.storage.sql);
+        marks.keep("greet", "third");
+        return marks.count();
       }
     );
 
     expect({ kept, afterPurge, left: await leftIn(run) }).toStrictEqual({
       kept: {
-        sent: [true, false, true, false],
-        failures: [
-          undefined,
-          {
-            name: "Error",
-            message: "The provider refused it.",
-            code: "model.unavailable",
-          },
-          { name: "Error", message: "Late" },
-        ],
-        otherStep: false,
+        count: 1,
+        sent: { failure: { name: "Error", message: "Late" } },
+        otherStep: undefined,
       },
-      afterPurge: false,
+      afterPurge: 0,
       left: { tables: ["tombstones"], kv: 0 },
     });
   });
