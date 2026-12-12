@@ -59,7 +59,7 @@ const isKind = (value: string): value is Kind =>
 /** What the workflow lacks for a step of a kind to pass, if anything (`lackFor`). */
 export type LackOf = (
   choice: ActionChoice
-) => "ai" | "decisions" | "events" | null;
+) => "model" | "decisions" | "events" | null;
 
 /** The list's commands, in their groups. */
 const usePickerItems = (
@@ -68,7 +68,7 @@ const usePickerItems = (
 ): CommandItems => {
   const { t } = useLingui();
   const lacks = {
-    ai: t`Ask Grasp in the chat to give this workflow AI first.`,
+    model: t`Ask Grasp in the chat to give this workflow AI first.`,
     decisions: t`Ask Grasp in the chat to set up who decides first.`,
     events: t`Ask Grasp in the chat to set up an event first.`,
   };

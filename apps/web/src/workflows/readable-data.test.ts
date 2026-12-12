@@ -11,7 +11,7 @@ import { insertAt, keyFor, readablesAt, withEntry } from "./readable-data.ts";
 // its own in a JSON object.
 
 const source = JSON.stringify({
-  $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
+  $schema: "https://joingrasp.app/schemas/workflow.v1.json",
   args: {
     kind: "object",
     fields: { customer: { kind: "string" }, "e-mail": { kind: "string" } },

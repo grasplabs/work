@@ -6,7 +6,7 @@ import {
   stepListPaths,
 } from "@grasp-os/workflow-schema/format";
 
-// Edits a builder makes on the canvas to a draft's grasp-workflow/2 text:
+// Edits a builder makes on the canvas to a draft's workflow/1 text:
 // a step inserted into a list of steps, changed, duplicated or deleted.
 // Pure: each takes the draft's text and answers the next text, which the
 // draft saves as its next revision (`workflowResources.edit`), checked like
@@ -768,7 +768,7 @@ export const stepIdsWithin = (source: string, id: string): string[] => {
       );
 };
 
-/** What the action picker offers: a kind of step, or a call of a permission's member. */
+/** What the action picker offers: a kind of step, or a call of a binding's member. */
 export type ActionChoice =
   | {
       readonly kind:
@@ -793,13 +793,13 @@ export type ActionChoice =
       readonly path: string;
     };
 
-/** The first alias `document` declares permissions of `kind` under. */
+/** The first alias `document` binds of `kind`. */
 const firstAlias = (
   document: JsonRecord,
   kind: "decisions" | "events"
 ): string => {
-  const permissions = own(document, "permissions");
-  const held = isRecord(permissions) ? own(permissions, kind) : undefined;
+  const bindings = own(document, "bindings");
+  const held = isRecord(bindings) ? own(bindings, kind) : undefined;
   return isRecord(held) ? (Object.keys(held)[0] ?? "") : "";
 };
 
@@ -822,24 +822,24 @@ const eventTypeOf = (
 
 /**
  * What `source`'s workflow lacks for a step of `choice` to pass: the
- * workflow's model (`ai`), or a decision or an event source it declares;
+ * workflow's model (`model`), or a decision or an event source it declares;
  * none when it has what the step needs.
  */
 export const lackFor = (
   source: string,
   choice: ActionChoice
-): "ai" | "decisions" | "events" | null => {
+): "model" | "decisions" | "events" | null => {
   let document: JsonRecord;
   try {
     document = documentOf(source);
   } catch {
     return null;
   }
-  const permissions = own(document, "permissions");
+  const bindings = own(document, "bindings");
   const held = (kind: string) =>
-    isRecord(permissions) && own(permissions, kind) !== undefined;
-  if (choice.kind === "generate" && !held("ai")) {
-    return "ai";
+    isRecord(bindings) && own(bindings, kind) !== undefined;
+  if (choice.kind === "generate" && !held("model")) {
+    return "model";
   }
   if (choice.kind === "decide" && firstAlias(document, "decisions") === "") {
     return "decisions";
@@ -946,7 +946,7 @@ export const insertAtOf = (source: string, anchor: InsertAnchor): InsertAt => {
 /**
  * The step `choice` makes in `source`'s workflow, to fill in on its panel:
  * a branch with both its ways, a loop with no steps, a catch with none.
- * Where the workflow declares a permission the step needs, the first.
+ * Where the workflow binds what the step needs, the first.
  */
 export const stepFor = (source: string, choice: ActionChoice): NewStep => {
   const document = documentOf(source);
@@ -1030,17 +1030,17 @@ export const stepFor = (source: string, choice: ActionChoice): NewStep => {
 /** A connection or an App the workflow may call, as the picker lists it. */
 export interface CallableMember {
   readonly choice: ActionChoice & { kind: "connection" | "app" };
-  /** The permission's title, else its alias. */
+  /** The binding's title, else its alias. */
   readonly holder: string;
   /** The action or function, as its path reads. */
   readonly member: string;
-  /** The permission's contract or App, which the catalog matches. */
+  /** The binding's contract or App, which the catalog matches. */
   readonly contract: string;
 }
 
 /**
- * What `source`'s workflow may call: each App function its permissions
- * list, and each action its steps already call of each connection.
+ * What `source`'s workflow may call: each App function its bindings
+ * list, and each action its steps already call of each connector.
  */
 export const callableMembers = (source: string): CallableMember[] => {
   let document: JsonRecord;
@@ -1049,22 +1049,22 @@ export const callableMembers = (source: string): CallableMember[] => {
   } catch {
     return [];
   }
-  const permissions = own(document, "permissions");
-  if (!isRecord(permissions)) {
+  const bindings = own(document, "bindings");
+  if (!isRecord(bindings)) {
     return [];
   }
   const members: CallableMember[] = [];
-  const connections = own(permissions, "connections");
-  if (isRecord(connections)) {
+  const connectors = own(bindings, "connectors");
+  if (isRecord(connectors)) {
     const steps = allSteps(document);
-    for (const [alias, permission] of Object.entries(connections)) {
+    for (const [alias, binding] of Object.entries(connectors)) {
       const title =
-        isRecord(permission) && typeof permission.title === "string"
-          ? permission.title
+        isRecord(binding) && typeof binding.title === "string"
+          ? binding.title
           : alias;
       const contract =
-        isRecord(permission) && typeof permission.contract === "string"
-          ? permission.contract
+        isRecord(binding) && typeof binding.contract === "string"
+          ? binding.contract
           : "";
       const actions = [
         ...new Set(
@@ -1085,15 +1085,14 @@ export const callableMembers = (source: string): CallableMember[] => {
       }
     }
   }
-  const apps = own(permissions, "apps");
+  const apps = own(bindings, "apps");
   if (isRecord(apps)) {
-    for (const [alias, permission] of Object.entries(apps)) {
-      if (!isRecord(permission) || !isRecord(permission.functions)) {
+    for (const [alias, binding] of Object.entries(apps)) {
+      if (!isRecord(binding) || !isRecord(binding.functions)) {
         continue;
       }
-      const title =
-        typeof permission.title === "string" ? permission.title : alias;
-      for (const [id, path] of Object.entries(permission.functions)) {
+      const title = typeof binding.title === "string" ? binding.title : alias;
+      for (const [id, path] of Object.entries(binding.functions)) {
         members.push({
           choice: {
             kind: "app",
@@ -1103,7 +1102,7 @@ export const callableMembers = (source: string): CallableMember[] => {
           },
           holder: title,
           member: typeof path === "string" ? path : id,
-          contract: typeof permission.app === "string" ? permission.app : "",
+          contract: typeof binding.app === "string" ? binding.app : "",
         });
       }
     }

@@ -233,10 +233,17 @@ const Caption = ({
  * Why the draft isn't the one its builders last saw: an older Grasp wrote
  * it, in a format this one no longer reads, so it starts from the live
  * version or an empty workflow (`outdated`). Shown whether it passes or
- * not, apart from `Caption`.
+ * not, apart from `Caption`; nothing for a draft this Grasp wrote.
  */
-const OutdatedNote = ({ outdated }: { outdated: WorkflowDraftOutdated }) => {
+const OutdatedNote = ({
+  outdated,
+}: {
+  outdated: WorkflowDraftOutdated | undefined;
+}) => {
   const { t } = useLingui();
+  if (outdated === undefined) {
+    return null;
+  }
   return (
     <p {...stylex.props(styles.caption)}>
       {outdated === "live"
@@ -704,9 +711,7 @@ export const WorkflowFlow = ({
   const { failure } = editing;
   return (
     <div ref={root} {...stylex.props(styles.flow)}>
-      {draft.outdated === undefined ? null : (
-        <OutdatedNote outdated={draft.outdated} />
-      )}
+      <OutdatedNote outdated={draft.outdated} />
       <ParserFailed failed={failed} />
       {failure === null ? null : (
         <FailureBanner

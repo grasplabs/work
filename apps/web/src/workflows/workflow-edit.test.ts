@@ -29,13 +29,13 @@ import {
 } from "./workflow-edit.ts";
 
 const workflow = {
-  $schema: "https://grasp.example/schemas/grasp-workflow/2.json",
+  $schema: "https://joingrasp.app/schemas/workflow.v1.json",
   args: { kind: "object", fields: {} },
   returns: { kind: "string" },
   result: { $expr: "summary.text" },
-  permissions: {
-    ai: { contract: "model@1" },
-    connections: {
+  bindings: {
+    model: { contract: "model@1" },
+    connectors: {
       crm: { contract: "crm.records@1", title: "Records" },
       mail: { contract: "mail.send@1" },
     },
@@ -227,7 +227,7 @@ describe("adding a step", () => {
     expect(Object.keys(documentOf(made.source))).toStrictEqual(
       Object.keys(workflow)
     );
-    expect(at(made.source, "permissions")).toStrictEqual(workflow.permissions);
+    expect(at(made.source, "bindings")).toStrictEqual(workflow.bindings);
   });
 
   it("refuses a list the step can't hold, and a step that isn't there", () => {
@@ -334,7 +334,7 @@ describe("deleteStep and referencingSteps", () => {
 
   it("refuses a pointer that names no step", () => {
     expect(() => deleteStep(source, "/steps/7")).toThrow(StepEditError);
-    expect(() => deleteStep(source, "/permissions")).toThrow(StepEditError);
+    expect(() => deleteStep(source, "/bindings")).toThrow(StepEditError);
     expect(() => deleteStep(source, "/steps/0/args")).toThrow(StepEditError);
   });
 
@@ -427,7 +427,7 @@ describe("the workflow's result", () => {
       keysOf(
         documentOf(updateTop(source, { result: undefined, returns: undefined }))
       )
-    ).toStrictEqual(["$schema", "args", "permissions", "steps"]);
+    ).toStrictEqual(["$schema", "args", "bindings", "steps"]);
   });
 });
 
@@ -569,7 +569,7 @@ describe("the picker's steps", () => {
     const bare = JSON.stringify({ $schema: "x", steps: [] });
     const waits = JSON.stringify({
       $schema: "x",
-      permissions: { events: { hook: { contract: "event@1" } } },
+      bindings: { events: { hook: { contract: "event@1" } } },
       steps: [
         {
           id: "hear",
@@ -587,7 +587,7 @@ describe("the picker's steps", () => {
         lackFor(waits, { kind }),
       ])
     ).toStrictEqual([
-      ["ai", null, "ai"],
+      ["model", null, "model"],
       ["decisions", null, "decisions"],
       ["events", "events", null],
       [null, null, null],
@@ -604,18 +604,18 @@ describe("the picker's steps", () => {
       type: "generate",
     });
     expect(stepRecordAt(source, "/steps/1/then")).toBeUndefined();
-    expect(stepRecordAt(source, "/permissions")).toBeUndefined();
+    expect(stepRecordAt(source, "/bindings")).toBeUndefined();
     expect(stepRecordAt("nope", "/steps/0")).toBeUndefined();
   });
 
   it("makes, of every kind, a step the format's own check passes", () => {
     const text = JSON.stringify({
-      $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
-      permissions: {
-        ai: { contract: "model@1" },
+      $schema: "https://joingrasp.app/schemas/workflow.v1.json",
+      bindings: {
+        model: { contract: "model@1" },
         decisions: { approve: { contract: "decision@1" } },
         events: { hook: { contract: "event@1" } },
-        connections: { crm: { contract: "crm@1" } },
+        connectors: { crm: { contract: "crm@1" } },
       },
       steps: [],
     });

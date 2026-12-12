@@ -55,7 +55,7 @@ const shown = async (page: ReactNode): Promise<void> => {
 };
 
 const workflow = JSON.stringify({
-  $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
+  $schema: "https://joingrasp.app/schemas/workflow.v1.json",
   args: { kind: "object", fields: { customer: { kind: "string" } } },
   returns: {
     kind: "object",

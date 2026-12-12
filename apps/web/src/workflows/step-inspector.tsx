@@ -2093,11 +2093,11 @@ export interface StepEdits {
   fieldReaders: (field: string) => readonly string[];
 }
 
-/** The model the workflow's AI steps use, as its permission names it. */
+/** The model the workflow's AI steps use, as its binding names it. */
 const modelOf = (source: string): string | undefined => {
   const document = recordOf(jsonOf(source)?.value);
-  const ai = recordOf(recordOf(document?.permissions)?.ai);
-  return typeof ai?.title === "string" ? ai.title : undefined;
+  const model = recordOf(recordOf(document?.bindings)?.model);
+  return typeof model?.title === "string" ? model.title : undefined;
 };
 
 /**
