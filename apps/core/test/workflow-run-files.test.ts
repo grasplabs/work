@@ -15,6 +15,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import {
   callFiles,
+  candidateFilesAnswer,
   keepFile,
   runFilesRemoved,
   sweepGraceMs,
@@ -379,6 +380,30 @@ const refOf = async (file: string, name: string, text: string) => ({
 });
 
 describe("a workflow run's own files", () => {
+  it("refuses unknown test actions and writes that cannot be text files", async () => {
+    const write = {
+      file: crypto.randomUUID(),
+      name: "a.txt",
+      type: "text/plain",
+      size: 1,
+      sha256: "0".repeat(64),
+    };
+    expect({
+      // @ts-expect-error A call outside the typed SDK.
+      unknown: await outcome(candidateFilesAnswer("constructor", {}, {})),
+      nul: await outcome(
+        candidateFilesAnswer(
+          "write",
+          { name: write.name, type: write.type, text: "a\0b" },
+          { write }
+        )
+      ),
+    }).toStrictEqual({
+      unknown: "workflow.call_invalid",
+      nul: "file.content_mismatch",
+    });
+  });
+
   it("write a file once however often its call is made again, storing a piece whose put failed by the same call again", async () => {
     const caller = callerOf();
     const writing = caller.next();

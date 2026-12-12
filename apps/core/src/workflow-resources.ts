@@ -133,6 +133,7 @@ import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 import { checkedDocument } from "./workflow-diagram.ts";
 import { workflowManifestFormat } from "./workflow-manifests.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
+import { requireFilesFixture } from "./workflows/run-files.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
@@ -2004,7 +2005,8 @@ export const candidateBuildOf = async (
   env: Env,
   by: Acting,
   workflow: LiveWorkflow,
-  definition: string
+  definition: string,
+  fixtures: Readonly<Record<string, { readonly result: unknown }>>
 ) => {
   const parsed = parsedJson(definition);
   const { checked, bindings } = await checkDefinition(
@@ -2013,6 +2015,15 @@ export const candidateBuildOf = async (
     definition,
     workflow.id,
     { parsed }
+  );
+  // Check even unvisited branches once for the whole test, before
+  // compiling. A missing answer fails only when its action is called.
+  await Promise.all(
+    bindings.map(async ({ alias, kind }) => {
+      if (kind === "files" && Object.hasOwn(fixtures, alias)) {
+        await requireFilesFixture(fixtures[alias]?.result);
+      }
+    })
   );
   const compiled = await compileWorkflow(env, checked, workflow.id);
   const { hash } = await workflowDefinitionText(checked.document);

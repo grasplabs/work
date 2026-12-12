@@ -162,7 +162,7 @@ const textRefSchema = fileRefSchema.safeExtend({
   size: z.int().min(0).max(runFileLimits.callBytes),
 });
 
-export const filesFixtureSchema = z
+const filesFixtureSchema = z
   .strictObject({
     read: z.strictObject({ file: textRefSchema, text: z.string() }),
     write: textRefSchema.safeExtend({
@@ -784,27 +784,81 @@ const parsed = <Schema extends z.ZodType>(
   return result.data;
 };
 
-/**
- * Refuses a files call whose arguments a real call would refuse
- * (`workflow.call_invalid`), touching nothing: for a test run, which
- * answers the call from its fixture and keeps no file.
- */
-export const candidateFilesAnswer = (
-  operation: FilesCallOperation,
-  args: Json,
-  fixture: Json
-): Json => {
-  // Only the operations' own keys: never one an object has of its own
-  // (`constructor`, say), whatever a caller's type said it was.
-  if (!Object.hasOwn(argumentSchemas, operation)) {
-    throw workflowResourceErrors.create("workflow.call_invalid");
+const validTextFile = (bytes: Uint8Array, type: RunFileType): boolean =>
+  isRunFileText(bytes) && runFileTypeOfBytes(bytes, type);
+
+/** Check supplied answers before starting, including the bytes a read describes. */
+export const requireFilesFixture = async (result: unknown): Promise<void> => {
+  const { read: answer } = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    filesFixtureSchema,
+    result
+  );
+  if (answer) {
+    const bytes = utf8.encode(answer.text);
+    if (
+      bytes.length !== answer.file.size ||
+      !answer.text.isWellFormed() ||
+      !validTextFile(bytes, answer.file.type) ||
+      (await sha256HexOfBytes(bytes)) !== answer.file.sha256
+    ) {
+      throw workflowResourceErrors.create("workflow.resource_invalid");
+    }
   }
-  parsed(argumentSchemas[operation], args);
-  const answer = parsed(filesFixtureSchema, fixture)[operation];
+};
+
+const writeFileOf = (args: Json) => {
+  const { name, type, text } = parsed(argumentSchemas.write, args);
+  return { name, type, bytes: utf8.encode(text) };
+};
+
+const requiredAnswer = <T>(answer: T | undefined): T => {
   if (answer === undefined) {
     throw workflowResourceErrors.create("workflow.candidate_unfixtured");
   }
   return answer;
+};
+
+/**
+ * Answer a test call without storage. A read uses the requested ID, a
+ * write takes only its ID from the fixture, and delete needs explicit null.
+ */
+export const candidateFilesAnswer = async (
+  operation: FilesCallOperation,
+  args: Json,
+  fixture: Json
+): Promise<Json> => {
+  const answers = parsed(filesFixtureSchema, fixture);
+  switch (operation) {
+    case "read": {
+      const { file } = parsed(argumentSchemas.read, args);
+      const answer = requiredAnswer(answers.read);
+      return { file: { ...answer.file, file }, text: answer.text };
+    }
+    case "write": {
+      const { name, type, bytes } = writeFileOf(args);
+      const { file } = requiredAnswer(answers.write);
+      if (!validTextFile(bytes, type)) {
+        throw fileErrors.create("file.content_mismatch");
+      }
+      return {
+        file,
+        name,
+        type,
+        size: bytes.length,
+        sha256: await sha256HexOfBytes(bytes),
+      };
+    }
+    case "list":
+    case "delete": {
+      parsed(argumentSchemas[operation], args);
+      return requiredAnswer(answers[operation]);
+    }
+    default: {
+      operation satisfies never;
+      throw workflowResourceErrors.create("workflow.call_invalid");
+    }
+  }
 };
 
 /**
@@ -897,12 +951,7 @@ export const callFiles = async (
       return await read(env, caller, parsed(argumentSchemas.read, args));
     }
     case "write": {
-      const { name, type, text } = parsed(argumentSchemas.write, args);
-      return await keepFile(env, caller, {
-        name,
-        type: runFileTypeSchema.parse(type),
-        bytes: utf8.encode(text),
-      });
+      return await keepFile(env, caller, writeFileOf(args));
     }
     case "list": {
       parsed(argumentSchemas.list, args);

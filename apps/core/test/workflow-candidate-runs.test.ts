@@ -1183,7 +1183,7 @@ describe("a draft's test run keeping and attaching run files", () => {
           type: "call",
           files: "runFiles",
           action: "write",
-          args: { name: "note.txt", type: "text/plain", text: "Hi" },
+          args: { name: "note.txt", type: "text/plain", text: "Hé" },
         },
         {
           id: "note",
@@ -1215,7 +1215,8 @@ describe("a draft's test run keeping and attaching run files", () => {
           ],
         },
       ],
-      status: 'note.file.name + " " + note.text',
+      status:
+        '(note.file.file === written.file ? "same" : "different") + " " + written.name + " " + written.type + " " + written.size + " " + written.sha256 + " " + note.text',
     });
     const start = async (result: unknown) =>
       await startCandidateRun(env, ada, workflow.id, {
@@ -1227,25 +1228,45 @@ describe("a draft's test run keeping and attaching run files", () => {
       file: crypto.randomUUID(),
       name: "note.txt",
       type: "text/plain",
-      size: 2,
-      sha256: await sha256Hex("Hi"),
+      size: 3,
+      sha256: await sha256Hex("Hé"),
     };
-    const answers = { write: file, read: { file, text: "Hi" }, delete: null };
+    const write = {
+      file: crypto.randomUUID(),
+      name: "other.csv",
+      type: "text/csv",
+      size: 1,
+      sha256: await sha256Hex("x"),
+    };
+    const answers = { write, read: { file, text: "Hé" }, delete: null };
     const invalid = await Promise.all(
       [
-        { read: { text: "Hi" } },
+        { read: { text: "Hé" } },
         { write: { ...file, type: "image/png" } },
         { list: [{ ...file, sha256: "wrong" }] },
         { delete: false },
+        { rename: null },
+        { read: { file: { ...file, size: 2 }, text: "Hé" } },
+        { read: { file: { ...file, sha256: write.sha256 }, text: "Hé" } },
+        {
+          read: {
+            file: { ...file, sha256: await sha256Hex("a\0b") },
+            text: "a\0b",
+          },
+        },
       ].map(async (result) => await outcome(start(result)))
     );
     const { runId } = await start({ ...answers, list: [] });
     const complete = endOf(await ended(ada, workflow.id, runId));
-    // Only the branch taken for a null delete result needs a list answer.
-    const missing = await start(answers);
+    // A null delete takes the branch that needs a list answer.
+    const withoutList = await start(answers);
+    const missingList = endOf(await ended(ada, workflow.id, withoutList.runId));
+    // An omitted delete must fail even though its only valid result is null.
+    const missing = await start({ write, read: answers.read, list: [] });
     expect({
       invalid,
       complete,
+      missingList,
       missing: endOf(await ended(ada, workflow.id, missing.runId)),
       files: await countOf(
         "SELECT count(*) AS n FROM workflow_run_files WHERE run_id = ?",
@@ -1253,8 +1274,12 @@ describe("a draft's test run keeping and attaching run files", () => {
       ),
       calls: await callsOf(runId),
     }).toStrictEqual({
-      invalid: Array.from({ length: 4 }, () => "workflow.resource_invalid"),
-      complete: { status: "completed", output: { status: "note.txt Hi" } },
+      invalid: Array.from({ length: 8 }, () => "workflow.resource_invalid"),
+      complete: {
+        status: "completed",
+        output: { status: `same note.txt text/plain 3 ${file.sha256} Hé` },
+      },
+      missingList: { status: "failed", code: "workflow.candidate_unfixtured" },
       missing: { status: "failed", code: "workflow.candidate_unfixtured" },
       files: 0,
       calls: [],
@@ -1311,7 +1336,7 @@ describe("a draft's test run keeping and attaching run files", () => {
         },
       ],
       status:
-        '(kept.file.file.length === 36 ? "id" : "no id") + " " + kept.file.name + " " + kept.file.size + " " + sent.messageId + " " + text.text',
+        '(text.file.file === kept.file.file ? "id" : "no id") + " " + kept.file.name + " " + kept.file.size + " " + sent.messageId + " " + text.text',
     });
     const csv = "a,b\n1,2\n";
     const run = async (
@@ -1343,9 +1368,10 @@ describe("a draft's test run keeping and attaching run files", () => {
           },
         },
       });
+      const end = endOf(await ended(ada, workflow.id, runId));
       const calls = await callsOf(runId);
       return {
-        end: endOf(await ended(ada, workflow.id, runId)),
+        end,
         calls: calls.length,
         files: await countOf(
           "SELECT count(*) AS n FROM workflow_run_files WHERE run_id = ?",

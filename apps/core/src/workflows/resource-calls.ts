@@ -947,7 +947,7 @@ const candidateAnswer = async (
     }
     case "grasp.files": {
       return boundedAnswer(
-        candidateFilesAnswer(call.operation, call.arguments, answer),
+        await candidateFilesAnswer(call.operation, call.arguments, answer),
         "output"
       );
     }

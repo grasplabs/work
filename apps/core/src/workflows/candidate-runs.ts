@@ -83,7 +83,6 @@ import {
   runActivation,
 } from "./resource-runs.ts";
 import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
-import { filesFixtureSchema } from "./run-files.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { HostedResourceRun } from "./sealed-run.ts";
 import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
@@ -377,19 +376,9 @@ export const startCandidateRun = async (
       env,
       by,
       workflow,
-      await draftText(env, workflow, revision)
+      await draftText(env, workflow, revision),
+      fixtures
     ));
-  // Check all supplied files answers before starting, even for branches
-  // this run may never take. A missing answer fails only if called.
-  for (const { alias, kind } of built.bindings) {
-    if (kind === "files" && Object.hasOwn(fixtures, alias)) {
-      workflowResourceErrors.parse(
-        "workflow.resource_invalid",
-        filesFixtureSchema,
-        fixtures[alias]?.result
-      );
-    }
-  }
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
   // What the workflow keeps between its runs that its builder may read
