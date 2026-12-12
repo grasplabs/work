@@ -334,6 +334,50 @@ describe("a turn from the model", () => {
     });
   });
 
+  it.each([
+    [
+      "I send the invoices, no, I do not send the invoices to finance.",
+      "I send the invoices to finance",
+    ],
+    [
+      "I send the invoices, actually, my colleagues send the invoices to finance.",
+      "I send the invoices to finance",
+    ],
+    [
+      "Ik mag de facturen versturen, ik mag niet de facturen versturen naar de klant.",
+      "Ik mag de facturen versturen naar de klant",
+    ],
+    [
+      "Ik zie facturen uit het, ik zie geen facturen uit het vorige jaar.",
+      "Ik zie facturen uit het vorige jaar",
+    ],
+    [
+      "Ich darf die Rechnungen schicken, ich darf nicht die Rechnungen schicken, die noch offen sind.",
+      "Ich darf die Rechnungen schicken, die noch offen sind",
+    ],
+    [
+      "Ich sehe Rechnungen aus dem, ich sehe keine Rechnungen aus dem Vorjahr.",
+      "Ich sehe Rechnungen aus dem Vorjahr",
+    ],
+    [
+      "Yo envío las facturas, no envío las facturas a contabilidad.",
+      "Yo envío las facturas a contabilidad",
+    ],
+    [
+      "Je dois envoyer les factures, je ne dois pas envoyer les factures au client.",
+      "Je dois envoyer les factures au client",
+    ],
+  ])("keeps the correction in a spoken answer: %s", (text, quote) => {
+    const { turn, left } = checkedTurn(
+      { say: "Then?", facts: [stepFrom(quote), stepFrom(text)] },
+      { ...context, answers: [{ text }] }
+    );
+    expect({
+      kept: turn.facts.map((fact) => fact.quote),
+      refused: left.map(({ why }) => why),
+    }).toStrictEqual({ kept: [text], refused: ["notSaid"] });
+  });
+
   it("says what it leaves out, and why, one reason each", () => {
     const { turn, left } = checkedTurn(
       {

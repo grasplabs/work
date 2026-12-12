@@ -300,6 +300,12 @@ const heardIn = (answer: string, quote: string): boolean => {
 const restartWords = 3;
 /** The most words from where they broke off to where they picked up again. */
 const restartGapMost = 16;
+// Between two runs of the same words, allow only a pause to find a word.
+// A correction can change the speaker, the amount or the whole meaning,
+// even without a word like "not". Unknown phrases stay in the quote.
+const hesitation =
+  /^(?:how do you (?:call|say) (?:it|that)|(?:ja )?hoe (?:zeg|noem) je (?:dat|het)|wie (?:sagt|nennt) man das|cómo se (?:dice|llama)|comment (?:dire|on dit))$/u;
+
 /** How many times one quote may leave out where someone broke off. */
 const restartsMost = 2;
 
@@ -309,9 +315,8 @@ const restartsMost = 2;
  * do you say it, of the definitions of the apps", and the model quotes
  * "the definitions of the apps". Every word of the quote stands in the
  * answer, in order, and a stretch of the answer is skipped only where
- * they picked up again by saying the same three words once more
- * (`restartWords`): a word that changes the meaning ("not", "never") is no
- * restart, as nothing before it is said again after it. One conversation
+ * they picked up again by saying at least the same three words once more
+ * (`restartWords`), directly or after a hesitation. One conversation
  * spent a minute on one such quote, left out 78 times (2026-12-11).
  */
 const restartedIn = (answer: string, quote: string): boolean => {
@@ -320,13 +325,22 @@ const restartedIn = (answer: string, quote: string): boolean => {
   if (wanted.join("").length < 3) {
     return false;
   }
-  const sameBefore = (from: number, to: number): boolean => {
-    for (let back = 1; back <= restartWords; back += 1) {
-      if (from - back < 0 || said[from - back] !== said[to - back]) {
-        return false;
-      }
+  const repeats = (at: number, from: number, to: number): boolean => {
+    // Match the whole repeated phrase, even when it is longer than
+    // three words. Everything else in the gap must be a hesitation.
+    const gap = to - from;
+    let repeated = 0;
+    while (
+      repeated < Math.min(at, gap) &&
+      said[from - repeated - 1] === said[to - repeated - 1]
+    ) {
+      repeated += 1;
     }
-    return true;
+    return (
+      repeated >= restartWords &&
+      (repeated === gap ||
+        hesitation.test(said.slice(from, to - repeated).join(" ")))
+    );
   };
   // Where a match was tried and failed: each is tried once, however long the answer.
   const failed = new Set<number>();
@@ -350,7 +364,7 @@ const restartedIn = (answer: string, quote: string): boolean => {
       for (let to = from + 1; to <= last; to += 1) {
         if (
           said[to] === wanted[at] &&
-          sameBefore(from, to) &&
+          repeats(at, from, to) &&
           matches(at + 1, to + 1, restarts + 1)
         ) {
           return true;
