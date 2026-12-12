@@ -772,6 +772,10 @@ msgstr "{hiddenTitle} ist für alle Admins ausgeblendet, bis sich die Belege daf
 msgid "{host} +{more}"
 msgstr "{host} +{more}"
 
+#: src/make/make-start.tsx
+msgid "{hours, plural, one {{name}, about # hour a week} other {{name}, about # hours a week}}"
+msgstr "{hours, plural, one {{name}, etwa # Stunde pro Woche} other {{name}, etwa # Stunden pro Woche}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours, plural, one {# hour a week in all that Grasp can count} other {# hours a week in all that Grasp can count}}"
 msgstr "{hours, plural, one {# Stunde pro Woche in allem, was Grasp zählen kann} other {# Stunden pro Woche in allem, was Grasp zählen kann}}"
@@ -1180,6 +1184,10 @@ msgstr "{name}, Zeilen"
 #: src/frame/ui-words.tsx
 msgid "{name}, position {position} of {total}."
 msgstr "{name}, Position {position} von {total}."
+
+#: src/make/make-start.tsx
+msgid "{name}, under an hour a week"
+msgstr "{name}, unter einer Stunde pro Woche"
 
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
@@ -2143,9 +2151,9 @@ msgctxt "what an opportunity could become"
 msgid "A workflow"
 msgstr "Ein Workflow"
 
-#: src/workflows/workflow-rows.tsx
-msgid "A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here."
-msgstr "Ein Workflow erledigt Routinearbeit selbstständig, etwa das Lesen von Rechnungen, die per E-Mail eintreffen. Ihr Admin oder Grasp richtet ihn ein; einer, der mit Ihnen geteilt wird, erscheint hier."
+#: src/routes/_shell.workflows.index.tsx
+msgid "A workflow does routine work on its own, such as reading the invoices that arrive by email. One shared with you shows here."
+msgstr "Ein Workflow erledigt Routinearbeit von selbst, etwa die Rechnungen lesen, die per E-Mail ankommen. Einer, der mit dir geteilt wird, erscheint hier."
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
@@ -3476,6 +3484,10 @@ msgid "Apps shared with you"
 msgstr "Mit Ihnen geteilte Apps"
 
 #: src/apps/apps-overview.tsx
+msgid "Apps shared with you or your company show here."
+msgstr "Apps, die mit dir oder deinem Unternehmen geteilt werden, erscheinen hier."
+
+#: src/apps/apps-overview.tsx
 msgid "Apps you build or answer for stand here."
 msgstr "Hier stehen die Apps, die Sie bauen oder verantworten."
 
@@ -4063,13 +4075,29 @@ msgstr "Brüssel"
 msgid "Budget for AI set"
 msgstr "Budget für KI festgelegt"
 
+#: src/make/examples.ts
+msgid "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
+msgstr "Baue eine App für Lieferantenrechnungen: Betrag, Fälligkeit und wer jede freigibt, und welche noch auf ein Ja warten."
+
+#: src/make/examples.ts
+msgid "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet."
+msgstr "Baue eine App, die jedes offene Angebot mit Kunde, Wert, Verantwortlichem und nächstem Schritt zeigt, damit keins einschläft."
+
+#: src/make/examples.ts
+msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
+msgstr "Baue eine App für das Onboarding neuer Mitarbeitender: Startdatum, Checkliste und wer für jeden Punkt darauf zuständig ist."
+
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Bauen"
 
-#: src/apps/apps-overview.tsx
+#: src/make/make-start.tsx
 msgid "Build new app"
 msgstr "Neue App bauen"
+
+#: src/make/make-start.tsx
+msgid "Build your first App"
+msgstr "Baue deine erste App"
 
 #: src/labels.ts
 msgid "Builder"
@@ -6195,6 +6223,18 @@ msgstr "{name} ablehnen"
 msgid "Deny the packages for {subject}"
 msgstr "Pakete für {subject} ablehnen"
 
+#: src/make/make-start.tsx
+msgid "Describe a workflow"
+msgstr "Workflow beschreiben"
+
+#: src/agents/agent-start.tsx
+msgid "Describe an agent"
+msgstr "Agenten beschreiben"
+
+#: src/make/make-start.tsx
+msgid "Describe an App"
+msgstr "App beschreiben"
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Beschreiben Sie die App"
@@ -8148,6 +8188,10 @@ msgstr "Hat einen neuen Sicherheitshinweis zu genehmigten Paketen gefunden"
 msgid "Found in {source}"
 msgstr "Gefunden in {source}"
 
+#: src/make/make-start.tsx
+msgid "Found in how your company works"
+msgstr "Gefunden in der Arbeitsweise deines Unternehmens"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -8294,6 +8338,10 @@ msgstr "{app} zurückgeben"
 #: src/agents/agent-documents.tsx
 msgid "Give {name} what it should know by heart: a checklist, a price list, a policy. It reads them when a question needs them, so its answers follow your own documents."
 msgstr "Geben Sie {name}, was es auswendig wissen soll: eine Checkliste, eine Preisliste, eine Richtlinie. Es liest sie, wenn eine Frage sie braucht, damit seine Antworten Ihren eigenen Dokumenten folgen."
+
+#: src/agents/agent-start.tsx
+msgid "Give a job to an agent"
+msgstr "Gib einem Agenten eine Aufgabe"
 
 #: src/apps/data-model-changes.tsx
 msgid "Give a value"
@@ -10561,6 +10609,10 @@ msgstr "Leute Stephen bitten lassen, ihn zu starten"
 msgid "Let people make agents of their own"
 msgstr "Eigene Agenten erlauben"
 
+#: src/make/make-start.tsx
+msgid "Let routine work run itself"
+msgstr "Lass Routinearbeit von selbst laufen"
+
 #: src/agents/agent-templates.ts
 msgid "Let someone understand a long document in two minutes."
 msgstr "Sorgen Sie dafür, dass man ein langes Dokument in zwei Minuten versteht."
@@ -11054,10 +11106,6 @@ msgstr "Zum Admin machen"
 msgid "Make agent"
 msgstr "Agent anlegen"
 
-#: src/agents/agents-overview.tsx
-msgid "Make an agent of your own. Only you see it."
-msgstr "Erstellen Sie einen eigenen Agenten. Nur Sie sehen ihn."
-
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
 msgstr "Erstelle eine App aus dem Blueprint {name}: {description}"
@@ -11069,10 +11117,6 @@ msgstr "Erstelle eine App aus dem Blueprint {name}."
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Erstellen"
-
-#: src/agents/agents-overview.tsx
-msgid "Make one for a job, such as chasing unpaid invoices."
-msgstr "Erstellen Sie einen für eine Aufgabe, etwa das Anmahnen offener Rechnungen."
 
 #: src/make/make-link.tsx
 msgid "Make something"
@@ -12295,7 +12339,7 @@ msgstr "Noch kein Workflow kann durch Fragen gestartet werden."
 msgid "No workflow yet"
 msgstr "Noch kein Workflow"
 
-#: src/workflows/workflow-rows.tsx
+#: src/routes/_shell.workflows.index.tsx
 msgid "No workflows yet"
 msgstr "Noch keine Workflows"
 
@@ -12659,6 +12703,11 @@ msgstr "Nicht erstellt"
 #: src/settings/chat-accounts.tsx
 msgid "Not mine"
 msgstr "Nicht meins"
+
+#: src/make/make-start.tsx
+msgctxt "puts an opportunity aside for every admin until its evidence changes"
+msgid "Not now"
+msgstr "Nicht jetzt"
 
 #: src/connections/app-of.tsx
 #: src/connections/integration-item.tsx
@@ -13260,6 +13309,10 @@ msgstr "Neue Mitarbeitende einarbeiten"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die erste Woche."
 
+#: src/make/examples.ts
+msgid "Onboard new hires"
+msgstr "Neue Mitarbeitende einarbeiten"
+
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboarding-Interview"
@@ -13530,10 +13583,6 @@ msgstr "Eine Webseite öffnen"
 msgid "Open as a page"
 msgstr "Als Seite öffnen"
 
-#: src/workflows/workflow-rows.tsx
-msgid "Open Chat"
-msgstr "Chat öffnen"
-
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
 msgstr "Externen Link öffnen?"
@@ -13767,6 +13816,10 @@ msgstr "Andere Dateien"
 #: src/brain/brain-atlas.ts
 msgid "Other teams"
 msgstr "Andere Teams"
+
+#: src/agents/agent-start.tsx
+msgid "Other ways"
+msgstr "Andere Wege"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
@@ -16089,10 +16142,6 @@ msgstr "Sagen, dass dies stimmt: {statement}"
 msgid "Say what should change"
 msgstr "Sagen Sie, was sich ändern soll"
 
-#: src/apps/apps-overview.tsx
-msgid "Say what you want to build, and Grasp builds it."
-msgstr "Sagen Sie, was Sie bauen möchten, und Grasp baut es."
-
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-section.tsx
 #: src/agents/agent-wakes.tsx
@@ -16534,6 +16583,7 @@ msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Im Code festgelegt"
 
+#: src/agents/agent-start.tsx
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"
 msgstr "Selbst einrichten"
@@ -20956,6 +21006,14 @@ msgid "Total cost"
 msgstr "Gesamtkosten"
 
 #: src/make/examples.ts
+msgid "Track invoice approvals"
+msgstr "Rechnungsfreigaben verfolgen"
+
+#: src/make/examples.ts
+msgid "Track open quotes"
+msgstr "Offene Angebote verfolgen"
+
+#: src/make/examples.ts
 msgid "Track the month-end close"
 msgstr "Den Monatsabschluss im Blick behalten"
 
@@ -21898,6 +21956,11 @@ msgstr "Erhebungsweg"
 msgid "Ways of collecting"
 msgstr "Erhebungswege"
 
+#: src/agents/agent-start.tsx
+#: src/make/make-start.tsx
+msgid "Ways to start"
+msgstr "Möglichkeiten zum Start"
+
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "Wir haben keine E-Mail-Adresse, an die wir Ihnen eine Erinnerung schicken können. Ihr Interview bleibt offen: Kommen Sie zurück, wann es Ihnen passt."
@@ -22285,6 +22348,10 @@ msgstr "Was sollen wir uns heute ansehen?"
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
 msgstr "Was es auslöst"
+
+#: src/agents/agent-start.tsx
+msgid "What the agent should do"
+msgstr "Was der Agent tun soll"
 
 #: src/apps/app-access-requests.tsx
 msgid "What the App may do with it"
@@ -23027,10 +23094,6 @@ msgstr "Workflows"
 msgctxt "a kind of thing the Brain remembers"
 msgid "Workflows"
 msgstr "Workflows"
-
-#: src/workflows/workflow-rows.tsx
-msgid "Workflows are made in chat: describe what should run on its own, and Grasp builds it."
-msgstr "Workflows entstehen im Chat: Beschreiben Sie, was von selbst laufen soll, und Grasp baut es."
 
 #: src/settings/event-sources.tsx
 msgid "Workflows it starts"

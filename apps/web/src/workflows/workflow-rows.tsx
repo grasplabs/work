@@ -1,15 +1,6 @@
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import {
   Item,
   ItemContent,
@@ -25,7 +16,6 @@ import {
   TableHeader,
   TableRow,
 } from "@grasp-os/ui/components/table";
-import { WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
@@ -396,41 +386,14 @@ const WorkflowCard = ({ row, admin }: RowProps) => {
  */
 export const WorkflowRows = ({
   rows,
-  builds,
   admin,
 }: {
-  /** Whether the reader may make a workflow; else they are told who does. */
-  builds: boolean;
   /** Whether the reader is an admin, who allows a trigger. */
   admin: boolean;
   /** In the order of their phases (overview.ts). */
   rows: readonly OverviewRow[];
 }) => {
   const { t } = useLingui();
-  if (rows.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia icon={WorkflowIcon} />
-          <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
-          <EmptyDescription>
-            {builds
-              ? t`Workflows are made in chat: describe what should run on its own, and Grasp builds it.`
-              : t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
-          </EmptyDescription>
-        </EmptyHeader>
-        {builds ? (
-          <EmptyContent>
-            <Button asChild variant="outline">
-              <Link search={{}} to="/">
-                {t`Open Chat`}
-              </Link>
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
-    );
-  }
   const label = t`Workflows`;
   return (
     <>

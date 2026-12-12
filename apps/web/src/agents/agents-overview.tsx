@@ -13,7 +13,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -37,6 +36,7 @@ import { AgentCard, agentCardStyles } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
+import { AgentStart } from "./agent-start.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { lookOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
@@ -366,12 +366,6 @@ export const AgentsOverview = ({
         </Link>
       </Button>
     ) : undefined;
-  let emptyLine: string | undefined;
-  if (managed !== undefined) {
-    emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
-  } else if (makesOwn) {
-    emptyLine = t`Make an agent of your own. Only you see it.`;
-  }
   const none = agents.length === 0 && mine.length === 0;
   const company =
     offered === undefined ? null : (
@@ -381,20 +375,17 @@ export const AgentsOverview = ({
     <AppShellPage>
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
-        <PageHeader actions={newAgent} title={t`Agents`} />
-        {none ? (
+        {/* One way in a page: with none yet, the start holds it. */}
+        <PageHeader actions={none ? undefined : newAgent} title={t`Agents`} />
+        {none && newAgent !== undefined ? (
+          <AgentStart scope={managed === undefined ? "own" : "company"} />
+        ) : null}
+        {none && newAgent === undefined ? (
           <Empty size="lg">
             <EmptyHeader>
               <EmptyMedia icon={UserSparklesIcon} />
               <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
-              )}
             </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
           </Empty>
         ) : null}
         {!none && managed !== undefined ? (

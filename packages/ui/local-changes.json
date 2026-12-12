@@ -1,18 +1,28 @@
 [
   {
+    "path": "src/blocks/app-shell-01/app-shell-01.tsx",
+    "reason": "The panel toggle button in the bar uses icon-xs (28px), matching the sidebar icon buttons on the opposite side.",
+    "since": "2026-12-10"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open.",
-    "since": "2026-12-01"
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Icon-only sizes (icon-xs, icon-sm, icon, icon-lg) use a round circular highlight (radius.full, cornerShape: round) matching the sidebar's icon buttons.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/components/command.tsx",
     "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/components/input-group.tsx",
+    "reason": "The clear icon button uses a round circular highlight (radius.full, cornerShape: round) matching icon Buttons.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/components/item.tsx",
@@ -33,6 +43,26 @@
     "path": "src/components/prompt-input.tsx",
     "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top.",
     "since": "2026-11-25"
+  },
+  {
+    "path": "src/components/sheet.tsx",
+    "reason": "The close button uses icon-xs (28px), matching the sidebar and panel header icon buttons.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/side-panel.tsx",
+    "reason": "The close button uses icon-xs (28px), matching the sidebar and panel header icon buttons.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/tabs.tsx",
+    "reason": "The tab close icon button uses a round circular highlight (radius.full, cornerShape: round) matching icon Buttons.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/toggle.tsx",
+    "reason": "Icon-only Toggle uses a round circular highlight (radius.full, cornerShape: round) matching icon Buttons.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/lib/i18n.tsx",

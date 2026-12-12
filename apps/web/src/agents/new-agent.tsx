@@ -162,6 +162,15 @@ interface QuestionAnswer {
   words: string;
 }
 
+/** What the agent should do, answered before the questions: a starting point's key, or the person's own words. */
+export type JobAnswer = { template: string } | { words: string };
+
+/** That answer as the job question holds it. */
+const jobAnswerOf = (job: JobAnswer): QuestionAnswer =>
+  "template" in job
+    ? { values: [job.template], other: false, words: "" }
+    : { values: [], other: true, words: job.words };
+
 const styles = stylex.create({
   // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
   // at its sides): no room for the chat's box, which this page hasn't.
@@ -446,6 +455,7 @@ export const NewAgent = ({
   taken,
   company,
   own,
+  job,
 }: {
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
@@ -455,6 +465,11 @@ export const NewAgent = ({
   company: boolean;
   /** Whether the company lets people have agents of their own. */
   own: boolean;
+  /**
+   * What it should do, answered already (the empty Agents page's box or
+   * one of its rows: agent-start.tsx): the questions open on its name.
+   */
+  job?: JobAnswer | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const words = useWording();
@@ -467,7 +482,7 @@ export const NewAgent = ({
   });
   const [at, setAt] = useState(0);
   const [answers, setAnswers] = useState<Partial<Record<Step, QuestionAnswer>>>(
-    {}
+    () => (job === undefined ? {} : { job: jobAnswerOf(job) })
   );
   const [reviewing, setReviewing] = useState(false);
   // The agent once made, while its other saves are still to go through.
@@ -553,6 +568,15 @@ export const NewAgent = ({
     };
     return byStep[of]();
   };
+
+  // What it should do, answered on the Agents page, is taken once, as Next
+  // on its question would take it.
+  const [jobTaken, setJobTaken] = useState(false);
+  if (job !== undefined && !jobTaken) {
+    setJobTaken(true);
+    setDraft(take(jobAnswerOf(job), "job"));
+    setAt(1);
+  }
 
   // Each question as the Questionnaire asks it.
   const questionOf = (of: Step): Asked => {

@@ -738,7 +738,7 @@ const Bar = ({
         {onClose !== undefined && (
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon-xs"
             aria-label={close}
             onClick={onClose}
           >

@@ -30,6 +30,8 @@ import { AppsOverview } from "./apps-overview.tsx";
 // it, leads to its settings and lets its builders archive and restore it;
 // the Apps in three tabs by how core says the person reaches each, their
 // own, shared with them by name and the company's, read in one call; a search over their names; Build new app for who builds.
+// With none, who builds starts from the box and rows of make-start.tsx
+// (make-start.test.tsx); anyone else is told where Apps will show.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -143,7 +145,7 @@ const shown = async (
       select: ({ matches }) => matches.at(0)?.loaderData,
     });
     return isListed(loaded) ? (
-      <AppsOverview listed={loaded} viewer={viewerOf(role)} />
+      <AppsOverview findings={[]} listed={loaded} viewer={viewerOf(role)} />
     ) : null;
   };
   rootRoute.update({ component: Page });
@@ -567,12 +569,13 @@ describe(AppsOverview, () => {
     const loaded: unknown = await loader(
       // SAFETY: a stand-in for the parts of the route's context the loader uses.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      { context: { core } } as never
+      { context: { core, identity: { role: "admin" } } } as never
     );
 
+    // With Apps listed, the Brain's routines aren't read, not even for an admin.
     expect({ calls, loaded }).toStrictEqual({
       calls: [{ call: "apps.overview", round: 1 }],
-      loaded: { state: "ready", data: listed },
+      loaded: { state: "ready", data: { listed, findings: [] } },
     });
   });
 
@@ -598,15 +601,9 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("offers Build new app to who builds alone, also before there is any App, and tells only who builds what to do", async () => {
-    await shown([], "builder");
-    const builder = {
-      makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
-    };
+  it("offers Build new app to who builds alone, and tells anyone else with no App yet where Apps will show", async () => {
+    await shown([overview("Invoices", "2026-10-01T08:00:00.000Z", true)]);
+    const builder = { makeLink: makeLink() };
     act(() => {
       root?.unmount();
     });
@@ -615,15 +612,17 @@ describe(AppsOverview, () => {
 
     const user = {
       makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
+      said: [
+        document.body.textContent.includes("No Apps yet"),
+        document.body.textContent.includes(
+          "Apps shared with you or your company show here."
+        ),
+      ],
     };
 
     expect({ builder, user }).toStrictEqual({
-      builder: { makeLink: "/?make=app", said: true, told: true },
-      user: { makeLink: undefined, said: true, told: false },
+      builder: { makeLink: "/?make=app" },
+      user: { makeLink: undefined, said: [true, true] },
     });
   });
 });
