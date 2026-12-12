@@ -96,8 +96,8 @@ import {
 //   dispatch refused after an earlier one admitted the start (a grant
 //   revoked in between) finds the receipt and settles as delivered.
 // - A hand-over that timed out: the dispatch stops at its signal before it
-//   starts or audits anything else. Before auditing a permanent refusal,
-//   record it under the lease. A retry only checks for a receipt and
+//   starts or audits anything else. Record refusal or exhaustion under
+//   the lease before its audit. A retry only checks for a receipt and
 //   finishes the same audit, even if access has since returned.
 // - A start dropped unrecorded: an intent that doesn't read as one, a
 //   refused one, and one whose last attempt failed are each audited.
@@ -332,6 +332,8 @@ const permanentRefusal = (error: unknown): string | undefined => {
   return error.code;
 };
 
+const exhausted = "outbox.attempts_exhausted";
+
 /** Whether the start committed. Only a confirmed absence can be abandoned. */
 const reconcileStart = async (
   env: Env,
@@ -340,11 +342,11 @@ const reconcileStart = async (
   key: string,
   entry: OutboxEntry,
   disposition: AuditEntry,
-  pendingRefusal?: string
+  pendingRefusal: string
 ): Promise<boolean> => {
   try {
     requireLive(entry.signal);
-    if (pendingRefusal !== undefined && entry.pendingRefusal === undefined) {
+    if (entry.pendingRefusal === undefined) {
       entry.rememberRefusal?.(pendingRefusal);
     }
     const receipt = receiptQuery(env, { type: "app", id: app }, principal, key);
@@ -397,6 +399,7 @@ export const dispatchStartIntent = async (
   env: Env,
   entry: OutboxEntry
 ): Promise<"delivered" | { undeliverable: string }> => {
+  entry.reconcileOnTimeout?.();
   const read =
     entry.intent.kind === "workflow.start"
       ? workflowStartIntentSchema.safeParse(entry.intent.data)
@@ -462,12 +465,13 @@ export const dispatchStartIntent = async (
     }
   }
   const final = entry.attempts + 1 >= limit;
-  const code = repair ? entry.pendingRefusal : permanentRefusal(refusal);
-  if (code !== undefined || final) {
+  const reason = repair ? entry.pendingRefusal : permanentRefusal(refusal);
+  if (reason !== undefined || final) {
+    const code = reason ?? exhausted;
     const disposition = {
       actor: delegateActorOf(authority),
       target,
-      ...(code === undefined
+      ...(code === exhausted
         ? { action: "workflow.start_intent.abandoned", detail }
         : {
             action: "workflow.start_intent.refused",
@@ -483,15 +487,7 @@ export const dispatchStartIntent = async (
       disposition,
       code
     );
-    if (delivered) {
-      return "delivered";
-    }
-    if (code !== undefined) {
-      return undeliverable(code);
-    }
-  }
-  if (repair) {
-    return undeliverable("outbox.attempts_exhausted");
+    return delivered ? "delivered" : undeliverable(code);
   }
   if (!isExpectedError(refusal)) {
     log.error("workflow.start_intent_failed", {

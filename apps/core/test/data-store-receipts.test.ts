@@ -829,16 +829,24 @@ describe("outbox", () => {
     await inHost(store, async (host) => {
       const consumers = { "workflow.start": consumer };
       await host.drainOutbox(consumers, { maxAttempts: 1 });
+      // A release without the consumer cannot discard a saved refusal.
+      await host.drainOutbox(
+        {},
+        {
+          maxAttempts: 1,
+          now: new Date(Date.now() + dayMs),
+        }
+      );
       await host.drainOutbox(consumers, {
         maxAttempts: 1,
-        now: new Date(Date.now() + dayMs),
+        now: new Date(Date.now() + 2 * dayMs),
       });
     });
     expect(taken).toHaveLength(2);
     expect(taken[1]).toMatchObject({
       id: taken[0]?.id,
       intent,
-      attempts: 1,
+      attempts: 2,
       maxAttempts: 1,
       pendingRefusal: "workflow.start_denied",
     });

@@ -19,9 +19,11 @@ export interface OutboxEntry {
   attempts: number;
   /** After this many failures, only reconcile an uncertain outcome. */
   maxAttempts?: number;
-  /** A refusal awaiting confirmation that no earlier attempt committed. */
+  /** Keep an uncertain timeout for reconciliation even on the last attempt. */
+  reconcileOnTimeout?: () => void;
+  /** A refusal or exhaustion awaiting confirmation of any earlier commit. */
   pendingRefusal?: string | undefined;
-  /** Save a permanent refusal under the lease before its audit can commit. */
+  /** Save a refusal or exhausted retry budget under the lease before auditing. */
   rememberRefusal?: (code: string) => void;
   /** Aborted once the hand-over's time is up. */
   signal: AbortSignal;
@@ -137,12 +139,16 @@ export const handOver = async (
 ): Promise<Handed> => {
   const limit = deadline(timeoutMs);
   let { pendingRefusal } = entry;
+  let reconcileOnTimeout = false;
   try {
     return {
       settled: await Promise.race([
         consumer({
           ...entry,
           signal: limit.signal,
+          reconcileOnTimeout: () => {
+            reconcileOnTimeout = true;
+          },
           rememberRefusal: (code) => {
             pendingRefusal = code;
             entry.rememberRefusal?.(code);
@@ -154,9 +160,9 @@ export const handOver = async (
   } catch (error) {
     return {
       failed:
-        entry.intent.kind === "workflow.start" &&
-        (limit.signal.aborted || pendingRefusal !== undefined)
-          ? new UnconfirmedDeliveryError("Start unconfirmed", {
+        (limit.signal.aborted && reconcileOnTimeout) ||
+        pendingRefusal !== undefined
+          ? new UnconfirmedDeliveryError("Delivery unconfirmed", {
               cause: error,
               pendingRefusal,
             })

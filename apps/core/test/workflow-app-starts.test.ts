@@ -2313,6 +2313,31 @@ describe("what a start rechecks, and records", () => {
     }
   );
 
+  it("reconciles an admitted start when its last hand-over never replies", async () => {
+    const fx = await fixture();
+    const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+    expect(staged.ok).toBeTruthy();
+    const now = Date.now();
+    await drainWith(
+      fx.store,
+      async (entry) => {
+        await dispatchStartIntent(env, entry);
+        return await whenAborted(entry.signal);
+      },
+      now,
+      { maxAttempts: 1, timeoutMs: 1000 }
+    );
+    await expect(receiptCount(fx.app)).resolves.toBe(1);
+    await expect(settledOf(fx.store)).resolves.toStrictEqual([
+      { settled: false, undeliverable: null },
+    ]);
+    await drainWith(fx.store, dispatch, now + hour, { maxAttempts: 1 });
+    await expect(settledOf(fx.store)).resolves.toStrictEqual([
+      { settled: true, undeliverable: null },
+    ]);
+    await expect(receiptCount(fx.app)).resolves.toBe(1);
+  });
+
   it.each([false, true])(
     "keeps a refusal after access returns and its audit acknowledgement is lost (final timeout: %s)",
     async (final) => {
@@ -2429,12 +2454,24 @@ describe("what a start rechecks, and records", () => {
     const db = racingDb(() => {
       throw new Error("Admission interrupted");
     }, /insert into "workflow_start_receipts"/iu);
+    let pendingRefusal: string | undefined;
+    const abandoned = { undeliverable: "outbox.attempts_exhausted" };
     await expect(
-      dispatchStartIntent({ ...env, DB: db }, entry)
-    ).rejects.toThrow("Admission interrupted");
+      dispatchStartIntent(
+        { ...env, DB: db },
+        {
+          ...entry,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+          },
+        }
+      )
+    ).resolves.toStrictEqual(abandoned);
+    // The audit landed, then the store died before settling the entry.
+    // The next lease sees the saved outcome but the same attempt count.
     await expect(
-      dispatchStartIntent(env, { ...entry, attempts: defaultMaxAttempts })
-    ).resolves.toStrictEqual({ undeliverable: "outbox.attempts_exhausted" });
+      dispatchStartIntent(env, { ...entry, pendingRefusal })
+    ).resolves.toStrictEqual(abandoned);
     await expect(receiptCount(fx.app)).resolves.toBe(0);
     await expect(
       detailsOf("workflow.start_intent.abandoned", fx.app)
@@ -2502,7 +2539,7 @@ describe("what a start rechecks, and records", () => {
       unreadable: { undeliverable: "outbox.unreadable" },
       unreadableAudited: true,
       early: "workflow.run_limit",
-      last: "workflow.run_limit",
+      last: { undeliverable: "outbox.attempts_exhausted" },
       abandoned: 1,
     });
   });
