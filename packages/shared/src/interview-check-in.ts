@@ -12,8 +12,12 @@ import type { InterviewKind } from "./onboarding.ts";
 // call, nothing sent but a few lines in the conversation already open, and
 // it can be tested.
 
-/** How many open things one turn names: enough to choose from, few enough to read. */
-export const stillOpenMost = 5;
+/**
+ * How many open things one check-in names: the next ones, not a list to work through. Five, worded
+ * as questions to ask, were asked one after another, also where they did not fit the work
+ * (2026-12-10, 12-11).
+ */
+export const stillOpenMost = 3;
 
 /** What is counted: how many facts of each kind were written down. */
 type Counted = (tag: FactTag) => number;
@@ -95,7 +99,7 @@ const uncounted = (areas: readonly WorkArea[]): string[] =>
 /** An employee's interview, in the order of its parts (`partsOf`). */
 const own: readonly Open[] = [
   {
-    ask: "which work comes back every day or week, and how often",
+    ask: "what work comes back every day or week, and how often",
     missing: ({ count }) => none(count, "task"),
     until: "week",
   },
@@ -110,7 +114,7 @@ const own: readonly Open[] = [
     until: "steps",
   },
   {
-    ask: "where they do it: which system or screen",
+    ask: "which system or screen they do it in",
     missing: ({ count }) => none(count, "system"),
     until: "steps",
   },
@@ -127,12 +131,12 @@ const own: readonly Open[] = [
   // The last time, not how often out of ten: "nothing goes wrong" or "can't say" was the answer
   // to that in six of thirteen interviews (2026-12-04 to 12-11).
   {
-    ask: "the last time it went differently from usual, and what happened then",
+    ask: "the last time it went differently from usual",
     missing: ({ count }) => none(count, "exception"),
     until: "exceptions",
   },
   {
-    ask: "how they decide, and what tells them it is okay",
+    ask: "how they decide it is okay",
     missing: ({ count }) => none(count, "judgment", "rule"),
     until: "exceptions",
   },
@@ -143,7 +147,7 @@ const own: readonly Open[] = [
       const names = uncounted(areas);
       return names.length === 0
         ? "how many in a normal week, and how long one takes"
-        : `how many in a normal week, and how long one takes, for each area of their work (still missing for ${names.map((name) => `"${name}"`).join(", ")})`;
+        : `how many in a normal week, and how long one takes, for ${names.map((name) => `"${name}"`).join(", ")}`;
     },
     missing: ({ count, areas }) =>
       areas.length === 0
@@ -159,7 +163,7 @@ const own: readonly Open[] = [
   // Who else checks it, not when they would ask a colleague: someone who owns their work alone
   // heard that as doubting them (2026-12-10).
   {
-    ask: "who else checks it or decides on it, if anyone (skip it when they said they own it alone)",
+    ask: "who else checks it or decides on it, if anyone",
     missing: ({ count }) => none(count, "stop"),
     until: "result",
   },
@@ -167,7 +171,7 @@ const own: readonly Open[] = [
   // one up close has little written down. Without areas on the facts,
   // more than one piece of work that comes back is the sign.
   {
-    ask: "the other areas of their work they named, briefly each: what it is, how often, how long, which tools, what is manual",
+    ask: "the other areas of their work they named: how often, how long, which tools, what is manual",
     missing: ({ count, areas }) =>
       areas.length === 0
         ? count("task") > 1
@@ -175,7 +179,7 @@ const own: readonly Open[] = [
     until: "others",
   },
   {
-    ask: "whether they work in any other programs every day, besides the ones they named (one question)",
+    ask: "other programs they use every day",
     missing: () => true,
     until: "others",
     once: true,
@@ -184,13 +188,13 @@ const own: readonly Open[] = [
   // what they use. No tool named for them: someone who had named theirs
   // was asked about others (2026-12-04 to 12-11).
   {
-    ask: "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
+    ask: "which AI tools they use, if any",
     missing: ({ count }) => none(count, "ai"),
     until: "you",
     once: true,
   },
   {
-    ask: "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
+    ask: "whether other work costs them a lot of time",
     missing: () => true,
     until: "you",
   },
@@ -199,14 +203,14 @@ const own: readonly Open[] = [
 /** A lead's interview, in the order of its parts (`leadPartsOf`). */
 const lead: readonly Open[] = [
   {
-    ask: "which work the team does that comes back, one piece at a time",
+    ask: "which work the team does that comes back",
     missing: ({ count }) => none(count, "work"),
     until: "story",
   },
   // Who does a piece is written into its `work` fact, so no kind shows it
   // is missing.
   {
-    ask: "who in the team does each piece, by name",
+    ask: "who in the team does each piece",
     missing: ({ count }) => count("work") > 0,
     until: "steps",
     once: true,
@@ -218,30 +222,30 @@ const lead: readonly Open[] = [
     once: true,
   },
   {
-    ask: "for each piece: about how many in a normal week, and how long one takes",
+    ask: "for each piece: how many in a normal week, and how long one takes",
     missing: ({ count }) => none(count, "number"),
     until: "numbers",
   },
   {
-    ask: "whether the team works in any other programs every day, besides the ones they named (one question)",
+    ask: "other programs the team uses every day",
     missing: () => true,
     until: "numbers",
     once: true,
   },
   {
-    ask: "whom to talk to first about each piece of work",
+    ask: "whom to talk to first about each piece",
     missing: () => true,
     until: "result",
     once: true,
   },
   {
-    ask: "whether the team uses AI in the work (one short question)",
+    ask: "whether the team uses AI in the work",
     missing: ({ count }) => none(count, "ai"),
     until: "you",
     once: true,
   },
   {
-    ask: "whether any other work costs the team a lot of time, or anything else they would change, until they say that is everything",
+    ask: "whether other work costs the team a lot of time",
     missing: () => true,
     until: "you",
   },
@@ -303,7 +307,7 @@ export const stillOpen = (
 };
 
 /**
- * With this many minutes left or fewer, there is no more room to dig deeper: what matters most of
+ * With this many minutes left or fewer, there is no more room for a new topic: what matters most of
  * what is still open, then the summary. At 15 of 20 minutes he was still told there was plenty of
  * time, and one interview was cut off at the agent's limit in the middle of its summary
  * (2026-12-11).
@@ -325,7 +329,7 @@ export const unnotedMost = 3;
 
 /**
  * The minutes into an interview of `budget` minutes at which Stephen is told where it stands: two
- * along the way, one as there is no more room to dig deeper, and one as his summary must start.
+ * along the way, one as there is no more room for a new topic, and one as his summary is due.
  */
 export const checkInMinutes = (budget: number): number[] => [
   5,
@@ -334,24 +338,28 @@ export const checkInMinutes = (budget: number): number[] => [
   budget - summaryMinutes,
 ];
 
-/** How the time stands, as a check-in says it: room to dig deeper, time to finish, or the summary now. */
-const timeNote = (left: number): string => {
+/**
+ * How the time stands, as a fact his prompt knows what to do with: nothing while there is room, no
+ * more new topics, or the summary due. "Plenty of time to dig deeper with follow-up questions" read
+ * as a script of what to ask next (2026-12-10).
+ */
+const timeNote = (left: number): string[] => {
   if (left <= summaryMinutes) {
-    return `Time remaining: ${left} ${left === 1 ? "minute" : "minutes"}. Start your summary now: it takes about two minutes to say, and the conversation ends when the time is over, whether you finished it or not.`;
+    return ["Your summary is due now."];
   }
   if (left <= wrapUpMinutes) {
-    return `Time remaining: ${left} minutes, no longer enough to dig deeper. Ask only what matters most of what is still open, then start your summary with ${summaryMinutes} minutes left.`;
+    return ["No more time for new topics."];
   }
-  return `Time remaining: ${left} minutes left — plenty of time to dig deeper with follow-up questions (concrete steps, edge cases, other work areas mentioned, and other recurring work) before you start your summary with ${summaryMinutes} minutes left, unless they ask to wrap up earlier.`;
+  return [];
 };
 
 /**
  * A check-in, as Stephen is told it in the conversation, in English as his
  * prompt is. The minutes used and left of `budget`; that nothing is written
  * down when `unnoted` answers of theirs went by without a fact; the areas
- * of their work so far; what is still open of his checklist, until his
- * summary is due; and how the time stands: room to dig deeper, time to
- * finish, or the summary now.
+ * of their work so far; what his notes don't hold yet of his checklist,
+ * until his summary is due; and, near the end, that there is no more time
+ * for new topics or that the summary is due.
  */
 export const checkInNote = ({
   kind,
@@ -390,13 +398,15 @@ export const checkInNote = ({
               `"${name}" (${n} ${n === 1 ? "fact" : "facts"})`
           )
           .join(", ")}.`,
+    // What his notes don't hold yet, as where things stand, not as questions: it may have been said
+    // and not written down, and what does not fit their work is no gap.
     ...(left <= summaryMinutes && !summing
       ? []
       : [
           open.length === 0
-            ? "Still open on your checklist: nothing."
-            : `Still open on your checklist: ${open.join("; ")}.`,
+            ? "Not in your notes yet: nothing."
+            : `Not in your notes yet: ${open.join("; ")}.`,
         ]),
-    ...(summing ? [] : [timeNote(left)]),
+    ...(summing ? [] : timeNote(left)),
   ].join("\n");
 };

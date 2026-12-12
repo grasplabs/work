@@ -20,9 +20,10 @@ import type { FactTag } from "../src/interview-turn.ts";
 //   or never asking whether there is anything else.
 // - The same area counted twice for its capitals, or a check-in that reads
 //   like an order instead of where things stand.
-// - More of it than a check-in should carry.
-// - Saying there is plenty of time when the summary is due, or nothing
-//   when nothing at all is being written down.
+// - More of it than a check-in should carry, or gaps worded as a script
+//   of questions to ask.
+// - Saying there is room for new topics when the summary is due, or
+//   nothing when nothing at all is being written down.
 // - Asking what misfired in real interviews: how many out of ten go
 //   wrong, when they would ask a colleague, AI tools by a vendor's name,
 //   or the two numbers once for the whole interview.
@@ -62,13 +63,11 @@ const toldAfterMinutes = (unnoted: number): string | undefined =>
   }).split("\n")[1];
 
 describe("what an employee's interview still misses", () => {
-  it("starts with their week, then the one piece, in the order of the interview, five at most", () => {
+  it("starts with their week, then the one piece, in the order of the interview, three at most", () => {
     expect(stillOpen("own", [], "open")).toStrictEqual([
-      "which work comes back every day or week, and how often",
+      "what work comes back every day or week, and how often",
       "the story of the last one, step by step",
-      "where they do it: which system or screen",
-      "who gets it after them, and how",
-      "where it waits, and for what",
+      "which system or screen they do it in",
     ]);
   });
 
@@ -100,12 +99,10 @@ describe("what an employee's interview still misses", () => {
       "number"
     );
     expect(stillOpen("own", written, "exceptions")).toStrictEqual([
-      "the last time it went differently from usual, and what happened then",
-      "how they decide, and what tells them it is okay",
+      "the last time it went differently from usual",
+      "how they decide it is okay",
       // One number is not the two he never leaves without.
       "how many in a normal week, and how long one takes",
-      "how they know it is done right",
-      "who else checks it or decides on it, if anyone (skip it when they said they own it alone)",
     ]);
   });
 
@@ -118,22 +115,16 @@ describe("what an employee's interview still misses", () => {
       atNumbers: [
         "how many in a normal week, and how long one takes",
         "how they know it is done right",
-        "who else checks it or decides on it, if anyone (skip it when they said they own it alone)",
-        "whether they work in any other programs every day, besides the ones they named (one question)",
-        "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
+        "who else checks it or decides on it, if anyone",
       ],
       // The two numbers stay open through the pass over the other areas of their work.
       atResult: [
         "how many in a normal week, and how long one takes",
         "how they know it is done right",
-        "who else checks it or decides on it, if anyone (skip it when they said they own it alone)",
-        "whether they work in any other programs every day, besides the ones they named (one question)",
-        "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
+        "who else checks it or decides on it, if anyone",
       ],
-      // Anything else stays open through the last part: asked until they say that is everything.
-      afterAi: [
-        "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
-      ],
+      // Anything else stays open through the last part.
+      afterAi: ["whether other work costs them a lot of time"],
     });
   });
 
@@ -144,13 +135,13 @@ describe("what an employee's interview still misses", () => {
       used: stillOpen("own", [...all, ...facts("ai")], "result"),
     }).toStrictEqual({
       beforeAi: [
-        "whether they work in any other programs every day, besides the ones they named (one question)",
-        "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
-        "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
+        "other programs they use every day",
+        "which AI tools they use, if any",
+        "whether other work costs them a lot of time",
       ],
       used: [
-        "whether they work in any other programs every day, besides the ones they named (one question)",
-        "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
+        "other programs they use every day",
+        "whether other work costs them a lot of time",
       ],
     });
   });
@@ -165,26 +156,20 @@ describe("what a lead's interview still misses", () => {
       asked: stillOpen("lead", facts("work", "number", "wait"), "you"),
     }).toStrictEqual({
       start: [
-        "which work the team does that comes back, one piece at a time",
+        "which work the team does that comes back",
         "which piece takes the most time, and which goes wrong most often",
-        "for each piece: about how many in a normal week, and how long one takes",
-        "whether the team works in any other programs every day, besides the ones they named (one question)",
-        "whom to talk to first about each piece of work",
+        "for each piece: how many in a normal week, and how long one takes",
       ],
       named: [
-        "who in the team does each piece, by name",
+        "who in the team does each piece",
         "which piece takes the most time, and which goes wrong most often",
-        "for each piece: about how many in a normal week, and how long one takes",
-        "whether the team works in any other programs every day, besides the ones they named (one question)",
-        "whom to talk to first about each piece of work",
+        "for each piece: how many in a normal week, and how long one takes",
       ],
       counted: [
-        "whether the team uses AI in the work (one short question)",
-        "whether any other work costs the team a lot of time, or anything else they would change, until they say that is everything",
+        "whether the team uses AI in the work",
+        "whether other work costs the team a lot of time",
       ],
-      asked: [
-        "whether any other work costs the team a lot of time, or anything else they would change, until they say that is everything",
-      ],
+      asked: ["whether other work costs the team a lot of time"],
     });
   });
 });
@@ -209,7 +194,7 @@ describe("the other areas of someone's work", () => {
         "result"
       )
     ).toContain(
-      "the other areas of their work they named, briefly each: what it is, how often, how long, which tools, what is manual"
+      "the other areas of their work they named: how often, how long, which tools, what is manual"
     );
   });
 
@@ -221,7 +206,7 @@ describe("the other areas of someone's work", () => {
         "others"
       )
     ).not.toContain(
-      "the other areas of their work they named, briefly each: what it is, how often, how long, which tools, what is manual"
+      "the other areas of their work they named: how often, how long, which tools, what is manual"
     );
   });
 
@@ -232,15 +217,14 @@ describe("the other areas of someone's work", () => {
       two: stillOpen("own", [...facts("task", "task"), ...counted], "result"),
     }).toStrictEqual({
       one: [
-        "whether they work in any other programs every day, besides the ones they named (one question)",
-        "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
-        "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
+        "other programs they use every day",
+        "which AI tools they use, if any",
+        "whether other work costs them a lot of time",
       ],
       two: [
-        "the other areas of their work they named, briefly each: what it is, how often, how long, which tools, what is manual",
-        "whether they work in any other programs every day, besides the ones they named (one question)",
-        "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
-        "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
+        "the other areas of their work they named: how often, how long, which tools, what is manual",
+        "other programs they use every day",
+        "which AI tools they use, if any",
       ],
     });
   });
@@ -260,7 +244,7 @@ describe("the other areas of someone's work", () => {
       ]),
     }).toStrictEqual({
       planningMissing: [
-        'how many in a normal week, and how long one takes, for each area of their work (still missing for "planning")',
+        'how many in a normal week, and how long one takes, for "planning"',
       ],
       bothCounted: [],
     });
@@ -272,9 +256,7 @@ describe("the other areas of someone's work", () => {
       you: stillOpen("own", done, "you"),
       readback: stillOpen("own", done, "readback"),
     }).toStrictEqual({
-      you: [
-        "whether any other work costs them a lot of time, or anything else they would change, until they say that is everything",
-      ],
+      you: ["whether other work costs them a lot of time"],
       readback: [],
     });
   });
@@ -307,7 +289,7 @@ describe(workAreas, () => {
 });
 
 describe(checkInNote, () => {
-  it("says the minutes used and left, the areas, what is still open, and to dig deeper while plenty of time remains", () => {
+  it("says the minutes used and left, the areas, and what the notes don't hold yet, with nothing of the time while there is room", () => {
     expect(
       checkInNote({
         kind: "own",
@@ -324,13 +306,12 @@ describe(checkInNote, () => {
       [
         "Check-in: 10 of 20 minutes used (10 minutes left).",
         'Work areas written down so far: "invoices" (5 facts), "planning" (1 fact).',
-        'Still open on your checklist: who gets it after them, and how; where it waits, and for what; the last time it went differently from usual, and what happened then; how they decide, and what tells them it is okay; how many in a normal week, and how long one takes, for each area of their work (still missing for "invoices", "planning").',
-        "Time remaining: 10 minutes left — plenty of time to dig deeper with follow-up questions (concrete steps, edge cases, other work areas mentioned, and other recurring work) before you start your summary with 4 minutes left, unless they ask to wrap up earlier.",
+        "Not in your notes yet: who gets it after them, and how; where it waits, and for what; the last time it went differently from usual.",
       ].join("\n")
     );
   });
 
-  it("never says there is plenty of time with 5 minutes or fewer left, and has the summary start with 4 left", () => {
+  it("says there is no more time for new topics with 5 minutes left, and that the summary is due with 4 left", () => {
     expect({
       fifteen: lateCheckIn(15),
       sixteen: lateCheckIn(16),
@@ -338,14 +319,14 @@ describe(checkInNote, () => {
       fifteen: [
         "Check-in: 15 of 20 minutes used (5 minutes left).",
         'Work areas written down so far: "invoices" (1 fact).',
-        "Still open on your checklist: whether any other work costs them a lot of time, or anything else they would change, until they say that is everything.",
-        "Time remaining: 5 minutes, no longer enough to dig deeper. Ask only what matters most of what is still open, then start your summary with 4 minutes left.",
+        "Not in your notes yet: whether other work costs them a lot of time.",
+        "No more time for new topics.",
       ].join("\n"),
       // Nothing still open is named: the summary is due.
       sixteen: [
         "Check-in: 16 of 20 minutes used (4 minutes left).",
         'Work areas written down so far: "invoices" (1 fact).',
-        "Time remaining: 4 minutes. Start your summary now: it takes about two minutes to say, and the conversation ends when the time is over, whether you finished it or not.",
+        "Your summary is due now.",
       ].join("\n"),
     });
   });
@@ -375,7 +356,7 @@ describe(checkInNote, () => {
       [
         "Check-in: 20 of 20 minutes used (0 minutes left).",
         "Work areas written down so far: none by name.",
-        "Still open on your checklist: nothing.",
+        "Not in your notes yet: nothing.",
       ].join("\n")
     );
   });
