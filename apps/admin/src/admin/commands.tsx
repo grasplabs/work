@@ -239,10 +239,15 @@ export interface GateState {
   openedAt: string | null;
 }
 
-/** The go, or taking it back: what the gate allows now. */
+/**
+ * The go, or taking it back. Staff may give the go whenever they decide
+ * (core's `onboarding.gate.open` asks nothing more); before the gate is
+ * ready, and where it was never given, they confirm it first, told what
+ * isn't there yet.
+ */
 const goCommand = (
   gate: GateState
-): { command: AdminCommand; words: string; confirm?: Confirm } | null => {
+): { command: AdminCommand; words: string; confirm?: Confirm } => {
   if (gate.open) {
     return {
       command: { type: "onboarding.gate.close", payload: {} },
@@ -258,18 +263,27 @@ const goCommand = (
       },
     };
   }
+  const command: AdminCommand = { type: "onboarding.gate.open", payload: {} };
   const given = gate.openedAt !== null;
-  if (!(gate.ready || given)) {
-    return null;
-  }
   const enough = gate.known >= gate.threshold;
+  if (!(gate.ready || given)) {
+    return {
+      command,
+      words: "Give the go",
+      confirm: {
+        title: "Give the go before it is ready?",
+        description: `Grasp knows ${gate.known}% of the company, short of the ${gate.threshold}% it opens at. Everyone in the company can sign in once it is open.`,
+        action: "Give the go",
+      },
+    };
+  }
   let words = "Give the go";
   if (!enough && given) {
     words = "Give the go again";
   } else if (!enough && gate.over) {
     words = "Open it anyway";
   }
-  return { command: { type: "onboarding.gate.open", payload: {} }, words };
+  return { command, words };
 };
 
 /** Pausing the interviews, or letting them run again. */
@@ -337,20 +351,14 @@ export const GateControls = ({
           ))}
         </NativeSelect>
         <PauseButton clientId={clientId} paused={paused} />
-        {go === null ? (
-          <Button disabled size="sm">
-            Give the go
-          </Button>
-        ) : (
-          <CommandButton
-            clientId={clientId}
-            command={go.command}
-            confirm={go.confirm}
-            variant={gate.open ? "outline" : "default"}
-          >
-            {go.words}
-          </CommandButton>
-        )}
+        <CommandButton
+          clientId={clientId}
+          command={go.command}
+          confirm={go.confirm}
+          variant={gate.open ? "outline" : "default"}
+        >
+          {go.words}
+        </CommandButton>
       </div>
       <CommandFailure failure={threshold.failure} />
     </div>

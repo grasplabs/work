@@ -83,7 +83,7 @@ import {
   reportWindow,
   todayUtc,
 } from "./cadence.ts";
-import { gateOpen, gateView, openAsFlowSays } from "./gate.ts";
+import { gateOpen, gateView, openAsFinished } from "./gate.ts";
 import { mondayOf } from "./rules.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { summaryOf } from "./summary.ts";
@@ -148,9 +148,10 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       const admin = isAdmin(person.role);
       // Every screen finished and the gate still closed: the opening the
       // last screen made (`finishSteps`) may have failed. Made again here,
-      // as it would have been; a gate opened before, and closed again by
-      // staff, stays closed (`openAsFlowSays`). It holds nobody up: failing
-      // again, it is made the next time this is asked.
+      // as it would have been, where the object still says so; a gate
+      // opened before, and closed again by staff, stays closed
+      // (`openAsFinished`). It holds nobody up: failing again, it is made
+      // the next time this is asked.
       if (
         !open &&
         admin &&
@@ -158,13 +159,23 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         flowScreens(flow).every((screen) => place.done.includes(screen))
       ) {
         try {
-          await openAsFlowSays(this.#env, actorOf(person), "finished");
+          if (await store.opensAsFinished()) {
+            await openAsFinished(this.#env, actorOf(person));
+          }
         } catch {
           // Made the next time this is asked.
         }
       }
-      // Everyone goes on once the gate is open; while it is closed, an admin who finished every screen.
-      return onboardingBehind({ flow, done: place.done, open, admin });
+      // Everyone goes on once the gate is open; while it is closed, an
+      // admin who finished every screen of a flow that opens as they do,
+      // and Grasp's staff once every screen is finished, either way.
+      return onboardingBehind({
+        flow,
+        done: place.done,
+        open,
+        admin,
+        staff: person.staff,
+      });
     });
   }
 
@@ -602,13 +613,16 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         setupPlaceSchema,
         { done: steps }
       );
-      const place = await onboardingStore(this.#env).finishSteps(
+      const { place, opens } = await onboardingStore(this.#env).finishSteps(
         parsed.done,
         actorOf(person)
       );
-      // The last screen of an onboarding opens the company's Grasp, as its
-      // admin, where it was never opened before.
-      await openAsFlowSays(this.#env, actorOf(person), "finished");
+      // The last screen of an onboarding that opens as its admin finishes
+      // opens the company's Grasp, as its admin, where it was never
+      // opened before.
+      if (opens) {
+        await openAsFinished(this.#env, actorOf(person));
+      }
       return place;
     });
   }

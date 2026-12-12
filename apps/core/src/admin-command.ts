@@ -26,12 +26,7 @@ import { signInConfig } from "./auth/config.ts";
 import { adminSigned } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
-import {
-  closeGate,
-  openAsFlowSays,
-  openGate,
-  setGateThreshold,
-} from "./onboarding/gate.ts";
+import { closeGate, openGate, setGateThreshold } from "./onboarding/gate.ts";
 import { eraseOwedOfPersonQuietly } from "./onboarding/new-brain.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { staffAccessOn } from "./staff-access.ts";
@@ -190,16 +185,17 @@ const applyChange = async (
     }
     case "onboarding.flow": {
       // Once the team is told, the interviews stay part of it (the store
-      // checks it in the same transaction as the save).
-      refuseUnless(
-        await store.setFlow(command.payload.flow, by),
-        "onboarding.interviews_kept"
-      );
+      // checks it in the same transaction as the save, and says there
+      // whether the new flow opens the company's Grasp).
+      const { saved, opens } = await store.setFlow(command.payload.flow, by);
+      refuseUnless(saved, "onboarding.interviews_kept");
       // Links that only waited for an agreement no longer asked go out now.
       await store.releaseDue();
       // A flow that opens by itself opens the company's Grasp now: no
       // onboarding at all, or one its admin already finished.
-      await openAsFlowSays(env, by, "set");
+      if (opens !== null) {
+        await openGate(env, by, opens);
+      }
       return;
     }
     default: {

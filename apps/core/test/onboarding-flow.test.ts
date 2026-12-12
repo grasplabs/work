@@ -63,8 +63,9 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
   it("is all of it until staff set one, is kept as they set it, its steps in the order moved, and taken back, as the staff member", async () => {
     const commands = adminCommands();
     const before = await flowNow();
-    // A short one: no story, no documents, no interviews, no kickoff; and
-    // the AI step moved by hand below who's who.
+    // A short one: no story, no documents, no interviews, no kickoff,
+    // opening only on Grasp's go; and the AI step moved by hand below
+    // who's who.
     const off = new Set<FlowStep>(["about", "documents", "interviews"]);
     const moved: FlowStep[] = [
       "welcome",
@@ -83,6 +84,7 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
         kickoff: false,
         agreements: { processing: true, assessment: false, council: false },
       },
+      opens: "go",
     };
     const events = await auditedDuring(async () => {
       await commands.setFlow(short);

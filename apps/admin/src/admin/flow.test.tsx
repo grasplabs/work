@@ -115,6 +115,11 @@ const order = (): string[] =>
     .map((each) => each.getAttribute("aria-label") ?? "")
     .filter((name) => name.startsWith("Move "));
 
+/** Whether `control` can't be pressed now. */
+const outOfUse = (control: HTMLElement | undefined): boolean =>
+  control?.hasAttribute("disabled") === true ||
+  control?.dataset.disabled !== undefined;
+
 const says = (words: string): boolean => main().textContent?.includes(words);
 
 describe("a company's Flow", () => {
@@ -215,5 +220,68 @@ describe("a company's Flow", () => {
       ],
       back: { interviews: true, saveOff: true },
     });
+  });
+
+  it("sets that its Grasp opens only on Grasp's go, keeps that through a preset, and saves it in the one command", async () => {
+    const page = await openFlow();
+    await until(() => named("button", "On Grasp’s go") !== undefined);
+    await press(named("button", "On Grasp’s go"));
+    const chosen = {
+      go: named("button", "On Grasp’s go")?.getAttribute("aria-pressed"),
+      says: says("Its Grasp opens only on Grasp’s go."),
+      // Still the whole onboarding, however it opens.
+      full: named("button", "Full")?.getAttribute("aria-pressed"),
+    };
+    await press(named("button", "Short"));
+    const short = {
+      go: named("button", "On Grasp’s go")?.getAttribute("aria-pressed"),
+      short: named("button", "Short")?.getAttribute("aria-pressed"),
+    };
+    await press(named("button", "Save flow"));
+    await press(named("button", "No onboarding"));
+    const none = {
+      off: outOfUse(named("button", "On Grasp’s go")),
+      says: says("Its Grasp opens at once"),
+    };
+
+    expect({
+      chosen,
+      short,
+      given: page.given.map((command) => flowGiven(command).data?.opens),
+      none,
+    }).toStrictEqual({
+      chosen: { go: "true", says: true, full: "true" },
+      short: { go: "true", short: "true" },
+      given: ["go"],
+      none: { off: true, says: true },
+    });
+  });
+
+  it("leaves nothing to choose of how its Grasp opens where none of the admin's steps is on, and says it opens at once", async () => {
+    await openFlow();
+    await until(() => named("button", "On Grasp’s go") !== undefined);
+    const before = outOfUse(named("button", "On Grasp’s go"));
+    for (const name of [
+      "Interviews",
+      "Team leads",
+      "How this works",
+      "Documents",
+      "Where the work is written down",
+      "Who’s who",
+      "Its AI",
+      "Welcome",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each switch waits for the one before
+      await press(step(name).control);
+    }
+
+    expect({
+      before,
+      off: outOfUse(named("button", "On Grasp’s go")),
+      says: says(
+        "None of the admin’s steps is on: everyone signs in straight to the platform."
+      ),
+      atOnce: says("Its Grasp opens at once"),
+    }).toStrictEqual({ before: false, off: true, says: true, atOnce: true });
   });
 });

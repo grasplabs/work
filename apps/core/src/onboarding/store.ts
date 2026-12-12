@@ -98,6 +98,8 @@ import {
   flowAgreements,
   flowAgreementsOf,
   flowInterviews,
+  flowOpening,
+  flowScreens,
   setupPlaceSchema,
   startingFlowOf,
   storedFlowOf,
@@ -1554,6 +1556,36 @@ interface SavingPage {
   id: string;
   save: number;
 }
+
+/**
+ * Why a flow opens the company's Grasp by itself (gate.ts `GateOpening`):
+ * its admin `finished` every screen, or there is `no_onboarding` at all.
+ */
+export type FlowOpensGate = "finished" | "no_onboarding";
+
+/** Whether `flow` opens as its admin finishes, with the screens `done` finished: every one of its screens. */
+const opensAsFinished = (
+  flow: OnboardingFlow,
+  done: readonly SetupStepId[]
+): boolean =>
+  flowOpening(flow) === "finished" &&
+  flowScreens(flow).every((screen) => done.includes(screen));
+
+/**
+ * Whether staff setting `flow`, with the screens `done` finished, opens
+ * the company's Grasp, and why: at once where there is nothing to go
+ * through, and where its admin already finished every screen of a flow
+ * that opens as they finish. Never in one that opens only on Grasp's go.
+ */
+const opensAsSet = (
+  flow: OnboardingFlow,
+  done: readonly SetupStepId[]
+): FlowOpensGate | null => {
+  if (flowOpening(flow) === "at_once") {
+    return "no_onboarding";
+  }
+  return opensAsFinished(flow, done) ? "finished" : null;
+};
 
 /**
  * Whether a save over `version` goes on from the version `link` keeps:
@@ -5835,13 +5867,25 @@ export class Onboarding extends CoreObject {
    * Notes that the admin finished `steps`: added to what they finished
    * before, never taken away, so going back a screen loses nothing. In
    * the log and the audit log by the screens' names, only when one is new.
+   * With whether the company's Grasp now opens as its admin finishes
+   * (`opens`): its flow opens so, and every screen of it is finished.
+   * Decided in the same transaction as the place is kept, by the flow as
+   * it stands then (gate.ts `openAsFinished` makes the opening).
    */
-  finishSteps(steps: readonly SetupStepId[], by: AuditActor): SetupPlace {
-    const changed = this.ctx.storage.transactionSync(() => {
+  finishSteps(
+    steps: readonly SetupStepId[],
+    by: AuditActor
+  ): { place: SetupPlace; opens: boolean } {
+    const { changed, place, opens } = this.ctx.storage.transactionSync(() => {
       const before = this.place();
       const next = withDone(before, steps);
-      if (next.done.length === before.done.length) {
-        return false;
+      const kept = next.done.length === before.done.length ? before : next;
+      const finishing = {
+        place: kept,
+        opens: opensAsFinished(this.#row().flow, kept.done),
+      };
+      if (kept === before) {
+        return { ...finishing, changed: false };
       }
       this.#db
         .update(onboarding)
@@ -5853,12 +5897,21 @@ export class Onboarding extends CoreObject {
           .filter((step) => !before.done.includes(step))
           .join(" "),
       });
-      return true;
+      return { ...finishing, changed: true };
     });
     if (changed) {
       this.#deliverAudit();
     }
-    return this.place();
+    return { place, opens };
+  }
+
+  /**
+   * Whether the company's Grasp opens as its admin finishes, now: its
+   * flow opens so, and every screen of it is finished. Flow and place
+   * read together.
+   */
+  opensAsFinished(): boolean {
+    return opensAsFinished(this.#row().flow, this.place().done);
   }
 
   /** How much onboarding the company goes through, and whether staff set it. */
@@ -5869,22 +5922,28 @@ export class Onboarding extends CoreObject {
 
   /**
    * Sets how much onboarding the company goes through; null takes all of
-   * it back. False, changing nothing, once the team is told and the flow
+   * it back. Not saved, changing nothing, once the team is told and the flow
    * would take the interviews out: people were told they'd be heard, and
    * what they said is part of what Grasp knows. Checked and saved in one
    * transaction, so no link can go out between the two. Nothing a step
    * kept is removed when it is switched off. In the log and the audit log
-   * by which steps are on, in order, and which of Grasp's own.
+   * by which steps are on, in order, which of Grasp's own, and how its
+   * Grasp opens. Saved, with whether the company's Grasp opens now as the
+   * new flow says (`opens`), decided in the same transaction by the
+   * screens its admin finished then (gate.ts `openGate` makes it).
    */
-  setFlow(flow: OnboardingFlow | null, by: AuditActor): boolean {
+  setFlow(
+    flow: OnboardingFlow | null,
+    by: AuditActor
+  ): { saved: boolean; opens: FlowOpensGate | null } {
     const next = flow ?? defaultFlow;
-    const saved = this.ctx.storage.transactionSync(() => {
+    const { saved, opens } = this.ctx.storage.transactionSync(() => {
       if (
         this.#told() &&
         flowInterviews(this.#row().flow) &&
         !flowInterviews(next)
       ) {
-        return false;
+        return { saved: false, opens: null };
       }
       this.#db
         .update(onboarding)
@@ -5906,14 +5965,15 @@ export class Onboarding extends CoreObject {
               agreements: flowAgreements
                 .filter((agreement) => flow.grasp.agreements[agreement])
                 .join(" "),
+              opens: flow.opens,
             }
       );
-      return true;
+      return { saved: true, opens: opensAsSet(next, this.place().done) };
     });
     if (saved) {
       this.#deliverAudit();
     }
-    return saved;
+    return { saved, opens };
   }
 
   /** How Stephen is set up, and what the kickoff suggests. */

@@ -8,7 +8,7 @@ import { expect } from "@playwright/test";
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
-import { installReadingClock, lineOf, readInto } from "./speech.ts";
+import { installReadingClock, lineOf, readInto, readOnto } from "./speech.ts";
 import { workbookOf } from "./staff-workbook.ts";
 
 // A company's own onboarding flow, end to end: a flow of the AI step
@@ -32,6 +32,7 @@ const flowWithOnly = (on: readonly FlowStep[]): OnboardingFlow => ({
     kickoff: false,
     agreements: { processing: false, assessment: false, council: false },
   },
+  opens: "finished",
 });
 
 test("an admin whose company's flow is the AI step alone makes that one choice and is in, and so is the company", async ({
@@ -67,6 +68,64 @@ test("an admin whose company's flow is the AI step alone makes that one choice a
     await expect(signInAs(waiting)).resolves.toBeTruthy();
   } finally {
     // All of it again, and open, for the tests after this one.
+    await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
+    await adminCommand({ type: "onboarding.gate.open", payload: {} });
+  }
+});
+
+/** How often the waiting page asks whether Grasp gave its go (apps/web's onboarding/waiting-for-go.tsx). */
+const lookAgainMs = 30_000;
+
+test("an admin whose company's Grasp opens only on Grasp's go finishes, waits signed in, can't reach the platform, and is in on the go without signing in again", async ({
+  page,
+}) => {
+  const admin = await signInConfiguredAdmin();
+  await adminCommand({ type: "onboarding.gate.close", payload: {} });
+  // The welcome alone: a screen no test before this one finished, so the
+  // admin starts on it rather than waiting already.
+  await adminCommand({
+    type: "onboarding.flow",
+    payload: { flow: { ...flowWithOnly(["welcome"]), opens: "go" } },
+  });
+  try {
+    await signInTo(page.context(), admin);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // The page's own clock, which the test moves on to the waiting page's
+    // next look rather than waiting for it, while the page waits on
+    // nothing from core.
+    await installReadingClock(page);
+    await page.goto("/setup");
+    await expect(
+      page.getByRole("heading", { name: "Pick your language" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "English" }).click();
+
+    // The last screen opens nothing: the admin waits, signed in.
+    const waiting = page.getByRole("heading", {
+      name: "Your setup is finished",
+    });
+    await readInto(page, waiting);
+    // No interviews in this flow, so none are spoken of.
+    await expect(
+      page.getByText("Grasp will let you know when you can start using it.")
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "See how the interviews are going" })
+    ).toHaveCount(0);
+    const { gate } = await adminSnapshot();
+    expect(gate.open).toBe(false);
+
+    // The platform stays closed to them, as anyone's in the setup.
+    await page.goto("/");
+    await page.waitForURL((url) => url.pathname === "/setup");
+    await readInto(page, waiting);
+
+    // On Grasp's go, the page's next look takes them to the platform by
+    // itself, on the same session.
+    await adminCommand({ type: "onboarding.gate.open", payload: {} });
+    await readOnto(page, "/", 2 * lookAgainMs);
+    await expect(waiting).toHaveCount(0);
+  } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
   }

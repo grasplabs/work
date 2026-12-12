@@ -346,6 +346,30 @@ export const readPast = async (page: Page, gone: Locator): Promise<void> => {
 };
 
 /**
+ * `readUntil` the page is at `pathname`, as one that goes on by itself
+ * once a look of its own answers (apps/web's onboarding/waiting-for-go.tsx),
+ * within `withinMs` on the page's clock. Read from the page's address as
+ * it is, with no wait of its own.
+ */
+export const readOnto = async (
+  page: Page,
+  pathname: string,
+  withinMs: number
+): Promise<void> => {
+  await readUntil(
+    page,
+    async () => {
+      const at = new URL(page.url()).pathname;
+      if (at !== pathname) {
+        throw new Error(`Still at ${at}, not ${pathname}`);
+      }
+      await Promise.resolve();
+    },
+    withinMs
+  );
+};
+
+/**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
  * inert until then, once the step's line has been read.
  */

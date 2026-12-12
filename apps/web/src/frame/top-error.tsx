@@ -176,8 +176,16 @@ const styles = stylex.create({
   },
 });
 
-/** The bar every error of the onboarding and the interview is said in: one per frame, at its top. */
-export const TopErrorBar = () => {
+/**
+ * The bar every error of the onboarding and the interview is said in: one
+ * per frame, at its top, placed by the frame (`style`). A stage that covers
+ * its frame, as the plan's story covers the setup's, says them in its own.
+ */
+export const TopErrorBar = ({
+  style,
+}: {
+  style?: stylex.StyleXStyles;
+} = {}) => {
   const { t } = useLingui();
   const error = useSyncExternalStore(subscribe, newest, newest);
   // Closed, it stays away until it is put there again: a new error, or the same one said anew.
@@ -203,7 +211,7 @@ export const TopErrorBar = () => {
     <div
       data-slot="top-error"
       inert={!showing}
-      {...stylex.props(styles.band, showing && styles.open)}
+      {...stylex.props(styles.band, showing && styles.open, style)}
     >
       <div {...stylex.props(styles.inner)}>
         {said === null ? null : (

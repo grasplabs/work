@@ -8684,6 +8684,10 @@ msgstr "Grasp is building it. This takes a minute or two."
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp is busy for a moment. Your interview opens by itself shortly."
 
+#: src/onboarding/waiting-for-go.tsx
+msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
+msgstr "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
+
 #: src/error-words.ts
 msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
 msgstr "Grasp is still answering in this chat. Wait for it to finish, or stop it."
@@ -8871,6 +8875,10 @@ msgstr "Grasp was updated after this was asked, so it can't be done. Ask for it 
 #: src/route-error-reason.ts
 msgid "Grasp was updated while this page was open. Try again to load the new version."
 msgstr "Grasp was updated while this page was open. Try again to load the new version."
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "Grasp will let you know when you can start using it."
+msgstr "Grasp will let you know when you can start using it."
 
 #: src/apps/app-code.tsx
 msgid "Grasp writes the first version in the chat."
@@ -9317,6 +9325,10 @@ msgstr "I could not read who works where from {signIn}. Connect it again with an
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
 msgstr "I couldn’t read this one"
+
+#: src/onboarding/last-screen.tsx
+msgid "I couldn’t save that you’ve finished. Try again in a moment."
+msgstr "I couldn’t save that you’ve finished. Try again in a moment."
 
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
@@ -11451,6 +11463,10 @@ msgstr "Morning brief"
 #: src/apps/field-editor.tsx
 msgid "Most characters"
 msgstr "Most characters"
+
+#: src/onboarding/plan-story.tsx
+msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon."
+msgstr "Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon."
 
 #: src/onboarding/plan-story.tsx
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
@@ -16301,6 +16317,10 @@ msgstr "Security"
 msgid "See an example"
 msgstr "See an example"
 
+#: src/onboarding/waiting-for-go.tsx
+msgid "See how the interviews are going"
+msgstr "See how the interviews are going"
+
 #: src/drafts/draft-history.tsx
 msgid "See it"
 msgstr "See it"
@@ -18324,6 +18344,14 @@ msgstr "That training deck helps too"
 #: src/sign-in-errors.ts
 msgid "That way of signing in isn't set up here."
 msgstr "That way of signing in isn't set up here."
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
+msgstr "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "That’s everything I need from you for now. I’m working through your team’s interviews as they come in, and I’ll let you know when you can start using Grasp."
+msgstr "That’s everything I need from you for now. I’m working through your team’s interviews as they come in, and I’ll let you know when you can start using Grasp."
 
 #: src/onboarding/plan-story.tsx
 msgid "That’s everything. Here’s a quick look at what happens next."
@@ -21010,6 +21038,7 @@ msgstr "Try"
 #: src/interview/route.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/document-shelf.tsx
+#: src/onboarding/last-screen.tsx
 #: src/settings/sign-in-settings.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -23757,6 +23786,10 @@ msgstr "Your run of version {version} ended: {status}"
 #: src/pages/frame-failure.tsx
 msgid "Your session has ended"
 msgstr "Your session has ended"
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "Your setup is finished"
+msgstr "Your setup is finished"
 
 #: src/routes/_shell.settings.profile.tsx
 msgid "Your sign-in, which your admin changes"

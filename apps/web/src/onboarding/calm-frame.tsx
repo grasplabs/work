@@ -325,6 +325,7 @@ export const StepFoot = ({
   end,
   endRef,
   share,
+  inert = false,
 }: {
   /** What the start is named, so it is found as one. */
   label: string;
@@ -334,10 +335,12 @@ export const StepFoot = ({
   endRef?: (slot: HTMLElement | null) => void;
   /** How much of the whole is done, from 0 to 1; no line without it. */
   share?: number;
+  /** Under a screen over the whole window: out of reach, as the bar is. */
+  inert?: boolean;
 }) => {
   const enter = useEnterGoesOn();
   return (
-    <footer {...stylex.props(styles.foot)}>
+    <footer inert={inert} {...stylex.props(styles.foot)}>
       <nav aria-label={label} {...stylex.props(styles.footStart)}>
         {start}
       </nav>
@@ -367,10 +370,13 @@ const Track = ({
   onBack,
   progress,
   setSlot,
+  covered,
 }: {
   onBack: (() => void) | undefined;
   progress: SetupProgress | undefined;
   setSlot: (slot: HTMLElement | null) => void;
+  /** Under a screen of a step's own: its way back is that screen's. */
+  covered: boolean;
 }) => {
   const { t } = useLingui();
   const part = progress?.at ?? 0;
@@ -379,6 +385,7 @@ const Track = ({
   return (
     <StepFoot
       endRef={setSlot}
+      inert={covered}
       label={t`Steps`}
       share={progress?.share}
       start={
@@ -509,8 +516,8 @@ export const CalmFrame = ({
   language?: boolean;
   /**
    * Under a screen of a step's own over the whole window (the story at the
-   * end), whose bar has the tools: this bar can't be reached then, so it
-   * isn't offered at all.
+   * end), whose bar has the tools and says what went wrong: this bar
+   * can't be reached then, so it isn't offered at all, nor its errors.
    */
   covered?: boolean;
   /** Where Stephen's light rests on this screen and how it moves there. */
@@ -526,8 +533,9 @@ export const CalmFrame = ({
       <BackWay.Provider value={ways?.onBack}>
         <div {...stylex.props(styles.window)}>
           <StephenField pose={pose}>
-            {/* Every error is said here, at the very top, above the bar: it never covers the page. */}
-            <TopErrorBar />
+            {/* Every error is said here, at the very top, above the bar: it never covers the page.
+                Covered, the screen over it says them in its own. */}
+            {covered ? null : <TopErrorBar />}
             <header inert={covered} {...stylex.props(styles.bar)}>
               <span {...stylex.props(styles.mark)}>
                 <Icon icon={GraspLogo} label="Grasp" />
@@ -550,6 +558,7 @@ export const CalmFrame = ({
             </main>
             {tracked ? (
               <Track
+                covered={covered}
                 onBack={ways?.onBack}
                 progress={progress}
                 setSlot={setSlot}

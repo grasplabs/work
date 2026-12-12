@@ -3,11 +3,13 @@ import {
   defaultFlow,
   flowAgreements,
   flowOpening,
+  flowOpenings,
   flowPresets,
   flowProblemOf,
 } from "@grasp-os/shared/onboarding-flow";
 import type {
   FlowAgreement,
+  FlowOpens,
   FlowPreset,
   FlowProblem,
   FlowStep,
@@ -63,13 +65,15 @@ const styles = stylex.create({
 
 // An organization's Flow: how much onboarding it goes through, as Grasp's
 // staff set it. Whether there is an onboarding at all, the admin's steps
-// in order with each on or off, and which of Grasp's own steps are asked
-// of this company (the first conversation, and each agreement). Staff
-// change a draft on the page: nothing reaches the company's Grasp until
-// they save, which gives one command with the whole flow
-// (`onboarding.flow`); taking all of it back gives it with none. No
-// onboarding at all is a preset like the others: picking another one
-// switches it back on. Beside the save, how the company's Grasp opens.
+// in order with each on or off, which of Grasp's own steps are asked of
+// this company (the first conversation, and each agreement), and how its
+// Grasp opens: as its admin finishes, or only on Grasp's go. Staff change
+// a draft on the page: nothing reaches the company's Grasp until they
+// save, which gives one command with the whole flow (`onboarding.flow`);
+// taking all of it back gives it with none. No onboarding at all is a
+// preset like the others: picking another one switches it back on. A
+// preset leaves how it opens as it was. Beside the save, how the
+// company's Grasp opens, in a sentence.
 
 /** Each of the admin's steps, as staff read it. */
 const stepWords: Record<FlowStep, string> = {
@@ -105,9 +109,30 @@ const problemWords: Record<FlowProblem, string> = {
     "Team leads and the interviews go by the staff list: switch Who’s who on, and keep it above them.",
 };
 
+/** Each way the company's Grasp can open, as staff choose it. */
+const opensWords: Record<FlowOpens, string> = {
+  finished: "When its admin finishes",
+  go: "On Grasp’s go",
+};
+
+/**
+ * What staff are told under how its Grasp opens: who comes in until then;
+ * where it opens at once, why, and that there is nothing to choose.
+ */
+const opensNote = (flow: OnboardingFlow): string => {
+  if (!flow.on) {
+    return "No onboarding: everyone signs in straight to the platform.";
+  }
+  return flowOpening(flow) === "at_once"
+    ? "None of the admin’s steps is on: everyone signs in straight to the platform."
+    : "Until then, only its admins and Grasp’s staff come in, and the people invited to an interview reach their interview alone.";
+};
+
 /** How the company's Grasp opens in a flow, in a sentence. */
 const openingWords: Record<ReturnType<typeof flowOpening>, string> = {
-  finished: "Its Grasp opens when its admin finishes the last step.",
+  finished:
+    "Its Grasp opens when its admin finishes the last step, or as this is saved if they already have.",
+  go: "Its Grasp opens only on Grasp’s go. Once its admin finishes the last step, they wait for it too.",
   at_once:
     "Its Grasp opens at once: everyone signs in straight to the platform.",
 };
@@ -178,10 +203,17 @@ const Steps = ({
   </SortableList>
 );
 
-/** The preset `flow` is, as it stands; none once it was changed by hand. */
+/** Preset `id`, opening as `opens`: a preset leaves how the company's Grasp opens as it was. */
+const presetFlow = (id: FlowPreset, opens: FlowOpens): OnboardingFlow => ({
+  ...flowPresets[id],
+  opens,
+});
+
+/** The preset `flow` is, as it stands, however it opens; none once it was changed by hand. */
 const presetOf = (flow: OnboardingFlow): FlowPreset | undefined =>
   presets.find(
-    ({ id }) => JSON.stringify(flowPresets[id]) === JSON.stringify(flow)
+    ({ id }) =>
+      JSON.stringify(presetFlow(id, flow.opens)) === JSON.stringify(flow)
   )?.id;
 
 /**
@@ -241,7 +273,7 @@ export const OrgFlow = ({
           onValueChange={(next) => {
             const chosen = presets.find(({ id }) => id === next[0]);
             if (chosen !== undefined) {
-              setDraft(flowPresets[chosen.id]);
+              setDraft(presetFlow(chosen.id, flow.opens));
             }
           }}
           size="sm"
@@ -298,6 +330,33 @@ export const OrgFlow = ({
             />
           ))}
         </div>
+      </Part>
+      <Part aria-labelledby="opens">
+        <SectionHeader
+          description={opensNote(flow)}
+          id="opens"
+          title="How its Grasp opens"
+          variant="group"
+        />
+        <ToggleGroup
+          aria-label="How its Grasp opens"
+          disabled={busy || flowOpening(flow) === "at_once"}
+          onValueChange={(next) => {
+            const opens = flowOpenings.find((each) => each === next[0]);
+            if (opens !== undefined) {
+              setDraft({ ...flow, opens });
+            }
+          }}
+          size="sm"
+          style={styles.presets}
+          value={[flow.opens]}
+        >
+          {flowOpenings.map((opens) => (
+            <ToggleGroupItem key={opens} value={opens}>
+              {opensWords[opens]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
       </Part>
       <div {...stylex.props(styles.foot)}>
         {problem === null ? null : (

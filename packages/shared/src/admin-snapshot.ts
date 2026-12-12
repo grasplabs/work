@@ -7,7 +7,7 @@ import {
   interviewPhases,
   personStates,
 } from "./interview-links.ts";
-import { onboardingFlowSchema } from "./onboarding-flow.ts";
+import { defaultFlow, onboardingFlowSchema } from "./onboarding-flow.ts";
 import { staffWorksSchema } from "./onboarding-staff.ts";
 import {
   agreementsSchema,
@@ -136,6 +136,20 @@ export const adminInterviewSchema = z.object({
   interviewer: interviewerSchema.nullable(),
 });
 export type AdminInterview = z.output<typeof adminInterviewSchema>;
+
+/**
+ * A company's flow as a core answers it. A core older than `opens` sends
+ * a flow without it, and its Grasp opens as it did then: once its admin
+ * finishes (expand, then contract). The flow kept and the command that
+ * sets it still require it.
+ */
+const snapshotFlowSchema = z.preprocess(
+  (flow) =>
+    typeof flow === "object" && flow !== null && !("opens" in flow)
+      ? { ...flow, opens: defaultFlow.opens }
+      : flow,
+  onboardingFlowSchema
+);
 
 /** What the calls to one model took on one day, for one purpose. */
 const meteredSchema = z.object({
@@ -390,9 +404,7 @@ export const adminSnapshotSchema = z.object({
    * it. Absent from a core that keeps no flow yet: it goes through all of
    * it.
    */
-  flow: z
-    .object({ flow: onboardingFlowSchema, changed: z.boolean() })
-    .optional(),
+  flow: z.object({ flow: snapshotFlowSchema, changed: z.boolean() }).optional(),
   /**
    * Where the company's admin is in their own onboarding: the screens
    * they finished, by name. Absent from a core that keeps none yet.

@@ -6,6 +6,7 @@ import {
   flowPresets,
   flowScreens,
 } from "@grasp-os/shared/onboarding-flow";
+import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -13,7 +14,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { signInConfig } from "../src/auth/config.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import { gateView, mayComeIn, memberMayBeIn } from "../src/onboarding/gate.ts";
+import {
+  gateView,
+  mayComeIn,
+  memberMayBeIn,
+  openAsFinished,
+} from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
@@ -119,6 +125,16 @@ const gateNow = async () => {
   const { gate } = await adminSnapshot();
   return gate;
 };
+
+/** Why a sign-in was refused, as the page it is sent back to reads it; none when it wasn't. */
+const refusedWith = (attempt: { location: string | null }) =>
+  new URL(attempt.location ?? "", "https://x.test").searchParams.get("error");
+
+/** Why the gate opened, and as whom, from what was on record meanwhile. */
+const openings = (events: AuditEvent[]) =>
+  events
+    .filter(({ action }) => action === "onboarding.gate.opened")
+    .map(({ actor, detail }) => [actor.type, detail.reason]);
 
 describe("while the company is onboarding", () => {
   afterEach(reopen);
@@ -300,6 +316,32 @@ describe("a deployment staff added with an onboarding", () => {
       untouched: true,
       atStart: { member: false, admin: true, since: made },
       opened: true,
+    });
+  });
+
+  it("opens a deployment that starts closed, whose gate nobody read yet, on Grasp's go or a flow with no onboarding, on record each time", async () => {
+    const made = new Date(Date.now() - 86_400_000).toISOString();
+    const startsClosed = { ...env, ONBOARDING_CLOSED_FROM: made };
+    const commands = adminCommands(startsClosed);
+
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    const go = await auditedDuring(async () => {
+      await commands.open();
+    });
+    const afterGo = await adminSnapshot(startsClosed);
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    const none = await auditedDuring(async () => {
+      await commands.setFlow(flowPresets.none);
+    });
+    const afterNone = await adminSnapshot(startsClosed);
+    await commands.setFlow(null);
+
+    expect({
+      go: [afterGo.gate.open, openings(go)],
+      none: [afterNone.gate.open, openings(none)],
+    }).toStrictEqual({
+      go: [true, [["staff", "go"]]],
+      none: [true, [["staff", "no_onboarding"]]],
     });
   });
 });
@@ -499,12 +541,6 @@ describe("Grasp's go", () => {
   });
 });
 
-/** Why the gate opened, and as whom, from what was on record meanwhile. */
-const openings = (events: AuditEvent[]) =>
-  events
-    .filter(({ action }) => action === "onboarding.gate.opened")
-    .map(({ actor, detail }) => [actor.type, detail.reason]);
-
 /** The configured admin, on a connection of their own. */
 const asAdmin = async () => {
   const session = await signedIn(idp, "microsoft", configuredAdmin());
@@ -512,12 +548,15 @@ const asAdmin = async () => {
   return await core.authenticate();
 };
 
-// How a company's Grasp opens by its flow (`openAsFlowSays`). The ways it
-// can go wrong, tried here:
+// How a company's Grasp opens by its flow (store.ts `finishSteps` and
+// `setFlow`, gate.ts `openAsFinished`). The ways it can go wrong, tried
+// here:
 //
 // - Opening to the whole company before its admin finished every screen
 //   of its onboarding, or keeping it closed once they did, whether or not
 //   its people are interviewed.
+// - A finish judged by a flow staff changed meanwhile, or reopening a
+//   gate staff opened and closed again while the finish was on its way.
 // - A flow closing a Grasp that is open, or leaving one closed that goes
 //   through no onboarding.
 // - An opening with no trace of who caused it, or why.
@@ -699,6 +738,79 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 
+  it("judges a finish by the flow as it stands then: a screen staff just added keeps it closed until that one is finished too", async () => {
+    await unfinished();
+    const commands = adminCommands();
+    await commands.close();
+    await commands.setFlow(flowPresets.setup);
+    const admin = await asAdmin();
+    const screens = flowScreens(flowPresets.setup);
+    await admin.onboarding.finishSteps(screens.slice(0, -1));
+    const longer: OnboardingFlow = {
+      ...flowPresets.setup,
+      steps: flowPresets.setup.steps.map((step) =>
+        step.id === "about" ? { ...step, on: true } : step
+      ),
+    };
+    await commands.setFlow(longer);
+
+    const lastOld = await auditedDuring(async () => {
+      await admin.onboarding.finishSteps(screens);
+    });
+    const afterOld = await gateNow();
+    const added = await auditedDuring(async () => {
+      await admin.onboarding.finishSteps(flowScreens(longer));
+    });
+    const finished = await gateNow();
+    await unfinished();
+
+    expect({
+      added: flowScreens(longer).filter((screen) => !screens.includes(screen)),
+      afterOld: [afterOld.open, openings(lastOld)],
+      finished: [finished.open, openings(added)],
+    }).toStrictEqual({
+      added: ["about"],
+      afterOld: [false, []],
+      finished: [true, [["person", "finished"]]],
+    });
+  });
+
+  it("never reopens a gate staff opened and closed again after the onboarding judged that a finish opens it", async () => {
+    await unfinished();
+    const commands = adminCommands();
+    await commands.close();
+    await commands.setFlow(flowPresets.setup);
+    const by = { type: "person", userId: "admin" } as const;
+    // The object judges the last screen as it keeps it: this one opens.
+    const judged = await runInDurableObject(
+      onboardingStore(env),
+      (store: Onboarding) =>
+        store.finishSteps(flowScreens(flowPresets.setup), by).opens
+    );
+    // Staff open it and close it again before that opening reaches the gate.
+    await commands.open();
+    await commands.close();
+
+    const events = await auditedDuring(async () => {
+      await openAsFinished(env, by);
+    });
+    const after = await gateNow();
+    const member = await signIn(idp, "microsoft", entraPerson(acmeTenant));
+    await unfinished();
+
+    expect({
+      judged,
+      after: after.open,
+      openings: openings(events),
+      member: refusedWith(member),
+    }).toStrictEqual({
+      judged: true,
+      after: false,
+      openings: [],
+      member: "not_open_yet",
+    });
+  });
+
   it("opens at once where the company goes through no onboarding, and a flow never closes an open one", async () => {
     const commands = adminCommands();
     await commands.close();
@@ -720,3 +832,142 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 });
+
+/** The flow of an onboarding with no interviews, opening only on Grasp's go. */
+const onGo: OnboardingFlow = { ...flowPresets.setup, opens: "go" };
+
+/** Every screen of `flow` kept as finished, as the last screen does, without the opening it then asks for. */
+const finishedOnly = async (flow: OnboardingFlow) => {
+  await runInDurableObject(onboardingStore(env), (store: Onboarding) => {
+    store.finishSteps(flowScreens(flow), { type: "person", userId: "admin" });
+  });
+};
+
+// A company whose Grasp opens only on Grasp's go (`opens: "go"`): its
+// admin finishing every screen opens nothing, and its admins wait as one
+// still in the onboarding does, until staff open it (gate.ts). The ways
+// it can go wrong, tried here:
+//
+// - The last screen opening the gate, or letting anyone but the admins
+//   and staff in.
+// - An admin who finished reaching the platform's pages before the go,
+//   or being signed out, or asked to sign in again once it is given.
+// - Grasp's staff held with them.
+// - Staff switching the mode under a finished onboarding: to the go, it
+//   opens nothing; back, it opens to everyone, as that flow says.
+describe(
+  "a company's Grasp that opens only on Grasp's go",
+  { timeout: 60_000 },
+  () => {
+    beforeEach(async () => {
+      await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    });
+
+    afterEach(async () => {
+      await adminCommands().setFlow(null);
+      await unfinished();
+      await reopen();
+    });
+
+    it("opens nothing once its admin finished the last screen, keeps its admins signed in and out of the platform, and lets them on at the go without signing in again", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
+      const { core } = await openRpc(adminSession);
+      const admin = core.authenticate();
+
+      const events = await auditedDuring(async () => {
+        await admin.onboarding.finishSteps(flowScreens(onGo));
+      });
+      const gate = await gateNow();
+      const waiting = {
+        signedIn: await signedInStill(adminSession),
+        behind: await admin.onboarding.behind(),
+        member: refusedWith(
+          await signIn(idp, "microsoft", entraPerson(acmeTenant))
+        ),
+      };
+      await commands.open();
+
+      expect({
+        gate: gate.open,
+        openings: openings(events),
+        waiting,
+        behindOnGo: await admin.onboarding.behind(),
+      }).toStrictEqual({
+        gate: false,
+        openings: [],
+        waiting: { signedIn: true, behind: false, member: "not_open_yet" },
+        behindOnGo: true,
+      });
+    });
+
+    it("lets staff give the go whenever they decide, however little Grasp knows yet, on record as theirs", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      await finishedOnly(onGo);
+      const before = await gateNow();
+
+      const events = await auditedDuring(async () => {
+        await commands.open();
+      });
+      const after = await gateNow();
+
+      expect({
+        before: [before.open, before.ready],
+        after: after.open,
+        openings: openings(events),
+      }).toStrictEqual({
+        before: [false, false],
+        after: true,
+        openings: [["staff", "go"]],
+      });
+    });
+
+    it("never holds Grasp's staff: once every screen is finished the onboarding is behind them while the company waits", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      const staff = await asStaff();
+      const halfWay = await staff.onboarding.behind();
+      await finishedOnly(onGo);
+
+      expect({
+        halfWay,
+        waiting: await staff.onboarding.behind(),
+      }).toStrictEqual({ halfWay: false, waiting: true });
+    });
+
+    it("opens nothing where staff set it on an onboarding its admin finished, and opens to everyone where they set it back", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      const asTheyFinish = flowPresets.setup;
+      await commands.setFlow(asTheyFinish);
+      await finishedOnly(asTheyFinish);
+
+      const set = await auditedDuring(async () => {
+        await commands.setFlow(onGo);
+      });
+      const gate = await gateNow();
+      const back = await auditedDuring(async () => {
+        await commands.setFlow(asTheyFinish);
+      });
+
+      expect({
+        kept: set
+          .filter(({ action }) => action === "onboarding.flow.set")
+          .map(({ detail }) => detail.opens),
+        openedBySet: openings(set),
+        gate: gate.open,
+        openedBack: openings(back),
+      }).toStrictEqual({
+        kept: ["go"],
+        openedBySet: [],
+        gate: false,
+        openedBack: [["staff", "finished"]],
+      });
+    });
+  }
+);

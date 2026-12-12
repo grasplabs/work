@@ -312,6 +312,50 @@ describe("an onboarding flow", () => {
     });
   });
 
+  it("where it opens only on Grasp's go, has the onboarding behind nobody but Grasp's staff while the gate is closed, not even an admin who finished, and everyone once it is open", () => {
+    const onGo: OnboardingFlow = { ...defaultFlow, opens: "go" };
+    const screens = flowScreens(onGo);
+    const closed = { flow: onGo, open: false };
+    expect({
+      opening: flowOpening(onGo),
+      adminHalfWay: onboardingBehind({
+        ...closed,
+        done: screens.slice(0, -1),
+        admin: true,
+      }),
+      adminFinished: onboardingBehind({
+        ...closed,
+        done: screens,
+        admin: true,
+      }),
+      memberFinished: onboardingBehind({ ...closed, done: screens }),
+      staffHalfWay: onboardingBehind({
+        ...closed,
+        done: screens.slice(0, -1),
+        admin: true,
+        staff: true,
+      }),
+      staffFinished: onboardingBehind({
+        ...closed,
+        done: screens,
+        admin: true,
+        staff: true,
+      }),
+      open: onboardingBehind({ flow: onGo, done: screens, open: true }),
+      // Nothing to go through: it opens at once, however staff set it.
+      noScreens: flowOpening({ ...flowPresets.none, opens: "go" }),
+    }).toStrictEqual({
+      opening: "go",
+      adminHalfWay: false,
+      adminFinished: false,
+      memberFinished: false,
+      staffHalfWay: false,
+      staffFinished: true,
+      open: true,
+      noScreens: "at_once",
+    });
+  });
+
   it("opens at once with every step off", () => {
     expect(
       flowOpening({ ...defaultFlow, steps: stepsOf(flowSteps, flowSteps) })

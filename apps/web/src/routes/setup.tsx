@@ -11,7 +11,11 @@ import type {
 } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
-import { flowScreens } from "@grasp-os/shared/onboarding-flow";
+import {
+  flowInterviews,
+  flowOpening,
+  flowScreens,
+} from "@grasp-os/shared/onboarding-flow";
 import type {
   OnboardingFlow,
   SetupPlace,
@@ -36,7 +40,9 @@ import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { poses } from "../onboarding/field/poses.ts";
+import { finishKept, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
+import { NotKept, useFinish } from "../onboarding/last-screen.tsx";
 import { todayInUtc } from "../onboarding/send-plan.ts";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
 import {
@@ -63,6 +69,7 @@ import type {
 } from "../onboarding/setup.ts";
 import { smoothly } from "../onboarding/smoothly.ts";
 import { StepVoice } from "../onboarding/step-voice.tsx";
+import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 import { useCore } from "../use-core.ts";
 
@@ -114,13 +121,8 @@ const notePlace = async (
   core: ReturnType<typeof useCore>,
   finished: SetupStep[]
 ): Promise<void> => {
-  try {
-    await core.withSession(
-      async (session) => await session.onboarding.finishSteps(finished)
-    );
-  } catch {
-    // Said again with the next screen.
-  }
+  // Said again with the next screen.
+  await finishKept(core, finished);
 };
 
 /**
@@ -240,16 +242,40 @@ const Setup = () => {
   const go = (next: SetupStep) => {
     void turnTo(next);
   };
-  // The screen after this one; past the last, every screen is finished
-  // and the admin is in the platform.
+  const onGo = data !== null && flowOpening(data.flow) === "go";
+  // Past the last screen of a flow that opens only on Grasp's go, in this visit.
+  const [finishedNow, setFinishedNow] = useState(false);
+  const waiting =
+    data !== null &&
+    waitsForGo({ ...data, staff: identity.staff }, path, {
+      finishedNow,
+      asked: asked !== undefined,
+    });
+  // Past the last screen, every screen is finished and the admin is in
+  // the platform, or waits for Grasp's go, as core says now; one finish
+  // at a time, and where core didn't keep it they stay to try again.
+  const last = useFinish({
+    core,
+    onGo,
+    staff: identity.staff,
+    screens: path,
+    step,
+    wait: async () => {
+      setFinishedNow(true);
+      await navigate({ to: "/setup", replace: true });
+    },
+    goIn: async () => {
+      await navigate({ to: "/" });
+    },
+  });
+  // The screen after this one, or past the last.
   const onward = async (): Promise<void> => {
     const next = path[index + 1];
-    if (next !== undefined) {
-      await turnTo(next);
+    if (next === undefined) {
+      await last.finish();
       return;
     }
-    await notePlace(core, [...path]);
-    await navigate({ to: "/" });
+    await turnTo(next);
   };
 
   if (data === null) {
@@ -263,6 +289,14 @@ const Setup = () => {
   if (retired(step)) {
     return <Navigate replace to="/" />;
   }
+  if (waiting) {
+    return (
+      <WaitingForGo
+        interviews={flowInterviews(data.flow)}
+        userId={identity.userId}
+      />
+    );
+  }
   return (
     <CalmFrame
       userId={identity.userId}
@@ -274,6 +308,7 @@ const Setup = () => {
       language={step !== "welcome"}
       pose={poses[step]}
     >
+      <NotKept last={last} />
       {/* The next step's lines fetched ahead, this one's remembered for the next time through, and Stephen answering what was done. */}
       <StepVoice
         key={step}
@@ -287,6 +322,7 @@ const Setup = () => {
             ...data,
             admin: identity.name.trim().split(/\s+/u)[0] ?? "",
             sendingDomain: data.view.mailDomain,
+            onGo,
             signIn,
             // The sign-ins the kickoff named, where it named any.
             suites: suitesFor(suites, data.view.context),
@@ -368,6 +404,8 @@ interface Loaded {
   places: OnboardingPlaces | null;
   /** What Grasp's AI has to call; null when core can't say. */
   ai: AiReadiness | null;
+  /** Whether the onboarding is behind the admin, as core says: where Grasp opens only on its go, once it gave it. */
+  behind: boolean;
 }
 
 export const Route = createFileRoute("/setup")({
@@ -437,6 +475,7 @@ export const Route = createFileRoute("/setup")({
         ai,
         place,
         flow,
+        behind,
       ] = await Promise.all([
         session.onboarding.view(),
         session.onboarding.links(),
@@ -450,6 +489,7 @@ export const Route = createFileRoute("/setup")({
         aiReadinessOf(session),
         session.onboarding.place(),
         session.onboarding.flow(),
+        session.onboarding.behind(),
       ]);
       return {
         view,
@@ -464,6 +504,7 @@ export const Route = createFileRoute("/setup")({
         ai,
         place,
         flow,
+        behind,
       };
     }),
   component: Setup,

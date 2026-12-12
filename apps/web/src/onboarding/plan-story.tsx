@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { formatList } from "../format.ts";
+import { TopErrorBar } from "../frame/top-error.tsx";
 import { useCore } from "../use-core.ts";
 import { readingTiming, saidBy, wordsOf } from "../voice/timing.ts";
 import {
@@ -68,11 +69,13 @@ const styles = stylex.create({
     zIndex: 10,
     isolation: "isolate",
     display: "grid",
-    gridTemplateRows: "auto 1fr auto auto",
+    gridTemplateRows: "auto auto 1fr auto auto",
     justifyItems: "center",
     backgroundColor: colors.brandNight,
     color: colors.bodyForeground,
   },
+  // What went wrong, across the top of the stage as across the frame's it covers.
+  error: { justifySelf: "stretch" },
   // The stage's own bar and foot, where the frame keeps them: his voice at the top, back and the
   // way on at the foot.
   bar: {
@@ -328,7 +331,10 @@ const useParts = (data: SetupData): Part[] => {
     },
     {
       scene: "rest",
-      text: t`Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours.`,
+      // Where Grasp opens only on its go, it isn't theirs yet.
+      text: data.onGo
+        ? t`Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon.`
+        : t`Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours.`,
     },
   ];
 };
@@ -554,7 +560,7 @@ export const PlanStory = ({
   path,
 }: {
   data: SetupData;
-  /** Past the setup's last screen: into the platform. Over once it is there. */
+  /** Past the setup's last screen: into the platform, or to wait for Grasp's go. Over once it is there. */
   onward: () => Promise<void>;
   /** The screens of the company's flow, all finished as the admin goes in. */
   path: SetupPath;
@@ -582,6 +588,15 @@ export const PlanStory = ({
     }
     setEntering(true);
     stopSpeaking();
+    // Where Grasp opens only on its go, there is no platform to go into yet.
+    if (data.onGo) {
+      // Still here after it, the finish didn't go through, which the bar
+      // above says, and the story comes back to try again.
+      await onward().finally(() => {
+        setEntering(false);
+      });
+      return;
+    }
     await enterPlatform({
       facts,
       ready: async () => {
@@ -653,7 +668,12 @@ export const PlanStory = ({
   return createPortal(
     <section data-mode="dark" {...stylex.props(styles.stage, fadeIn)}>
       <PlanPictures scene={scene} still={reduce} />
-      <div {...stylex.props(styles.bar, entering && styles.leaving)}>
+      {/* The frame's bar is under the stage: every error is said here instead. */}
+      <TopErrorBar style={styles.error} />
+      <div
+        inert={entering}
+        {...stylex.props(styles.bar, entering && styles.leaving)}
+      >
         <Sound />
         {/* Over the frame's bar, so its way to start over (local only) is here too. */}
         <StartOver size="icon-sm" />
@@ -672,7 +692,10 @@ export const PlanStory = ({
           {began === null && !shown ? "" : part?.text}
         </span>
       </div>
-      <footer {...stylex.props(styles.foot, entering && styles.leaving)}>
+      <footer
+        inert={entering}
+        {...stylex.props(styles.foot, entering && styles.leaving)}
+      >
         <Back />
         <Ways
           again={() => {

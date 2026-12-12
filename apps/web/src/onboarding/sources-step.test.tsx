@@ -64,6 +64,7 @@ const data: SetupData = {
   links: [],
   documents: [],
   sendingDomain: "mail.example.test",
+  onGo: false,
   review: { differences: [], mapped: 0 },
   directory: null,
   suites: [],

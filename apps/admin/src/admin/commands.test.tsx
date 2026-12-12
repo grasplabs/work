@@ -17,9 +17,9 @@ import {
 } from "../../test/app.tsx";
 
 // A command that can't be undone is given only once staff confirm it: the
-// gate's close button and a person's New start in their row's menu each
-// ask first, give the command once on the confirm, and give nothing when
-// staff cancel or press Escape.
+// gate's close button, its go before the gate is ready, and a person's New
+// start in their row's menu each ask first, give the command once on the
+// confirm, and give nothing when staff cancel or press Escape.
 
 /** What `data` holds under `key`, as the page sent it. */
 const fieldOf = (data: object, key: string): unknown => Reflect.get(data, key);
@@ -91,6 +91,17 @@ const close = {
   command: { type: "onboarding.gate.close", payload: {} },
 };
 
+/** Acme, its Grasp closed and never opened: `known`% known, ready or not. */
+const closedAt = (known: number, ready: boolean): AdminSnapshot => {
+  const snapshot = readySnapshot("Acme");
+  return { ...snapshot, gate: { ...snapshot.gate, known, ready } };
+};
+
+const open = {
+  clientId: "acme",
+  command: { type: "onboarding.gate.open", payload: {} },
+};
+
 describe("a command that can't be undone", () => {
   const atGate = "/organizations/acme/steps?stage=open";
 
@@ -121,6 +132,37 @@ describe("a command that can't be undone", () => {
     }).toStrictEqual({
       cancelled: { open: false, given: [] },
       escaped: { open: false, given: [] },
+    });
+  });
+
+  it("gives the go before the gate is ready once staff confirm it, told how much is known against where it opens", async () => {
+    const page = await openAcme(atGate, closedAt(42, false));
+    await press(() => page.container, "Give the go");
+    const asked = dialog()?.textContent ?? "";
+    await press(() => dialog() ?? document, "Cancel");
+    const cancelled = page.given();
+    await press(() => page.container, "Give the go");
+    await press(() => dialog() ?? document, "Give the go");
+    await until(() => page.given().length > 0);
+
+    expect({
+      asked: [
+        "Give the go before it is ready?",
+        "Grasp knows 42% of the company, short of the 80% it opens at.",
+      ].map((words) => asked.includes(words)),
+      cancelled,
+      given: page.given(),
+    }).toStrictEqual({ asked: [true, true], cancelled: [], given: [open] });
+  });
+
+  it("gives the go at once, asking nothing, where the gate is ready", async () => {
+    const page = await openAcme(atGate, closedAt(85, true));
+    await press(() => page.container, "Give the go");
+    await until(() => page.given().length > 0);
+
+    expect({ asked: dialog() !== null, given: page.given() }).toStrictEqual({
+      asked: false,
+      given: [open],
     });
   });
 

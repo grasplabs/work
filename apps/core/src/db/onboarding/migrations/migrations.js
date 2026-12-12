@@ -57,6 +57,7 @@ import m0054 from './0054_no_sender_mail_dropped.sql';
 import m0055 from './0055_erasure_key.sql';
 import m0056 from './0056_scale_indexes.sql';
 import m0057 from './0057_link_codes_dropped.sql';
+import m0058 from './0058_flow_opens.sql';
 
   export default {
     journal,
@@ -118,7 +119,8 @@ m0053,
 m0054,
 m0055,
 m0056,
-m0057
+m0057,
+m0058
     }
   }
   

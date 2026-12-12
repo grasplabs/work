@@ -47,6 +47,8 @@ export interface SetupData {
   places: OnboardingPlaces | null;
   /** Grasp's sending domain (core's `MAIL_FROM`), which the admin lets through their mail filter; null while unset. */
   sendingDomain: string | null;
+  /** Whether the company's Grasp opens only on Grasp's go: past the last screen, the admin waits for it too. */
+  onGo: boolean;
   /** The steps people told two ways and nobody could explain, and how much of the work is mapped. */
   review: OnboardingReview;
   /** What the admin chose about what Grasp may connect. */
@@ -69,7 +71,7 @@ export interface StepProps {
   settled: ReviewItemId[];
   onSettle: (item: ReviewItemId, settled: boolean) => void;
   go: (step: SetupStep) => void;
-  /** Goes on to the screen after this one on the company's path; past its last, into the platform. Over once that screen is there. */
+  /** Goes on to the screen after this one on the company's path; past its last, into the platform, or to wait for Grasp's go. Over once that screen is there. */
   onward: () => Promise<void>;
   /** The screens this company's admin goes through, in order. */
   path: SetupPath;
