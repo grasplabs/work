@@ -1,4 +1,3 @@
-import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { RunFilterStatus } from "@grasp-os/shared/run-filter";
 import { runActivityDefaultDays } from "@grasp-os/shared/workflows";
@@ -28,8 +27,9 @@ import { ScopeTabs } from "../brain/scope-tabs.tsx";
 import type { ScopeTab } from "../brain/scope-tabs.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatNumber } from "../format.ts";
-import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
+import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -370,17 +370,23 @@ const WorkflowRuns = () => {
   const title = useTitle();
   return (
     <CalmPage>
-        <PageHeader breadcrumb={<PageCrumbs crumbs={[{ label: t`Workflows`, to: "/workflows" }]} />} description={summary} title={title} />
-        {page.today.state === "ready" ? (
-          <TodayLanes
-            names={page.named.workflows}
-            processes={page.processes}
-            today={page.today.data}
-          />
-        ) : (
-          <NotLoadedState page={page.today} />
-        )}
-        <RunsLogRead log={page.log} named={page.named} />
+      <PageHeader
+        breadcrumb={
+          <PageCrumbs crumbs={[{ label: t`Workflows`, to: "/workflows" }]} />
+        }
+        description={summary}
+        title={title}
+      />
+      {page.today.state === "ready" ? (
+        <TodayLanes
+          names={page.named.workflows}
+          processes={page.processes}
+          today={page.today.data}
+        />
+      ) : (
+        <NotLoadedState page={page.today} />
+      )}
+      <RunsLogRead log={page.log} named={page.named} />
     </CalmPage>
   );
 };
@@ -394,8 +400,13 @@ const RunsPending = () => {
   const title = useTitle();
   return (
     <CalmPage>
-        <PageHeader breadcrumb={<PageCrumbs crumbs={[{ label: t`Workflows`, to: "/workflows" }]} />} title={title} />
-        <LoadingLines lines={6} />
+      <PageHeader
+        breadcrumb={
+          <PageCrumbs crumbs={[{ label: t`Workflows`, to: "/workflows" }]} />
+        }
+        title={title}
+      />
+      <LoadingLines lines={6} />
     </CalmPage>
   );
 };

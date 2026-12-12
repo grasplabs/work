@@ -1,4 +1,3 @@
-import { PageBanner } from "../frame/page-banner.tsx";
 import {
   composioReasonSchema,
   connectVersionSchema,
@@ -85,9 +84,10 @@ import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { CalmPage } from "../frame/calm-page.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -513,42 +513,46 @@ const Notices = ({
   const navigate = useNavigate({ from: "/connectors/" });
   return (
     <>
-      {connectionError === undefined ? null : (
-        // Keyed by what it says: a new failure shows again after one was dismissed.
-        <PageBanner
-          key={connectionError}
-          onClose={() => {
-            void navigate({
-              replace: true,
-              resetScroll: false,
-              search: (last) => ({
-                ...last,
-                connectionError: undefined,
-                connectionReason: undefined,
-                connectionRelease: undefined,
-                connectionVersion: undefined,
-              }),
-            });
-          }}
-          variant="destructive"
-        >
+      {/* Closed, the failed flow leaves the address, so the next one shows. */}
+      <PageBanner
+        cause="connection-error"
+        key={connectionError}
+        onClose={() => {
+          void navigate({
+            replace: true,
+            resetScroll: false,
+            search: (last) => ({
+              ...last,
+              connectionError: undefined,
+              connectionReason: undefined,
+              connectionRelease: undefined,
+              connectionVersion: undefined,
+            }),
+          });
+        }}
+        shows={connectionError !== undefined}
+        variant="destructive"
+      >
+        {connectionError === undefined ? null : (
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
-          {isAdmin(identity.role) ? (
-            <SupportDetails
-              {...supportOf({
-                reason: support.connectionReason,
-                release: support.connectionRelease,
-                version: support.connectionVersion,
-              })}
-            />
-          ) : null}
-        </PageBanner>
-      )}
-      {unlisted ? (
-        <PageBanner variant="warning">
-          <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
-        </PageBanner>
-      ) : null}
+        )}
+        {connectionError !== undefined && isAdmin(identity.role) ? (
+          <SupportDetails
+            {...supportOf({
+              reason: support.connectionReason,
+              release: support.connectionRelease,
+              version: support.connectionVersion,
+            })}
+          />
+        ) : null}
+      </PageBanner>
+      <PageBanner
+        cause="connectors-unlisted"
+        shows={unlisted}
+        variant="warning"
+      >
+        <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
+      </PageBanner>
       <RevocationsByHand
         nameOf={(provider) =>
           integrations.find(
