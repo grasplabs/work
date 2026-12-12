@@ -45,7 +45,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 fakeProviders();
 
 /** What the providers answer next, by default a short stream. */
-let nextAnswer: () => Response | Promise<Response> = () =>
+let nextAnswer: (request: Request) => Response | Promise<Response> = () =>
   new Response("data: {}\n\n", {
     headers: {
       "content-type": "text/event-stream",
@@ -55,7 +55,7 @@ let nextAnswer: () => Response | Promise<Response> = () =>
     },
   });
 
-const { sent } = fakeInternet(async () => await nextAnswer());
+const { sent } = fakeInternet(async (request) => await nextAnswer(request));
 
 /** Grasp's own key at OpenAI, as a connect secret. */
 const platformKey = "test-platform-openai-key-0001";
@@ -671,8 +671,9 @@ describe("AI providers in connect", () => {
         AI_PROVIDER_ORIGIN: "http://relay.acme.lan:8080",
         AI_NETWORK: {
           fetch: async (input, init) => {
-            reached.push(new Request(input, init).url);
-            return await nextAnswer();
+            const request = new Request(input, init);
+            reached.push(request.url);
+            return await nextAnswer(request);
           },
           connect: () => {
             throw new Error("No sockets on the AI endpoints' network");
@@ -1033,9 +1034,14 @@ describe("AI providers in connect", () => {
 
     beforeEach(() => {
       upstreams.length = 0;
-      nextAnswer = () => {
+      nextAnswer = ({ signal }) => {
         const { 0: client, 1: server } = new WebSocketPair();
         server.accept();
+        // As workerd does: the upgrade's signal stays with the socket, and
+        // aborted, whenever that is, it cuts the socket.
+        signal.addEventListener("abort", () => {
+          server.close(1011, "Aborted");
+        });
         const got: string[] = [];
         const closed = Promise.withResolvers<number>();
         server.addEventListener("message", (event) => {
@@ -1193,6 +1199,60 @@ describe("AI providers in connect", () => {
       core?.close(1000, "Done");
       await expect(upstream?.closed).resolves.toBe(1000);
     });
+
+    it("keeps the socket open both ways while someone talks, past the time the provider had to accept it", async () => {
+      vi.useFakeTimers();
+      try {
+        const response = await connect().fetch(await upgrade());
+        const core = response.webSocket;
+        core?.accept();
+        const heard: string[] = [];
+        core?.addEventListener("message", (event) => {
+          heard.push(String(event.data));
+        });
+        const [upstream] = upstreams;
+
+        // Half a minute of talking, inside the grant's minute.
+        vi.advanceTimersByTime(30_000);
+        core?.send('{"type":"input_audio.append"}');
+        upstream?.socket.send('{"type":"transcription.text.delta"}');
+
+        await vi.waitFor(() => {
+          expect({ got: upstream?.got, heard }).toStrictEqual({
+            got: ['{"type":"input_audio.append"}'],
+            heard: ['{"type":"transcription.text.delta"}'],
+          });
+        });
+        core?.close(1000, "Done");
+        await expect(upstream?.closed).resolves.toBe(1000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says a provider that doesn't accept the socket within ten seconds is unreachable", async () => {
+      vi.useFakeTimers();
+      try {
+        nextAnswer = async ({ signal }) => {
+          const aborted = Promise.withResolvers<boolean>();
+          signal.addEventListener("abort", () => {
+            aborted.resolve(true);
+          });
+          await aborted.promise;
+          // As fetch does: an aborted request fails with the signal's reason.
+          signal.throwIfAborted();
+          return new Response(null, { status: 504 });
+        };
+        const answered = connect().fetch(await upgrade());
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(refusalOf(await answered)).toBe("unreachable");
+      } finally {
+        vi.useRealTimers();
+      }
+      // The opening's ten seconds are on the test's clock, not the
+      // runtime's: an AbortSignal.timeout here would wait them out for real.
+    }, 5000);
 
     it("closes core's end when OpenAI's closes, and says a provider that won't upgrade refused", async () => {
       const response = await connect().fetch(await upgrade());
