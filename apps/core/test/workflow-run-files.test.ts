@@ -15,6 +15,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import {
   callFiles,
+  candidateFilesAnswer,
   keepFile,
   runFilesRemoved,
   sweepGraceMs,
@@ -379,6 +380,37 @@ const refOf = async (file: string, name: string, text: string) => ({
 });
 
 describe("a workflow run's own files", () => {
+  it("keeps a test write's file ID across retries and gives the next write its own ID", async () => {
+    const fixture = { write: null };
+    const first = await candidateFilesAnswer("write", note, fixture, "first");
+    const again = await candidateFilesAnswer("write", note, fixture, "first");
+    const second = await candidateFilesAnswer("write", note, fixture, "second");
+    expect(again).toStrictEqual(first);
+    expect(fieldOf(second, "file")).not.toBe(fieldOf(first, "file"));
+  });
+
+  it("refuses unknown test actions and writes that cannot be text files", async () => {
+    expect({
+      unknown: await outcome(
+        // @ts-expect-error A call outside the typed SDK.
+        candidateFilesAnswer("constructor", {}, {}, "unknown")
+      ),
+      missing: await outcome(candidateFilesAnswer("write", note, {}, "write")),
+      nul: await outcome(
+        candidateFilesAnswer(
+          "write",
+          { ...note, text: "a\0b" },
+          { write: null },
+          "write"
+        )
+      ),
+    }).toStrictEqual({
+      unknown: "workflow.call_invalid",
+      missing: "workflow.candidate_unfixtured",
+      nul: "file.content_mismatch",
+    });
+  });
+
   it("write a file once however often its call is made again, storing a piece whose put failed by the same call again", async () => {
     const caller = callerOf();
     const writing = caller.next();

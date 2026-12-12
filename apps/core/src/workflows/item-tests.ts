@@ -256,7 +256,7 @@ export const startItemTest = async (
   }
   // Compiled once for every item, each run sealing it as its own
   // (`startCandidateRun`); a draft that doesn't compile refuses the test.
-  const built = await candidateBuildOf(env, by, workflow, draft);
+  const built = await candidateBuildOf(env, by, workflow, draft, fixtures);
   const testId = crypto.randomUUID();
   const createdAt = new Date();
   const itemRow = (

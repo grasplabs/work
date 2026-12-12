@@ -283,6 +283,37 @@ describe("a test of a draft over recent real items", () => {
     });
   });
 
+  it("refuses the whole test when a files answer is invalid", async () => {
+    const by = await person("builder");
+    const key = `files-${unique()}`;
+    await publishCatalogContract(env, await person("admin"), {
+      key,
+      kind: "files",
+    });
+    const { workflow, revision } = await workflowOf(by, {
+      bindings: { files: { runFiles: { contract: key } } },
+      steps: [
+        {
+          id: "listed",
+          type: "call",
+          files: "runFiles",
+          action: "list",
+          args: {},
+        },
+      ],
+    });
+    await ranFor(by, workflow.id, "Ada");
+    await ranFor(by, workflow.id, "Grace");
+    await expect(
+      outcome(
+        startItemTest(env, by, workflow.id, {
+          revision,
+          fixtures: { runFiles: { result: { list: [], delete: false } } },
+        })
+      )
+    ).resolves.toBe("workflow.resource_invalid");
+  });
+
   it("records an item the draft refuses, or that has no answer for a call, and runs the rest", async () => {
     const by = await person("builder");
     const admin = await person("admin");

@@ -1171,6 +1171,136 @@ const filingContract = async (admin: Identity): Promise<string> => {
 const invoiceFile = { name: "invoice.csv", contentType: "text/csv" };
 
 describe("a draft's test run keeping and attaching run files", () => {
+  it("checks each files answer before starting and uses the delete result to choose a branch", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const files = await contract(admin, "files");
+    const { workflow, revision } = await drafted(ada, {
+      bindings: { files: { runFiles: { contract: files } } },
+      steps: [
+        {
+          id: "written",
+          type: "call",
+          files: "runFiles",
+          action: "write",
+          args: { name: "note.txt", type: "text/plain", text: "Hé" },
+        },
+        {
+          id: "another",
+          type: "call",
+          files: "runFiles",
+          action: "write",
+          args: { name: "another.txt", type: "text/plain", text: "Hé" },
+        },
+        {
+          id: "note",
+          type: "call",
+          files: "runFiles",
+          action: "read",
+          args: { file: { $expr: "written.file" } },
+        },
+        {
+          id: "removed",
+          type: "call",
+          files: "runFiles",
+          action: "delete",
+          args: { file: { $expr: "note.file.file" } },
+        },
+        {
+          id: "check",
+          type: "if",
+          condition: { $expr: "removed === null" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [
+            {
+              id: "remaining",
+              type: "call",
+              files: "runFiles",
+              action: "list",
+              args: {},
+            },
+          ],
+        },
+      ],
+      status:
+        '(note.file.file === written.file && another.file !== written.file ? "distinct" : "wrong") + " " + written.name + " " + written.type + " " + written.size + " " + written.sha256 + " " + note.text',
+    });
+    const start = async (result: unknown) =>
+      await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: { runFiles: { result } },
+      });
+    const file = {
+      file: crypto.randomUUID(),
+      name: "note.txt",
+      type: "text/plain",
+      size: 3,
+      sha256: await sha256Hex("Hé"),
+    };
+    // A real read counts the BOM in the file metadata but strips it from text.
+    const text = "\uFEFFHé";
+    const answers = {
+      write: null,
+      read: { file: { ...file, size: 6, sha256: await sha256Hex(text) }, text },
+      delete: null,
+    };
+    const invalid = await Promise.all(
+      [
+        { read: { text: "Hé" } },
+        { read: { file: { ...file, file: "invalid" }, text: "Hé" } },
+        { write: file },
+        { list: [{ ...file, sha256: "wrong" }] },
+        { delete: false },
+        { rename: null },
+        {
+          read: {
+            file: { ...file, sha256: await sha256Hex("\uFFFD") },
+            text: "\uD800",
+          },
+        },
+        { read: { file: { ...file, size: 2 }, text: "Hé" } },
+        {
+          read: { file: { ...file, sha256: await sha256Hex("x") }, text: "Hé" },
+        },
+        {
+          read: {
+            file: { ...file, sha256: await sha256Hex("a\0b") },
+            text: "a\0b",
+          },
+        },
+      ].map(async (result) => await outcome(start(result)))
+    );
+    const { runId } = await start({ ...answers, list: [] });
+    const complete = endOf(await ended(ada, workflow.id, runId));
+    // A null delete takes the branch that needs a list answer.
+    const withoutList = await start(answers);
+    const missingList = endOf(await ended(ada, workflow.id, withoutList.runId));
+    // An omitted delete must fail even though its only valid result is null.
+    const missing = await start({ write: null, read: answers.read, list: [] });
+    expect({
+      invalid,
+      complete,
+      missingList,
+      missing: endOf(await ended(ada, workflow.id, missing.runId)),
+      files: await countOf(
+        "SELECT count(*) AS n FROM workflow_run_files WHERE run_id = ?",
+        runId
+      ),
+      calls: await callsOf(runId),
+    }).toStrictEqual({
+      invalid: Array.from({ length: 10 }, () => "workflow.resource_invalid"),
+      complete: {
+        status: "completed",
+        output: { status: `distinct note.txt text/plain 3 ${file.sha256} Hé` },
+      },
+      missingList: { status: "failed", code: "workflow.candidate_unfixtured" },
+      missing: { status: "failed", code: "workflow.candidate_unfixtured" },
+      files: 0,
+      calls: [],
+    });
+  });
+
   it("answers a read kept as a file with a stand-in reference, checked as a real read is, attaches, reads and deletes it by its ID, and keeps nothing", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
@@ -1221,7 +1351,7 @@ describe("a draft's test run keeping and attaching run files", () => {
         },
       ],
       status:
-        '(kept.file.file.length === 36 ? "id" : "no id") + " " + kept.file.name + " " + kept.file.size + " " + sent.messageId + " " + text.text',
+        '(text.file.file === kept.file.file ? "id" : "no id") + " " + kept.file.name + " " + kept.file.size + " " + sent.messageId + " " + text.text',
     });
     const csv = "a,b\n1,2\n";
     const run = async (
@@ -1236,12 +1366,26 @@ describe("a draft's test run keeping and attaching run files", () => {
             result: { ...file, encoding: "base64", content },
           },
           mailer: { result: { messageId: "m-1" } },
-          runFiles: { result: { text: "a,b" } },
+          runFiles: {
+            result: {
+              read: {
+                file: {
+                  name: invoiceFile.name,
+                  type: invoiceFile.contentType,
+                  size: 3,
+                  sha256: await sha256Hex("a,b"),
+                },
+                text: "a,b",
+              },
+              delete: null,
+            },
+          },
         },
       });
+      const end = endOf(await ended(ada, workflow.id, runId));
       const calls = await callsOf(runId);
       return {
-        end: endOf(await ended(ada, workflow.id, runId)),
+        end,
         calls: calls.length,
         files: await countOf(
           "SELECT count(*) AS n FROM workflow_run_files WHERE run_id = ?",

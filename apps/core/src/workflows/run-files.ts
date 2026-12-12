@@ -1,10 +1,13 @@
 import { fileErrors } from "@grasp-os/shared/app-files";
-import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
+import {
+  attachmentLimits,
+  sha256Pattern,
+} from "@grasp-os/shared/connector-attachments";
 import type {
   AttachmentBytes,
   AttachmentEntry,
 } from "@grasp-os/shared/connector-attachments";
-import { sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
@@ -119,11 +122,17 @@ import { inList } from "../db/d1.ts";
 export type FilesCallOperation = FilesAction;
 
 const utf8 = new TextEncoder();
+const decodedText = (bytes: Uint8Array) =>
+  new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
 
 // A Word or Excel document is named with its extension, never another's.
 const keptFileSchema = z
   .strictObject({ name: runFileNameSchema, type: runFileTypeSchema })
   .refine(({ name, type }) => runFileNameFits(name, type));
+
+const textTypeSchema = runFileTypeSchema.refine((type) =>
+  runFileTextTypes.has(type)
+);
 
 const argumentSchemas = {
   read: z.strictObject({ file: runFileIdSchema }),
@@ -133,7 +142,7 @@ const argumentSchemas = {
   write: z
     .strictObject({
       name: runFileNameSchema,
-      type: runFileTypeSchema.refine((type) => runFileTextTypes.has(type)),
+      type: textTypeSchema,
       text: z
         .string()
         .min(1)
@@ -141,6 +150,33 @@ const argumentSchemas = {
     })
     .refine(({ name, type }) => runFileNameFits(name, type)),
 } as const satisfies Readonly<Record<FilesCallOperation, z.ZodType>>;
+
+// A list may include binary files kept by a connector. A step itself
+// reads and writes only text that fits in one call.
+const fileMetadataSchema = keptFileSchema.safeExtend({
+  size: z.int().min(0).max(runFileLimits.fileBytes),
+  sha256: z.string().regex(sha256Pattern),
+});
+
+const fileRefSchema = fileMetadataSchema.safeExtend({
+  file: runFileIdSchema,
+}) satisfies z.ZodType<RunFileRef>;
+
+// A read uses the requested ID, even when given a complete reference.
+const textRefSchema = fileMetadataSchema.safeExtend({
+  file: runFileIdSchema.optional(),
+  type: textTypeSchema,
+  size: z.int().min(0).max(runFileLimits.callBytes),
+});
+
+const filesFixtureSchema = z
+  .strictObject({
+    read: z.strictObject({ file: textRefSchema, text: z.string() }),
+    write: z.null(),
+    list: z.array(fileRefSchema).max(runFileLimits.runFiles),
+    delete: z.null(),
+  } satisfies Record<FilesCallOperation, z.ZodType>)
+  .partial();
 
 /** The run a files call is made for, and the effect it is. */
 export interface FilesCaller {
@@ -678,10 +714,7 @@ const read = async (
   ) {
     throw runFileErrors.create("file.not_readable");
   }
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: false,
-  }).decode(await wholeFile(env, row));
+  const text = decodedText(await wholeFile(env, row));
   const output = { file: refJson(row), text };
   // As the step records it: JSON, its text escaped, within a step's
   // payload, which escaping can take a text of `callBytes` past.
@@ -754,20 +787,103 @@ const parsed = <Schema extends z.ZodType>(
 };
 
 /**
- * Refuses a files call whose arguments a real call would refuse
- * (`workflow.call_invalid`), touching nothing: for a test run, which
- * answers the call from its fixture and keeps no file.
+ * The ID a test run's stand-in for the file its call `key` keeps has: a
+ * UUID, as every run file's is, so a later step's files call names it as
+ * it would a real one, made from the call's own key, so the same call
+ * again (a replay, a retry) answers the same ID. No file has it: a test
+ * run keeps none, and its files calls are answered from its fixtures.
  */
-export const requireFilesArguments = (
-  operation: FilesCallOperation,
-  args: Json
-): void => {
-  // Only the operations' own keys: never one an object has of its own
-  // (`constructor`, say), whatever a caller's type said it was.
-  if (!Object.hasOwn(argumentSchemas, operation)) {
-    throw workflowResourceErrors.create("workflow.call_invalid");
+export const candidateFileId = async (key: string): Promise<string> => {
+  const hex = await sha256Hex(`candidate-file:${key}`);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join("-");
+};
+
+const validTextFile = (bytes: Uint8Array, type: RunFileType): boolean =>
+  isRunFileText(bytes) && runFileTypeOfBytes(bytes, type);
+
+/** Check supplied answers before starting, including the bytes a read describes. */
+export const requireFilesFixture = async (result: unknown): Promise<void> => {
+  const { read: answer } = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    filesFixtureSchema,
+    result
+  );
+  if (answer) {
+    const bytes = utf8.encode(answer.text);
+    if (
+      bytes.length !== answer.file.size ||
+      !answer.text.isWellFormed() ||
+      !validTextFile(bytes, answer.file.type) ||
+      (await sha256HexOfBytes(bytes)) !== answer.file.sha256
+    ) {
+      throw workflowResourceErrors.create("workflow.resource_invalid");
+    }
   }
-  parsed(argumentSchemas[operation], args);
+};
+
+const writeFileOf = (args: Json) => {
+  const { name, type, text } = parsed(argumentSchemas.write, args);
+  return { name, type, bytes: utf8.encode(text) };
+};
+
+const requiredAnswer = <T>(answer: T | undefined): T => {
+  if (answer === undefined) {
+    throw workflowResourceErrors.create("workflow.candidate_unfixtured");
+  }
+  return answer;
+};
+
+/**
+ * Answer a test call without storage. A read uses the requested ID.
+ * Explicit null enables a write or delete. Each write derives its
+ * reference from the call and its stable key.
+ */
+export const candidateFilesAnswer = async (
+  operation: FilesCallOperation,
+  args: Json,
+  fixture: Json,
+  key: string
+): Promise<Json> => {
+  const answers = parsed(filesFixtureSchema, fixture);
+  switch (operation) {
+    case "read": {
+      const { file } = parsed(argumentSchemas.read, args);
+      const answer = requiredAnswer(answers.read);
+      return {
+        file: { ...answer.file, file },
+        text: decodedText(utf8.encode(answer.text)),
+      };
+    }
+    case "write": {
+      const { name, type, bytes } = writeFileOf(args);
+      requiredAnswer(answers.write);
+      if (!validTextFile(bytes, type)) {
+        throw fileErrors.create("file.content_mismatch");
+      }
+      return {
+        file: await candidateFileId(key),
+        name,
+        type,
+        size: bytes.length,
+        sha256: await sha256HexOfBytes(bytes),
+      };
+    }
+    case "list":
+    case "delete": {
+      parsed(argumentSchemas[operation], args);
+      return requiredAnswer(answers[operation]);
+    }
+    default: {
+      operation satisfies never;
+      throw workflowResourceErrors.create("workflow.call_invalid");
+    }
+  }
 };
 
 /**
@@ -860,12 +976,7 @@ export const callFiles = async (
       return await read(env, caller, parsed(argumentSchemas.read, args));
     }
     case "write": {
-      const { name, type, text } = parsed(argumentSchemas.write, args);
-      return await keepFile(env, caller, {
-        name,
-        type: runFileTypeSchema.parse(type),
-        bytes: utf8.encode(text),
-      });
+      return await keepFile(env, caller, writeFileOf(args));
     }
     case "list": {
       parsed(argumentSchemas.list, args);

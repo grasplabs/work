@@ -376,7 +376,8 @@ export const startCandidateRun = async (
       env,
       by,
       workflow,
-      await draftText(env, workflow, revision)
+      await draftText(env, workflow, revision),
+      fixtures
     ));
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
