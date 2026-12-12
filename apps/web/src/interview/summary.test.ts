@@ -62,11 +62,23 @@ describe(summaryPoints, () => {
   });
 
   it("makes every sentence a point when none only leads in", () => {
-    const { lead, points } = summaryPoints(
-      "You plan the routes. You check the orders."
-    );
+    const work = [
+      "You check customer orders and send them to the warehouse every morning.",
+      "You prepare a weekly summary for the team.",
+      "You answer supplier questions.",
+    ];
+    const line = work.join(" ");
+    const { lead, points } = summaryPoints(line);
     expect(lead).toBeNull();
-    expect(points).toHaveLength(2);
+    expect(
+      points.map(({ start, end }) => line.slice(start, end).trim())
+    ).toStrictEqual(work);
+    expect(summaryPoints(work.slice(1).join(" ")).lead).toBeNull();
+    expect(
+      summaryPoints(
+        "You plan the routes. Here's your summary. You check the orders."
+      ).lead
+    ).toBeNull();
   });
 
   it("stands the opening sentence core gives him apart in every language, and leaves out his question", () => {

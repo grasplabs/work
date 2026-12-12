@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { agreeToSummary, useLoop } from "./loop.ts";
 import { wordsOf } from "./spoken.tsx";
-import { leadsIn } from "./summary-words.ts";
+import { introducesSummary } from "./summary-words.ts";
 
 // The one summary (the owner's ask, 2026-11-27): what Stephen says when he
 // sums the conversation up, and nothing else. As he begins it his orb
@@ -34,8 +34,9 @@ const sentenceStarts = (text: string): number[] => {
   return starts;
 };
 
-/** The sentences a lead-in may take: the one that says a summary follows, and a thanks before it. */
-const leadSentences = 2;
+/** Only a thanks may precede the sentence introducing the summary. */
+const thanks =
+  /^(?:thanks|thank you|dank je(?:wel)?|bedankt|danke|vielen dank|merci|gracias)\b/iu;
 
 /**
  * The summary as he says it, cut where it shows: a lead-in that only says a summary follows (with
@@ -54,16 +55,22 @@ export const summaryPoints = (
     start,
     end: starts[at + 1] ?? text.length,
   }));
-  const leadEnd = sentences
-    .slice(0, Math.min(leadSentences, sentences.length - 1))
-    .findIndex(({ start, end }) => leadsIn.test(text.slice(start, end)));
-  const [first] = sentences;
-  const last = sentences[leadEnd];
-  if (first !== undefined && last !== undefined) {
-    return {
-      lead: { start: first.start, end: last.end },
-      points: sentences.slice(leadEnd + 1),
-    };
+  const [first, second] = sentences;
+  if (first && second) {
+    const opening = text.slice(first.start, first.end).trim();
+    if (introducesSummary.test(opening)) {
+      return { lead: first, points: sentences.slice(1) };
+    }
+    if (
+      sentences.length > 2 &&
+      thanks.test(opening) &&
+      introducesSummary.test(text.slice(second.start, second.end).trim())
+    ) {
+      return {
+        lead: { start: first.start, end: second.end },
+        points: sentences.slice(2),
+      };
+    }
   }
   return { lead: null, points: sentences };
 };
