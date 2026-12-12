@@ -14,6 +14,7 @@ import {
   descriptorFromText,
   schemaFromDescriptor,
   schemaHash,
+  valueLimits,
 } from "@grasp-os/runtime/host";
 import type {
   AppManifest,
@@ -697,6 +698,8 @@ interface CheckedTable {
   readonly fields: Readonly<Record<string, ValueDescriptorLike>>;
   /** The whole record's fields, with their defaults: an insert, a replacement. */
   readonly whole: ValueSchema<unknown, unknown>;
+  /** Each field as a one-field strict object a patch checks (`presentField`). */
+  readonly present: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
 }
 
 /** A descriptor as the manifest holds it. */
@@ -711,6 +714,10 @@ interface Compiled {
   /** Each streaming action's progress snapshot. */
   readonly streams: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
   readonly tables: ReadonlyMap<string, CheckedTable>;
+  /** Each declared workflow's args, by alias (`workflowStart`). */
+  readonly workflowArgs: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
+  /** Each declared platform function's return, by path (`returnsDeclared`). */
+  readonly graspReturns: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
 }
 
 const compiledApps = new WeakMap<AppManifest, Compiled>();
@@ -728,6 +735,16 @@ const objectOf = (fields: Readonly<Record<string, unknown>>) => ({
   nullable: false,
   fields,
 });
+
+/** A field's descriptor as a patch checks a value of it: present, no default. */
+const presentField = (
+  descriptor: ValueDescriptorLike
+): Record<string, unknown> => {
+  const kept = Object.entries(descriptor).filter(
+    ([key]) => key !== "defaultValue" && key !== "presence"
+  );
+  return Object.fromEntries([...kept, ["presence", "required"]]);
+};
 
 /** What the host checks `manifest`'s calls and writes with, derived once. */
 const compiledOf = (manifest: AppManifest): Compiled => {
@@ -756,6 +773,12 @@ const compiledOf = (manifest: AppManifest): Compiled => {
       writable: table.access.write !== "none",
       fields: table.fields,
       whole: schemaOfDescriptor(objectOf(table.fields)),
+      present: new Map(
+        Object.entries(table.fields).map(([field, descriptor]) => [
+          field,
+          schemaOfDescriptor(objectOf({ [field]: presentField(descriptor) })),
+        ])
+      ),
     });
   }
   const compiled: Compiled = {
@@ -764,6 +787,20 @@ const compiledOf = (manifest: AppManifest): Compiled => {
     returns,
     streams,
     tables,
+    workflowArgs: new Map(
+      declaredPermissions(manifest, "workflows").map((declaration) => [
+        declaration.alias,
+        schemaOfDescriptor(declaration.args),
+      ])
+    ),
+    graspReturns: new Map(
+      declaredPermissions(manifest, "grasp").flatMap((declaration) =>
+        Object.entries(declaration.functions).map(([path, shape]) => [
+          path,
+          schemaOfDescriptor(shape.returns),
+        ])
+      )
+    ),
   };
   compiledApps.set(manifest, compiled);
   return compiled;
@@ -1515,14 +1552,13 @@ interface Staging {
   readonly writes: () => StagedWrites["writes"];
 }
 
-/** A field's descriptor as a patch checks a value of it: present, no default. */
-const presentField = (
-  descriptor: ValueDescriptorLike
-): Record<string, unknown> => {
-  const kept = Object.entries(descriptor).filter(
-    ([key]) => key !== "defaultValue" && key !== "presence"
-  );
-  return Object.fromEntries([...kept, ["presence", "required"]]);
+/** Fields a schema normalized, as the store takes them. */
+const storeFieldsOf = (value: unknown): StoreFields => {
+  const json = jsonOf(value);
+  if (!isRecord(json)) {
+    throw new Error("Validated fields aren't an object");
+  }
+  return entriesOf(json);
 };
 
 /** `fields` as `schema` normalizes them, or `data.invalid` saying why not. */
@@ -1538,11 +1574,65 @@ const validFields = (
       issues: issuesOf(result.issues),
     });
   }
-  const json = jsonOf(result.value);
-  if (!isRecord(json)) {
-    throw new Error("Validated fields aren't an object");
+  return storeFieldsOf(result.value);
+};
+
+/** The strict object of no fields: each key it is given is one it doesn't have. */
+const noFields = schemaOfDescriptor(objectOf({}));
+
+/**
+ * The fields a patch sets, each as its table's field's prebuilt schema
+ * normalizes it (`CheckedTable.present`), or `data.invalid` saying why
+ * not, as the strict object of the fields it names would: an unknown
+ * field (a managed one included) first, as a key that object doesn't
+ * have, then each named field's issues, in the order the patch names them.
+ */
+const validPatch = (
+  table: CheckedTable,
+  name: string,
+  fields: Readonly<Record<string, unknown>>
+): StoreFields => {
+  const keys = Object.keys(fields);
+  const unknown = keys.filter((key) => !table.present.has(key));
+  const issues: { readonly path?: readonly unknown[]; message: string }[] =
+    unknown.length === 0
+      ? []
+      : [
+          ...(noFields["~standard"].validate(
+            Object.fromEntries(unknown.map((key) => [key, null]))
+          ).issues ?? []),
+        ];
+  const checked: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (issues.length >= valueLimits.issues) {
+      break;
+    }
+    const schema = table.present.get(key);
+    if (schema === undefined) {
+      continue;
+    }
+    const result = schema["~standard"].validate({ [key]: fields[key] });
+    if (result.issues !== undefined) {
+      // Exhaustion replaces every earlier issue, matching one whole-object check.
+      if (result.issues[0]?.code === "value.too_complex") {
+        throw dataErrors.create("data.invalid", {
+          table: name,
+          issues: issuesOf(result.issues),
+        });
+      }
+      issues.push(...result.issues);
+    } else if (issues.length === 0) {
+      Object.assign(checked, result.value);
+    }
   }
-  return entriesOf(json);
+  if (issues.length > 0) {
+    throw dataErrors.create("data.invalid", {
+      table: name,
+      // As many as one check of the whole object would collect.
+      issues: issuesOf(issues.slice(0, valueLimits.issues)),
+    });
+  }
+  return storeFieldsOf(checked);
 };
 
 /**
@@ -1646,22 +1736,7 @@ const stagingFor = (
       push({ op: "delete", table: write.table, id: write.id });
       return null;
     }
-    const named: Record<string, unknown> = {};
-    for (const name of Object.keys(write.fields)) {
-      const descriptor = Object.hasOwn(table.fields, name)
-        ? table.fields[name]
-        : undefined;
-      // An unknown field (a managed one included) is left out of the
-      // object checked, which then refuses it as a key it doesn't have.
-      if (descriptor !== undefined) {
-        named[name] = presentField(descriptor);
-      }
-    }
-    const fields = validFields(
-      schemaOfDescriptor(objectOf(named)),
-      write.table,
-      write.fields
-    );
+    const fields = validPatch(table, write.table, write.fields);
     const unset = [...new Set(write.unset)];
     for (const name of write.unset) {
       const descriptor = Object.hasOwn(table.fields, name)
@@ -1849,9 +1924,12 @@ const allowedRequest = (
   }
 };
 
-/** Whether `result` fits `descriptor` and is already in its normalized form. */
-const isNormalized = (descriptor: unknown, result: Json): boolean => {
-  const checked = schemaOfDescriptor(descriptor)["~standard"].validate(result);
+/** Whether `result` fits `schema` and is already in its normalized form. */
+const isNormalized = (
+  schema: ValueSchema<unknown, unknown>,
+  result: Json
+): boolean => {
+  const checked = schema["~standard"].validate(result);
   const normalized =
     checked.issues === undefined ? jsonOf(checked.value) : undefined;
   return (
@@ -1862,20 +1940,18 @@ const isNormalized = (descriptor: unknown, result: Json): boolean => {
 
 /**
  * Whether `result` is the return the declared operation or function `args`
- * names declares, already normalized, as the store's or the platform's
- * own contract answered it (`allowedRequest` found the path).
+ * names declares (`returns`, prebuilt), already normalized, as the store's
+ * or the platform's own contract answered it (`allowedRequest` found the
+ * path).
  */
 const returnsDeclared = (
-  shapes: Readonly<Record<string, { readonly returns: unknown }>>,
+  returns: ReadonlyMap<string, ValueSchema<unknown, unknown>>,
   args: readonly Json[],
   result: Json
 ): boolean => {
   const [path] = args;
-  const shape =
-    typeof path === "string" && Object.hasOwn(shapes, path)
-      ? shapes[path]
-      : undefined;
-  return shape !== undefined && isNormalized(shape.returns, result);
+  const schema = typeof path === "string" ? returns.get(path) : undefined;
+  return schema !== undefined && isNormalized(schema, result);
 };
 
 /** What each of the Brain's operations answers code. */
@@ -1897,6 +1973,7 @@ const brainResults: Readonly<Record<string, z.ZodType>> = {
  * comes with generated connector contracts.
  */
 const checkedResourceResult = (
+  compiled: Compiled,
   declaration: AnyPermission,
   method: string,
   args: readonly Json[],
@@ -1904,17 +1981,18 @@ const checkedResourceResult = (
 ): Json => {
   let valid: boolean;
   if (declaration["~permission"] === "ai") {
+    // The output App code asked for, read for this request.
     const [, output] = args;
     valid =
       output === undefined
         ? typeof result === "string"
-        : isNormalized(output, result);
+        : isNormalized(schemaOfDescriptor(output), result);
   } else if (declaration["~permission"] === "brain") {
     valid =
       Object.hasOwn(brainResults, method) &&
       brainResults[method]?.safeParse(result).success === true;
   } else if (declaration["~permission"] === "grasp") {
-    valid = returnsDeclared(declaration.functions, args, result);
+    valid = returnsDeclared(compiled.graspReturns, args, result);
   } else {
     valid = true;
   }
@@ -2190,7 +2268,7 @@ const resourceCall = async (
   if (result === undefined || bytesOf(result) > resourceResultMaxBytes) {
     throw functionErrors.create("contract.invalid_permission_result");
   }
-  return checkedResourceResult(declaration, method, args, result);
+  return checkedResourceResult(run.compiled, declaration, method, args, result);
 };
 
 /**
@@ -2242,9 +2320,11 @@ const workflowStart = (
       maxBytes: functionArgsMaxBytes,
     });
   }
-  const checked = schemaOfDescriptor(declaration.args)["~standard"].validate(
-    given
-  );
+  const schema = run.compiled.workflowArgs.get(declaration.alias);
+  if (schema === undefined) {
+    throw new Error("A declared workflow's args schema wasn't built");
+  }
+  const checked = schema["~standard"].validate(given);
   if ("then" in checked) {
     throw new Error("A workflow's args schema validated asynchronously");
   }

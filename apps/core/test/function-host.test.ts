@@ -64,6 +64,11 @@ const schema = defineSchema({
     .access({ read: "owner", write: "owner" }),
   // Read by the App's members, written by no one: its write access is none.
   ledger: defineTable({ entry: v.string() }).access({ read: "appMembers" }),
+  // Arbitrary JSON field for patch depth checks.
+  payloads: defineTable({ data: v.json() }).access({
+    read: "owner",
+    write: "owner",
+  }),
 });
 
 const { query, mutation, action, internalQuery, doc } = serverModule(schema);
@@ -271,6 +276,21 @@ const assertMany = mutation({
       await ctx.db.get("notes", id);
     }
     return args.ids.length;
+  },
+});
+
+/** Asks who calls twice, then reads `reads` times. */
+const whoThenReads = query({
+  args: { reads: v.number() },
+  returns: v.object({ same: v.boolean(), id: v.string() }),
+  handler: async (ctx, args) => {
+    const first = await ctx.auth.getUser();
+    const second = await ctx.auth.getUser();
+    for (let index = 0; index < args.reads; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one read after the other
+      await ctx.db.query("notes").first();
+    }
+    return { same: first === second, id: second.id };
   },
 });
 
@@ -536,6 +556,20 @@ const misusing = (
   };
   return run;
 };
+
+/** `invocation`, answering who calls with the person it is for. */
+const withUser = (invocation: Invocation): Invocation => ({
+  ...invocation,
+  people: {
+    user: async () =>
+      await Promise.resolve({
+        id: invocation.principal,
+        name: "Person",
+        email: null,
+        roles: ["builder", "user"],
+      }),
+  },
+});
 
 /** An object whose `_id` getter throws an error with `code`. */
 const getter = (code: string, message: string) =>
@@ -1189,6 +1223,51 @@ describe("audit follow-ups", () => {
       ),
     }).toStrictEqual({ within: "ok", past: "function.call_limit" });
   });
+
+  it("counts each read of who calls as a host call", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const result = await hostFunctionCall(
+      hosted(
+        misusing(async (channel) => {
+          for (
+            let index = 0;
+            index <= platformLimits.invocationHostCalls;
+            index += 1
+          ) {
+            // oxlint-disable-next-line no-await-in-loop -- one read after the other
+            await channel.people("user", {});
+          }
+        })
+      ),
+      withUser(invocationOf(fixture, owner)),
+      { path: "notes.list", kind: "query" },
+      { pagination: {} }
+    );
+    expect(codeOf(result)).toBe("function.call_limit");
+  });
+
+  it("reads who calls once for an invocation, as one host call", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const code = notesAppOf({ ...notesFunctions, whoThenReads });
+    const run = async (reads: number) =>
+      await hostFunctionCall(
+        hosted(undefined, code),
+        withUser(invocationOf(fixture, owner)),
+        { path: "notes.whoThenReads", kind: "query" },
+        { reads }
+      );
+    // Asked twice, who calls takes one of the invocation's host calls.
+    const within = await run(platformLimits.invocationHostCalls - 1);
+    expect({
+      within: valueOf(within),
+      past: codeOf(await run(platformLimits.invocationHostCalls)),
+    }).toStrictEqual({
+      within: { same: true, id: owner.userId },
+      past: "function.call_limit",
+    });
+  });
 });
 
 describe("bounds on one mutation", () => {
@@ -1751,5 +1830,50 @@ describe("App code misusing its channel", () => {
       value: valueOf(result),
       stored: idsOf(page).length,
     }).toStrictEqual({ value: "2", stored: 1 });
+  });
+
+  it("refuses a 31-level nested JSON patch as data.invalid with exhaustion parity", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    // 31 array wrappers around a scalar: passes the channel depth limit (34)
+    // and reaches the value interpreter's depth limit (32) under `{ data }`.
+    let deep: Json = "x";
+    for (let level = 0; level < 31; level += 1) {
+      deep = [deep];
+    }
+    const result = await hostFunctionCall(
+      hosted(
+        misusing(async (channel) => {
+          const id = await channel.write({
+            kind: "insert",
+            table: "payloads",
+            fields: { data: "ok" },
+          });
+          if (typeof id !== "string") {
+            throw new TypeError("Expected an inserted id");
+          }
+          await channel.write({
+            kind: "patch",
+            table: "payloads",
+            id,
+            fields: { extra: 1, data: deep },
+            unset: [],
+          });
+        })
+      ),
+      withUser(invocationOf(fixture, owner)),
+      { path: "notes.create", kind: "mutation" },
+      { title: "deep" }
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "data.invalid",
+        details: {
+          table: "payloads",
+          issues: ["The value is too large to check."],
+        },
+      },
+    });
   });
 });

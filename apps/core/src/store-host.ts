@@ -2478,6 +2478,7 @@ export class StoreHost {
           );
           // Refused as its commit would be: a record a job is deleting.
           this.#requireNotDeleting(staged);
+          // Rolled back below: no watch is told of it (`#moved`).
           this.#flush(
             staged,
             reader.principal,
@@ -2562,9 +2563,10 @@ export class StoreHost {
    * Notes that the generations of `tableIds` moved on, and tells
    * `onTablesMoved` once the synchronous transaction that moved them is
    * over (a microtask later). It reads the generations then: a write
-   * that rolled back (a preview's, a failed commit's) moved nothing, and
-   * a watch is told only of a generation past the one it read
-   * (store-watches.ts), so telling of one tells nobody.
+   * that rolled back (a failed commit's) moved nothing, and a watch is
+   * told only of a generation past the one it read (store-watches.ts), so
+   * telling of one tells nobody. A preview's writes, which always roll
+   * back, aren't noted.
    */
   #moved(tableIds: Iterable<string>): void {
     const wasEmpty = this.#movedIds.size === 0;
@@ -3119,7 +3121,7 @@ export class StoreHost {
       }));
       const { staged: written } = this.#apply(pinned, principal, roles, writes);
       this.#requireNotDeleting(written);
-      this.#flush(written, principal, schemaHash, now);
+      this.#moved(this.#flush(written, principal, schemaHash, now).changed);
       this.#indexReferences(pinned, written, principal, roles);
       // An import may newly hold no file: none of the App's files
       // resources lets a CSV attach one.
@@ -3388,10 +3390,15 @@ export class StoreHost {
       // Only of the tables the writer may read: another's generation,
       // which moves with every write to it, would tell its activity
       // (store-queries.ts `relatedTables`).
+      const flushed = this.#flush(
+        staged,
+        principal.userId,
+        schemaHash,
+        stagedAt
+      );
+      this.#moved(flushed.changed);
       const generations = Object.fromEntries(
-        Object.entries(
-          this.#flush(staged, principal.userId, schemaHash, stagedAt)
-        ).filter(([table]) => {
+        Object.entries(flushed.generations).filter(([table]) => {
           const declared = Object.hasOwn(pinned.manifest.tables, table)
             ? pinned.manifest.tables[table]
             : undefined;
@@ -4158,7 +4165,7 @@ export class StoreHost {
       }
       // As a commit's deletion: the records, their tables' generations
       // and the live queries told; their references; their files.
-      this.#flush(deleted, job.principal, "", Date.now());
+      this.#moved(this.#flush(deleted, job.principal, "", Date.now()).changed);
       for (const { tableId, recordId } of deleted) {
         this.#db
           .delete(recordRefs)
@@ -4632,14 +4639,18 @@ export class StoreHost {
    * Writes what a commit (or a preview) staged, changing only the records
    * it changed, stamped with `now`, the time core staged them, by
    * `ownerId`. Answers the generation each table it changed moved to, by
-   * name.
+   * name, and the IDs of those tables: a commit tells its watchers of
+   * them (`#moved`), a preview, which rolls back, doesn't.
    */
   #flush(
     staged: readonly Staged[],
     ownerId: string,
     schemaHash: string,
     now: number
-  ): Record<string, number> {
+  ): {
+    generations: Record<string, number>;
+    changed: ReadonlySet<string>;
+  } {
     // The tables whose records this commit changes: each one's generation
     // moves on once, so a read of it (even one that matched nothing) is
     // known to be stale.
@@ -4697,7 +4708,7 @@ export class StoreHost {
       }
     }
     if (changed.size === 0) {
-      return {};
+      return { generations: {}, changed };
     }
     const moved = this.#db
       .update(tables)
@@ -4705,10 +4716,12 @@ export class StoreHost {
       .where(inArray(tables.tableId, [...changed]))
       .returning({ name: tables.name, generation: tables.generation })
       .all();
-    this.#moved(changed);
-    return Object.fromEntries(
-      moved.map(({ name, generation }) => [name, generation])
-    );
+    return {
+      generations: Object.fromEntries(
+        moved.map(({ name, generation }) => [name, generation])
+      ),
+      changed,
+    };
   }
 
   /**
