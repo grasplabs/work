@@ -8,6 +8,7 @@ import { NewAgentStart } from "../agents/new-agent-start.tsx";
 import { newAgentWayOf } from "../agents/new-agent-way.ts";
 import type { NewAgentWay } from "../agents/new-agent-way.ts";
 import { NewAgent } from "../agents/new-agent.tsx";
+import type { JobAnswer } from "../agents/new-agent.tsx";
 import type { CatalogApp } from "../agents/setup/model.ts";
 import {
   ChoiceSkeleton,
@@ -26,10 +27,26 @@ import type { Loaded } from "../load-from-core.tsx";
 // way (agents/new-agent-start.tsx): set up by hand
 // (agents/manual-agent.tsx), or in a chat (agents/new-agent.tsx).
 
+/** What the address says: the way, and for a chat what it should do, answered already. */
+interface NewAgentSearch {
+  way?: NewAgentWay;
+  template?: string;
+  job?: string;
+}
+
+/** What it should do as the chat takes it: a starting point's, else the words given. */
+const jobOf = ({ template, job }: NewAgentSearch): JobAnswer | undefined => {
+  if (template !== undefined) {
+    return { template };
+  }
+  return job === undefined ? undefined : { words: job };
+};
+
 const NewAgentPage = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { way } = Route.useSearch();
+  const search = Route.useSearch();
+  const { way } = search;
   const page = Route.useLoaderData();
   const company = isAdmin(identity.role);
   const crumbs = [{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }];
@@ -55,6 +72,7 @@ const NewAgentPage = () => {
       {way === "chat" ? (
         <NewAgent
           company={company}
+          job={jobOf(search)}
           own={ownOn}
           personId={identity.userId}
           taken={taken}
@@ -126,11 +144,20 @@ export const Route = createFileRoute("/_shell/agents/new")({
   // chat box at its foot: it is a task of its own (Ruben, 19 Nov 2026).
   // The chat stays a press away in the bar, as on the reference.
   staticData: { chat: chatPresence.barless },
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { way?: NewAgentWay | undefined } => {
+  validateSearch: (search: Record<string, unknown>): NewAgentSearch => {
     const way = newAgentWayOf(search.way);
-    return way === undefined ? {} : { way };
+    if (way !== "chat") {
+      return way === undefined ? {} : { way };
+    }
+    // A chat may start with what the agent should do (the empty Agents
+    // page: agents/agent-start.tsx): a starting point, else words.
+    const template = agentTemplates.find(({ key }) => key === search.template);
+    if (template !== undefined) {
+      return { way, template: template.key };
+    }
+    return typeof search.job === "string" && search.job.trim() !== ""
+      ? { way, job: search.job }
+      : { way };
   },
   component: NewAgentPage,
   pendingComponent: NewAgentLoading,

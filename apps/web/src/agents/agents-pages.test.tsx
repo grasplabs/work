@@ -454,16 +454,26 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("tells someone who may make an agent of their own that they can, where they have none", async () => {
+    it("gives someone who may make an agent of their own, where they have none, a box to say its job and starting points under it", async () => {
       await mounted(
         <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
       expect({
-        said: document.body.textContent?.includes(
-          "Make an agent of your own. Only you see it."
-        ),
+        line: document.querySelector("section h2")?.textContent,
+        box:
+          document.querySelector('[aria-label="What the agent should do"]') !==
+          null,
+        starts: [
+          ...document.querySelectorAll('[aria-label="Ways to start"] button'),
+        ].map((each) => each.textContent),
+        // The start holds the way in: none in the heading beside it.
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
-      }).toStrictEqual({ said: true, newAgent: true });
+      }).toStrictEqual({
+        line: "Give a job to an agent",
+        box: true,
+        starts: ["Sort the inbox", "Prepare meetings", "Plan the day"],
+        newAgent: false,
+      });
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {

@@ -43,7 +43,7 @@ export const readFindings = async (
 };
 
 /**
- * Hours a week as the card says them: whole hours, none under a half
+ * Hours a week as the start says them: whole hours, none under a half
  * (`under`), none at all when nobody knows.
  */
 export const hoursOf = (

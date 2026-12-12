@@ -30,13 +30,14 @@ import { WorkflowRows } from "../workflows/workflow-rows.tsx";
 // as it decides how each stands: live only where something can start it.
 // With none yet, who builds starts from what the Brain found for an admin
 // (make/brain-first.ts), or from a few ideas (make/make-start.tsx); the
-// heading then leaves the way in to the start, which holds it.
+// heading then keeps only the runs, and the start holds the way in.
 
 /**
- * The heading's actions: the runs, and a new workflow for who builds.
- * They need no data, so the pending page stands them too.
+ * The heading's actions: the runs, and a new workflow for who builds,
+ * unless the empty page's start holds that (`starts`). They need no data,
+ * so the pending page stands them too.
  */
-const WorkflowsActions = () => {
+const WorkflowsActions = ({ starts = false }: { starts?: boolean }) => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
   return (
@@ -44,7 +45,7 @@ const WorkflowsActions = () => {
       <Button asChild size="sm" variant="outline">
         <Link to="/workflows/runs">{t`Runs`}</Link>
       </Button>
-      {canBuild(identity.role) ? (
+      {canBuild(identity.role) && !starts ? (
         <MakeSomethingLink kind="workflow" size="sm" variant="outline" />
       ) : null}
     </>
@@ -70,7 +71,7 @@ const Workflows = () => {
       <SiteHeader crumbs={[{ label: t`Workflows` }]} />
       <AppShellPage>
         <PageHeader
-          actions={empty ? undefined : <WorkflowsActions />}
+          actions={<WorkflowsActions starts={empty && builds} />}
           title={t`Workflows`}
         />
         {empty && builds ? (

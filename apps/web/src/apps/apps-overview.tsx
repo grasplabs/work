@@ -286,7 +286,7 @@ export const AppsOverview = ({
     shared: t`Shared apps`,
     company: t`Company apps`,
   };
-  // One main action a page: when empty, the centred start card holds it
+  // One main action a page: when empty, the start holds it
   // and the page header stays free of a competing button.
   const action = builds && apps.length > 0 ? <MakeLink kind="app" /> : null;
   return (

@@ -279,10 +279,6 @@ msgstr "{by} hat sie <0>{since}</0> erstellt"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} hat es geteilt <0>{since}</0>"
 
-#: src/make/make-start.tsx
-msgid "{cases, plural, one {case a week} other {cases a week}}"
-msgstr "{cases, plural, one {Fall pro Woche} other {Fälle pro Woche}}"
-
 #: src/apps/app-data-model.tsx
 msgid "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
 msgstr "{changeCount, plural, one {# Änderung zu veröffentlichen} other {# Änderungen zu veröffentlichen}}"
@@ -776,6 +772,10 @@ msgstr "{hiddenTitle} ist für alle Admins ausgeblendet, bis sich die Belege daf
 msgid "{host} +{more}"
 msgstr "{host} +{more}"
 
+#: src/make/make-start.tsx
+msgid "{hours, plural, one {{name}, about # hour a week} other {{name}, about # hours a week}}"
+msgstr "{hours, plural, one {{name}, etwa # Stunde pro Woche} other {{name}, etwa # Stunden pro Woche}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours, plural, one {# hour a week in all that Grasp can count} other {# hours a week in all that Grasp can count}}"
 msgstr "{hours, plural, one {# Stunde pro Woche in allem, was Grasp zählen kann} other {# Stunden pro Woche in allem, was Grasp zählen kann}}"
@@ -787,18 +787,6 @@ msgstr "{hours, plural, one {# Stunde nach dem Schritt davor} other {# Stunden n
 #: src/frame/ui-words.tsx
 msgid "{hours, plural, one {# hour} other {# hours}}"
 msgstr "{hours, plural, one {# Stunde} other {# Stunden}}"
-
-#: src/make/make-start.tsx
-msgid "{hours, plural, one {hour a week by hand} other {hours a week by hand}}"
-msgstr "{hours, plural, one {Stunde pro Woche von Hand} other {Stunden pro Woche von Hand}}"
-
-#: src/make/make-start.tsx
-msgid "{hours, plural, one {Takes your team about # hour a week — draft an App for it.} other {Takes your team about # hours a week — draft an App for it.}}"
-msgstr "{hours, plural, one {Kostet dein Team etwa # Stunde pro Woche – entwirf eine App dafür.} other {Kostet dein Team etwa # Stunden pro Woche – entwirf eine App dafür.}}"
-
-#: src/make/make-start.tsx
-msgid "{hours, plural, one {Takes your team about # hour a week — let a workflow handle it.} other {Takes your team about # hours a week — let a workflow handle it.}}"
-msgstr "{hours, plural, one {Kostet dein Team etwa # Stunde pro Woche – lass einen Workflow das übernehmen.} other {Kostet dein Team etwa # Stunden pro Woche – lass einen Workflow das übernehmen.}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
@@ -1196,6 +1184,10 @@ msgstr "{name}, Zeilen"
 #: src/frame/ui-words.tsx
 msgid "{name}, position {position} of {total}."
 msgstr "{name}, Position {position} von {total}."
+
+#: src/make/make-start.tsx
+msgid "{name}, under an hour a week"
+msgstr "{name}, unter einer Stunde pro Woche"
 
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
@@ -2028,10 +2020,6 @@ msgstr "Eine neue Version dieser App ist bereit"
 msgid "A newer link was sent since. Open the latest one from the chat app."
 msgstr "Seitdem wurde ein neuerer Link gesendet. Öffnen Sie den neuesten aus der Chat-App."
 
-#: src/make/examples.ts
-msgid "A nudge when a question waits too long."
-msgstr "Eine Erinnerung, wenn eine Frage zu lange wartet."
-
 #: src/activity/audit-words.ts
 msgid "A page was refused the App's data"
 msgstr "Einer Seite wurden die Daten der App verweigert"
@@ -2166,10 +2154,6 @@ msgstr "Ein Workflow"
 #: src/routes/_shell.workflows.index.tsx
 msgid "A workflow does routine work on its own, such as reading the invoices that arrive by email. One shared with you shows here."
 msgstr "Ein Workflow erledigt Routinearbeit von selbst, etwa die Rechnungen lesen, die per E-Mail ankommen. Einer, der mit dir geteilt wird, erscheint hier."
-
-#: src/make/make-start.tsx
-msgid "A workflow starts on a schedule or when something arrives, and asks a person where it matters."
-msgstr "Ein Workflow startet nach Zeitplan oder wenn etwas ankommt, und fragt einen Menschen, wo es darauf ankommt."
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
@@ -4092,10 +4076,6 @@ msgid "Budget for AI set"
 msgstr "Budget für KI festgelegt"
 
 #: src/make/examples.ts
-msgid "Build an App for client questions: who has each one, how long it has waited, and what was answered."
-msgstr "Baue eine App für Kundenfragen: wer welche hat, wie lange sie schon wartet und was geantwortet wurde."
-
-#: src/make/examples.ts
 msgid "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
 msgstr "Baue eine App für Lieferantenrechnungen: Betrag, Fälligkeit und wer jede freigibt, und welche noch auf ein Ja warten."
 
@@ -4917,10 +4897,6 @@ msgstr "Client-ID"
 msgid "Client ID (optional)"
 msgstr "Client-ID (optional)"
 
-#: src/make/examples.ts
-msgid "Client questions"
-msgstr "Kundenfragen"
-
 #: src/connections/connect-dialog.tsx
 msgid "Client secret"
 msgstr "Client-Secret"
@@ -5206,10 +5182,6 @@ msgstr "{name} erneut verbinden"
 #: src/onboarding/company-step.tsx
 msgid "Connect {signIn} again"
 msgstr "{signIn} erneut verbinden"
-
-#: src/make/make-start.tsx
-msgid "Connect {toConnect} first."
-msgstr "Verbinde zuerst {toConnect}."
 
 #: src/agents/agent-overview.tsx
 msgid "Connect a provider"
@@ -6255,13 +6227,17 @@ msgstr "Pakete für {subject} ablehnen"
 msgid "Describe a workflow"
 msgstr "Workflow beschreiben"
 
+#: src/agents/agent-start.tsx
+msgid "Describe an agent"
+msgstr "Agenten beschreiben"
+
+#: src/make/make-start.tsx
+msgid "Describe an App"
+msgstr "App beschreiben"
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Beschreiben Sie die App"
-
-#: src/make/make-start.tsx
-msgid "Describe what your team keeps track of, and Grasp builds the App around it."
-msgstr "Beschreibe, was dein Team im Blick behält, und Grasp baut die App darum herum."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews, and seen in its activity."
@@ -6757,17 +6733,9 @@ msgstr "Entwurf"
 msgid "Draft a short, polite reply to each urgent message."
 msgstr "Entwerfen Sie auf jede dringende Nachricht eine kurze, höfliche Antwort."
 
-#: src/make/make-start.tsx
-msgid "Draft a workflow"
-msgstr "Workflow entwerfen"
-
 #: src/brain/opportunity-drafts.ts
 msgid "Draft a workflow for the opportunity “{title}”."
 msgstr "Entwirf einen Workflow für die Chance „{title}“."
-
-#: src/make/make-start.tsx
-msgid "Draft an App"
-msgstr "App entwerfen"
 
 #: src/brain/opportunity-drafts.ts
 msgid "Draft an App for the opportunity “{title}”."
@@ -6882,10 +6850,6 @@ msgstr "Jede so, wie das Unternehmen sie hat, oder für weniger Personen. Nie f�
 msgid "Each invoice to your billing email"
 msgstr "Jede Rechnung an Ihre Rechnungs-E-Mail"
 
-#: src/make/examples.ts
-msgid "Each new hire's checklist, owner and start date."
-msgstr "Checkliste, Zuständige und Startdatum jeder neuen Person."
-
 #: src/connections/add-connector.tsx
 msgid "Each person who connects it types their own key, which goes in this header."
 msgstr "Wer sie verbindet, gibt den eigenen Schlüssel ein, der in diesem Header mitgeschickt wird."
@@ -6894,17 +6858,9 @@ msgstr "Wer sie verbindet, gibt den eigenen Schlüssel ein, der in diesem Header
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Jeder Ort schränkt nur ein, wer ihn dort erreicht und ob er dort Dinge für Menschen erledigt oder nur antwortet."
 
-#: src/make/examples.ts
-msgid "Each quote from first call to paid invoice."
-msgstr "Jedes Angebot vom ersten Anruf bis zur bezahlten Rechnung."
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around."
 msgstr "Jeder Schritt ist eine Schaltfläche: Mit den Pfeiltasten gelangen Sie zum nächstgelegenen Schritt in dieser Richtung, mit Enter öffnen Sie ihn. Plus und Minus zoomen, 0 kehrt zur vollen Größe zurück. Ziehen Sie den Hintergrund oder scrollen Sie, um sich zu bewegen."
-
-#: src/make/examples.ts
-msgid "Each yearly check, its owner and its proof."
-msgstr "Jede jährliche Prüfung, wer sie macht, und der Nachweis."
 
 #: src/brain/activity-page.tsx
 msgid "Earlier"
@@ -7423,14 +7379,6 @@ msgstr "Jeden Monat"
 #: src/agents/agent-templates.ts
 msgid "Every morning"
 msgstr "Jeden Morgen"
-
-#: src/make/examples.ts
-msgid "Every open quote, its value and next step."
-msgstr "Jedes offene Angebot, sein Wert und der nächste Schritt."
-
-#: src/make/examples.ts
-msgid "Every question, who has it and how long it waits."
-msgstr "Jede Frage, wer sie hat und wie lange sie wartet."
 
 #: src/apps/app-reset.tsx
 msgid "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
@@ -8295,10 +8243,6 @@ msgstr "Aus Google Drive. Ich lese nur die Dateien, die Sie hinzufügen."
 msgid "From how a team works, version {version}"
 msgstr "Aus der Arbeitsweise eines Teams, Version {version}"
 
-#: src/make/make-start.tsx
-msgid "From interviews and activity"
-msgstr "Aus Interviews und Aktivität"
-
 #: src/onboarding/place-picker.tsx
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "Aus SharePoint oder OneDrive. Ich lese nur die Dateien, die Sie hinzufügen."
@@ -8330,10 +8274,6 @@ msgstr "Aus Ihren Dokumenten und dem, was Leute angefragt haben."
 #: src/brain/memories-page.tsx
 msgid "From your interview, version {version}"
 msgstr "Aus Ihrem Interview, Version {version}"
-
-#: src/make/make-start.tsx
-msgid "From your team's interviews"
-msgstr "Aus den Interviews deines Teams"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Fuji"
@@ -8398,6 +8338,10 @@ msgstr "{app} zurückgeben"
 #: src/agents/agent-documents.tsx
 msgid "Give {name} what it should know by heart: a checklist, a price list, a policy. It reads them when a question needs them, so its answers follow your own documents."
 msgstr "Geben Sie {name}, was es auswendig wissen soll: eine Checkliste, eine Preisliste, eine Richtlinie. Es liest sie, wenn eine Frage sie braucht, damit seine Antworten Ihren eigenen Dokumenten folgen."
+
+#: src/agents/agent-start.tsx
+msgid "Give a job to an agent"
+msgstr "Gib einem Agenten eine Aufgabe"
 
 #: src/apps/data-model-changes.tsx
 msgid "Give a value"
@@ -8767,14 +8711,6 @@ msgstr "Grasp weiß nicht, woher dies kam, daher kann es hier nicht geklärt wer
 #: src/connections/app/words.ts
 msgid "Grasp doesn't use these"
 msgstr "Grasp nutzt diese nicht"
-
-#: src/make/make-start.tsx
-msgid "Grasp drafts a workflow for the routine part, and asks a person where it matters."
-msgstr "Grasp entwirft einen Workflow für die Routine und fragt eine Person, wo es darauf ankommt."
-
-#: src/make/make-start.tsx
-msgid "Grasp drafts an App for this work, ready to edit before your team sees it."
-msgstr "Grasp entwirft eine App für diese Arbeit, die du vor dem Teilen anpassen kannst."
 
 #: src/brain/interview-links.tsx
 msgid "Grasp emails everyone their own link. Here is what still needs you."
@@ -9808,10 +9744,6 @@ msgstr "Für Schritt 2 eingeladen"
 msgid "Invited someone"
 msgstr "Hat jemanden eingeladen"
 
-#: src/make/examples.ts
-msgid "Invoice approvals"
-msgstr "Rechnungsfreigaben"
-
 #: src/agents/agent-templates.ts
 #: src/agents/new-agent.tsx
 #: src/agents/setup/name-step.tsx
@@ -9821,10 +9753,6 @@ msgstr "Rechnungsjäger"
 #: src/workflows/workflow-triggers.tsx
 msgid "Invoices"
 msgstr "Rechnungen"
-
-#: src/make/examples.ts
-msgid "Invoices over €10,000 wait for a yes."
-msgstr "Rechnungen über 10.000 € warten auf ein Ja."
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -10219,10 +10147,6 @@ msgstr "Seine Ausführungen konnten immer wieder nicht starten, deshalb startet 
 msgid "Its schedule is paused"
 msgstr "Sein Zeitplan ist pausiert"
 
-#: src/make/make-start.tsx
-msgid "Its size"
-msgstr "Umfang"
-
 #: src/workflows/version-source.tsx
 msgid "Its source files"
 msgstr "Seine Quelldateien"
@@ -10473,10 +10397,6 @@ msgstr "Sprache: {language}"
 #: src/frame/language-button.tsx
 msgid "Language: {name}"
 msgstr "Sprache: {name}"
-
-#: src/make/examples.ts
-msgid "Laptop, accounts and a first-week plan."
-msgstr "Laptop, Zugänge und ein Plan für die erste Woche."
 
 #: src/frame/ui-words.tsx
 msgid "Last 30 days"
@@ -11174,10 +11094,6 @@ msgstr "Zum Admin machen"
 msgid "Make agent"
 msgstr "Agent anlegen"
 
-#: src/agents/agents-overview.tsx
-msgid "Make an agent of your own. Only you see it."
-msgstr "Erstellen Sie einen eigenen Agenten. Nur Sie sehen ihn."
-
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
 msgstr "Erstelle eine App aus dem Blueprint {name}: {description}"
@@ -11189,10 +11105,6 @@ msgstr "Erstelle eine App aus dem Blueprint {name}."
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Erstellen"
-
-#: src/agents/agents-overview.tsx
-msgid "Make one for a job, such as chasing unpaid invoices."
-msgstr "Erstellen Sie einen für eine Aufgabe, etwa das Anmahnen offener Rechnungen."
 
 #: src/make/make-link.tsx
 msgid "Make something"
@@ -11893,10 +11805,6 @@ msgstr "Neues Team"
 #: src/brain/sources-page.tsx
 msgid "New version"
 msgstr "Neue Version"
-
-#: src/make/examples.ts
-msgid "New-hire onboarding"
-msgstr "Onboarding neuer Mitarbeitender"
 
 #: src/activity/audit-log.tsx
 msgid "Newer"
@@ -12785,10 +12693,6 @@ msgctxt "puts an opportunity aside for every admin until its evidence changes"
 msgid "Not now"
 msgstr "Nicht jetzt"
 
-#: src/make/make-start.tsx
-msgid "Not now — hides it for every admin until its evidence changes."
-msgstr "Nicht jetzt – blendet es für alle Admins aus, bis sich die Hinweise ändern."
-
 #: src/connections/app-of.tsx
 #: src/connections/integration-item.tsx
 msgid "Not offered"
@@ -13389,6 +13293,10 @@ msgstr "Neue Mitarbeitende einarbeiten"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die erste Woche."
 
+#: src/make/examples.ts
+msgid "Onboard new hires"
+msgstr "Neue Mitarbeitende einarbeiten"
+
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboarding-Interview"
@@ -13892,6 +13800,10 @@ msgstr "Andere Dateien"
 #: src/brain/brain-atlas.ts
 msgid "Other teams"
 msgstr "Andere Teams"
+
+#: src/agents/agent-start.tsx
+msgid "Other ways"
+msgstr "Andere Wege"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
@@ -14726,10 +14638,6 @@ msgstr "Still"
 #: src/agents/agent-templates.ts
 msgid "Quote the document's own words for numbers and dates."
 msgstr "Zitieren Sie bei Zahlen und Daten den Wortlaut des Dokuments."
-
-#: src/make/examples.ts
-msgid "Quote tracker"
-msgstr "Angebotsübersicht"
 
 #: src/chat/thread.tsx
 msgid "Ran a code step"
@@ -16484,10 +16392,6 @@ msgstr "Im Einsatz gesehen"
 msgid "Seen in use: not observed through sign-in or Pulse yet"
 msgstr "In Nutzung erkannt: noch nicht über Anmeldung oder Pulse beobachtet"
 
-#: src/make/make-start.tsx
-msgid "Seen in your team's activity"
-msgstr "In der Aktivität deines Teams gesehen"
-
 #: src/brain/opportunities-page.tsx
 msgid "Seen, but not described: {seenOnly}."
 msgstr "Gesehen, aber nicht beschrieben: {seenOnly}."
@@ -16659,6 +16563,7 @@ msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Im Code festgelegt"
 
+#: src/agents/agent-start.tsx
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"
 msgstr "Selbst einrichten"
@@ -17691,10 +17596,6 @@ msgctxt "status of a workflow run"
 msgid "Starting"
 msgstr "Startet"
 
-#: src/make/make-start.tsx
-msgid "Starting ideas"
-msgstr "Ideen zum Start"
-
 #: src/agents/setup/job-step.tsx
 msgid "Starting points"
 msgstr "Ausgangspunkte"
@@ -18146,14 +18047,6 @@ msgstr "Weggenommen"
 #: src/chat/package-requests.tsx
 msgid "Takes out"
 msgstr "Entfernt"
-
-#: src/make/make-start.tsx
-msgid "Takes your team under an hour a week — draft an App for it."
-msgstr "Kostet dein Team unter einer Stunde pro Woche – entwirf eine App dafür."
-
-#: src/make/make-start.tsx
-msgid "Takes your team under an hour a week — let a workflow handle it."
-msgstr "Kostet dein Team unter einer Stunde pro Woche – lass einen Workflow das übernehmen."
 
 #: src/chat/thread.tsx
 msgid "Taking a step"
@@ -21085,6 +20978,14 @@ msgid "Total cost"
 msgstr "Gesamtkosten"
 
 #: src/make/examples.ts
+msgid "Track invoice approvals"
+msgstr "Rechnungsfreigaben verfolgen"
+
+#: src/make/examples.ts
+msgid "Track open quotes"
+msgstr "Offene Angebote verfolgen"
+
+#: src/make/examples.ts
 msgid "Track the month-end close"
 msgstr "Den Monatsabschluss im Blick behalten"
 
@@ -22026,6 +21927,11 @@ msgstr "Erhebungsweg"
 msgid "Ways of collecting"
 msgstr "Erhebungswege"
 
+#: src/agents/agent-start.tsx
+#: src/make/make-start.tsx
+msgid "Ways to start"
+msgstr "Möglichkeiten zum Start"
+
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "Wir haben keine E-Mail-Adresse, an die wir Ihnen eine Erinnerung schicken können. Ihr Interview bleibt offen: Kommen Sie zurück, wann es Ihnen passt."
@@ -22413,6 +22319,10 @@ msgstr "Was sollen wir uns heute ansehen?"
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
 msgstr "Was es auslöst"
+
+#: src/agents/agent-start.tsx
+msgid "What the agent should do"
+msgstr "Was der Agent tun soll"
 
 #: src/apps/app-access-requests.tsx
 msgid "What the App may do with it"
@@ -22854,10 +22764,6 @@ msgstr "Wer für die App verantwortlich ist: wer zu ihr gefragt wird und entsche
 msgid "Who approves a new tool"
 msgstr "Wer gibt ein neues Tool frei"
 
-#: src/make/examples.ts
-msgid "Who approves each supplier invoice, and what waits."
-msgstr "Wer jede Lieferantenrechnung freigibt, und was noch wartet."
-
 #: src/brain/brain.ts
 msgid "Who can answer"
 msgstr "Wer antworten kann"
@@ -22900,10 +22806,6 @@ msgstr "Wer entscheidet"
 #: src/interview/words.ts
 msgid "Who does it"
 msgstr "Wer es macht"
-
-#: src/make/examples.ts
-msgid "Who does what, and a nudge when it's late."
-msgstr "Wer was macht, und eine Erinnerung bei Verzug."
 
 #: src/chat/plan-card.tsx
 msgid "Who gets it"
