@@ -143,10 +143,6 @@ const BADGE = `calc(${font.textXsLine} + 2 * ${size.hairline})`;
 // Folded to its icons, a row is a square the row's height, in the middle of the rail.
 const SQUARE_MARGIN = `calc((${size.sidebarRailWidth} - 2 * ${space["2"]} - ${ROW}) / 2)`;
 const SQUARE_PADDING = `calc((${ROW} - ${ICON}) / 2)`;
-// A level's head: the room round its segment, the segment's corner and the corner of the two parts
-// in it, nested inside.
-const SEGMENT_INSET = "2px";
-const SEGMENT_CORNER = `calc(min(${radius.xl}, calc((${ACTION} + 2 * ${SEGMENT_INSET}) / 2)) - ${SEGMENT_INSET})`;
 // The sidebar's state as its parts read it: one that folds to its icons, folded (either way), and
 // folded away under the page, on either side or on the start side or the end side. Each a function
 // the compiler calls, as it reads the styles: a call of `stylex.when` itself has no value when the
@@ -429,7 +425,11 @@ const styles = stylex.create({
     flexGrow: 1,
     gap: space["2"],
     minHeight: 0,
-    paddingBlock: space["2"],
+    paddingBlockStart: {
+      default: space["2"],
+      ":is([data-slot=sidebar-level-header] + *)": size.sidebarRowGap,
+    },
+    paddingBlockEnd: space["2"],
     overflow: {
       default: "auto",
       [onRail()]: "hidden",
@@ -879,44 +879,15 @@ const styles = stylex.create({
     inset: 0,
     visibility: "hidden",
   },
-  // The top of a level, a hair under the sidebar's header: the way back and the level's name as one
-  // raised row (its segment), in the room a track round it would take.
+  // Back and the name are one ordinary row, directly above the first group.
   levelHeader: {
     display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    gap: size.sidebarRowGap,
-    paddingInline: space["2"],
-    paddingBlockStart: space["1"],
-  },
-  levelTrack: {
-    display: "flex",
-    boxSizing: "border-box",
-    width: "100%",
-    padding: { default: SEGMENT_INSET, [onRail()]: 0 },
-  },
-  // Folded to its icons, the two stand one over the other, each a row's square, flat on the rail.
-  levelSegment: {
-    display: "flex",
     flexDirection: { default: "row", [onRail()]: "column" },
-    flexGrow: 1,
-    alignItems: "stretch",
-    minWidth: 0,
-    borderRadius: SEGMENT_CORNER,
-    cornerShape: radius.shape,
-    backgroundColor: {
-      default: colors.control,
-      [FORCED]: "Canvas",
-      [onRail()]: "transparent",
-    },
-    boxShadow: {
-      default: `inset 0 0 0 ${size.hairline} ${colors.borderStrongColor}`,
-      [FORCED]: "none",
-      [onRail()]: "none",
-    },
-    outline: { default: null, [FORCED]: `${size.hairline} solid CanvasText` },
+    flexShrink: 0,
+    paddingInline: space["2"],
+    paddingBlockStart: space["2"],
   },
-  // What the segment holds: a row's height, a row's type.
+  // Both parts keep a row’s height and type.
   levelPart: {
     position: "relative",
     display: "flex",
@@ -929,7 +900,7 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
     letterSpacing: size.sidebarTracking,
     textDecoration: "none",
     whiteSpace: "nowrap",
@@ -946,16 +917,13 @@ const styles = stylex.create({
       [HOVER]: { default: "transparent", ":hover": colors.sidebarHover },
     },
   },
-  // The way back: its chevron alone, centred on the rows' icon column, the segment's start corners.
+  // The way back: its chevron alone, centred on the rows' icon column, in a row's corners.
   levelBack: {
     justifyContent: "center",
     flexShrink: 0,
     width: { default: ACTION, [COARSE]: size.tapTarget, [onRail()]: ROW },
     marginInline: { default: 0, [onRail()]: SQUARE_MARGIN },
-    borderStartStartRadius: SEGMENT_CORNER,
-    borderEndStartRadius: SEGMENT_CORNER,
-    borderStartEndRadius: { default: 0, [onRail()]: SEGMENT_CORNER },
-    borderEndEndRadius: { default: 0, [onRail()]: SEGMENT_CORNER },
+    borderRadius: radius.sidebarRowRadius,
     cornerShape: radius.shape,
     color: {
       default: colors.sidebarSecondaryForeground,
@@ -984,15 +952,16 @@ const styles = stylex.create({
     minWidth: 0,
     overflow: "hidden",
     paddingInline: {
-      default: `calc(${size.sidebarRowInline} - ${SEGMENT_INSET})`,
+      default: size.sidebarRowInline,
       [onRail()]: SQUARE_PADDING,
     },
-    borderStartEndRadius: SEGMENT_CORNER,
-    borderEndEndRadius: SEGMENT_CORNER,
-    borderStartStartRadius: { default: 0, [onRail()]: SEGMENT_CORNER },
-    borderEndStartRadius: { default: 0, [onRail()]: SEGMENT_CORNER },
+    borderRadius: radius.sidebarRowRadius,
     cornerShape: radius.shape,
-    color: { default: colors.sidebarForeground, [FORCED]: "CanvasText" },
+    color: {
+      default: colors.sidebarSecondaryForeground,
+      [HOVER]: { default: null, ":hover": colors.sidebarForeground },
+      [FORCED]: "CanvasText",
+    },
   },
   levelHomeLink: { color: { default: null, [FORCED]: "LinkText" } },
   // A group that folds: the box a Collapsible draws, round its SidebarGroup.
@@ -2514,7 +2483,7 @@ export interface SidebarLevelHeaderProps extends PartProps, Own<"div"> {
 
 /**
  * The top of a level, which stays while its content scrolls: the way back, its chevron alone, and
- * the level's name, as one raised row. Folded to its icons, the two stand one over the other.
+ * the level's name, as one row. Folded to its icons, the two stand one over the other.
  */
 export const SidebarLevelHeader = ({
   children,
@@ -2527,14 +2496,7 @@ export const SidebarLevelHeader = ({
     data-sidebar="level-header"
     {...stylex.props(styles.levelHeader, style)}
   >
-    <div {...stylex.props(styles.levelTrack)}>
-      <div
-        data-slot="sidebar-level-segment"
-        {...stylex.props(styles.levelSegment)}
-      >
-        <LevelHeaderContext value>{children}</LevelHeaderContext>
-      </div>
-    </div>
+    <LevelHeaderContext value>{children}</LevelHeaderContext>
   </div>
 );
 

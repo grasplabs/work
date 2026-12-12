@@ -4,14 +4,12 @@ import {
 } from "@grasp-os/shared/workflow-resources";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import {
-  CircleAlertIcon,
   ClockIcon,
   FolderIcon,
   HistoryIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
   UsersIcon,
-  WorkflowIcon,
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -33,8 +31,7 @@ import type { WorkflowSettingsSection } from "./settings-sections.ts";
 // Workflows and its name as one press (the name opens its canvas), then
 // Runs, with how many there are, and its settings' sections as rows. They are the page's own
 // addresses (`?view=`, `?section=`), so a row is a link the page reads;
-// the page's bar keeps only Publish. While its triggers can't start it, a
-// row on top says so and leads to them. Whoever only uses it keeps the
+// the page’s bar explains any trigger that needs attention. Readers keep the
 // main list, as for an App.
 
 /** Each settings section's icon, as its row shows it. */
@@ -102,6 +99,7 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
   ): AppShellNavRow => ({
     id,
     label,
+    quiet: true,
     icon,
     ...(end === undefined ? {} : { end: end.shown, endText: i18n._(end.said) }),
     render: (
@@ -114,15 +112,10 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
     ),
     current,
   });
-  // As the bar and its status say it: only once a version is live, which
-  // its triggers would start.
-  const blocked =
-    resource.currentVersion === null ? null : (page?.blocked ?? null);
   const count = page?.runs.state === "ready" ? page.runs.data.length : 0;
   return {
     id: `workflow/${resource.id}`,
     title: name,
-    icon: WorkflowIcon,
     navLabel: t`${name}'s page`,
     back: {
       label: t`Workflows`,
@@ -142,26 +135,6 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
     ),
     homeCurrent: search.view === undefined,
     groups: [
-      ...(blocked === null
-        ? []
-        : [
-            {
-              id: "attention",
-              rows: [
-                row(
-                  "blocked",
-                  // Only an admin allows a trigger: the row says what
-                  // stands in the way, not what to do.
-                  blocked.why === "waiting"
-                    ? t`Trigger waits for an admin`
-                    : t`Trigger can't start it`,
-                  CircleAlertIcon,
-                  { view: "settings", section: "triggers" },
-                  false
-                ),
-              ],
-            },
-          ]),
       {
         id: "views",
         rows: [
