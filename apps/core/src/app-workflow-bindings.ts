@@ -762,7 +762,8 @@ export const startAppBinding = async (
    * stale refusal again (`decidedAgain`) wraps this whole call, so the
    * binding is read again on each try.
    */
-  lastDecision = true
+  lastDecision = true,
+  refusalAudit: "start" | "intent" = "start"
 ): Promise<WorkflowStart> => {
   if (authority.subject.type !== "app" || typeof alias !== "string") {
     throw workflowResourceErrors.create("workflow.app_binding_unavailable");
@@ -797,7 +798,8 @@ export const startAppBinding = async (
     noted,
     beforeAdmit,
     files,
-    lastDecision
+    lastDecision,
+    refusalAudit
   );
 };
 

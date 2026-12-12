@@ -14,7 +14,12 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import {
+  auditedBatch,
+  drainSoon,
+  outboxedIfChanged,
+  outboxedWhere,
+} from "../audit-outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
 import type { Swept } from "../cleanup.ts";
 import {
@@ -23,6 +28,7 @@ import {
   triggerHourSlots,
   triggerResources,
   workflowStartReceipts,
+  workflowResourceLifecycles,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
@@ -95,24 +101,25 @@ import type { StartFiles } from "./start-files.ts";
 //   its key): settled, nothing asked again; settled for it already (a
 //   tombstone: dropped or refused): nothing; held past `maxHeldMs`:
 //   dropped, checked before any try; else tried. A drop or a refusal for
-//   good leaves a tombstone, audited once by the write that made it, so a
-//   delivery again for another trigger's sake starts and audits nothing
-//   more. Holds and tombstones of events that stopped coming (a trigger
-//   disabled or its grant revoked, connect giving up) are swept by the
-//   clock past `holdsKeptMs`.
-// - An event dropped silently. A trigger that refuses it for good (its
-//   grant to start revoked, its person gone, an input its workflow doesn't
-//   take, its lineage full, its workflow paused: what
-//   happens while it is paused never starts it later) is audited
-//   (`workflow.event.refused`) and the event settled for it; anything
-//   else fails the delivery, so connect delivers it again, until held
-//   back too long, audited as dropped.
-// - Refusals writing the audit log without end, or events at once all
-//   taking the hour's last place. Before anything that could audit (a
-//   start, a refusal for good) an event takes a place in the trigger's
-//   hourly room (`turnOf`, `trigger_hour_slots`), in one conditional
+//   good leaves a tombstone. Redelivery for another trigger's sake
+//   starts and audits nothing more. Holds and tombstones of events that
+//   stopped coming (a trigger disabled or its grant revoked, connect
+//   giving up) are swept by the clock past `holdsKeptMs`.
+// - A held event lost silently. Permanent refusals (lost authority,
+//   invalid input, full lineage or a pause) settle the event for this
+//   trigger with a refusal audit (`workflow.event.refused`). Other
+//   failures retry until the hold expires, measured from first delivery
+//   here, never a sender's timestamp. Expired holds are audited as drops.
+// - Refusals flooding the audit log, or events all taking the hour's
+//   last place. Before trying a start, an event takes a place in the
+//   trigger's hourly room (`turnOf`, `trigger_hour_slots`) in one conditional
 //   insert: at most `triggeredRunsPerHour` an hour, however many arrive
-//   together. One without a place is held back, audited by nothing, and
+//   together. During a pause, a new delivery beyond capacity gets only
+//   a tombstone: auditing each would let fresh traffic flood the log.
+//   A previous hold still earns one refusal audit, or a drop audit if
+//   expired, even when the hour is full. Places taken during a pause
+//   still count after resume until they age out of the hourly limit.
+//   Other events without a place are held back, audited by nothing, and
 //   dropped after a day, audited once. A place counts only within its
 //   hour: delivered again within it, an event takes no other; after it,
 //   it takes a place anew under the limit, so retries never run past it.
@@ -258,6 +265,38 @@ const receiptOf = (taker: Taker, key: string) =>
     eq(workflowStartReceipts.idempotencyKey, key)
   );
 
+/** A receipt and a terminal disposition exclude each other in both writes. */
+const unsettled = (taker: Taker, same: string) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
+    WHERE ${holdOf(taker, same)} AND ${connectorTriggerHolds.settled} IS NOT NULL)`;
+
+const settlement = (
+  db: ReturnType<typeof drizzle>,
+  taker: Taker,
+  arrival: Arrival,
+  settled: "dropped" | "refused",
+  condition: SQL
+) => {
+  const at = new Date();
+  return insertWhere(
+    db,
+    connectorTriggerHolds,
+    {
+      triggerId: taker.id,
+      eventKey: arrival.same,
+      heldSince: at,
+      settled,
+      settledAt: at,
+    },
+    sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+    WHERE ${receiptOf(taker, arrival.key)}) AND ${condition}`
+  ).onConflictDoUpdate({
+    target: [connectorTriggerHolds.triggerId, connectorTriggerHolds.eventKey],
+    set: { settled, settledAt: at },
+    setWhere: isNull(connectorTriggerHolds.settled),
+  });
+};
+
 /** Where `taker`'s turn at the event of key `same` stands. */
 interface Turn {
   /** Started already: a receipt under its key. */
@@ -279,17 +318,37 @@ interface Turn {
  * nor settled (a tombstone) nor held past `maxHeldMs`: what would end its
  * turn before any try takes no place. A place counts only within its hour:
  * an event delivered again after its place left the hour takes a new one,
- * under the same limit, never alongside a full hour.
+ * under the same limit, never alongside a full hour. A pause settles new
+ * arrivals without a place by tombstone alone. Held arrivals are audited
+ * once, with expired holds left for the usual drop in `startOnce`.
  */
 const turnOf = async (
   env: Env,
   taker: Taker,
-  { same, key }: Pick<Arrival, "same" | "key">
+  arrival: Arrival
 ): Promise<Turn> => {
+  const { same, key } = arrival;
   const db = drizzle(env.DB);
   const now = Date.now();
   const hourStart = new Date(now - hourMs);
-  const [, receipts, holds, places] = await db.batch([
+  const place = and(
+    eq(triggerHourSlots.triggerId, taker.id),
+    eq(triggerHourSlots.eventKey, same),
+    gt(triggerHourSlots.takenAt, hourStart)
+  );
+  const eligible = sql`NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
+      WHERE ${holdOf(taker, same)}
+        AND (${connectorTriggerHolds.settled} IS NOT NULL
+          OR ${connectorTriggerHolds.heldSince} <= ${now - maxHeldMs}))`;
+  // Read the hold before the upsert so a capacity hold earns one audit
+  // even without a slot. Fresh traffic beyond the limit earns none.
+  const paused = sql`EXISTS (
+    SELECT 1 FROM ${workflowResourceLifecycles}
+    WHERE ${workflowResourceLifecycles.workflowResourceId} = ${taker.workflowId}
+      AND ${workflowResourceLifecycles.pausedAt} IS NOT NULL)
+    AND ${arrival.also ?? sql`1`}
+    AND ${eligible}`;
+  const [, receipts, audited, , holds, places] = await db.batch([
     insertWhere(
       db,
       triggerHourSlots,
@@ -299,10 +358,7 @@ const turnOf = async (
               AND ${triggerHourSlots.takenAt} > ${hourStart.getTime()}) < ${triggeredRunsPerHour}
             AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
               WHERE ${receiptOf(taker, key)})
-            AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
-              WHERE ${holdOf(taker, same)}
-                AND (${connectorTriggerHolds.settled} IS NOT NULL
-                  OR ${connectorTriggerHolds.heldSince} <= ${now - maxHeldMs}))`
+            AND ${eligible}`
     ).onConflictDoUpdate({
       target: [triggerHourSlots.triggerId, triggerHourSlots.eventKey],
       set: { takenAt: new Date(now) },
@@ -314,6 +370,20 @@ const turnOf = async (
       .from(workflowStartReceipts)
       .where(receiptOf(taker, key))
       .limit(1),
+    outboxedWhere(
+      db,
+      {
+        actor: { type: "system" },
+        action: arrival.audited.refused,
+        target: { type: "trigger", id: taker.id },
+        detail: { ...arrival.audited.detail, code: "workflow.paused" },
+      },
+      sql`${paused} AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+        WHERE ${receiptOf(taker, key)})
+        AND (EXISTS (SELECT 1 FROM ${triggerHourSlots} WHERE ${place})
+          OR EXISTS (SELECT 1 FROM ${connectorTriggerHolds} WHERE ${holdOf(taker, same)}))`
+    ),
+    settlement(db, taker, arrival, "refused", paused),
     db
       .select({
         heldSince: connectorTriggerHolds.heldSince,
@@ -324,14 +394,11 @@ const turnOf = async (
     db
       .select({ takenAt: triggerHourSlots.takenAt })
       .from(triggerHourSlots)
-      .where(
-        and(
-          eq(triggerHourSlots.triggerId, taker.id),
-          eq(triggerHourSlots.eventKey, same),
-          gt(triggerHourSlots.takenAt, hourStart)
-        )
-      ),
+      .where(place),
   ]);
+  if (audited.meta.changes > 0) {
+    drainSoon(env);
+  }
   return {
     admitted: receipts.length > 0,
     state: holds[0],
@@ -466,27 +533,12 @@ const settle = async (
   arrival: Arrival,
   settled: "dropped" | "refused",
   detail: Record<string, string | number>
-): Promise<"gone"> => {
+): Promise<"gone" | "stale"> => {
   const db = drizzle(env.DB);
-  const at = new Date();
-  await auditedBatch(env, db, [
-    db
-      .insert(connectorTriggerHolds)
-      .values({
-        triggerId: taker.id,
-        eventKey: arrival.same,
-        heldSince: at,
-        settled,
-        settledAt: at,
-      })
-      .onConflictDoUpdate({
-        target: [
-          connectorTriggerHolds.triggerId,
-          connectorTriggerHolds.eventKey,
-        ],
-        set: { settled, settledAt: at },
-        setWhere: isNull(connectorTriggerHolds.settled),
-      }),
+  // Only an answered delivery can be signed again after rotation.
+  const valid = arrival.answered === true ? arrival.also : undefined;
+  const [written] = await auditedBatch(env, db, [
+    settlement(db, taker, arrival, settled, valid ?? sql`1`),
     outboxedIfChanged(db, {
       actor: { type: "system" },
       action:
@@ -497,6 +549,14 @@ const settle = async (
       detail: { ...arrival.audited.detail, ...detail },
     }),
   ]);
+  if (valid !== undefined && written.meta.changes === 0) {
+    const current = await db.get<{ valid: number }>(
+      sql`SELECT ${valid} AS valid`
+    );
+    if (current.valid === 0) {
+      return "stale";
+    }
+  }
   return "gone";
 };
 
@@ -547,9 +607,13 @@ const refusalOf = async (
     // What the admitting statement required besides, its grant to hear,
     // revoked for good; or what it was decided on changed meanwhile, to be
     // decided again.
-    const now = await drizzle(env.DB).get<{ hears: number }>(
-      sql`SELECT ${arrival.also ?? sql`1`} AS hears`
+    const now = await drizzle(env.DB).get<{ hears: number; pending: number }>(
+      sql`SELECT ${arrival.also ?? sql`1`} AS hears,
+        ${unsettled(taker, arrival.same)} AS pending`
     );
+    if (now.pending === 0) {
+      return "gone";
+    }
     if (now.hears === 1) {
       return "retry";
     }
@@ -594,7 +658,8 @@ const causeOf = async (
  * `taker`'s turn at `arrival`, a small state machine: started already (a
  * receipt under its key): settled, nothing asked again; settled for it
  * already (a tombstone: dropped or refused): gone; held past `maxHeldMs`:
- * dropped, checked before any try; without a place in the hour's room
+ * dropped, checked before any try; paused: settled by `turnOf` with
+ * the bounded audit described above; otherwise without an hourly place
  * (`turnOf`): held back, nothing audited; refused without a try
  * (`refusedAs`): settled; else tried, admitted only while `also` holds.
  * Where its turn stands is read in one query (`turnOf`); a hold is
@@ -663,6 +728,7 @@ export const startOnce = async (
       {
         type: "trigger",
         triggerId: triggerIdSchema.parse(taker.id),
+        pending: unsettled(taker, same),
         ...(cause === undefined ? {} : { cause }),
       },
       taker.workflowId,
@@ -687,7 +753,7 @@ export const startOnce = async (
  * Starts the run of connector trigger `taker` (`connectorTakers`) of
  * `event`, keyed by `same` (a hash of its connection and source ID), in
  * the lineage of the run whose mail it is (`stamped`), if any: what its
- * turn came to. A refusal for good is audited; `retry` when its start may
+ * turn came to. Refusals follow the audit limits in `turnOf`. Retry when it may
  * go another time (at its hourly limit, a failure of core's), so the event
  * is delivered again and starts only what didn't start.
  */

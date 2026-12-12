@@ -201,7 +201,7 @@ export type StartInvoker =
    * descendant, in `cause`, or it would open a lineage of its own past the
    * run's limits (GRA-692).
    */
-  | { type: "trigger"; triggerId: string; cause?: TriggerCause };
+  | { type: "trigger"; triggerId: string; cause?: TriggerCause; pending?: SQL };
 
 /**
  * The run whose mail fired a trigger: where its lineage admitted the
@@ -322,6 +322,8 @@ export interface StartAuthorization {
    * approvals, permissions and workflows its bindings need as one value.
    */
   holds: SQL;
+  /** A duplicate may have settled this delivery before admission. */
+  pending?: SQL | undefined;
   /**
    * The ID its receipt and run are admitted under, minted with the
    * decision when its start hands the run files (GRA-885), so the copies
@@ -346,27 +348,35 @@ export type StartDecision =
 
 const denied = () => workflowResourceErrors.create("workflow.start_denied");
 
-/**
- * Audits a start of workflow `workflowId` refused for `reason`, by
- * `actor`: what was decided (`detail`), never the input itself.
- */
-const refusedStart = async (
-  env: Env,
-  actor: AuditActor,
-  workflowId: string,
-  detail: Record<string, AuditDetailValue>,
-  reason: string
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    outboxed(db, {
-      actor,
-      action: "workflow.start.refused",
-      target: { type: "workflow_resource", id: workflowId },
-      detail: { ...detail, receipt: null, reason },
-    }),
-  ]);
-};
+/** The start key core derives, for an action's start, a commit's or a page's. */
+export const coreStartKey = (
+  kind: "action" | "after-commit" | "page",
+  key: string
+): string => `${coreStartKeyPrefix}${kind}:${key}`;
+
+// An App dispatch can outlive its lease. Only the reconciled intent
+// records its outcome, since a later hand-over can still admit the start.
+type RefusalAudit = "start" | "intent";
+
+const refusalWriter =
+  (env: Env, actor: AuditActor, workflowId: string, audit: RefusalAudit) =>
+  async (
+    detail: Record<string, AuditDetailValue>,
+    reason: string
+  ): Promise<void> => {
+    if (audit === "intent") {
+      return;
+    }
+    const db = drizzle(env.DB);
+    await auditedBatch(env, db, [
+      outboxed(db, {
+        actor,
+        action: "workflow.start.refused",
+        target: { type: "workflow_resource", id: workflowId },
+        detail: { ...detail, receipt: null, reason },
+      }),
+    ]);
+  };
 
 /**
  * The refusals of starts whose decision went stale before they were
@@ -964,13 +974,13 @@ const startOf = (
  * is one: keys are an invoker's for each person it acts for, so one person
  * never gets another's start through the same App, agent or trigger.
  */
-export const receiptOf = async (
+export const receiptQuery = (
   env: Env,
   invoker: WorkflowStart["invoker"],
   principal: string,
   key: string
 ) =>
-  await drizzle(env.DB)
+  drizzle(env.DB)
     .select()
     .from(workflowStartReceipts)
     .where(
@@ -981,7 +991,14 @@ export const receiptOf = async (
         eq(workflowStartReceipts.idempotencyKey, key)
       )
     )
-    .get();
+    .limit(1);
+
+export const receiptOf = async (
+  env: Env,
+  invoker: WorkflowStart["invoker"],
+  principal: string,
+  key: string
+) => await receiptQuery(env, invoker, principal, key).get();
 
 /** The same start as `row`, or `workflow.start_conflict`. */
 const sameStart = (
@@ -1224,8 +1241,9 @@ const requireOwnKey = (invoker: StartInvoker, key: string): void => {
  * for a workflow that doesn't exist), `workflow.version_not_found`,
  * `workflow.start_invalid`, `workflow.trigger_unavailable`,
  * `workflow.binding_unapproved`, `workflow.params_invalid` or
- * `workflow.start_denied`, each refusal audited (`workflow.start.refused`;
- * a stale one only on its `lastDecision`). A new start is admitted only
+ * `workflow.start_denied`, audited by the intent for a committed App start,
+ * otherwise by `workflow.start.refused` (a stale one only on its
+ * `lastDecision`). A new start is admitted only
  * while it still holds (`admitWorkflowStart`).
  */
 export const decideWorkflowStart = async (
@@ -1242,7 +1260,8 @@ export const decideWorkflowStart = async (
    * Whether no try decides it again after this one (`decidedAgain`): a
    * refusal of a decision gone stale is audited only then.
    */
-  lastDecision = true
+  lastDecision = true,
+  refusalAudit: RefusalAudit = "start"
 ): Promise<StartDecision> => {
   const {
     args: input,
@@ -1258,6 +1277,7 @@ export const decideWorkflowStart = async (
   }
   requireOwnKey(invoker, key);
   const rule = await ruleOf(env, invoker, id);
+  const refuse = refusalWriter(env, rule.actor, id, refusalAudit);
   if (invoker.type !== "person") {
     // Code and triggers learn nothing of a workflow they may not start:
     // their own rule first, and then any refusal is `start_denied`.
@@ -1282,10 +1302,10 @@ export const decideWorkflowStart = async (
       throw error;
     }
   };
+  const existing = await receiptOf(env, rule.invoker, rule.principal, key);
   /**
-   * The input read as version `on` takes it, refused and audited if it
-   * doesn't; then the invoker's access as it is now, before even a start
-   * already admitted is answered.
+   * Check current access before interpreting input. Only new starts depend
+   * on the live version and pause state. Replay uses the original contract.
    */
   const accepted = async (on: {
     version: number;
@@ -1301,20 +1321,12 @@ export const decideWorkflowStart = async (
       principal: rule.principal,
       generation: on.generation,
     };
-    let text: string;
-    try {
-      text = acceptedInput(on.inputDescriptor, input);
-    } catch (error) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash: null },
-        "workflow.start_invalid"
-      );
-      throw error;
-    }
-    const inputHash = await sha256Hex(text);
+    // Audit only valid input. Validation never changes the refusal the
+    // caller sees for lost access, a stale version or a pause.
+    const refusedInputHash = async () => {
+      const checked = acceptedBy(on.inputDescriptor, input);
+      return checked.ok ? await sha256Hex(checked.text) : null;
+    };
     if (invoker.type === "person") {
       // A person's access as it is now: the role check above goes by the
       // session's teams, which may still list one they left.
@@ -1322,16 +1334,45 @@ export const decideWorkflowStart = async (
         sql`SELECT ${rule.holds} AS holds`
       );
       if (live.holds === 0) {
-        await refusedStart(
-          env,
-          rule.actor,
-          id,
-          { ...base, inputHash },
+        await refuse(
+          { ...base, inputHash: await refusedInputHash() },
           "workflow.start_denied"
         );
         throw denied();
       }
     }
+    if (existing === undefined) {
+      // Another version live than the one the person filled the start in
+      // for: they are told. Stale, so audited only on the last try
+      // (`decidedAgain`).
+      if (expected !== undefined && expected !== on.version) {
+        if (lastDecision) {
+          await refuse(
+            { ...base, inputHash: await refusedInputHash() },
+            "workflow.version_not_live"
+          );
+        }
+        throw notLive(invoker);
+      }
+      // Paused (workflow-pause.ts): nothing starts. A pause moves the
+      // policy generation on, so a start decided before it is refused as it
+      // is admitted.
+      if (await isPaused(env, id)) {
+        await refuse(
+          { ...base, inputHash: await refusedInputHash() },
+          "workflow.paused"
+        );
+        throw workflowResourceErrors.create("workflow.paused");
+      }
+    }
+    let text: string;
+    try {
+      text = acceptedInput(on.inputDescriptor, input);
+    } catch (error) {
+      await refuse({ ...base, inputHash: null }, "workflow.start_invalid");
+      throw error;
+    }
+    const inputHash = await sha256Hex(text);
     return { base, text, inputHash };
   };
   // A start admitted before under the key, retried as its answer was
@@ -1341,7 +1382,6 @@ export const decideWorkflowStart = async (
   // deleted since, still answers what it admitted. Answered only once the
   // invoker's access holds (`accepted`), and only as it was
   // (`workflow.start_conflict` if the key was used for another).
-  const existing = await receiptOf(env, rule.invoker, rule.principal, key);
   if (existing !== undefined) {
     const { base, inputHash } = await accepted(
       await readFor(
@@ -1356,13 +1396,7 @@ export const decideWorkflowStart = async (
         start: sameStart(existing, { workflowId: id, ...rule }, inputHash),
       };
     } catch (error) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash },
-        "workflow.start_conflict"
-      );
+      await refuse({ ...base, inputHash }, "workflow.start_conflict");
       throw error;
     }
   }
@@ -1390,55 +1424,15 @@ export const decideWorkflowStart = async (
       return await step();
     } catch (error) {
       if (isExpectedError(error)) {
-        await refusedStart(
-          env,
-          rule.actor,
-          id,
-          { ...base, inputHash },
-          error.code
-        );
+        await refuse({ ...base, inputHash }, error.code);
       }
       throw error;
     }
   };
-  // Another version live than the one the person filled the start in
-  // for: they are told. Stale, so audited only on the last try
-  // (`decidedAgain`).
-  if (expected !== undefined && expected !== version) {
-    if (lastDecision) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash },
-        "workflow.version_not_live"
-      );
-    }
-    throw notLive(invoker);
-  }
-  // Paused (workflow-pause.ts): nothing starts. A pause moves the
-  // policy generation on, so a start decided before it is refused as it
-  // is admitted.
-  if (await isPaused(env, id)) {
-    await refusedStart(
-      env,
-      rule.actor,
-      id,
-      { ...base, inputHash },
-      "workflow.paused"
-    );
-    throw workflowResourceErrors.create("workflow.paused");
-  }
   // What the chat behind it had read, copied onto its run as it is
   // admitted (`chatPinsOf`).
   const pins = await chatPinsOf(env, invoker, async () => {
-    await refusedStart(
-      env,
-      rule.actor,
-      id,
-      { ...base, inputHash },
-      "workflow.start_denied"
-    );
+    await refuse({ ...base, inputHash }, "workflow.start_denied");
   });
   // Frozen now, from what was read above: the parameter values of the
   // revision in force, and what serves each binding.
@@ -1475,13 +1469,7 @@ export const decideWorkflowStart = async (
     // A stale one only on the last try (`decidedAgain`): one refused
     // start, one event.
     if (lastDecision || !isStaleRefusal(refused)) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash },
-        "workflow.start_denied"
-      );
+      await refuse({ ...base, inputHash }, "workflow.start_denied");
     }
     throw refused;
   }
@@ -1534,6 +1522,7 @@ export const decideWorkflowStart = async (
       buildHash,
       actor: rule.actor,
       ...lineageOf(invoker),
+      pending: invoker.type === "trigger" ? invoker.pending : undefined,
       holds,
     },
   };
@@ -1578,23 +1567,21 @@ const triggeredAccountFor = (
 };
 
 /**
- * The refusal of `authorization`'s start the admitting batch didn't admit,
+ * The refusal of a start the admitting batch didn't admit,
  * audited (`detail`): `workflow.run_limit` when it was `limited` by the
  * cap on live runs; otherwise authority that changed since, stale, so
  * audited only on the `lastDecision`: one refused start, one event.
  */
 const notAdmitted = async (
-  env: Env,
-  authorization: StartAuthorization,
+  refuse: ReturnType<typeof refusalWriter>,
   detail: Record<string, AuditDetailValue>,
-  limited: boolean,
+  state: { under: number; pending: number } | undefined,
   lastDecision: boolean
 ): Promise<Error> => {
-  if (limited || lastDecision) {
-    await refusedStart(
-      env,
-      authorization.actor,
-      authorization.workflowId,
+  // A concurrent settlement already recorded the outcome of this delivery.
+  const limited = state?.pending !== 0 && state?.under === 0;
+  if (state?.pending !== 0 && (limited || lastDecision)) {
+    await refuse(
       detail,
       limited ? "workflow.run_limit" : "workflow.start_denied"
     );
@@ -1632,7 +1619,8 @@ export const admitWorkflowStart = async (
    * Whether no try decides it again after this one (`decidedAgain`): a
    * refusal of authority that changed since, stale, is audited only then.
    */
-  lastDecision = true
+  lastDecision = true,
+  refusalAudit: RefusalAudit = "start"
 ): Promise<WorkflowStart> => {
   const id = authorization.id ?? crypto.randomUUID();
   const createdAt = new Date();
@@ -1697,12 +1685,14 @@ export const admitWorkflowStart = async (
     outsideHeld(await heldBy(env, appIdSchema.parse(authorization.invoker.id)));
   // Why it wasn't admitted, if it isn't: read in the admitting batch, just
   // before its insert, so the reason is the state it was refused in.
-  let refusedFor: { under: number } | undefined;
+  const pending = authorization.pending ?? sql`1`;
+  let refusedFor: { under: number; pending: number } | undefined;
   beforeAdmit?.();
   try {
     const [[state]] = await auditedBatch(env, db, [
       db
         .select({
+          pending: sql<number>`${pending}`.as("pending"),
           under: sql<number>`${underRunLimit(authorization)}`.as("under"),
         })
         .from(sql`(SELECT 1)`),
@@ -1712,7 +1702,7 @@ export const admitWorkflowStart = async (
         db,
         workflowStartReceipts,
         receipt,
-        sql`${authorization.holds} AND ${also} AND ${underRunLimit(authorization)}`
+        sql`${authorization.holds} AND ${also} AND ${pending} AND ${underRunLimit(authorization)}`
       ),
       // Its workflow's account in the lineage a trigger started it in.
       ...account.claim,
@@ -1764,29 +1754,23 @@ export const admitWorkflowStart = async (
     authorization.principal,
     authorization.key
   );
+  const refuse = refusalWriter(
+    env,
+    authorization.actor,
+    authorization.workflowId,
+    refusalAudit
+  );
   if (admitted !== undefined) {
     try {
       return sameStart(admitted, authorization, authorization.inputHash);
     } catch (error) {
-      await refusedStart(
-        env,
-        authorization.actor,
-        authorization.workflowId,
-        detail,
-        "workflow.start_conflict"
-      );
+      await refuse(detail, "workflow.start_conflict");
       throw error;
     }
   }
   // Refused by the cap on live runs, or by authority that changed: said as
   // which, as the admitting batch found it.
-  throw await notAdmitted(
-    env,
-    authorization,
-    detail,
-    refusedFor?.under === 0,
-    lastDecision
-  );
+  throw await notAdmitted(refuse, detail, refusedFor, lastDecision);
 };
 
 /**
@@ -1816,7 +1800,8 @@ export const startWorkflow = async (
    * stale refusal is audited only then. A caller that doesn't decide
    * again leaves it true.
    */
-  lastDecision = true
+  lastDecision = true,
+  refusalAudit: RefusalAudit = "start"
 ): Promise<WorkflowStart> => {
   const decision = await decideWorkflowStart(
     env,
@@ -1824,7 +1809,8 @@ export const startWorkflow = async (
     id,
     request,
     files,
-    lastDecision
+    lastDecision,
+    refusalAudit
   );
   let start: WorkflowStart;
   if ("start" in decision) {
@@ -1838,7 +1824,8 @@ export const startWorkflow = async (
         also,
         noted,
         beforeAdmit,
-        lastDecision
+        lastDecision,
+        refusalAudit
       );
     } catch (error) {
       if (copiedFor !== undefined) {

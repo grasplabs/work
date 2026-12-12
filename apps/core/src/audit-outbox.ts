@@ -567,7 +567,7 @@ export const isDrainQuery = (query: string): boolean =>
 export const isOutboxWrite = (query: string): boolean =>
   /^\s*insert\s+into\s+"?audit_outbox"?[\s(]/iu.test(query);
 
-const drainSoon = (env: OutboxEnv): void => {
+export const drainSoon = (env: OutboxEnv): void => {
   waitUntil(drainLogged(env, coreOutbox(env, 0), 1));
 };
 

@@ -1,5 +1,6 @@
-import { delegateActorOf } from "@grasp-os/shared/audit";
-import type { AuditActor } from "@grasp-os/shared/audit";
+import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId, WorkspaceId } from "@grasp-os/shared/ids";
@@ -7,7 +8,6 @@ import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Authority } from "@grasp-os/shared/permissions";
 import {
-  coreStartKeyPrefix,
   workflowResourceErrors,
   workflowStartIntentSchema,
 } from "@grasp-os/shared/workflow-resources";
@@ -15,7 +15,7 @@ import type {
   WorkflowStart,
   WorkflowStartIntent,
 } from "@grasp-os/shared/workflow-resources";
-import { sql } from "drizzle-orm";
+import { and, not, notExists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -23,16 +23,26 @@ import { chatAuthority, chatContext } from "./agent-scope.ts";
 import { loadRelease } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { startAppBinding } from "./app-workflow-bindings.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  outboxed,
+  outboxedEventWhere,
+  storedEvent,
+  uuidFromHash,
+} from "./audit-outbox.ts";
 import { permissions } from "./db/core/schema.ts";
 import type { WorkflowStarts } from "./function-host.ts";
-import { defaultMaxAttempts } from "./outbox-delivery.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import { allowingPermissionSql, grantedPermissions } from "./permissions.ts";
 import {
+  coreStartKey,
   decidedAgain,
   isStaleRefusal,
-  receiptOf,
+  receiptQuery,
   refusedForNow,
 } from "./workflow-starts.ts";
 
@@ -85,7 +95,11 @@ import {
 //   dispatch refused after an earlier one admitted the start (a grant
 //   revoked in between) finds the receipt and settles as delivered.
 // - A hand-over that timed out: the dispatch stops at its signal before it
-//   starts or audits anything, so the one handed over again decides.
+//   starts or audits anything else. D1 checks the same deadline when
+//   inserting the receipt, so a delayed batch cannot admit a start after
+//   a later hand-over gives up. Record refusal or exhaustion under
+//   the lease before its audit. A retry only checks for a receipt and
+//   finishes the same audit, even if access has since returned.
 // - A start dropped unrecorded: an intent that doesn't read as one, a
 //   refused one, and one whose last attempt failed are each audited.
 
@@ -102,12 +116,6 @@ const handleOf = (start: WorkflowStart) => ({
   runId: start.runId,
   version: start.version,
 });
-
-/** The start key core derives, for an action's start, a commit's or a page's. */
-export const coreStartKey = (
-  kind: "action" | "after-commit" | "page",
-  key: string
-): string => `${coreStartKeyPrefix}${kind}:${key}`;
 
 /** What a start's audit events say of the agent behind it, if any. */
 const notedOf = (agent: CallingAgent | null): Record<string, string> =>
@@ -160,7 +168,10 @@ const startAsApp = async (
   env: Env,
   authority: Authority,
   alias: string,
-  request: { args: Json; key: string },
+  request: { args: Json; key: string } & (
+    | { kind: "commit"; endsAt: number }
+    | { kind: "action" }
+  ),
   agent: CallingAgent | null,
   requireGoing?: () => void,
   lastDecision = true
@@ -175,11 +186,16 @@ const startAsApp = async (
     env,
     authority,
     alias,
-    request,
+    { args: request.args, key: request.key },
     notedOf(agent),
-    agent === null
-      ? undefined
-      : agentAllowedSql(appId, authority.onBehalfOf, agent),
+    and(
+      agent === null
+        ? undefined
+        : agentAllowedSql(appId, authority.onBehalfOf, agent),
+      request.kind === "commit"
+        ? sql`CAST(unixepoch('subsec') * 1000 AS INTEGER) < ${request.endsAt}`
+        : undefined
+    ),
     requireGoing,
     agent,
     // The App's files the person may read as the start is decided: for a
@@ -192,14 +208,12 @@ const startAsApp = async (
           appId,
           async () => await loadRelease(env, appId, appVersion),
           {
-            // Which code chose its files: told by the key core derived.
-            kind: request.key.startsWith(coreStartKey("after-commit", ""))
-              ? "commit"
-              : "action",
+            kind: request.kind,
             agent: agent?.agentId ?? null,
           }
         ),
-    lastDecision
+    lastDecision,
+    request.kind === "commit" ? "intent" : "start"
   );
 };
 
@@ -222,7 +236,7 @@ export const appWorkflowStarts = (
             env,
             authority,
             alias,
-            { args: input, key: coreStartKey("action", key) },
+            { kind: "action", args: input, key: coreStartKey("action", key) },
             agent,
             requireGoing,
             lastDecision
@@ -306,11 +320,97 @@ export const audited = async (
   ]);
 };
 
-/** Whether a refusal is one a later attempt may not repeat. */
-const isTransient = (error: unknown): boolean =>
-  !isExpectedError(error) ||
-  workflowResourceErrors.codeOf(error) === "workflow.run_limit" ||
-  refusedForNow(error);
+/** The reason a start was refused for good, if any. */
+const permanentRefusal = (error: unknown): string | undefined => {
+  if (
+    !isExpectedError(error) ||
+    workflowResourceErrors.codeOf(error) === "workflow.run_limit" ||
+    refusedForNow(error) ||
+    isStaleRefusal(error)
+  ) {
+    return undefined;
+  }
+  return error.code;
+};
+
+const exhausted = "outbox.attempts_exhausted";
+
+// A timed-out write may land and drain just before the retry inserts.
+// The log accepts the same ID again only with identical content. Use
+// the intent's commit time, even if its final outcome was decided later.
+const intentEvent = (
+  entry: OutboxEntry,
+  id: string,
+  disposition: AuditEntry
+) => ({
+  ...createAuditEvent(disposition, "core"),
+  id,
+  at: new Date(entry.createdAt).toISOString(),
+});
+
+const auditUnreadable = async (env: Env, entry: OutboxEntry): Promise<void> => {
+  log.error("workflow.start_intent_unreadable", { entry: entry.id });
+  requireLive(entry.signal);
+  const action = "workflow.start_intent.unreadable";
+  const id = uuidFromHash(await sha256Hex(JSON.stringify([action, entry.id])));
+  const db = drizzle(env.DB);
+  const event = intentEvent(entry, id, {
+    actor: { type: "system" },
+    action,
+    target: { type: "outbox_entry", id: entry.id },
+    detail: { entry: entry.id },
+  });
+  requireLive(entry.signal);
+  await auditedBatch(env, db, [
+    outboxedEventWhere(db, event, not(storedEvent(id))),
+  ]);
+};
+
+/** Whether the start committed. Only a confirmed absence can be abandoned. */
+const reconcileStart = async (
+  env: Env,
+  app: AppId,
+  principal: string,
+  key: string,
+  entry: OutboxEntry,
+  disposition: AuditEntry,
+  pendingRefusal: string
+): Promise<boolean> => {
+  try {
+    requireLive(entry.signal);
+    if (entry.pendingRefusal === undefined) {
+      entry.rememberRefusal?.(pendingRefusal);
+    }
+    const receipt = receiptQuery(env, { type: "app", id: app }, principal, key);
+    const db = drizzle(env.DB);
+    if (await receipt.get()) {
+      return true;
+    }
+    // Refusal and abandonment share one terminal event for this intent.
+    const id = uuidFromHash(
+      await sha256Hex(
+        JSON.stringify(["workflow.start_intent", app, principal, key])
+      )
+    );
+    const event = intentEvent(entry, id, disposition);
+    requireLive(entry.signal);
+    // A concurrent hand-over may have committed since the first read.
+    const [admitted] = await auditedBatch(env, db, [
+      receipt,
+      outboxedEventWhere(
+        db,
+        event,
+        sql`${not(storedEvent(id))} AND ${notExists(receipt)}`
+      ),
+    ]);
+    return admitted.length > 0;
+  } catch (error) {
+    throw new UnconfirmedDeliveryError("Cannot confirm workflow start", {
+      cause: error,
+      pendingRefusal,
+    });
+  }
+};
 
 /**
  * Makes the start a committed mutation staged (see the header): delivered
@@ -321,7 +421,7 @@ const isTransient = (error: unknown): boolean =>
  */
 export const dispatchStartIntent = async (
   env: Env,
-  entry: Pick<OutboxEntry, "id" | "intent" | "attempts" | "signal">
+  entry: OutboxEntry
 ): Promise<"delivered" | { undeliverable: string }> => {
   const read =
     entry.intent.kind === "workflow.start"
@@ -329,17 +429,10 @@ export const dispatchStartIntent = async (
       : undefined;
   const app = appIdSchema.safeParse(read?.data?.app);
   if (read?.success !== true || !app.success) {
-    log.error("workflow.start_intent_unreadable", { entry: entry.id });
-    requireLive(entry.signal);
-    await audited(
-      env,
-      { type: "system" },
-      "workflow.start_intent.unreadable",
-      { type: "outbox_entry", id: entry.id },
-      { entry: entry.id }
-    );
+    await auditUnreadable(env, entry);
     return undeliverable("outbox.unreadable");
   }
+  entry.reconcileOnTimeout?.();
   const { appVersion, principal, alias, input, agent } = read.data;
   const authority: Authority = {
     subject: { type: "app", appId: app.data },
@@ -356,71 +449,68 @@ export const dispatchStartIntent = async (
     ...notedOf(agent),
   };
   const target = { type: "app", id: app.data };
+  const limit = entry.maxAttempts ?? defaultMaxAttempts;
+  // A permanent refusal ends admission even before the retry budget
+  // runs out. In either case only the receipt and audit need repair.
+  const repair = entry.pendingRefusal !== undefined || entry.attempts >= limit;
   let refusal: unknown;
-  try {
-    // Only a refusal of a decision gone stale is decided again; one a
-    // fresh decision made is the answer.
-    await decidedAgain(async (lastDecision) => {
-      requireLive(entry.signal);
-      await requireAgentAllowed(env, app.data, principal, agent);
-      // Its hand-over may have run out as that was read.
-      requireLive(entry.signal);
-      await startAsApp(
-        env,
-        authority,
-        alias,
-        { args: input, key },
-        agent,
-        () => {
-          requireLive(entry.signal);
-        },
-        lastDecision
-      );
-    });
-    return "delivered";
-  } catch (error) {
-    refusal = error;
-  }
-  // Every decision went stale (edits racing each one): no answer yet, so
-  // the outbox hands it over again later, as for any transient refusal.
-  if (isTransient(refusal) || isStaleRefusal(refusal)) {
-    if (!isExpectedError(refusal)) {
-      log.error("workflow.start_intent_failed", {
-        entry: entry.id,
-        ...errorFields(refusal),
+  if (!repair) {
+    try {
+      // Only a refusal of a decision gone stale is decided again; one a
+      // fresh decision made is the answer.
+      await decidedAgain(async (lastDecision) => {
+        requireLive(entry.signal);
+        await requireAgentAllowed(env, app.data, principal, agent);
+        // Its hand-over may have run out as that was read.
+        requireLive(entry.signal);
+        await startAsApp(
+          env,
+          authority,
+          alias,
+          { kind: "commit", args: input, key, endsAt: entry.endsAt },
+          agent,
+          () => {
+            requireLive(entry.signal);
+          },
+          lastDecision
+        );
       });
-    }
-    // Its last attempt: recorded before the outbox gives it up.
-    if (entry.attempts + 1 >= defaultMaxAttempts) {
+      return "delivered";
+    } catch (error) {
       requireLive(entry.signal);
-      await audited(
-        env,
-        delegateActorOf(authority),
-        "workflow.start_intent.abandoned",
-        target,
-        detail
-      );
+      refusal = error;
     }
-    throw refusal;
   }
-  // Admitted by an earlier dispatch that died before settling: delivered.
-  const admitted = await receiptOf(
-    env,
-    { type: "app", id: app.data },
-    principal,
-    key
-  );
-  if (admitted !== undefined) {
-    return "delivered";
+  const final = entry.attempts + 1 >= limit;
+  const reason = repair ? entry.pendingRefusal : permanentRefusal(refusal);
+  if (reason !== undefined || final) {
+    const code = reason ?? exhausted;
+    const disposition = {
+      actor: delegateActorOf(authority),
+      target,
+      ...(code === exhausted
+        ? { action: "workflow.start_intent.abandoned", detail }
+        : {
+            action: "workflow.start_intent.refused",
+            detail: { ...detail, reason: code },
+          }),
+    };
+    const delivered = await reconcileStart(
+      env,
+      app.data,
+      principal,
+      key,
+      entry,
+      disposition,
+      code
+    );
+    return delivered ? "delivered" : undeliverable(code);
   }
-  const code = isExpectedError(refusal) ? refusal.code : "internal.unexpected";
-  requireLive(entry.signal);
-  await audited(
-    env,
-    delegateActorOf(authority),
-    "workflow.start_intent.refused",
-    target,
-    { ...detail, reason: code }
-  );
-  return undeliverable(code);
+  if (!isExpectedError(refusal)) {
+    log.error("workflow.start_intent_failed", {
+      entry: entry.id,
+      ...errorFields(refusal),
+    });
+  }
+  throw refusal;
 };

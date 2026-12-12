@@ -19,6 +19,7 @@ import {
   releaseFormatVersion,
   releaseManifestSchema,
 } from "@grasp-os/shared/app-releases";
+import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -58,8 +59,11 @@ import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead } from "../src/history-access.ts";
-import { defaultMaxAttempts } from "../src/outbox-delivery.ts";
-import type { OutboxConsumer } from "../src/outbox-delivery.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "../src/outbox-delivery.ts";
+import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -94,6 +98,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
+import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
@@ -642,12 +647,13 @@ const outboxOf = async (
 const drainWith = async (
   store: OpenStore,
   consumer: OutboxConsumer,
-  at = Date.now()
+  at = Date.now(),
+  options: DrainOptions = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
     await new StoreHost(state, env).drainOutbox(
       { "workflow.start": consumer },
-      { now: new Date(at) }
+      { now: new Date(at), ...options }
     );
   });
 };
@@ -1487,6 +1493,8 @@ const entryOf = (
     agent?: CallingAgent;
   } = {}
 ) => ({
+  createdAt: 1_700_000_000_000,
+  endsAt: Number.MAX_SAFE_INTEGER,
   id: options.id ?? `${unique()}:1:0`,
   intent: {
     kind: "workflow.start" as const,
@@ -2263,10 +2271,355 @@ describe("what a start rechecks, and records", () => {
     }).toStrictEqual({ answer: "function.cancelled", receipts: 0 });
   });
 
+  it.each([false, true])(
+    "reconciles a lost final admission reply (receipt unavailable: %s)",
+    async (unavailable) => {
+      const fx = await fixture();
+      const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
+      const { db, lost } = losingDb(/insert into "workflow_start_receipts"/iu);
+      const interrupted = new Proxy(db, {
+        get: (target, property): unknown => {
+          if (property === "prepare") {
+            return (statement: string) => {
+              if (
+                unavailable &&
+                lost() > 0 &&
+                /from "workflow_start_receipts"/iu.test(statement)
+              ) {
+                throw new Error("Receipt unavailable");
+              }
+              return target.prepare(statement);
+            };
+          }
+          return Reflect.get(target, property);
+        },
+      });
+      const first = await dispatchStartIntent(
+        { ...env, DB: interrupted },
+        entry
+      ).catch((error: unknown) =>
+        error instanceof UnconfirmedDeliveryError ? "unconfirmed" : "failed"
+      );
+      expect(first).toBe(unavailable ? "unconfirmed" : "delivered");
+      expect(lost()).toBe(1);
+      await expect(
+        dispatchStartIntent(env, {
+          ...entry,
+          attempts: defaultMaxAttempts,
+        })
+      ).resolves.toBe("delivered");
+      await expect(receiptCount(fx.app)).resolves.toBe(1);
+      await expect(
+        detailsOf("workflow.start_intent.abandoned", fx.app)
+      ).resolves.toHaveLength(0);
+    }
+  );
+
+  it("reconciles an admitted start when its last hand-over never replies", async () => {
+    const fx = await fixture();
+    const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+    expect(staged.ok).toBeTruthy();
+    const now = Date.now();
+    await drainWith(
+      fx.store,
+      async (entry) => {
+        await dispatchStartIntent(env, entry);
+        return await whenAborted(entry.signal);
+      },
+      now,
+      { maxAttempts: 1, timeoutMs: 1000 }
+    );
+    await expect(receiptCount(fx.app)).resolves.toBe(1);
+    await expect(settledOf(fx.store)).resolves.toStrictEqual([
+      { settled: false, undeliverable: null },
+    ]);
+    await drainWith(fx.store, dispatch, now + hour, { maxAttempts: 1 });
+    await expect(settledOf(fx.store)).resolves.toStrictEqual([
+      { settled: true, undeliverable: null },
+    ]);
+    await expect(receiptCount(fx.app)).resolves.toBe(1);
+  });
+
+  it.each([false, true])(
+    "keeps a refusal after access returns and its audit acknowledgement is lost (final timeout: %s)",
+    async (final) => {
+      const fx = await fixture();
+      const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+      await env.DB.prepare(
+        "DELETE FROM app_members WHERE app_id = ? AND member_id = ?"
+      )
+        .bind(fx.app, fx.bob.userId)
+        .run();
+      const { db, lost } = losingDb(
+        /insert into "audit_outbox".*workflow_start_receipts/isu
+      );
+      const now = Date.now();
+      const maxAttempts = final ? 1 : defaultMaxAttempts;
+      await drainWith(
+        fx.store,
+        async (entry) => {
+          try {
+            return await dispatchStartIntent({ ...env, DB: db }, entry);
+          } catch (error) {
+            if (!final) {
+              throw error;
+            }
+            // The audit committed, but even the failure reply never arrives.
+            return await whenAborted(entry.signal);
+          }
+        },
+        now,
+        { maxAttempts, timeoutMs: 1000 }
+      );
+      expect({ staged: staged.ok, lost: lost() }).toStrictEqual({
+        staged: true,
+        lost: 1,
+      });
+      await expect(settledOf(fx.store)).resolves.toStrictEqual([
+        { settled: false, undeliverable: "workflow.start_denied" },
+      ]);
+      // Drain the audit outbox before retrying against restored access.
+      await expect(
+        detailsOf("workflow.start_intent.refused", fx.app)
+      ).resolves.toHaveLength(1);
+      await env.DB.prepare(
+        "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
+      )
+        .bind(fx.app, fx.bob.userId, fx.ada.userId, Date.now())
+        .run();
+      await drainWith(
+        fx.store,
+        async (entry) => await dispatchStartIntent(env, entry),
+        now + hour,
+        { maxAttempts }
+      );
+      await expect(settledOf(fx.store)).resolves.toStrictEqual([
+        { settled: true, undeliverable: "workflow.start_denied" },
+      ]);
+      const refused = await detailsOf("workflow.start_intent.refused", fx.app);
+      expect({
+        receipts: await receiptCount(fx.app),
+        refused: refused.map(({ reason }) => reason),
+        abandoned: await detailsOf("workflow.start_intent.abandoned", fx.app),
+      }).toStrictEqual({
+        receipts: 0,
+        refused: ["workflow.start_denied"],
+        abandoned: [],
+      });
+    }
+  );
+
+  it("repairs a final refusal with its reason when the receipt read fails", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
+    await revokePermission(env, fx.admin, fx.permissionId);
+    const db = new Proxy(env.DB, {
+      get: (target, property): unknown => {
+        if (property === "prepare") {
+          return (statement: string) => {
+            if (/from "workflow_start_receipts"/iu.test(statement)) {
+              throw new Error("Receipt unavailable");
+            }
+            return target.prepare(statement);
+          };
+        }
+        return Reflect.get(target, property);
+      },
+    });
+    const failure: unknown = await dispatchStartIntent(
+      { ...env, DB: db },
+      entry
+    ).catch((error: unknown) => error);
+    if (!(failure instanceof UnconfirmedDeliveryError)) {
+      throw new TypeError("Expected an unconfirmed receipt");
+    }
+    expect(failure.pendingRefusal).toBe("workflow.start_denied");
+    await expect(
+      dispatchStartIntent(env, {
+        ...entry,
+        attempts: defaultMaxAttempts,
+        pendingRefusal: failure.pendingRefusal,
+      })
+    ).resolves.toStrictEqual({ undeliverable: "workflow.start_denied" });
+    const refused = await detailsOf("workflow.start_intent.refused", fx.app);
+    expect(refused.map((detail) => detail.reason)).toStrictEqual([
+      "workflow.start_denied",
+    ]);
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toHaveLength(0);
+  });
+
+  it("abandons once after the last write fails before commit and never retries admission during repair", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
+    const db = racingDb(() => {
+      throw new Error("Admission interrupted");
+    }, /insert into "workflow_start_receipts"/iu);
+    let pendingRefusal: string | undefined;
+    const abandoned = { undeliverable: "outbox.attempts_exhausted" };
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        {
+          ...entry,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+          },
+        }
+      )
+    ).resolves.toStrictEqual(abandoned);
+    // The audit landed, then the store died before settling the entry.
+    // The next lease sees the saved outcome but the same attempt count.
+    await expect(
+      dispatchStartIntent(env, { ...entry, pendingRefusal })
+    ).resolves.toStrictEqual(abandoned);
+    await expect(receiptCount(fx.app)).resolves.toBe(0);
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toHaveLength(1);
+  });
+
+  it("keeps one refusal when a timed-out audit lands after its retry drained", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob);
+    entry.intent.data = appWorkflowStarts(env, appAuthority(fx, fx.bob)).intent(
+      "followUp",
+      { who: 42 }
+    );
+    const timedOut = new AbortController();
+    let pendingRefusal: string | undefined;
+    const refused = { undeliverable: "workflow.start_invalid" };
+    const db = racingDb(async () => {
+      // The first batch is in flight when the next lease takes over.
+      timedOut.abort();
+      await expect(
+        dispatchStartIntent(env, { ...entry, attempts: 1, pendingRefusal })
+      ).resolves.toStrictEqual(refused);
+      await expect(
+        detailsOf("workflow.start_intent.refused", fx.app)
+      ).resolves.toHaveLength(1);
+    }, /insert into "audit_outbox"/iu);
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        {
+          ...entry,
+          signal: timedOut.signal,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+          },
+        }
+      )
+    ).resolves.toStrictEqual(refused);
+    expect(timedOut.signal.aborted).toBeTruthy();
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action: name, target }) =>
+          name === "audit.gap" ||
+          (name === "workflow.start.refused" && target?.id === fx.workflowId) ||
+          (name === "workflow.start_intent.refused" && target?.id === fx.app)
+      )
+    ).toMatchObject([
+      {
+        action: "workflow.start_intent.refused",
+        at: new Date(entry.createdAt).toISOString(),
+        detail: { entry: entry.id, reason: refused.undeliverable },
+      },
+    ]);
+  });
+
+  it("reconciles an abandonment whose audit reply was lost without appending a conflicting duplicate", async () => {
+    const fx = await fixture();
+    const repair = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts });
+    const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+    let pendingRefusal: string | undefined;
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        {
+          ...repair,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+          },
+        }
+      )
+    ).rejects.toBeInstanceOf(UnconfirmedDeliveryError);
+    expect(lost()).toBe(1);
+    const before = await allEvents();
+    await expect(
+      dispatchStartIntent(env, { ...repair, pendingRefusal })
+    ).resolves.toStrictEqual({ undeliverable: "outbox.attempts_exhausted" });
+    const after = await allEvents();
+    const relevant = (events: typeof before) =>
+      events.filter(
+        ({ action: name, target }) =>
+          name === "audit.gap" ||
+          (name === "workflow.start_intent.abandoned" && target?.id === fx.app)
+      );
+    expect(relevant(before)).toMatchObject([
+      {
+        action: "workflow.start_intent.abandoned",
+        at: new Date(repair.createdAt).toISOString(),
+      },
+    ]);
+    expect(relevant(after)).toStrictEqual(relevant(before));
+  });
+
+  it("keeps one unreadable audit across a lost write reply and a retry after the drain", async () => {
+    const fx = await fixture();
+    await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+    await disarmed(fx.store);
+    // The store can still read the envelope even if the workflow data no longer parses.
+    const entry = await runInDurableObject(
+      objectOf(fx.store),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: string; createdAt: number }>(
+            "UPDATE sdk_change_outbox SET intent = ? RETURNING id, created_at AS createdAt",
+            JSON.stringify({ kind: "workflow.start", data: {} })
+          )
+          .one()
+    );
+    const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+    const now = Date.now();
+    await drainWith(
+      fx.store,
+      async (leased) => await dispatchStartIntent({ ...env, DB: db }, leased),
+      now
+    );
+    expect(lost()).toBe(1);
+    await drainWith(fx.store, killedDispatch, now + hour);
+    const before = await allEvents();
+    await drainWith(fx.store, dispatch, now + 2 * hour);
+    await expect(outboxOf(fx.store)).resolves.toMatchObject([
+      { attempts: 2, undeliverable: "outbox.unreadable" },
+    ]);
+    const relevant = (events: typeof before) =>
+      events.filter(
+        ({ action: name, target }) =>
+          name === "audit.gap" || target?.id === entry.id
+      );
+    expect(relevant(before)).toMatchObject([
+      {
+        action: "workflow.start_intent.unreadable",
+        at: new Date(entry.createdAt).toISOString(),
+      },
+    ]);
+    expect(relevant(await allEvents())).toStrictEqual(relevant(before));
+  });
+
   it("records an unreadable intent, and one whose last attempt fails, as it gives them up", async () => {
     const fx = await fixture(true);
+    let reconcile = false;
     const unreadable = await dispatched(env, {
+      reconcileOnTimeout: () => {
+        reconcile = true;
+      },
       id: `${unique()}:1:0`,
+      createdAt: Date.now(),
+      endsAt: Number.MAX_SAFE_INTEGER,
       intent: { kind: "workflow.start", data: { app: fx.app } },
       attempts: 0,
       signal: new AbortController().signal,
@@ -2289,6 +2642,7 @@ describe("what a start rechecks, and records", () => {
     );
     expect({
       unreadable,
+      reconcile,
       unreadableAudited: unreadableEvents.some(
         (event) => event.action === "workflow.start_intent.unreadable"
       ),
@@ -2297,9 +2651,10 @@ describe("what a start rechecks, and records", () => {
       abandoned,
     }).toStrictEqual({
       unreadable: { undeliverable: "outbox.unreadable" },
+      reconcile: false,
       unreadableAudited: true,
       early: "workflow.run_limit",
-      last: "workflow.run_limit",
+      last: { undeliverable: "outbox.attempts_exhausted" },
       abandoned: 1,
     });
   });
@@ -2366,6 +2721,103 @@ describe("what a start rechecks, and records", () => {
       stopped: answer !== "delivered",
       receipts: await receiptsOf(fx.app),
     }).toStrictEqual({ stopped: true, receipts: [] });
+  });
+
+  it("leaves an invalid input refusal to the retry when the binding read outlives the hand-over", async () => {
+    const fx = await fixture();
+    const timedOut = new AbortController();
+    const entry = entryOf(fx, fx.bob);
+    entry.intent.data = appWorkflowStarts(env, appAuthority(fx, fx.bob)).intent(
+      "followUp",
+      { who: 42 }
+    );
+    const db = steppedDb([
+      [
+        /from "app_workflow_bindings"/iu,
+        async (run) => {
+          const row = await run();
+          timedOut.abort();
+          return row;
+        },
+      ],
+    ]);
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        { ...entry, signal: timedOut.signal }
+      )
+    ).rejects.toThrow("hand-over's time ran out");
+    await expect(
+      dispatchStartIntent(env, { ...entry, attempts: 1 })
+    ).resolves.toStrictEqual({ undeliverable: "workflow.start_invalid" });
+    await expect(
+      detailsOf("workflow.start_intent.refused", fx.app)
+    ).resolves.toMatchObject([
+      { entry: entry.id, reason: "workflow.start_invalid" },
+    ]);
+    await expect(
+      detailsOf("workflow.start.refused", fx.workflowId)
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("rejects an admission that reaches D1 after a later hand-over already abandoned the start", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob);
+    const timedOut = new AbortController();
+    const db = racingDb(async () => {
+      // The first batch left before the timer fired. A later hand-over
+      // finishes reconciliation before D1 executes that batch.
+      timedOut.abort();
+      await dispatchStartIntent(env, {
+        ...entry,
+        attempts: defaultMaxAttempts,
+      });
+    }, /insert into "workflow_start_receipts"/iu);
+    const late = {
+      ...entry,
+      endsAt: entry.createdAt + 30_000,
+      signal: timedOut.signal,
+    };
+    await expect(dispatchStartIntent({ ...env, DB: db }, late)).rejects.toThrow(
+      "hand-over's time ran out"
+    );
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toMatchObject([{ entry: entry.id }]);
+    await expect(receiptCount(fx.app)).resolves.toBe(0);
+  });
+
+  it("stops before auditing a stale final decision when the admission batch outlives the hand-over", async () => {
+    const fx = await fixture();
+    const timedOut = new AbortController();
+    let revision = 0;
+    const db = racingDb(
+      async () => {
+        await setWorkflowParams(env, fx.ada, fx.workflowId, {
+          expectedRevision: revision,
+          values: { greeting: `Hi ${revision}` },
+        });
+        revision += 1;
+        if (revision === 3) {
+          timedOut.abort();
+        }
+      },
+      /insert into "workflow_start_receipts"/iu,
+      Number.POSITIVE_INFINITY
+    );
+    const entry = entryOf(fx, fx.bob);
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        { ...entry, signal: timedOut.signal }
+      )
+    ).rejects.toThrow("hand-over's time ran out");
+    await expect(
+      dispatchStartIntent(env, { ...entry, attempts: 1 })
+    ).resolves.toBe("delivered");
+    await expect(
+      detailsOf("workflow.start.refused", fx.workflowId)
+    ).resolves.toStrictEqual([]);
   });
 
   it("stops, starting nothing, once its hand-over's time runs out as the start is decided", async () => {

@@ -14,9 +14,21 @@ import type {
 export interface OutboxEntry {
   /** The same each time it is handed over. */
   id: string;
+  /** Commit time in milliseconds, stable across hand-overs. */
+  createdAt: number;
   intent: SubmissionIntent;
   /** How many hand-overs of it failed before. */
   attempts: number;
+  /** After this many failures, only reconcile an uncertain outcome. */
+  maxAttempts?: number;
+  /** Keep an uncertain timeout for reconciliation even on the last attempt. */
+  reconcileOnTimeout?: () => void;
+  /** A refusal or exhaustion awaiting confirmation of any earlier commit. */
+  pendingRefusal?: string | undefined;
+  /** Save a refusal or exhausted retry budget under the lease before auditing. */
+  rememberRefusal?: (code: string) => void;
+  /** Hand-over deadline in epoch milliseconds, for writes checked by the database. */
+  endsAt: number;
   /** Aborted once the hand-over's time is up. */
   signal: AbortSignal;
 }
@@ -104,6 +116,20 @@ const maxBackoffMs = 60 * 60 * 1000;
 export const backoffMs = (attempts: number): number =>
   Math.min(maxBackoffMs, 30_000 * 2 ** Math.min(attempts - 1, 20));
 
+/** A failed read cannot establish whether the effect already committed. */
+export class UnconfirmedDeliveryError extends Error {
+  override name = "UnconfirmedDeliveryError";
+  readonly pendingRefusal: string | undefined;
+
+  constructor(
+    message: string,
+    options?: ErrorOptions & { pendingRefusal?: string | undefined }
+  ) {
+    super(message, options);
+    this.pendingRefusal = options?.pendingRefusal;
+  }
+}
+
 /** What a hand-over came to. */
 export type Handed =
   | { settled: "delivered" | { undeliverable: string } }
@@ -112,19 +138,41 @@ export type Handed =
 /** Hands `entry` to `consumer`, within `timeoutMs`. */
 export const handOver = async (
   consumer: OutboxConsumer,
-  entry: Omit<OutboxEntry, "signal">,
+  entry: Omit<OutboxEntry, "signal" | "endsAt">,
   timeoutMs: number
 ): Promise<Handed> => {
   const limit = deadline(timeoutMs);
+  let { pendingRefusal } = entry;
+  let reconcileOnTimeout = false;
   try {
     return {
       settled: await Promise.race([
-        consumer({ ...entry, signal: limit.signal }),
+        consumer({
+          ...entry,
+          endsAt: limit.endsAt,
+          signal: limit.signal,
+          reconcileOnTimeout: () => {
+            reconcileOnTimeout = true;
+          },
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+            entry.rememberRefusal?.(code);
+          },
+        }),
         whenAborted(limit.signal),
       ]),
     };
   } catch (error) {
-    return { failed: error };
+    return {
+      failed:
+        (limit.signal.aborted && reconcileOnTimeout) ||
+        pendingRefusal !== undefined
+          ? new UnconfirmedDeliveryError("Delivery unconfirmed", {
+              cause: error,
+              pendingRefusal,
+            })
+          : error,
+    };
   } finally {
     limit.clear();
   }

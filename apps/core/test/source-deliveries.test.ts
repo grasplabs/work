@@ -501,7 +501,7 @@ describe("an event source", () => {
 
   it("tells a sender past a trigger's hour to try again, holding nothing back, and starts one run once it has room", async () => {
     const { source, secret, token } = await newSource();
-    const { trigger } = await triggerOn(source.id);
+    const { builder, workflow, trigger } = await triggerOn(source.id);
     // The hour's room taken by earlier deliveries.
     const now = Date.now();
     await env.DB.batch(
@@ -518,10 +518,18 @@ describe("an event source", () => {
       .bind(trigger.id)
       .first<{ kept: number }>();
     const whileFull = await runInputsOf(trigger.id);
+    await builder.api.workflowResources.pause(workflow);
+    const paused = async () =>
+      await send(token, secret, eventOf(), { id: "msg_paused" });
+    const duringPause = await paused();
+    expect(duringPause.status).toBe(202);
+    await builder.api.workflowResources.resume(workflow);
     // An hour on: the room is free again.
     await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
       .bind(trigger.id)
       .run();
+    const afterResume = await paused();
+    expect(afterResume.status).toBe(202);
     const retried = await send(token, secret, eventOf(), {
       id: "msg_busy",
       skew: 30,
@@ -683,6 +691,28 @@ describe("an event source", () => {
         { invoice: "INV-6", amount: 6 },
       ],
     });
+  });
+
+  it("allows a newly signed retry when rotation and pause precede refusal", async () => {
+    const { admin, source, secret, token } = await newSource();
+    const { builder, workflow, trigger } = await triggerOn(source.id);
+    let rotated = "";
+    const rotating = racedAt(admitting, async () => {
+      ({ secret: rotated } =
+        await admin.api.workflowResources.sources.rotateSecret(source.id));
+      await builder.api.workflowResources.pause(workflow);
+    });
+    const id = "msg_paused_rotation";
+    const raced = await send(token, secret, eventOf(), {
+      id,
+      coreEnv: rotating,
+    });
+    await builder.api.workflowResources.resume(workflow);
+    const retry = await send(token, rotated, eventOf(), { id });
+    expect([raced.status, retry.status]).toStrictEqual([401, 202]);
+    await expect(runInputsOf(trigger.id)).resolves.toStrictEqual([
+      { invoice: "INV-1", amount: 120 },
+    ]);
   });
 
   it("starts nothing for a delivery whose secret is rotated as it is admitted, and takes it again signed with the new one", async () => {

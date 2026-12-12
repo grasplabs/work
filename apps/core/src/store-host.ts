@@ -114,6 +114,7 @@ import {
   consumerFor,
   defaultBudgetMs,
   defaultMaxAttempts,
+  UnconfirmedDeliveryError,
   defaultTimeoutMs,
   handOver,
 } from "./outbox-delivery.ts";
@@ -246,7 +247,7 @@ import {
 //   lease settles nothing. A kind nothing takes can't be staged; one whose
 //   consumer is gone fails its attempts like any hand-over, so a rollback
 //   doesn't drop it, and is settled as `outbox.no_consumer` once they run
-//   out, so it doesn't keep its receipt forever. Every commit gives its
+//   out unless a saved outcome still needs reconciliation. Every commit gives its
 //   entries IDs of their own (its number in the store's order), so a key
 //   that commits again after its tombstone went never reuses one.
 // - A live query misses a write: every write that moves a table's
@@ -4749,9 +4750,9 @@ export class StoreHost {
    * `maxAttempts`), only while the drain still holds that lease. An entry
    * whose kind nothing takes any more (its consumer went in a later
    * release, or not yet in one rolling out) fails its attempt, and is
-   * settled as `outbox.no_consumer` once its attempts run out: owed to
-   * nobody for good, it would otherwise keep its receipt forever. Run by
-   * the alarm.
+   * settled as `outbox.no_consumer` once its attempts run out. A saved
+   * outcome still needs reconciliation, so it waits for its consumer.
+   * Run by the alarm.
    */
   async drainOutbox(
     consumers: OutboxConsumers,
@@ -4817,23 +4818,24 @@ export class StoreHost {
         kind: outbox.kind,
         intent: outbox.intent,
         attempts: outbox.attempts,
+        createdAt: outbox.createdAt,
+        pendingRefusal: outbox.undeliverable,
       })
       .get();
     if (leased === undefined) {
       return;
     }
+    const held = and(
+      eq(outbox.id, id),
+      isNull(outbox.settledAt),
+      eq(outbox.nextAttemptAt, until)
+    );
     /** Settles the entry, nobody to hand it to, while this drain holds it. */
     const settleUndeliverable = (code: string): void => {
       this.#db
         .update(outbox)
         .set({ settledAt: clock(), intent: settledIntent, undeliverable: code })
-        .where(
-          and(
-            eq(outbox.id, id),
-            isNull(outbox.settledAt),
-            eq(outbox.nextAttemptAt, until)
-          )
-        )
+        .where(held)
         .run();
     };
     // An entry a later release can't read is settled, not left to stop
@@ -4847,18 +4849,34 @@ export class StoreHost {
     const { attempts } = leased;
     // No consumer for its kind (a rollback, or a release rolling out) is
     // a failed attempt like any other: the entry waits for one to come
-    // back, and settles as `outbox.no_consumer` only once its attempts
-    // run out.
+    // back. A missing consumer cannot settle a saved outcome.
     const consumer = consumerFor(consumers, leased.kind);
     const result =
       consumer === undefined
         ? { failed: new Error("Nothing takes this kind of entry") }
-        : await handOver(consumer, { id, intent, attempts }, timeoutMs);
-    const held = and(
-      eq(outbox.id, id),
-      isNull(outbox.settledAt),
-      eq(outbox.nextAttemptAt, until)
-    );
+        : await handOver(
+            consumer,
+            {
+              id,
+              intent,
+              createdAt: leased.createdAt,
+              attempts,
+              maxAttempts,
+              pendingRefusal: leased.pendingRefusal ?? undefined,
+              rememberRefusal: (code) => {
+                const saved = this.#db
+                  .update(outbox)
+                  .set({ undeliverable: code })
+                  .where(held)
+                  .returning({ id: outbox.id })
+                  .get();
+                if (saved === undefined) {
+                  throw new UnconfirmedDeliveryError("Outbox lease lost");
+                }
+              },
+            },
+            timeoutMs
+          );
     const handedAt = clock();
     if ("settled" in result) {
       this.#db
@@ -4884,7 +4902,9 @@ export class StoreHost {
     this.#db
       .update(outbox)
       .set(
-        failed >= maxAttempts
+        failed >= maxAttempts &&
+          leased.pendingRefusal === null &&
+          !(result.failed instanceof UnconfirmedDeliveryError)
           ? {
               attempts: failed,
               settledAt: handedAt,
@@ -4894,7 +4914,15 @@ export class StoreHost {
                   ? "outbox.no_consumer"
                   : "outbox.attempts_exhausted",
             }
-          : { attempts: failed, nextAttemptAt: handedAt + backoffMs(failed) }
+          : {
+              attempts: failed,
+              nextAttemptAt: handedAt + backoffMs(failed),
+              // Provisional until settledAt is set. A receipt clears it.
+              undeliverable:
+                result.failed instanceof UnconfirmedDeliveryError
+                  ? (result.failed.pendingRefusal ?? leased.pendingRefusal)
+                  : leased.pendingRefusal,
+            }
       )
       .where(held)
       .run();

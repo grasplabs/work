@@ -899,6 +899,94 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     ).toStrictEqual([0, 0, 1, 1, 1, 1, 1]);
   });
 
+  it("honor a duplicate settled during a pause even if resumed before admission", async () => {
+    const { builder, workflow, trigger, address } = await emailTrigger();
+    const mail = invoiceMail({
+      to: address,
+      messageId: `race-${unique()}@acme.test`,
+    });
+    const moving = racedAt(/trigger_resources AS live/u, async () => {
+      await builder.api.workflowResources.pause(workflow);
+      await deliver(address, mail);
+      await builder.api.workflowResources.resume(workflow);
+    });
+    await deliver(address, mail, { changes: { DB: moving } });
+    await deliver(address, mail);
+    await expect(runCount(trigger.id)).resolves.toBe(0);
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action, target }) =>
+          action === "workflow.start.refused" && target?.id === workflow
+      )
+    ).toHaveLength(0);
+    await expect(refusalsOf(trigger.id)).resolves.toStrictEqual([
+      "workflow.paused",
+    ]);
+  });
+
+  it.each([false, true])(
+    "settle a prior capacity hold once during pause (expired: %s)",
+    async (expired) => {
+      const { builder, workflow, trigger, address } = await emailTrigger();
+      await fillHour(trigger.id);
+      const mail = invoiceMail({
+        to: address,
+        messageId: `held-${unique()}@acme.test`,
+      });
+      const held = await post(address, mail);
+      expect(held.status).toBeGreaterThanOrEqual(500);
+      if (expired) {
+        await env.DB.prepare(
+          "UPDATE connector_trigger_holds SET held_since = ? WHERE trigger_id = ?"
+        )
+          .bind(Date.now() - 25 * 60 * 60 * 1000, trigger.id)
+          .run();
+      }
+      await builder.api.workflowResources.pause(workflow);
+      const paused = await post(address, mail);
+      await builder.api.workflowResources.resume(workflow);
+      await env.DB.prepare(
+        "DELETE FROM trigger_hour_slots WHERE trigger_id = ?"
+      )
+        .bind(trigger.id)
+        .run();
+      const replay = await post(address, mail);
+      const drops = await auditedOf(trigger.id, "workflow.email.dropped");
+      expect({
+        statuses: [paused.status, replay.status],
+        refused: await refusalsOf(trigger.id),
+        dropped: drops.map(({ reason }) => reason),
+        runs: await runCount(trigger.id),
+      }).toStrictEqual({
+        statuses: [202, 202],
+        refused: expired ? [] : ["workflow.paused"],
+        dropped: expired ? ["hourly_limit"] : [],
+        runs: 0,
+      });
+    }
+  );
+
+  it("settle mail delivered while paused even when the hour is full", async () => {
+    const { builder, workflow, trigger, address } = await emailTrigger();
+    await fillHour(trigger.id);
+    await builder.api.workflowResources.pause(workflow);
+    const mail = invoiceMail({
+      to: address,
+      messageId: `paused-${unique()}@acme.test`,
+    });
+    const duringPause = await post(address, mail);
+    expect(duringPause.ok).toBeTruthy();
+    await expect(refusalsOf(trigger.id)).resolves.toStrictEqual([]);
+    await builder.api.workflowResources.resume(workflow);
+    await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
+      .bind(trigger.id)
+      .run();
+    const afterResume = await post(address, mail);
+    expect(afterResume.ok).toBeTruthy();
+    await expect(runCount(trigger.id)).resolves.toBe(0);
+  });
+
   it("write no audit row for a message held back at the hourly limit, however often it is delivered again", async () => {
     const { workflow, trigger, address } = await emailTrigger();
     await fillHour(trigger.id);
