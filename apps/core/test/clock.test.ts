@@ -241,9 +241,14 @@ describe("the client's clock", () => {
     expect(((await alarmAt(clock(env))) ?? 0) - now).toBeLessThanOrEqual(1000);
   });
 
-  it("is armed by mail when nothing has armed it, as a quiet deployment may get only mail", async () => {
+  it("arms maintenance and every workflow queue on a deployment that receives only mail", async () => {
     at(freshTime());
-    await clearAlarm(clock(env));
+    const maintenance = clock(env);
+    const clocks = [
+      maintenance,
+      ...workflowClocks(env, maintenance.id).map(({ stub: queue }) => queue),
+    ];
+    await Promise.all(clocks.map(clearAlarm));
 
     await deliver(
       "nobody@grasp.test",
@@ -251,7 +256,8 @@ describe("the client's clock", () => {
     );
 
     await vi.waitFor(async () => {
-      await expect(alarmAt(clock(env))).resolves.not.toBeNull();
+      const alarms = await Promise.all(clocks.map(alarmAt));
+      expect(alarms).not.toContain(null);
     });
   });
 

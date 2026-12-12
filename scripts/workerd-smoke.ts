@@ -416,6 +416,11 @@ const clocksRan = async (signal: AbortSignal): Promise<void> => {
       const databases = readdirSync(dir).filter(
         (name) => name !== "metadata.sqlite" && name.endsWith(".sqlite")
       );
+      if (databases.length > count) {
+        throw new Error(
+          `${dir} has ${databases.length} clock databases, expected ${count}`
+        );
+      }
       const records = databases.map((name) =>
         clockTasksIn(path.join(dir, name))
       );

@@ -537,14 +537,9 @@ export type OutboxEnv = AuditLogEnv & Pick<Env, "DB">;
 type AuditedDatabase = DrizzleD1Database & { $client: D1Database };
 
 /**
- * Drains `db`'s outbox, the one a change just wrote, one batch, in the
- * background: the change doesn't wait on the log, and its event normally
- * reaches it a moment later. A drain that fails is logged; the clock
- * trigger drains the event later. It tries no note alone: it runs in its
- * write's invocation, beside the drain soon of every other write there
- * (a clock task's, a request's loop), so it makes three D1 queries at
- * most (take, note, settle); a batch whose note fails is held for the
- * clock's drain, which tries each alone.
+ * Maximum D1 queries to take, note and settle one batch in the background
+ * (`drainSoon`). If a note fails, the clock retries the notes individually
+ * on its own budget.
  */
 export const drainQueries = 3;
 
