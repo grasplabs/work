@@ -2,6 +2,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { workflowDecisions } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
@@ -34,7 +35,7 @@ interface SeededRun {
   status: "running" | "completed" | "failed" | "cancelled";
   /** How many UTC days before today it started. */
   ago: number;
-  decision?: "open" | "approved" | "rejected" | "timed_out";
+  decision?: (typeof workflowDecisions.$inferSelect)["status"];
 }
 
 /**
@@ -157,6 +158,33 @@ describe("runs over time", () => {
         [entry(2, 0, 1)],
       ],
       stranger: [0, []],
+    });
+  });
+
+  it("counts withdrawn asks as published and closed, and leaves private refusals out", async () => {
+    const owner = await personApi("builder");
+    const workflow = await owner.api.workflowResources.create(
+      `intake-${unique()}`
+    );
+    const statuses = [
+      "binding_refused",
+      "evidence_refused",
+      "binding_withdrawn",
+      "evidence_withdrawn",
+    ] as const;
+    await Promise.all(
+      statuses.map(async (decision) => {
+        await seedRun(workflow.id, owner.userId, {
+          status: "running",
+          ago: 0,
+          decision,
+        });
+      })
+    );
+    const activity = await owner.api.workflows.activity({ days: 1 });
+    expect(activity).toMatchObject({
+      runs: { total: 4, withPerson: 2, withoutPerson: 2 },
+      decisions: { approved: 0, rejected: 0, timedOut: 0, open: 0 },
     });
   });
 

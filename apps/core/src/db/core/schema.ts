@@ -2371,9 +2371,10 @@ export const workflowRunWakes = sqliteTable(
  * Every decision a workflow run waits for (`ctx.decisions.<alias>.ask`, src/decisions/),
  * one per run and step: who answers it (`deciders`: `person:<id>`,
  * `role:<role>` or `team:<id>`), until when (`expires_at`), and how it
- * ended. `status` moves from `open` once, in one conditional update, to an
- * answer (`approved`, `rejected`) or `timed_out`, so the first answer is
- * the only one. An answer keeps who gave it, when, and the payload they
+ * ended. A refused preparation stays private. A published decision
+ * is open until answered, timed out or withdrawn. Refusals and withdrawals
+ * keep the reason so a replay takes the same catch as the original ask.
+ * The first answer keeps who gave it, when, and the payload they
  * sent (JSON), which the run gets. The run is `resource_run_id`'s (a JSON
  * workflow's `grasp.decision` call), and its decision keeps what it is
  * about (`input`), which its reviewer sees.
@@ -2400,7 +2401,17 @@ export const workflowDecisions = sqliteTable(
       .default(false),
     description: text().notNull(),
     status: text({
-      enum: ["open", "approved", "rejected", "timed_out"],
+      enum: [
+        "prepared",
+        "binding_refused",
+        "evidence_refused",
+        "open",
+        "approved",
+        "rejected",
+        "timed_out",
+        "binding_withdrawn",
+        "evidence_withdrawn",
+      ],
     }).notNull(),
     openedAt: timestamp("opened_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),

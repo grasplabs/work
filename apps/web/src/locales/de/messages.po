@@ -3754,6 +3754,10 @@ msgid "Asked of you as the {owner}"
 msgstr "An Sie gestellt als {owner}"
 
 #: src/activity/audit-words.ts
+msgid "Asked people for a decision"
+msgstr "Personen um eine Entscheidung gebeten"
+
+#: src/activity/audit-words.ts
 msgid "Asked people to fill a gap in the Brain"
 msgstr "Personen gebeten, eine Lücke im Brain zu füllen"
 
@@ -14423,6 +14427,10 @@ msgstr "Vorliebe"
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
 msgstr "Meetings vorbereiten"
+
+#: src/activity/audit-words.ts
+msgid "Prepared a decision for review"
+msgstr "Eine Entscheidung zur Prüfung vorbereitet"
 
 #: src/apps/draft-preview.tsx
 #: src/pages/page-frame.tsx

@@ -19,19 +19,9 @@ import {
 } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { executionErrors } from "@grasp-os/shared/workflows";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  lte,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -59,13 +49,14 @@ import {
   workflowDecisions,
   workflowResourceRuns,
   workflowResources,
+  workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
 import { takesExactly } from "../workflows/exact-values.ts";
 import { runsEvidence } from "../workflows/resource-reads.ts";
 import type { EvidenceState } from "../workflows/resource-reads.ts";
-import { removedText } from "../workflows/retention.ts";
+import { detailsRemoved, removedText } from "../workflows/retention.ts";
 import { tellDecisionFollowers } from "../workflows/run-changes.ts";
 import { oweWake, sendWake } from "../workflows/wakes.ts";
 import type { Wake } from "../workflows/wakes.ts";
@@ -82,6 +73,9 @@ import type { ReviewContext } from "./confirmations.ts";
 // Decisions workflow runs wait for (`ctx.decisions.<alias>.ask`), and the only ways to
 // answer one. Threat model R3, R8 and WF1 to WF4:
 //
+// - Preparation is private. Only the authorized write that records the
+//   ask moves it to open. Replays use the same ID and deadline and cannot
+//   publish twice. Historical views also exclude prepared decisions.
 // - Only a signed-in member the decision is from answers it, as they are
 //   at that moment: who may answer is part of the one conditional update
 //   that takes the answer (`mayAnswer`), so someone removed, demoted or
@@ -234,6 +228,22 @@ interface DecisionColumns {
 }
 
 /**
+ * The database's own time as a statement runs, in milliseconds: what a
+ * write checks a deadline or an expiry against, so time spent between
+ * reading and writing never stretches either.
+ */
+const databaseNow = sql`CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`;
+
+/**
+ * Only a committed ask is visible, including in historical projections.
+ * Keep SQLite on the run or decision index instead of scanning the
+ * organization's decisions by status.
+ */
+export const publishedDecision = sql`+${workflowDecisions.status} IN (
+  'open', 'approved', 'rejected', 'timed_out', 'binding_withdrawn', 'evidence_withdrawn'
+)`;
+
+/**
  * That a decision can still be answered at `now`, as a condition on
  * `decisions` (the table, or an alias of it): it is open, and its deadline
  * hasn't passed. One the run hasn't timed out yet, past its deadline, is
@@ -296,11 +306,10 @@ const recipientsStored = (
       ];
 
 /**
- * Opens the run's decision for `step`, or finds the one it opened: a step
- * that runs again after a crash opens nothing new. Its deadline is set
- * here, once, and is the one the run and every answer go by.
+ * Privately prepares one decision per run and step. After a crash the
+ * step finds the same decision with its original deadline.
  */
-export const openDecision = async (
+export const prepareDecision = async (
   env: Env,
   run: DecisionRun,
   request: {
@@ -334,7 +343,7 @@ export const openDecision = async (
     deciders: request.from,
     starterExcluded: request.starterExcluded,
     description: descriptionOf(request.description),
-    status: "open",
+    status: "prepared",
     openedAt: new Date(now),
     expiresAt: new Date(now + request.timeout),
     decidedBy: null,
@@ -343,19 +352,15 @@ export const openDecision = async (
     input: request.input ?? null,
     response: request.response ?? null,
   };
-  // Opened only for a run that goes on, as the batch finds it: a decision
+  // Prepared only for a run that goes on, as the batch finds it: a decision
   // of a run cancelled meanwhile is taken out again in the same batch, and
   // neither audited nor told of.
   const liveRun = liveRunOf(run);
   const stands = sql`EXISTS (SELECT 1 FROM ${workflowDecisions} WHERE ${workflowDecisions.id} = ${row.id})`;
-  const [[inserted]] = await auditedBatch(env, db, [
+  await auditedBatch(env, db, [
     // One per run and step, whichever of the two unique indexes its run
-    // falls under: a step that runs again opens nothing new.
-    db
-      .insert(workflowDecisions)
-      .values(row)
-      .onConflictDoNothing()
-      .returning({ id: workflowDecisions.id }),
+    // falls under: a replay keeps the original decision.
+    db.insert(workflowDecisions).values(row).onConflictDoNothing(),
     db
       .delete(workflowDecisions)
       .where(and(eq(workflowDecisions.id, row.id), sql`NOT ${liveRun}`)),
@@ -364,7 +369,7 @@ export const openDecision = async (
     ...recipientsStored(db, row.id, request.recipients ?? [], stands),
     outboxedWhere(
       db,
-      decisionEntry(runActor, "workflow.decision.opened", run, row, {
+      decisionEntry(runActor, "workflow.decision.prepared", run, row, {
         from: request.from,
         ...(request.recipients === undefined
           ? {}
@@ -377,12 +382,7 @@ export const openDecision = async (
   if (live.live === 0) {
     throw executionErrors.create("execution.stale_attempt");
   }
-  // The run now waits for it; a step run again after a crash opened
-  // nothing, and tells no one.
-  if (inserted) {
-    await tellDecisionFollowers(env, run.runId);
-  }
-  const opened = await db
+  const prepared = await db
     .select({
       id: workflowDecisions.id,
       expiresAt: workflowDecisions.expiresAt,
@@ -390,11 +390,21 @@ export const openDecision = async (
     .from(workflowDecisions)
     .where(and(ofRun(run), eq(workflowDecisions.step, request.step)))
     .get();
-  if (!opened) {
+  if (!prepared) {
     throw new Error(`Decision ${request.step} of run ${run.runId} is missing`);
   }
-  return { decision: opened.id, deadline: opened.expiresAt.getTime() };
+  return { decision: prepared.id, deadline: prepared.expiresAt.getTime() };
 };
+
+/** Apply the sweep's redaction even if cleanup has yet to reach the run. */
+const retainedDecision = (found: {
+  decision: DecisionRow;
+  endedAt: Date | null;
+  detailsRemovedAt: Date | null;
+}): DecisionRow =>
+  detailsRemoved(found)
+    ? { ...found.decision, description: "", input: null, payload: null }
+    : found.decision;
 
 /** The run's decision `decision`; `decision.not_found` for any other. */
 const runDecision = async (
@@ -403,14 +413,26 @@ const runDecision = async (
   decision: string
 ): Promise<DecisionRow> => {
   const row = await drizzle(env.DB)
-    .select()
+    .select({
+      decision: workflowDecisions,
+      endedAt: workflowResourceRuns.endedAt,
+      detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
+    })
     .from(workflowDecisions)
+    .innerJoin(
+      workflowResourceRuns,
+      eq(workflowResourceRuns.id, workflowDecisions.resourceRunId)
+    )
+    .leftJoin(
+      workflowStartReceipts,
+      eq(workflowStartReceipts.id, workflowResourceRuns.id)
+    )
     .where(and(eq(workflowDecisions.id, decision), ofRun(run)))
     .get();
   if (!row) {
     throw notFound();
   }
-  return row;
+  return retainedDecision(row);
 };
 
 /**
@@ -657,44 +679,6 @@ const mayAnswer = (
   ) ?? sql`0`;
 
 /**
- * Records that the run asked the people of its decision `row`, in the
- * audit log (`workflow.decision.asked`), with whom by ID when they're
- * listed: only while its run goes on, as the write finds it, and
- * `execution.stale_attempt` once it doesn't.
- */
-const recordAsk = async (
-  env: Env,
-  run: DecisionRun,
-  row: DecisionRow,
-  detail: Record<string, string | number | boolean>,
-  whom?: string[]
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  const liveRun = liveRunOf(run);
-  const entry = decisionEntry(
-    runActor,
-    "workflow.decision.asked",
-    run,
-    row,
-    detail
-  );
-  const [, live] = await auditedBatch(env, db, [
-    outboxedWhere(
-      db,
-      whom === undefined ? entry : { ...entry, provenance: whom },
-      liveRun
-    ),
-    db
-      .select({ id: workflowDecisions.id })
-      .from(workflowDecisions)
-      .where(and(eq(workflowDecisions.id, row.id), liveRun)),
-  ]);
-  if (live.length === 0) {
-    throw executionErrors.create("execution.stale_attempt");
-  }
-};
-
-/**
  * Tells each of `userIds` who has a chat with Stephen in a chat app of
  * decision `decisionId`, once, with its link (channels/reach.ts); the
  * rest find it in their inbox alone. Never fails the ask.
@@ -721,24 +705,74 @@ const tellInTheirChats = async (
 };
 
 /**
- * Asks the people an independent run's open decision is for, who find it
- * in their inbox (`waitingDecisions`), and, up to {@link maxDeciders}, in
- * their chat with Stephen where they have one (`tellInTheirChats`): it
- * never fails for how many they are. Up to {@link maxDeciders}, the ask is
- * audited with whom, by ID; past that, with how many alone
- * (`listed: false`), a list too long for the log. How many were asked;
- * none once it was answered, closed or past its deadline.
+ * A lost reply can outlive the access change that caused the refusal.
+ * Throw the reason recorded with the receipt, even if access changed again.
+ */
+const checkAskRefusal = async (
+  env: Env,
+  runId: string,
+  status: DecisionRow["status"]
+): Promise<void> => {
+  if (status === "binding_withdrawn" || status === "evidence_withdrawn") {
+    await tellDecisionFollowers(env, runId);
+  }
+  if (status === "binding_refused" || status === "binding_withdrawn") {
+    throw workflowResourceErrors.create("workflow.call_denied");
+  }
+  if (status === "evidence_refused" || status === "evidence_withdrawn") {
+    throw workflowResourceErrors.create("brain.revoked");
+  }
+};
+
+/**
+ * Publishes a private decision under the current authority and lease.
+ * An expired preparation stays private and the run takes its timeout.
+ * List and message up to {@link maxDeciders} people. Larger groups get
+ * the inbox alone and the audit records only their size.
  */
 export const askDecision = async (
   env: Env,
   run: DecisionRun,
-  decision: string
-): Promise<number> => {
-  const row = await runDecision(env, run, decision);
-  if (row.status !== "open" || row.expiresAt.getTime() <= Date.now()) {
-    return 0;
-  }
+  decision: string,
+  authorityOf: () => Promise<{
+    allowed: SQL;
+    code: "workflow.call_denied" | "brain.revoked";
+    receipt: AuditEntry;
+  }>,
+  requireLease: () => void
+): Promise<void> => {
   const db = drizzle(env.DB);
+  // Read only routing and state. A cancelled run no longer owns the ask,
+  // even when a previous attempt left a refusal to replay.
+  const row = await db
+    .select({
+      id: workflowDecisions.id,
+      resourceRunId: workflowDecisions.resourceRunId,
+      step: workflowDecisions.step,
+      deciders: workflowDecisions.deciders,
+      starterExcluded: workflowDecisions.starterExcluded,
+      status: workflowDecisions.status,
+      expiresAt: workflowDecisions.expiresAt,
+      live: sql<number>`${liveRunOf(run)}`,
+    })
+    .from(workflowDecisions)
+    .where(and(eq(workflowDecisions.id, decision), ofRun(run)))
+    .get();
+  if (!row) {
+    throw notFound();
+  }
+  if (!row.live) {
+    throw executionErrors.create("execution.stale_attempt");
+  }
+  await checkAskRefusal(env, run.runId, row.status);
+  if (
+    (row.status !== "prepared" && row.status !== "open") ||
+    row.expiresAt.getTime() <= Date.now()
+  ) {
+    return;
+  }
+  // A replay of a settled ask needs no evidence service to recover its outcome.
+  const authority = await authorityOf();
   const eligible = eligibleMembers(row.deciders, row, row.starterExcluded);
   const people = await db
     .select({ userId: members.userId })
@@ -746,28 +780,78 @@ export const askDecision = async (
     .where(eligible)
     .orderBy(members.userId)
     .limit(maxDeciders + 1);
-  if (people.length <= maxDeciders) {
-    const whom = people.map(({ userId }) => userId);
-    await recordAsk(
-      env,
-      run,
-      row,
-      { recipients: people.length, listed: true },
-      whom
-    );
-    await tellInTheirChats(env, row.id, whom);
-    return people.length;
-  }
-  const [counted] = await db
-    .select({ count: count() })
-    .from(members)
-    .where(eligible);
-  const recipients = counted?.count ?? people.length;
-  await recordAsk(env, run, row, {
+  const whom =
+    people.length <= maxDeciders
+      ? people.map(({ userId }) => userId)
+      : undefined;
+  const recipients = whom?.length ?? (await db.$count(members, eligible));
+  const entry = decisionEntry(runActor, "workflow.decision.asked", run, row, {
     recipients,
-    listed: false,
+    listed: whom !== undefined,
   });
-  return recipients;
+  const liveDecision = and(eq(workflowDecisions.id, row.id), liveRunOf(run));
+  const timely = sql`${workflowDecisions.expiresAt} > ${databaseNow}`;
+  const denied = and(
+    liveDecision,
+    timely,
+    inArray(workflowDecisions.status, ["prepared", "open"]),
+    sql`NOT (${authority.allowed})`
+  );
+  const evidenceRevoked = authority.code === "brain.revoked";
+  // Only the transition records an ask. If the host restarts after commit,
+  // replay still refreshes inboxes and delivers the same keyed chat message.
+  requireLease();
+  const {
+    4: [current],
+  } = await auditedBatch(env, db, [
+    db
+      .update(workflowDecisions)
+      .set({ status: "open", openedAt: new Date() })
+      .where(
+        and(
+          liveDecision,
+          eq(workflowDecisions.status, "prepared"),
+          timely,
+          authority.allowed
+        )
+      ),
+    outboxedIfChanged(
+      db,
+      whom === undefined ? entry : { ...entry, provenance: whom }
+    ),
+    // A catch can keep the run alive. Withdraw an open ask, or keep
+    // a refused preparation private. Only the transition earns a receipt,
+    // even after a lost reply and an outbox drain.
+    db
+      .update(workflowDecisions)
+      .set({
+        status: sql`CASE WHEN ${workflowDecisions.status} = 'prepared'
+          THEN ${evidenceRevoked ? "evidence_refused" : "binding_refused"}
+          ELSE ${evidenceRevoked ? "evidence_withdrawn" : "binding_withdrawn"} END`,
+      })
+      .where(denied),
+    outboxedIfChanged(db, {
+      ...authority.receipt,
+      detail: { ...authority.receipt.detail, decision: row.id },
+    }),
+    db
+      .select({
+        status: workflowDecisions.status,
+        timely: sql<number>`${timely}`.as("timely"),
+      })
+      .from(workflowDecisions)
+      .where(liveDecision),
+  ]);
+  if (!current) {
+    throw executionErrors.create("execution.stale_attempt");
+  }
+  await checkAskRefusal(env, run.runId, current.status);
+  if (current.timely && current.status === "open") {
+    await tellDecisionFollowers(env, run.runId);
+    if (whom !== undefined) {
+      await tellInTheirChats(env, row.id, whom);
+    }
+  }
 };
 
 /**
@@ -876,6 +960,8 @@ const decisionRead = async (db: DrizzleD1Database, id: string) =>
   await db
     .select({
       decision: workflowDecisions,
+      endedAt: workflowResourceRuns.endedAt,
+      detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
       resourceId: workflowResourceRuns.workflowResourceId,
       resourceName: workflowResources.name,
       resourceVersion: workflowResourceRuns.version,
@@ -892,8 +978,12 @@ const decisionRead = async (db: DrizzleD1Database, id: string) =>
       workflowResources,
       eq(workflowResources.id, workflowResourceRuns.workflowResourceId)
     )
+    .leftJoin(
+      workflowStartReceipts,
+      eq(workflowStartReceipts.id, workflowResourceRuns.id)
+    )
     .leftJoin(users, eq(users.id, workflowDecisions.decidedBy))
-    .where(eq(workflowDecisions.id, id))
+    .where(and(eq(workflowDecisions.id, id), publishedDecision))
     .get();
 
 /**
@@ -944,7 +1034,7 @@ const decisionUnchecked = async (
   }
   return {
     ...ran,
-    decision: found.decision,
+    decision: retainedDecision(found),
     goesOn: found.goesOn === 1,
     decidedByName: found.decidedByName,
   };
@@ -1020,13 +1110,6 @@ const allowedDecision = async (
 };
 
 /**
- * The database's own time as a statement runs, in milliseconds: what a
- * write checks a deadline or an expiry against, so time spent between
- * reading and writing never stretches either.
- */
-const databaseNow = sql`CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`;
-
-/**
  * Where a decision stands as its page shows it: an open decision of a run
  * that has ended, or that someone asked to cancel, takes no answer
  * (`runUnended`), and shows as `closed`.
@@ -1035,7 +1118,12 @@ const statusOf = ({
   decision,
   goesOn,
 }: DecisionWithRun): DecisionView["status"] =>
-  decision.status === "open" && !goesOn ? "closed" : decision.status;
+  decision.status === "approved" ||
+  decision.status === "rejected" ||
+  decision.status === "timed_out" ||
+  (decision.status === "open" && goesOn)
+    ? decision.status
+    : "closed";
 
 /** Where the decision's run is, as its page names it. */
 const sourceOf = ({
@@ -1154,6 +1242,7 @@ export const answerableBy = async (
       .where(
         and(
           inList(workflowDecisions.id, ids),
+          publishedDecision,
           mayAnswer(db, by.userId, deciders)
         )
       )

@@ -5,7 +5,10 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
 import { workflowDecisions, workflowResourceRuns } from "../db/core/schema.ts";
-import { resourceDecisionPending } from "../decisions/decisions.ts";
+import {
+  resourceDecisionPending,
+  publishedDecision,
+} from "../decisions/decisions.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
 import type { RunRow } from "./resource-runs.ts";
 
@@ -119,7 +122,7 @@ export const waits = (now: Date): SQL => sql`EXISTS (
 /** That a run asked a person for a decision, at any time. */
 const asked = (): SQL => sql`EXISTS (
   SELECT 1 FROM ${workflowDecisions}
-  WHERE ${workflowDecisions.resourceRunId} = ${workflowResourceRuns.id}
+  WHERE ${workflowDecisions.resourceRunId} = ${workflowResourceRuns.id} AND ${publishedDecision}
 )`;
 
 /**

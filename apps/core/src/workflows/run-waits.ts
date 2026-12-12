@@ -3,7 +3,7 @@ import type { BoundWorkflow } from "@grasp-os/runtime/host";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { coreStepPrefix } from "@grasp-os/shared/workflows";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -11,6 +11,7 @@ import { workflowDecisions } from "../db/core/schema.ts";
 import {
   answerableByNow,
   decisionOfEventType,
+  publishedDecision,
   resourceDecisionPending,
 } from "../decisions/decisions.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
@@ -527,21 +528,28 @@ export const withRespond = async (
   }
   const db = drizzle(env.DB);
   const rows = await db
-    .select({ id: workflowDecisions.id })
+    .select({
+      id: workflowDecisions.id,
+      canRespond: sql<number>`${and(resourceDecisionPending(new Date()), answerableByNow(db, viewer.userId))}`,
+    })
     .from(workflowDecisions)
     .where(
       and(
         eq(workflowDecisions.resourceRunId, runId),
         inArray(workflowDecisions.id, decisions),
-        resourceDecisionPending(new Date()),
-        answerableByNow(db, viewer.userId)
+        publishedDecision
       )
     );
-  const answerable = new Set(rows.map(({ id }) => id));
-  return waits.map((wait) => {
+  const published = new Map(rows.map(({ id, canRespond }) => [id, canRespond]));
+  return waits.flatMap<Json>((wait) => {
     const parsed = decisionWaitSchema.safeParse(wait);
-    return parsed.success && answerable.has(parsed.data.id)
-      ? { ...parsed.data.wait, canRespond: true }
-      : wait;
+    if (!parsed.success) {
+      return [wait];
+    }
+    const canRespond = published.get(parsed.data.id);
+    // An engine wait alone is no proof that its ask was published.
+    return canRespond === undefined
+      ? []
+      : [{ ...parsed.data.wait, canRespond: canRespond === 1 }];
   });
 };

@@ -92,10 +92,9 @@ import {
   candidateDecision,
   checkCandidateDecision,
   decisionRunOf,
-  openRunDecision,
+  prepareRunDecision,
   promptOf,
   recipientsOf,
-  requireDecisionAsk,
   takeDecision,
 } from "./resource-decisions.ts";
 import type { DecisionAnswer } from "./resource-decisions.ts";
@@ -286,33 +285,31 @@ import { engineStepOf } from "./sealed-steps.ts";
 // - A decision asked of someone the binding doesn't allow, answered by
 //   anyone else, or taken otherwise than it was answered. A decision task
 //   (`grasp.decision`) runs as the SDK's `ask` (`ctx.decisions.<alias>.ask`) does: its enter
-//   step records what it asks, its task step opens it, a step of its own
+//   step records what it asks, its task step prepares it, a step of its own
 //   asks its people, and a wait takes the answer.
 //   - The enter step's record is held to the build's templates as a
 //     call's arguments are (`matched`): every literal exact, a slot any
 //     JSON, never a sensitive parameter; its recipients each named as
 //     deciders (`person:`, `team:` or `role:`), the first its code's
 //     `from`.
-//   - The host opens the decision from that record alone, on the binding
-//     the build seals (resource-decisions.ts, `openRunDecision`): each
+//   - The host prepares the decision from that record alone, on the binding
+//     the build seals (resource-decisions.ts, `prepareRunDecision`): each
 //     recipient one the binding's frozen deciders cover now, never the
 //     run's own person, who can't answer it as a member of a team or role
 //     either; its authority decided again; its prompt the recorded one,
 //     its deadline the sealed timeout's (else what is left of the run's
-//     age), whatever its code asks. A step run again opens the decision
-//     it opened (one per run and step). A test's run reaches nobody: a
+//     age), whatever its code asks. A replay reuses the decision
+//     it prepared (one per run and step). A test's run reaches nobody: a
 //     draft's opens none, its outcome the answer its start gave the
 //     binding (`candidateDecision`); one an App's test started opens its
 //     decision with its test, asking its fixture's principals alone,
 //     never among the organization's (fixture-decisions.ts,
 //     `openFixtureDecision`). Neither is asked by any notice.
-//   - Its task step must record exactly the decision the host opened in
-//     it. Its asking step asks only that one, by the host's own notice
-//     (`askDeciders`: the isolate learns nobody's address), its authority
-//     decided again first, never reminding; once it asked, a failure of
-//     the step the host hears of fails it for good, so a retry doesn't
-//     ask again (one cut off unheard, its activation lost, may ask once
-//     more: a second notice, never a second decision).
+//   - The task step must record exactly the decision the host prepared.
+//     Only that decision can be published. The host checks authority
+//     again at publication and sends its own notifications (`askDeciders`).
+//     The isolate learns no addresses. After a restart, replay can refresh
+//     inboxes and reuse the same per-recipient notification keys.
 //   - Its wait is for that decision only, until its deadline
 //     (`decisionWait`). The outcome is read from the decision's row (a
 //     test run's from where it keeps them, `decisionsKeptOf`: looked at
@@ -581,7 +578,7 @@ const isDecisionTask = (task: SealedTask | undefined): task is DecisionTask =>
 
 /**
  * The parts the SDK's `ask` runs of a decision task's step besides its
- * opening: asking its people, noting when, and waiting for the answer.
+ * preparation: asking its people, noting when, and waiting for the answer.
  */
 const decisionParts = ["ask", "asked", "answer"] as const;
 
@@ -844,14 +841,14 @@ const decisionRecordSchema = z.strictObject({
   input: z.json(),
 });
 
-/** What a decision task's step records: the decision the host opened. */
-const openedSchema = z.strictObject({
+/** What a decision task's step records: the decision the host prepared. */
+const preparedDecisionSchema = z.strictObject({
   decision: z.string(),
   deadline: z.number(),
 });
 
-/** How the SDK opens a decision (the SDK's `ask`). */
-const openingSchema = z.strictObject({
+/** How the SDK requests a decision (the SDK's `ask`). */
+const decisionRequestSchema = z.strictObject({
   step: z.string(),
   from: z.string(),
   // The host's own: it asks the prompt its enter step recorded (which the
@@ -1374,7 +1371,7 @@ const candidateDeadlineOf = ({
 
 /**
  * Where `run`'s decisions are kept, for a test's run (`RunKind.decisionsKept`):
- * a draft's, answered at once from its start's fixtures, opened nowhere;
+ * a draft's, answered at once from its start's fixtures, never stored;
  * one an App's test started, with its test, answered by its fixture's
  * principals. None for any other run: decisions.ts keeps them.
  */
@@ -1454,10 +1451,10 @@ class SealedRun implements SealedRunKind {
    * recorded it, by the place it runs in.
    */
   readonly #matchKeys = new Map<string, MatchKey>();
-  /** The decision each decision task's step opened, as it recorded it. */
-  readonly #opened = new Map<string, string>();
-  /** The decision each attempt of a decision task's step opened. */
-  readonly #openings = new WeakMap<
+  /** The decision each decision task's step prepared, as it recorded it. */
+  readonly #preparedIds = new Map<string, string>();
+  /** The decision each attempt of a decision task's step prepared. */
+  readonly #preparations = new WeakMap<
     StepAttempt,
     { decision: string; deadline: number }
   >();
@@ -2084,7 +2081,7 @@ class SealedRun implements SealedRunKind {
   /**
    * `#recordChecked`'s checks of what a step of kind `kind` of decision
    * task `task` records, `value`: its enter step's (`#decisionEntered`), and its task step's,
-   * exactly the decision the host opened in that attempt.
+   * exactly the decision the host prepared in that attempt.
    */
   async #decisionRecordChecked(
     attempt: StepAttempt,
@@ -2098,15 +2095,15 @@ class SealedRun implements SealedRunKind {
     if (kind !== "task") {
       return { ok: true, value };
     }
-    const opened = this.#openings.get(attempt);
+    const prepared = this.#preparations.get(attempt);
     const recorded = z.json().safeParse(value);
-    return opened !== undefined &&
+    return prepared !== undefined &&
       recorded.success &&
-      canonicalJson(recorded.data) === canonicalJson(opened)
+      canonicalJson(recorded.data) === canonicalJson(prepared)
       ? { ok: true, value }
       : await this.#refused(
           attempt,
-          `Task "${task.id}"'s step records the decision it opened.`,
+          `Task "${task.id}"'s step records the decision it prepared.`,
           "decision"
         );
   }
@@ -2165,7 +2162,7 @@ class SealedRun implements SealedRunKind {
   /**
    * Notes how step `step` ended, fresh or replayed: a deadline's enter
    * step's deadline is kept for its sleep, an event wait's match for its
-   * wait, a decision's asks and opening for its parts; a failure, past
+   * wait, a decision's asks and preparation for its parts; a failure, past
    * its retries, is pending, as a catch would see it (one of no task's,
    * or an event wait's, none may take), until the code goes on past it
    * (`stepRefusal`) or ends (`failureUntaken`, `runFailure`).
@@ -2207,6 +2204,16 @@ class SealedRun implements SealedRunKind {
   #failureOfStep(step: string, error: StepError): Failure {
     const sealed = this.#stepOf(step);
     const task = sealed?.task;
+    // A previous attempt may have published the ask and lost its reply.
+    // Even a failure before this attempt writes cannot rule that out.
+    // After retries, only a recorded refusal is safe for a catch to take.
+    if (
+      sealed?.kind === "ask" &&
+      error.code !== "workflow.call_denied" &&
+      error.code !== "brain.revoked"
+    ) {
+      return notCaught();
+    }
     return task === undefined || (sealed?.kind === "task" && isEventWait(task))
       ? notCaught()
       : failureOf(error, task, false);
@@ -2256,7 +2263,7 @@ class SealedRun implements SealedRunKind {
    * Keeps what the step of kind `kind` of the decision task at `place`
    * (`placeOf`: each item of a loop has its own) recorded, `value`, as
    * checked when it ran (`#recordChecked`): what its enter step asks, and
-   * the decision its task step opened.
+   * the decision its task step prepared.
    */
   #decisionEnded(
     place: string,
@@ -2273,30 +2280,30 @@ class SealedRun implements SealedRunKind {
         });
       }
     } else if (kind === "task") {
-      const opened = openedSchema.safeParse(value);
-      if (opened.success) {
-        this.#opened.set(place, opened.data.decision);
+      const prepared = preparedDecisionSchema.safeParse(value);
+      if (prepared.success) {
+        this.#preparedIds.set(place, prepared.data.decision);
       }
     }
   }
 
   /**
    * The wait of step `step` (a decision task's `#answer`) as the host
-   * runs it: for exactly the decision its task step opened, until that
+   * runs it: for exactly the decision its task step prepared, until that
    * decision's deadline, closing it then, whatever its code asked.
    */
   decisionWait(step: string, wait: DecisionWait): DecisionWait | Error {
     const sealed = this.#stepOf(step);
-    const opened =
+    const prepared =
       sealed?.task === undefined
         ? undefined
-        : this.#opened.get(placeOf(sealed.task.id, sealed.path));
-    if (opened === undefined || wait.decision !== opened) {
+        : this.#preparedIds.get(placeOf(sealed.task.id, sealed.path));
+    if (prepared === undefined || wait.decision !== prepared) {
       return tampering(
-        `Step "${step}" waits only for the decision its task opened.`
+        `Step "${step}" waits only for the decision its task prepared.`
       );
     }
-    return { decision: opened, timeout: maxDecisionWaitMs, last: true };
+    return { decision: prepared, timeout: maxDecisionWaitMs, last: true };
   }
 
   /**
@@ -2544,7 +2551,7 @@ class SealedRun implements SealedRunKind {
           await this.#call(attempt, admission, binding, call)
         ),
       openDecision: async (request) =>
-        this.#noted(attempt, await this.#openDecision(attempt, request)),
+        this.#noted(attempt, await this.#prepareDecision(attempt, request)),
       askDecision: async (decision) =>
         this.#noted(attempt, await this.#askDecision(attempt, decision)),
     };
@@ -2589,14 +2596,14 @@ class SealedRun implements SealedRunKind {
   }
 
   /**
-   * Opens the decision of decision task step `attempt`, as the SDK's `ask`
+   * Prepares the decision for task step `attempt`, as the SDK's `ask`
    * asks (`request`), from what its enter step recorded alone
-   * (`openRunDecision`): its recipients the binding covers, never the
+   * (`prepareRunDecision`): its recipients the binding covers, never the
    * run's person, its deadline the sealed timeout's. Its code's `from`
    * must be the first recipient recorded; its description and timeout
    * aren't read.
    */
-  async #openDecision(
+  async #prepareDecision(
     attempt: StepAttempt,
     request: unknown
   ): Promise<Settled<{ decision: string; deadline: number }>> {
@@ -2605,17 +2612,17 @@ class SealedRun implements SealedRunKind {
       await this.#host.requireCurrent(attempt, "decision");
       const { task, place } = await this.#decisionStep(attempt, "task");
       const asks = this.#asks.get(place);
-      const opening = openingSchema.safeParse(request);
+      const requestFields = decisionRequestSchema.safeParse(request);
       if (
         asks === undefined ||
-        !opening.success ||
-        opening.data.step !== attempt.step ||
-        opening.data.from !== asks.recipients[0]
+        !requestFields.success ||
+        requestFields.data.step !== attempt.step ||
+        requestFields.data.from !== asks.recipients[0]
       ) {
         return await this.#host.refuseIn(
           attempt,
           tampering(
-            `Task "${task.id}" opens its decision as its enter step recorded it.`
+            `Task "${task.id}" prepares its decision as its enter step recorded it.`
           ),
           "decision"
         );
@@ -2631,7 +2638,7 @@ class SealedRun implements SealedRunKind {
       };
       // A test run of a draft at one revision reaches no person: its decision
       // is the answer its start gave the binding (`candidateDecision`,
-      // checked here), opened nowhere (`decisionsKeptOf`).
+      // checked here), never stored (`decisionsKeptOf`).
       if (calling.candidate !== undefined) {
         // Asked as a real run's is (its input the contract's, never of the
         // run's own person), so a draft passes only what a run would.
@@ -2642,19 +2649,19 @@ class SealedRun implements SealedRunKind {
           calling.principal
         );
         await candidateDecision(this.#env, calling.candidate, call.binding);
-        const opened = {
+        const prepared = {
           decision: candidateDecisionOf(call.binding),
           deadline: candidateDeadlineOf(this.run),
         };
-        this.#openings.set(attempt, opened);
-        return opened;
+        this.#preparations.set(attempt, prepared);
+        return prepared;
       }
       // A run an App's test started asks its fixture's principals alone,
       // its decision kept with its test, never the organization's
       // (fixture-decisions.ts).
       if (calling.fixture === true) {
         this.#requireHolds(attempt);
-        const opened = await openFixtureDecision(
+        const prepared = await openFixtureDecision(
           this.#env,
           fixtureRunOf(this.run),
           task.id,
@@ -2668,11 +2675,11 @@ class SealedRun implements SealedRunKind {
           this.#host.now()
         );
         this.#requireHolds(attempt);
-        this.#openings.set(attempt, opened);
-        return opened;
+        this.#preparations.set(attempt, prepared);
+        return prepared;
       }
       this.#requireHolds(attempt);
-      const opened = await openRunDecision(
+      const prepared = await prepareRunDecision(
         this.#env,
         { ...calling, createdAt },
         task.id,
@@ -2680,15 +2687,15 @@ class SealedRun implements SealedRunKind {
         built
       );
       this.#requireHolds(attempt);
-      this.#openings.set(attempt, opened);
-      return opened;
+      this.#preparations.set(attempt, prepared);
+      return prepared;
     });
   }
 
   /**
    * Asks the people of the decision decision task step `attempt` (its
    * `#ask`) is for, by the host's own notice (`askDeciders`): only the
-   * decision its task step opened, and only while its binding's authority
+   * decision its task step prepared, and only while its binding's authority
    * still holds. Its code learns nobody's address: it is answered
    * nothing.
    */
@@ -2700,11 +2707,13 @@ class SealedRun implements SealedRunKind {
       this.#host.requireUntampered();
       await this.#host.requireCurrent(attempt, "decision");
       const { task, place } = await this.#decisionStep(attempt, "ask");
-      const opened = this.#opened.get(place);
-      if (opened === undefined || decision !== opened) {
+      const prepared = this.#preparedIds.get(place);
+      if (prepared === undefined || decision !== prepared) {
         return await this.#host.refuseIn(
           attempt,
-          tampering(`Task "${task.id}" asks once, for the decision it opened.`),
+          tampering(
+            `Task "${task.id}" asks once, for the decision it prepared.`
+          ),
           "decision"
         );
       }
@@ -2715,10 +2724,17 @@ class SealedRun implements SealedRunKind {
         return null;
       }
       // Its people are shown what it asks: never once its binding was
-      // revoked, or its run's evidence can't be read, since it opened.
-      await requireDecisionAsk(this.#env, calling, task.id, task.call.binding);
-      this.#requireHolds(attempt);
-      await askDeciders(this.#env, calling, opened);
+      // revoked, or its run's evidence can't be read, since preparation.
+      await askDeciders(
+        this.#env,
+        calling,
+        task.id,
+        task.call.binding,
+        prepared,
+        () => {
+          this.#requireHolds(attempt);
+        }
+      );
       // Its people were told: a later failure of the step the host hears
       // of fails it for good, so no retry asks them again.
       this.#effected.add(attempt);

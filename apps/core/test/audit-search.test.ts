@@ -234,10 +234,10 @@ describe("audit log search", () => {
   it("finds a run's decisions, and the changes to what's configured, by type", async () => {
     const { api } = await signedInApi(idp, "admin");
     const resource = `item-${unique()}`;
-    const [opened, approved, offered, param] = await logged(
+    const [prepared, approved, offered, param] = await logged(
       event({
         source: "core",
-        action: "workflow.decision.opened",
+        action: "workflow.decision.prepared",
         provenance: [resource],
       }),
       event({
@@ -261,7 +261,7 @@ describe("audit log search", () => {
       new Set(idsOf(await searchAll(api, { resource, type })));
 
     await expect(found("decision")).resolves.toStrictEqual(
-      new Set([opened?.id, approved?.id])
+      new Set([prepared?.id, approved?.id])
     );
     await expect(found("config")).resolves.toStrictEqual(
       new Set([offered?.id, param?.id])

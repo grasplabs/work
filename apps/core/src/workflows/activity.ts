@@ -16,7 +16,10 @@ import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
 import { workflowDecisions } from "../db/core/schema.ts";
-import { resourceDecisionPending } from "../decisions/decisions.ts";
+import {
+  resourceDecisionPending,
+  publishedDecision,
+} from "../decisions/decisions.ts";
 import { runView, visibleToMember } from "./run-view.ts";
 import type { Visible } from "./run-view.ts";
 
@@ -72,7 +75,7 @@ const dayNumber = (run: Runs): SQL<number> =>
  * which nobody answers.
  */
 const decisionBucketOf = (run: Runs, now: Date): SQL<string> => sql<string>`CASE
-  WHEN ${workflowDecisions.status} <> 'open' THEN ${workflowDecisions.status}
+  WHEN ${workflowDecisions.status} IN ('approved', 'rejected', 'timed_out') THEN ${workflowDecisions.status}
   WHEN ${resourceDecisionPending(now)} THEN 'open'
   ELSE 'closed'
 END`;
@@ -218,6 +221,7 @@ export const activityOf = async (
       .select({ bucket: decisionBucket, count: count() })
       .from(run)
       .innerJoin(workflowDecisions, eq(workflowDecisions.resourceRunId, run.id))
+      .where(publishedDecision)
       .groupBy(decisionBucket),
   ]);
 

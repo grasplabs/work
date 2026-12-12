@@ -32,6 +32,7 @@ import {
 import {
   answerableByNow,
   resourceDecisionPending,
+  publishedDecision,
 } from "./decisions/decisions.ts";
 import { answerSize, pageCut } from "./page-splits.ts";
 import {
@@ -843,6 +844,7 @@ const decisionScope = (
     eq(workflowResourceRuns.workflowResourceId, workflowId),
     eq(workflowStartReceipts.invokerType, "app"),
     eq(workflowStartReceipts.invokerId, caller.app),
+    publishedDecision,
     answerableByNow(db, caller.userId)
   );
 };

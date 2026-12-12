@@ -120,7 +120,7 @@ const endOf = async (by: Person, workflow: string, runId: string) => {
 
 /**
  * The audit events about `decision`, in log order. A decision's events are
- * written with the change they record (opening, asking, an answer, timing
+ * written with the change they record (preparing, asking, an answer, timing
  * out), and `allEvents` drains the outboxes before it reads, so a test
  * reads them once that change is done, without waiting for them.
  */
@@ -261,7 +261,7 @@ describe("decisions", { timeout: 60_000 }, () => {
       saysWhatTheyWrote: JSON.stringify(audited).includes("Matches the PO"),
     }).toStrictEqual({
       actions: [
-        "workflow.decision.opened",
+        "workflow.decision.prepared",
         "workflow.decision.asked",
         // Confirmed in Grasp's own dialog before it was answered.
         "workflow.decision.confirmed",

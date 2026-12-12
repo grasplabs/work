@@ -6,6 +6,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -13,7 +14,12 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { decisionOutcome, openDecision } from "../src/decisions/decisions.ts";
+import {
+  askDecision,
+  decisionFor,
+  decisionOutcome,
+  prepareDecision,
+} from "../src/decisions/decisions.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
@@ -23,6 +29,8 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
+import { allEvents } from "./audit-events.ts";
+import { losingAskReply } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { approvalDeclared } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
@@ -41,6 +49,13 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // coalescing and budget as a write's.
 
 const idp = mockIdp();
+
+const allowedAsk = async () =>
+  await Promise.resolve({
+    allowed: sql`1`,
+    code: "workflow.call_denied",
+    receipt: { actor: { type: "system" }, action: "workflow.run.called" },
+  } as const);
 
 /**
  * The Requests App, declaring `declares` of `followUp` besides its args
@@ -280,19 +295,17 @@ const showing = async (
   );
 };
 
-/** A workflow asking decision `contract` as `approval`, in its step `ask`. */
+/** A workflow asking twice through the same decision contract. */
 const decidingDefinitionOf = (contract: string): string =>
   documentOf(
-    [
-      {
-        id: "ask",
-        type: "decide",
-        decision: "approval",
-        recipients: ["role:admin"],
-        prompt: "Approve this request?",
-        input: { who: { $expr: "args.who" } },
-      },
-    ],
+    ["ask", "next"].map((id) => ({
+      id,
+      type: "decide",
+      decision: "approval",
+      recipients: ["role:admin"],
+      prompt: "Approve this request?",
+      input: { who: { $expr: "args.who" } },
+    })),
     "done",
     { decisions: { approval: { contract } } }
   );
@@ -478,6 +491,8 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     )
       .bind(workflow.id)
       .first<{ hash: string }>();
+    // A live run still needs its decisions however long ago it started.
+    const startedAt = Date.now() - 31 * 86_400_000;
     const runId = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
@@ -489,7 +504,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
         workflow.id,
         manifest?.hash ?? "",
         builder.userId,
-        Date.now()
+        startedAt
       ),
       env.DB.prepare(
         "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, 1, ?, 'b', ?, 'running', ?)"
@@ -498,7 +513,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
         workflow.id,
         manifest?.hash ?? "",
         builder.userId,
-        Date.now()
+        startedAt
       ),
     ]);
     const run = {
@@ -507,17 +522,76 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       workflow: workflow.id,
       version: 1,
     } as const;
-    const { decision } = await openDecision(env, run, {
+    const request = {
       step: "ask:task",
       from: "role:admin",
       description: "Approve this request?",
       timeout: 3_600_000,
       starterExcluded: false,
       input: { who: "Ada" },
-    });
+    };
+    const prepared = await prepareDecision(env, run, request);
+    const { decision } = prepared;
+    // Abort the transaction between publication and its audit entry.
+    const trigger = `interrupt_ask_${decision.replaceAll("-", "_")}`;
+    await env.DB.prepare(
+      `CREATE TRIGGER ${trigger} BEFORE INSERT ON audit_outbox
+        WHEN NEW.event LIKE '%workflow.decision.asked%'
+        BEGIN SELECT RAISE(ABORT, 'ask interrupted'); END`
+    ).run();
+    try {
+      await expect(
+        askDecision(env, run, decision, allowedAsk, vi.fn<() => void>())
+      ).rejects.toThrow("ask interrupted");
+    } finally {
+      await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+    }
+    await expect(
+      decisionFor(env, admin.acting, decision)
+    ).rejects.toMatchObject({ code: "decision.not_found" });
+    // The host can restart after preparation, or lose the committed ask's reply.
+    await expect(prepareDecision(env, run, request)).resolves.toStrictEqual(
+      prepared
+    );
+    await expect(
+      askDecision(
+        losingAskReply(),
+        run,
+        decision,
+        allowedAsk,
+        vi.fn<() => void>()
+      )
+    ).rejects.toThrow("Lost ask reply");
+    await inbox([]);
+    await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());
     await inbox([decision]);
+    await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action, target }) =>
+          action === "workflow.decision.asked" && target?.id === decision
+      )
+    ).toHaveLength(1);
     // Closed unanswered, as its deadline would: out of the inbox.
     await decisionOutcome(env, run, decision, true);
+    await inbox([]);
+    // A withdrawn ask leaves the live inbox even without a run change.
+    const next = await prepareDecision(env, run, {
+      ...request,
+      step: "next:task",
+    });
+    await askDecision(env, run, next.decision, allowedAsk, vi.fn<() => void>());
+    await inbox([next.decision]);
+    await expect(
+      askDecision(
+        env,
+        run,
+        next.decision,
+        async () => ({ ...(await allowedAsk()), allowed: sql`0` }),
+        vi.fn<() => void>()
+      )
+    ).rejects.toMatchObject({ code: "workflow.call_denied" });
     await inbox([]);
     await subscription.release();
   });
@@ -624,7 +698,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       workflow: workflow.id,
       version: 1,
     } as const;
-    const { decision } = await openDecision(env, run, {
+    const { decision } = await prepareDecision(env, run, {
       step: "ask:task",
       from: `team:${team}`,
       description: "Approve this request?",
@@ -632,6 +706,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       starterExcluded: false,
       input: { who: "Ada" },
     });
+    await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());
     await inbox([decision]);
     // They leave the team, still a user of the App: the App is told, as
     // a revocation tells it, and their inbox reads again.

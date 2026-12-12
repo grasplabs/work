@@ -11,26 +11,34 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
+import { holds } from "../db/d1.ts";
 import {
   askDecision,
   decisionAsks,
-  openDecision,
+  prepareDecision,
 } from "../decisions/decisions.ts";
 import type { DecisionOutcome, DecisionRun } from "../decisions/decisions.ts";
 import { takesPageAnswers } from "./exact-values.ts";
-import { requireCallAuthority } from "./resource-authority.ts";
+import {
+  callAuthoritySql,
+  requireCallAuthority,
+} from "./resource-authority.ts";
 import type {
   CallingRun,
   CandidateBinding,
   FrozenCatalogBinding,
 } from "./resource-authority.ts";
 import { contractOf, requireShape } from "./resource-calls.ts";
-import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
+import {
+  requireResourceRunEvidenceReadable,
+  runEvidenceHolds,
+} from "./resource-reads.ts";
 
 // The decisions a run of an independent workflow waits for: its
 // `grasp.decision` calls (platform specification 13.6), each on the
@@ -45,25 +53,24 @@ import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
 //   goes on. The run takes the outcome from the decision's row, never from
 //   the event that wakes it, nor from the isolate: the call step's answer
 //   is the host's (`takeDecision`).
-// - A revoked binding. Opening decides the call's authority again
-//   (`requireCallAuthority`): the approval its start froze still active
-//   (of the binding's declaration, whichever version declares it), the
-//   person's role, the workflow live, the start's grant.
-//   Taking the outcome decides it again, with whoever answered still one
-//   the binding's deciders cover now: anything revoked since refuses the
-//   call (`workflow.call_denied`), which fails its step; a catch may take
-//   it, and every later call is decided again. An answer is never
-//   taken as an approval once its authority is gone.
+// - A revoked binding. Preparation checks the approval, the person's
+//   role, the live workflow and the start's grant (`requireCallAuthority`).
+//   Publication checks the same authority in the update that makes the
+//   decision visible. Taking the outcome checks it again and verifies
+//   that the binding still covers the person who answered. Revocation
+//   on replay closes a still-open ask in the refusal receipt's batch and
+//   fails the step with `workflow.call_denied`. A catch may handle the
+//   failure, and every later call checks its own authority.
 // - Recipients outside the binding. The host builds them from what the
 //   build sealed; exactly one, a person, team or role, that the binding's
 //   deciders cover now: a team or role it names exactly, a person it
 //   names, or one of its teams or roles holds (`coverage`). Never the run's
 //   own person (R8), whom the decision also excludes (`starterExcluded`),
 //   so a team or role recipient's member who started it can't answer.
-// - A replay or retry asking twice. A decision is its run's and step's
-//   (`openDecision`, one per run and step): a step run again opens the one
-//   it opened, with its deadline. The host records what it opened, so a
-//   replay opens nothing.
+// - A replay or retry asking twice. Preparation pins the ID and deadline
+//   per run and step. Publication records one ask. If the host restarts
+//   after publication, replay checks authority again before refreshing
+//   inboxes and sending chat notifications keyed by decision and recipient.
 // - A decline taken for an approval. The outcome is the row's: `approved`
 //   is true only for an approved decision; one nobody answered before its
 //   deadline closes as timed out, in the same conditional update an answer
@@ -325,18 +332,15 @@ const keepReceipt = async (
 
 /**
  * Runs `work`, `run`'s decision call of task `task` through `binding`,
- * leaving its receipt in the audit log: `done` (`opened`, `answered`;
- * none when `null`, for a check whose going ahead another receipt stands
- * for), or its refusal's code. Every refusal of a decision call is kept
- * here, once. The outcome's receipt that can't be kept is logged, never
- * put in place of what came of the call.
+ * leaving its receipt in the audit log: `done` or its refusal's code. A
+ * failure to keep the receipt is logged and leaves the outcome intact.
  */
 const receipted = async <T>(
   env: Env,
   run: CallingRun,
   task: string,
   binding: FrozenCatalogBinding,
-  done: string | null,
+  done: string,
   work: () => Promise<T>
 ): Promise<T> => {
   let outcome = done;
@@ -346,31 +350,46 @@ const receipted = async <T>(
     outcome = isExpectedError(error) ? error.code : "internal.unexpected";
     throw error;
   } finally {
-    if (outcome !== null) {
-      await keepReceipt(env, run, task, binding, outcome);
-    }
+    await keepReceipt(env, run, task, binding, outcome);
   }
 };
 
 /**
- * Refuses the ask of `run`'s open decision of task `task` through binding
- * `alias`, which shows its people what it asks, once the binding's
- * authority no longer holds (`workflow.call_denied`) or the run's evidence
- * can't be read since it opened, leaving the refusal's receipt as its
- * opening's would. One that goes ahead leaves none: its `opened` stands
- * for it.
+ * Publish or redeliver the ask only while the evidence is readable and
+ * the binding still holds. A refusal gets its own receipt. A successful
+ * ask is covered by the preparation receipt and the decision's ask event.
  */
-export const requireDecisionAsk = async (
+export const askDeciders = async (
   env: Env,
   run: CallingRun,
   task: string,
-  alias: string
+  alias: string,
+  decision: string,
+  requireLease: () => void
 ): Promise<void> => {
-  const binding = decisionBinding(run, alias);
-  await receipted(env, run, task, binding, null, async () => {
-    await requireCallAuthority(env, run, binding);
-    await requireResourceRunEvidenceReadable(env, run);
-  });
+  await askDecision(
+    env,
+    decisionRunOf(run),
+    decision,
+    async () => {
+      const binding = decisionBinding(run, alias);
+      const allowed = callAuthoritySql(env, run, binding);
+      const readable = await runEvidenceHolds(env, run);
+      // If evidence was revoked, prefer a binding refusal already visible
+      // at this read. A later binding change cannot alter the chosen reason.
+      // Publication itself always checks the binding in the write.
+      const code =
+        !readable && (await holds(env, allowed))
+          ? "brain.revoked"
+          : "workflow.call_denied";
+      return {
+        allowed: readable ? allowed : sql`0`,
+        code,
+        receipt: receiptOf(run, task, binding, code),
+      };
+    },
+    requireLease
+  );
 };
 
 /**
@@ -391,13 +410,13 @@ export const timeoutOf = (
 };
 
 /**
- * Opens `run`'s decision for step `step` of task `task`, as `call` asks:
+ * Privately prepares `run`'s decision for step `step` of task `task`, as `call` asks:
  * once its authority was decided again, its recipient is one the binding
  * covers and never the run's person, its prompt and input what a decision
  * takes. Its ID and deadline; the same step gets the same decision, and
  * deadline, again.
  */
-export const openRunDecision = async (
+export const prepareRunDecision = async (
   env: Env,
   run: CallingRun & { createdAt: number },
   task: string,
@@ -405,7 +424,7 @@ export const openRunDecision = async (
   call: BuiltDecision
 ): Promise<{ decision: string; deadline: number }> => {
   const binding = decisionBinding(run, call.binding);
-  return await receipted(env, run, task, binding, "opened", async () => {
+  return await receipted(env, run, task, binding, "prepared", async () => {
     await requireCallAuthority(env, run, binding);
     // Its input is shown to people other than the run's person.
     await requireResourceRunEvidenceReadable(env, run);
@@ -424,7 +443,7 @@ export const openRunDecision = async (
     // Decided again last, nothing awaited of the call after it.
     await requireCallAuthority(env, run, binding);
     const decisionRun = decisionRunOf(run);
-    const opened = await openDecision(env, decisionRun, {
+    const prepared = await prepareDecision(env, decisionRun, {
       step,
       from: recipient,
       ...(recipients.length > 1 ? { recipients } : {}),
@@ -439,10 +458,10 @@ export const openRunDecision = async (
       response,
     });
     // A step run again after a crash finds the decision its first attempt
-    // opened, as that attempt built it: the run goes on only if it asks
+    // prepared, as that attempt built it: the run goes on only if it asks
     // exactly what this attempt built, so what its reviewer answers is
     // what the run asked.
-    const asks = await decisionAsks(env, decisionRun, opened.decision);
+    const asks = await decisionAsks(env, decisionRun, prepared.decision);
     if (
       asks.deciders !== recipient ||
       !sameRecipients(asks.recipients, recipients) ||
@@ -450,27 +469,12 @@ export const openRunDecision = async (
       canonicalJson(asks.input) !== canonicalJson(input)
     ) {
       throw callInvalid(
-        "input: The decision this step opened before asks something else."
+        "input: The decision this step prepared before asks something else."
       );
     }
-    return opened;
+    return prepared;
   });
 };
-
-/**
- * Asks the people `run`'s open decision `decision` is for (`askDecision`):
- * who they are now is audited
- * (`workflow.decision.asked`), and the decision waits for them in their
- * inbox (`waitingDecisions`), with its link. However many they are, the
- * ask never fails the run: past what one audit entry lists, it records
- * how many alone. How many were asked; none once it was answered or
- * closed.
- */
-export const askDeciders = async (
-  env: Env,
-  run: CallingRun,
-  decision: string
-): Promise<number> => await askDecision(env, decisionRunOf(run), decision);
 
 /**
  * What `run`'s decision call of task `task`, through binding `alias`,

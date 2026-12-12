@@ -1,6 +1,9 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { workflowErrors } from "@grasp-os/shared/workflows";
+import {
+  uncatchableFailureName,
+  workflowErrors,
+} from "@grasp-os/shared/workflows";
 import { generatorVersion } from "@grasp-os/workflow-schema/generate";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -34,6 +37,7 @@ import {
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
+import { countingRequests } from "./database-requests.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -1424,7 +1428,7 @@ describe("a sealed run's decisions on the run host", () => {
     });
   });
 
-  it("opens a decision only as its enter step recorded it, tells its code nobody's address, and refuses a step recording one it didn't open or a wait for another decision", async () => {
+  it("prepares only the recorded decision, hides recipient addresses and refuses a forged decision or wait", async () => {
     const { reviewer } = reviewed;
     const forReviewer = `person:${reviewer.userId}`;
     // The engine itself, as code past the SDK has it, once task `review`
@@ -1460,7 +1464,7 @@ describe("a sealed run's decisions on the run host", () => {
       ),
     }).toStrictEqual({
       otherFrom: refusedAs(
-        'Task "review" opens its decision as its enter step recorded it.'
+        'Task "review" prepares its decision as its enter step recorded it.'
       ),
       unopened: refusedPastTheSdk("review:task"),
       told: { ended: undefined, tampered: [], refused: [] },
@@ -1480,6 +1484,7 @@ describe("a sealed run's decisions on the run host", () => {
       `export default { run: async (engine, input) => {
   await engine.do("review:enter", {}, async () => ({ recipients: [input.reviewer], prompt: "Approve the invoice", input: { invoice: input.invoice } }));
   const { decision } = await engine.do("review:task", {}, async () => await engine.openDecision({ step: "review:task", from: input.reviewer, description: "Approve it", timeout: 1000 }));
+  await engine.do("review:task#ask", {}, async () => { await engine.askDecision(decision); });
   return await engine.waitForDecision("review:task#answer", { decision, timeout: 0, last: false });
 } };`,
       {
@@ -1602,6 +1607,47 @@ describe("a sealed run's decisions on the run host", () => {
       askRevoked: failedWith("workflow.call_denied"),
       asked: 0,
     });
+  });
+
+  it("keeps a committed ask with a lost reply out of catches even when replay reads fail", async () => {
+    const runId = await reviewRun(
+      reviewed,
+      `person:${reviewed.reviewer.userId}`
+    );
+    let committed = false;
+    let failedReads = 0;
+    const { db } = countingRequests(
+      undefined,
+      async (query) => {
+        if (committed && query.includes('"workflow_decisions"')) {
+          failedReads += 1;
+          throw new Error("Decision store unavailable");
+        }
+        await Promise.resolve();
+      },
+      ([first = ""]) => {
+        if (first.startsWith('update "workflow_decisions"')) {
+          committed = true;
+          throw new Error("Lost ask reply");
+        }
+      }
+    );
+    const source = reviewModuleOf(`${enterReview(reviewAsks)}
+      try { ${decideReview()} } catch (error) { return error.name; }`);
+    const journal = new Map<string, Journaled>();
+    const run = async () =>
+      await ranAs(runId, source, {
+        on: { ...serving, DB: db },
+        engine: journalingEngine(journal, []),
+      });
+    const failure = { ended: uncatchableFailureName };
+    await expect(run()).resolves.toMatchObject(failure);
+    // A restart before the engine journaled the ask reuses the preparation.
+    journal.delete("review:task#ask");
+    await expect(run()).resolves.toMatchObject(failure);
+    await expect(run()).resolves.toMatchObject(failure);
+    await expect(asksAudited(runId)).resolves.toBe(1);
+    expect(failedReads).toBeGreaterThan(0);
   });
 
   it("asks a decision's people once: a step that fails after asking them fails for good", async () => {

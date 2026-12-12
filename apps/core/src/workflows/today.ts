@@ -32,6 +32,7 @@ import {
   resourceDecisionPending,
   uncheckedAskText,
   withheldAskText,
+  publishedDecision,
 } from "../decisions/decisions.ts";
 import { startOfCompanyDay } from "../organization.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
@@ -164,7 +165,9 @@ const runsOf = async (
             mine: sql<number>`${answerableByNow(db, by.userId)}`,
           })
           .from(workflowDecisions)
-          .where(inList(workflowDecisions.resourceRunId, ids))
+          .where(
+            and(publishedDecision, inList(workflowDecisions.resourceRunId, ids))
+          )
           .orderBy(asc(workflowDecisions.openedAt));
   const teamIds = decisions.flatMap(({ deciders }) =>
     deciders.startsWith("team:") ? [deciders.slice("team:".length)] : []

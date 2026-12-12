@@ -181,7 +181,7 @@ describe("audit event types", () => {
   it("files a workflow's decisions as decisions, and its runs and steps as actions", () => {
     expect(
       [
-        "workflow.decision.opened",
+        "workflow.decision.prepared",
         "workflow.decision.approved",
         "workflow.decision.timed_out",
         "workflow.run.started",
