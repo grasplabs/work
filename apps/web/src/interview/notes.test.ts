@@ -59,6 +59,18 @@ describe("the agent's notes, as the page keeps them", () => {
       ["f1"],
       "week"
     );
+    expect(
+      checkedNotes(
+        {
+          facts: [{ tag: "case", text: "A file", record: "A file", quote: "" }],
+          changes: [{ id: "f1", text: "Replace", record: "Replace" }],
+          approved: true,
+        },
+        [],
+        ["f1"],
+        "week"
+      ).turn
+    ).toStrictEqual({ facts: [], changes: [], phase: "week" });
     expect({ turn, left }).toStrictEqual({
       turn: {
         facts: [

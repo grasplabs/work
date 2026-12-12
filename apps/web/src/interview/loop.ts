@@ -53,7 +53,7 @@ import {
 } from "./progress.ts";
 import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
-import { leadsIn } from "./summary-words.ts";
+import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
 
 // The interview as it runs. It is one live conversation with Grasp's
@@ -586,8 +586,6 @@ const flushEarly = (): void => {
   );
 };
 
-/** Where the conversation being joined began, in the interview's lines and facts: what a stranger said is from there on. */
-let sessionFrom = { lines: 0, facts: 0 };
 /** His next line is his first in this conversation: a transcript line of its own. */
 let hisFirst = false;
 /** The stretch of his being said now. */
@@ -598,8 +596,6 @@ let hisWords = "";
 let liveSumsUp = false;
 /** A line of his this long that names itself a summary is one, also when he never said he goes to sum up. */
 const unannouncedSummaryChars = 300;
-/** A line of his this long, once he goes to sum it up, is the summary itself, not the words before it. */
-const summaryChars = 160;
 
 let liveMuting: (() => void) | null = null;
 /** Keeps the level of their voice for the hill in the box, while in a session. */
@@ -760,9 +756,9 @@ const linesBeforeChecked = 6;
  * one that heard nothing yet, and a fact from their last answer before it
  * was left out as not said.
  */
-const saidBefore = (): VoiceLine[] =>
+const saidBefore = (lines: number): VoiceLine[] =>
   progressNow()
-    .lines.slice(0, sessionFrom.lines)
+    .lines.slice(0, lines)
     .filter(({ removed }) => removed !== true)
     .slice(-linesBeforeChecked)
     .map(({ from, text, typed }) =>
@@ -1440,8 +1436,16 @@ const further = {
 };
 
 /** What the conversation tells, while it is the one the page is in. */
-const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
+const handlersFor = (
+  count: number,
+  before: InterviewProgress
+): Parameters<typeof joinLive>[1] => {
   const mine = (): boolean => liveCount === count && on;
+  const discard = (): void => {
+    keepResting();
+    update((progress) => withoutStranger(progress, before));
+    keepNow();
+  };
   return {
     segment: (segment) => {
       if (mine()) {
@@ -1472,14 +1476,17 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
         rejoinBySelf();
       }
     },
+    discard: () => {
+      if (mine()) {
+        discard();
+      }
+    },
     notThem: () => {
       if (mine()) {
         // Not the person the link is for: it ends here, said on a screen of its own (page.tsx).
         void leaveLive();
-        // What whoever it was said here is taken out, and kept so: none of it is the person's.
-        const from = sessionFrom;
-        update((progress) => withoutStranger(progress, from));
-        keepNow();
+        // His last line may have repeated their words since the tool fired.
+        discard();
         rest();
         show("idle", { line: "", said: null, sign: null });
         setNotThem(true);
@@ -1514,7 +1521,7 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     // He writes down what was just said: checked against this conversation as heard, and kept.
     note: (noted) =>
       mine() && live !== null
-        ? notedLive(noted, [...saidBefore(), ...live.said()])
+        ? notedLive(noted, [...saidBefore(before.lines.length), ...live.said()])
         : notNoted,
     failed: () => {
       if (mine() && words !== null) {
@@ -1654,7 +1661,6 @@ const converse = async (): Promise<void> => {
   const now = progressNow();
   readyToJoin(now.mode !== "talk");
   const before = beforeOf(now.lines);
-  sessionFrom = { lines: now.lines.length, facts: now.facts.length };
   hisFirst = true;
   const event = eventOf(openingEvent(now), standing.locale);
   // In another language than the last conversation, however the switch came (the page remounts
@@ -1677,7 +1683,7 @@ const converse = async (): Promise<void> => {
         // What a new session doesn't know: the conversation before.
         before,
       },
-      handlersFor(count),
+      handlersFor(count, now),
       liveTextOnly,
       opening
     );

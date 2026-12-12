@@ -3,6 +3,9 @@ import { CLOSING_LINES } from "@grasp-os/shared/interviewers/stephen";
 // Words that tell his summary apart, in every language of the interview: for the page that shows
 // it (summary.tsx) and the conversation that sees it coming (loop.ts).
 
+/** How long his announced summary is, so the few words before it do not count. */
+export const summaryChars = 160;
+
 /** `text` matched as it is, every character of it plain. */
 const literally = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");

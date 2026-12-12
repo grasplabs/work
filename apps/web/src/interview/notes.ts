@@ -1,3 +1,4 @@
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { checkedTurn, notesSchema } from "@grasp-os/shared/interview-turn";
 import type {
   InterviewPhase,
@@ -48,7 +49,10 @@ const answersIn = (lines: readonly VoiceLine[]): SaidAnswer[] => {
 
 /** Each of `value`'s items `schema` takes; none of what it doesn't. */
 const itemsOf = <T>(value: unknown, schema: z.ZodType<T>): T[] =>
-  (Array.isArray(value) ? value : []).flatMap((item) => {
+  (Array.isArray(value) && value.length <= interviewLimits.facts
+    ? value
+    : []
+  ).flatMap((item) => {
     const parsed = schema.safeParse(item);
     return parsed.success ? [parsed.data] : [];
   });
@@ -69,6 +73,11 @@ export const checkedNotes = (
   left: LeftOutFact[];
 } => {
   const body = z.record(z.string(), z.unknown()).safeParse(noted).data ?? {};
+  // The live tool records answers. It has no shared file to quote from
+  // and cannot start writing or changing facts before anyone answers.
+  if (!said.some((line) => line.from === "person" && line.text.trim() !== "")) {
+    return { turn: { facts: [], changes: [], phase }, left: [] };
+  }
   const { turn, left } = checkedTurn(
     {
       facts: itemsOf(body.facts, notesSchema.shape.facts.element),

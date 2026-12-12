@@ -30,7 +30,7 @@ import { z } from "zod";
 
 import { leaveInterview } from "./api.ts";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
-import { noteFunction } from "./live.ts";
+import { noteFunction, notThemFunction, stopFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
@@ -452,6 +452,48 @@ describe("the interview page in its live conversation", () => {
     Reflect.deleteProperty(navigator, "onLine");
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("pauses on a refusal and opens the same interview again without approving it", async () => {
+    await opened({ ...underWay, lines: underWay.lines.slice(0, 1) });
+    await types("I'd rather not.");
+    await calls(stopFunction, {});
+    await calls(stopFunction, {});
+    await says("Come back later.");
+    await after(10_000);
+    expect(progressNow().confirmed).toBe(0);
+    await press("Continue");
+    await after(1000);
+    expect(sockets).toHaveLength(2);
+    expect(progressNow().person).toBe("progress");
+  });
+
+  it("removes a stranger's words before the goodbye finishes", async () => {
+    await opened(underWay);
+    await types("Another person's account.");
+    await calls(noteFunction, {
+      facts: [
+        {
+          tag: "step",
+          text: "Another person's account.",
+          record: "Another person's account.",
+          quote: "Another person's account.",
+        },
+      ],
+    });
+    expect(progressNow().facts).toHaveLength(1);
+    await calls(notThemFunction, {});
+    // The page can leave before the goodbye.
+    expect(progressNow().facts).toStrictEqual([
+      { id: "f1", tag: "step", text: "", record: "", out: true },
+    ]);
+    expect(progressNow().lines.at(-1)).toStrictEqual({
+      from: "person",
+      text: "",
+      removed: true,
+    });
+    await after(21_000);
+    expect(progressNow().confirmed).toBe(0);
   });
 
   describe("its clock", () => {

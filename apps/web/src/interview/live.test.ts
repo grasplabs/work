@@ -117,6 +117,9 @@ const handlers = () => {
     finished: () => {
       ends.push("finished");
     },
+    discard: () => {
+      notes.length = 0;
+    },
     notThem: () => {
       ends.push("notThem");
     },
@@ -421,6 +424,23 @@ describe("the live interview with the ElevenLabs agent", () => {
     }).toStrictEqual({ unanswered: ["stopped"], corrected: ["stopped"] });
   });
 
+  it("pauses when they decline his opening question or agree only to stop", async () => {
+    const declines = await joined();
+    declines.options.onMessage?.(lineOf("agent", "Ready to begin?"));
+    await declines.options.clientTools?.[partFunction]?.({ part: "readback" });
+    declines.options.onMessage?.(lineOf("user", "I would rather not."));
+    declines.options.onDisconnect?.({ reason: "agent" });
+    expect(declines.ends).toStrictEqual(["stopped"]);
+    const asksAgain = await joined(true);
+    asksAgain.live.type("Not today.");
+    asksAgain.options.onMessage?.(
+      lineOf("agent", `${"You can come back later. ".repeat(9)}Stop here?`)
+    );
+    asksAgain.live.type("Yes.");
+    asksAgain.options.onDisconnect?.({ reason: "agent" });
+    expect(asksAgain.ends).toStrictEqual(["stopped"]);
+  });
+
   it("ends the interview when he hangs up after they answered his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
     const first = await joined();
     first.options.onMessage?.(lineOf("agent", "Hi Tim."));
@@ -469,7 +489,11 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(hungUp.ends).toStrictEqual(["notThem"]);
     const kept = await joined();
     kept.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await kept.options.clientTools?.[typeFunction]?.({});
+    await kept.options.clientTools?.[stopFunction]?.({});
     await kept.options.clientTools?.[notThemFunction]?.({});
+    await kept.options.clientTools?.[noteFunction]?.({ facts: [] });
+    expect(kept.notes).toStrictEqual([]);
     kept.options.onModeChange?.({ mode: "speaking" });
     kept.options.onModeChange?.({ mode: "listening" });
     // The agent never hangs up: once his last line is said, the page ends it.
@@ -532,7 +556,14 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(hungUp.ends).toStrictEqual(["stopped"]);
     const kept = await joined();
     kept.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await kept.options.clientTools?.[typeFunction]?.({});
     await kept.options.clientTools?.[stopFunction]?.({});
+    await kept.options.clientTools?.[partFunction]?.({ part: "readback" });
+    await kept.options.clientTools?.[noteFunction]?.({ facts: [] });
+    expect({ parts: kept.parts, notes: kept.notes }).toStrictEqual({
+      parts: [],
+      notes: [],
+    });
     kept.options.onModeChange?.({ mode: "speaking" });
     kept.options.onModeChange?.({ mode: "listening" });
     // The agent never hangs up: once his goodbye is said, the page ends it.

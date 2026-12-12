@@ -146,26 +146,39 @@ describe("a line of his said again straight after itself", () => {
 });
 
 describe("what a stranger on the link said", () => {
-  it("is taken out from where their conversation began: their lines and what was written from them, never his or what came before", () => {
+  it("is taken out from where their conversation began: their lines and what was written from them, including his replies, keeping what came before", () => {
     const before = withLine(said, { from: "stephen", text: "And then?" });
-    const from = { lines: before.lines.length, facts: 1 };
+    const from = {
+      lines: before.lines,
+      facts: [
+        { id: "f1", tag: "step" as const, text: "Hers.", record: "Hers." },
+      ],
+    };
     const stranger = {
       ...withLine(withLine(before, { from: "person", text: "I am Daan." }), {
         from: "stephen",
         text: "Then I can't go on.",
       }),
       facts: [
-        { id: "f1", tag: "step" as const, text: "Hers.", record: "Hers." },
+        {
+          id: "f1",
+          tag: "step" as const,
+          text: "Changed.",
+          record: "Changed.",
+        },
         { id: "f2", tag: "step" as const, text: "His.", record: "His." },
       ],
     };
     const out = withoutStranger(stranger, from);
     expect({
       removed: out.lines.map(({ removed }) => removed === true),
-      out: out.facts.map((fact) => fact.out === true),
+      facts: out.facts,
     }).toStrictEqual({
-      removed: [false, false, false, true, false],
-      out: [false, true],
+      removed: [false, false, false, true, true],
+      facts: [
+        ...from.facts,
+        { id: "f2", tag: "step", text: "", record: "", out: true },
+      ],
     });
   });
 });
