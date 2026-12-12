@@ -34,23 +34,26 @@ import { accountOf } from "./quotas.ts";
 // - the person the run acts for still has a role in the workflow, and is
 //   an active member (`workflowRoleSql`);
 // - the workflow is live;
-// - the approval its start froze for the alias is still active, for the
-//   run's exact version;
+// - the approval its start froze for the alias is still active: an
+//   approval is of a declaration (alias, kind, contract, fingerprint),
+//   and serves whichever version declares the alias exactly so
+//   (workflow-bindings.ts, `servesBinding`);
 // - the permission that approval names (a connector's or an operation's)
 //   is still active and still the workflow's own;
 // - for a start by code, the `start` grant that let it start still holds:
 //   a trigger still live and enabled, still of the run's workflow (a run
 //   keeps its version, whatever went live since), with its own grant
-//   active; an App's
-//   grant still active for the App version that started it, approved;
-//   an agent's own grant still active. An agent's grant may be one of a
+//   active; an App's grant on the workflow still active, App-wide, of
+//   the App and never of one of its versions; an agent's own grant still
+//   active. An agent's grant may be one of a
 //   chat's own, and a receipt keeps no chat, so any active `start` grant
 //   of the agent's on the workflow counts, as one that let it start did.
 //
 // All in one statement, read as the call is made (`requireCallAuthority`),
 // so revoking any of them stops the next call of a run already running;
-// the call is refused with `workflow.call_denied`, and its run fails with
-// it, while the start that was admitted stands.
+// the call is refused with `workflow.call_denied`, which fails its step,
+// while the start that was admitted stands. A catch may take that
+// failure, and the run goes on: every later call is decided again.
 
 /** A catalog binding as a start froze it: its declaration, approval and target. */
 const catalogBindingSchema = z.strictObject({

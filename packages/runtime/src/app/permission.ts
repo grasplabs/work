@@ -233,11 +233,13 @@ export const permission = Object.freeze({
     }) as ConnectionPermission<Alias, Contract, Actions>;
   },
   /**
-   * The Brain, only what everyone in the company may read, whoever a call
-   * acts for: `operations: ["recall"]` (`ctx.brain.recall`), and its
+   * The Brain: `operations: ["recall"]` (`ctx.brain.recall`), and its
    * skills, `"skills.select"` and `"skills.read"`
-   * (`ctx.brain.skills.select`, `ctx.brain.skills.read`). An App holds
-   * one.
+   * (`ctx.brain.skills.select`, `ctx.brain.skills.read`). A recall reads
+   * what everyone in the company may read and, when the permission an
+   * admin binds it to names teams, what those teams may read, of the teams
+   * the person a call acts for is in; skills, only what everyone in the
+   * company may read. An App holds one.
    */
   brain: <
     const Operations extends readonly [BrainOperation, ...BrainOperation[]],

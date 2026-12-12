@@ -160,15 +160,18 @@ import type { StateSnapshot } from "./workflows/state-snapshots.ts";
 // - A parameter edit racing a start: a start freezes the values of the
 //   revision in force as it is decided, and the admitting statement
 //   requires that revision still in force; an edit in between refuses it.
-// - A binding unapproved, approved for another contract, or approved for
-//   another version: a start freezes, for each catalog binding of its
-//   version, the active approval an admin gave for that exact version and
-//   declaration, and its target; the admitting statement requires each
+// - A binding unapproved, or approved for another declaration: a start
+//   freezes, for each catalog binding of its version, the active approval
+//   an admin gave for that declaration (alias, kind, contract,
+//   fingerprint), and its target; the admitting statement requires each
 //   approval and the permission it names still active
 //   (`workflow.binding_unapproved` when there is none, or its target can't
-//   serve it now, workflow-bindings.ts's own answer). A version a
-//   builder published after the review, or one before it, is code nobody
-//   reviewed for that target, and serves nothing until approved itself.
+//   serve it now, workflow-bindings.ts's own answer). An approval is of
+//   the declaration, never of a version: it serves every version that
+//   declares the alias exactly so (`servesBinding`), so a builder may
+//   publish new code under the same declaration and use it with no admin
+//   approving again, by design. A declaration that changes needs an
+//   approval of its own.
 // - A frozen snapshot changed later: a receipt, with its frozen params and
 //   bindings and their hashes, is a row written once; the database refuses
 //   any change of it but retention removing its input and values, any
@@ -730,8 +733,9 @@ const requiredSql = (id: string, required: string): SQL =>
 
 /**
  * The bindings version `version` of workflow `id` declares, as a start
- * freezes them: for each catalog binding the active approval given
- * for this version's exact declaration and its target
+ * freezes them: for each catalog binding the active approval serving
+ * this version's declaration of it (`servesBinding`, whichever version
+ * the admin reviewed) and its target
  * (`workflow.binding_unapproved` naming the alias when there is none), as
  * canonical JSON; and what of them must still hold as it is admitted.
  */

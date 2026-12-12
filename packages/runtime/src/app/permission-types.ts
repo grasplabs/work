@@ -101,12 +101,15 @@ export interface ConnectionPermission<
 }
 
 /**
- * A `brain` permission: recall from the Brain, select and read its
- * skills, and read its entities, of only what everyone in the company may
- * read, whoever a call acts for: never a team's content, nor anyone's
- * own; and remember and forget in the App's own name, read only through
- * its own code by the people who use it. An admin binds it to the App's
- * own permission to read the Brain, for exactly the operations declared.
+ * A `brain` permission: recall from the Brain what everyone in the
+ * company may read and, when the permission an admin binds it to names
+ * teams, what those teams may read, of the teams the person a call acts
+ * for is in; select and read its skills, and read its entities, of only
+ * what everyone in the company may read, whoever a call acts for; never
+ * anyone's own; and remember and forget in the App's own name, read only
+ * through its own code by the people who use it. An admin binds it to the
+ * App's own permission to read the Brain, for exactly the operations
+ * declared.
  */
 export interface BrainPermission<
   Operations extends readonly BrainOperation[] = readonly BrainOperation[],

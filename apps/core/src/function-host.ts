@@ -1897,7 +1897,7 @@ const isAiRequest = (args: readonly Json[]): boolean => {
  * The request `method` with `args` makes of `declaration`, if the
  * declaration allows it: a connection one of its declared actions with an
  * object of arguments, the Brain one of its declared operations, AI a
- * prompt, another App one of its declared functions.
+ * prompt, the platform (`grasp`) one of its declared functions.
  * `permission.not_allowed` otherwise.
  */
 const allowedRequest = (

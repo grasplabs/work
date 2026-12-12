@@ -76,7 +76,8 @@ import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
 //   name, and nothing of the call's arguments chooses where it goes.
 // - Authority that changed since the start. Every call is decided again
 //   as it is made (resource-authority.ts): the principal's role, the
-//   approval for the exact version, the permission it names, a trigger's
+//   approval its start froze (of the binding's declaration, whichever
+//   version declares it), the permission it names, a trigger's
 //   own grant; for a connector, once more just before the call goes to
 //   connect, with nothing but the attempt's lease after it. Then the
 //   permission itself, as every call of the platform: connect's capability
@@ -1120,14 +1121,14 @@ export const makeCall = async (
   // A test run of a draft at one revision calls nothing: whatever the call,
   // its answer is the one the run's start gave its binding, before any
   // binding, authority or receipt is looked at, so nothing of it can
-  // reach connect, a model, an App, a store or Knowledge.
+  // reach connect, a model, an App, a store or the Brain.
   if (run.candidate !== undefined) {
     return await candidateAnswer(env, run, run.candidate, call, effect.key);
   }
   // A run an App's test started never comes here: its host answers its
   // model calls from its test (fixture-calls.ts) and refuses the rest.
   // Refused again, before anything is looked at, so none of its calls
-  // can reach connect, a model, an App, a store or Knowledge.
+  // can reach connect, a model, an App, a store or the Brain.
   if (run.fixture === true) {
     throw functionErrors.create("permission.unavailable");
   }

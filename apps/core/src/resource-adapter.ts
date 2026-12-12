@@ -287,8 +287,8 @@ export const unchecked = "unchecked";
 export interface ResourceAdapter<Kind extends BindingTarget["kind"]> {
   /**
    * `target` for `declaration`, if `app` may bind it now: the App's own
-   * active grant, a model the deployment allows, another App that serves
-   * what it declares; with the contract it serves now.
+   * active grant, a model the deployment allows; with the contract it
+   * serves now.
    * Undefined otherwise. Asked as an admin approves the binding, and
    * again for every request, so a drifted contract or a lost grant stops
    * it. A review passes its `asks`, so what it asks connect is shared and
