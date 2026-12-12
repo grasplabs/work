@@ -91,8 +91,7 @@ const review: InterviewReview = {
   coverage: "mixed",
   flow: "good",
   understanding: "good",
-  problems: [{ kind: "circled", part: "steps" }],
-  open: ["volume"],
+  problems: ["circled"],
 };
 
 /** A review of an interview that went well. */
@@ -101,7 +100,6 @@ const wentWellReview: InterviewReview = {
   flow: "good",
   understanding: "good",
   problems: [],
-  open: [],
 };
 
 /** The model's answer: `answer`, as JSON. */
@@ -408,14 +406,13 @@ describe("an interview's review", () => {
           note: `They said: "A customer like ${told.customer} sends ${told.number} a week."`,
         },
       ],
-      // Retelling a detail of theirs, beside a problem.
+      // Retelling a detail of theirs, as why it stalled.
       [
         "mia",
         {
           ...review,
-          problems: [
-            { kind: "stalled", part: "numbers", why: `the ${told.number}` },
-          ],
+          problems: ["stalled"],
+          why: `It stalled on the ${told.number}.`,
         },
       ],
       // Naming a colleague.
@@ -435,10 +432,13 @@ describe("an interview's review", () => {
       // oxlint-disable-next-line no-await-in-loop -- one agreed and reviewed at a time, in order
       await reviewedWith(answer);
     }
-    // Their words in place of a part of the record: refused, asked once
-    // more, refused again.
+    // Their words in place of a kind of problem: refused, asked once more,
+    // refused again.
     await agree(ids.pim, facts, 0, lines);
-    const smuggled = { ...review, open: [`${told.customer}, ${told.number}`] };
+    const smuggled = {
+      ...review,
+      problems: [`${told.customer}, ${told.number}`],
+    };
     const refused = await answering(
       [reply(smuggled), reply(smuggled)],
       async () => await onboardingStore(env).reviewNext()
@@ -462,12 +462,7 @@ describe("an interview's review", () => {
       staff: { onePersons: read.onePersons, reviews: read.reviews },
     }).toStrictEqual({
       leaked: [],
-      kept: [
-        review,
-        { ...review, problems: [{ kind: "stalled", part: "numbers" }] },
-        review,
-        review,
-      ],
+      kept: [review, { ...review, problems: ["stalled"] }, review, review],
       refused: { asked: 2, pim: null },
       staff: {
         onePersons: false,
@@ -561,26 +556,15 @@ describe("an interview's review", () => {
   it("is written in one form, whatever order the model answers in", async () => {
     const ids = await teamReviewed();
     await agree(ids.max, facts, 0, lines);
-    // Problems and parts of the record out of order, and some twice.
+    // Problems out of order, and one twice.
     await reviewedWith({
       ...review,
-      problems: [
-        { kind: "circled", part: "numbers" },
-        { kind: "stalled", part: "steps" },
-        { kind: "circled", part: "story" },
-        { kind: "circled", part: "numbers" },
-      ],
-      open: ["time", "volume", "time"],
+      problems: ["circled", "stalled", "circled"],
     });
 
     await expect(storedReviewOf(ids.max)).resolves.toStrictEqual({
       ...review,
-      problems: [
-        { kind: "stalled", part: "steps" },
-        { kind: "circled", part: "story" },
-        { kind: "circled", part: "numbers" },
-      ],
-      open: ["volume", "time"],
+      problems: ["stalled", "circled"],
     });
   });
 
@@ -654,6 +638,73 @@ describe("an interview's review", () => {
       mia: { afterRemoving: null, asked: 1, readTheLine: false, review },
       mo: { afterEditing: null, asked: 0, review: null },
       noor: { whileWritten: null, readTheLine: false, review },
+    });
+  });
+
+  it("throws away one written while its interview changed, and leaves a later run's claim standing", async () => {
+    const store = onboardingStore(env);
+    const ids = await teamReviewed();
+    const noor = await agree(ids.noor, facts, 0, lines);
+    const withoutLine = lines.map((line, at) =>
+      at === 1 ? removedLine(line) : line
+    );
+    // Every call is held until the test answers it, in turn.
+    const answers: ((answer: ProviderReply) => void)[] = [];
+    let asking = Promise.withResolvers<null>();
+    const respond = async (): Promise<ProviderReply> => {
+      const answer = Promise.withResolvers<ProviderReply>();
+      answers.push(answer.resolve);
+      asking.resolve(null);
+      return await answer.promise;
+    };
+    const now = Date.now();
+    const { requests, result } = await answeringWith(respond, async () => {
+      // The first run asks, and waits.
+      const first = store.reviewNext(now);
+      await asking.promise;
+      // Noor takes a line out meanwhile, which takes the first run's claim
+      // with her review's mark; a later run claims it anew, and waits.
+      await saveAgreed(ids.noor, facts, noor, withoutLine);
+      asking = Promise.withResolvers<null>();
+      const second = store.reviewNext(now + 60_000);
+      await asking.promise;
+      // The first is answered, for an interview that changed: thrown away.
+      answers[0]?.(reply(review));
+      const firstWas = await first;
+      // A third run, later still, while the second is asking.
+      asking = Promise.withResolvers<null>();
+      const third = store.reviewNext(now + 120_000);
+      const thirdAsked = await Promise.race([
+        asking.promise.then(() => true),
+        third.then(() => false),
+      ]);
+      for (const answer of answers.slice(1)) {
+        answer(reply(review));
+      }
+      return {
+        firstWas,
+        thirdAsked,
+        second: await second,
+        third: await third,
+      };
+    });
+
+    expect({
+      ...result,
+      asked: requests.length,
+      readTheLine: askedIn(requests.slice(1)).includes(told.customer),
+      noor: await storedReviewOf(ids.noor),
+      kept: await keptOf([ids.noor]),
+    }).toStrictEqual({
+      firstWas: ids.noor,
+      // The second run's claim stood: the third asked nothing.
+      thirdAsked: false,
+      second: ids.noor,
+      third: null,
+      asked: 2,
+      readTheLine: false,
+      noor: review,
+      kept: { reviews: [ids.noor], tries: [] },
     });
   });
 

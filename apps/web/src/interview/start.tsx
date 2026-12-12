@@ -358,9 +358,9 @@ export const Consent = ({
   // One sentence for translators; it stands on two lines where the window has room for both.
   const lines = t`Hi ${name}, got a few minutes
 to talk about your work?`.split("\n");
-  // Short points with a lead each, to take in at a glance (Ruben, 2026-11-30); the same
-  // promise as words.ts `usePromise`, split up. The last is the notice's version 3
-  // (`participationNotice`, GRA-2604): the check of how the interview did.
+  // Short points with a lead each, to take in at a glance (Ruben, 2026-11-30): the
+  // participation notice's promises (`participationNotice`). The last is version 3's
+  // (GRA-2604): the check of how the interview did.
   const promises: Pledge[] = [
     {
       lead: t`How you work:`,

@@ -9275,10 +9275,6 @@ msgstr "Cómo lo notamos"
 msgid "How will the company see that it is met?"
 msgstr "¿Cómo verá la empresa que se ha cumplido?"
 
-#: src/interview/words.ts
-msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team. An automated check rates how the interviewer did its job, in fixed categories: Grasp sees those ratings only for your company as a whole, never what anyone said."
-msgstr "Cómo haces el trabajo se comparte en tu empresa como la forma en que trabaja tu equipo, nunca como lo que tú dijiste. Lo que opinas de ello solo cuenta de forma anónima: se muestra cuando cinco o más personas de toda la empresa dicen lo mismo, nunca con tu nombre ni tu equipo. Una comprobación automática valora en categorías fijas cómo hizo su trabajo el entrevistador: Grasp ve esas valoraciones solo para tu empresa en su conjunto, nunca lo que dijo nadie."
-
 #: src/interview/start.tsx
 msgid "How you work:"
 msgstr "Procesos de trabajo:"

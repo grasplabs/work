@@ -1,10 +1,7 @@
-import { RECORD_FIELDS } from "@grasp-os/shared/admin/interviews";
-import type { RecordField } from "@grasp-os/shared/admin/interviews";
 import type {
   InterviewLine,
   InterviewProgress,
 } from "@grasp-os/shared/interview-links";
-import { interviewPhases } from "@grasp-os/shared/interview-links";
 import {
   canonicalReview,
   interviewReviewSchema,
@@ -50,9 +47,9 @@ import type { Took } from "./store.ts";
 //   fixed categories, never what was said.
 // - The model quoting them, or retelling a detail of theirs (a tool, a
 //   customer, a number, a complaint about their manager): a review has no
-//   field that holds words. It is three grades, problem kinds with the
-//   part of the interview each was in, and parts of the record left open,
-//   each one of a fixed list (`@grasp-os/shared/interview-review`). An
+//   field that holds words. It is three grades and the kinds of problem
+//   it had, each one of a fixed list (`@grasp-os/shared/interview-review`),
+//   exactly what the totals count and nothing more. An
 //   answer is read with that schema alone: a field it doesn't name (a
 //   note, a reason, a quote) is dropped and never stored, and a value
 //   outside a list is refused whole, so that review is absent and tried
@@ -102,9 +99,7 @@ export const reviewTotalsOf = (
     return null;
   }
   const had = (kind: ReviewProblem): number =>
-    reviews.filter((review) =>
-      review.problems.some((problem) => problem.kind === kind)
-    ).length;
+    reviews.filter((review) => review.problems.includes(kind)).length;
   return {
     reviewed: reviews.length,
     well: reviews.filter(wentWell).length,
@@ -129,33 +124,13 @@ export interface ReviewInput {
   out: number;
 }
 
-/** What each part of the record is, as the model is told. */
-const fieldWords: Record<RecordField, string> = {
-  trigger: "what starts one",
-  done: "when one is done",
-  steps: "the steps, in order",
-  handoffs: "who it goes to and from",
-  waits: "where it waits, and for what",
-  exceptions: "what goes differently, and how often",
-  decisions: "what they decide by",
-  workarounds: "their own lists and workarounds",
-  volume: "how many there are",
-  time: "how long one takes",
-  rework: "how many come in wrong",
-  result: "what done right looks like",
-  cases: "a real case they walked through",
-  terms: "their own words for things",
-  next: "who gets it after them",
-};
-
 const reviewSystem = `You are Grasp's reviewer. Stephen, Grasp's AI interviewer, interviewed someone about how their work runs. Read the conversation and say how well the interview did its job. You judge Stephen, never the person or their work.
 
 Answer in JSON with these fields:
 - coverage: whether their work was covered: "good" (every part an interview should bring was asked and answered), "mixed" (some was left out) or "poor" (little of it was).
 - flow: whether the conversation moved: "good", "mixed" or "poor". It is worse for every stall and every time it went in circles.
 - understanding: whether Stephen understood them: "good", "mixed" or "poor". It is worse for everything he wrote down or built on that they didn't mean, and for every fact they took out when he read it back.
-- problems: each problem the interview had, once per part it was in. kind is one of: "stalled" (an answer didn't come, or Stephen didn't move on), "circled" (he asked the same again, or went back over what was covered), "misunderstood" (he wrote down or built on what they didn't mean), "cut_short" (it ended before its parts were through). part is the part of the interview it was in, one of: ${interviewPhases.map((part) => `"${part}"`).join(", ")}. An empty list when it had none.
-- open: the parts of the record the interview left open, from this list: ${RECORD_FIELDS.map((field) => `"${field}" (${fieldWords[field]})`).join(", ")}. An empty list when it brought them all, and for a team lead's interview, which is about the team's work as a whole.
+- problems: each kind of problem the interview had, once, from: "stalled" (an answer didn't come, or Stephen didn't move on), "circled" (he asked the same again, or went back over what was covered), "misunderstood" (he wrote down or built on what they didn't mean), "cut_short" (it ended before its parts were through). An empty list when it had none.
 
 Answer with these fields only, each with one of the values given. Never quote the conversation, never name anyone or anything from it, and never add a field.`;
 

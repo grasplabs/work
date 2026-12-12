@@ -9275,10 +9275,6 @@ msgstr "Hoe we het merken"
 msgid "How will the company see that it is met?"
 msgstr "Hoe ziet het bedrijf dat het gehaald is?"
 
-#: src/interview/words.ts
-msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team. An automated check rates how the interviewer did its job, in fixed categories: Grasp sees those ratings only for your company as a whole, never what anyone said."
-msgstr "Hoe je het werk doet, wordt in je bedrijf gedeeld als hoe je team werkt, nooit als wat jij zei. Wat je ervan vindt, telt alleen anoniem mee: het wordt pas zichtbaar als vijf of meer mensen in het hele bedrijf hetzelfde zeggen, nooit met je naam of je team. Een automatische controle beoordeelt in vaste categorieën hoe de interviewer zijn werk deed: Grasp ziet die beoordelingen alleen voor je bedrijf als geheel, nooit wat iemand zei."
-
 #: src/interview/start.tsx
 msgid "How you work:"
 msgstr "Werkprocessen:"

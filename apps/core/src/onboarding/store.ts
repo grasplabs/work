@@ -4107,10 +4107,18 @@ export class Onboarding extends CoreObject {
       this.ctx.storage.transactionSync(() => {
         // Deleted, begun anew, withdrawn or edited meanwhile: kept for
         // none of it. Whatever stands now is due again, or not at all.
+        // Only this run's own claim goes: the change may have taken it
+        // already (`#forgetReview`), and a later run claimed it anew.
         if (this.#reviewMark(person) !== mark) {
           this.#db
             .delete(drawFailures)
-            .where(eq(drawFailures.item, item))
+            .where(
+              and(
+                eq(drawFailures.item, item),
+                eq(drawFailures.tries, tries),
+                eq(drawFailures.after, claimed)
+              )
+            )
             .run();
           return;
         }
