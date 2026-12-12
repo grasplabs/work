@@ -5,7 +5,6 @@ import type {
   OnboardingView,
 } from "@grasp-os/shared/onboarding";
 import type { Campaign } from "@grasp-os/shared/onboarding-campaign";
-import { Alert } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
@@ -36,6 +35,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { SettingsGroup } from "../settings/section.tsx";
@@ -63,26 +63,31 @@ import { interviewStyles as styles } from "./interviews.styles.ts";
 const teamsPlace = "interview-teams";
 const linksPlace = "interview-links";
 
-/** What holds Grasp's mail back: its day's limit, or mail stopped. */
-const MailHeldNotice = ({ held }: { held: MailHeld }) => {
+/**
+ * What holds Grasp's mail back, if anything: its day's limit, or mail
+ * stopped. Both stay rendered, so a close is forgotten once its cause is gone.
+ */
+const MailHeldNotices = ({ held }: { held: MailHeld | null }) => {
   const { t } = useLingui();
-  if (held.kind === "stopped") {
-    return (
-      <Alert variant="warning">
-        {t`Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this.`}
-      </Alert>
-    );
-  }
-  if (held.limit === null) {
-    return (
-      <Alert>{t`Today’s email limit is reached. The rest go out over the coming days.`}</Alert>
-    );
-  }
-  const limit = formatNumber(held.limit);
+  const limit =
+    held?.kind === "limit" && held.limit !== null
+      ? formatNumber(held.limit)
+      : undefined;
   return (
-    <Alert>
-      {t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out over the coming days.`}
-    </Alert>
+    <>
+      <PageBanner
+        cause="interviews-mail-stopped"
+        shows={held?.kind === "stopped"}
+        variant="warning"
+      >
+        {t`Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this.`}
+      </PageBanner>
+      <PageBanner cause="interviews-mail-limit" shows={held?.kind === "limit"}>
+        {limit === undefined
+          ? t`Today’s email limit is reached. The rest go out over the coming days.`
+          : t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out over the coming days.`}
+      </PageBanner>
+    </>
   );
 };
 
@@ -92,26 +97,28 @@ const Notices = ({ view }: { view: OnboardingView }) => {
   const { waiting } = view;
   return (
     <>
-      {view.mailHeld === null ? null : <MailHeldNotice held={view.mailHeld} />}
-      {view.paused ? (
-        <Alert variant="warning">
-          {t`Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again.`}
-        </Alert>
-      ) : null}
-      {view.agreed ? null : (
-        <Alert>
-          {t`Grasp is still putting the agreements in place. Your people’s links go out once that is done.`}
-        </Alert>
-      )}
-      {waiting > 0 ? (
-        <Alert variant="warning">
-          {plural(waiting, {
-            one: "# person waits for you to confirm the organization before their link can go out.",
-            other:
-              "# people wait for you to confirm the organization before their links can go out.",
-          })}
-        </Alert>
-      ) : null}
+      <MailHeldNotices held={view.mailHeld} />
+      <PageBanner
+        cause="interviews-paused"
+        shows={view.paused}
+        variant="warning"
+      >
+        {t`Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again.`}
+      </PageBanner>
+      <PageBanner cause="interviews-agreements" shows={!view.agreed}>
+        {t`Grasp is still putting the agreements in place. Your people’s links go out once that is done.`}
+      </PageBanner>
+      <PageBanner
+        cause="interviews-waiting"
+        shows={waiting > 0}
+        variant="warning"
+      >
+        {plural(waiting, {
+          one: "# person waits for you to confirm the organization before their link can go out.",
+          other:
+            "# people wait for you to confirm the organization before their links can go out.",
+        })}
+      </PageBanner>
     </>
   );
 };

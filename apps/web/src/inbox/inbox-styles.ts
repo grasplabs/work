@@ -1,4 +1,4 @@
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // The Inbox's room, for the page and for the page while it loads, so the
@@ -14,7 +14,7 @@ export const inboxStyles = stylex.create({
     flexBasis: 0,
     minHeight: 0,
   },
-  // The page's own column: its bar, then the list under it.
+  // The page's own column: the list and its report.
   column: {
     display: "flex",
     flexDirection: "column",
@@ -31,7 +31,7 @@ export const inboxStyles = stylex.create({
     minWidth: 0,
     minHeight: 0,
     overflowY: "auto",
-    paddingBlockStart: space["7"],
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
     paddingBlockEnd: space["24"],
     paddingInline: space["6"],
   },

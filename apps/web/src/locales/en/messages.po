@@ -2304,9 +2304,7 @@ msgid "Activity"
 msgstr "Activity"
 
 #: src/brain/activity-page.tsx
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the brain's log"
 msgid "Activity"
 msgstr "Activity"
@@ -2714,6 +2712,8 @@ msgstr "Agent for {person}"
 msgid "Agent not found"
 msgstr "Agent not found"
 
+#: src/agents/agent-overview.tsx
+#: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -2771,6 +2771,7 @@ msgctxt "inbox item kind"
 msgid "AI tool"
 msgstr "AI tool"
 
+#: src/brain/atlas-overlays.tsx
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All"
 msgstr "All"
@@ -2789,10 +2790,6 @@ msgstr "All"
 msgctxt "inbox filter, short"
 msgid "All"
 msgstr "All"
-
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "All ({total})"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
@@ -4022,7 +4019,6 @@ msgid "Bound to"
 msgstr "Bound to"
 
 #: src/apps/resource-bindings.tsx
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
@@ -9647,11 +9643,9 @@ msgstr "Interviewed"
 msgid "Interviewed: the {role}"
 msgstr "Interviewed: the {role}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
 #: src/brain/interviews-loading.tsx
-#: src/routes/_shell.brain.tsx
 msgid "Interviews"
 msgstr "Interviews"
 
@@ -13668,10 +13662,8 @@ msgstr "Operator"
 msgid "Opinions and feedback:"
 msgstr "Opinions and feedback:"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Opportunities"
@@ -16571,7 +16563,6 @@ msgstr "Setting up {name}…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
 msgid "Settings"
@@ -17398,10 +17389,8 @@ msgstr "Source"
 msgid "Sources"
 msgstr "Sources"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Sources"

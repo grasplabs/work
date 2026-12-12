@@ -1,7 +1,3 @@
-import {
-  AppShellPage,
-  AppShellPageSkeleton,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -37,8 +33,9 @@ import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreReach } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
+import { CalmPage, CalmSkeleton } from "./calm-page.tsx";
 import { InFrame } from "./in-frame.ts";
-import { SiteHeader } from "./site-header.tsx";
+import { PageCrumbs } from "./page-crumbs.tsx";
 import type { Crumb } from "./site-header.tsx";
 
 /**
@@ -165,35 +162,35 @@ const styles = stylex.create({
 // to copy and a way to try again; and skeletons while a slow read comes.
 // Where one stands for the whole page in the frame, it also offers the way
 // to Chat, so nobody is left on it with nowhere to go. Inside the frame
-// each keeps the site header, and with it the way to the sidebar on a
-// phone; outside it (core out of reach, a page such as sign-in) the state
-// fills the window on its own.
+// calm state pages omit the top bar while the frame keeps the floating
+// sidebar trigger on phones and collapsed desktop; outside it (core out
+// of reach, a page such as sign-in) the state fills the window on its
+// own.
 
-/** The page's place: in the frame's <main> under its header, or a window of its own. */
+/** The page's place: in the frame's <main> without a bar, or a window of its own. */
 const Place = ({
   crumbs,
   room = false,
   children,
 }: {
   crumbs: readonly Crumb[];
-  /** Whether it stands in the page's room in the card (AppShellPage), in the middle of that; a page that failed has the whole card. */
+  /** Whether it stands in the page's room in the card (CalmPage), in the middle of that; a page that failed has the whole card. */
   room?: boolean;
   children: ReactNode;
-}) =>
-  use(InFrame) ? (
-    <>
-      <SiteHeader crumbs={crumbs} />
-      {room ? (
-        <AppShellPage>
-          <div {...stylex.props(styles.inFrame)}>{children}</div>
-        </AppShellPage>
-      ) : (
-        <div {...stylex.props(styles.inFrame)}>{children}</div>
-      )}
-    </>
-  ) : (
-    <main {...stylex.props(styles.alone)}>{children}</main>
+}) => {
+  if (!use(InFrame)) {
+    return <main {...stylex.props(styles.alone)}>{children}</main>;
+  }
+  if (!room) {
+    return <div {...stylex.props(styles.inFrame)}>{children}</div>;
+  }
+  return (
+    <CalmPage>
+      {crumbs.length > 1 ? <PageCrumbs crumbs={crumbs.slice(0, -1)} /> : null}
+      <div {...stylex.props(styles.inFrame)}>{children}</div>
+    </CalmPage>
   );
+};
 
 /**
  * The level of a state's title: `h1` where it stands for the page, lower
@@ -722,18 +719,10 @@ export const LoadingLines = ({ lines = 3 }: { lines?: number }) => {
 };
 
 /**
- * What a page in the frame shows while a slow read comes: the header and
- * the pages' usual layout (a heading, a line under it, then its content)
- * as skeletons in the page's room (AppShellPageSkeleton). Each page under the shell whose
- * address alone decides what it reads names it as its `pendingComponent`.
- * Not the shell itself, so while it asks who is in again after core was
- * out of reach, what it showed stays; and not a page that reads again as
- * its search changes (a tab of Activity),
- * which keeps what it shows rather than turning back into a skeleton.
+ * What a page in the frame shows while a slow read comes: the pages' usual
+ * layout (a heading, a line under it, then its content) as skeletons in
+ * the page's room (`AppShellPageSkeleton`) calmly spaced below the corner
+ * controls. Each page under the shell whose address alone decides what it
+ * reads names it as its `pendingComponent`.
  */
-export const PageLoading = () => (
-  <>
-    <SiteHeader crumbs={[]} />
-    <AppShellPageSkeleton />
-  </>
-);
+export const PageLoading = () => <CalmSkeleton />;

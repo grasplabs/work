@@ -1,5 +1,4 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Sheet, SheetContent, SheetTitle } from "@grasp-os/ui/components/sheet";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
@@ -10,7 +9,8 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 
-import { SiteHeader } from "../frame/site-header.tsx";
+import { CalmPage } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import {
   PageSkeletonAppPage,
   PageSkeletonAppPanel,
@@ -38,14 +38,13 @@ export const IntegrationsSkeleton = () => {
   };
   return (
     <>
-      <SiteHeader crumbs={[{ label: t`Connectors` }]} />
-      <AppShellPage>
+      <CalmPage>
         <PageSkeletonIntegrations
           band={overview}
           label={t`Loading connectors`}
           runs={overview ? [{ tiles: 3, note: true }, 2, 4] : undefined}
         />
-      </AppShellPage>
+      </CalmPage>
       {app === undefined ? null : (
         <Sheet
           modal={false}
@@ -78,6 +77,14 @@ export const IntegrationsSkeleton = () => {
   );
 };
 
+const skeletonStyles = stylex.create({
+  crumbs: {
+    width: "100%",
+    maxWidth: "40rem",
+    marginInline: "auto",
+  },
+});
+
 /**
  * An app's own page, waiting, as its app page stands: one
  * account's row, and, for the organization's admins, whether it is offered.
@@ -87,17 +94,17 @@ export const IntegrationSkeleton = () => {
   const words = useAppIntegrationWords();
   const { identity } = useRouteContext({ from: "/_shell" });
   return (
-    <>
-      <SiteHeader crumbs={[{ label: t`Connectors`, to: "/connectors" }]} />
-      <AppShellPage>
-        <PageSkeletonAppPage
-          accounts={1}
-          connection={words.connection}
-          label={t`Loading the app`}
-          mayDo={words.mayDo}
-          offer={isAdmin(identity.role)}
-        />
-      </AppShellPage>
-    </>
+    <CalmPage>
+      <div {...stylex.props(skeletonStyles.crumbs)}>
+        <PageCrumbs crumbs={[{ label: t`Connectors`, to: "/connectors" }]} />
+      </div>
+      <PageSkeletonAppPage
+        accounts={1}
+        connection={words.connection}
+        label={t`Loading the app`}
+        mayDo={words.mayDo}
+        offer={isAdmin(identity.role)}
+      />
+    </CalmPage>
   );
 };

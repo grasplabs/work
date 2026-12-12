@@ -53,6 +53,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatZone } from "../format.ts";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { nextWakeAt, wakesOn } from "./agent-facts.tsx";
 import { DayPills } from "./day-pills.tsx";
 import { foldOf, mentionOf, withMentions } from "./instructions-read.ts";
@@ -780,6 +781,9 @@ export const AgentOverview = ({
   return (
     <div {...stylex.props(styles.page)}>
       <PageHeader
+        breadcrumb={
+          <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
+        }
         description={
           <StatusLine
             agent={agent}

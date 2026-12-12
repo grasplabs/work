@@ -1,9 +1,7 @@
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@grasp-os/ui/components/alert";
+import { AlertDescription, AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
+
+import { PageBanner } from "../frame/page-banner.tsx";
 
 // What the agents pages say first: agents don't answer anywhere yet. Every
 // chat and every Teams conversation runs as Grasp's own assistant (core's
@@ -17,12 +15,12 @@ import { useLingui } from "@lingui/react/macro";
 export const AgentsOff = () => {
   const { t } = useLingui();
   return (
-    <Alert appearance="banner" variant="info">
+    <PageBanner cause="agents-off" shows variant="info">
       <AlertTitle>{t`Agents don't answer yet`}</AlertTitle>
       <AlertDescription>
         {t`They don't answer in chats or Teams for now. You can still set them up and change them here.`}
       </AlertDescription>
-    </Alert>
+    </PageBanner>
   );
 };
 
@@ -33,10 +31,10 @@ export const AgentsOff = () => {
 export const AssistantSettingsNote = () => {
   const { t } = useLingui();
   return (
-    <Alert appearance="banner" variant="info">
+    <PageBanner cause="assistant-settings" shows variant="info">
       <AlertDescription>
         {t`What you set here is what Grasp's assistant may do in every chat and in Teams.`}
       </AlertDescription>
-    </Alert>
+    </PageBanner>
   );
 };

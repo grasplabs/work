@@ -1025,7 +1025,7 @@ const LiveData = ({ app }: { app: string }) => {
   const read = useAppRead(app, readTables);
   return (
     <div {...stylex.props(styles.column)}>
-      <Read read={read}>
+      <Read part="data" read={read}>
         {({ version, tables }) => (
           <AppData
             app={app}
