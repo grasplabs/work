@@ -13,7 +13,7 @@
  *                                                (CI runs it as
  *                                                `vp run check:definition-schemas`)
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { definitionSchema } from "@grasp-os/runtime/definition";
@@ -90,8 +90,9 @@ export const definitionSchemas = (): Record<string, string> => {
 
 const main = (): void => {
   const check = process.argv.includes("--check");
+  const expected = definitionSchemas();
   const stale: string[] = [];
-  for (const [name, text] of Object.entries(definitionSchemas())) {
+  for (const [name, text] of Object.entries(expected)) {
     const file = path.join(schemasDir, name);
     if (!check) {
       writeFileSync(file, text);
@@ -105,6 +106,29 @@ const main = (): void => {
     }
     if (committed !== text) {
       stale.push(name);
+    }
+  }
+  if (check) {
+    const expectedFiles = new Set(Object.keys(expected));
+    const extraSchemas = readdirSync(schemasDir)
+      .filter((entry) => !expectedFiles.has(entry))
+      .toSorted();
+    const publicDir = path.dirname(schemasDir);
+    const expectedPublic = new Set(["_headers", "schemas"]);
+    const extraPublic = readdirSync(publicDir)
+      .filter((entry) => !expectedPublic.has(entry))
+      .toSorted();
+    if (extraSchemas.length > 0) {
+      process.exitCode = 1;
+      console.error(
+        `Unexpected files in apps/schemas/public/schemas/: ${extraSchemas.join(", ")}.`
+      );
+    }
+    if (extraPublic.length > 0) {
+      process.exitCode = 1;
+      console.error(
+        `Unexpected entries in apps/schemas/public/: ${extraPublic.join(", ")}.`
+      );
     }
   }
   if (stale.length > 0) {

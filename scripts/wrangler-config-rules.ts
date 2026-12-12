@@ -230,20 +230,84 @@ const bindingKeys = [
   "version_metadata",
 ] as const;
 
+/** The only keys the static-only schemas Worker may set in each stage. */
+const schemasAllowedKeys: Record<Stage, ReadonlySet<string>> = {
+  production: new Set([
+    "$schema",
+    "name",
+    "compatibility_date",
+    "workers_dev",
+    "preview_urls",
+    "routes",
+    "assets",
+    "observability",
+    "env",
+  ]),
+  staging: new Set([
+    "name",
+    "workers_dev",
+    "preview_urls",
+    "routes",
+    "observability",
+  ]),
+};
+
+/** The only keys `assets` on the schemas Worker may set. */
+const schemasAllowedAssetKeys = new Set([
+  "directory",
+  "html_handling",
+  "not_found_handling",
+]);
+
 /** What the schemas Worker configures beyond serving static assets alone. */
-const schemasStaticOnlyErrors = (where: string, config: unknown): string[] => [
-  ...(field(config, "main") === undefined
-    ? []
-    : [`${where}: schemas serves static files alone; remove main.`]),
-  ...(field(field(config, "assets"), "binding") === undefined
-    ? []
-    : [`${where}: schemas serves static files alone; remove assets.binding.`]),
-  ...bindingKeys.flatMap((key) =>
-    key !== "assets" && field(config, key) !== undefined
-      ? [`${where}: schemas serves static files alone; remove ${key}.`]
-      : []
-  ),
-];
+const schemasStaticOnlyErrors = (
+  where: string,
+  stage: Stage,
+  config: unknown
+): string[] => {
+  if (typeof config !== "object" || config === null) {
+    return [];
+  }
+  const allowed = schemasAllowedKeys[stage];
+  const errors: string[] = [];
+  for (const key of Object.keys(config)) {
+    if (!allowed.has(key)) {
+      errors.push(
+        `${where}: schemas serves static files alone; remove ${key}.`
+      );
+    }
+  }
+  if (stage === "production") {
+    const assets = field(config, "assets");
+    if (typeof assets !== "object" || assets === null) {
+      errors.push(`${where}: schemas must configure static assets.`);
+    } else {
+      for (const key of Object.keys(assets)) {
+        if (!schemasAllowedAssetKeys.has(key)) {
+          errors.push(
+            `${where}: schemas serves static files alone; remove assets.${key}.`
+          );
+        }
+      }
+      if (field(assets, "directory") !== "./public") {
+        errors.push(
+          `${where}: assets.directory is ${String(field(assets, "directory"))}, not ./public.`
+        );
+      }
+      if (field(assets, "html_handling") !== "none") {
+        errors.push(
+          `${where}: assets.html_handling is ${String(field(assets, "html_handling"))}, not none.`
+        );
+      }
+      if (field(assets, "not_found_handling") !== "none") {
+        errors.push(
+          `${where}: assets.not_found_handling is ${String(field(assets, "not_found_handling"))}, not none.`
+        );
+      }
+    }
+  }
+  return errors;
+};
 
 /** `config`'s names that aren't what @grasp-os/shared/names gives `worker` in `stage`. */
 const stageNameErrors = (
@@ -264,7 +328,7 @@ const stageNameErrors = (
   // serve static files and run no code. Hold the schemas to that: no
   // `main`, no `assets.binding`, and no binding of any other kind.
   if (worker === "schemas") {
-    errors.push(...schemasStaticOnlyErrors(where, config));
+    errors.push(...schemasStaticOnlyErrors(where, stage, config));
   } else if (worker !== "admin") {
     expect("vars.STAGE", field(field(config, "vars"), "STAGE"), stage);
   }

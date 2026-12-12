@@ -352,15 +352,20 @@ const naming = (production: string, staging: string) =>
 
 const schemasFile = "apps/schemas/wrangler.jsonc";
 /** A schemas config in both stages, with `staging` merged over staging's. */
-const schemas = (staging: object = {}) =>
+const schemas = (staging: object = {}, production: object = {}) =>
   JSON.stringify({
     name: "grasp-schemas",
     workers_dev: false,
-    assets: { directory: "./public" },
+    assets: {
+      directory: "./public",
+      html_handling: "none",
+      not_found_handling: "none",
+    },
     observability: tracing(0.1),
     routes: [
       { pattern: "joingrasp.app/schemas/*", zone_name: "joingrasp.app" },
     ],
+    ...production,
     env: {
       staging: {
         name: "grasp-schemas-staging",
@@ -507,11 +512,24 @@ describe("platform names", () => {
       ),
       withCodeAndBinding: platformNameErrors(
         schemasFile,
-        schemas({
-          main: "src/index.ts",
-          assets: { directory: "./public", binding: "ASSETS" },
-          kv_namespaces: [{ binding: "KV", id: "1" }],
-        })
+        schemas(
+          {
+            main: "src/index.ts",
+            assets: { directory: "./public", binding: "ASSETS" },
+            kv_namespaces: [{ binding: "KV", id: "1" }],
+          },
+          {
+            build: { command: "echo hi" },
+            vars: { EXTRA: "1" },
+            ai_search: [{ binding: "SEARCH", name: "idx" }],
+            assets: {
+              directory: "./other",
+              binding: "ASSETS",
+              html_handling: "auto-trailing-slash",
+              not_found_handling: "single-page-application",
+            },
+          }
+        )
       ),
     }).toStrictEqual({
       accepted: [],
@@ -522,8 +540,15 @@ describe("platform names", () => {
         `${schemasFile} (env staging): routes is staging.joingrasp.app/* zone joingrasp.app, not staging.joingrasp.app/schemas/* zone joingrasp.app.`,
       ],
       withCodeAndBinding: [
+        `${schemasFile}: schemas serves static files alone; remove build.`,
+        `${schemasFile}: schemas serves static files alone; remove vars.`,
+        `${schemasFile}: schemas serves static files alone; remove ai_search.`,
+        `${schemasFile}: schemas serves static files alone; remove assets.binding.`,
+        `${schemasFile}: assets.directory is ./other, not ./public.`,
+        `${schemasFile}: assets.html_handling is auto-trailing-slash, not none.`,
+        `${schemasFile}: assets.not_found_handling is single-page-application, not none.`,
         `${schemasFile} (env staging): schemas serves static files alone; remove main.`,
-        `${schemasFile} (env staging): schemas serves static files alone; remove assets.binding.`,
+        `${schemasFile} (env staging): schemas serves static files alone; remove assets.`,
         `${schemasFile} (env staging): schemas serves static files alone; remove kv_namespaces.`,
       ],
     });
