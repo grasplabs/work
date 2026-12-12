@@ -290,10 +290,6 @@ msgstr "{column} takes {kind}"
 msgid "{column}, row {number}"
 msgstr "{column}, row {number}"
 
-#: src/inbox/report-view.tsx
-msgid "{company} · Week {number} of {weeks} · {from} to {to}"
-msgstr "{company} · Week {number} of {weeks} · {from} to {to}"
-
 #: src/interview/start.tsx
 msgid "{company} asks everyone for a conversation with {who}, our AI interviewer ({minutes} min at most)."
 msgstr "{company} asks everyone for a conversation with {who}, our AI interviewer ({minutes} min at most)."
@@ -1503,10 +1499,6 @@ msgstr "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgid "{shown} entries or more"
 msgstr "{shown} entries or more"
 
-#: src/inbox/report-viewer.tsx
-msgid "{shown} of {count}"
-msgstr "{shown} of {count}"
-
 #: src/workflows/workflow-section.tsx
 msgid "{shown} runs or more"
 msgstr "{shown} runs or more"
@@ -1687,25 +1679,13 @@ msgstr "{total, plural, one {{allowed} of # tool allowed} other {{allowed} of # 
 msgid "{total, plural, one {{passed} of # test passed} other {{passed} of # tests passed}}"
 msgstr "{total, plural, one {{passed} of # test passed} other {{passed} of # tests passed}}"
 
-#: src/inbox/report-view.tsx
-msgid "{total, plural, one {{percent} of this week's # run needed nobody.} other {{percent} of this week's # runs needed nobody.}}"
-msgstr "{total, plural, one {{percent} of this week's # run needed nobody.} other {{percent} of this week's # runs needed nobody.}}"
-
 #: src/settings/interviews.tsx
 msgid "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
 msgstr "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
 
-#: src/inbox/report-view.tsx
-msgid "{total, plural, one {# run from {from} to {to}.} other {# runs from {from} to {to}.}}"
-msgstr "{total, plural, one {# run from {from} to {to}.} other {# runs from {from} to {to}.}}"
-
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {Ran # test} other {Ran # tests}}"
-
-#: src/inbox/report-view.tsx
-msgid "{total, plural, one {Where this week's # run went.} other {Where this week's # runs went.}}"
-msgstr "{total, plural, one {Where this week's # run went.} other {Where this week's # runs went.}}"
 
 #: src/settings/ai-spend.tsx
 msgid "{total} so far this month."
@@ -4930,10 +4910,6 @@ msgstr "Close"
 msgid "Close {name}"
 msgstr "Close {name}"
 
-#: src/inbox/report-viewer.tsx
-msgid "Close find"
-msgstr "Close find"
-
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Close it"
@@ -4969,7 +4945,6 @@ msgstr "Closing the books and producing the numbers leadership looks at."
 
 #: src/brain/sources-page.tsx
 #: src/guest-sign-in.tsx
-#: src/inbox/report-viewer.tsx
 msgid "Code"
 msgstr "Code"
 
@@ -4981,10 +4956,6 @@ msgstr "Code"
 #: src/apps/app-code.tsx
 msgid "Code of {file}"
 msgstr "Code of {file}"
-
-#: src/inbox/report-viewer.tsx
-msgid "Code of {name}"
-msgstr "Code of {name}"
 
 #: src/settings/interviews-loading.tsx
 msgid "Colleagues talked"
@@ -5049,10 +5020,6 @@ msgstr "Company instructions"
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Complaint"
-
-#: src/inbox/report-view.tsx
-msgid "Completed"
-msgstr "Completed"
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -6665,7 +6632,6 @@ msgctxt "download a file"
 msgid "Download"
 msgstr "Download"
 
-#: src/inbox/report-viewer.tsx
 #: src/workflows/run-files.tsx
 msgid "Download {name}"
 msgstr "Download {name}"
@@ -7677,7 +7643,6 @@ msgid "failed"
 msgstr "failed"
 
 #: src/chat/answer-steps.tsx
-#: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
@@ -7883,10 +7848,6 @@ msgstr "Find a record by its ID"
 msgid "Find every invoice more than 14 days past its due date."
 msgstr "Find every invoice more than 14 days past its due date."
 
-#: src/inbox/report-viewer.tsx
-msgid "Find in the file"
-msgstr "Find in the file"
-
 #: src/agents/agent-templates.ts
 msgid "Find leads with no contact in the last 7 days."
 msgstr "Find leads with no contact in the last 7 days."
@@ -7950,10 +7911,6 @@ msgstr "First your work as a whole, then we zoom in on one part of it. In a sent
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
-
-#: src/inbox/report-viewer.tsx
-msgid "Fit"
-msgstr "Fit"
 
 #: src/brain/atlas-overlays.tsx
 msgid "Fit and center"
@@ -10315,10 +10272,6 @@ msgstr "Keep track of the yearly compliance checks: who does each one, by when, 
 msgid "Keeps"
 msgstr "Keeps"
 
-#: src/inbox/report-view.tsx
-msgid "Keeps failing"
-msgstr "Keeps failing"
-
 #: src/apps/data-model-changes.tsx
 msgid "Keeps the records of {table}, though nothing reads them any more."
 msgstr "Keeps the records of {table}, though nothing reads them any more."
@@ -10372,10 +10325,6 @@ msgstr "Key …{last}"
 #: src/settings/ai-providers.tsx
 msgid "Key …{last} · {region}"
 msgstr "Key …{last} · {region}"
-
-#: src/inbox/report-viewer.tsx
-msgid "Keyboard shortcuts"
-msgstr "Keyboard shortcuts"
 
 #: src/apps/resource-bindings.tsx
 #: src/brain/memories-page.tsx
@@ -10893,10 +10842,6 @@ msgstr "Loading more chats"
 msgid "Loading the app"
 msgstr "Loading the app"
 
-#: src/inbox/report-viewer.tsx
-msgid "Loading the code"
-msgstr "Loading the code"
-
 #: src/frame/ui-words.tsx
 msgid "Loading the conversation"
 msgstr "Loading the conversation"
@@ -10904,10 +10849,6 @@ msgstr "Loading the conversation"
 #: src/frame/ui-words.tsx
 msgid "Loading the page"
 msgstr "Loading the page"
-
-#: src/inbox/report-row.tsx
-msgid "Loading the report"
-msgstr "Loading the report"
 
 #: src/frame/ui-words.tsx
 msgid "Loading the sound"
@@ -11365,10 +11306,6 @@ msgstr "Model"
 msgid "Model call"
 msgstr "Model call"
 
-#: src/inbox/report-view.tsx
-msgid "Model cost"
-msgstr "Model cost"
-
 #: src/settings/ai-providers.tsx
 msgid "Model for small tasks"
 msgstr "Model for small tasks"
@@ -11414,7 +11351,6 @@ msgid "Moon"
 msgstr "Moon"
 
 #: src/apps/app-workspace.tsx
-#: src/inbox/report-viewer.tsx
 msgid "More"
 msgstr "More"
 
@@ -11861,10 +11797,6 @@ msgctxt "what starts a workflow next"
 msgid "Next"
 msgstr "Next"
 
-#: src/inbox/report-viewer.tsx
-msgid "Next match"
-msgstr "Next match"
-
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Next month"
@@ -11876,10 +11808,6 @@ msgstr "Next page"
 #: src/interview/words.ts
 msgid "Next person"
 msgstr "Next person"
-
-#: src/inbox/report-row.tsx
-msgid "Next report {inDays, plural, one {tomorrow} other {in # days}}"
-msgstr "Next report {inDays, plural, one {tomorrow} other {in # days}}"
 
 #: src/agents/agent-overview.tsx
 msgid "Next run {when}"
@@ -12144,7 +12072,6 @@ msgid "No longer offered"
 msgstr "No longer offered"
 
 #: src/frame/ui-words.tsx
-#: src/inbox/report-viewer.tsx
 msgid "No matches"
 msgstr "No matches"
 
@@ -13134,10 +13061,6 @@ msgstr "Offered on {since}"
 #: src/agents/agent-share.tsx
 msgid "Offered to the company"
 msgstr "Offered to the company"
-
-#: src/inbox/report-view.tsx
-msgid "Often corrected"
-msgstr "Often corrected"
 
 #: src/interview/rating.tsx
 msgid "Okay"
@@ -14392,21 +14315,12 @@ msgid "Presses \"{words}\""
 msgstr "Presses \"{words}\""
 
 #: src/apps/preview-controls.tsx
-#: src/inbox/report-viewer.tsx
 msgid "Preview"
 msgstr "Preview"
-
-#: src/inbox/report-viewer.tsx
-msgid "Preview of {name}"
-msgstr "Preview of {name}"
 
 #: src/chat/backdrop/preview.tsx
 msgid "Preview of your chat background"
 msgstr "Preview of your chat background"
-
-#: src/inbox/report-viewer.tsx
-msgid "Preview or code"
-msgstr "Preview or code"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -14433,10 +14347,6 @@ msgstr "Previous"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Previous hash"
-
-#: src/inbox/report-viewer.tsx
-msgid "Previous match"
-msgstr "Previous match"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -15314,10 +15224,6 @@ msgstr "Replaced a request for packages"
 msgid "Replaced an AI provider's key"
 msgstr "Replaced an AI provider's key"
 
-#: src/inbox/report-row.tsx
-msgid "Report · {day}"
-msgstr "Report · {day}"
-
 #: src/activity/audit-event.tsx
 msgid "Request"
 msgstr "Request"
@@ -15790,7 +15696,6 @@ msgstr "Running now"
 msgid "runs"
 msgstr "runs"
 
-#: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.index.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/resource-runs.tsx
@@ -15814,10 +15719,6 @@ msgctxt "a workflow's builder view"
 msgid "Runs and tests"
 msgstr "Runs and tests"
 
-#: src/inbox/report-view.tsx
-msgid "Runs by workflow"
-msgstr "Runs by workflow"
-
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Runs on its own"
@@ -15829,10 +15730,6 @@ msgstr "Runs only when someone asks it to."
 #: src/agents/agent-overview.tsx
 msgid "Runs only when you ask it to."
 msgstr "Runs only when you ask it to."
-
-#: src/inbox/report-view.tsx
-msgid "Runs per day"
-msgstr "Runs per day"
 
 #: src/workflows/kept-state.tsx
 msgid "Runs that start after this read nothing kept. Runs already going keep what they read. This can't be undone."
@@ -15972,10 +15869,6 @@ msgstr "Save access"
 #: src/apps/blueprints.tsx
 msgid "Save as blueprint"
 msgstr "Save as blueprint"
-
-#: src/inbox/report-row.tsx
-msgid "Save as PDF"
-msgstr "Save as PDF"
 
 #: src/settings/team-members-dialog.tsx
 msgid "Save changes"
@@ -16855,17 +16748,9 @@ msgstr "Show password"
 msgid "Show the choices"
 msgstr "Show the choices"
 
-#: src/inbox/report-viewer.tsx
-msgid "Show the code"
-msgstr "Show the code"
-
 #: src/settings/event-source-activity.tsx
 msgid "Show the contents of {type}"
 msgstr "Show the contents of {type}"
-
-#: src/inbox/report-viewer.tsx
-msgid "Show the preview"
-msgstr "Show the preview"
 
 #: src/settings/time-zone-field.tsx
 msgid "Show the time zones"
@@ -16874,10 +16759,6 @@ msgstr "Show the time zones"
 #: src/brain/sources-page.tsx
 msgid "Show the whole text"
 msgstr "Show the whole text"
-
-#: src/inbox/report-viewer.tsx
-msgid "Show these shortcuts"
-msgstr "Show these shortcuts"
 
 #: src/settings/event-source-activity.tsx
 msgid "Show what {name} received"
@@ -17008,10 +16889,6 @@ msgstr "Sign-in took too long or was started in another browser. Sign in again."
 #: src/sign-in-errors.ts
 msgid "Sign-in was cancelled or turned down. Sign in again, or ask an admin if it keeps happening."
 msgstr "Sign-in was cancelled or turned down. Sign in again, or ask an admin if it keeps happening."
-
-#: src/inbox/report-view.tsx
-msgid "Signals"
-msgstr "Signals"
 
 #: src/activity/audit-words.ts
 msgid "Signed a connection in again with its login"
@@ -17880,10 +17757,6 @@ msgstr "Swarm"
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
 msgstr "Switch back to voice"
-
-#: src/inbox/report-viewer.tsx
-msgid "Switch between preview and code"
-msgstr "Switch between preview and code"
 
 #: src/interview/guide.tsx
 msgid "Switch languages anytime."
@@ -19179,10 +19052,6 @@ msgstr "The voice is busy. Try again in a moment."
 msgid "The webhook's secret"
 msgstr "The webhook's secret"
 
-#: src/inbox/report-view.tsx
-msgid "The week's figures"
-msgstr "The week's figures"
-
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
 msgstr "the whole connection"
@@ -19821,10 +19690,6 @@ msgstr "This correction was already saved in a different form. Make the correcti
 #: src/export/export-menu.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
-
-#: src/inbox/report-view.tsx
-msgid "This couldn't be read when the report was made."
-msgstr "This couldn't be read when the report was made."
 
 #: src/error-words.ts
 msgid "This data can't be deleted while an App still uses it."
@@ -21657,10 +21522,6 @@ msgctxt "status of a workflow run"
 msgid "Waiting for a decision"
 msgstr "Waiting for a decision"
 
-#: src/inbox/report-view.tsx
-msgid "Waiting for a person"
-msgstr "Waiting for a person"
-
 #: src/apps/app-webhooks.tsx
 #: src/brain/skills-page.tsx
 #: src/connections/app-of.tsx
@@ -21894,21 +21755,9 @@ msgctxt "an app's settings section"
 msgid "Webhooks"
 msgstr "Webhooks"
 
-#: src/inbox/report-view.tsx
-msgid "Week {number} of {weeks}"
-msgstr "Week {number} of {weeks}"
-
 #: src/brain/brain-article/kern.tsx
 msgid "week {week}"
 msgstr "week {week}"
-
-#: src/inbox/report-row.tsx
-msgid "Week {week}"
-msgstr "Week {week}"
-
-#: src/inbox/report-row.tsx
-msgid "Week {week} so far"
-msgstr "Week {week} so far"
 
 #: src/agents/agent-templates.ts
 msgid "Week in review"
@@ -21979,10 +21828,6 @@ msgstr "What changes"
 msgid "What chat, agents and workflows run on"
 msgstr "What chat, agents and workflows run on"
 
-#: src/inbox/report-view.tsx
-msgid "What could be better"
-msgstr "What could be better"
-
 #: src/chat/chat-start.tsx
 msgid "What do you want to get done?"
 msgstr "What do you want to get done?"
@@ -22028,10 +21873,6 @@ msgstr "What Grasp may do"
 #: src/connections/permissions/action-list.tsx
 msgid "What Grasp may do: {name}"
 msgstr "What Grasp may do: {name}"
-
-#: src/inbox/report-view.tsx
-msgid "What Grasp noticed could be better, by kind."
-msgstr "What Grasp noticed could be better, by kind."
 
 #: src/workflows/run-page.tsx
 msgid "What happened to this run"
@@ -22169,10 +22010,6 @@ msgstr "What people across the company say"
 #: src/workflows/workflow-settings.tsx
 msgid "What people see instead of {name}."
 msgstr "What people see instead of {name}."
-
-#: src/inbox/report-view.tsx
-msgid "What ran"
-msgstr "What ran"
 
 #: src/agents/new-agent.tsx
 msgid "What shape should it take?"
@@ -22824,10 +22661,6 @@ msgstr "Within the hour of the step before"
 msgid "Without a name"
 msgstr "Without a name"
 
-#: src/inbox/report-view.tsx
-msgid "Without a person"
-msgstr "Without a person"
-
 #: src/activity/audit-words.ts
 msgid "Woke a waiting run whose wake hadn't got through"
 msgstr "Woke a waiting run whose wake hadn't got through"
@@ -22906,7 +22739,6 @@ msgstr "Workflow run details"
 #: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
-#: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
@@ -23698,10 +23530,6 @@ msgstr "Your question"
 msgid "Your quote template, perhaps?"
 msgstr "Your quote template, perhaps?"
 
-#: src/inbox/report-row.tsx
-msgid "Your report on week {week} is ready"
-msgstr "Your report on week {week} is ready"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "Your role"
 msgstr "Your role"
@@ -23808,10 +23636,6 @@ msgstr "Your version runs on test data that only its builders see. What your tea
 msgid "Your voice isn’t saved, only the text."
 msgstr "Your voice isn’t saved, only the text."
 
-#: src/inbox/report-row.tsx
-msgid "Your weekly report"
-msgstr "Your weekly report"
-
 #: src/agents/agents-overview.tsx
 msgid "Yours"
 msgstr "Yours"
@@ -23827,21 +23651,15 @@ msgstr "Zoom {percent}%"
 
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
-#: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom in"
 msgstr "Zoom in"
 
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
-#: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom out"
 msgstr "Zoom out"
-
-#: src/inbox/report-viewer.tsx
-msgid "Zoom to fit"
-msgstr "Zoom to fit"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
