@@ -820,7 +820,9 @@ describe("outbox", () => {
     const consumer: OutboxConsumer = async (entry) => {
       taken.push(entry);
       if (entry.attempts === 0) {
-        throw new UnconfirmedDeliveryError("Receipt unavailable");
+        throw new UnconfirmedDeliveryError("Receipt unavailable", {
+          pendingRefusal: "workflow.start_denied",
+        });
       }
       return await Promise.resolve("delivered");
     };
@@ -838,6 +840,7 @@ describe("outbox", () => {
       intent,
       attempts: 1,
       maxAttempts: 1,
+      pendingRefusal: "workflow.start_denied",
     });
     const [entry] = await rowsOf(store, "sdk_change_outbox");
     expect(entry?.settled_at).not.toBeNull();

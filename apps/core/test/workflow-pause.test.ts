@@ -150,6 +150,21 @@ describe("a paused workflow", { timeout: 120_000 }, () => {
       admitWorkflowStart(env, decided.authorization)
     );
     const whilePaused = await outcome(startBy(workflow.user, workflow.id));
+    const request = async (expected: number, who: string | number) =>
+      await outcome(
+        startWorkflow(
+          env,
+          { type: "person", person: workflow.user },
+          workflow.id,
+          {
+            expected,
+            args: { who },
+            key: `key-${unique()}`,
+          }
+        )
+      );
+    await expect(request(2, "Ada")).resolves.toBe("workflow.version_not_live");
+    await expect(request(1, 42)).resolves.toBe("workflow.paused");
     const resumed = await resumeWorkflow(env, owner, workflow.id);
     const afterResume = await outcome(startBy(workflow.user, workflow.id));
     const events = await allEvents();
@@ -158,7 +173,10 @@ describe("a paused workflow", { timeout: 120_000 }, () => {
         ({ target, action }) =>
           target?.id === workflow.id && action === "workflow.start.refused"
       )
-      .map(({ detail }) => detail.reason);
+      .map(({ detail }) => ({
+        reason: detail.reason,
+        inputHash: detail.inputHash,
+      }));
 
     const pauseEvents = await pauseEventsOf(workflow.id);
 
@@ -179,7 +197,21 @@ describe("a paused workflow", { timeout: 120_000 }, () => {
       whilePaused: "workflow.paused",
       resumed: false,
       afterResume: "ok",
-      refusals: ["workflow.start_denied", "workflow.paused"],
+      refusals: [
+        {
+          reason: "workflow.start_denied",
+          inputHash: decided.authorization.inputHash,
+        },
+        {
+          reason: "workflow.paused",
+          inputHash: decided.authorization.inputHash,
+        },
+        {
+          reason: "workflow.version_not_live",
+          inputHash: decided.authorization.inputHash,
+        },
+        { reason: "workflow.paused", inputHash: null },
+      ],
       audited: [
         {
           action: "workflow.paused",

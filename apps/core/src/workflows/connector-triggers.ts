@@ -334,7 +334,19 @@ const turnOf = async (
     eq(triggerHourSlots.eventKey, same),
     gt(triggerHourSlots.takenAt, hourStart)
   );
-  const [, receipts, , audited, holds, places] = await db.batch([
+  const eligible = sql`NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
+      WHERE ${holdOf(taker, same)}
+        AND (${connectorTriggerHolds.settled} IS NOT NULL
+          OR ${connectorTriggerHolds.heldSince} <= ${now - maxHeldMs}))`;
+  // Read the hold before the upsert so a capacity hold earns one audit
+  // even without a slot. Fresh traffic beyond the limit earns none.
+  const paused = sql`EXISTS (
+    SELECT 1 FROM ${workflowResourceLifecycles}
+    WHERE ${workflowResourceLifecycles.workflowResourceId} = ${taker.workflowId}
+      AND ${workflowResourceLifecycles.pausedAt} IS NOT NULL)
+    AND ${arrival.also ?? sql`1`}
+    AND ${eligible}`;
+  const [, receipts, audited, , holds, places] = await db.batch([
     insertWhere(
       db,
       triggerHourSlots,
@@ -344,10 +356,7 @@ const turnOf = async (
               AND ${triggerHourSlots.takenAt} > ${hourStart.getTime()}) < ${triggeredRunsPerHour}
             AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
               WHERE ${receiptOf(taker, key)})
-            AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
-              WHERE ${holdOf(taker, same)}
-                AND (${connectorTriggerHolds.settled} IS NOT NULL
-                  OR ${connectorTriggerHolds.heldSince} <= ${now - maxHeldMs}))`
+            AND ${eligible}`
     ).onConflictDoUpdate({
       target: [triggerHourSlots.triggerId, triggerHourSlots.eventKey],
       set: { takenAt: new Date(now) },
@@ -359,19 +368,6 @@ const turnOf = async (
       .from(workflowStartReceipts)
       .where(receiptOf(taker, key))
       .limit(1),
-    // Observe and settle a pause in the same transaction, even at capacity.
-    // A rotated webhook secret must still allow a correctly signed retry.
-    settlement(
-      db,
-      taker,
-      arrival,
-      "refused",
-      sql`EXISTS (
-      SELECT 1 FROM ${workflowResourceLifecycles}
-      WHERE ${workflowResourceLifecycles.workflowResourceId} = ${taker.workflowId}
-        AND ${workflowResourceLifecycles.pausedAt} IS NOT NULL)
-      AND ${arrival.also ?? sql`1`}`
-    ),
     outboxedWhere(
       db,
       {
@@ -380,8 +376,12 @@ const turnOf = async (
         target: { type: "trigger", id: taker.id },
         detail: { ...arrival.audited.detail, code: "workflow.paused" },
       },
-      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${triggerHourSlots} WHERE ${place})`
+      sql`${paused} AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+        WHERE ${receiptOf(taker, key)})
+        AND (EXISTS (SELECT 1 FROM ${triggerHourSlots} WHERE ${place})
+          OR EXISTS (SELECT 1 FROM ${connectorTriggerHolds} WHERE ${holdOf(taker, same)}))`
     ),
+    settlement(db, taker, arrival, "refused", paused),
     db
       .select({
         heldSince: connectorTriggerHolds.heldSince,
@@ -531,10 +531,12 @@ const settle = async (
   arrival: Arrival,
   settled: "dropped" | "refused",
   detail: Record<string, string | number>
-): Promise<"gone"> => {
+): Promise<"gone" | "stale"> => {
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    settlement(db, taker, arrival, settled, sql`1`),
+  // Only an answered delivery can be signed again after rotation.
+  const valid = arrival.answered === true ? arrival.also : undefined;
+  const [written] = await auditedBatch(env, db, [
+    settlement(db, taker, arrival, settled, valid ?? sql`1`),
     outboxedIfChanged(db, {
       actor: { type: "system" },
       action:
@@ -545,6 +547,14 @@ const settle = async (
       detail: { ...arrival.audited.detail, ...detail },
     }),
   ]);
+  if (valid !== undefined && written.meta.changes === 0) {
+    const current = await db.get<{ valid: number }>(
+      sql`SELECT ${valid} AS valid`
+    );
+    if (current.valid === 0) {
+      return "stale";
+    }
+  }
   return "gone";
 };
 
@@ -715,12 +725,13 @@ export const startOnce = async (
       {
         type: "trigger",
         triggerId: triggerIdSchema.parse(taker.id),
+        pending: unsettled(taker, same),
         ...(cause === undefined ? {} : { cause }),
       },
       taker.workflowId,
       { args: arrival.input, key },
       // Read again as it is admitted: what else it needs.
-      and(arrival.also, unsettled(taker, same)),
+      arrival.also,
       {
         ...arrival.noted,
         ...(cause === undefined ? {} : { emittingRun: cause.runId }),

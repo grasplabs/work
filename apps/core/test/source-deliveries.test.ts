@@ -693,6 +693,28 @@ describe("an event source", () => {
     });
   });
 
+  it("allows a newly signed retry when rotation and pause precede refusal", async () => {
+    const { admin, source, secret, token } = await newSource();
+    const { builder, workflow, trigger } = await triggerOn(source.id);
+    let rotated = "";
+    const rotating = racedAt(admitting, async () => {
+      ({ secret: rotated } =
+        await admin.api.workflowResources.sources.rotateSecret(source.id));
+      await builder.api.workflowResources.pause(workflow);
+    });
+    const id = "msg_paused_rotation";
+    const raced = await send(token, secret, eventOf(), {
+      id,
+      coreEnv: rotating,
+    });
+    await builder.api.workflowResources.resume(workflow);
+    const retry = await send(token, rotated, eventOf(), { id });
+    expect([raced.status, retry.status]).toStrictEqual([401, 202]);
+    await expect(runInputsOf(trigger.id)).resolves.toStrictEqual([
+      { invoice: "INV-1", amount: 120 },
+    ]);
+  });
+
   it("starts nothing for a delivery whose secret is rotated as it is admitted, and takes it again signed with the new one", async () => {
     const { admin, source, secret, token } = await newSource();
     const { trigger } = await triggerOn(source.id);

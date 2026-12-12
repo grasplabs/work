@@ -4818,6 +4818,7 @@ export class StoreHost {
         kind: outbox.kind,
         intent: outbox.intent,
         attempts: outbox.attempts,
+        pendingRefusal: outbox.undeliverable,
       })
       .get();
     if (leased === undefined) {
@@ -4856,7 +4857,13 @@ export class StoreHost {
         ? { failed: new Error("Nothing takes this kind of entry") }
         : await handOver(
             consumer,
-            { id, intent, attempts, maxAttempts },
+            {
+              id,
+              intent,
+              attempts,
+              maxAttempts,
+              pendingRefusal: leased.pendingRefusal ?? undefined,
+            },
             timeoutMs
           );
     const held = and(
@@ -4900,7 +4907,15 @@ export class StoreHost {
                   ? "outbox.no_consumer"
                   : "outbox.attempts_exhausted",
             }
-          : { attempts: failed, nextAttemptAt: handedAt + backoffMs(failed) }
+          : {
+              attempts: failed,
+              nextAttemptAt: handedAt + backoffMs(failed),
+              // Provisional until settledAt is set. A receipt clears it.
+              undeliverable:
+                result.failed instanceof UnconfirmedDeliveryError
+                  ? (result.failed.pendingRefusal ?? leased.pendingRefusal)
+                  : leased.pendingRefusal,
+            }
       )
       .where(held)
       .run();

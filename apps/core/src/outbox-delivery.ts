@@ -19,6 +19,8 @@ export interface OutboxEntry {
   attempts: number;
   /** After this many failures, only reconcile an uncertain outcome. */
   maxAttempts?: number;
+  /** A refusal awaiting confirmation that no earlier attempt committed. */
+  pendingRefusal?: string | undefined;
   /** Aborted once the hand-over's time is up. */
   signal: AbortSignal;
 }
@@ -109,6 +111,15 @@ export const backoffMs = (attempts: number): number =>
 /** A failed read cannot establish whether the effect already committed. */
 export class UnconfirmedDeliveryError extends Error {
   override name = "UnconfirmedDeliveryError";
+  readonly pendingRefusal: string | undefined;
+
+  constructor(
+    message: string,
+    options?: ErrorOptions & { pendingRefusal?: string | undefined }
+  ) {
+    super(message, options);
+    this.pendingRefusal = options?.pendingRefusal;
+  }
 }
 
 /** What a hand-over came to. */

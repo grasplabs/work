@@ -2311,6 +2311,47 @@ describe("what a start rechecks, and records", () => {
     }
   );
 
+  it("repairs a final refusal with its reason when the receipt read fails", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
+    await revokePermission(env, fx.admin, fx.permissionId);
+    const db = new Proxy(env.DB, {
+      get: (target, property): unknown => {
+        if (property === "prepare") {
+          return (statement: string) => {
+            if (/from "workflow_start_receipts"/iu.test(statement)) {
+              throw new Error("Receipt unavailable");
+            }
+            return target.prepare(statement);
+          };
+        }
+        return Reflect.get(target, property);
+      },
+    });
+    const failure: unknown = await dispatchStartIntent(
+      { ...env, DB: db },
+      entry
+    ).catch((error: unknown) => error);
+    if (!(failure instanceof UnconfirmedDeliveryError)) {
+      throw new TypeError("Expected an unconfirmed receipt");
+    }
+    expect(failure.pendingRefusal).toBe("workflow.start_denied");
+    await expect(
+      dispatchStartIntent(env, {
+        ...entry,
+        attempts: defaultMaxAttempts,
+        pendingRefusal: failure.pendingRefusal,
+      })
+    ).resolves.toStrictEqual({ undeliverable: "workflow.start_denied" });
+    const refused = await detailsOf("workflow.start_intent.refused", fx.app);
+    expect(refused.map((detail) => detail.reason)).toStrictEqual([
+      "workflow.start_denied",
+    ]);
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toHaveLength(0);
+  });
+
   it("abandons once after the last write fails before commit and never retries admission during repair", async () => {
     const fx = await fixture();
     const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });

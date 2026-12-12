@@ -201,7 +201,7 @@ export type StartInvoker =
    * descendant, in `cause`, or it would open a lineage of its own past the
    * run's limits (GRA-692).
    */
-  | { type: "trigger"; triggerId: string; cause?: TriggerCause };
+  | { type: "trigger"; triggerId: string; cause?: TriggerCause; pending?: SQL };
 
 /**
  * The run whose mail fired a trigger: where its lineage admitted the
@@ -322,6 +322,8 @@ export interface StartAuthorization {
    * approvals, permissions and workflows its bindings need as one value.
    */
   holds: SQL;
+  /** A duplicate may have settled this delivery before admission. */
+  pending?: SQL | undefined;
   /**
    * The ID its receipt and run are admitted under, minted with the
    * decision when its start hands the run files (GRA-885), so the copies
@@ -1325,6 +1327,12 @@ export const decideWorkflowStart = async (
         throw denied();
       }
     }
+    // Only hash what the contract accepts, after checking live access.
+    // Invalid input must not mask a pause or a stale version.
+    const refusedInputHash = async () => {
+      const checked = acceptedBy(on.inputDescriptor, input);
+      return checked.ok ? await sha256Hex(checked.text) : null;
+    };
     if (existing === undefined) {
       // Another version live than the one the person filled the start in
       // for: they are told. Stale, so audited only on the last try
@@ -1335,7 +1343,7 @@ export const decideWorkflowStart = async (
             env,
             rule.actor,
             id,
-            { ...base, inputHash: null },
+            { ...base, inputHash: await refusedInputHash() },
             "workflow.version_not_live"
           );
         }
@@ -1349,7 +1357,7 @@ export const decideWorkflowStart = async (
           env,
           rule.actor,
           id,
-          { ...base, inputHash: null },
+          { ...base, inputHash: await refusedInputHash() },
           "workflow.paused"
         );
         throw workflowResourceErrors.create("workflow.paused");
@@ -1542,6 +1550,7 @@ export const decideWorkflowStart = async (
       buildHash,
       actor: rule.actor,
       ...lineageOf(invoker),
+      pending: invoker.type === "trigger" ? invoker.pending : undefined,
       holds,
     },
   };
@@ -1595,10 +1604,12 @@ const notAdmitted = async (
   env: Env,
   authorization: StartAuthorization,
   detail: Record<string, AuditDetailValue>,
-  limited: boolean,
+  state: { under: number; pending: number } | undefined,
   lastDecision: boolean
 ): Promise<Error> => {
-  if (limited || lastDecision) {
+  // A concurrent settlement already recorded the outcome of this delivery.
+  const limited = state?.pending !== 0 && state?.under === 0;
+  if (state?.pending !== 0 && (limited || lastDecision)) {
     await refusedStart(
       env,
       authorization.actor,
@@ -1705,12 +1716,14 @@ export const admitWorkflowStart = async (
     outsideHeld(await heldBy(env, appIdSchema.parse(authorization.invoker.id)));
   // Why it wasn't admitted, if it isn't: read in the admitting batch, just
   // before its insert, so the reason is the state it was refused in.
-  let refusedFor: { under: number } | undefined;
+  const pending = authorization.pending ?? sql`1`;
+  let refusedFor: { under: number; pending: number } | undefined;
   beforeAdmit?.();
   try {
     const [[state]] = await auditedBatch(env, db, [
       db
         .select({
+          pending: sql<number>`${pending}`.as("pending"),
           under: sql<number>`${underRunLimit(authorization)}`.as("under"),
         })
         .from(sql`(SELECT 1)`),
@@ -1720,7 +1733,7 @@ export const admitWorkflowStart = async (
         db,
         workflowStartReceipts,
         receipt,
-        sql`${authorization.holds} AND ${also} AND ${underRunLimit(authorization)}`
+        sql`${authorization.holds} AND ${also} AND ${pending} AND ${underRunLimit(authorization)}`
       ),
       // Its workflow's account in the lineage a trigger started it in.
       ...account.claim,
@@ -1788,13 +1801,7 @@ export const admitWorkflowStart = async (
   }
   // Refused by the cap on live runs, or by authority that changed: said as
   // which, as the admitting batch found it.
-  throw await notAdmitted(
-    env,
-    authorization,
-    detail,
-    refusedFor?.under === 0,
-    lastDecision
-  );
+  throw await notAdmitted(env, authorization, detail, refusedFor, lastDecision);
 };
 
 /**

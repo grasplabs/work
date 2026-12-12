@@ -29,6 +29,7 @@ import {
   auditedBatch,
   outboxed,
   outboxedEventWhere,
+  outboxedWhere,
   storedEvent,
   uuidFromHash,
 } from "./audit-outbox.ts";
@@ -317,12 +318,18 @@ export const audited = async (
   ]);
 };
 
-/** Whether a refusal is one a later attempt may not repeat. */
-const isTransient = (error: unknown): boolean =>
-  !isExpectedError(error) ||
-  workflowResourceErrors.codeOf(error) === "workflow.run_limit" ||
-  refusedForNow(error) ||
-  isStaleRefusal(error);
+/** The reason a start was refused for good, if any. */
+const permanentRefusal = (error: unknown): string | undefined => {
+  if (
+    !isExpectedError(error) ||
+    workflowResourceErrors.codeOf(error) === "workflow.run_limit" ||
+    refusedForNow(error) ||
+    isStaleRefusal(error)
+  ) {
+    return undefined;
+  }
+  return error.code;
+};
 
 /** Whether the start committed. Only a confirmed absence can be abandoned. */
 const reconcileStart = async (
@@ -331,44 +338,52 @@ const reconcileStart = async (
   principal: string,
   key: string,
   signal: AbortSignal,
-  abandonment: AuditEntry | undefined
+  disposition: AuditEntry,
+  final: boolean,
+  pendingRefusal?: string
 ): Promise<boolean> => {
   try {
     const receipt = receiptQuery(env, { type: "app", id: app }, principal, key);
-    if (await receipt.get()) {
-      return true;
-    }
-    if (abandonment !== undefined) {
-      const { action } = abandonment;
-      const id = uuidFromHash(
-        await sha256Hex(JSON.stringify([action, app, principal, key]))
-      );
-      const db = drizzle(env.DB);
-      // A lost audit acknowledgement can leave the event in either store.
-      // Never reconstruct an event already logged with a different time.
-      const pending = await db.get<{ kept: number }>(
-        sql`SELECT ${storedEvent(id)} AS kept`
-      );
-      if (pending.kept === 1 || (await auditLog(env).hasEvent(id))) {
-        return false;
-      }
-      const event = createAuditEvent(abandonment, "core");
+    const db = drizzle(env.DB);
+    if (!final) {
       requireLive(signal);
-      // A concurrent hand-over may have committed since the first read.
       const [admitted] = await auditedBatch(env, db, [
         receipt,
-        outboxedEventWhere(
-          db,
-          { ...event, id },
-          sql`${not(storedEvent(id))} AND ${notExists(receipt)}`
-        ),
+        outboxedWhere(db, disposition, notExists(receipt)),
       ]);
       return admitted.length > 0;
     }
-    return false;
+    if (await receipt.get()) {
+      return true;
+    }
+    const { action } = disposition;
+    const id = uuidFromHash(
+      await sha256Hex(JSON.stringify([action, app, principal, key]))
+    );
+    // A lost audit acknowledgement can leave the event in either store.
+    // Never reconstruct an event already logged with a different time.
+    const pending = await db.get<{ kept: number }>(
+      sql`SELECT ${storedEvent(id)} AS kept`
+    );
+    if (pending.kept === 1 || (await auditLog(env).hasEvent(id))) {
+      return false;
+    }
+    const event = createAuditEvent(disposition, "core");
+    requireLive(signal);
+    // A concurrent hand-over may have committed since the first read.
+    const [admitted] = await auditedBatch(env, db, [
+      receipt,
+      outboxedEventWhere(
+        db,
+        { ...event, id },
+        sql`${not(storedEvent(id))} AND ${notExists(receipt)}`
+      ),
+    ]);
+    return admitted.length > 0;
   } catch (error) {
     throw new UnconfirmedDeliveryError("Cannot confirm workflow start", {
       cause: error,
+      pendingRefusal,
     });
   }
 };
@@ -448,48 +463,47 @@ export const dispatchStartIntent = async (
       refusal = error;
     }
   }
-  const transient = repair || isTransient(refusal);
-  if (!transient || entry.attempts + 1 >= limit) {
+  const final = entry.attempts + 1 >= limit;
+  const code = repair ? entry.pendingRefusal : permanentRefusal(refusal);
+  if (code !== undefined || final) {
     requireLive(entry.signal);
+    // On the final attempt preserve the disposition for receipt-only repair.
+    // The audit and receipt check share a batch and a stable event ID.
+    const disposition = {
+      actor: delegateActorOf(authority),
+      target,
+      ...(code === undefined
+        ? { action: "workflow.start_intent.abandoned", detail }
+        : {
+            action: "workflow.start_intent.refused",
+            detail: { ...detail, reason: code },
+          }),
+    };
     const delivered = await reconcileStart(
       env,
       app.data,
       principal,
       key,
       entry.signal,
-      transient
-        ? {
-            actor: delegateActorOf(authority),
-            action: "workflow.start_intent.abandoned",
-            target,
-            detail,
-          }
-        : undefined
+      disposition,
+      final,
+      final ? code : undefined
     );
     if (delivered) {
       return "delivered";
+    }
+    if (code !== undefined) {
+      return undeliverable(code);
     }
   }
   if (repair) {
     return undeliverable("outbox.attempts_exhausted");
   }
-  if (transient) {
-    if (!isExpectedError(refusal)) {
-      log.error("workflow.start_intent_failed", {
-        entry: entry.id,
-        ...errorFields(refusal),
-      });
-    }
-    throw refusal;
+  if (!isExpectedError(refusal)) {
+    log.error("workflow.start_intent_failed", {
+      entry: entry.id,
+      ...errorFields(refusal),
+    });
   }
-  const code = isExpectedError(refusal) ? refusal.code : "internal.unexpected";
-  requireLive(entry.signal);
-  await audited(
-    env,
-    delegateActorOf(authority),
-    "workflow.start_intent.refused",
-    target,
-    { ...detail, reason: code }
-  );
-  return undeliverable(code);
+  throw refusal;
 };
