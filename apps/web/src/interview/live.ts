@@ -336,10 +336,7 @@ export const joinAgent = async (
       return true;
     }
     if (readingBack) {
-      return (
-        line.length >= summaryChars &&
-        (turns >= summaryAfterTurns || leadsIn.test(line))
-      );
+      return line.length >= summaryChars && leadsIn.test(line);
     }
     return (
       turns >= summaryAfterTurns &&

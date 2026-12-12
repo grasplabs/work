@@ -431,14 +431,24 @@ describe("the live interview with the ElevenLabs agent", () => {
     declines.options.onMessage?.(lineOf("user", "I would rather not."));
     declines.options.onDisconnect?.({ reason: "agent" });
     expect(declines.ends).toStrictEqual(["stopped"]);
-    const asksAgain = await joined(true);
-    asksAgain.live.type("Not today.");
-    asksAgain.options.onMessage?.(
-      lineOf("agent", `${"You can come back later. ".repeat(9)}Stop here?`)
-    );
-    asksAgain.live.type("Yes.");
-    asksAgain.options.onDisconnect?.({ reason: "agent" });
-    expect(asksAgain.ends).toStrictEqual(["stopped"]);
+    const asksToStop = async (marked: boolean) => {
+      const asksAgain = await joined(true);
+      if (marked) {
+        await asksAgain.options.clientTools?.[partFunction]?.({
+          part: "readback",
+        });
+      }
+      asksAgain.options.onMessage?.(lineOf("agent", "Ready to begin?"));
+      asksAgain.live.type("Not today.");
+      asksAgain.options.onMessage?.(
+        lineOf("agent", `${"You can come back later. ".repeat(9)}Stop here?`)
+      );
+      asksAgain.live.type("Yes.");
+      asksAgain.options.onDisconnect?.({ reason: "agent" });
+      return asksAgain.ends;
+    };
+    await expect(asksToStop(false)).resolves.toStrictEqual(["stopped"]);
+    await expect(asksToStop(true)).resolves.toStrictEqual(["stopped"]);
   });
 
   it("ends the interview when he hangs up after they answered his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
