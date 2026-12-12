@@ -6453,7 +6453,9 @@ msgstr "Non exécuté : cette personne ne fait plus partie de l'entreprise"
 msgid "Didn't start a workflow from a webhook event"
 msgstr "N’a pas lancé de workflow à partir d’un événement de webhook"
 
+#. Beside a step of an answer that failed, quietly; the answer itself says what to do next.
 #: src/apps/release-controls.tsx
+#: src/chat/answer-steps.tsx
 msgid "Didn't work"
 msgstr "Ça n’a pas marché"
 
@@ -7272,6 +7274,11 @@ msgctxt "a tool's state"
 msgid "Error"
 msgstr "Erreur"
 
+#. The technical text of why a step of an answer didn't work.
+#: src/chat/answer-steps.tsx
+msgid "Error details"
+msgstr "Détails de l’erreur"
+
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -7702,7 +7709,6 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "échouée"
 
-#: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
@@ -8285,11 +8291,6 @@ msgstr "De votre entretien, version {version}"
 #: src/settings/backdrop-settings.tsx
 msgid "Fuji"
 msgstr "Fuji"
-
-#: src/chat/answer-steps.tsx
-msgctxt "a step's error with its trace"
-msgid "Full error"
-msgstr "Erreur complète"
 
 #: src/frame/panels/head.tsx
 msgid "Full screen"
@@ -22842,10 +22843,6 @@ msgstr "Toute personne à qui vous laissez utiliser {label} pourra lire tout ce 
 #: src/apps/release-controls.tsx
 msgid "Why"
 msgstr "Pourquoi"
-
-#: src/chat/answer-steps.tsx
-msgid "Why it failed"
-msgstr "Pourquoi elle a échoué"
 
 #: src/brain/brain.ts
 msgid "Why now"

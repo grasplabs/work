@@ -6453,7 +6453,9 @@ msgstr "Didn't run: this person is no longer in the company"
 msgid "Didn't start a workflow from a webhook event"
 msgstr "Didn't start a workflow from a webhook event"
 
+#. Beside a step of an answer that failed, quietly; the answer itself says what to do next.
 #: src/apps/release-controls.tsx
+#: src/chat/answer-steps.tsx
 msgid "Didn't work"
 msgstr "Didn't work"
 
@@ -7272,6 +7274,11 @@ msgctxt "a tool's state"
 msgid "Error"
 msgstr "Error"
 
+#. The technical text of why a step of an answer didn't work.
+#: src/chat/answer-steps.tsx
+msgid "Error details"
+msgstr "Error details"
+
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -7702,7 +7709,6 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "failed"
 
-#: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
@@ -8285,11 +8291,6 @@ msgstr "From your interview, version {version}"
 #: src/settings/backdrop-settings.tsx
 msgid "Fuji"
 msgstr "Fuji"
-
-#: src/chat/answer-steps.tsx
-msgctxt "a step's error with its trace"
-msgid "Full error"
-msgstr "Full error"
 
 #: src/frame/panels/head.tsx
 msgid "Full screen"
@@ -22842,10 +22843,6 @@ msgstr "Whoever you let use {label} will be able to read everything in the place
 #: src/apps/release-controls.tsx
 msgid "Why"
 msgstr "Why"
-
-#: src/chat/answer-steps.tsx
-msgid "Why it failed"
-msgstr "Why it failed"
 
 #: src/brain/brain.ts
 msgid "Why now"

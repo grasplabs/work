@@ -32,8 +32,9 @@ import { newLineRow } from "./unread.ts";
 // kept "Thought for 5s", folded. Opened, it holds everything in the order
 // it happened: what the model thought, each step in plain words opening to
 // its detail (its code and data behind Show more), and what it asked. A
-// failed step, or one waiting for the person, stays in view while it is
-// folded. While an answer is written, it is busy; a kept one is done.
+// step waiting for the person stays in view while it is folded; one that
+// didn't work says so quietly among the rest. While an answer is written,
+// it is busy; a kept one is done.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -1159,7 +1160,7 @@ describe(ChatThread, () => {
     });
   });
 
-  it("shows every line of an answer's work in order, each step opening to its detail, and keeps a failed or waiting step in view while the work is closed", async () => {
+  it("shows every line of an answer's work in order, each step opening to its detail, and keeps a waiting step in view while the work is closed", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
       [
@@ -1239,8 +1240,7 @@ describe(ChatThread, () => {
     const closed = {
       line: firstStep().line,
       kept: stepLines(),
-      // Each step's line as it reads: Failed beside it for the eye (Trace
-      // says it to a screen reader), and that it waits, to a screen reader
+      // Each step's line as it reads: that it waits, to a screen reader
       // alone, as the card under the answer says what waits.
       says: [
         ...document.querySelectorAll('[role="listitem"] button[aria-expanded]'),
@@ -1257,6 +1257,11 @@ describe(ChatThread, () => {
     });
     // Its own words first; what went in, one press further.
     const plain = failed?.querySelector('[aria-label="Input"]') ?? null;
+    const failedSays = failed?.querySelector(
+      "button[aria-expanded]"
+    )?.textContent;
+    const details =
+      failed?.querySelector('[aria-label="Error details"]') ?? null;
     await act(async () => {
       [...(failed?.querySelectorAll("button") ?? [])]
         .find((each) => each.textContent === "Show more")
@@ -1271,16 +1276,17 @@ describe(ChatThread, () => {
       input: failed
         ?.querySelector('[aria-label="Input"]')
         ?.textContent.includes('"path": "notes.md"'),
-      why: failed?.textContent.includes(
-        "Why it failedThe file could not be read."
-      ),
+      failedSays,
+      why: failed?.textContent.includes("The file could not be read."),
+      // Its words said all there was: no block repeats them.
+      details,
     }).toStrictEqual({
-      // Closed, the failed step and the one waiting for the person stay in view.
+      // Closed, the step waiting for the person stays in view.
       closed: {
         // The work waits on the person, and its line says so.
         line: "Waiting for you",
-        kept: ["Read notes.md", "Ran a code step"],
-        says: ["Read notes.mdFailed", "Ran a code step, Waiting for you"],
+        kept: ["Ran a code step"],
+        says: ["Ran a code step, Waiting for you"],
       },
       // Opened, all of it, as it happened: the thought, then each step.
       opened: [
@@ -1292,6 +1298,97 @@ describe(ChatThread, () => {
       ],
       plain: null,
       input: true,
+      failedSays: "Read notes.md, Didn't work",
+      why: true,
+      details: null,
+    });
+  });
+
+  it("says a step didn't work in its own plain words, then the error as it was given, never a bare label", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Here is what I found.",
+        code: [
+          { callId: "look", code: "return 1;", description: "" },
+          { callId: "bare", code: "return 2;", description: "" },
+        ],
+        tools: [],
+        end: "done",
+        at,
+      },
+      {
+        id: 3,
+        role: "result",
+        callId: "look",
+        // As core gives a run its sandbox couldn't start: a label, then what happened.
+        text: JSON.stringify({
+          status: "failed",
+          error:
+            "Script error:\nScript sandbox failed: Remote sandbox failed: The sandbox that runs code isn't available right now.\n\nNo tool calls were made.",
+        }),
+        failed: true,
+        at,
+      },
+      {
+        id: 4,
+        role: "result",
+        callId: "bare",
+        text: JSON.stringify({ status: "failed", error: "Script error:" }),
+        failed: true,
+        at,
+      },
+    ]);
+    const closed = stepLines();
+    await openSteps();
+    const steps = [
+      ...document.querySelectorAll<HTMLElement>(
+        'section[aria-label="What Grasp did"] [role="listitem"]'
+      ),
+    ];
+    await act(async () => {
+      for (const step of steps) {
+        step.querySelector<HTMLElement>("button[aria-expanded]")?.click();
+      }
+      await Promise.resolve();
+    });
+    const [look, bare] = steps.map((step) => ({
+      says: step.querySelector("button[aria-expanded]")?.textContent,
+      open: step
+        .querySelector("button[aria-expanded]")
+        ?.getAttribute("aria-expanded"),
+      details:
+        step.querySelector('[aria-label="Error details"]')?.textContent ?? null,
+      label: step.textContent.includes("Script error:"),
+    }));
+
+    expect({
+      closed,
+      look,
+      bare,
+      why: steps[0]?.textContent.includes(
+        "The sandbox that runs code isn't available right now."
+      ),
+    }).toStrictEqual({
+      // The answer went on: nothing of the step in view while the work is closed.
+      closed: [],
+      look: {
+        says: "Ran a code step, Didn't work",
+        open: "true",
+        details:
+          "Script sandbox failed: Remote sandbox failed: The sandbox that runs code isn't available right now.\n\nNo tool calls were made.",
+        label: false,
+      },
+      // Nothing but a label: no words of its own, and no block.
+      bare: {
+        says: "Ran a code step, Didn't work",
+        open: "true",
+        details: null,
+        label: false,
+      },
       why: true,
     });
   });
