@@ -88,6 +88,12 @@ const valueOf = (
   | { ok: true; value: string | number | boolean | undefined }
   | { ok: false; problem: StartFieldProblem } => {
   if (field.kind === "yes") {
+    // An optional one never touched is left out, as other optional fields
+    // are: the workflow's default holds, not a `false` nobody chose. Once
+    // ticked and unticked, it is `false`.
+    if (typed === undefined && !field.required) {
+      return { ok: true, value: undefined };
+    }
     return { ok: true, value: typed === true };
   }
   const text = typeof typed === "string" ? typed : "";

@@ -1741,6 +1741,68 @@ describe("what a start rechecks, and records", () => {
     }).toStrictEqual({ answer: "delivered", receipts: 1 });
   });
 
+  it("reads the App's binding again when it is approved again as an action's start is admitted, and starts it once", async () => {
+    const fx = await fixture();
+    // The binding is approved again (a new row, the same workflow) after
+    // the first try read it, before that try's admission.
+    const db = racingDb(async () => {
+      await env.DB.prepare(
+        "UPDATE app_workflow_bindings SET status = 'removed', removed_by = ?, removed_at = ? WHERE id = ?"
+      )
+        .bind(fx.ada.userId, Date.now(), fx.bindingId)
+        .run();
+      await standInBinding(fx.app, "followUp", fx.workflowId, fx.ada);
+    }, /insert into "workflow_start_receipts"/iu);
+    const started = await outcome(
+      appWorkflowStarts({ ...env, DB: db }, appAuthority(fx, fx.bob)).start(
+        "followUp",
+        { who: "Bob" },
+        `kick-${unique()}`
+      )
+    );
+    expect({
+      started,
+      receipts: await receiptCount(fx.app),
+      refused: await detailsOf("workflow.start.refused", fx.workflowId),
+    }).toStrictEqual({ started: "ok", receipts: 1, refused: [] });
+  });
+
+  it("refuses an action's start whose every decision goes stale with one audited refusal", async () => {
+    const fx = await fixture();
+    const edits = { revision: 0 };
+    const db = racingDb(
+      async () => {
+        await setWorkflowParams(env, fx.ada, fx.workflowId, {
+          expectedRevision: edits.revision,
+          values: { greeting: `Hi ${edits.revision}` },
+        });
+        edits.revision += 1;
+      },
+      /insert into "workflow_start_receipts"/iu,
+      Number.POSITIVE_INFINITY
+    );
+    const started = await outcome(
+      appWorkflowStarts({ ...env, DB: db }, appAuthority(fx, fx.bob)).start(
+        "followUp",
+        { who: "Bob" },
+        `kick-${unique()}`
+      )
+    );
+    const refused = await detailsOf("workflow.start.refused", fx.workflowId);
+    expect({
+      started,
+      // Each try decided again, as an edit landed before each admission.
+      tries: edits.revision,
+      receipts: await receiptCount(fx.app),
+      refused: refused.map((detail) => detail?.reason),
+    }).toStrictEqual({
+      started: "workflow.start_denied",
+      tries: 3,
+      receipts: 0,
+      refused: ["workflow.start_denied"],
+    });
+  });
+
   it("decides again when a parameter edit lands as the start is decided, before its admission", async () => {
     const fx = await fixture();
     const real = env.DB;

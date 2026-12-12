@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowStartForm,
+  WorkflowStartPeople,
+} from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -17,12 +20,15 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { CoreDroppedError } from "../core-dropped-error.ts";
 import { StartIndependentRun } from "./start-run.tsx";
 
 // Starting a workflow by hand from its page, against core's RPC as the
 // page reaches it, faked: an independent workflow starts at the version
-// core named, with exactly the input its form makes and one key per try;
-// a field it can't send stops the start before core is asked; one core
+// core named, with exactly the input its form makes, under one key per
+// input sent (the same input again after a lost answer, the same key);
+// whom a person field may name is read only as Run opens on one, never as
+// the page loads; a field it can't send stops the start before core is asked; one core
 // gives no version for has no Run. An App's workflow starts with the
 // JSON typed, or none, and links to its run. A start form core can't give
 // says why there is no Run; a start refused for an unapproved binding
@@ -48,20 +54,24 @@ const form: WorkflowStartForm = {
     required: ["times", "who"],
     additionalProperties: false,
   },
-  people: null,
 };
 
 /**
  * `page` shown with core faked, its start form `given` or refused with it,
- * and each start refused with `refusal` when there is one: what core was
- * asked to start.
+ * whom a person field may name `people`, and its starts refused, one each,
+ * with `refusals` while any are left: what core was asked to start, the
+ * key of each start it was asked, and how often it was asked whom a
+ * person field may name.
  */
 const shown = async (
   page: () => ReactNode,
   given: WorkflowStartForm | Error,
-  refusal?: Error
+  refusals: Error[] = [],
+  people: WorkflowStartPeople | null = null
 ) => {
   const asked: Record<string, unknown>[] = [];
+  const keys: string[] = [];
+  const peopleRead = { times: 0 };
   const workflowResources = {
     startForm: async () => {
       await Promise.resolve();
@@ -70,11 +80,18 @@ const shown = async (
       }
       return given;
     },
+    startPeople: async () => {
+      await Promise.resolve();
+      peopleRead.times += 1;
+      return people;
+    },
     start: async (
       workflow: string,
       start: { expected: number; args: unknown; key: string }
     ) => {
       await Promise.resolve();
+      keys.push(start.key);
+      const refusal = refusals.shift();
       if (refusal !== undefined) {
         throw refusal;
       }
@@ -117,7 +134,7 @@ const shown = async (
     await router.load();
     await settled();
   });
-  return asked;
+  return { asked, keys, peopleRead };
 };
 
 /**
@@ -249,7 +266,7 @@ describe("starting a workflow by hand", () => {
   });
 
   it("starts an independent workflow at core's version with exactly the input its form makes, after a field it can't send", async () => {
-    const asked = await shown(
+    const { asked } = await shown(
       () => <StartIndependentRun live={1} workflow="workflow-1" />,
       form
     );
@@ -281,8 +298,8 @@ describe("starting a workflow by hand", () => {
     });
   });
 
-  it("has a person picked from a search, never typed, for a field that takes one: a person, a team or a role", async () => {
-    const asked = await shown(
+  it("has a person picked from a search, never typed, for a field that takes one: a person, a team or a role, read only once Run opens", async () => {
+    const { asked, peopleRead } = await shown(
       () => <StartIndependentRun live={1} workflow="workflow-1" />,
       {
         version: 3,
@@ -295,12 +312,15 @@ describe("starting a workflow by hand", () => {
           required: ["approver"],
           additionalProperties: false,
         },
-        people: {
-          people: [{ id: "user-ada", name: "Ada Lovelace" }],
-          teams: [{ id: "team-finance", name: "Finance" }],
-        },
+      },
+      [],
+      {
+        people: [{ id: "user-ada", name: "Ada Lovelace" }],
+        teams: [{ id: "team-finance", name: "Finance" }],
       }
     );
+    // The page loaded: nobody read yet.
+    const readOnLoad = peopleRead.times;
     await press("Run");
     await press("Start the run");
     const unpicked = {
@@ -323,7 +343,16 @@ describe("starting a workflow by hand", () => {
     await empty(1);
     await press("Start the run");
 
-    expect({ unpicked, offered, headings, asked }).toStrictEqual({
+    expect({
+      readOnLoad,
+      read: peopleRead.times,
+      unpicked,
+      offered,
+      headings,
+      asked,
+    }).toStrictEqual({
+      readOnLoad: 0,
+      read: 1,
       unpicked: { asked: 0, said: true },
       offered: [
         "Ada Lovelace",
@@ -345,24 +374,28 @@ describe("starting a workflow by hand", () => {
   });
 
   it("names the person picked apart from someone of the same name, with no Teams heading where the organization has no teams", async () => {
-    await shown(() => <StartIndependentRun live={1} workflow="workflow-1" />, {
-      version: 3,
-      args: {
-        type: "object",
-        properties: {
-          approver: { type: "string", "x-grasp-value": { kind: "person" } },
+    await shown(
+      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            approver: { type: "string", "x-grasp-value": { kind: "person" } },
+          },
+          required: ["approver"],
+          additionalProperties: false,
         },
-        required: ["approver"],
-        additionalProperties: false,
       },
-      people: {
+      [],
+      {
         people: [
           { id: "user-ada-111111", name: "Ada Lovelace" },
           { id: "user-ada-222222", name: "Ada Lovelace" },
         ],
         teams: [],
-      },
-    });
+      }
+    );
     await press("Run");
     await click(choiceButtons()[0]);
     const headings = groupHeadings();
@@ -378,11 +411,51 @@ describe("starting a workflow by hand", () => {
     });
   });
 
+  it("sends the same input again under its key after a start whose answer was lost, and input changed since under a new one", async () => {
+    const { asked, keys, peopleRead } = await shown(
+      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      form,
+      [
+        new CoreDroppedError(new Error("socket closed")),
+        new CoreDroppedError(new Error("socket closed")),
+      ]
+    );
+    await press("Run");
+    await type("who", "Ada");
+    await type("times", "2");
+    await press("Start the run");
+    await press("Start the run");
+    await type("times", "3");
+    await press("Start the run");
+    const [lost, again, changed] = keys;
+
+    expect({
+      tries: keys.length,
+      sameInputSameKey: again === lost,
+      changedInputNewKey: changed !== lost,
+      asked,
+      // No field takes a person: nobody read.
+      peopleRead: peopleRead.times,
+    }).toStrictEqual({
+      tries: 3,
+      sameInputSameKey: true,
+      changedInputNewKey: true,
+      asked: [
+        {
+          workflow: "workflow-1",
+          expected: 3,
+          input: { who: "Ada", times: 3 },
+          keyed: true,
+        },
+      ],
+      peopleRead: 0,
+    });
+  });
+
   it("offers no Run for a workflow core gives no version to start", async () => {
     await shown(() => <StartIndependentRun live={1} workflow="workflow-1" />, {
       version: null,
       args: null,
-      people: null,
     });
 
     expect(button("Run")).toBeUndefined();
@@ -415,7 +488,7 @@ describe("starting a workflow by hand", () => {
         />
       ),
       form,
-      workflowResourceErrors.create("workflow.binding_unapproved")
+      [workflowResourceErrors.create("workflow.binding_unapproved")]
     );
     await press("Run");
     await type("who", "Ada");

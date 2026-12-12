@@ -5,6 +5,7 @@ import { z } from "zod";
 import { memberOf } from "../src/auth/identity.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { say } from "../src/channels/words.ts";
+import { pressOffer } from "../src/channels/workflow-offers.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
   createWorkflowResource,
@@ -12,6 +13,7 @@ import {
   workflowAskable,
 } from "../src/workflow-resources.ts";
 import { codeStep, says } from "./agent-chat.ts";
+import { racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { anyNamesOf, greetingOf } from "./json-workflow-apps.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -233,6 +235,67 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
         `I started ${workflow.name} for you. I'll tell you here when it has finished.`,
         "This card has already been answered.",
       ].toSorted((a, b) => a.localeCompare(b)),
+      runs: [{ principal: ann.userId, status: "completed" }],
+    });
+  });
+
+  it("stays pressable when its start went stale on every try, and a press again starts it once", async () => {
+    const ann = await member(idp, offersFirst, says("There's a card for it."));
+    const by = await owner();
+    const workflow = await sharedWorkflow(by, ann.userId, true);
+    await post(messageFrom(ann.teams, { text: "Run the greeting for Ada" }));
+    const [offer = ""] = await offersIn(ann.teams.conversation);
+    // Someone else is given a role in the workflow between each try's
+    // decision and its admission: every decision goes stale.
+    const added = await Promise.all(
+      [1, 2, 3].map(async () => {
+        const { userId } = await signedInApi(idp, "user");
+        return userId;
+      })
+    );
+    const racing = racingDb(
+      async () => {
+        const next = added.shift();
+        if (next !== undefined) {
+          await shareWorkflowResource(env, by, workflow.id, {
+            type: "person",
+            id: next,
+            role: "user",
+          });
+        }
+      },
+      /insert into "workflow_start_receipts"/iu,
+      Number.POSITIVE_INFINITY
+    );
+    const stale = await pressOffer(
+      { ...env, DB: racing },
+      {
+        offerId: offer,
+        userId: ann.userId,
+        platform: "teams",
+        threadId: ann.teams.conversation,
+        locale: "en",
+      }
+    );
+    const runsAfterStale = await runsOf(workflow.id);
+
+    await post(pressStart(ann.teams, offer));
+    await vi.waitFor(
+      async () => {
+        const { lines } = await reached(ann.teams.conversation);
+        expect(lines).toContain(`${workflow.name} has finished.`);
+      },
+      { timeout: 60_000, interval: 200 }
+    );
+    expect({
+      stale,
+      edits: added.length,
+      runsAfterStale,
+      runs: await runsOf(workflow.id),
+    }).toStrictEqual({
+      stale: { line: "startNotNow", workflow: workflow.name },
+      edits: 0,
+      runsAfterStale: [],
       runs: [{ principal: ann.userId, status: "completed" }],
     });
   });

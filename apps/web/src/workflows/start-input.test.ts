@@ -123,6 +123,27 @@ describe("a workflow's input as a start form", () => {
     });
   });
 
+  it("leaves out an optional yes or no never touched, so the workflow's default holds, and sends it unticked once it was ticked", () => {
+    const fields =
+      startFieldsOf({
+        type: "object",
+        properties: {
+          notify: { type: "boolean" },
+          urgent: { type: "boolean" },
+        },
+        required: ["urgent"],
+        additionalProperties: false,
+      }) ?? [];
+
+    expect({
+      untouched: startInputOf(fields, {}),
+      unticked: startInputOf(fields, { notify: false }),
+    }).toStrictEqual({
+      untouched: { ok: true, input: { urgent: false } },
+      unticked: { ok: true, input: { notify: false, urgent: false } },
+    });
+  });
+
   it("names the first field it can't send, and why", () => {
     const fields = startFieldsOf(schema) ?? [];
     const filled = {

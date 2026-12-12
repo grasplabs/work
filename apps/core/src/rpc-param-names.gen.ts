@@ -541,6 +541,7 @@ export const rpcParamNames: ParamNames = {
     "startCandidateRun": ["id","input"],
     "startForm": ["id"],
     "startItemTest": ["id","input"],
+    "startPeople": ["id"],
     "state": ["id"],
     "terminateCandidateRun": ["id","runId"],
     "terminateRun": ["id","runId"],

@@ -862,6 +862,14 @@ const lines = {
     fr: "Je n’ai pas pu lancer {workflow}. Il a peut-être changé, ou les personnes qui peuvent le lancer. Redemandez-moi pour réessayer.",
     es: "No he podido iniciar {workflow}. Puede que haya cambiado, o quién puede iniciarlo. Vuelve a pedírmelo para intentarlo otra vez.",
   },
+  /** A press whose start failed for now, not for good: it may be pressed again. */
+  startNotNow: {
+    en: "I couldn't start {workflow} just now. Press Start again in a moment.",
+    nl: "Ik kon {workflow} nu niet starten. Druk zo meteen nog eens op Start.",
+    de: "Ich konnte {workflow} gerade nicht starten. Drücken Sie gleich noch einmal auf Starten.",
+    fr: "Je n’ai pas pu lancer {workflow} pour le moment. Appuyez à nouveau sur Lancer dans un instant.",
+    es: "No he podido iniciar {workflow} ahora mismo. Vuelve a pulsar Iniciar en un momento.",
+  },
 } as const satisfies Record<string, Line>;
 
 export type LineName = keyof typeof lines;

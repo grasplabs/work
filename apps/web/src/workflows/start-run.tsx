@@ -1,5 +1,8 @@
 import { roleSchema } from "@grasp-os/shared/roles";
-import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowStartForm,
+  WorkflowStartPeople,
+} from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
@@ -61,11 +64,13 @@ import { isUnapprovedStart, ToApprovals } from "./unapproved-start.tsx";
 // form for its input from that version's schema
 // (`workflowResources.startForm`, start-input.ts). A field that takes a
 // person is picked from the organization's people, teams and roles: core
-// gives the people and teams with the form. Offered to anyone with a role
-// in the workflow, who may start it; core decides again on the start, and
-// what it refuses is said in the dialog.
-// Each start carries a key made when the dialog opens, so pressing again
-// after a lost answer starts nothing twice.
+// gives the people and teams (`workflowResources.startPeople`, a read it
+// records) only once the dialog opens on such a form, never as the page
+// loads. Offered to anyone with a role in the workflow, who may start it;
+// core decides again on the start, and what it refuses is said in the
+// dialog. A start carries a key made for the input it sends, sent again
+// with the same input, so pressing again after a lost answer starts
+// nothing twice; input changed since is another start, under a new key.
 
 /** What a start started, as the dialog says it. */
 interface Started {
@@ -239,9 +244,10 @@ export const ExpectedInput = ({ keys }: { keys: readonly string[] }) => {
  */
 const StartDialog = ({
   description,
+  version,
   fields,
   sketch,
-  people = null,
+  readPeople,
   start,
   onFiles,
   onOpenRun,
@@ -250,11 +256,13 @@ const StartDialog = ({
   /** Opens a run beside the workflow's runs: "Open the run" once one started. */
   onOpenRun?: ((id: string) => void) | undefined;
   description: string;
+  /** The version the form is for: another one live, it starts afresh. */
+  version: number;
   fields: StartField[] | undefined;
   /** The input's shape, to start the JSON from: none when the page can't know it. */
   sketch?: { json: string; keys: string[] } | undefined;
-  /** Whom a field that takes a person may name, as core gave them. */
-  people?: PeopleAndTeams | null;
+  /** Reads whom a field that takes a person may name, as the dialog opens on one. */
+  readPeople: () => Promise<PeopleAndTeams | null>;
   start: (input: unknown, key: string) => Promise<Started>;
   /** Shows the workflow's Files and apps, where a refused binding is approved. */
   onFiles?: (() => void) | undefined;
@@ -279,7 +287,22 @@ const StartDialog = ({
   const [unapproved, setUnapproved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [started, setStarted] = useState<Started>();
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  // The key the input last tried was sent under, sent again while the
+  // input stays the same: a start whose answer was lost is answered
+  // again, never made twice. Input changed since is another start.
+  const [key, setKey] = useState<string>();
+  const [people, setPeople] = useState<PeopleAndTeams | null>(null);
+  const [formFor, setFormFor] = useState(version);
+  if (formFor !== version) {
+    // Another version went live: its form starts afresh, in place, so an
+    // open dialog stays open.
+    setFormFor(version);
+    setValues({});
+    setJson(sketch?.json ?? "{}");
+    setProblem(undefined);
+    setKey(undefined);
+  }
+  const takesPerson = fields?.some(({ kind }) => kind === "person") === true;
 
   const inputOf = ():
     | { ok: true; input: unknown }
@@ -310,15 +333,26 @@ const StartDialog = ({
       return;
     }
     setBusy(true);
+    const sent = key ?? crypto.randomUUID();
+    setKey(sent);
     try {
-      setStarted(await start(taken.input, key));
+      setStarted(await start(taken.input, sent));
       // Another start is another run.
-      setKey(crypto.randomUUID());
+      setKey(undefined);
     } catch (error) {
       setFailure(changeFailureText(error));
       setUnapproved(isUnapprovedStart(error));
     }
     setBusy(false);
+  };
+
+  /** Reads whom a field that takes a person may name; why not, if it can't. */
+  const readWhom = async (): Promise<void> => {
+    try {
+      setPeople(await readPeople());
+    } catch (error) {
+      setFailure(failureText(error));
+    }
   };
 
   const formId = `${ids}-form`;
@@ -332,6 +366,10 @@ const StartDialog = ({
           setFailure(undefined);
           setUnapproved(false);
           setProblem(undefined);
+          // Whom it may name, read only now, for a form that names someone.
+          if (takesPerson) {
+            void readWhom();
+          }
         }
       }}
       open={open}
@@ -367,7 +405,10 @@ const StartDialog = ({
                 <FieldLabel>{t`Input, as JSON`}</FieldLabel>
                 <Textarea
                   mono
-                  onValueChange={setJson}
+                  onValueChange={(typed) => {
+                    setJson(typed);
+                    setKey(undefined);
+                  }}
                   spellCheck={false}
                   value={json}
                 />
@@ -392,6 +433,7 @@ const StartDialog = ({
                       field={field}
                       onChange={(value) => {
                         setValues({ ...values, [name]: value });
+                        setKey(undefined);
                       }}
                       people={people}
                       value={values[name]}
@@ -548,9 +590,17 @@ export const StartIndependentRun = ({
   return placed(
     <StartDialog
       description={t`Starts version ${version} as you, with the input you give it.`}
+      version={version}
       fields={startFieldsOf(form?.args)}
       sketch={inputSketchOf(form?.args)}
-      people={form?.people ?? null}
+      readPeople={async (): Promise<WorkflowStartPeople | null> =>
+        await core.withSession(
+          async (session) =>
+            await session.workflowResources.startPeople(workflow),
+          undefined,
+          { repeatable: true }
+        )
+      }
       face={face}
       onFiles={onFiles}
       onOpenRun={onOpenRun}

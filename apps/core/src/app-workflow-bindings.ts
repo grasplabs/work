@@ -731,7 +731,13 @@ export const startAppBinding = async (
   /** The agent whose call made it, whose chat's reads it takes. */
   agent: StartingAgent | null = null,
   /** The App files it may hand its run: a page's start's only (GRA-885). */
-  files?: StartFiles
+  files?: StartFiles,
+  /**
+   * Whether no try decides it again after this one: a caller deciding a
+   * stale refusal again (`decidedAgain`) wraps this whole call, so the
+   * binding is read again on each try.
+   */
+  lastDecision = true
 ): Promise<WorkflowStart> => {
   if (authority.subject.type !== "app" || typeof alias !== "string") {
     throw workflowResourceErrors.create("workflow.app_binding_unavailable");
@@ -765,7 +771,8 @@ export const startAppBinding = async (
       WHERE id = ${row.id} AND status = 'active') AND ${requires}`,
     noted,
     beforeAdmit,
-    files
+    files,
+    lastDecision
   );
 };
 
