@@ -58,6 +58,7 @@ import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
@@ -109,7 +110,7 @@ const RefreshFailed = ({
     return null;
   }
   return (
-    <Alert variant="warning" appearance="banner">
+    <PageBanner variant="warning">
       <AlertTitle>{t`Couldn't refresh. This may be out of date.`}</AlertTitle>
       <AlertAction>
         <Button
@@ -124,7 +125,7 @@ const RefreshFailed = ({
           {t`Try again`}
         </Button>
       </AlertAction>
-    </Alert>
+    </PageBanner>
   );
 };
 
@@ -177,6 +178,8 @@ const styles = stylex.create({
     paddingTop: `calc(${space[7]} + ${space[2]})`,
     paddingInline: space[6],
   },
+  // Standalone settings pages render borderless crumbs above with top clearance.
+  settingsPageTop: { paddingTop: space[3] },
   // What scrolls runs to the card's foot, its usual room at its own end,
   // so the last section still scrolls clear of the chat's bar.
   scroll: {
@@ -1012,7 +1015,12 @@ export const AppSettings = ({
   // anything else opens General.
   const section = asked ?? "general";
   return (
-    <div {...stylex.props(styles.settings)}>
+    <div
+      {...stylex.props(
+        styles.settings,
+        within === "page" && styles.settingsPageTop
+      )}
+    >
       {/* In the workspace the sections are the sidebar's rows (app-section.tsx). */}
       {within === "page" ? (
         <TabsNav aria-label={t`Settings sections`} variant="line">

@@ -34,7 +34,7 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -83,7 +83,7 @@ const styles = stylex.create({
     width: "100%",
     boxSizing: "border-box",
     paddingInline: space[6],
-    paddingTop: space[7],
+    paddingTop: `calc(${size.appShellBar} + ${space[3]})`,
     paddingBottom: space[24],
   },
 });

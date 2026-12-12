@@ -10,6 +10,7 @@ import {
   Outlet,
   redirect,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -21,10 +22,12 @@ import { untilShown } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
-// The Brain's bar names the page shown (current-page.ts): it changes in
-// the same frame as the page beneath it, its skeleton included, never
-// ahead of it; and leaving the Brain for a page that reads first leaves
-// the bar as it is until that page's skeleton replaces the Brain.
+// The Brain renders without a page top bar; on a note (`/$noteId`), its
+// borderless inline crumbs name the note shown (`current-page.ts`): they
+// change in the same frame as the note beneath them, its skeleton
+// included, never ahead of it; and leaving the Brain for a page that
+// reads first leaves the crumbs as they are until that page's skeleton
+// replaces the Brain.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -40,27 +43,37 @@ let root: Root | undefined;
 const shownNow = (selector: string): boolean =>
   document.querySelector(selector) !== null;
 
+/** Whether any top bar renders (`[data-slot="app-shell-header"]`). */
+const hasTopBar = (): boolean =>
+  document.querySelector('[data-slot="app-shell-header"]') !== null;
+
 /**
- * The bar's crumbs, as read; none when no bar shows (React hides a page
- * left while the next one's skeleton shows: `display: none`).
+ * The note's borderless crumbs, as read; none when no crumbs show
+ * (React hides a page left while the next one's skeleton shows:
+ * `display: none`).
  */
-const bar = (): string | null => {
-  const shown = [...document.querySelectorAll("header nav")].find(
+const crumbs = (): string | null => {
+  const shown = [...document.querySelectorAll('[data-slot="breadcrumb"]')].find(
     (nav) => nav.closest('[style*="display: none"]') === null
   );
   return shown?.textContent ?? null;
 };
 
+const NotePage = () => {
+  const { noteId } = useParams({ strict: false });
+  return <p data-page={noteId}>{noteId}</p>;
+};
+
 /**
- * The Brain, on `start`, beside the app's pages: Sources and Memories,
- * pages of its own that show at once; Opportunities and an App, which read
- * before they show until their gate opens, each with its skeleton
- * (`data-skeleton`); Skills, a link that leads on to Sources; Activity,
- * whose read fails.
+ * The Brain, on `start`, beside the app's pages: `sources` and
+ * `team-service` (`Front office`) show at once; `team-finance` (`Back
+ * office`) and an App read before they show until their gate opens,
+ * each with its skeleton (`data-skeleton`); `skills` leads on to
+ * `team-service`; `team-compliance` (`Back office`) fails to read.
  */
 const brainOn = async (start: string) => {
   const gates = {
-    opportunities: Promise.withResolvers<boolean>(),
+    note: Promise.withResolvers<boolean>(),
     app: Promise.withResolvers<boolean>(),
   };
   const workspace = testWorkspace();
@@ -96,29 +109,32 @@ const brainOn = async (start: string) => {
       path,
       component: () => <p data-page={name}>{name}</p>,
     });
-  const opportunities = createRoute({
+  const note = createRoute({
     getParentRoute: () => brain,
-    path: "opportunities",
-    loader: async () => await gates.opportunities.promise,
-    pendingComponent: () => <p data-skeleton="Opportunities">Loading</p>,
-    component: () => <p data-page="Opportunities">Opportunities</p>,
+    path: "$noteId",
+    loader: async ({ params }) => {
+      if (params.noteId === "team-finance") {
+        return await gates.note.promise;
+      }
+      if (params.noteId === "team-compliance") {
+        throw new Error("The note couldn't be read");
+      }
+      return true;
+    },
+    pendingComponent: () => <p data-skeleton="Finance">Loading</p>,
+    errorComponent: () => <p data-failed="Compliance">Not loaded</p>,
+    component: NotePage,
   });
   const skills = createRoute({
     getParentRoute: () => brain,
     path: "skills",
     beforeLoad: () => {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/brain/sources" });
+      throw redirect({
+        to: "/brain/$noteId",
+        params: { noteId: "team-service" },
+      });
     },
-  });
-  const activity = createRoute({
-    getParentRoute: () => brain,
-    path: "activity",
-    loader: () => {
-      throw new Error("The log couldn't be read");
-    },
-    errorComponent: () => <p data-failed="Activity">Not loaded</p>,
-    component: () => <p data-page="Activity">Activity</p>,
   });
   const app = createRoute({
     getParentRoute: () => shell,
@@ -130,13 +146,7 @@ const brainOn = async (start: string) => {
   const router = createRouter({
     routeTree: top.addChildren([
       shell.addChildren([
-        brain.addChildren([
-          page("sources", "Sources"),
-          page("memories", "Memories"),
-          opportunities,
-          skills,
-          activity,
-        ]),
+        brain.addChildren([page("sources", "Sources"), note, skills]),
         app,
       ]),
     ]),
@@ -171,7 +181,7 @@ const brainOn = async (start: string) => {
   return { gates, go };
 };
 
-describe("the Brain's bar", () => {
+describe("the Brain's headerless layout", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -180,65 +190,90 @@ describe("the Brain's bar", () => {
     document.body.replaceChildren();
   });
 
-  it("names a page of the Brain that reads first exactly when its skeleton shows, not before", async () => {
-    const { gates, go } = await brainOn("/brain/sources");
-    const opened = go("/brain/opportunities");
-    // Asked for, but Sources still shows: its bar with it.
-    const asked = { bar: bar(), sources: shownNow('[data-page="Sources"]') };
-    await untilShown('[data-skeleton="Opportunities"]');
-    const skeleton = bar();
-    gates.opportunities.resolve(true);
+  it("renders without a top bar on subpages such as Sources", async () => {
+    await brainOn("/brain/sources");
+    expect({
+      topBar: hasTopBar(),
+      crumbs: crumbs(),
+      sources: shownNow('[data-page="Sources"]'),
+    }).toStrictEqual({
+      topBar: false,
+      crumbs: null,
+      sources: true,
+    });
+  });
+
+  it("updates borderless note crumbs when a note that reads first shows its skeleton, not before", async () => {
+    const { gates, go } = await brainOn("/brain/team-service");
+    const opened = go("/brain/$noteId", { noteId: "team-finance" });
+    // Asked for, but Customer service still shows: its crumbs with it.
+    const asked = {
+      topBar: hasTopBar(),
+      crumbs: crumbs(),
+      service: shownNow('[data-page="team-service"]'),
+    };
+    await untilShown('[data-skeleton="Finance"]');
+    const skeleton = { topBar: hasTopBar(), crumbs: crumbs() };
+    gates.note.resolve(true);
     await act(async () => {
       await opened;
     });
 
-    expect({ asked, skeleton, shown: bar() }).toStrictEqual({
-      asked: { bar: "Brain/Sources", sources: true },
-      skeleton: "Brain/Opportunities",
-      shown: "Brain/Opportunities",
+    expect({
+      asked,
+      skeleton,
+      shown: { topBar: hasTopBar(), crumbs: crumbs() },
+    }).toStrictEqual({
+      asked: { topBar: false, crumbs: "Brain/Front office", service: true },
+      skeleton: { topBar: false, crumbs: "Brain/Back office" },
+      shown: { topBar: false, crumbs: "Brain/Back office" },
     });
   });
 
-  it("keeps its bar while the Brain shows, leaving it for a page that reads first, until that page's skeleton shows", async () => {
-    const { gates, go } = await brainOn("/brain/sources");
+  it("keeps its note crumbs while the Brain shows, leaving it for a page that reads first, until that page's skeleton shows", async () => {
+    const { gates, go } = await brainOn("/brain/team-service");
     const left = go("/apps/$app", { app: "invoices" });
-    const asked = { bar: bar(), sources: shownNow('[data-page="Sources"]') };
+    const asked = {
+      topBar: hasTopBar(),
+      crumbs: crumbs(),
+      service: shownNow('[data-page="team-service"]'),
+    };
     await untilShown('[data-skeleton="App"]');
-    const skeleton = bar();
+    const skeleton = { topBar: hasTopBar(), crumbs: crumbs() };
     gates.app.resolve(true);
     await act(async () => {
       await left;
     });
 
     expect({ asked, skeleton }).toStrictEqual({
-      asked: { bar: "Brain/Sources", sources: true },
-      skeleton: null,
+      asked: { topBar: false, crumbs: "Brain/Front office", service: true },
+      skeleton: { topBar: false, crumbs: null },
     });
   });
 
-  it("names the page it ends on: after a link that leads on, a page that failed, and two pages asked for in a row", async () => {
-    const { go } = await brainOn("/brain/memories");
+  it("names the note it ends on: after a link that leads on, a note that failed, and two asked for in a row", async () => {
+    const { go } = await brainOn("/brain/sources");
     await go("/brain/skills");
-    await untilShown('[data-page="Sources"]');
-    const ledOn = bar();
-    await go("/brain/activity");
-    await untilShown('[data-failed="Activity"]');
-    const failed = bar();
-    // Opportunities, then Sources before Opportunities came.
-    const first = go("/brain/opportunities");
+    await untilShown('[data-page="team-service"]');
+    const ledOn = crumbs();
+    await go("/brain/$noteId", { noteId: "team-compliance" });
+    await untilShown('[data-failed="Compliance"]');
+    const failed = crumbs();
+    // Finance, then Customer service before Finance came.
+    const first = go("/brain/$noteId", { noteId: "team-finance" });
     await act(async () => {
-      await go("/brain/sources");
+      await go("/brain/$noteId", { noteId: "team-service" });
     });
-    // The first, overtaken, ends as well; on Sources.
+    // The first, overtaken, ends as well; on Customer service.
     await act(async () => {
       await first;
     });
-    await untilShown('[data-page="Sources"]');
+    await untilShown('[data-page="team-service"]');
 
-    expect({ ledOn, failed, twoInARow: bar() }).toStrictEqual({
-      ledOn: "Brain/Sources",
-      failed: "Brain/Activity",
-      twoInARow: "Brain/Sources",
+    expect({ ledOn, failed, twoInARow: crumbs() }).toStrictEqual({
+      ledOn: "Brain/Front office",
+      failed: "Brain/Back office",
+      twoInARow: "Brain/Front office",
     });
   });
 });

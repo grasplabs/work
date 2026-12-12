@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
+import { AlertDescription } from "@grasp-os/ui/components/alert";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -45,10 +45,11 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { useChatToggles } from "../chat/global-chat.tsx";
 import { useFocusLanding } from "../focus-landing.ts";
 import { formatDayMonth } from "../format.ts";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PagePanel } from "../frame/page-panel.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { useWide } from "../frame/wide.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -60,11 +61,11 @@ import type { InboxItem } from "./items.ts";
 import { orderOf, placeIn, skip, stepFrom } from "./walk.ts";
 
 // The Inbox, on Damsko, laid out as #2503's: what waits on the person, to
-// work through quickly. The list is the page, under its bar; beside a wide
-// list, seated by the frame (page-panel.tsx) from the bar's top down, Damsko's side
-// panel holds the walk through what waits at its head ("1 of 3", back,
-// next, Skip), the item to decide, then its facts. On a phone the list
-// stands alone and a row opens the panel in a sheet. The open item is the
+// work through quickly. The list stands in the card; beside a wide
+// list, seated by the frame (page-panel.tsx) from the card's top down,
+// Damsko's side panel holds the walk through what waits at its head ("1
+// of 3", back, next, Skip), the item to decide, then its facts. On a
+// phone the list stands alone and a row opens the panel in a sheet. The
 // page's address (`?item=<id>`), so a link, Back and a reload keep it; J
 // and K (or the arrow keys in the list) go to the next and the one before;
 // a settled item leaves the list and the one after it opens in its place.
@@ -79,6 +80,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
   },
+  // Reserve corner space beside Skip when the panel meets the floating ChatToggle.
+  walkChatRoom: { paddingInlineEnd: space["8"] },
   place: { fontVariantNumeric: "tabular-nums" },
   skip: { marginInlineStart: "auto" },
   // The panel's parts stand as its own children, its gap between them.
@@ -265,12 +268,14 @@ const WalkHead = ({
   count,
   onStep,
   onSkip,
+  chatRoom,
 }: {
   /** Where the item stands in what waits; undefined once it waits no more. */
   place: number | undefined;
   count: number;
   onStep: (by: 1 | -1) => void;
   onSkip: () => void;
+  chatRoom: boolean;
 }) => {
   const { t } = useLingui();
   // One alone has nowhere to go: no head. One kept after it waits no more
@@ -279,7 +284,7 @@ const WalkHead = ({
     return null;
   }
   return (
-    <div {...stylex.props(styles.walk)}>
+    <div {...stylex.props(styles.walk, chatRoom && styles.walkChatRoom)}>
       <Button
         aria-label={t`The one before`}
         onClick={() => {
@@ -497,21 +502,15 @@ const Beside = ({
   );
 };
 
-/** The page's own column: its bar, named Inbox, then what stands under it. */
-const PageColumn = ({ children }: { children: ReactNode }) => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(inboxStyles.column)}>
-      <SiteHeader crumbs={[{ label: t`Inbox` }]} />
-      {children}
-    </div>
-  );
-};
+/** The page's own column: what waits under the top room. */
+const PageColumn = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(inboxStyles.column)}>{children}</div>
+);
 
 /**
- * The list as the page, under its bar: no card, no tabs, what failed to
- * load over it, the report's row at its head. Empty beside an item kept
- * after it waits no more: nothing else waits.
+ * The list as the page: no card, no tabs, what failed to load over it,
+ * the report's row at its head. Empty beside an item kept after it waits
+ * no more: nothing else waits.
  */
 const ListColumn = ({
   list,
@@ -543,9 +542,9 @@ const ListColumn = ({
     <PageColumn>
       <div {...stylex.props(inboxStyles.list)}>
         {failed.map((text) => (
-          <Alert key={text} variant="warning">
+          <PageBanner key={text} variant="warning">
             <AlertDescription>{text}</AlertDescription>
-          </Alert>
+          </PageBanner>
         ))}
         {foot}
         <ItemList
@@ -584,6 +583,7 @@ const ToDo = ({
   const { i18n } = useLingui();
   const navigate = useNavigate();
   const wide = useWide();
+  const chatToggles = useChatToggles();
   // Where the open item stood, so the one after it opens once it is settled.
   const [at, setAt] = useState(0);
   // What was skipped this visit, last skipped last: it waits at the back.
@@ -765,6 +765,7 @@ const ToDo = ({
           gone={gone}
           head={
             <WalkHead
+              chatRoom={wide && chatToggles}
               count={list.length}
               onSkip={skipShown}
               onStep={step}

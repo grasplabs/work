@@ -1,8 +1,9 @@
 import { AppShellHeader } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import { Link } from "@tanstack/react-router";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactElement, ReactNode } from "react";
 
 import type { RegionId } from "../brain/brain-atlas.ts";
+import { useOwnSidebarTrigger } from "./header-presence.tsx";
+import { UnmarkedLink } from "./unmarked-link.tsx";
 
 /** A step on the way to the page; the last one is the page itself. */
 export type Crumb =
@@ -45,34 +46,52 @@ export type Crumb =
       params: { workflow: string };
     };
 
-/** Where a crumb leads, as a router link: the bar gives it its look and words. */
-const crumbLink = (
-  crumb: Extract<Crumb, { to: string }>
+type CrumbLinkProps = Omit<ComponentPropsWithRef<"a">, "href" | "ref">;
+
+/** Where a crumb leads, as a router link without `aria-current="page"`: the bar or inline crumbs give it its look and words. */
+export const crumbLink = (
+  crumb: Extract<Crumb, { to: string }>,
+  props?: CrumbLinkProps
 ): ReactElement<Record<string, unknown>> => {
   // A place on the brain's atlas: a region, a folder in it, a note there.
   if ("search" in crumb) {
-    return <Link search={crumb.search} to="/brain" />;
+    return <UnmarkedLink {...props} search={crumb.search} to="/brain" />;
   }
   if (!("params" in crumb)) {
-    return <Link to={crumb.to} />;
+    return <UnmarkedLink {...props} to={crumb.to} />;
   }
   if (crumb.to === "/workflows/$workflow") {
-    return <Link params={crumb.params} to="/workflows/$workflow" />;
+    return (
+      <UnmarkedLink
+        {...props}
+        params={crumb.params}
+        to="/workflows/$workflow"
+      />
+    );
   }
   if (crumb.to === "/brain/$noteId") {
-    return <Link params={crumb.params} to="/brain/$noteId" />;
+    return (
+      <UnmarkedLink {...props} params={crumb.params} to="/brain/$noteId" />
+    );
   }
   if (crumb.to === "/brain/sections/$sectionId") {
-    return <Link params={crumb.params} to="/brain/sections/$sectionId" />;
+    return (
+      <UnmarkedLink
+        {...props}
+        params={crumb.params}
+        to="/brain/sections/$sectionId"
+      />
+    );
   }
-  return <Link params={crumb.params} to="/apps/$app" />;
+  return <UnmarkedLink {...props} params={crumb.params} to="/apps/$app" />;
 };
 
 /**
- * The bar above every signed-in page, the one way a page heads itself:
- * Damsko's AppShellHeader, with the page's crumbs (the last is the page
- * itself, renamed in a small popup where it may be), where its subject
- * stands after them (`trailing`), and at its end the page's actions.
+ * The top bar for full-canvas item views (App viewer/workspace and
+ * Workflow editor): Damsko's AppShellHeader, with the page's crumbs
+ * (the last is the page itself, renamed in a small popup where it may
+ * be), where its subject stands after them (`trailing`), and at its end
+ * the page's actions.
  */
 export const SiteHeader = ({
   crumbs,
@@ -88,6 +107,7 @@ export const SiteHeader = ({
    */
   trailing?: ReactNode;
 }) => {
+  useOwnSidebarTrigger();
   const page = crumbs.at(-1);
   const rename =
     page !== undefined && "onRename" in page && page.onRename !== undefined

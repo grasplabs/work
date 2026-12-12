@@ -1,12 +1,11 @@
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { CalmPage } from "../frame/calm-page.tsx";
 import { LoadingLines, PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { MakeSomethingLink } from "../make/make-link.tsx";
 import { readOverview } from "../workflows/overview.ts";
 import { WorkflowRows } from "../workflows/workflow-rows.tsx";
@@ -49,35 +48,29 @@ const Workflows = () => {
     );
   }
   return (
-    <>
-      <SiteHeader crumbs={[{ label: t`Workflows` }]} />
-      <AppShellPage>
-        <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
-        <WorkflowRows
-          admin={isAdmin(identity.role)}
-          builds={canBuild(identity.role)}
-          rows={page.overview.data}
-        />
-      </AppShellPage>
-    </>
+    <CalmPage>
+      <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
+      <WorkflowRows
+        admin={isAdmin(identity.role)}
+        builds={canBuild(identity.role)}
+        rows={page.overview.data}
+      />
+    </CalmPage>
   );
 };
 
 /**
- * The workflows before they are read: the bar, the heading with its real
- * actions (so on a phone, where they wrap under the title, the rows stand
- * where they will), and the rows waiting as lines.
+ * The workflows before they are read: the heading with its real actions
+ * (so on a phone, where they wrap under the title, the rows stand where
+ * they will), and the rows waiting as lines.
  */
 const WorkflowsPending = () => {
   const { t } = useLingui();
   return (
-    <>
-      <SiteHeader crumbs={[{ label: t`Workflows` }]} />
-      <AppShellPage>
-        <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
-        <LoadingLines lines={6} />
-      </AppShellPage>
-    </>
+    <CalmPage>
+      <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
+      <LoadingLines lines={6} />
+    </CalmPage>
   );
 };
 
