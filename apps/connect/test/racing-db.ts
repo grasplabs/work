@@ -43,6 +43,10 @@ const steeredStatement = (
     },
   });
 
+/** A call taking its connection's lease, to renew it or ask about its key. */
+export const leaseTaken =
+  /^update "connection_tokens" set "refresh_until" = \?.* returning /su;
+
 /**
  * Connect's database, each statement matching `query` run as `steer`
  * runs it: held until others arrive, say, or followed by a change.
