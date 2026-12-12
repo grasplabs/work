@@ -412,8 +412,9 @@ const clocksRan = async (signal: AbortSignal): Promise<void> => {
       if (!existsSync(dir)) {
         return false;
       }
-      const databases = readdirSync(dir).filter((name) =>
-        name.endsWith(".sqlite")
+      // Each namespace also has metadata.sqlite, which belongs to workerd.
+      const databases = readdirSync(dir).filter(
+        (name) => name !== "metadata.sqlite" && name.endsWith(".sqlite")
       );
       const records = databases.map((name) =>
         clockTasksIn(path.join(dir, name))
