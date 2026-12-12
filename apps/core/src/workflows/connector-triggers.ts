@@ -123,6 +123,11 @@ import type { StartFiles } from "./start-files.ts";
 /** A trigger that takes an event or a message, as it keeps its configuration. */
 export interface Taker {
   id: string;
+  /**
+   * The person its starts act for (`principal_binding`): its receipts'
+   * principal.
+   */
+  principal: string;
   workflowId: string;
   inputMapping: string | null;
 }
@@ -248,6 +253,7 @@ const receiptOf = (taker: Taker, key: string) =>
   and(
     eq(workflowStartReceipts.invokerType, "trigger"),
     eq(workflowStartReceipts.invokerId, taker.id),
+    eq(workflowStartReceipts.principalId, taker.principal),
     eq(workflowStartReceipts.idempotencyKey, key)
   );
 
@@ -376,10 +382,12 @@ export const connectorTakers = async (
   const rows = await drizzle(env.DB).all<{
     place: number;
     id: string;
+    principal: string;
     workflowId: string;
     inputMapping: string | null;
   }>(
     sql`SELECT asked.key AS place, ${triggerResources.id} AS id,
+        ${triggerResources.principalBinding} AS principal,
         ${triggerResources.workflowResourceId} AS workflowId,
         ${triggerResources.inputMapping} AS inputMapping
       FROM json_each(${asked}) AS asked

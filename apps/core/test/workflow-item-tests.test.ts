@@ -338,6 +338,46 @@ describe("a test of a draft over recent real items", () => {
     });
   });
 
+  it("compiles the draft once for all its items and runs each", async () => {
+    const by = await person("builder");
+    const { workflow, revision } = await workflowOf(by, echo);
+    const ada = await ranFor(by, workflow.id, "Ada");
+    const grace = await ranFor(by, workflow.id, "Grace");
+    const linus = await ranFor(by, workflow.id, "Linus");
+    // Each compile asks the compiler's cache for its build once, built
+    // there or not.
+    const reads = vi.spyOn(env.FILES, "get");
+    let tested: WorkflowItemTest;
+    let compiles: number;
+    try {
+      const testId = await testStarted(by, workflow.id, {
+        revision,
+        items: 3,
+        fixtures: {},
+      });
+      compiles = reads.mock.calls.filter(([key]) =>
+        key.includes("/generated-workflow-build/")
+      ).length;
+      tested = await settled(by, workflow.id, testId);
+    } finally {
+      reads.mockRestore();
+    }
+
+    expect({ compiles, results: resultsOf(tested) }).toStrictEqual({
+      compiles: 1,
+      results: [
+        [linus, "Linus"],
+        [grace, "Grace"],
+        [ada, "Ada"],
+      ].map(([sourceRunId, who]) => ({
+        sourceRunId,
+        sourceStatus: "completed",
+        status: "completed",
+        output: { status: who },
+      })),
+    });
+  });
+
   it("takes only runs whose details the tester sees: a builder's own, every run for an admin", async () => {
     const owner = await person("builder");
     const other = await person("builder");

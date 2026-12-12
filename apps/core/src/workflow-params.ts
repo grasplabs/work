@@ -205,20 +205,17 @@ export const fixtureParams = async (
 };
 
 /**
- * Every parameter's value at `revision` for version `version` of workflow
- * `id`, as a start freezes it: set, or its default, each checked against
- * that version's declaration, as canonical JSON.
+ * Every parameter's value of workflow `id` at `revision` for the version
+ * whose `contract` a start read, as the start freezes it: set, or its
+ * default, each checked against that version's declaration, as canonical
+ * JSON.
  */
 export const frozenParams = async (
   env: Env,
   id: string,
-  version: number,
+  contract: VersionContract,
   revision: number
 ): Promise<string> => {
-  const contract = await versionContract(env, id, version);
-  if (contract === undefined) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
   const set = await valuesAt(env, id, revision);
   const frozen: Record<string, unknown> = {};
   for (const name of Object.keys(contract.params).toSorted()) {

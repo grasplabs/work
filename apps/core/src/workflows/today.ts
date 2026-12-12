@@ -25,7 +25,6 @@ import {
   teams,
   workflowDecisions,
   workflowResourceRuns,
-  workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import {
@@ -56,8 +55,6 @@ import type { EvidenceState } from "./resource-reads.ts";
 // - Showing what a run asks once it may no longer read what it read
 //   (GRA-1988): its ask is withheld (`withheldAskText`), as its decision's
 //   page shows it (decisions.ts).
-// - Pointing at a run the reader may not see. The run a run came from is
-//   named only when it is one of the day's runs the reader sees.
 // - Load. One day of runs, at most `maxRuns`, their
 //   decisions read by run in one statement. On a busier day the newest
 //   are read, as a run waiting on the reader is a recent one; the older
@@ -98,7 +95,6 @@ interface DayRun {
   createdAt: Date;
   endedAt: Date | null;
   status: TodayRun["status"];
-  from: string | null;
   /** The person it acts for. */
   principal: string;
 }
@@ -181,9 +177,9 @@ const runsOf = async (
           .from(teams)
           .where(inList(teams.id, [...new Set(teamIds)]));
   const teamNames = new Map(named.map(({ id, name }) => [id, name]));
-  const seen = new Set(ids);
+  const byRun = Map.groupBy(decisions, ({ runId }) => runId);
   const shown = runs.map((run) => {
-    const own = decisions.filter(({ runId }) => runId === run.id);
+    const own = byRun.get(run.id) ?? [];
     const goesOn = run.endedAt === null;
     const open = goesOn ? own.filter(({ open: isOpen }) => isOpen === 1) : [];
     return {
@@ -228,7 +224,6 @@ const runsOf = async (
               ...askOf(states.get(run.id) ?? "unchecked", mine.description),
             },
       waitsOnOthers: mine === undefined && open.length > 0,
-      from: run.from !== null && seen.has(run.from) ? run.from : null,
     });
   }
   return result;
@@ -272,8 +267,6 @@ export const workflowsToday = async (
     createdAt: workflowResourceRuns.createdAt,
     endedAt: workflowResourceRuns.endedAt,
     principalId: workflowResourceRuns.principalId,
-    invokerType: workflowStartReceipts.invokerType,
-    invokerId: workflowStartReceipts.invokerId,
   };
   const [newestRuns, waiting, seenCount, totalCount] = await Promise.all([
     resources.length === 0
@@ -281,10 +274,6 @@ export const workflowsToday = async (
       : db
           .select(columns)
           .from(workflowResourceRuns)
-          .innerJoin(
-            workflowStartReceipts,
-            eq(workflowStartReceipts.id, workflowResourceRuns.id)
-          )
           .where(seenToday)
           .orderBy(desc(workflowResourceRuns.createdAt))
           .limit(maxRuns),
@@ -293,10 +282,6 @@ export const workflowsToday = async (
       : db
           .select(columns)
           .from(workflowResourceRuns)
-          .innerJoin(
-            workflowStartReceipts,
-            eq(workflowStartReceipts.id, workflowResourceRuns.id)
-          )
           .where(
             and(
               seenToday,
@@ -310,10 +295,6 @@ export const workflowsToday = async (
       : db
           .select({ count: count() })
           .from(workflowResourceRuns)
-          .innerJoin(
-            workflowStartReceipts,
-            eq(workflowStartReceipts.id, workflowResourceRuns.id)
-          )
           .where(seenToday),
     db
       .select({ count: count() })
@@ -329,7 +310,6 @@ export const workflowsToday = async (
       createdAt: run.createdAt,
       endedAt: run.endedAt,
       status: run.status,
-      from: null,
       principal: run.principalId,
     }))
     .toSorted(

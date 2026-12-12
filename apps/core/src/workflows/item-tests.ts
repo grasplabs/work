@@ -23,7 +23,10 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { draftText } from "../workflow-editor.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import {
+  candidateBuildOf,
+  requireWorkflowRole,
+} from "../workflow-resources.ts";
 import { candidateRunFor, startCandidateRun } from "./candidate-runs.ts";
 import { detailsRemoved } from "./retention.ts";
 
@@ -246,11 +249,14 @@ export const startItemTest = async (
     input
   );
   // A draft moved past the revision refuses the test, not each item.
-  await draftText(env, workflow, revision);
+  const draft = await draftText(env, workflow, revision);
   const sources = await recentRuns(env, by, workflow.id, items);
   if (sources.length === 0) {
     throw workflowResourceErrors.create("workflow.item_test_empty");
   }
+  // Compiled once for every item, each run sealing it as its own
+  // (`startCandidateRun`); a draft that doesn't compile refuses the test.
+  const built = await candidateBuildOf(env, by, workflow, draft);
   const testId = crypto.randomUUID();
   const createdAt = new Date();
   const itemRow = (
@@ -306,7 +312,11 @@ export const startItemTest = async (
         workflow.id,
         { revision, args: source.input, params, fixtures },
         undefined,
-        (candidateRunId) => itemRow(position, source, { candidateRunId })
+        {
+          built,
+          row: (candidateRunId) =>
+            itemRow(position, source, { candidateRunId }),
+        }
       );
       started += 1;
     } catch (error) {

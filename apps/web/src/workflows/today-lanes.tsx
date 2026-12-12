@@ -39,34 +39,19 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useGrace } from "../use-grace.ts";
 import { ProcessGlyph } from "./business-process.tsx";
-import {
-  handovers,
-  hoursOf,
-  journeyOf,
-  laneDay,
-  laterDay,
-  listedRuns,
-  placeOf,
-} from "./lanes.ts";
+import { hoursOf, laneDay, laterDay, listedRuns, placeOf } from "./lanes.ts";
 import type { Lane, LaneDay, LaneRun } from "./lanes.ts";
 
 // Runs › Today (prototype `components/workflows/today-lanes.tsx`): a lane
 // for every workflow that worked today, its runs as dots in time. A dot
 // is filled when it went by itself, hollow when it went to people, orange
 // when it waits on the reader, with a dotted trail to now. A lane that
-// runs now has Grasp's dots at now. Where an item went from one workflow
-// to the next, a light line joins its two dots. Pressing a dot follows its
-// item across the lanes, said under them ("Where is it"); when it waits on
-// the reader, the card says on whom and since when, with Reject or
-// Approve, the decision's own confirmation, then five seconds to undo
-// before the answer is given; leaving in those seconds gives it at once
+// runs now has Grasp's dots at now. Pressing a dot says where its item
+// is, under the lanes ("Where is it"); when it waits on the reader, the
+// card says on whom and since when, with Reject or Approve, the
+// decision's own confirmation, then five seconds to undo before the
+// answer is given; leaving in those seconds gives it at once
 // (`useGrace`). Narrower than 42rem, the lanes are a list.
-
-/**
- * How tall a lane is, in pixels: its line runs through the middle. The
- * joins between lanes are drawn by it; `size.controlLg` is the same 44px.
- */
-const laneHeight = 44;
 
 /** How long an answer can be taken back before it is given, in seconds. */
 const graceSeconds = 5;
@@ -152,7 +137,6 @@ const styles = stylex.create({
     lineHeight: 1.25,
     textWrap: "pretty",
   },
-  track: { position: "relative" },
   lane: { position: "relative", height: size.controlLg },
   laneLine: {
     position: "absolute",
@@ -223,23 +207,6 @@ const styles = stylex.create({
   },
   second: { animationDelay: duration.stagger },
   third: { animationDelay: `calc(2 * ${duration.stagger})` },
-  joins: {
-    position: "absolute",
-    inset: 0,
-    width: "100%",
-    height: "100%",
-    overflow: "visible",
-    pointerEvents: "none",
-  },
-  join: {
-    stroke: colors.foreground,
-    opacity: 0.25,
-    transitionProperty: "opacity",
-    transitionDuration: motionVars.mark,
-    transitionTimingFunction: duration.ease,
-  },
-  joinLit: { opacity: 0.7 },
-  joinDimmed: { opacity: 0.1 },
   hours: {
     position: "relative",
     height: space["5"],
@@ -523,69 +490,6 @@ const LaneLink = ({ lane }: { lane: Lane }) => (
   </TextLink>
 );
 
-/** The width of `element`, as it changes. */
-const useWidth = () => {
-  const track = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      setWidth(entry?.contentRect.width ?? 0);
-    });
-    if (track.current !== null) {
-      observer.observe(track.current);
-    }
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-  return { track, width };
-};
-
-/** Where an item went on: light lines between dots, bolder while it is followed. */
-const Handovers = ({
-  day,
-  width,
-  lit,
-}: {
-  day: LaneDay;
-  width: number;
-  lit: ReadonlySet<string>;
-}) => {
-  const rowOf = new Map(
-    day.lanes.flatMap((lane, index) =>
-      lane.runs.map((run) => [run.id, index] as const)
-    )
-  );
-  const dimmed = lit.size > 0;
-  return (
-    <svg aria-hidden="true" {...stylex.props(styles.joins)}>
-      {handovers(day).map(({ from, to }) => {
-        const x1 = placeOf(from.at, day) * width;
-        const y1 = (rowOf.get(from.id) ?? 0) * laneHeight + laneHeight / 2;
-        const x2 = placeOf(to.at, day) * width;
-        const y2 = (rowOf.get(to.id) ?? 0) * laneHeight + laneHeight / 2;
-        const bend = (y2 - y1) / 2;
-        const on = lit.has(from.id) && lit.has(to.id);
-        return (
-          <path
-            {...stylex.props(
-              styles.join,
-              on && styles.joinLit,
-              !on && dimmed && styles.joinDimmed
-            )}
-            d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
-            fill="none"
-            key={`${from.id}>${to.id}`}
-            strokeDasharray="2 4"
-            strokeLinecap="round"
-            strokeWidth={1.25}
-          />
-        );
-      })}
-    </svg>
-  );
-};
-
 /** The lanes in time, with the hours under them. */
 const Lanes = ({
   day,
@@ -601,7 +505,6 @@ const Lanes = ({
   onChoose: (id: string | null) => void;
 }) => {
   const { t } = useLingui();
-  const { track, width } = useWidth();
   const dimmed = lit.size > 0;
   return (
     <div {...stylex.props(styles.grid)}>
@@ -613,8 +516,7 @@ const Lanes = ({
           </li>
         ))}
       </ul>
-      <div ref={track} {...stylex.props(styles.track)}>
-        {width > 0 ? <Handovers day={day} lit={lit} width={width} /> : null}
+      <div>
         {day.lanes.map((lane) => (
           <div key={lane.key} {...stylex.props(styles.lane)}>
             <span aria-hidden="true" {...stylex.props(styles.laneLine)} />
@@ -1015,7 +917,7 @@ export const TodayLanes = ({
   };
   const all = day.lanes.flatMap((lane) => lane.runs);
   const run = all.find(({ id }) => id === chosen);
-  const journey = run === undefined ? [] : journeyOf(day, run.key);
+  const journey = run === undefined ? [] : [run];
   const lit = new Set(journey.map(({ id }) => id));
   const { cutOff, unseen } = day;
   const headingId = useId();

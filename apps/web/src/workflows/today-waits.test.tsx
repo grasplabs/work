@@ -59,7 +59,6 @@ const todayWith = (withheld?: DecisionWithheld): WorkflowsToday => {
               ...(withheld === undefined ? {} : { withheld }),
             },
             waitsOnOthers: false,
-            from: null,
           },
         ],
       },

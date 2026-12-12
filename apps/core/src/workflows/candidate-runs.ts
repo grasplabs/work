@@ -66,6 +66,7 @@ import {
   liveWorkflow,
   requireWorkflowRole,
 } from "../workflow-resources.ts";
+import type { CandidateBuild } from "../workflow-resources.ts";
 import {
   acceptedInput,
   writersAdmitted,
@@ -331,10 +332,10 @@ const rowOf = async (env: Env, id: string): Promise<CandidateRow | undefined> =>
 /**
  * Starts a test run of workflow `id`'s draft for `by`, one of its
  * builders, from `input` (`workflowCandidateStartSchema`): the draft at
- * exactly the revision it names, compiled now into a build
- * of its own and pinned to it; its args and parameters checked against
- * the draft's contract; every call it will make answered from the
- * start's fixtures. Its run's ID.
+ * exactly the revision it names, compiled now (a test's items: once for
+ * all of them) and stored as a build of its own, pinned to it; its args
+ * and parameters checked against the draft's contract; every call it
+ * will make answered from the start's fixtures. Its run's ID.
  */
 export const startCandidateRun = async (
   env: Env,
@@ -347,11 +348,16 @@ export const startCandidateRun = async (
    */
   admit?: () => Promise<void>,
   /**
-   * The item of a test over real items the run is (item-tests.ts), given
-   * its run's ID: written with its row, so the run is its tester's alone
-   * from the moment it exists (`candidateRunFor`).
+   * The item of a test over real items the run is (item-tests.ts): the
+   * draft at its revision, compiled once for every item of the test
+   * (`built`), and the item's row given its run's ID (`row`), written with
+   * the run's, so the run is its tester's alone from the moment it exists
+   * (`candidateRunFor`).
    */
-  item?: (runId: string) => typeof workflowItemTests.$inferInsert
+  item?: {
+    built: CandidateBuild;
+    row: (runId: string) => typeof workflowItemTests.$inferInsert;
+  }
 ): Promise<{ runId: string }> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   // A cheap refusal before anything is compiled; the row's own write
@@ -367,8 +373,14 @@ export const startCandidateRun = async (
     workflowCandidateStartSchema,
     input
   );
-  const source = await draftText(env, workflow, revision);
-  const built = await candidateBuildOf(env, by, workflow, source);
+  const built =
+    item?.built ??
+    (await candidateBuildOf(
+      env,
+      by,
+      workflow,
+      await draftText(env, workflow, revision)
+    ));
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
   // What the workflow keeps between its runs that its builder may read
@@ -453,7 +465,7 @@ export const startCandidateRun = async (
       ),
       ...(item === undefined
         ? []
-        : [db.insert(workflowItemTests).values(item(runId))]),
+        : [db.insert(workflowItemTests).values(item.row(runId))]),
       outboxed(db, {
         actor: by.actor ?? actorOf(by),
         action: "workflow.candidate.started",

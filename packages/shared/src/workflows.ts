@@ -964,11 +964,6 @@ export interface TodayRun {
   } | null;
   /** It waits on someone other than the reader. */
   waitsOnOthers: boolean;
-  /**
-   * The run it came from, its parent; only a run of today the reader
-   * sees, null otherwise.
-   */
-  from: string | null;
 }
 
 /** A workflow that worked today, with its runs of the day, oldest first. */
