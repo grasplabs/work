@@ -581,8 +581,8 @@ const conversationTook = {
  */
 const openingSeconds = 60;
 
-// A close can land before the provider has a final duration. The alarm
-// keeps only when to ask again, by hold. The row owns the call and user.
+// Even a call whose page disappeared needs a final duration. The alarm
+// keeps only when to ask, by hold. The row owns the call and user.
 const closingPrefix = "voice_closing:";
 const checkCloseMs = 60_000;
 
@@ -601,6 +601,9 @@ const unjoinedSeconds = 10 * 60;
  * joined.
  */
 const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
+
+/** By then even a last-minute join has run as long as it can. */
+const settleBy = (at: string): number => Date.parse(at) + liveSeconds * 1000;
 
 /** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
 const secondsBefore = (time: number, seconds: number): string =>
@@ -3350,6 +3353,11 @@ export class Onboarding extends CoreObject {
       return first;
     }
     const routine = await this.#routineAskedOf(first.value.person.id);
+    if (opening) {
+      // Arm before the write so eviction cannot strand a named call.
+      // A refused opening leaves no work for the alarm.
+      await this.#alarmBy(settleBy(now));
+    }
     return this.ctx.storage.transactionSync(() => {
       const found = this.#onLink({ account }, now, "save", false);
       if (!found.ok) {
@@ -5907,11 +5915,9 @@ export class Onboarding extends CoreObject {
    *   not yet settled are.
    * - `spent`: they don't fit `budget`, whatever is settled.
    *
-   * `hold` names the conversation, as its pass does. What it held stays
-   * held until ElevenLabs reports how long it ran (`settleListening`), or
-   * the day is over and it can't still run: a call from before midnight
-   * counts as live after it. A page saying it left gives nothing back. The
-   * day they are held on, or why nothing was held.
+   * A call from before midnight counts as live after it. Its reservation
+   * belongs to the original day, even when the provider reports the
+   * duration later. A page saying it left gives nothing back.
    */
   reserveListening(
     who: string,
@@ -5935,11 +5941,13 @@ export class Onboarding extends CoreObject {
       const time = Date.parse(now);
       const mayRun = secondsBefore(time, liveSeconds);
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      // A day before's hold goes once it can't still run.
+      // Only unnamed holds expire here. Named calls still need to
+      // settle the onboarding's use even after the day's budget resets.
       this.#db
         .delete(voiceConversations)
         .where(
           and(
+            isNull(voiceConversations.conversation),
             lt(voiceConversations.day, day),
             lt(voiceConversations.at, mayRun)
           )
@@ -6040,7 +6048,10 @@ export class Onboarding extends CoreObject {
       if (held === undefined) {
         return false;
       }
-      this.meter({ ...conversationTook, seconds: held.seconds }, now);
+      // Settle even without a close or a return visit. Both the charge
+      // and the eventual credit belong to the day of the reservation.
+      this.ctx.storage.kv.put(closingPrefix + hold, settleBy(now));
+      this.meter({ ...conversationTook, seconds: held.seconds }, held.at);
       return true;
     });
   }
@@ -6108,7 +6119,8 @@ export class Onboarding extends CoreObject {
    */
   heldConversations(
     who: string,
-    hold?: string
+    hold?: string,
+    now: string = new Date().toISOString()
   ): { hold: string; conversation: string }[] {
     return this.#db
       .select({
@@ -6120,7 +6132,17 @@ export class Onboarding extends CoreObject {
         and(
           eq(voiceConversations.who, who),
           isNotNull(voiceConversations.conversation),
-          hold === undefined ? undefined : eq(voiceConversations.hold, hold)
+          // A new join need not wait for old accounting. The alarm
+          // owns calls that can no longer affect the slot or today's use.
+          hold === undefined
+            ? or(
+                gte(voiceConversations.day, now.slice(0, 10)),
+                gte(
+                  voiceConversations.at,
+                  secondsBefore(Date.parse(now), liveSeconds)
+                )
+              )
+            : eq(voiceConversations.hold, hold)
         )
       )
       .all()
@@ -6130,9 +6152,8 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The page may never return. Before asking the provider, arrange to
-   * settle this close again if the duration is not yet available. Neither
-   * a close nor its retry frees anything on the page's word alone.
+   * Bring the scheduled check forward on close in case the duration
+   * is not available yet. A repeated close cannot postpone it.
    */
   async closingConversation(
     who: string,
@@ -6142,7 +6163,8 @@ export class Onboarding extends CoreObject {
     const held = this.ctx.storage.transactionSync(() => {
       const found = this.heldConversations(who, hold);
       const key = closingPrefix + hold;
-      if (found.length > 0 && this.ctx.storage.kv.get(key) === undefined) {
+      const due = this.ctx.storage.kv.get<number>(key);
+      if (found.length > 0 && (due === undefined || next < due)) {
         this.ctx.storage.kv.put(key, next);
       }
       return found;
@@ -6173,18 +6195,14 @@ export class Onboarding extends CoreObject {
         .from(voiceConversations)
         .where(eq(voiceConversations.hold, hold))
         .all();
-      // Once the day's allowance has reset and the call cannot be live,
-      // the reservation has expired, as in reserveListening.
-      if (
-        held === undefined ||
-        held.conversation === null ||
-        (held.day < new Date(now).toISOString().slice(0, 10) &&
-          held.at < secondsBefore(now, liveSeconds))
-      ) {
+      if (held === undefined || held.conversation === null) {
         this.ctx.storage.kv.delete(key);
         return { next: second?.[1] };
       }
-      const check = now + checkCloseMs;
+      // A late reply can still correct the original day's use. Back off
+      // as the call ages, down to one check a day during a long outage.
+      const late = now - settleBy(held.at);
+      const check = now + Math.min(86_400_000, Math.max(checkCloseMs, late));
       this.ctx.storage.kv.put(key, check);
       return {
         next: Math.min(second?.[1] ?? check, check),

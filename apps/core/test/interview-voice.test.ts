@@ -933,17 +933,19 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const store = onboardingStore(env);
     const who = `link:midnight-${unique()}:heard`;
     const held = { seconds: longest, budget: room };
+    const usedBefore = await conversationsUsed();
     const late = "2031-05-06T23:59:00.000Z";
     const early = "2031-05-07T00:01:00.000Z";
     const conversation = `conv_${unique()}`;
     await store.reserveListening(who, { ...held, hold: "late" }, late);
-    await store.conversationOpened(who, "late", conversation, late);
+    // The provider did not name the call until the next UTC day.
+    await store.conversationOpened(who, "late", conversation, early);
     const second = await store.reserveListening(
       who,
       { ...held, hold: "early" },
       early
     );
-    const asked = await store.heldConversations(who);
+    const asked = await store.heldConversations(who, undefined, early);
     // Reported over by ElevenLabs: the next opens, on the new day.
     const next = await store.reserveListening(
       who,
@@ -955,6 +957,24 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       asked: [{ hold: "late", conversation }],
       next: { day: "2031-05-07" },
     });
+    // Yesterday's slot and budget are free. Its charge still needs a
+    // final duration, even if a new reservation lands between checks.
+    const due = Date.parse(early) + 40 * 60_000;
+    await plan(platformElevenLabsKey, [
+      { status: 503, body: {} },
+      conversationAt(conversation, "done", 90),
+    ]);
+    await store.settleNextClose(due);
+    const later = new Date(due + 60_000).toISOString();
+    await store.reserveListening(who, { ...held, hold: "later" }, later);
+    const waiting = (await conversationsUsed()) - usedBefore;
+    await store.settleNextClose(due + 4 * 60_000);
+    await store.settleNextClose(due + 10 * 60_000);
+    expect({
+      waiting,
+      billed: (await conversationsUsed()) - usedBefore,
+      today: await store.voiceSaid(who, later),
+    }).toStrictEqual({ waiting: longest, billed: 90, today: 2 * longest });
   });
 
   it("holds at most the deployment's share of the agent's conversations at once, counted across interviews, and none that can't still run", async () => {

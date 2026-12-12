@@ -152,14 +152,16 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
         },
       },
     ]);
-    const { pass } = await interviewOf(link).openVoice({
-      event: "resume",
-      locale: "en",
-      facts: [{ id: fact.id, tag: fact.tag, text: fact.text }],
-      phase: "steps",
-      minutes: 4,
-      before: [asked, answer],
-    });
+    const open = async () =>
+      await interviewOf(link).openVoice({
+        event: "resume",
+        locale: "en",
+        facts: [{ id: fact.id, tag: fact.tag, text: fact.text }],
+        phase: "steps",
+        minutes: 4,
+        before: [asked, answer],
+      });
+    const { pass } = await open();
     const held = await onboardingStore(env).voiceSaid(who);
 
     // The page closes it; ElevenLabs is asked how it ran, and the object restarts meanwhile.
@@ -195,6 +197,39 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     // Closed once more: nothing more comes back.
     await interviewOf(link).closeVoice(pass);
 
+    const again = await onboardingStore(env).voiceSaid(who);
+
+    // Another conversation opens, but this time the page disappears
+    // without closing it. No leave beacon and no new join to settle it.
+    const lost = `conv_${unique()}`;
+    await plan(platformElevenLabsKey, [
+      {
+        status: 200,
+        body: { token: "conversation-token", conversation_id: lost },
+      },
+      {
+        status: 200,
+        body: {
+          conversation_id: lost,
+          agent_id: platformAi.agent.id,
+          status: "done",
+          metadata: { call_duration_secs: 180 },
+        },
+      },
+    ]);
+    await open();
+    const afterJoin = Date.now();
+    await restart();
+    // Even the last possible join has ended after 40 minutes.
+    await onboardingStore(env).settleNextClose(afterJoin + 41 * 60_000);
+    await restart();
+    await onboardingStore(env).settleNextClose(afterJoin + 42 * 60_000);
+    const reads = await carrying(`/v1/convai/conversations/${lost}`);
+    expect({
+      seconds: await onboardingStore(env).voiceSaid(who),
+      reads: reads.length,
+    }).toStrictEqual({ seconds: again + 180, reads: 1 });
+
     // A page that never heard back saves once more: refused, as stale.
     const twice = await save(link, 0, progressOf([asked, answer], [fact]));
     // What the page reads back when it opens their interview again.
@@ -203,7 +238,7 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
       held,
       closed,
       settled,
-      again: await onboardingStore(env).voiceSaid(who),
+      again,
       saved: [before.saved, twice.saved],
       lines: kept.progress?.lines.map(({ text }) => text),
       facts: kept.progress?.facts.map(({ text }) => text),

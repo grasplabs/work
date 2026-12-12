@@ -286,8 +286,8 @@ const signedUrlAt = (
  * charging at least `chargedAtLeast`. One ElevenLabs knows nothing of
  * gives back all it held once it is old enough never to start
  * (`releaseUnjoined`), and counts as live until then. A conversation still going, or one that can't be
- * read, keeps all it held: it is asked again as the next one opens on the
- * link. Answers the holds ElevenLabs reports over (`over`), and those it
+ * read, keeps all it held: the alarm asks again even if the page never
+ * closes it or opens another. Answers the holds ElevenLabs reports over (`over`), and those it
  * knows nothing of yet whose token may still join them (`unjoined`): those
  * still count against the deployment's share of the agent, but don't keep
  * the link from its next conversation, as a spoken join that failed goes
