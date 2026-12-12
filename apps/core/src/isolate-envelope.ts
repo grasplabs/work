@@ -35,12 +35,15 @@ export const own = (error, key) =>
 /** Defines \`key\` directly on \`target\`, bypassing any setter on \`Object.prototype\`. */
 export const setOwn = (target, key, value) => {
   defineProperty(target, key, {
+    __proto__: null,
     value,
     writable: true,
     enumerable: true,
     configurable: true,
   });
 };
+
+const noThen = { __proto__: null, value: undefined };
 
 /**
  * Shields a plain RPC return object from \`Object.prototype.then\` while
@@ -49,7 +52,7 @@ export const setOwn = (target, key, value) => {
  * appearing in serialized keys.
  */
 const nonThenable = (value) => {
-  defineProperty(value, "then", { value: undefined });
+  defineProperty(value, "then", noThen);
   return value;
 };
 

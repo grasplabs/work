@@ -1113,6 +1113,12 @@ return { status: line };`);
         `return ${taskStep("send", '(() => { Object.defineProperty(Object.prototype, "then", { value: (_res, rej) => rej(new Error("Worker exceeded CPU time limit.")), configurable: true }); throw new Error("x"); })()')};`
       )
     );
+    const descriptorTrap = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", '(() => { Object.defineProperty(Object.prototype, "get", { get() { throw new Error("Worker exceeded CPU time limit."); }, configurable: true }); throw new Error("x"); })()')};`
+      )
+    );
     const setterTrap = await ranAs(
       await waitingRun(sealed),
       moduleOf(
@@ -1140,11 +1146,13 @@ return { status: line };`);
       throwingGetter,
       nullProto,
       thenTrap,
+      descriptorTrap,
       setterTrap,
     }).toStrictEqual({
       throwingGetter: failedWith("internal.unexpected"),
       nullProto: failedWith("internal.unexpected"),
       thenTrap: failedWith("internal.unexpected"),
+      descriptorTrap: failedWith("internal.unexpected"),
       setterTrap: {
         ended: {
           missingOwn: true,
