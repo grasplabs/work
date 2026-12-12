@@ -2628,6 +2628,14 @@ const sourceStatement = (
       listingOpen: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN 1 ELSE ${brainSyncSources.listingOpen} END`,
       // Its new listing begins at its first page (`syncPage`).
       listingBegan: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN NULL ELSE ${brainSyncSources.listingBegan} END`,
+      // A relist under way at the drop is over: its cursor is of what was
+      // dropped, and the new listing is a full one. Its next relist is the
+      // new row's, as the insert gives it.
+      relisting: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN 0 ELSE ${brainSyncSources.relisting} END`,
+      relistCursor: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN NULL ELSE ${brainSyncSources.relistCursor} END`,
+      relistCatchUp: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN 0 ELSE ${brainSyncSources.relistCatchUp} END`,
+      relistSince: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN NULL ELSE ${brainSyncSources.relistSince} END`,
+      relistAt: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN ${relistAt} ELSE ${brainSyncSources.relistAt} END`,
     },
   });
 

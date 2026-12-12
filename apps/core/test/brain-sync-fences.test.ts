@@ -33,6 +33,7 @@ import {
   ownSourcesOnly,
   parkWorkerSources,
   clockAt,
+  readsFailing,
   relistsAt,
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
@@ -348,6 +349,99 @@ describe("native sync", () => {
         // Its page read again between two pages of the erase.
         betweenPages: await restoredDuring(deleteItemsStatement, false),
       }).toStrictEqual({ atItsKeys: [true, true], betweenPages: [true, true] });
+    }
+  );
+
+  it(
+    "lists a folder dropped mid-relist and listed again before its erase from nothing: no relist goes on from before the drop, nothing it holds is taken out, and its listing counts once it ends",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const marks = { first: markerOf(), second: markerOf() };
+      const quiet = { changes: [], next: "q", more: false };
+      const { connectionId, world } = await connectSampleFeed(owner, {
+        "": quiet,
+        q: quiet,
+      });
+      // Its listing: `second`, then `first`; its names-only relist:
+      // `first`, then `second`.
+      const a = {
+        "": {
+          changes: [mailItem("second", `Mail ${marks.second}`)],
+          next: "a-p2",
+          more: true,
+        },
+        "a-p2": feedPage([mailItem("first", `Mail ${marks.first}`)], "a1"),
+        a1: feedPage([], "a1"),
+      };
+      const aNames = {
+        "": { changes: [mailItem("first", null)], next: "n2", more: true },
+        n2: feedPage([mailItem("second", null)], "n"),
+      };
+      const set = async (places: string[]) => {
+        await world({
+          places,
+          folders: { a: { changes: a, names: aNames, items: {} } },
+        });
+      };
+      await set(["a"]);
+      later(pollMs);
+      await sync();
+      const listedAt = async () =>
+        await env.DB.prepare(
+          "SELECT listed_at AS at FROM brain_sync_sources WHERE connection_id = ? AND place = 'a'"
+        )
+          .bind(connectionId)
+          .first<number | null>("at");
+      // Its relist reads its first page; its second fails.
+      await relistsAt(connectionId, clockAt());
+      later(pollMs);
+      await syncOn(
+        readsFailing(env, connectionId, (cursor) => cursor === "n2")
+      );
+      // a deleted: its daily listing drops it.
+      await set([]);
+      await listFoldersNow(connectionId);
+      later(pollMs);
+      await sync();
+      const before = await listedAt();
+      // a comes back before its erase: the run's erase stops before it
+      // takes a's keys, and its listing of folders lists a again. The new
+      // listing's second page fails, so it is still under way.
+      await set(["a"]);
+      await listFoldersNow(connectionId);
+      later(pollMs);
+      await syncOn(
+        readsFailing(
+          interleaving(
+            { pattern: takeKeysStatement, bound: connectionId },
+            async () => {
+              await Promise.resolve();
+              throw new Error("The run stopped");
+            }
+          ),
+          connectionId,
+          (cursor) => cursor === "a-p2"
+        )
+      );
+      const found = async () => ({
+        first: await finds(owner.userId, marks.first),
+        second: await finds(owner.userId, marks.second),
+      });
+      const underWay = { found: await found(), listed: await listedAt() };
+      later(pollMs);
+      await sync();
+
+      expect({
+        underWay,
+        ended: {
+          found: await found(),
+          listedLater: ((await listedAt()) ?? 0) > (before ?? 0),
+        },
+      }).toStrictEqual({
+        underWay: { found: { first: true, second: true }, listed: before },
+        ended: { found: { first: true, second: true }, listedLater: true },
+      });
     }
   );
 });
