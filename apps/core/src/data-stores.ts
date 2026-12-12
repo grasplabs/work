@@ -47,6 +47,7 @@ import type {
   MigrationStart,
   ReadResult,
   SchemaApply,
+  SchemaClear,
   StoreReset,
   TableFacts,
 } from "./store-host.ts";
@@ -117,8 +118,13 @@ export interface OpenStore {
   id: StoreId;
   /** Applies a version's schema to the store (`StoreHost.applySchema`). */
   applySchema: (change: SchemaApply) => Promise<AppliedSchema>;
-  /** Starts staging a migration's output (`StoreHost.beginMigration`). */
-  beginMigration: () => Promise<MigrationStart>;
+  /**
+   * Starts staging a migration's output, for the publish of `version`
+   * (`StoreHost.beginMigration`).
+   */
+  beginMigration: (version?: SchemaApply["version"]) => Promise<MigrationStart>;
+  /** Clears the schema a first publish applied (`StoreHost.clearSchema`). */
+  clearSchema: (clear: SchemaClear) => Promise<void>;
   /** A page of a table's records, by its ID, for its migration (`StoreHost.migrationRows`). */
   migrationRows: (
     table: string,
@@ -341,7 +347,7 @@ export const resetAppStore = async (
   env: Env,
   by: Acting,
   app: AppId,
-  reset: Pick<StoreReset, "apply">
+  reset: Pick<StoreReset, "apply" | "onlyIfAppliedAt">
 ): Promise<StoreId | null> => {
   const actor = by.actor ?? actorOf(by);
   await eraseAppMemories(env, {
@@ -613,7 +619,11 @@ const storeClient = (
   return {
     id: storeId,
     applySchema: async (change) => await stub.applySchema(storeId, change),
-    beginMigration: async () => await stub.beginMigration(storeId),
+    beginMigration: async (version) =>
+      await stub.beginMigration(storeId, version),
+    clearSchema: async (clear) => {
+      await stub.clearSchema(storeId, clear);
+    },
     migrationRows: async (table, after) =>
       migrationRowsOf(await stub.migrationRows(storeId, table, after)),
     stageMigration: async (batch) => {

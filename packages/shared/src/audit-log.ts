@@ -381,6 +381,10 @@ const typeRules: readonly {
   // back (core's app-schema.ts): only that version runs until it is
   // published again.
   { action: "app.version.unfinished", type: "action" },
+  // The schema an App's first publish applied to its store, cleared as
+  // core couldn't make that version current (core's store-host.ts): the
+  // store, empty, as before the publish; how many tables went.
+  { action: "app.schema.cleared", type: "action" },
   { action: "app.webhook.approved", type: "decision" },
   { action: "app.webhook.undeliverable", type: "action" },
   { action: "webhook.call", type: "action" },

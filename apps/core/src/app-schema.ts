@@ -2,12 +2,14 @@ import { manifestText } from "@grasp-os/runtime/host";
 import { appErrors } from "@grasp-os/shared/apps";
 import type { App } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { migrationErrors } from "@grasp-os/shared/stores";
 
 import type { Release } from "./app-releases.ts";
 import { changeEntry, editableApp, findApp, releaseIdsOf } from "./apps.ts";
@@ -30,10 +32,19 @@ import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 // - A migration fails midway, or the store refuses the change: nothing
 //   staged is applied, the store keeps the schema it held, and the version
 //   isn't made current (the caller's batch runs only after this).
-// - Two publishes at once: the store applies a version's schema only over
-//   the version current as its publish began (`version.basedOn`), so of
-//   two over one base, the second is refused (`migration.busy`) while the
-//   first makes its version current.
+// - A schema another publish applied before this one began, its version
+//   not current in core: one whose publish stopped between its apply and
+//   its batch, or is making it current just now. The store goes over it
+//   only once it stood its settle window as this publish began
+//   (store-host.ts, `publishSettleMs`), the one case timing decides.
+// - Two publishes at once: the store's state is read as the migration
+//   begins (`beginMigration`), core's current version after it, which must
+//   still be the publish's base (`draft.conflict`), and the store applies
+//   the schema only over the state read (`onlyIfAppliedAt`): one applied
+//   since, by any version and with any hash, refuses it (`migration.busy`),
+//   however long its migration ran. So of two over one base, the second
+//   is refused while the first makes its version current, and no
+//   migration's output reaches records another version made live.
 // - A record changes while its migration runs: each output is applied
 //   only at the revision it was read at, in the transaction, so the
 //   change refuses (`migration.busy`) rather than lose the write.
@@ -41,16 +52,17 @@ import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 //   lost compare-and-set, an archive): the store would hold a version
 //   that isn't current, and refuse the current one's reads and writes
 //   (`migration.not_current`). So a failed batch puts the current
-//   version's schema back at once (`unfinishedPublish`, over the version
-//   it applied, so nothing else's publish is in the way). Where it can't
-//   (the version migrated or narrowed a field), or the publish stopped
-//   before it could, the publish is unfinished: refused loudly and
-//   audited, and the store's refusal names the version it holds.
-//   Publishing the same changes again finishes it, as a new version (or
-//   that version restored from History and published, once its draft was
-//   discarded): once the stranded schema has stood its settle window
-//   (store-host.ts, `publishSettleMs`), the store takes the new version's
-//   schema over it, the same one.
+//   version's schema back at once (`unfinishedPublish`, only over what it
+//   applied, so nothing else's publish is in the way); on an App's first
+//   publish, with no version current, the store's schema is cleared, while
+//   it holds no records. Where it can't (the version migrated or narrowed
+//   a field), or the publish stopped before it could, the publish is
+//   unfinished: refused loudly and audited, and the store's refusal names
+//   the version it holds. Publishing the same changes again finishes it,
+//   as a new version (or that version restored from History and
+//   published, once its draft was discarded): once the stranded schema
+//   has stood its settle window (store-host.ts, `publishSettleMs`), the
+//   store takes the new version's schema over it, the same one.
 // - An older version restored and published after a schema change: its
 //   schema is applied like any other. Fields and tables it leaves out keep
 //   their values, so a later version that has them again finds them.
@@ -84,31 +96,56 @@ const schemaApplyOf = async (
 /**
  * Applies the schema of `release` (a version's, read back from storage,
  * every byte checked) to its store for `by`, over the version current as
- * the publish began (`basedOn`): its migrations run, then the change
- * applied (see the header). A version with no tables binds no store, yet
- * its schema (none) is applied to the App's store all the same, so the
- * store's version is always the current one's and its tables are kept.
- * Null for an App without a store.
+ * the publish began (`basedOn`): the store's state read, the version
+ * current in D1 read after it, its migrations run, then the change
+ * applied only over the state read (see the header). Refused with
+ * `draft.conflict` once D1's current version is no longer `basedOn`.
+ * Putting the current version's schema back over what a publish of
+ * `basedOn` applied at `appliedAt` (`unfinishedPublish`): refused at once
+ * once the store holds anything else (`migration.busy`), and only while
+ * `release`'s version is still current in D1. A version with no tables
+ * binds no store, yet its schema (none) is applied to the App's store all
+ * the same, so the store's version is always the current one's and its
+ * tables are kept. Null for an App without a store.
  */
 export const applyVersionSchema = async (
   env: Env,
   by: Identity,
   release: Release,
   basedOn: number | null,
-  onlyIfAppliedAt?: number
+  appliedAt?: number
 ): Promise<AppliedSchema | null> => {
-  const storeId =
-    release.store?.storeId ??
-    (await liveStoreOf(env, appIdSchema.parse(release.manifest.resourceId)));
+  const app = appIdSchema.parse(release.manifest.resourceId);
+  const storeId = release.store?.storeId ?? (await liveStoreOf(env, app));
   if (storeId === null) {
     return null;
   }
   const change = await schemaApplyOf(env, by, release, basedOn);
   const store = await openStore(env, storeId);
-  const migration = await runMigrations(env, store, release, change.ids);
+  const started = await store.beginMigration(change.version);
+  if (appliedAt !== undefined && started.appliedAt !== appliedAt) {
+    throw migrationErrors.create("migration.busy");
+  }
+  // Read after the store's state, so a version made current before that
+  // state was read is seen here, and one made current after it applied
+  // its schema after it too, which the apply below won't go over.
+  const { currentVersion } = await findApp(env, app);
+  if (
+    currentVersion !==
+    (appliedAt === undefined ? basedOn : release.manifest.resourceVersion)
+  ) {
+    throw draftErrors.create("draft.conflict");
+  }
+  const migration = await runMigrations(
+    env,
+    store,
+    release,
+    change.ids,
+    started
+  );
   return await store.applySchema({
     ...change,
-    ...(onlyIfAppliedAt === undefined ? {} : { onlyIfAppliedAt }),
+    onlyIfAppliedAt: started.appliedAt,
     ...(migration === undefined ? {} : { migration }),
   });
 };
@@ -121,7 +158,7 @@ const recordUnfinished = async (
   env: Env,
   by: Identity,
   app: AppId,
-  detail: { version: number; current: number; code: string }
+  detail: { version: number; current: number | null; code: string }
 ): Promise<void> => {
   try {
     await appendAuditEvent(
@@ -132,9 +169,34 @@ const recordUnfinished = async (
     log.error("app.publish_unfinished_unrecorded", {
       app,
       ...detail,
+      current: detail.current ?? undefined,
       ...errorFields(error),
     });
   }
+};
+
+/**
+ * Clears the schema the first publish of version `version` of App `app`
+ * applied at `appliedAt` from its store (store-host.ts, `clearSchema`):
+ * only while nothing was applied since and the store holds no records.
+ */
+const clearFirstSchema = async (
+  env: Env,
+  by: Identity,
+  app: AppId,
+  version: number,
+  appliedAt: number
+): Promise<void> => {
+  const storeId = await liveStoreOf(env, app);
+  if (storeId === null) {
+    return;
+  }
+  const store = await openStore(env, storeId);
+  await store.clearSchema({
+    actor: actorOf(by),
+    version: { app, number: version },
+    appliedAt,
+  });
 };
 
 /**
@@ -142,16 +204,19 @@ const recordUnfinished = async (
  * current (`activateVersion`: its batch failed or changed nothing), once its
  * schema was applied: puts the schema of the version current in D1 back
  * on the store, over `version` (see the header), so the current version
- * goes on as it did. Where the store can't take it back (`version`
- * migrated or narrowed a field the current version's schema can't hold
- * again), the store stays on `version`'s schema and only `version` can
- * run on it: refused loudly (`app.publish_unfinished`, audited as
+ * goes on as it did; with none current, clears the schema, so the App's
+ * next publish starts from an empty store again. Where the store can't
+ * take it back (`version` migrated or narrowed a field the current
+ * version's schema can't hold again, or, with none current, the store
+ * holds records or another publish applied since), the store stays on
+ * what it holds: refused loudly (`app.publish_unfinished`, audited as
  * `app.version.unfinished`), and publishing the same changes again
- * finishes it, once the store's settle window passed (see the header). Only while the store holds what
- * this publish applied at `appliedAt`: another publish of the same
- * version that applied it again since answers for the store, and nothing
- * is put back under it. The store and D1 share no transaction, so such a
- * publish can't be made impossible: only seen.
+ * finishes it, once the store's settle window passed (see the header).
+ * Putting a schema back goes only while the store holds what this publish
+ * applied at `appliedAt`: another publish of the same version that
+ * applied it again since answers for the store, and nothing is put back
+ * under it. The store and D1 share no transaction, so such a publish
+ * can't be made impossible: only seen.
  */
 export const unfinishedPublish = async (
   env: Env,
@@ -161,10 +226,14 @@ export const unfinishedPublish = async (
   appliedAt: number
 ): Promise<void> => {
   const { currentVersion } = await findApp(env, app);
-  if (currentVersion === null || currentVersion === version) {
+  if (currentVersion === version) {
     return;
   }
   try {
+    if (currentVersion === null) {
+      await clearFirstSchema(env, by, app, version, appliedAt);
+      return;
+    }
     // Imported here, not at the top: releases reach back into apps.ts.
     const { readBackRelease } = await import("./app-releases.ts");
     await applyVersionSchema(
@@ -178,13 +247,17 @@ export const unfinishedPublish = async (
   } catch (error) {
     // Another publish of the version applied it again since: it answers
     // for the store, and makes the version current or puts it back.
-    if (isExpectedError(error) && error.code === "migration.busy") {
+    if (
+      currentVersion !== null &&
+      isExpectedError(error) &&
+      error.code === "migration.busy"
+    ) {
       return;
     }
     log.error("app.publish_unfinished", {
       app,
       version,
-      current: currentVersion,
+      current: currentVersion ?? undefined,
       ...errorFields(error),
     });
     await recordUnfinished(env, by, app, {
@@ -201,22 +274,35 @@ export const unfinishedPublish = async (
  * schema to the empty store, in the store's one transaction
  * (data-stores.ts, `resetAppStore`; store-host.ts, `resetData`): a schema
  * that can't be applied leaves the data as it was, so the App is never
- * left without one. Audited there, with how many records each table held.
+ * left without one. The store's state is read first, then the version
+ * current, and the reset goes only over that state: a publish that
+ * applied its schema since refuses it (`migration.busy`), however long
+ * the reset took. Audited there, with how many records each table held.
  */
 const resetWith = async (env: Env, by: Identity, found: App): Promise<void> => {
+  const storeId = await liveStoreOf(env, found.id);
+  // The store's state as it stands: what a migration begins from, and
+  // what is staged goes with the reset anyway.
+  const store = storeId === null ? null : await openStore(env, storeId);
+  const read = await store?.beginMigration();
+  const { currentVersion } = await findApp(env, found.id);
   // Imported here, not at the top: releases reach back into apps.ts.
   const { readBackRelease } = await import("./app-releases.ts");
-  const release =
-    found.currentVersion === null
-      ? null
-      : await readBackRelease(env, found.id, found.currentVersion);
   // A version with no tables applies its schema (none) all the same,
-  // so the reset goes only over the version current as it was asked for.
+  // so the reset goes only over the version current as it was read.
   const apply =
-    release === null || found.currentVersion === null
+    currentVersion === null
       ? undefined
-      : await schemaApplyOf(env, by, release, found.currentVersion);
-  await resetAppStore(env, by, found.id, apply === undefined ? {} : { apply });
+      : await schemaApplyOf(
+          env,
+          by,
+          await readBackRelease(env, found.id, currentVersion),
+          currentVersion
+        );
+  await resetAppStore(env, by, found.id, {
+    ...(apply === undefined ? {} : { apply }),
+    ...(read === undefined ? {} : { onlyIfAppliedAt: read.appliedAt }),
+  });
 };
 
 /**

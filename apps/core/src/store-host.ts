@@ -769,6 +769,9 @@ export interface SweepOptions {
 /** A schema hash: SHA-256, lower-case hex. */
 const schemaHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
+/** When a schema was applied, as the store's clock read it. */
+const appliedAtSchema = z.int().min(0);
+
 /** A version's schema, as a publish applies it (`StoreHost.applySchema`). */
 const schemaApplySchema = z.strictObject({
   /** The schema's manifest, as text. */
@@ -793,11 +796,11 @@ const schemaApplySchema = z.strictObject({
     })
     .optional(),
   /**
-   * Only while the schema in force is the one applied at this time: a
-   * publish putting back the current version's schema over its own, which
-   * another publish of the same version may have applied again since.
+   * Only while the schema in force is the one applied at this time (null:
+   * none applied): the store as the publish read it as its migration
+   * began (`beginMigration`), so nothing applied since is gone over.
    */
-  onlyIfAppliedAt: z.int().min(0).optional(),
+  onlyIfAppliedAt: appliedAtSchema.nullable().optional(),
   /** The migration whose output is staged, and the tables it transforms. */
   migration: z
     .strictObject({
@@ -870,6 +873,11 @@ export interface MigrationStart {
   readonly migrationId: string;
   /** The schema in force, which its migrations must transform from. */
   readonly schemaHash: string | null;
+  /**
+   * When the schema in force was applied (null: none was): what the
+   * apply after the migration goes only over (`onlyIfAppliedAt`).
+   */
+  readonly appliedAt: number | null;
   /** Each table the store holds, by stable ID. */
   readonly tables: Readonly<Record<string, HeldTable>>;
 }
@@ -881,7 +889,26 @@ export interface StoreReset {
   readonly app: string;
   /** The App's current version's schema, applied to the empty store. */
   readonly apply?: SchemaApply;
+  /**
+   * Only while the schema in force is the one applied at this time (null:
+   * none applied), as the reset read it before the version current.
+   */
+  readonly onlyIfAppliedAt?: number | null;
 }
+
+/** The schema a first publish applied, cleared (`StoreHost.clearSchema`). */
+const schemaClearSchema = z.strictObject({
+  /** Who published: whom the audit log names. */
+  actor: auditActorSchema,
+  /** The version whose publish applied it. */
+  version: z.strictObject({
+    app: identifierSchema,
+    number: z.int().min(1),
+  }),
+  /** When it applied it (`AppliedSchema.appliedAt`). */
+  appliedAt: appliedAtSchema,
+});
+export type SchemaClear = z.input<typeof schemaClearSchema>;
 
 /** A schema change's plan, by names only: what its audit entry records. */
 export type SchemaChanges = Pick<
@@ -926,10 +953,15 @@ const summaryOf = (
 });
 
 /**
- * How long a schema another publish applied may stand without its version
- * made current before a publish over the version current goes over it:
- * far longer than the step from applying a schema to making its version
- * current takes, so only a publish that stopped between them is gone over.
+ * How long another version's schema must have stood, as a publish over
+ * the version current begins its migration (`beginMigration`), before
+ * that publish goes over it: far longer than the step from applying a
+ * schema to making its version current takes. It decides only one case:
+ * a schema applied before the publish began, by a version core's database
+ * doesn't show current as the publish reads it next (app-schema.ts), so
+ * one whose publish stopped between its apply and its batch. Anything
+ * applied after the publish began is refused by its `onlyIfAppliedAt`,
+ * however long its migration took.
  */
 const publishSettleMs = 60_000;
 
@@ -1226,7 +1258,9 @@ export class StoreHost {
    * or another version's schema applied meanwhile (`migration.busy`,
    * retryable). With `version`, only over the version the publish was
    * based on, or the version itself again; one another publish applied
-   * that never settled within `publishSettleMs` is gone over.
+   * that never settled within `publishSettleMs` is gone over. With
+   * `onlyIfAppliedAt`, only over the schema the store held then: the one
+   * the publish read as its migration began.
    */
   async applySchema(
     storeId: StoreId,
@@ -1501,9 +1535,10 @@ export class StoreHost {
    * another. A change without a version, to a store that holds one, is
    * refused (`migration.invalid`): an App's store holds the version of
    * what it applied, and only a draft's or a test's never does, so none
-   * goes past the base check (`#requireBase`). One that undoes an apply
-   * (`onlyIfAppliedAt`) goes only while nothing was applied since: another
-   * publish that applied since answers for the store now.
+   * goes past the base check (`#requireBase`). One fenced by
+   * `onlyIfAppliedAt` goes only while nothing was applied since
+   * (`#requireAppliedAt`): another publish that applied since answers for
+   * the store now.
    */
   #requireApplicable({
     version,
@@ -1527,23 +1562,38 @@ export class StoreHost {
         reason: "A change of an App's store names the version it applies",
       });
     }
-    if (
-      onlyIfAppliedAt !== undefined &&
-      stored?.appliedAt !== onlyIfAppliedAt
-    ) {
-      throw migrationErrors.create("migration.busy");
-    }
+    this.#requireAppliedAt(onlyIfAppliedAt);
     return now;
   }
 
   /**
+   * Refuses going on unless the schema in force is the one applied at
+   * `appliedAt` (null: none applied), as its caller read it
+   * (`migration.busy`); anything goes without `appliedAt`.
+   */
+  #requireAppliedAt(appliedAt: number | null | undefined): void {
+    if (appliedAt === undefined) {
+      return;
+    }
+    const stored = this.#db
+      .select({ appliedAt: store.schemaAppliedAt })
+      .from(store)
+      .get();
+    if ((stored?.appliedAt ?? null) !== appliedAt) {
+      throw migrationErrors.create("migration.busy");
+    }
+  }
+
+  /**
    * Refuses applying `version`'s schema over another version's that a
-   * publish applied less than `publishSettleMs` ago (`migration.busy`):
-   * a publish over the same base making it current now, of which that
-   * one goes on. Over the version the publish was based on, or its own
-   * again, it goes on: a publish putting the current version's schema
-   * back is based on its own, and of two publishes of one version, core
-   * makes one current and the other loses its compare-and-set.
+   * publish applied less than `publishSettleMs` before `now`
+   * (`migration.busy`): a publish over the same base making it current
+   * now, of which that one goes on. Over the version the publish was
+   * based on, or its own again, it goes on: a publish putting the current
+   * version's schema back is based on its own, and of two publishes of
+   * one version, core makes one current and the other loses its
+   * compare-and-set. Checked as the publish's migration begins
+   * (`beginMigration`), and again as it applies.
    */
   #requireBase(
     version: {
@@ -1784,7 +1834,9 @@ export class StoreHost {
    * in the same transaction: `store.reset` with the records it held, the
    * files it deleted, the outbox entries it dropped and the version applied, and how many records each table held
    * (`app.data.erased`). Answers what applying the schema did, or null
-   * without `apply`.
+   * without `apply`. With `onlyIfAppliedAt`, only over the schema the
+   * store held then (`migration.busy`): the one its caller read before it
+   * read which version is current.
    */
   async resetData(
     storeId: StoreId,
@@ -1792,6 +1844,10 @@ export class StoreHost {
   ): Promise<AppliedSchema | null> {
     const by = auditActorSchema.parse(input.actor);
     const appId = identifierSchema.parse(input.app);
+    const onlyIfAppliedAt = appliedAtSchema
+      .nullable()
+      .optional()
+      .parse(input.onlyIfAppliedAt);
     const applying =
       input.apply === undefined ? undefined : await applyingOf(input.apply);
     // What every watch hears of: each table, gone or back, at its new
@@ -1800,6 +1856,7 @@ export class StoreHost {
     const applied = this.ctx.storage.transactionSync(() => {
       this.#bind(storeId);
       this.#requireResettable(applying?.change.version);
+      this.#requireAppliedAt(onlyIfAppliedAt);
       const held = this.ctx.storage.sql
         .exec<{ name: string; records: number; generation: number }>(
           `SELECT t.name AS name, count(r.record_id) AS records,
@@ -1896,14 +1953,90 @@ export class StoreHost {
   }
 
   /**
+   * Clears the schema the first publish of version `version` applied at
+   * `appliedAt`, once core couldn't make that version current, so the App,
+   * live at no version, is left as if it was never published: the schema,
+   * its catalog, its version and when it was applied, and its tables,
+   * indexes and searches go, in one transaction. Only while the store
+   * holds no records and nothing was applied since (`migration.busy`):
+   * records are never dropped here, and a publish that applied since
+   * answers for the store. Audited as `actor`'s in the same transaction,
+   * as an apply is (`app.schema.cleared`).
+   */
+  clearSchema(storeId: StoreId, input: SchemaClear): void {
+    const { actor, version, appliedAt } = dataErrors.parse(
+      "data.invalid",
+      schemaClearSchema,
+      input
+    );
+    const held = this.ctx.storage.transactionSync(() => {
+      this.#bind(storeId);
+      this.#requireAppliedAt(appliedAt);
+      const { n } = this.ctx.storage.sql
+        .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_records")
+        .one();
+      if (n > 0) {
+        throw migrationErrors.create("migration.busy");
+      }
+      const dropped = this.#db
+        .select({ name: tables.name, generation: tables.generation })
+        .from(tables)
+        .all();
+      dropIndexes(this.ctx.storage.sql, new Map());
+      dropSearches(this.ctx.storage.sql);
+      this.#db.delete(tables).run();
+      this.#db
+        .update(store)
+        .set({
+          contractHash: null,
+          contractManifest: null,
+          schemaCatalog: null,
+          schemaVersion: null,
+          schemaAppliedAt: null,
+        })
+        .run();
+      this.#keepEvent(actor, "app.schema.cleared", {
+        target: { type: "app", id: version.app },
+        detail: {
+          store: storeId,
+          tables: dropped.length,
+          version: version.number,
+        },
+      });
+      return dropped;
+    });
+    this.#schemas.clear();
+    // Each table gone, past the generation a read of it saw.
+    this.#tell(
+      Object.fromEntries(
+        held.map(({ name, generation }) => [name, generation + 1])
+      )
+    );
+  }
+
+  /**
    * Starts staging a migration's output (`stageMigration`): every row a
    * publish left staged goes, and the migration gets an ID of its own.
-   * Answers it, and the hash of the schema in force, which its
-   * migrations must transform from.
+   * Answers it, the hash of the schema in force, which its migrations
+   * must transform from, and when that schema was applied, which the
+   * apply after it goes only over (`onlyIfAppliedAt`). With `version`,
+   * the publish's, refused as its apply would be over another version's
+   * schema that hasn't stood `publishSettleMs` yet (`#requireBase`).
    */
-  beginMigration(storeId: StoreId): MigrationStart {
+  beginMigration(
+    storeId: StoreId,
+    version?: SchemaApply["version"]
+  ): MigrationStart {
+    const publishing = dataErrors.parse(
+      "data.invalid",
+      schemaApplySchema.shape.version,
+      version
+    );
     return this.ctx.storage.transactionSync(() => {
       this.#bind(storeId);
+      if (publishing !== undefined) {
+        this.#requireBase(publishing, Date.now());
+      }
       this.#db.delete(migrationRows).run();
       const held = this.#held();
       const heldTables: Record<string, HeldTable> = {};
@@ -1920,9 +2053,14 @@ export class StoreHost {
               : audienceOf(declared),
         };
       }
+      const { appliedAt } = this.#db
+        .select({ appliedAt: store.schemaAppliedAt })
+        .from(store)
+        .get() ?? { appliedAt: null };
       return {
         migrationId: crypto.randomUUID(),
         schemaHash: held?.hash ?? null,
+        appliedAt,
         tables: heldTables,
       };
     });
@@ -2010,10 +2148,13 @@ export class StoreHost {
     });
   }
 
-  /** Refuses a table the schema in force doesn't hold (`data.unknown_table`). */
+  /**
+   * Refuses a table the store doesn't hold (`data.unknown_table`): one the
+   * schema in force left out and kept is held, so a migration can bring
+   * it back changed.
+   */
   #requireHeldTable(tableId: string): void {
-    const table = this.#held()?.catalog[tableId];
-    if (table === undefined || table.kept === true) {
+    if (this.#held()?.catalog[tableId] === undefined) {
       throw dataErrors.create("data.unknown_table", { table: tableId });
     }
   }

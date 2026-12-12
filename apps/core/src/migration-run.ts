@@ -29,7 +29,7 @@ import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv, SandboxedWorker } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { packageFilesOf } from "./server-packages.ts";
-import type { HeldTable } from "./store-host.ts";
+import type { HeldTable, MigrationStart } from "./store-host.ts";
 import { audienceKey, audienceOf } from "./store-rules.ts";
 import type { Audience } from "./store-rules.ts";
 
@@ -1046,7 +1046,8 @@ const runMigration = async (
 };
 
 /**
- * Runs `release`'s migrations from the schema `store` holds (those whose
+ * Runs `release`'s migrations from the schema `store` held as the
+ * migration began (`started`, `StoreHost.beginMigration`: those whose
  * `fromSchema` it is), once, on every record of their tables, a page at a
  * time, each page's records of one audience in an isolate of their own
  * (`audienceKey`), and stages what each answered in the store with the
@@ -1060,13 +1061,14 @@ const runMigration = async (
  */
 export const runMigrations = async (
   env: SandboxedEnv,
-  store: Pick<OpenStore, "beginMigration" | "migrationRows" | "stageMigration">,
+  store: Pick<OpenStore, "migrationRows" | "stageMigration">,
   release: TransformRelease & {
     readonly manifest: Pick<Release["manifest"], "migrationEvidence">;
   },
-  ids: SchemaIds
+  ids: SchemaIds,
+  started: MigrationStart
 ): Promise<StagedMigration | undefined> => {
-  const { migrationId, schemaHash, tables } = await store.beginMigration();
+  const { migrationId, schemaHash, tables } = started;
   const due = Object.values(release.app.migrations).filter(
     ({ fromSchema }) => fromSchema === schemaHash
   );

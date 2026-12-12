@@ -1614,11 +1614,13 @@ export const activateVersion = async (
   // Last before the batch, after every gate above, so no refused gate
   // leaves the store changed: the version's schema applied to its store,
   // its migrations with it, all or nothing (app-schema.ts). The store and
-  // D1 share no transaction: the store takes the schema only over the
-  // version current as the publish began (`previous`), so of two
-  // publishes at once one goes on; the batch is retried here if it fails,
-  // and a version found current after all is answered as such. A batch
-  // that doesn't make it current puts the current version's schema back,
+  // D1 share no transaction: the store's state is read first, D1's current
+  // version after it (still `previous`, or `draft.conflict`), and the store
+  // takes the schema only over the state read, so of two publishes at once
+  // one goes on, whatever their hashes and however long a migration ran;
+  // the batch is retried here if it fails, and a version found current
+  // after all is answered as such. A batch that doesn't make it current
+  // puts the current version's schema back, or clears a first publish's,
   // or, where it can't, says so (`unfinishedPublish`).
   const applied = await applyVersionSchema(env, by, release, previous);
   let rebinding: Awaited<ReturnType<typeof bindingsOf>>;
