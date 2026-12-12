@@ -231,6 +231,20 @@ describe("a paused workflow", { timeout: 120_000 }, () => {
       },
     });
     await grantPermission(env, admin, permission, { version: null });
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      greetingOf().replaceAll("who", "recipient")
+    );
+    const stale = await outcome(
+      startWorkflow(env, { type: "person", person: admin }, workflow.id, {
+        expected: 1,
+        args: { who: "Ada" },
+        key: unique(),
+      })
+    );
+    expect(stale).toBe("workflow.version_not_live");
     await pauseWorkflow(env, admin, workflow.id);
     // One refusal short of stopping, as if it had failed before.
     const minute = 60_000;
@@ -280,5 +294,24 @@ describe("a paused workflow", { timeout: 120_000 }, () => {
         },
       ],
     });
+
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      greetingOf(undefined, "Compatible")
+    );
+    await resumeWorkflow(env, admin, workflow.id);
+    if (schedule === null || schedule.nextAt === null) {
+      throw new Error("The paused schedule stopped");
+    }
+    await startDueScheduleTriggers(env, new Date(schedule.nextAt));
+    await expect(
+      env.DB.prepare(
+        "SELECT failed_starts FROM trigger_schedules WHERE trigger_id = ?"
+      )
+        .bind(trigger.id)
+        .first("failed_starts")
+    ).resolves.toBe(0);
   });
 });

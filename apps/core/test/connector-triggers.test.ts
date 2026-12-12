@@ -34,6 +34,7 @@ import {
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import {
@@ -1008,6 +1009,33 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         },
       ],
     });
+  });
+
+  it("settle deliveries first seen while paused even with no hourly room", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    const trigger = await connectorTrigger(admin, workflow.id, shared);
+    const event = mailEvent(shared);
+    await fillHour(trigger.id);
+    await pauseWorkflow(env, admin, workflow.id);
+    await expect(delivered(event)).resolves.toBe("done");
+    const later = mailEvent(shared);
+    await resumeWorkflow(env, admin, workflow.id);
+    await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
+      .bind(trigger.id)
+      .run();
+    await expect(delivered(event)).resolves.toBe("done");
+    await expect(runsOf(trigger.id)).resolves.toHaveLength(0);
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action, target }) =>
+          action === "workflow.event.refused" && target?.id === trigger.id
+      )
+    ).toHaveLength(0);
+    await delivered(later);
+    await expect(runsOf(trigger.id)).resolves.toHaveLength(1);
   });
 
   it("start at most the hourly limit of runs, the rest delivered again later", async () => {

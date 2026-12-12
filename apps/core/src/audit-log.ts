@@ -517,6 +517,11 @@ export class AuditLog extends CoreObject {
     }
   }
 
+  /** Whether a producer repairing a lost acknowledgement already reached the log. */
+  hasEvent(id: string): boolean {
+    return this.#stored(id) !== undefined;
+  }
+
   /** Entries after position `after`, oldest first, at most one page. */
   entries(after = 0): ChainEntry[] {
     return this.#page(after);

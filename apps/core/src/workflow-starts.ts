@@ -964,13 +964,13 @@ const startOf = (
  * is one: keys are an invoker's for each person it acts for, so one person
  * never gets another's start through the same App, agent or trigger.
  */
-export const receiptOf = async (
+export const receiptQuery = (
   env: Env,
   invoker: WorkflowStart["invoker"],
   principal: string,
   key: string
 ) =>
-  await drizzle(env.DB)
+  drizzle(env.DB)
     .select()
     .from(workflowStartReceipts)
     .where(
@@ -981,7 +981,14 @@ export const receiptOf = async (
         eq(workflowStartReceipts.idempotencyKey, key)
       )
     )
-    .get();
+    .limit(1);
+
+export const receiptOf = async (
+  env: Env,
+  invoker: WorkflowStart["invoker"],
+  principal: string,
+  key: string
+) => await receiptQuery(env, invoker, principal, key).get();
 
 /** The same start as `row`, or `workflow.start_conflict`. */
 const sameStart = (
@@ -1282,10 +1289,10 @@ export const decideWorkflowStart = async (
       throw error;
     }
   };
+  const existing = await receiptOf(env, rule.invoker, rule.principal, key);
   /**
-   * The input read as version `on` takes it, refused and audited if it
-   * doesn't; then the invoker's access as it is now, before even a start
-   * already admitted is answered.
+   * Check current access before interpreting input. Only new starts depend
+   * on the live version and pause state. Replay uses the original contract.
    */
   const accepted = async (on: {
     version: number;
@@ -1301,6 +1308,53 @@ export const decideWorkflowStart = async (
       principal: rule.principal,
       generation: on.generation,
     };
+    if (invoker.type === "person") {
+      // A person's access as it is now: the role check above goes by the
+      // session's teams, which may still list one they left.
+      const live = await drizzle(env.DB).get<{ holds: number }>(
+        sql`SELECT ${rule.holds} AS holds`
+      );
+      if (live.holds === 0) {
+        await refusedStart(
+          env,
+          rule.actor,
+          id,
+          { ...base, inputHash: null },
+          "workflow.start_denied"
+        );
+        throw denied();
+      }
+    }
+    if (existing === undefined) {
+      // Another version live than the one the person filled the start in
+      // for: they are told. Stale, so audited only on the last try
+      // (`decidedAgain`).
+      if (expected !== undefined && expected !== on.version) {
+        if (lastDecision) {
+          await refusedStart(
+            env,
+            rule.actor,
+            id,
+            { ...base, inputHash: null },
+            "workflow.version_not_live"
+          );
+        }
+        throw notLive(invoker);
+      }
+      // Paused (workflow-pause.ts): nothing starts. A pause moves the
+      // policy generation on, so a start decided before it is refused as it
+      // is admitted.
+      if (await isPaused(env, id)) {
+        await refusedStart(
+          env,
+          rule.actor,
+          id,
+          { ...base, inputHash: null },
+          "workflow.paused"
+        );
+        throw workflowResourceErrors.create("workflow.paused");
+      }
+    }
     let text: string;
     try {
       text = acceptedInput(on.inputDescriptor, input);
@@ -1315,23 +1369,6 @@ export const decideWorkflowStart = async (
       throw error;
     }
     const inputHash = await sha256Hex(text);
-    if (invoker.type === "person") {
-      // A person's access as it is now: the role check above goes by the
-      // session's teams, which may still list one they left.
-      const live = await drizzle(env.DB).get<{ holds: number }>(
-        sql`SELECT ${rule.holds} AS holds`
-      );
-      if (live.holds === 0) {
-        await refusedStart(
-          env,
-          rule.actor,
-          id,
-          { ...base, inputHash },
-          "workflow.start_denied"
-        );
-        throw denied();
-      }
-    }
     return { base, text, inputHash };
   };
   // A start admitted before under the key, retried as its answer was
@@ -1341,7 +1378,6 @@ export const decideWorkflowStart = async (
   // deleted since, still answers what it admitted. Answered only once the
   // invoker's access holds (`accepted`), and only as it was
   // (`workflow.start_conflict` if the key was used for another).
-  const existing = await receiptOf(env, rule.invoker, rule.principal, key);
   if (existing !== undefined) {
     const { base, inputHash } = await accepted(
       await readFor(
@@ -1401,34 +1437,6 @@ export const decideWorkflowStart = async (
       throw error;
     }
   };
-  // Another version live than the one the person filled the start in
-  // for: they are told. Stale, so audited only on the last try
-  // (`decidedAgain`).
-  if (expected !== undefined && expected !== version) {
-    if (lastDecision) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash },
-        "workflow.version_not_live"
-      );
-    }
-    throw notLive(invoker);
-  }
-  // Paused (workflow-pause.ts): nothing starts. A pause moves the
-  // policy generation on, so a start decided before it is refused as it
-  // is admitted.
-  if (await isPaused(env, id)) {
-    await refusedStart(
-      env,
-      rule.actor,
-      id,
-      { ...base, inputHash },
-      "workflow.paused"
-    );
-    throw workflowResourceErrors.create("workflow.paused");
-  }
   // What the chat behind it had read, copied onto its run as it is
   // admitted (`chatPinsOf`).
   const pins = await chatPinsOf(env, invoker, async () => {

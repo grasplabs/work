@@ -12,7 +12,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { Acting } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
-import { defaultMaxAttempts } from "../src/outbox-delivery.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "../src/outbox-delivery.ts";
 import type {
   OutboxConsumer,
   OutboxConsumers,
@@ -804,6 +807,41 @@ describe("outbox", () => {
       taken: 0,
       settled: null,
     });
+  });
+
+  it("keeps the original intent for reconciliation after an uncertain final hand-over", async () => {
+    const store = await newStore();
+    const held = heldBy(await store.claim(await claimOf("k1", {})));
+    const intent = { kind: "workflow.start" as const, data: { run: "r1" } };
+    await commitWith(store, insertOf(held, "Launch", { intents: [intent] }), {
+      "workflow.start": taker([]),
+    });
+    const taken: OutboxEntry[] = [];
+    const consumer: OutboxConsumer = async (entry) => {
+      taken.push(entry);
+      if (entry.attempts === 0) {
+        throw new UnconfirmedDeliveryError("Receipt unavailable");
+      }
+      return await Promise.resolve("delivered");
+    };
+    await inHost(store, async (host) => {
+      const consumers = { "workflow.start": consumer };
+      await host.drainOutbox(consumers, { maxAttempts: 1 });
+      await host.drainOutbox(consumers, {
+        maxAttempts: 1,
+        now: new Date(Date.now() + dayMs),
+      });
+    });
+    expect(taken).toHaveLength(2);
+    expect(taken[1]).toMatchObject({
+      id: taken[0]?.id,
+      intent,
+      attempts: 1,
+      maxAttempts: 1,
+    });
+    const [entry] = await rowsOf(store, "sdk_change_outbox");
+    expect(entry?.settled_at).not.toBeNull();
+    expect(entry?.undeliverable).toBeNull();
   });
 
   it("settles an entry undeliverable only after its attempts, never dropping it", async () => {

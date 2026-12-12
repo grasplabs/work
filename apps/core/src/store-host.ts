@@ -114,6 +114,7 @@ import {
   consumerFor,
   defaultBudgetMs,
   defaultMaxAttempts,
+  UnconfirmedDeliveryError,
   defaultTimeoutMs,
   handOver,
 } from "./outbox-delivery.ts";
@@ -4853,7 +4854,11 @@ export class StoreHost {
     const result =
       consumer === undefined
         ? { failed: new Error("Nothing takes this kind of entry") }
-        : await handOver(consumer, { id, intent, attempts }, timeoutMs);
+        : await handOver(
+            consumer,
+            { id, intent, attempts, maxAttempts },
+            timeoutMs
+          );
     const held = and(
       eq(outbox.id, id),
       isNull(outbox.settledAt),
@@ -4884,7 +4889,8 @@ export class StoreHost {
     this.#db
       .update(outbox)
       .set(
-        failed >= maxAttempts
+        failed >= maxAttempts &&
+          !(result.failed instanceof UnconfirmedDeliveryError)
           ? {
               attempts: failed,
               settledAt: handedAt,

@@ -14,7 +14,12 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import {
+  auditedBatch,
+  drainSoon,
+  outboxedIfChanged,
+  outboxedWhere,
+} from "../audit-outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
 import type { Swept } from "../cleanup.ts";
 import {
@@ -23,6 +28,7 @@ import {
   triggerHourSlots,
   triggerResources,
   workflowStartReceipts,
+  workflowResourceLifecycles,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
@@ -102,8 +108,8 @@ import type { StartFiles } from "./start-files.ts";
 //   clock past `holdsKeptMs`.
 // - An event dropped silently. A trigger that refuses it for good (its
 //   grant to start revoked, its person gone, an input its workflow doesn't
-//   take, its lineage full, its workflow paused: what
-//   happens while it is paused never starts it later) is audited
+//   take, its lineage full, its workflow paused: the first
+//   delivery here counts, not a timestamp supplied by the sender) is audited
 //   (`workflow.event.refused`) and the event settled for it; anything
 //   else fails the delivery, so connect delivers it again, until held
 //   back too long, audited as dropped.
@@ -112,7 +118,8 @@ import type { StartFiles } from "./start-files.ts";
 //   start, a refusal for good) an event takes a place in the trigger's
 //   hourly room (`turnOf`, `trigger_hour_slots`), in one conditional
 //   insert: at most `triggeredRunsPerHour` an hour, however many arrive
-//   together. One without a place is held back, audited by nothing, and
+//   together. A paused delivery without a place is settled silently.
+//   Other events without a place are held back, audited by nothing, and
 //   dropped after a day, audited once. A place counts only within its
 //   hour: delivered again within it, an event takes no other; after it,
 //   it takes a place anew under the limit, so retries never run past it.
@@ -258,6 +265,38 @@ const receiptOf = (taker: Taker, key: string) =>
     eq(workflowStartReceipts.idempotencyKey, key)
   );
 
+/** A receipt and a terminal disposition exclude each other in both writes. */
+const unsettled = (taker: Taker, same: string) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
+    WHERE ${holdOf(taker, same)} AND ${connectorTriggerHolds.settled} IS NOT NULL)`;
+
+const settlement = (
+  db: ReturnType<typeof drizzle>,
+  taker: Taker,
+  arrival: Arrival,
+  settled: "dropped" | "refused",
+  condition: SQL
+) => {
+  const at = new Date();
+  return insertWhere(
+    db,
+    connectorTriggerHolds,
+    {
+      triggerId: taker.id,
+      eventKey: arrival.same,
+      heldSince: at,
+      settled,
+      settledAt: at,
+    },
+    sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+    WHERE ${receiptOf(taker, arrival.key)}) AND ${condition}`
+  ).onConflictDoUpdate({
+    target: [connectorTriggerHolds.triggerId, connectorTriggerHolds.eventKey],
+    set: { settled, settledAt: at },
+    setWhere: isNull(connectorTriggerHolds.settled),
+  });
+};
+
 /** Where `taker`'s turn at the event of key `same` stands. */
 interface Turn {
   /** Started already: a receipt under its key. */
@@ -284,12 +323,18 @@ interface Turn {
 const turnOf = async (
   env: Env,
   taker: Taker,
-  { same, key }: Pick<Arrival, "same" | "key">
+  arrival: Arrival
 ): Promise<Turn> => {
+  const { same, key } = arrival;
   const db = drizzle(env.DB);
   const now = Date.now();
   const hourStart = new Date(now - hourMs);
-  const [, receipts, holds, places] = await db.batch([
+  const place = and(
+    eq(triggerHourSlots.triggerId, taker.id),
+    eq(triggerHourSlots.eventKey, same),
+    gt(triggerHourSlots.takenAt, hourStart)
+  );
+  const [, receipts, , audited, holds, places] = await db.batch([
     insertWhere(
       db,
       triggerHourSlots,
@@ -314,6 +359,29 @@ const turnOf = async (
       .from(workflowStartReceipts)
       .where(receiptOf(taker, key))
       .limit(1),
+    // Observe and settle a pause in the same transaction, even at capacity.
+    // A rotated webhook secret must still allow a correctly signed retry.
+    settlement(
+      db,
+      taker,
+      arrival,
+      "refused",
+      sql`EXISTS (
+      SELECT 1 FROM ${workflowResourceLifecycles}
+      WHERE ${workflowResourceLifecycles.workflowResourceId} = ${taker.workflowId}
+        AND ${workflowResourceLifecycles.pausedAt} IS NOT NULL)
+      AND ${arrival.also ?? sql`1`}`
+    ),
+    outboxedWhere(
+      db,
+      {
+        actor: { type: "system" },
+        action: arrival.audited.refused,
+        target: { type: "trigger", id: taker.id },
+        detail: { ...arrival.audited.detail, code: "workflow.paused" },
+      },
+      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${triggerHourSlots} WHERE ${place})`
+    ),
     db
       .select({
         heldSince: connectorTriggerHolds.heldSince,
@@ -324,14 +392,11 @@ const turnOf = async (
     db
       .select({ takenAt: triggerHourSlots.takenAt })
       .from(triggerHourSlots)
-      .where(
-        and(
-          eq(triggerHourSlots.triggerId, taker.id),
-          eq(triggerHourSlots.eventKey, same),
-          gt(triggerHourSlots.takenAt, hourStart)
-        )
-      ),
+      .where(place),
   ]);
+  if (audited.meta.changes > 0) {
+    drainSoon(env);
+  }
   return {
     admitted: receipts.length > 0,
     state: holds[0],
@@ -468,25 +533,8 @@ const settle = async (
   detail: Record<string, string | number>
 ): Promise<"gone"> => {
   const db = drizzle(env.DB);
-  const at = new Date();
   await auditedBatch(env, db, [
-    db
-      .insert(connectorTriggerHolds)
-      .values({
-        triggerId: taker.id,
-        eventKey: arrival.same,
-        heldSince: at,
-        settled,
-        settledAt: at,
-      })
-      .onConflictDoUpdate({
-        target: [
-          connectorTriggerHolds.triggerId,
-          connectorTriggerHolds.eventKey,
-        ],
-        set: { settled, settledAt: at },
-        setWhere: isNull(connectorTriggerHolds.settled),
-      }),
+    settlement(db, taker, arrival, settled, sql`1`),
     outboxedIfChanged(db, {
       actor: { type: "system" },
       action:
@@ -547,9 +595,13 @@ const refusalOf = async (
     // What the admitting statement required besides, its grant to hear,
     // revoked for good; or what it was decided on changed meanwhile, to be
     // decided again.
-    const now = await drizzle(env.DB).get<{ hears: number }>(
-      sql`SELECT ${arrival.also ?? sql`1`} AS hears`
+    const now = await drizzle(env.DB).get<{ hears: number; pending: number }>(
+      sql`SELECT ${arrival.also ?? sql`1`} AS hears,
+        ${unsettled(taker, arrival.same)} AS pending`
     );
+    if (now.pending === 0) {
+      return "gone";
+    }
     if (now.hears === 1) {
       return "retry";
     }
@@ -668,7 +720,7 @@ export const startOnce = async (
       taker.workflowId,
       { args: arrival.input, key },
       // Read again as it is admitted: what else it needs.
-      arrival.also,
+      and(arrival.also, unsettled(taker, same)),
       {
         ...arrival.noted,
         ...(cause === undefined ? {} : { emittingRun: cause.runId }),

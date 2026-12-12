@@ -17,6 +17,8 @@ export interface OutboxEntry {
   intent: SubmissionIntent;
   /** How many hand-overs of it failed before. */
   attempts: number;
+  /** After this many failures, only reconcile an uncertain outcome. */
+  maxAttempts?: number;
   /** Aborted once the hand-over's time is up. */
   signal: AbortSignal;
 }
@@ -104,6 +106,11 @@ const maxBackoffMs = 60 * 60 * 1000;
 export const backoffMs = (attempts: number): number =>
   Math.min(maxBackoffMs, 30_000 * 2 ** Math.min(attempts - 1, 20));
 
+/** A failed read cannot establish whether the effect already committed. */
+export class UnconfirmedDeliveryError extends Error {
+  override name = "UnconfirmedDeliveryError";
+}
+
 /** What a hand-over came to. */
 export type Handed =
   | { settled: "delivered" | { undeliverable: string } }
@@ -124,7 +131,12 @@ export const handOver = async (
       ]),
     };
   } catch (error) {
-    return { failed: error };
+    return {
+      failed:
+        limit.signal.aborted && entry.intent.kind === "workflow.start"
+          ? new UnconfirmedDeliveryError("Start timed out", { cause: error })
+          : error,
+    };
   } finally {
     limit.clear();
   }

@@ -501,7 +501,7 @@ describe("an event source", () => {
 
   it("tells a sender past a trigger's hour to try again, holding nothing back, and starts one run once it has room", async () => {
     const { source, secret, token } = await newSource();
-    const { trigger } = await triggerOn(source.id);
+    const { builder, workflow, trigger } = await triggerOn(source.id);
     // The hour's room taken by earlier deliveries.
     const now = Date.now();
     await env.DB.batch(
@@ -518,10 +518,18 @@ describe("an event source", () => {
       .bind(trigger.id)
       .first<{ kept: number }>();
     const whileFull = await runInputsOf(trigger.id);
+    await builder.api.workflowResources.pause(workflow);
+    const paused = async () =>
+      await send(token, secret, eventOf(), { id: "msg_paused" });
+    const duringPause = await paused();
+    expect(duringPause.status).toBe(202);
+    await builder.api.workflowResources.resume(workflow);
     // An hour on: the room is free again.
     await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
       .bind(trigger.id)
       .run();
+    const afterResume = await paused();
+    expect(afterResume.status).toBe(202);
     const retried = await send(token, secret, eventOf(), {
       id: "msg_busy",
       skew: 30,

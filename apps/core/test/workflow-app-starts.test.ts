@@ -58,7 +58,10 @@ import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead } from "../src/history-access.ts";
-import { defaultMaxAttempts } from "../src/outbox-delivery.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "../src/outbox-delivery.ts";
 import type { OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
@@ -94,6 +97,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
+import { losingDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
@@ -2261,6 +2265,93 @@ describe("what a start rechecks, and records", () => {
       answer: answerOf(started),
       receipts: await receiptCount(fx.app),
     }).toStrictEqual({ answer: "function.cancelled", receipts: 0 });
+  });
+
+  it.each([false, true])(
+    "reconciles a lost final admission reply (receipt unavailable: %s)",
+    async (unavailable) => {
+      const fx = await fixture();
+      const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
+      const { db, lost } = losingDb(/insert into "workflow_start_receipts"/iu);
+      const interrupted = new Proxy(db, {
+        get: (target, property): unknown => {
+          if (property === "prepare") {
+            return (statement: string) => {
+              if (
+                unavailable &&
+                lost() > 0 &&
+                /from "workflow_start_receipts"/iu.test(statement)
+              ) {
+                throw new Error("Receipt unavailable");
+              }
+              return target.prepare(statement);
+            };
+          }
+          return Reflect.get(target, property);
+        },
+      });
+      const first = await dispatchStartIntent(
+        { ...env, DB: interrupted },
+        entry
+      ).catch((error: unknown) =>
+        error instanceof UnconfirmedDeliveryError ? "unconfirmed" : "failed"
+      );
+      expect(first).toBe(unavailable ? "unconfirmed" : "delivered");
+      expect(lost()).toBe(1);
+      await expect(
+        dispatchStartIntent(env, {
+          ...entry,
+          attempts: defaultMaxAttempts,
+        })
+      ).resolves.toBe("delivered");
+      await expect(receiptCount(fx.app)).resolves.toBe(1);
+      await expect(
+        detailsOf("workflow.start_intent.abandoned", fx.app)
+      ).resolves.toHaveLength(0);
+    }
+  );
+
+  it("abandons once after the last write fails before commit and never retries admission during repair", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts - 1 });
+    const db = racingDb(() => {
+      throw new Error("Admission interrupted");
+    }, /insert into "workflow_start_receipts"/iu);
+    await expect(
+      dispatchStartIntent({ ...env, DB: db }, entry)
+    ).rejects.toThrow("Admission interrupted");
+    await expect(
+      dispatchStartIntent(env, { ...entry, attempts: defaultMaxAttempts })
+    ).resolves.toStrictEqual({ undeliverable: "outbox.attempts_exhausted" });
+    await expect(receiptCount(fx.app)).resolves.toBe(0);
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toHaveLength(1);
+  });
+
+  it("reconciles an abandonment whose audit reply was lost without appending a conflicting duplicate", async () => {
+    const fx = await fixture();
+    const repair = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts });
+    const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+    await expect(
+      dispatchStartIntent({ ...env, DB: db }, repair)
+    ).rejects.toBeInstanceOf(UnconfirmedDeliveryError);
+    expect(lost()).toBe(1);
+    const before = await allEvents();
+    await expect(dispatchStartIntent(env, repair)).resolves.toStrictEqual({
+      undeliverable: "outbox.attempts_exhausted",
+    });
+    const after = await allEvents();
+    const relevant = (events: typeof before) =>
+      events.filter(
+        ({ action: name, target }) =>
+          name === "audit.gap" ||
+          (name === "workflow.start_intent.abandoned" && target?.id === fx.app)
+      );
+    expect(relevant(after)).toStrictEqual(relevant(before));
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toHaveLength(1);
   });
 
   it("records an unreadable intent, and one whose last attempt fails, as it gives them up", async () => {

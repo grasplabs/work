@@ -899,6 +899,44 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     ).toStrictEqual([0, 0, 1, 1, 1, 1, 1]);
   });
 
+  it("honor a duplicate settled during a pause even if resumed before admission", async () => {
+    const { builder, workflow, trigger, address } = await emailTrigger();
+    const mail = invoiceMail({
+      to: address,
+      messageId: `race-${unique()}@acme.test`,
+    });
+    const moving = racedAt(/trigger_resources AS live/u, async () => {
+      await builder.api.workflowResources.pause(workflow);
+      await deliver(address, mail);
+      await builder.api.workflowResources.resume(workflow);
+    });
+    await deliver(address, mail, { changes: { DB: moving } });
+    await deliver(address, mail);
+    await expect(runCount(trigger.id)).resolves.toBe(0);
+    await expect(refusalsOf(trigger.id)).resolves.toStrictEqual([
+      "workflow.paused",
+    ]);
+  });
+
+  it("settle mail delivered while paused even when the hour is full", async () => {
+    const { builder, workflow, trigger, address } = await emailTrigger();
+    await fillHour(trigger.id);
+    await builder.api.workflowResources.pause(workflow);
+    const mail = invoiceMail({
+      to: address,
+      messageId: `paused-${unique()}@acme.test`,
+    });
+    const duringPause = await post(address, mail);
+    expect(duringPause.ok).toBeTruthy();
+    await builder.api.workflowResources.resume(workflow);
+    await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
+      .bind(trigger.id)
+      .run();
+    const afterResume = await post(address, mail);
+    expect(afterResume.ok).toBeTruthy();
+    await expect(runCount(trigger.id)).resolves.toBe(0);
+  });
+
   it("write no audit row for a message held back at the hourly limit, however often it is delivered again", async () => {
     const { workflow, trigger, address } = await emailTrigger();
     await fillHour(trigger.id);
