@@ -775,6 +775,8 @@
             "required": [
               "id",
               "type",
+              "instructions",
+              "input",
               "returns"
             ],
             "additionalProperties": false
@@ -881,7 +883,8 @@
               "type",
               "decision",
               "recipients",
-              "prompt"
+              "prompt",
+              "input"
             ],
             "additionalProperties": false
           },

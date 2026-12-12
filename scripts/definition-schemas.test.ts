@@ -101,6 +101,28 @@ describe("the definitions' published JSON Schemas", () => {
           },
         ],
       }),
+      workflowGenerateMissingInput: valid(workflowSchemaUrl, {
+        ...workflow,
+        steps: [
+          {
+            id: "gen",
+            type: "generate",
+            returns: { kind: "string" },
+          },
+        ],
+      }),
+      workflowDecideMissingInput: valid(workflowSchemaUrl, {
+        ...workflow,
+        steps: [
+          {
+            id: "ask",
+            type: "decide",
+            decision: "approve",
+            recipients: ["role:admin"],
+            prompt: "Approve?",
+          },
+        ],
+      }),
       workflowBadParams: valid(workflowSchemaUrl, {
         ...workflow,
         params: 123,
@@ -151,6 +173,8 @@ describe("the definitions' published JSON Schemas", () => {
       workflowBadStep: false,
       workflowBogusStep: false,
       workflowWaitState: false,
+      workflowGenerateMissingInput: false,
+      workflowDecideMissingInput: false,
       workflowBadParams: false,
       workflowBadState: false,
       workflowBadConnectors: false,

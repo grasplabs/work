@@ -281,7 +281,8 @@ const value: z.ZodType<Value> = z.lazy(() =>
         }
         return failed ? z.NEVER : input;
       })
-      .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value)),
+      .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value))
+      .nonoptional(),
   ])
 );
 
