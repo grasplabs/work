@@ -315,7 +315,12 @@ const words = [
 
 /** What Home's greeting says is ready for review, and the sidebar's count. */
 export const counts = () => {
-  const text = document.body.textContent;
+  // Only the status beside the action gives the count. The greeting,
+  // summary and card titles can contain words or numbers of their own.
+  const action =
+    buttonIn(document.body, "Look again") ??
+    buttonIn(document.body, "Checking…");
+  const text = action?.closest("span")?.textContent ?? "";
   const said = /(?<count>\w+) things? (?:is|are) ready for your review\./u.exec(
     text
   )?.groups?.count;

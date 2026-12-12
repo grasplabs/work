@@ -136,11 +136,13 @@ export const HomeIntro = ({
         </Heading>
       </div>
       <p {...stylex.props(homeStyles.said)}>
-        <span {...stylex.props(arriving && arrival.rise(1))}>
-          <Text as="span" color="muted" size="lg">
-            {read}
-          </Text>
-        </span>
+        {read === "" ? null : (
+          <span {...stylex.props(arriving && arrival.rise(1))}>
+            <Text as="span" color="muted" size="lg">
+              {read}
+            </Text>
+          </span>
+        )}
         <span {...stylex.props(arriving && arrival.rise(1.6))}>
           <Text as="span" color="muted" size="lg">
             {waiting}{" "}
