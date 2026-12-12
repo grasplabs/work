@@ -129,7 +129,7 @@ const Tasks = () => {
 export const Route = createFileRoute("/")({ component: Tasks });
 ```
 
-Before its first start, `useWorkflow` is `idle`, and `loading` while the run you gave it by ID loads. A run is `queued`, `running`, `waiting` (for time, an event or a decision) or `paused`; `compensating` while it undoes its work after a failure or a cancellation; and it ends `completed` with its `result`, `failed` with its error, or `cancelled`. A run the person may no longer see, such as one whose decision someone else answered, is `unavailable`.
+Before its first start, `useWorkflow` is `idle`, and `loading` while the run you gave it by ID loads. A run is `queued`, `running`, `waiting` (for time, an event or a decision) or `paused`, and it ends `completed` with its `result`, `failed` with its error, or `cancelled`. A run the person may no longer see, such as one whose decision someone else answered, is `unavailable`.
 
 `pause`, `resume` and `cancel` control the run, for whoever may. `send` sends it an event its workflow declares, typed by that event: `review.send(workflows.review.events.<name>, data)`. A mutation sends one the same way, with `await ctx.sendEvent(workflows.review.events.<name>, { runId, data })`: it's sent once the mutation commits, and a refusal can be caught like a start's. To answer a decision the run waits for, make its form with `useForm(workflows.review.decisions.<name>, { defaultValues: { approved: false, value }, onSubmit })` and pass what it submits to `review.respond(wait, answer)`.
 

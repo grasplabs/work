@@ -149,33 +149,6 @@ describe("a run's host", () => {
     });
   });
 
-  it("is told a restart's statuses in a new generation, their sequences going on", async () => {
-    const id = newId();
-    await workflow("orders").create({ id });
-    await notifiedWith(id, "complete");
-    const instance = await workflow("orders").get(id);
-
-    await instance.restart();
-    await until("the restarted run to be taken to its end", () =>
-      statusesOf(id).length === 6 ? true : undefined
-    );
-
-    expect(
-      notifiedOf(id).map(({ status, generation, sequence }) => [
-        status,
-        generation,
-        sequence,
-      ])
-    ).toStrictEqual([
-      ["queued", 1, 1],
-      ["running", 1, 2],
-      ["complete", 1, 3],
-      ["queued", 2, 4],
-      ["running", 2, 5],
-      ["complete", 2, 6],
-    ]);
-  });
-
   it("is handed what it failed to take again, after a backoff, in order, until it takes it", async () => {
     const id = newId();
     notifyFailures.set(id, 1);
@@ -511,30 +484,6 @@ describe("a delivery to the host", () => {
     });
 
     expect(statusesOf(id)).toStrictEqual(["queued", "running", "complete"]);
-  });
-
-  it("before a purge, doesn't let the purge remove a run restarted meanwhile", async () => {
-    const id = newId();
-    notifyFailures.set(id, 2);
-    const purging = new Workflow(env.RUNS, "orders", {
-      retentionLimits: { minMs: 1, maxMs: 60_000 },
-      retention: { successRetention: 60_000, errorRetention: 60_000 },
-    });
-    // Two deliveries fail; the third, before the purge, is held.
-    const beforePurge = hold(id, "notify", 3);
-
-    await warningsDuring(async () => {
-      await purging.create({ id, retention: { successRetention: 2500 } });
-      await beforePurge.held;
-    });
-    // A stub of its own: one made before the hold can't be used from here.
-    const restarter = await purging.get(id);
-    await restarter.restart();
-    beforePurge.release();
-
-    await expect(ended("orders", id)).resolves.toMatchObject({
-      status: "complete",
-    });
   });
 });
 

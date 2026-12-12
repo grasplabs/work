@@ -4,6 +4,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { WorkflowEngine } from "../src/workflow/engine.ts";
+import { frozenData } from "../src/workflow/workflow-data.ts";
 import { caughtError, parse } from "../src/workflow/workflow-generated.ts";
 import { AppError, defineWorkflow, v } from "../src/workflow/workflow.ts";
 
@@ -41,6 +42,14 @@ const isFrozenData = (value: unknown): boolean =>
   value !== null &&
   Object.isFrozen(value) &&
   Object.getPrototypeOf(value) === null;
+
+/** Whether `value` and every object and list in it is frozen data. */
+const isFrozenThrough = (value: unknown): boolean =>
+  typeof value !== "object" ||
+  value === null ||
+  (Object.isFrozen(value) &&
+    (Array.isArray(value) || Object.getPrototypeOf(value) === null) &&
+    Object.values(value).every((item) => isFrozenThrough(item)));
 
 /** `value`'s own fields, in a plain object, to compare. */
 const fieldsOf = (value: unknown): Record<string, unknown> =>
@@ -259,6 +268,30 @@ describe("a workflow's data", () => {
       linesFrozen: true,
       lineIsData: true,
       eventData: undefined,
+      polluted: undefined,
+    });
+  });
+
+  it("copies a nested value once into frozen data, equal to it, `__proto__` an own field", () => {
+    const given: unknown = JSON.parse(
+      '{"__proto__": {"admin": true}, "lines": [{"a": [1, {"b": null}]}], "n": "x"}'
+    );
+    const data = frozenData(given);
+    expect({
+      equal: JSON.stringify(data) === JSON.stringify(given),
+      copied: data !== given,
+      data: isFrozenData(data),
+      through: isFrozenThrough(data),
+      ownProto: fieldsOf(read(data, "__proto__")),
+      inherited: read(data, "admin"),
+      polluted: read({}, "admin"),
+    }).toStrictEqual({
+      equal: true,
+      copied: true,
+      data: true,
+      through: true,
+      ownProto: { admin: true },
+      inherited: undefined,
       polluted: undefined,
     });
   });

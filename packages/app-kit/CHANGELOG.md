@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A run is never `compensating`
+
+Surface: abe3f7f040cc7423
+
+- An App that reads a run's `compensating` status drops it: before `if (run.status === "compensating") { show(run.cause, run.activity, run.originalError) }` → after nothing; a run's status is never `compensating`, and `workflow.compensation_failed` is gone, as is `workflow.control_rolling_back`, which refused a pause, resume or cancel. The `run` query's snapshot has no `compensation`, the `runs` query takes no `status: "compensating"` and lists no such row, and a run's history has no `compensating` lifecycle row and no `compensation` rows.
+- Behaviour: a run that is cancelled ends `cancelled`, and one that fails ends `failed` with what it failed with: nothing undoes a run's steps on its own. Undoing is a workflow's own `catch` steps, shown as its steps.
+
 ## A mutation's `ctx.sendEvent` is awaited, and its refusal can be caught
 
 Surface: e204e0d8bac13bf0

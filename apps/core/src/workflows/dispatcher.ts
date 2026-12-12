@@ -7,7 +7,7 @@ import { runCandidateWorkflow } from "./candidate-runs.ts";
 import { engineCall } from "./engine-asks.ts";
 import type { RunPin } from "./engine.ts";
 import { runFixtureWorkflow } from "./fixture-runs.ts";
-import type { AiCalls, HostHooks, RunStep } from "./host.ts";
+import type { HostHooks, RunStep } from "./host.ts";
 import { runResourceWorkflow } from "./resource-runs.ts";
 import type { RunModelCalls, SentCalls } from "./sealed-run.ts";
 
@@ -83,8 +83,6 @@ export interface RunMemory {
   sentCalls?: SentCalls;
   /** Keeps the task whose step's failure it ends with (run-object.ts). */
   keepFailedTask?: (task: string | null) => void;
-  /** Its AI calls in flight and answers no attempt took (host.ts). */
-  aiCalls: AiCalls;
   leaseOf: HostHooks["leaseOf"];
   /**
    * Aborts once the activation running the run is over, however it ended:

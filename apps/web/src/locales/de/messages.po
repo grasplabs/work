@@ -20287,10 +20287,6 @@ msgid "This run failed because the workflow keeps too much between runs. Reset w
 msgstr "Diese Ausführung ist fehlgeschlagen, weil der Workflow zu viel zwischen Ausführungen behält. Setzen Sie das Behaltene unter Einstellungen › Parameter des Workflows zurück, oder bitten Sie Grasp im Chat, es zu beheben."
 
 #: src/error-words.ts
-msgid "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed."
-msgstr "Diese Ausführung ist fehlgeschlagen, und Grasp konnte die bereits erledigten Schritte nicht rückgängig machen. Prüfen Sie, was sie geändert hat."
-
-#: src/error-words.ts
 msgid "This run failed."
 msgstr "Diese Ausführung ist fehlgeschlagen."
 
@@ -20309,10 +20305,6 @@ msgstr "Diese Ausführung ist pausiert. Setzen Sie die Ausführung fort, um weit
 #: src/error-words.ts
 msgid "This run is still busy with earlier steps. Try again when they finish."
 msgstr "Diese Ausführung ist noch mit früheren Schritten beschäftigt. Versuchen Sie es erneut, wenn sie fertig sind."
-
-#: src/error-words.ts
-msgid "This run is undoing what it did. Try again when that's finished."
-msgstr "Diese Ausführung macht gerade rückgängig, was sie getan hat. Versuchen Sie es erneut, wenn das abgeschlossen ist."
 
 #: src/error-words.ts
 msgid "This run no longer exists."

@@ -120,16 +120,15 @@ export interface WorkflowEngine {
   sleep: (name: string, milliseconds: number) => Promise<void>;
   /**
    * Durably pauses the run until `until`, in ms since the epoch, recorded
-   * by an earlier step (`ctx.sleepUntil`). Only a sealed build's run host
-   * has it.
+   * by an earlier step (`ctx.sleepUntil`).
    */
-  sleepUntil?: (name: string, until: number) => Promise<void>;
+  sleepUntil: (name: string, until: number) => Promise<void>;
   /**
    * An event wait (`ctx.events.<alias>.waitFor`): the engine decides what
    * it waits for, and how long, from the step alone, and answers how it
-   * ended. Only a sealed build's run host has it.
+   * ended.
    */
-  listen?: (name: string) => Promise<unknown>;
+  listen: (name: string) => Promise<unknown>;
   /**
    * Opens a decision on `step` in this run, answered only by the people
    * `from` names, never the run's starter unless `from` is exactly

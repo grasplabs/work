@@ -50,7 +50,7 @@
 //   synchronous turn, so the alarm always says what the latest write
 //   meant, whichever path wrote last.
 //
-// Lifecycle commands (pause, resume, terminate, restart, delete) are RPC
+// Lifecycle commands (pause, resume, terminate, delete) are RPC
 // calls on this object, so they are serialized with each other, with
 // events and with the activation's own writes: each reads the run and
 // writes its decision in one transaction, its alarm in the same turn.
@@ -66,22 +66,17 @@
 //   found cut off, and retried at once, however long the pause.
 // - `terminate` ends the run as `terminated` and takes a new generation in
 //   the same write: an activation still out is fenced, so whatever its
-//   steps answer later is ignored, and it starts nothing more.
-// - `restart` keeps the run's identity and params, takes a new generation
-//   and a new execution, and runs the run again from its start, or from a
-//   step it has started: that step and every step started after it (and
-//   any started before that hadn't come to an outcome) are forgotten, with
-//   their attempts, results and the events their waits took; the steps
-//   before it keep their outcomes, which replay returns. A step it runs
-//   again goes out under a key of the new execution (identity.ts).
+//   steps answer later is ignored, and it starts nothing more. It is ended
+//   once the write is made, as `restartActivation` ends one, so the alarm
+//   that write set runs now rather than once a step still out answers.
 // - `terminate({ rollback: true })` of a run with steps to roll back
 //   fences the activation as `terminate` does, and rolls the run back:
 //   it is `rollingBack`, its alarm set to now, and a compensating
 //   activation runs its steps' rollbacks (activation.ts) before it ends as
 //   `terminated`. A definition that throws, with steps to roll back, is
 //   rolled back the same way before it ends as `errored`. A run rolling
-//   back can't be paused (as on the reference), terminated or restarted:
-//   what undoes its effects isn't cut short by a command.
+//   back can't be paused (as on the reference) or terminated: what undoes
+//   its effects isn't cut short by a command.
 // - `delete` removes the run, its journal and its alarm. A stale
 //   activation of it is fenced by the run's identity: it can't act on the
 //   run, nor on one created again under the same ID. Its start key stays
@@ -90,10 +85,8 @@
 // Retention (retention.ts) starts when the run ends: the write of its end
 // also writes its purge time, its retention later, and the alarm is set to
 // that time in the same turn. That alarm removes the run as `delete` does,
-// tombstone and all. A restart clears the purge time, so a run that is to
-// run, wait, pause or roll back is never purged; and since the alarm is
-// stored with the run, a process that dies before the purge leaves it to
-// the alarm when it starts again.
+// tombstone and all. Since the alarm is stored with the run, a process that
+// dies before the purge leaves it to the alarm when it starts again.
 //
 // The host enables `nodejs_als` (or `nodejs_compat`, which includes it):
 // each call of the step API is told apart by the attempt it comes from,
@@ -128,13 +121,11 @@ import type {
   InstanceStatus,
   RollbackOutcome,
   WorkflowDefinition,
-  WorkflowError,
 } from "./contracts.ts";
 import { errorRecord, namedError, parseError } from "./errors.ts";
 import {
   buildEvent,
   endedBy,
-  forgetHistoryIn,
   lastEventId,
   maxHistoryRecords,
   readHistoryRecords,
@@ -428,18 +419,6 @@ export interface TerminateCommand extends ControlFence {
   rollback: boolean;
 }
 
-/**
- * `no_such_step`: the run has started no step `from` names.
- * `nested_step`: the step was called from inside another step's callback.
- * `rolling_back`: it is rolling back, which a command doesn't cut short.
- */
-export type RestartOutcome =
-  | "restarted"
-  | "no_such_step"
-  | "nested_step"
-  | "rolling_back"
-  | "missing";
-
 export type DeleteOutcome = "deleted" | "missing";
 
 /**
@@ -493,11 +472,6 @@ export const maxSubscriptionWaitMs = 10 * 60_000;
 /** A fingerprint of a definition's steps as an error names it. */
 const fingerprintText = (fingerprint: string | null): string =>
   fingerprint === null ? "with no fingerprint" : JSON.stringify(fingerprint);
-
-/** Which step a restart starts from; null for the run's start. */
-export interface RestartCommand {
-  from: { name: string; count: number; type: StepType } | null;
-}
 
 /**
  * What a command decided, in the transaction that read the run: its
@@ -623,7 +597,10 @@ const ownWake = (run: RunRow, now: number): number => {
   if (hasEnded(run) && run.purge_at !== null) {
     return run.purge_at;
   }
-  if (run.status === "waiting" && run.wake_at !== null) {
+  if (
+    (run.status === "waiting" || run.status === "rollingBack") &&
+    run.wake_at !== null
+  ) {
     return run.wake_at;
   }
   return now;
@@ -669,43 +646,6 @@ const shiftDeadlinesIn = (sql: SqlStorage, ms: number): void => {
   sql.exec(
     "UPDATE attempts SET retry_at = retry_at + ? WHERE retry_at IS NOT NULL AND EXISTS (SELECT 1 FROM steps WHERE steps.ordinal = attempts.ordinal AND steps.attempt = attempts.attempt AND steps.state = 'retrying')",
     ms
-  );
-};
-
-/**
- * Forgets the steps a restart runs again (`forget`, a condition on
- * `steps`): their observers' history, stream chunks, attempts and rows,
- * and every event no step it keeps took, as the reference engine drops
- * its event buffer. The run's counts of its events and stream bytes are
- * counted again from what is left. Called inside the restart's
- * transaction.
- */
-const forgetIn = (
-  sql: SqlStorage,
-  forget: { clause: string; values: SqlStorageValue[] }
-): void => {
-  const forgotten = `SELECT ordinal FROM steps WHERE ${forget.clause}`;
-  sql.exec(
-    `DELETE FROM history WHERE ordinal IN (${forgotten})`,
-    ...forget.values
-  );
-  sql.exec(
-    `DELETE FROM stream_chunks WHERE ordinal IN (${forgotten})`,
-    ...forget.values
-  );
-  sql.exec(
-    `DELETE FROM attempts WHERE ordinal IN (${forgotten})`,
-    ...forget.values
-  );
-  sql.exec(
-    `DELETE FROM events WHERE consumed_by IS NULL OR consumed_by IN (${forgotten})`,
-    ...forget.values
-  );
-  sql.exec(`DELETE FROM steps WHERE ${forget.clause}`, ...forget.values);
-  // Bytes as the inbox counts them: the payload's and the attributes'
-  // UTF-8 encodings, of the events senders sent (not the reserved ones).
-  sql.exec(
-    "UPDATE run SET event_count = (SELECT COUNT(*) FROM events WHERE reserved = 0), event_bytes = (SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB)) + COALESCE(LENGTH(CAST(attributes AS BLOB)), 0)), 0) FROM events WHERE reserved = 0), stream_bytes = (SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM stream_chunks)"
   );
 };
 
@@ -1407,7 +1347,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       // An ended run's purge moves on with its clock, so it stays when it
       // was on the wall clock: moving the clock of an ended run on purges
       // it no sooner, whatever alarm reaches it first. Only an ended run
-      // has a purge time (a restart clears it).
+      // has a purge time.
       if (hasJournal(storage.sql)) {
         storage.sql.exec(
           "UPDATE run SET purge_at = purge_at + ? WHERE purge_at IS NOT NULL",
@@ -1658,17 +1598,23 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       return;
     }
     // An alarm that is only the tombstones' expiry, or the outbox's due
-    // time, may not be the run's own. It is set again from what the run
-    // waits for: a waiting run's wake (the earlier obligation still wins,
-    // through the shared alarm, and nothing replays), anything else now.
+    // time, may not be the run's own. For a pending rollback whose alarm
+    // write failed, the forward activation's watchdog may still sit past
+    // `wake_at`, so pull it forward to `due` when no compensating lease is
+    // held. Earlier shared obligations still win through `#store.setAlarm`.
+    const due = ownWake(run, this.#now());
     const alarm = await this.#store.getAlarm();
     if (
       alarm === null ||
+      (run.status === "rollingBack" &&
+        run.wake_at !== null &&
+        run.lease_until === null &&
+        alarm > due) ||
       alarm === this.#tombstoneExpiry() ||
       alarm === notifyDue(this.ctx.storage.sql) ||
       alarm === this.#extraObligation()
     ) {
-      await this.#store.setAlarm(ownWake(run, this.#now()));
+      await this.#store.setAlarm(due);
     }
   }
 
@@ -1703,31 +1649,6 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   status(): InstanceStatus | undefined {
     const run = this.#run();
     return run === undefined ? undefined : statusOf(run);
-  }
-
-  /**
-   * Why a run rolling back rolls back: its definition failed (`errored`,
-   * with that failure, which the run ends with), or it was terminated with
-   * `rollback: true` (`terminated`); undefined for a run that isn't rolling
-   * back. What a host projects a compensation's cause from.
-   */
-  protected rollbackCause():
-    | { readonly cause: "errored"; readonly error: WorkflowError }
-    | { readonly cause: "terminated" }
-    | undefined {
-    const run = this.#run();
-    if (run?.status !== "rollingBack") {
-      return undefined;
-    }
-    return run.rollback_end === "terminated"
-      ? { cause: "terminated" }
-      : {
-          cause: "errored",
-          error:
-            run.error === null
-              ? { name: "Error", message: "" }
-              : parseError(run.error),
-        };
   }
 
   /**
@@ -2026,8 +1947,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   /**
    * How many steps named `name` completed (a `do` that succeeded, or a
    * sleep that ended), every occurrence counted once, whatever attempts
-   * each took; undefined when there is no run. A step replayed after a restart is the same record,
-   * not another. For the host's own inspection, as `stepOutput`.
+   * each took; undefined when there is no run. A step replayed is the same
+   * record, not another. For the host's own inspection, as `stepOutput`.
    */
   succeededSteps(name: string): number | undefined {
     const { sql } = this.ctx.storage;
@@ -2071,8 +1992,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   /**
    * The definition, or why there is none, as the run's end; or, as a halt,
    * that its steps aren't the ones the run's journal was made on
-   * (`#matching`). A run whose journal holds no step yet (never run, or
-   * restarted from its start) has nothing to replay: it takes the
+   * (`#matching`). A run whose journal holds no step yet (never run) has
+   * nothing to replay: it takes the
    * definition's fingerprint as it is now, in this activation's write.
    */
   #resolve(run: RunRow): WorkflowDefinition | Settlement | { halt: Error } {
@@ -2226,8 +2147,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     if (fresh === undefined) {
       return undefined;
     }
-    // Due now (its wake passed, it was resumed, took an event, or was
-    // restarted, while the delivery was out): its activation gets an
+    // Due now (its wake passed, it was resumed or took an event, while the
+    // delivery was out): its activation gets an
     // alarm of its own, with the handler's whole wall time, rather than
     // what the delivery left of this one, which its first attempt, always
     // claimed, could run past.
@@ -2421,7 +2342,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       await this.#compensate(activation, resolved);
       return;
     }
-    // Held while it runs, so a restart can end it (`restartActivation`).
+    // Held while it runs, so `restartActivation` or `terminate` can end it.
     this.#running = activation;
     const settlement = await Promise.race([
       activation.execute(resolved),
@@ -2456,8 +2377,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
    * Purges an ended run whose retention is up: its journal, stream chunks,
    * events and history go in one transaction, its start key stays as a
    * tombstone (journal.ts), as a deletion does. Only an alarm reaches it,
-   * and only for a run that has ended: a restart clears the purge time, so
-   * no run that runs, waits, is paused or rolls back is purged. An alarm
+   * and only for a run that has ended, so no run that runs, waits, is
+   * paused or rolls back is purged. An alarm
    * that came early (a duplicate, or the watchdog of the activation that
    * ended it) sets the purge's own again.
    */
@@ -2664,74 +2585,25 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
         return { outcome: "terminated", alarm: startRetentionIn(sql) };
       }
     );
-    if (outcome === "ended") {
-      // A terminate sent again, after one whose purge alarm failed to be
-      // set once its end was written (the caller heard an error), repairs
-      // that alarm, as a repeated start or resume does.
+    if (outcome === "terminated") {
+      // The activation still out is fenced already, so whatever it does
+      // after is ignored: ended now, as `restartActivation` ends one, its
+      // alarm handler returns, and the alarm just set runs the rollback,
+      // or the purge, without waiting for a step still out to answer.
+      this.#running?.supersede();
+    }
+    if (outcome === "ended" || outcome === "rolling_back") {
+      // A terminate sent again, after one whose rollback or purge alarm
+      // failed to be set once its transition was written (the caller heard
+      // an error), repairs that alarm and ends any forward activation still
+      // out.
       const run = this.#run();
       if (run !== undefined) {
         await this.#ensureWake(run);
       }
+      this.#running?.supersede();
     }
     return outcome;
-  }
-
-  /**
-   * Runs the run again under a new generation and a new execution, from
-   * its start or from a step it has started; whatever state it is in.
-   */
-  async restart(command: RestartCommand): Promise<RestartOutcome> {
-    const { sql } = this.ctx.storage;
-    return await this.#command((run, now): CommandDecision<RestartOutcome> => {
-      if (run.status === "rollingBack") {
-        return { outcome: "rolling_back" };
-      }
-      let forget: { clause: string; values: SqlStorageValue[] } = {
-        clause: "1 = 1",
-        values: [],
-      };
-      if (command.from !== null) {
-        const target = readStep(sql, {
-          type: command.from.type,
-          name: command.from.name,
-          occurrence: command.from.count,
-        });
-        if (target === undefined) {
-          return { outcome: "no_such_step" };
-        }
-        if (target.nested === 1) {
-          // Its enclosing step, started before it, keeps its outcome, which
-          // replay returns without calling its callback: the target would
-          // never run again. The reference engine has no such guard (it
-          // wipes from the target's start on, as here); refusing is the
-          // narrower choice, and restarting from the enclosing step reruns
-          // both.
-          return { outcome: "nested_step" };
-        }
-        // The target and every step started after it run again, and so
-        // does any started before it that hadn't come to its outcome: the
-        // steps kept are the outcomes replay can return.
-        forget = {
-          clause: "ordinal >= ? OR state NOT IN ('succeeded', 'failed')",
-          values: [target.ordinal],
-        };
-      }
-      supersedeIn(sql, now);
-      // Observers see the run again from where it starts again, as on the
-      // reference: from its start, queued and started anew; from a step,
-      // with the events of the steps before it.
-      forgetHistoryIn(sql, command.from === null);
-      forgetIn(sql, forget);
-      sql.exec(
-        "UPDATE run SET status = 'queued', execution_uid = ?, output = NULL, error = NULL, ended_at = NULL, lease_until = NULL, paused_at = NULL, rollback_trigger = NULL, rollback_end = NULL, rollback = NULL, rollback_replays = 0, purge_at = NULL, executions = executions + 1, wake_at = ?",
-        crypto.randomUUID(),
-        now
-      );
-      if (command.from === null) {
-        recordStartIn(sql);
-      }
-      return { outcome: "restarted", alarm: now };
-    });
   }
 
   /**
@@ -3000,7 +2872,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     now: number
   ): boolean {
     const { sql } = this.ctx.storage;
-    // Waits come one at a time: at most one row.
+    // Waits may wait together: every one waiting is matched against the
+    // event, and any it matches wakes the run.
     const waits =
       run.status === "waiting"
         ? sql

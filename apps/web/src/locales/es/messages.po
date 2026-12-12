@@ -20287,10 +20287,6 @@ msgid "This run failed because the workflow keeps too much between runs. Reset w
 msgstr "Esta ejecución falló porque el flujo de trabajo guarda demasiado entre ejecuciones. Restablece lo que guarda en Ajustes › Parámetros del flujo de trabajo o pide a Grasp en el chat que lo corrija."
 
 #: src/error-words.ts
-msgid "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed."
-msgstr "Esta ejecución falló y Grasp no pudo deshacer los pasos que ya había hecho. Comprueba qué cambió."
-
-#: src/error-words.ts
 msgid "This run failed."
 msgstr "Esta ejecución falló."
 
@@ -20309,10 +20305,6 @@ msgstr "Esta ejecución está en pausa. Reanúdala para continuar."
 #: src/error-words.ts
 msgid "This run is still busy with earlier steps. Try again when they finish."
 msgstr "Esta ejecución todavía está ocupada con pasos anteriores. Vuelve a intentarlo cuando terminen."
-
-#: src/error-words.ts
-msgid "This run is undoing what it did. Try again when that's finished."
-msgstr "Esta ejecución está deshaciendo lo que hizo. Vuelve a intentarlo cuando termine."
 
 #: src/error-words.ts
 msgid "This run no longer exists."

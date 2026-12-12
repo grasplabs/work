@@ -18,7 +18,6 @@ import {
   runObject,
   suspendedOn,
   until,
-  wakeOf,
 } from "./helpers.ts";
 import { effectsOf, hold } from "./outside.ts";
 
@@ -332,32 +331,6 @@ describe("a start delivered again", () => {
 });
 
 describe("retention never purges a run still to end", () => {
-  it("restarted after it ended: its purge time is cleared, and it waits on past it", async () => {
-    const id = newId();
-    const workflow = binding("approval");
-    await workflow.create({ id, retention: { successRetention: 200 } });
-    await suspendedOn("approval", id, "approval");
-    const run = await workflow.get(id);
-    await run.terminate();
-    const { run: terminated } = await journalOf("approval", id);
-
-    await run.restart();
-    await until("the run to wait again", async () => {
-      const status = await run.status();
-      return status.status === "waiting" ? status : undefined;
-    });
-    await pastTime((terminated.purge_at ?? 0) + 50);
-    await deliverAlarm("approval", id);
-
-    const { run: restarted } = await journalOf("approval", id);
-    expect({
-      status: restarted.status,
-      purgeAt: restarted.purge_at,
-      endedAt: restarted.ended_at,
-    }).toStrictEqual({ status: "waiting", purgeAt: null, endedAt: null });
-    await expect(wakeOf("approval", id)).resolves.not.toBeNull();
-  });
-
   it("paused, however long past its retention", async () => {
     const id = newId();
     const workflow = binding("approval");

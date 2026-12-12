@@ -435,7 +435,7 @@ export const fixtures: Record<string, WorkflowDefinition> = {
       return "done";
     },
   },
-  // A step, then a wait: restarted from the wait, the step isn't run again.
+  // A step, then a wait, then a step.
   gated: {
     run: async (event, step) => {
       await step.do("one", counted(event.instanceId, "one"));

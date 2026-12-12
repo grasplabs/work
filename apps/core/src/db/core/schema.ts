@@ -1970,8 +1970,9 @@ export const runLineageAttempts = sqliteTable(
      */
     hostCalls: integer("host_calls").notNull().default(0),
     /**
-     * The attempt's App: whose slots of the attempts running at once it
-     * takes while it holds (src/workflows/admission.ts).
+     * Whose slots of the attempts running at once the attempt takes while
+     * it holds (src/workflows/admission.ts): its workflow's
+     * (`workflowOwnerOf`, src/workflows/resource-runs.ts).
      */
     resource: text().notNull().default(""),
     /**
@@ -2277,9 +2278,8 @@ export const runInboxes = sqliteTable(
  * for (a decision's answer), or before it (a held side effect's
  * decision, which connect keeps), and deleted once the engine took the
  * event. `id` is the delivery's key, which the engine takes once, and
- * `type` the event type the run's wait waits for. The run is an App's
- * (`run_id`) or an independent workflow's (`resource_run_id`), exactly
- * one of them: the engine knows either by its ID.
+ * `type` the event type the run's wait waits for, and `resource_run_id`
+ * the run, as the engine knows it.
  */
 export const workflowRunWakes = sqliteTable(
   "workflow_run_wakes",
@@ -2314,10 +2314,9 @@ export const workflowRunWakes = sqliteTable(
  * ended. `status` moves from `open` once, in one conditional update, to an
  * answer (`approved`, `rejected`) or `timed_out`, so the first answer is
  * the only one. An answer keeps who gave it, when, and the payload they
- * sent (JSON), which the run gets. The run is an App's (`run_id`) or an
- * independent workflow's (`resource_run_id`, a JSON workflow's
- * `grasp.decision` call), exactly one of them; an independent run's
- * decision keeps what it is about (`input`), which its reviewer sees.
+ * sent (JSON), which the run gets. The run is `resource_run_id`'s (a JSON
+ * workflow's `grasp.decision` call), and its decision keeps what it is
+ * about (`input`), which its reviewer sees.
  */
 export const workflowDecisions = sqliteTable(
   "workflow_decisions",
@@ -4402,13 +4401,6 @@ export const workflowResourceRuns = sqliteTable(
      */
     summaryRevision: integer("summary_revision").notNull().default(0),
     /**
-     * While the engine rolls the run back (its steps' compensations), why:
-     * a JSON object of its cause (`failure` or `cancellation`) and, for a
-     * failure, the code the run failed with. What a page's snapshot shows
-     * of its compensation (spec 10.7.3); kept once it ended.
-     */
-    compensation: text(),
-    /**
      * The run whose allowances its work is charged to (quotas.ts,
      * `triggeredAccountClaimed`), pinned with it: for a run a trigger
      * started in another run's lineage, its workflow's account there.
@@ -4605,8 +4597,7 @@ export const workflowResourceRunTerminations = sqliteTable(
  * or asked again under another key, answers the same receipt rather than
  * ask twice. `admitted` until the run's stop is asked of the engine, then
  * `applied`, or `superseded` when the run ended otherwise first. Written
- * once and settled once (migration 0108's triggers). Only `cancel` for
- * now: an independent run can't be paused yet.
+ * once and settled once (migration 0108's triggers).
  */
 export const workflowResourceRunControls = sqliteTable(
   "workflow_resource_run_controls",

@@ -126,12 +126,11 @@ export interface RunStep {
 /**
  * One attempt of a step, from when the engine claims it: who it is (its
  * number, its step's key in the engine, the generation of the activation
- * that claimed it, its deadline and a lease ID of core's own), whether
- * whether it called its App's
- * methods, and the kept messages it read attachments of, parsed, by their
- * name (`readAttachment`): each parsed once per attempt. Its code reaches
- * core only through the host minted for it (`AttemptHost`), whose every
- * call acts as this attempt, and only while it holds (`RunHost.#holds`).
+ * that claimed it, its deadline and a lease ID of core's own), and what
+ * it met on its way (its provider's trouble, the waits its calls named, a
+ * refusal). Its code reaches core only through the host minted for it
+ * (`AttemptHost`), whose every call acts as this attempt, and only while
+ * it holds (`RunHost.#holds`).
  */
 export interface StepAttempt {
   /**
@@ -942,15 +941,6 @@ export const keyRound = async (
   return undefined;
 };
 
-/**
- * The most an AI step waits after a provider's rate turned it away, before
- * its attempt fails and the engine retries it at the step's own delay: so
- * a step with a tight retry config can't loop on the gateway. The refusal's
- * `retryAfterSeconds` is advisory, and steps don't wait longer: their
- * retries are theirs to set.
- */
-const rateLimitedWaitMs = 15_000;
-
 /** What core reads of the context the engine gives a step's attempt. */
 const attemptContextSchema = z.object({
   attempt: z.int().positive(),
@@ -991,53 +981,6 @@ const attemptTimedOut = (): Error => {
   error.name = "WorkflowTimeoutError";
   return error;
 };
-
-/**
- * Waits `ms`, or until `attempt`'s timeout ends, if that comes first: its
- * deadline in the run's time, which is `now`.
- */
-const waitWithin = async (
-  attempt: StepAttempt,
-  ms: number,
-  now: number
-): Promise<void> => {
-  const timeLeft = attempt.deadline - now;
-  await scheduler.wait(Math.max(0, Math.min(ms, timeLeft)));
-};
-
-/**
- * A run's AI calls, by step name, kept in memory by the run's object
- * across its activations, as a step's next attempt may run in another
- * activation while an earlier attempt's call is still out:
- * - `asking`: the call in flight, which a later attempt of the step waits
- *   for rather than ask the gateway beside it;
- * - `unclaimed`: an answer that landed after the attempt that asked for
- *   it was given up on (it timed out while the gateway answered), which
- *   the step's next attempt asking the same takes instead of asking, and
- *   paying, again.
- *
- * This is how an AI step whose model takes longer than an attempt's
- * minute is served, rather than by an exception to that minute. Only the
- * one provider request already sent runs on past the attempt that asked
- * for it, as long as the gateway lets a call run (`models.ts`, its
- * timeout); no other is sent for it, as `beforeSend` refuses the
- * gateway's retries once the attempt no longer holds. The step's next
- * attempts wait for that answer, each within its own minute. The handoff
- * lives in the run's object's memory only: an object evicted meanwhile
- * loses it, and the next attempt asks, and pays, again. A step that runs
- * out of attempts first fails as timed out; one whose model is that slow
- * is split into smaller calls.
- */
-export interface AiCalls {
-  asking: Map<string, Promise<unknown>>;
-  unclaimed: Map<string, { request: string; answer: unknown }>;
-}
-
-/** An empty `AiCalls`, for a run's object to keep. */
-export const newAiCalls = (): AiCalls => ({
-  asking: new Map(),
-  unclaimed: new Map(),
-});
 
 /**
  * The steps a run may take (spec 18.1's logical steps, 1000 a run), as
@@ -1313,12 +1256,6 @@ export interface HostHooks {
    */
   attemptCall?: (call: Promise<unknown>, stepDone: Promise<unknown>) => void;
   /**
-   * The run's AI calls in flight, and answers no attempt took, kept by
-   * its object across its activations (`AiCalls`); a host of its own
-   * when absent.
-   */
-  aiCalls?: AiCalls;
-  /**
    * The engine's lease of a step's attempt, while it holds, as the journal
    * says now (run-object.ts): none once the attempt has ended, a newer one
    * was claimed, or its activation is over.
@@ -1410,20 +1347,20 @@ export interface RunKind {
    * still held: a sealed run keeps it for a later attempt of a step whose
    * call goes out once (sealed-run.ts).
    */
-  attemptFailed?: (attempt: StepAttempt, error: StepError) => void;
+  attemptFailed: (attempt: StepAttempt, error: StepError) => void;
   /**
    * Step `step`'s limits in place of what its code declared: a sealed
    * run's engine retries, and the longest an attempt may take, its task's
    * timeout or its catch's retry policy's attempt duration
    * (sealed-run.ts).
    */
-  limitsOf?: (step: string) => StepLimits;
+  limitsOf: (step: string) => StepLimits;
   /**
    * What `attempt` settled with, as the host takes it, from what its
    * code reported (`result`): a sealed run's checks of what its step
    * records, and of the failures only its code reports (sealed-run.ts).
    */
-  attemptSettled?: (
+  attemptSettled: (
     attempt: StepAttempt,
     result: Settled<unknown>,
     /** Whether the Loader cut it off past its CPU time: `result` is core's. */
@@ -1434,10 +1371,9 @@ export interface RunKind {
    * (`attemptSettled`) and past every check of the host's, its lease held
    * and its code done: a sealed run writes what the step keeps in its
    * workflow's state (sealed-run.ts), only while `stillHolds` answers
-   * true. The failure it answers fails the step instead. Without it, the
-   * step is recorded as it is.
+   * true. The failure it answers fails the step instead.
    */
-  stepRecording?: (
+  stepRecording: (
     attempt: StepAttempt,
     stillHolds: () => boolean
   ) => Promise<StepError | undefined>;
@@ -1447,19 +1383,19 @@ export interface RunKind {
    * recorded, or what it failed with in the end, past its retries, as the
    * engine journaled it.
    */
-  stepEnded?: (step: string, outcome: Settled<unknown>) => void;
+  stepEnded: (step: string, outcome: Settled<unknown>) => void;
   /**
    * What step `step`'s code is answered with when it failed with `error`
    * (a sealed run's: the failure's code and the platform's words for it,
-   * never what its message held); `error` itself without it.
+   * never what its message held).
    */
-  failureForCode?: (step: string, error: StepError) => StepError;
+  failureForCode: (step: string, error: StepError) => StepError;
   /**
    * The retry the host may run of step `step` after its round `round`
    * failed with `error`, under a catch's retry policy (sealed-run.ts);
    * none when it may not.
    */
-  retryOffer?: (
+  retryOffer: (
     step: string,
     error: StepError,
     round: number
@@ -1470,14 +1406,14 @@ export interface RunKind {
    * only for the decision its task opened, until that decision's deadline
    * (sealed-run.ts).
    */
-  decisionWait?: (step: string, wait: DecisionWait) => DecisionWait | Error;
+  decisionWait: (step: string, wait: DecisionWait) => DecisionWait | Error;
   /**
    * The outcome wait step `step` answers, from how its decision ended
    * (`outcome`), inside the step that records it: a sealed run takes an
    * answer only as its decision binding still allows it (sealed-run.ts),
    * and fails the step otherwise.
    */
-  decisionTaken?: (
+  decisionTaken: (
     step: string,
     outcome: DecisionOutcome
   ) => Promise<DecisionOutcome>;
@@ -1486,14 +1422,14 @@ export interface RunKind {
    * sleep, a sleep until a deadline, an event wait, or a retry's backoff.
    * A test run's are held to its limit (sealed-run.ts).
    */
-  requireWait?: (wait: WaitLength) => void;
+  requireWait: (wait: WaitLength) => void;
   /**
    * What event wait step `step` takes from the run's own inbox, and how
    * long it waits from when it is first reached, decided by the kind
    * alone, its authority to take them checked first: a sealed run's
    * (sealed-run.ts).
    */
-  eventWait?: (step: string) => Promise<EventWaitPlan>;
+  eventWait: (step: string) => Promise<EventWaitPlan>;
 }
 
 /** What an event wait takes, and for how long (`RunKind.eventWait`). */
@@ -1620,13 +1556,6 @@ export interface HostControls {
   ) => Promise<never>;
   /** Records a refusal of a run's call, or of its step. */
   auditRefusal: (refusal: Refusal) => Promise<void>;
-  /** `call`'s answer, asked of the gateway once `attempt` may ask. */
-  askingOnce: (
-    attempt: StepAttempt,
-    request: string,
-    call: () => Promise<unknown>,
-    stillServed: () => Promise<void>
-  ) => Promise<unknown>;
 }
 
 /** A refused call of a run, or step, as its audit entry names it. */
@@ -1649,15 +1578,6 @@ export class RunHost extends RpcTarget {
   /** What the run, as its kind, may do (`RunKind`). */
   readonly #kind: RunKind;
   readonly #hooks: HostHooks;
-  /**
-   * Each step's AI call in flight, by step name: a later attempt of the
-   * step waits for it rather than ask the gateway beside it.
-   */
-  readonly #asking: AiCalls["asking"];
-  /**
-   * Answers no attempt took, by step name (`AiCalls.unclaimed`).
-   */
-  readonly #unclaimed: AiCalls["unclaimed"];
   /**
    * The refusal that caught the run's isolate tampering
    * (`#refuseTampering`): once set, every later call of this execution
@@ -1701,9 +1621,6 @@ export class RunHost extends RpcTarget {
     this.#env = env;
     this.#step = step;
     this.#hooks = hooks;
-    const aiCalls = hooks.aiCalls ?? newAiCalls();
-    this.#asking = aiCalls.asking;
-    this.#unclaimed = aiCalls.unclaimed;
     this.#kind = kind({
       requireUntampered: () => {
         this.#requireUntampered();
@@ -1723,8 +1640,6 @@ export class RunHost extends RpcTarget {
       auditRefusal: async (refusal) => {
         await this.#auditRefusal(refusal);
       },
-      askingOnce: async (attempt, request, call, stillServed) =>
-        await this.#askingOnce(attempt, request, call, stillServed),
     });
     this.#run = this.#kind.run;
   }
@@ -1935,7 +1850,7 @@ export class RunHost extends RpcTarget {
       started = true;
       const parsed = checked(doOptionsSchema, options);
       input = inputShape(parsed.input);
-      const config = stepConfig(parsed, this.#kind.limitsOf?.(step));
+      const config = stepConfig(parsed, this.#kind.limitsOf(step));
       await this.#kind.requirePerson();
       // The step's wait for load since its last admission (`LoadWait`).
       let load = loadWaitStart;
@@ -2028,7 +1943,7 @@ export class RunHost extends RpcTarget {
         if (!result.ok) {
           failed = result.error;
           if (current) {
-            this.#kind.attemptFailed?.(attempt, result.error);
+            this.#kind.attemptFailed(attempt, result.error);
           }
           throw toStepError(result.error);
         }
@@ -2065,11 +1980,11 @@ export class RunHost extends RpcTarget {
           // may have given up on it, or its run been stopped.
           const stillHolds = () => this.#stillHolds(attempt);
           const refused =
-            (await this.#kind.stepRecording?.(attempt, stillHolds)) ??
+            (await this.#kind.stepRecording(attempt, stillHolds)) ??
             (stillHolds() ? undefined : staleAttempt());
           if (refused !== undefined) {
             failed = refused;
-            this.#kind.attemptFailed?.(attempt, refused);
+            this.#kind.attemptFailed(attempt, refused);
             throw toStepError(refused);
           }
           await this.#audited(step, "completed");
@@ -2184,9 +2099,6 @@ export class RunHost extends RpcTarget {
           value = await rounds(base);
           break;
         } catch (error) {
-          if (this.#kind.retryOffer === undefined) {
-            throw error;
-          }
           // As the engine journaled it, so a replay decides the same.
           const roundError = journaledFailure(error);
           // oxlint-disable-next-line no-await-in-loop -- one round at a time
@@ -2203,22 +2115,18 @@ export class RunHost extends RpcTarget {
           keyWait = keyWaitStart();
         }
       }
-      this.#kind.stepEnded?.(step, { ok: true, value });
+      this.#kind.stepEnded(step, { ok: true, value });
       return { ok: true, value };
     } catch (error) {
       // The step ran again after its wait and threw: it waits no more.
       await this.#keyWaitEndedQuietly(step, keyWait);
-      // A kind that hears how its steps end (`stepEnded`) hears, and its
-      // code is answered, what the step failed with as the engine
-      // journaled it, fresh or replayed alike: never `failed`, which an
-      // attempt the engine gave up on may still set.
-      const journaled =
-        this.#kind.stepEnded === undefined
-          ? undefined
-          : journaledFailure(error);
+      // The kind hears, and its code is answered, what the step failed with
+      // as the engine journaled it, fresh or replayed alike: never `failed`,
+      // which an attempt the engine gave up on may still set.
+      const journaled = journaledFailure(error);
       const reported = journaled ?? failed ?? forIsolate(error);
       if (started && journaled !== undefined) {
-        this.#kind.stepEnded?.(step, { ok: false, error: journaled });
+        this.#kind.stepEnded(step, { ok: false, error: journaled });
       }
       if (attempted) {
         this.#hooks.stepFailed({ step, input, error: reported });
@@ -2230,7 +2138,7 @@ export class RunHost extends RpcTarget {
       }
       return {
         ok: false,
-        error: this.#kind.failureForCode?.(step, reported) ?? reported,
+        error: this.#kind.failureForCode(step, reported),
       };
     } finally {
       stepDone.resolve(null);
@@ -2288,7 +2196,7 @@ export class RunHost extends RpcTarget {
       stepDone: Promise<unknown>;
     }
   ): Promise<RetryDecision | undefined> {
-    const offer = this.#kind.retryOffer?.(step, error, round);
+    const offer = this.#kind.retryOffer(step, error, round);
     if (offer === undefined) {
       return undefined;
     }
@@ -2326,7 +2234,7 @@ export class RunHost extends RpcTarget {
     if (decided.delayMs > 0) {
       // Past what the run may wait, the step fails with that refusal
       // instead of its round's failure.
-      this.#kind.requireWait?.({ ms: decided.delayMs });
+      this.#kind.requireWait({ ms: decided.delayMs });
       await this.#step.sleep(`${prefix}:wait`, decided.delayMs);
     }
     await this.#kind.requirePerson();
@@ -2416,8 +2324,7 @@ export class RunHost extends RpcTarget {
       ? settled
       : {
           ok: false,
-          error:
-            this.#kind.failureForCode?.(step, settled.error) ?? settled.error,
+          error: this.#kind.failureForCode(step, settled.error),
         };
   }
 
@@ -2450,23 +2357,16 @@ export class RunHost extends RpcTarget {
       if (cut) {
         this.#isolateStopped = true;
       }
-      // Cut off, or its function rejected rather than reported: a kind
-      // that checks what its attempts settle with checks this too, so
-      // nothing gets past it; any other's step fails, or its engine
-      // tries it again, as it did.
-      if (this.#kind.attemptSettled === undefined) {
-        if (cut) {
-          return { ok: false, error: forIsolate(error) };
-        }
-        throw error;
-      }
+      // Cut off, or its function rejected rather than reported: its kind
+      // checks this too, as what its attempts settle with, so nothing
+      // gets past it.
       return await this.#kind.attemptSettled(
         attempt,
         { ok: false, error: forIsolate(error) },
         cut
       );
     }
-    return (await this.#kind.attemptSettled?.(attempt, reported)) ?? reported;
+    return await this.#kind.attemptSettled(attempt, reported);
   }
 
   async sleep(name: unknown, duration: unknown): Promise<Settled<null>> {
@@ -2482,12 +2382,12 @@ export class RunHost extends RpcTarget {
       );
       started = true;
       const ms = checked(milliseconds, duration);
-      this.#kind.requireWait?.({ ms });
+      this.#kind.requireWait({ ms });
       await this.#step.sleep(step, ms);
       return null;
     });
     if (started) {
-      this.#kind.stepEnded?.(step, slept);
+      this.#kind.stepEnded(step, slept);
     }
     return started ? this.#forCode(step, slept) : slept;
   }
@@ -2510,13 +2410,13 @@ export class RunHost extends RpcTarget {
       );
       started = true;
       const at = checked(timestampSchema, until);
-      this.#kind.requireWait?.({ until: at });
+      this.#kind.requireWait({ until: at });
       await this.#kind.requirePerson();
       await this.#step.sleepUntil(step, at);
       return null;
     });
     if (started) {
-      this.#kind.stepEnded?.(step, slept);
+      this.#kind.stepEnded(step, slept);
     }
     return started ? this.#forCode(step, slept) : slept;
   }
@@ -2539,10 +2439,7 @@ export class RunHost extends RpcTarget {
       await this.#requireStep(step, "listen");
       started = true;
       await this.#kind.requirePerson();
-      const plan = await this.#kind.eventWait?.(step);
-      if (plan === undefined) {
-        throw new Error(`Step "${step}" waits for events its run has none of`);
-      }
+      const plan = await this.#kind.eventWait(step);
       const { match, timeoutMs } = plan;
       const reached = reachedAtSchema.parse(
         await this.#step.do(
@@ -2552,7 +2449,7 @@ export class RunHost extends RpcTarget {
         )
       );
       const until = reached.at + timeoutMs;
-      this.#kind.requireWait?.({ until });
+      this.#kind.requireWait({ until });
       const { enter, left } = plan;
       if (enter !== undefined) {
         await this.#step.do(
@@ -2590,117 +2487,9 @@ export class RunHost extends RpcTarget {
       };
     });
     if (started) {
-      this.#kind.stepEnded?.(step, waited);
+      this.#kind.stepEnded(step, waited);
     }
     return started ? this.#forCode(step, waited) : waited;
-  }
-
-  /**
-   * `call`'s answer, asked of the gateway once {@link #untilAsking} lets
-   * `attempt` ask. When a full share or a provider's rate turns it away,
-   * the attempt waits the wait core computed, at most
-   * {@link rateLimitedWaitMs} (as long as its timeout lets it), before it
-   * fails, unless it is the last: nothing comes after it.
-   */
-  async #askingOnce(
-    attempt: StepAttempt,
-    request: string,
-    call: () => Promise<unknown>,
-    /**
-     * What must still hold before an answer an earlier attempt left is
-     * taken, as it would before asking: its binding still serving.
-     */
-    stillServed: () => Promise<void>
-  ): Promise<unknown> {
-    await this.#untilAsking(attempt);
-    // Out of time while it waited: the engine has given up on it, and
-    // the next attempt takes what it waited for. It asks nothing.
-    if (this.#givenUp(attempt)) {
-      throw attemptTimedOut();
-    }
-    const left = this.#unclaimed.get(attempt.step);
-    if (left?.request === request) {
-      // Revoked since it was asked: the answer it left serves nothing.
-      await stillServed();
-      this.#unclaimed.delete(attempt.step);
-      return left.answer;
-    }
-    const asking = call();
-    this.#asking.set(attempt.step, asking);
-    try {
-      const answer = await asking;
-      if (this.#givenUp(attempt)) {
-        // Given up on while the gateway answered: kept for the next
-        // attempt, which would otherwise ask, and pay, again.
-        this.#unclaimed.set(attempt.step, { request, answer });
-      }
-      return answer;
-    } catch (error) {
-      // Settled: stop holding later attempts on it before this one waits,
-      // or they would await the same settled promise again and again.
-      this.#stopAsking(attempt.step, asking);
-      // The provider's rate: the attempt waits the wait core computed, as
-      // long as its timeout lets it and no longer than
-      // {@link rateLimitedWaitMs}, before it fails, unless it is the last.
-      // One its provider limits on the organization's key holds the run
-      // instead (`keyMarkerOf`): no wait here.
-      const refused = modelErrors.codeOf(error);
-      if (
-        refused === "model.rate_limited" &&
-        aiWaitOf(error) === undefined &&
-        !attempt.last
-      ) {
-        const wait = isExpectedError(error)
-          ? error.details?.retryAfterSeconds
-          : undefined;
-        await waitWithin(
-          attempt,
-          Math.min(
-            rateLimitedWaitMs,
-            typeof wait === "number" ? wait * 1000 : rateLimitedWaitMs
-          ),
-          this.#now()
-        );
-      }
-      throw error;
-    } finally {
-      this.#stopAsking(attempt.step, asking);
-    }
-  }
-
-  /**
-   * Whether the engine gave up on `attempt` (`#holds`): its timeout
-   * passed, or its lease is gone; its next attempt may run in another
-   * activation, which this host doesn't see.
-   */
-  #givenUp(attempt: StepAttempt): boolean {
-    return !this.#holds(attempt);
-  }
-
-  #stopAsking(step: string, asking: Promise<unknown>): void {
-    if (this.#asking.get(step) === asking) {
-      this.#asking.delete(step);
-    }
-  }
-
-  /**
-   * Returns once `attempt` may ask the gateway for its step's AI call: once
-   * no call of the step is still in flight, so a later attempt waits for
-   * an earlier one's answer rather than ask, and pay, beside it. An
-   * attempt the engine gave up on meanwhile fails.
-   */
-  async #untilAsking(attempt: StepAttempt): Promise<void> {
-    for (;;) {
-      const asking = this.#asking.get(attempt.step);
-      if (asking === undefined) {
-        return;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- then look again
-      await asking.then(() => null).catch(() => null);
-      if (!this.#holds(attempt)) {
-        throw modelErrors.create("model.failed");
-      }
-    }
   }
 
   /**
@@ -2961,7 +2750,7 @@ export class RunHost extends RpcTarget {
       await this.#requireStep(step, "waitForDecision");
       started = true;
       const asked = checked(decisionWaitSchema, options);
-      const held = this.#kind.decisionWait?.(step, asked) ?? asked;
+      const held = this.#kind.decisionWait(step, asked);
       if (held instanceof Error) {
         return await this.#refuseStep(step, held);
       }
@@ -3024,12 +2813,12 @@ export class RunHost extends RpcTarget {
             decision,
             last || this.#now() >= deadline
           );
-          return (await this.#kind.decisionTaken?.(step, outcome)) ?? outcome;
+          return await this.#kind.decisionTaken(step, outcome);
         })
       );
     });
     if (started) {
-      this.#kind.stepEnded?.(step, waited);
+      this.#kind.stepEnded(step, waited);
     }
     return started ? this.#forCode(step, waited) : waited;
   }

@@ -6,7 +6,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Workflow } from "../src/binding.ts";
 import { defaultLeaseMs } from "../src/run.ts";
 import {
   alarmOf,
@@ -229,35 +228,6 @@ describe("a run that comes due during an alarm's delivery", () => {
 
     await expect(
       ranInFreshAlarm("budget-pair", id, "second", releasedAt)
-    ).resolves.toStrictEqual({ separateAlarm: true, fits: true });
-  });
-
-  it("runs in an alarm of its own when it is restarted during the delivery before its purge", async () => {
-    const id = newId();
-    notifyFailures.set(id, 2);
-    const purging = new Workflow(env.BUDGETED_RUNS, "near-budget", {
-      retentionLimits: { minMs: 1, maxMs: 60_000 },
-      retention: { successRetention: 60_000, errorRetention: 60_000 },
-    });
-    // Two deliveries fail; the third, before the purge, is held.
-    const beforePurge = hold(id, "notify", 3);
-    await warningsDuring(async () => {
-      await purging.create({ id, retention: { successRetention: 2500 } });
-      await beforePurge.held;
-    });
-    // A stub of its own: one made before the hold can't be used from here.
-    const restarter = await purging.get(id);
-    await restarter.restart();
-
-    const releasedAt = tick();
-    beforePurge.release();
-    await until("the restarted run to run its step", () =>
-      effectsOf(id, "long").length === 2 ? true : undefined
-    );
-    await ended("near-budget", id, env.BUDGETED_RUNS);
-
-    await expect(
-      ranInFreshAlarm("near-budget", id, "long", releasedAt, 1)
     ).resolves.toStrictEqual({ separateAlarm: true, fits: true });
   });
 });

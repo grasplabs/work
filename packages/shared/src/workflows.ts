@@ -68,8 +68,6 @@ export const workflowErrors = defineErrorFamily({
   "workflow.control_conflict":
     "This run is already being paused, resumed or stopped. Wait a moment, then try again.",
   "workflow.control_refused": "This run has already ended.",
-  "workflow.control_rolling_back":
-    "This run is undoing what it did. Try again when that's finished.",
   "workflow.too_many_steps":
     "This run stopped because it reached the most steps one run may take. Ask Grasp in the chat to split the work into smaller runs.",
   "workflow.too_many_attempts":
@@ -90,8 +88,6 @@ export const workflowErrors = defineErrorFamily({
   // own: the audit log and failure reports carry these instead.
   "workflow.step_failed": "A step of this workflow failed.",
   "workflow.run_failed": "This run failed.",
-  "workflow.compensation_failed":
-    "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed.",
 });
 
 /**
@@ -554,7 +550,7 @@ export type RunStatus =
   | "cancelled";
 
 /**
- * A step's or a compensation's failure as a run's history shows it. To
+ * A step's failure as a run's history shows it. To
  * those who see the run's details (admins, and the person it acts for):
  * its code and message. To anyone else: the code only when it is one the
  * platform defines (`isExpectedCode`), otherwise `workflow.step_failed`,
@@ -579,8 +575,7 @@ export interface RunHistoryError {
  *
  * Read while a step is still deciding whether to try again, its failed
  * attempt reads as `retrying`; once the step has failed at it, the same
- * attempt reads as the step's `failed` instead. A restart forgets the
- * history of what it runs again.
+ * attempt reads as the step's `failed` instead.
  */
 export type RunHistoryEntry = {
   id: string;
@@ -598,12 +593,6 @@ export type RunHistoryEntry = {
         | "completed"
         | "failed"
         | "cancelled";
-    }
-  | {
-      kind: "lifecycle";
-      status: "compensating";
-      cause: "failure" | "cancellation";
-      activity: "running" | "waiting" | "paused";
     }
   | {
       kind: "step";
@@ -630,19 +619,6 @@ export type RunHistoryEntry = {
       waitKind: "timer" | "event" | "decision" | "blocked";
       state: "opened" | "closed";
       deadline: number | null;
-    }
-  | {
-      kind: "compensation";
-      stepId: string;
-      state: "started" | "completed" | "retrying";
-      attempt: number;
-    }
-  | {
-      kind: "compensation";
-      stepId: string;
-      state: "failed";
-      attempt: number;
-      error: RunHistoryError;
     }
   | {
       /**

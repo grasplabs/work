@@ -107,17 +107,6 @@ export type WorkflowRunView<Returns> =
       readonly finishedAt: null;
     })
   | (ObservedRun & {
-      readonly status: "compensating";
-      readonly finishedAt: null;
-      readonly activity: "running" | "waiting" | "paused";
-    } & (
-        | {
-            readonly cause: "failure";
-            readonly originalError: Readonly<AppErrorPayload>;
-          }
-        | { readonly cause: "cancellation" }
-      ))
-  | (ObservedRun & {
       readonly status: "completed";
       readonly finishedAt: number;
       readonly result: Returns;
@@ -160,22 +149,11 @@ export interface RunSnapshot extends RunHandle {
     | "running"
     | "waiting"
     | "paused"
-    | "compensating"
     | "completed"
     | "failed"
     | "cancelled";
   readonly startedAt: number | null;
   readonly finishedAt: number | null;
-  readonly compensation?:
-    | {
-        readonly cause: "failure";
-        readonly activity: "running" | "waiting" | "paused";
-        readonly originalError: AppErrorPayload;
-      }
-    | {
-        readonly cause: "cancellation";
-        readonly activity: "running" | "waiting" | "paused";
-      };
   readonly result?: unknown;
   readonly error?: AppErrorPayload;
   readonly waits: readonly RunWait[];
@@ -208,7 +186,7 @@ const runView = (snapshot: RunSnapshot): WorkflowRunView<unknown> => {
     manifestHash: snapshot.manifestHash,
     startedAt: snapshot.startedAt,
   };
-  const { status, finishedAt, compensation, error } = snapshot;
+  const { status, finishedAt, error } = snapshot;
   // The `run` query's descriptor gives each status its own fields.
   const endedAt = (): number => {
     if (finishedAt === null) {
@@ -222,12 +200,6 @@ const runView = (snapshot: RunSnapshot): WorkflowRunView<unknown> => {
     case "waiting":
     case "paused": {
       return { ...observed, status, finishedAt: null };
-    }
-    case "compensating": {
-      if (compensation === undefined) {
-        throw invalidSnapshot();
-      }
-      return { ...observed, status, finishedAt: null, ...compensation };
     }
     case "completed": {
       return {
@@ -404,10 +376,7 @@ export const workflowView = ({
   const pending =
     runId === undefined ? null : pendingOf(runId, snapshot, submitting);
   const free =
-    snapshot !== null &&
-    snapshot !== undefined &&
-    !ended.has(snapshot.status) &&
-    snapshot.status !== "compensating";
+    snapshot !== null && snapshot !== undefined && !ended.has(snapshot.status);
   const shared = {
     ...commands,
     canStart: canStart === true,

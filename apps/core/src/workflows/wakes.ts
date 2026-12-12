@@ -45,10 +45,6 @@ export interface Wake {
   type: string;
 }
 
-/** The run a wake's row names. */
-const runOfWake = (wake: { resourceRunId: string | null }): string =>
-  wake.resourceRunId ?? "";
-
 /** How long a wake is left to the request that owed it. */
 const repairAfterMs = 30_000;
 
@@ -114,7 +110,7 @@ export const sendWake = async (env: Env, id: string): Promise<boolean> => {
     if (wake === undefined) {
       return false;
     }
-    const runId = runOfWake(wake);
+    const runId = wake.resourceRunId;
     const sent = await runEngine(env).sendEvent(runId, wake.type, wake.id);
     if (sent === "refused") {
       log.error("workflow.wake_refused", { runId, wake: wake.id });
@@ -151,7 +147,7 @@ export const repairWakes = async (env: Env, at = new Date()): Promise<void> => {
       try {
         if (wake.retries >= maxRetries) {
           log.error("workflow.wake_given_up", {
-            runId: runOfWake(wake),
+            runId: wake.resourceRunId,
             wake: wake.id,
             retries: wake.retries,
           });
@@ -174,13 +170,13 @@ export const repairWakes = async (env: Env, at = new Date()): Promise<void> => {
           await keepAuditEvent(env, db, {
             actor: { type: "system" },
             action: "workflow.wake.repaired",
-            target: { type: "workflow_run", id: runOfWake(wake) },
+            target: { type: "workflow_run", id: wake.resourceRunId },
             detail: { wake: wake.id, retries: wake.retries + 1 },
           });
         }
       } catch (error) {
         log.error("workflow.wake_repair_failed", {
-          runId: runOfWake(wake),
+          runId: wake.resourceRunId,
           wake: wake.id,
           ...errorFields(error),
         });

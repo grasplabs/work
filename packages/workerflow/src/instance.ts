@@ -2,14 +2,12 @@ import { encode } from "./codec.ts";
 import { describe, isPlainObject, readSettings } from "./config.ts";
 import type {
   InstanceStatus,
-  RestartFrom,
   WorkflowInstanceSubscribeOptions,
   WorkflowInstanceSubscription,
 } from "./contracts.ts";
 import { isEventType } from "./history.ts";
 import {
   assertEventType,
-  assertStepName,
   eventAttributesOf,
   maxEventKeyLength,
 } from "./identity.ts";
@@ -18,10 +16,8 @@ import {
   maxInboxBytes,
   maxInboxEvents,
 } from "./journal.ts";
-import type { StepType } from "./journal.ts";
 import type {
   EventOutcome,
-  RestartCommand,
   ResumeCommand,
   SubscribeCommand,
   TerminateCommand,
@@ -35,64 +31,7 @@ export const notFound = (id: string): Error =>
     `instance.not_found: there is no workflow instance ${JSON.stringify(id)}`
   );
 
-const stepTypes = new Set<unknown>(["do", "sleep", "waitForEvent"]);
-
-const isStepType = (value: unknown): value is StepType => stepTypes.has(value);
-
-/**
- * A restart's options, read once each, as the reference takes them:
- * `{ from?: { name, count?, type? } }`, `count` 1 and `type` "do" when left
- * out. A shape it can't be, or a setting it doesn't have, is a TypeError,
- * never read as a default.
- */
-const readRestart = (options: unknown): RestartCommand => {
-  if (options === undefined) {
-    return { from: null };
-  }
-  if (!isPlainObject(options)) {
-    throw new TypeError(
-      `A restart's options are { from? }, not ${options === null ? "null" : describe(options)}`
-    );
-  }
-  const { from } = readSettings("A restart's options", options, [
-    "from",
-  ] as const);
-  if (from === undefined) {
-    return { from: null };
-  }
-  if (!isPlainObject(from)) {
-    throw new TypeError(
-      `A restart's step is { name, count?, type? }, not ${from === null ? "null" : describe(from)}`
-    );
-  }
-  const { name, count, type } = readSettings("A restart's step", from, [
-    "name",
-    "count",
-    "type",
-  ] as const);
-  if (
-    count !== undefined &&
-    (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1)
-  ) {
-    throw new TypeError(
-      `A restart's step count is a whole number from 1: ${typeof count === "number" ? String(count) : describe(count)}`
-    );
-  }
-  if (type !== undefined && !isStepType(type)) {
-    throw new TypeError(
-      `A restart's step type is "do", "sleep" or "waitForEvent", not ${describe(type)}`
-    );
-  }
-  return {
-    from: {
-      name: assertStepName(name),
-      count: count ?? 1,
-      type: type ?? "do",
-    },
-  };
-};
-
-/** `terminate`'s options, read once: `{ rollback? }`, false when left out. */
+/** `resume`'s options, read once: `{ keepDeadlines? }`, false when left out. */
 const readResume = (options: unknown): ResumeCommand => {
   if (options === undefined) {
     return { keepDeadlines: false };
@@ -113,6 +52,7 @@ const readResume = (options: unknown): ResumeCommand => {
   return { keepDeadlines: keepDeadlines === true };
 };
 
+/** `terminate`'s options, read once: `{ rollback? }`, false when left out. */
 const readTerminate = (options: unknown): TerminateCommand => {
   if (options === undefined) {
     return { rollback: false };
@@ -256,36 +196,6 @@ export class WorkflowInstance {
     if (outcome === "rolling_back") {
       throw new Error(
         `instance.cannot_terminate: workflow instance ${JSON.stringify(this.id)} is rolling back, which isn't cut short`
-      );
-    }
-  }
-
-  /**
-   * Runs the run again, as Cloudflare's `restart`, whatever state it is in:
-   * from its start, or from the step `from` names, keeping the outcomes of
-   * the steps started before it. Each step it runs again goes out under a
-   * new idempotency key, never a retry's. A run rolling back can't be
-   * restarted until it has ended.
-   */
-  async restart(options?: { from?: RestartFrom }): Promise<void> {
-    const command = readRestart(options);
-    const outcome = await this.#stub.restart(command);
-    if (outcome === "missing") {
-      throw notFound(this.id);
-    }
-    if (outcome === "rolling_back") {
-      throw new Error(
-        `instance.cannot_restart: workflow instance ${JSON.stringify(this.id)} is rolling back, which isn't cut short`
-      );
-    }
-    if (outcome === "nested_step") {
-      throw new Error(
-        `instance.cannot_restart: step ${JSON.stringify(command.from?.name)} of workflow instance ${JSON.stringify(this.id)} was called from inside another step; restart from that step instead`
-      );
-    }
-    if (outcome === "no_such_step") {
-      throw new Error(
-        `instance.cannot_restart: step ${JSON.stringify(command.from?.name)} not found in the execution history of workflow instance ${JSON.stringify(this.id)}`
       );
     }
   }

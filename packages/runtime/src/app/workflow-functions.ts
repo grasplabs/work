@@ -64,8 +64,8 @@ const handleFields = {
 
 const runHandle = v.object(handleFields);
 
-/** A run's status, as a page sees it, compensation aside. */
-const settledStatus = v.enum([
+/** A run's status, as a page sees it. */
+const runStatus = v.enum([
   "queued",
   "running",
   "waiting",
@@ -75,12 +75,6 @@ const settledStatus = v.enum([
   "cancelled",
 ]);
 
-const compensation = {
-  status: v.literal("compensating"),
-  cause: v.enum(["failure", "cancellation"]),
-  activity: v.enum(["running", "waiting", "paused"]),
-};
-
 const rowFields = {
   run: runHandle,
   startedAt: v.timestamp().nullable(),
@@ -89,10 +83,7 @@ const rowFields = {
 };
 
 /** One run in a list: no args, result or error. */
-const runRow = v.union(
-  v.object({ ...rowFields, status: settledStatus }),
-  v.object({ ...rowFields, ...compensation })
-);
+const runRow = v.object({ ...rowFields, status: runStatus });
 
 const sanitizedError = v.object({
   code: v.string().min(1).max(256),
@@ -126,12 +117,7 @@ const historyRow = (workflow: BoundWorkflow): AnySchema => {
     v.object({
       ...historyFields,
       kind: v.literal("lifecycle"),
-      status: settledStatus,
-    }),
-    v.object({
-      ...historyFields,
-      kind: v.literal("lifecycle"),
-      ...compensation,
+      status: runStatus,
     }),
     v.object({
       ...historyFields,
@@ -153,19 +139,6 @@ const historyRow = (workflow: BoundWorkflow): AnySchema => {
       waitKind: v.enum(["timer", "event", "decision", "blocked"]),
       state: v.enum(["opened", "closed"]),
       deadline: v.timestamp().nullable(),
-    }),
-    v.object({
-      ...historyFields,
-      kind: v.literal("compensation"),
-      state: v.enum(["started", "completed"]),
-      attempt,
-    }),
-    v.object({
-      ...historyFields,
-      kind: v.literal("compensation"),
-      state: v.literal("failed"),
-      attempt,
-      error: sanitizedError,
     }),
   ];
   const events = enumOf(Object.keys(workflow.events));
@@ -323,31 +296,9 @@ const runSnapshot = (workflow: BoundWorkflow): AnySchema =>
   v
     .object({
       ...runFields,
-      status: v.enum([
-        "queued",
-        "running",
-        "waiting",
-        "paused",
-        "compensating",
-        "completed",
-        "failed",
-        "cancelled",
-      ]),
+      status: runStatus,
       result: optionalFrom(workflow.returns),
       error: sanitizedError.optional(),
-      compensation: v
-        .union(
-          v.object({
-            cause: v.literal("failure"),
-            activity: compensation.activity,
-            originalError: sanitizedError,
-          }),
-          v.object({
-            cause: v.literal("cancellation"),
-            activity: compensation.activity,
-          })
-        )
-        .optional(),
     })
     .nullable();
 
@@ -374,18 +325,7 @@ const querySchemas = (
     canStart: { args: v.object({}), returns: v.boolean() },
     runs: {
       args: v.object({
-        status: v
-          .enum([
-            "queued",
-            "running",
-            "waiting",
-            "paused",
-            "compensating",
-            "completed",
-            "failed",
-            "cancelled",
-          ])
-          .optional(),
+        status: runStatus.optional(),
         pagination: paginationOptionsValidator,
       }),
       returns: paginationResultValidator(runRow),

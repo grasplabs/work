@@ -16,7 +16,6 @@ import type {
   WorkflowResourceRun,
   WorkflowRunStatus,
 } from "@grasp-os/shared/workflow-resources";
-import { workflowErrors } from "@grasp-os/shared/workflows";
 import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import { namedError } from "@grasp-os/workerflow/errors";
 import type { AttemptLease } from "@grasp-os/workerflow/run";
@@ -79,7 +78,7 @@ import {
   stepLimitOf,
   unadmitted,
 } from "./host.ts";
-import type { AiCalls, RunStep } from "./host.ts";
+import type { RunStep } from "./host.ts";
 import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
@@ -90,7 +89,7 @@ import {
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
-import { compensationFailedError, unended } from "./runs.ts";
+import { unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
 import {
   attemptHostMethods,
@@ -286,7 +285,6 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         stopTakenAt: sql<null>`NULL`.as("stop_taken"),
         controlGeneration: sql<number>`0`.as("control_generation"),
         summaryRevision: sql<number>`0`.as("summary_revision"),
-        compensation: sql<null>`NULL`.as("compensation"),
         accountRunId: sql<string | null>`${accountOfAdmitted(run)}`.as(
           "account"
         ),
@@ -449,8 +447,7 @@ const settleCancels = async (env: Env, row: RunRow): Promise<void> => {
     // Applied only when it was cancelled and this receipt's stop was
     // asked: one a builder's terminate, say, ended first is superseded.
     // A stop core asks never rolls back (engine.ts terminates with
-    // `rollback: false`), so one it took ends the run cancelled; a run
-    // that failed in a compensation was rolled back by something else.
+    // `rollback: false`), so one it took ends the run cancelled.
     const applied =
       control.kind === "cancel" &&
       row.status === "cancelled" &&
@@ -844,8 +841,6 @@ export interface ResourceRunMemory {
    * host names it (`SealedRunKind.endingTask`), before it ends.
    */
   keepFailedTask?: (task: string | null) => void;
-  /** Its AI calls in flight and answers no attempt took (host.ts). */
-  aiCalls?: AiCalls;
   /** Aborts once the activation running the run is over. */
   over?: AbortSignal;
   /** Whether the run is still this activation's. */
@@ -1121,7 +1116,6 @@ export const sealedActivation = async (
         // the engine's, which the trace reads (resource-run-trace.ts).
       },
       attemptCall: trackAttemptCalls(calls),
-      ...(memory.aiCalls === undefined ? {} : { aiCalls: memory.aiCalls }),
       leaseOf: memory.leaseOf,
       ...(memory.now === undefined ? {} : { now: memory.now }),
       tampered: (error) => {
@@ -1383,32 +1377,6 @@ export const resultOf = async (
 };
 
 /**
- * What run projection `engine` makes of a run's row: its status, its
- * failure code (`failureCode`, the engine's), and, while it rolls back,
- * why (`compensating`, kept as JSON), which its snapshot shows as
- * compensating. A run whose compensation failed is failed, as that,
- * however it ended (spec 10.7.3), a cancelled run's included.
- */
-const projectedOf = (
-  engine: EngineStatus,
-  failureCode: string | null
-): {
-  status: (typeof projected)[keyof typeof projected];
-  failure: string | null;
-  compensating: string | undefined;
-} => {
-  const compensationFailed = engine.rollback === "errored";
-  return {
-    status: compensationFailed ? "failed" : projected[engine.status],
-    failure: compensationFailed ? compensationFailedError.code : failureCode,
-    compensating:
-      engine.status === "rollingBack" && engine.compensation !== undefined
-        ? JSON.stringify(engine.compensation)
-        : undefined,
-  };
-};
-
-/**
  * Makes run `id`'s row say where the engine says it is: a notification no
  * newer than the last the row took changes nothing, and an ended run never
  * changes again. Its end is audited with the change, once. A failed end
@@ -1434,7 +1402,7 @@ export const projectResourceRun = async (
     await tellOfferedRunEnd(env, row);
     return;
   }
-  const { status, failure, compensating } = projectedOf(engine, failureCode);
+  const status = projected[engine.status];
   const task =
     status === "failed" && failedTask !== undefined ? await failedTask() : null;
   const ended = !unended.includes(status);
@@ -1452,11 +1420,8 @@ export const projectResourceRun = async (
           ? {}
           : { engineSequence: engine.sequence }),
         ...(ended ? { endedAt: new Date(engine.at) } : {}),
-        ...(status === "failed" && failure !== null
-          ? { failureCode: failure }
-          : {}),
+        ...(status === "failed" && failureCode !== null ? { failureCode } : {}),
         ...(task === null ? {} : { failedTask: task }),
-        ...(compensating === undefined ? {} : { compensation: compensating }),
       })
       .where(
         and(
@@ -1474,7 +1439,7 @@ export const projectResourceRun = async (
       : [
           outboxedIfChanged(
             db,
-            withFailure(runEntry(row, action), status, failure)
+            withFailure(runEntry(row, action), status, failureCode)
           ),
         ]),
   ]);
@@ -1699,7 +1664,7 @@ const stopResourceRun = async (
    * its receipt settles (`settleCancels`), however often it is applied.
    */
   audited = true
-): Promise<"taken" | "rolling_back"> => {
+): Promise<void> => {
   if (
     row.status === "starting" &&
     (await cancelStarting(env, actor, row, audited))
@@ -1713,23 +1678,16 @@ const stopResourceRun = async (
         ...errorFields(error),
       });
     }
-    return "taken";
+    return;
   }
   // First, in the run's object, the stop's record (run-object.ts,
   // `markStopped`): from then on no attempt of the run holds, so none of
   // its calls is taken, and should the engine refuse the terminate below,
   // or this request die, the object terminates the run itself on its next
-  // alarm, seconds on, with no repair to wait for. A run rolling back
-  // isn't cut short (spec 10.7.3): nothing is marked or terminated, so
-  // nothing is audited as terminated.
+  // alarm, seconds on, with no repair to wait for.
   const marked = await markResourceRunStopped(env, row.id);
-  if (marked === "rolling_back") {
-    return "rolling_back";
-  }
   try {
-    if ((await runEngine(env).terminate(row.id)) === "rolling_back") {
-      return "rolling_back";
-    }
+    await runEngine(env).terminate(row.id);
   } catch (error) {
     // Unmarked (the engine has no journal of it), nothing will stop it:
     // the caller hears so.
@@ -1753,7 +1711,7 @@ const stopResourceRun = async (
         }),
       ]);
     }
-    return "taken";
+    return;
   }
   // The engine took the terminate: audited below whatever this lookup
   // does, the row left to the end's notification if it can't be read.
@@ -1772,19 +1730,13 @@ const stopResourceRun = async (
     // notification can be newer. A run that ended on its own first is
     // left to its end's notification, which carries when it ended: the
     // status doesn't, and taken now its row would say this call's time.
-    // With how its rollback went, if it rolled back: a cancellation whose
-    // compensation failed ends failed (spec 10.7.3), and the late end's
-    // notification can't change an ended row.
     await projectResourceRun(env, row.id, {
       status: live.status,
       at: Date.now(),
-      ...(live.rollback === undefined
-        ? {}
-        : { rollback: live.rollback.status }),
     });
   }
   if (!audited) {
-    return "taken";
+    return;
   }
   const now = await runOf(env, row.id);
   // The engine took it: audited under whoever asked, with the status the
@@ -1795,22 +1747,6 @@ const stopResourceRun = async (
   await auditedBatch(env, db, [
     outboxed(db, terminatedEntry(actor, row, now?.status ?? row.status)),
   ]);
-  return "taken";
-};
-
-/**
- * Stops run `row` as `stopResourceRun` does, refusing
- * (`workflow.control_refused`) a run the engine is rolling back: a
- * builder's stop or an archive's, which aren't left for a repair.
- */
-const stopOrRefuse = async (
-  env: Env,
-  actor: AuditActor,
-  row: RunRow
-): Promise<void> => {
-  if ((await stopResourceRun(env, actor, row)) === "rolling_back") {
-    throw workflowErrors.create("workflow.control_refused");
-  }
 };
 
 /**
@@ -1879,7 +1815,7 @@ export const stopRunsStartedBy = async (
         return false;
       }
       try {
-        await stopOrRefuse(env, actor, run);
+        await stopResourceRun(env, actor, run);
         return false;
       } catch (error) {
         log.error("workflow.archive_stop_failed", {
@@ -2048,10 +1984,6 @@ export const applyCancel = async (
           isNull(workflowResourceRunControls.stopRequestedAt)
         )
       );
-    // A run the engine rolls back isn't cut short (spec 10.7.3), though the
-    // cancel was admitted on what the engine said before its rollback
-    // began: nothing is recorded as terminated now, and the run's end
-    // settles the receipt, superseded unless it ended cancelled.
     await stopResourceRun(env, actor, before, false);
   }
   const after = await runOf(env, runId);
@@ -2170,8 +2102,8 @@ export const applyResourceControl = async (
  */
 export const cancelRepairAfterMs = 60_000;
 
-/** Most admitted cancels one repair applies. */
-const cancelsPerRepair = 20;
+/** Most admitted controls one repair applies. */
+const controlsPerRepair = 20;
 
 /**
  * Applies again the page controls left admitted (a cancel whose stop
@@ -2181,7 +2113,7 @@ const cancelsPerRepair = 20;
  * failing, so one the engine always refuses never crowds out newer ones.
  * Never given up, as an owed termination isn't: its run is left to end.
  */
-const repairAdmittedCancels = async (env: Env, now: Date): Promise<void> => {
+const repairAdmittedControls = async (env: Env, now: Date): Promise<void> => {
   const db = drizzle(env.DB);
   const due = await db
     .select()
@@ -2193,7 +2125,7 @@ const repairAdmittedCancels = async (env: Env, now: Date): Promise<void> => {
       )
     )
     .orderBy(asc(workflowResourceRunControls.nextAt))
-    .limit(cancelsPerRepair);
+    .limit(controlsPerRepair);
   for (const control of due) {
     const { id, runId, appId, principalId, attempts } = control;
     const backoff = Math.min(repairAfterMs * 2 ** attempts, maxStartBackoffMs);
@@ -2234,7 +2166,7 @@ const repairAdmittedCancels = async (env: Env, now: Date): Promise<void> => {
 const terminationsPerRepair = 50;
 
 /**
- * Applies the page cancels left admitted (`repairAdmittedCancels`), then
+ * Applies the page controls left admitted (`repairAdmittedControls`), then
  * sends again the terminations core still owes the engine, those due
  * first, each backing off on its own as the engine refuses it (claimed by
  * its count, so two repairs never send one at once). Never given up: an
@@ -2245,7 +2177,7 @@ export const repairResourceTerminations = async (
   env: Env,
   now: Date = new Date()
 ): Promise<void> => {
-  await repairAdmittedCancels(env, now);
+  await repairAdmittedControls(env, now);
   const db = drizzle(env.DB);
   const owed = await db
     .select()
@@ -2319,6 +2251,6 @@ export const terminateResourceRun = async (
   if (!unended.includes(row.status)) {
     throw workflowResourceErrors.create("workflow.run_ended");
   }
-  await stopOrRefuse(env, actorOf(by), row);
+  await stopResourceRun(env, actorOf(by), row);
   return await resourceRunFor(env, by, workflow.id, row.id);
 };

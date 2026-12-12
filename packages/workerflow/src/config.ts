@@ -80,8 +80,8 @@ export const rollbackReplayCapMs = (budgetMs: number): number =>
  * still to run (out of time, or settled before reaching every step)
  * before the rolling back ends as errored, with a RollbackReplayTimedOut:
  * a definition that never replays to its steps again shows so, rather
- * than roll back for ever. Counted in the journal, so a restart doesn't
- * reset it; a replay that gets them back does.
+ * than roll back for ever. Counted in the journal, so a new activation
+ * doesn't reset it; a replay that gets them back does.
  */
 export const defaultRollbackReplays = 10;
 

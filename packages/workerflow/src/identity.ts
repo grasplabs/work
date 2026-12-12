@@ -179,10 +179,9 @@ export const runObjectName = (definition: string, instanceId: string): string =>
  * A step occurrence's idempotency key: the random ID of the run's
  * execution the step first ran in, then the step's identity. The name is
  * last, so the key reads unambiguously whatever the name holds. A retry
- * keeps the key; a restart draws another execution ID, so a step it runs
- * again gets another key, and the receiver can tell a deliberate rerun
- * from a redelivery. A run created again under the same instance ID is
- * another execution too.
+ * keeps the key. A run created again under the same instance ID is
+ * another execution, so a step it runs again gets another key, and the
+ * receiver can tell a deliberate rerun from a redelivery.
  */
 export const stepKey = (
   executionUid: string,

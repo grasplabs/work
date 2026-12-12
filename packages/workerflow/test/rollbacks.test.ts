@@ -468,36 +468,59 @@ describe("terminate with rollback", () => {
     });
   });
 
-  it("rolls back a step still out, with no output, and ignores its late answer", async () => {
+  it("rolls back a step still out at once, with no output, and ignores its late answer", async () => {
     const id = newId();
     const charge = hold(id, "charge");
     await workflow("compensated").create({ id });
     await charge.held;
     const run = await instance(id);
 
+    // The fenced activation is ended as the terminate is written, so the
+    // rollbacks run while the step's attempt is still held.
     await run.terminate({ rollback: true });
-    const rolling = await run.status();
-    // The rolling back starts once the fenced activation's handler is done,
-    // as no alarm comes while one runs: once the step's attempt answered,
-    // to no one, or timed out.
-    charge.release();
     const status = await over(id);
+    const rolledBack = labels(id);
+    charge.release();
+    const { journal, attempt } = await until(
+      "the late answer to be ignored",
+      async () => {
+        const read = await journalOf("compensated", id);
+        const ordinal = read.steps.find(
+          (row) => row.type === "do" && row.name === "charge"
+        )?.ordinal;
+        const answer = read.attempts.find(
+          (row) => row.ordinal === ordinal && row.ended !== null
+        );
+        return answer === undefined
+          ? undefined
+          : { journal: read, attempt: answer.ended };
+      }
+    );
 
-    expect([rolling, status]).toStrictEqual([
-      { status: "rollingBack" },
-      { status: "terminated", rollback: { status: "complete" } },
-    ]);
+    expect(status).toStrictEqual({
+      status: "terminated",
+      rollback: { status: "complete" },
+    });
     expect(only(id, "undo-charge").undoing).toMatchObject({
       output: undefined,
       stepKey: only(id, "charge").key,
     });
-    expect(labels(id)).toStrictEqual([
+    expect(rolledBack).toStrictEqual([
       "reserve",
       "charge",
       "undo-charge",
       "undo-reserve",
     ]);
-    await expect(journalOf("compensated", id)).resolves.toMatchObject({
+    expect({
+      status: await run.status(),
+      labels: labels(id),
+      attempt,
+    }).toStrictEqual({
+      status: { status: "terminated", rollback: { status: "complete" } },
+      labels: rolledBack,
+      attempt: "superseded",
+    });
+    expect(journal).toMatchObject({
       steps: [
         { type: "do", name: "reserve", state: "succeeded" },
         { type: "do", name: "charge", state: "running" },
@@ -521,7 +544,7 @@ describe("terminate with rollback", () => {
 });
 
 describe("rolling back", () => {
-  it("isn't cut short by a pause, a terminate or a restart", async () => {
+  it("isn't cut short by a pause or a terminate", async () => {
     const id = newId();
     const undoCharge = hold(id, "undo-charge");
     await workflow("compensated").create({ id, params: { fail: true } });
@@ -530,7 +553,7 @@ describe("rolling back", () => {
 
     await run.pause();
     const paused = await run.status();
-    const refused = await Promise.allSettled([run.terminate(), run.restart()]);
+    const refused = await Promise.allSettled([run.terminate()]);
     undoCharge.release();
 
     expect(paused).toStrictEqual({ status: "rollingBack" });
@@ -538,7 +561,6 @@ describe("rolling back", () => {
       refused.map((one) => String(Reflect.get(one, "reason")))
     ).toStrictEqual([
       expect.stringMatching(/instance\.cannot_terminate: .* rolling back/u),
-      expect.stringMatching(/instance\.cannot_restart: .* rolling back/u),
     ]);
     await expect(over(id)).resolves.toMatchObject({
       status: "errored",
@@ -729,6 +751,53 @@ describe("storage that fails around a rolling back", () => {
       (left.activations.at(-1)?.ended_at ?? Number.NaN) + defaultLeaseMs / 2
     );
     expect(status).toMatchObject({ rollback: { status: "complete" } });
+  });
+
+  it("pulls a pending rollback ahead of the old watchdog when a failed terminate is retried", async () => {
+    const id = newId();
+    const charge = hold(id, "charge");
+    await workflow("compensated").create({ id });
+    await charge.held;
+    const run = await instance(id);
+    await runInDurableObject(runObject("compensated", id), (_, state) => {
+      const { storage } = state;
+      const set: unknown = Reflect.get(storage, "setAlarm");
+      if (typeof set !== "function") {
+        throw new TypeError("storage has no setAlarm");
+      }
+      Reflect.set(storage, "setAlarm", async (time: number) => {
+        if (time - Date.now() < defaultLeaseMs / 2) {
+          throw new Error("injected storage failure");
+        }
+        await Reflect.apply(set, storage, [time]);
+      });
+    });
+
+    await expect(run.terminate({ rollback: true })).rejects.toThrow(
+      "injected storage failure"
+    );
+    const watchdog = (await alarmOf("compensated", id)) ?? Number.NaN;
+    await runInDurableObject(runObject("compensated", id), (_, state) => {
+      Reflect.deleteProperty(state.storage, "setAlarm");
+    });
+
+    // Retrying terminate sees `rolling_back`, repairs the alarm ahead of the
+    // forward watchdog, and supersedes the held forward activation so rollback
+    // runs at once without releasing `charge` or waiting for the watchdog.
+    await expect(run.terminate({ rollback: true })).rejects.toThrow(
+      "instance.cannot_terminate"
+    );
+    const status = await over(id);
+    charge.release();
+
+    expect(watchdog).toBeGreaterThan(Date.now() + defaultLeaseMs / 2);
+    expect(status).toMatchObject({
+      status: "terminated",
+      rollback: { status: "complete" },
+    });
+    expect(
+      labels(id).filter((label) => label.startsWith("undo-"))
+    ).toStrictEqual(["undo-charge", "undo-reserve"]);
   });
 });
 
