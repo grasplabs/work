@@ -7926,6 +7926,10 @@ msgid "Find, create and edit designs in Canva."
 msgstr "Trouvez, créez et modifiez des designs dans Canva."
 
 #: src/connections/descriptions.ts
+msgid "Find, create and update deals, contacts and activities in Pipedrive."
+msgstr "Recherchez, créez et mettez à jour des affaires, des contacts et des activités dans Pipedrive."
+
+#: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
 msgstr "Recherchez, créez et mettez à jour des tickets et des projets dans Linear."
 

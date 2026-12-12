@@ -58,7 +58,7 @@ describe(descriptionOf, () => {
   it("matches Grasp's own connectors in the English the English page shows, as well as in the page's language", () => {
     const own = [
       ...["microsoft", "google"].map((id) => ({ source: "native", id })),
-      ...["linear", "notion", "sentry", "canva"].map((id) => ({
+      ...["linear", "notion", "sentry", "canva", "pipedrive"].map((id) => ({
         source: "connector",
         id,
       })),

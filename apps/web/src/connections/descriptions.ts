@@ -55,6 +55,11 @@ const ownDescriptions: Readonly<
       words: msg`Find, create and edit designs in Canva.`,
       english: "Find, create and edit designs in Canva.",
     },
+    pipedrive: {
+      words: msg`Find, create and update deals, contacts and activities in Pipedrive.`,
+      english:
+        "Find, create and update deals, contacts and activities in Pipedrive.",
+    },
   },
 };
 

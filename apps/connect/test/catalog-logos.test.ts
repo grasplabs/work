@@ -84,7 +84,7 @@ describe("a catalog entry's logo", () => {
     ).toStrictEqual({
       "native:microsoft": null,
       "native:google": null,
-      "native:pipedrive": null,
+      "native:sample-openapi": null,
       "native:sample-login": null,
       "native:sample-key": null,
       "native:sample-deals": null,
@@ -102,6 +102,7 @@ describe("a catalog entry's logo", () => {
       "connector:canva": null,
       "connector:linear": null,
       "connector:notion": null,
+      "connector:pipedrive": null,
       "connector:sentry": null,
       "connector:sample-tracker": null,
       "connector:sample-chat": null,

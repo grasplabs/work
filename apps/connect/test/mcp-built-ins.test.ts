@@ -200,6 +200,12 @@ describe("a built-in connector serving its vendor's MCP server", () => {
           categories: ["Documents", "Wiki"],
         },
         {
+          id: "pipedrive",
+          name: "Pipedrive",
+          group: "CRM",
+          categories: ["CRM"],
+        },
+        {
           id: "sentry",
           name: "Sentry",
           group: "Developer tools",

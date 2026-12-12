@@ -125,7 +125,7 @@ describe("the catalog", () => {
     ).toStrictEqual([
       // The tests' apps that sign in with a key or a login, among the
       // suites, by how many tools each has, then by name.
-      ["native", "pipedrive", "Pipedrive"],
+      ["native", "sample-openapi", "Pipedrive"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
       ["native", "sample-login", "Sample login app"],
@@ -144,6 +144,7 @@ describe("the catalog", () => {
       ["connector", "canva", "Canva"],
       ["connector", "linear", "Linear"],
       ["connector", "notion", "Notion"],
+      ["connector", "pipedrive", "Pipedrive"],
       ["connector", "sentry", "Sentry"],
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
@@ -184,7 +185,7 @@ describe("the catalog", () => {
         ...(categories.length === 0 ? [] : [categories]),
       ])
     ).toStrictEqual([
-      ["pipedrive", null, undefined, "Other"],
+      ["sample-openapi", null, undefined, "Other"],
       [
         "microsoft",
         null,
@@ -214,6 +215,7 @@ describe("the catalog", () => {
       ["canva", null, [], "Design and media", ["Design"]],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
       ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
+      ["pipedrive", null, [], "CRM", ["CRM"]],
       ["sentry", null, [], "Developer tools", ["Error monitoring"]],
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
@@ -244,7 +246,7 @@ describe("the catalog", () => {
         .filter(({ source }) => source === "native")
         .map(({ id, signInHost }) => [id, signInHost])
     ).toStrictEqual([
-      ["pipedrive", undefined],
+      ["sample-openapi", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
       ["sample-login", undefined],
@@ -357,7 +359,7 @@ describe("the catalog", () => {
   it("lists toolkits Composio holds no app for as taking a key where they take one, else as needing the organization's own, and leaves out those without tools or an account, and items it can't read", async () => {
     const { entries } = await exports.default.catalog();
     expect(entries.map(({ id, auth }) => [id, auth])).toStrictEqual([
-      ["pipedrive", "key"],
+      ["sample-openapi", "key"],
       ["microsoft", "managed"],
       ["google", "managed"],
       ["sample-login", "key"],
@@ -375,6 +377,7 @@ describe("the catalog", () => {
       ["canva", "managed"],
       ["linear", "managed"],
       ["notion", "managed"],
+      ["pipedrive", "managed"],
       ["sentry", "managed"],
       ["sample-tracker", "key"],
       ["sample-chat", "managed"],
@@ -457,7 +460,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 21]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 22]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -470,7 +473,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 21,
+      entries: 22,
       readPastCap: false,
       readAll: false,
     });

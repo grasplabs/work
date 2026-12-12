@@ -53,7 +53,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // takes, and sync pages crowding out everyone else's events.
 
 const host = "api.pipedrive.com";
-const type = "pipedrive/deals";
+const type = "sample-openapi/deals";
 
 /** Longer than connect's read lease of two minutes (events.ts). */
 const leaseOutrun = 3 * 60_000;
@@ -293,7 +293,7 @@ const connected = async (scope: "shared" | "personal" = "shared") => {
   };
   const { connectionId } = await exports.default.connectWithKey({
     person,
-    provider: "pipedrive",
+    provider: "sample-openapi",
     scope,
     key: "a-pipedrive-key",
   });
@@ -3506,7 +3506,7 @@ describe("a sync connect reads where a listener names it", () => {
       sameAccount = true;
       await exports.default.connectWithKey({
         person,
-        provider: "pipedrive",
+        provider: "sample-openapi",
         scope: "shared",
         key: "a-pipedrive-key-again",
       });
@@ -3552,7 +3552,7 @@ describe("a sync connect reads where a listener names it", () => {
     sameAccount = true;
     await exports.default.connectWithKey({
       person,
-      provider: "pipedrive",
+      provider: "sample-openapi",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
@@ -3683,7 +3683,7 @@ describe("a sync connect reads where a listener names it", () => {
     sameAccount = true;
     await exports.default.connectWithKey({
       person,
-      provider: "pipedrive",
+      provider: "sample-openapi",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
@@ -3717,7 +3717,7 @@ describe("a sync connect reads where a listener names it", () => {
       sameAccount = true;
       await exports.default.connectWithKey({
         person,
-        provider: "pipedrive",
+        provider: "sample-openapi",
         scope: "shared",
         key: "a-pipedrive-key-again",
       });
@@ -3758,7 +3758,7 @@ describe("a sync connect reads where a listener names it", () => {
     sameAccount = true;
     await exports.default.connectWithKey({
       person,
-      provider: "pipedrive",
+      provider: "sample-openapi",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
@@ -5182,7 +5182,7 @@ describe("a sync connect reads where a listener names it", () => {
     sameAccount = true;
     await exports.default.connectWithKey({
       person,
-      provider: "pipedrive",
+      provider: "sample-openapi",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });

@@ -479,7 +479,7 @@ describe("the catalog", () => {
       // suites by how many tools each has (login-apps.test.ts,
       // server-address-apps.test.ts).
       {
-        entry: "native:pipedrive",
+        entry: "native:sample-openapi",
         description: null,
         group: "Other",
         auth: "key",
@@ -542,6 +542,12 @@ describe("the catalog", () => {
         entry: "connector:notion",
         description: null,
         group: "Files and documents",
+        auth: "managed",
+      },
+      {
+        entry: "connector:pipedrive",
+        description: null,
+        group: "CRM",
         auth: "managed",
       },
       {
@@ -918,7 +924,7 @@ describe("offering catalog entries", () => {
       anna: await listed(anna.connections),
     }).toStrictEqual({
       admin: [
-        "pipedrive:true",
+        "sample-openapi:true",
         "microsoft:true",
         "google:false",
         "sample-login:true",
@@ -929,6 +935,7 @@ describe("offering catalog entries", () => {
         "canva:true",
         "linear:true",
         "notion:true",
+        "pipedrive:true",
         "sentry:true",
         "hubspot:false",
         "acme_erp:true",
@@ -940,7 +947,7 @@ describe("offering catalog entries", () => {
         "web:true",
       ],
       anna: [
-        "native:pipedrive",
+        "native:sample-openapi",
         "native:microsoft",
         "native:sample-login",
         "native:sample-deals",
@@ -950,6 +957,7 @@ describe("offering catalog entries", () => {
         "connector:canva",
         "connector:linear",
         "connector:notion",
+        "connector:pipedrive",
         "connector:sentry",
         "composio:acme_erp",
         "composio:acme_crm",
@@ -1048,7 +1056,7 @@ describe("offering catalog entries", () => {
       },
     ]);
     await expect(listed(anna.connections)).resolves.toStrictEqual([
-      "native:pipedrive",
+      "native:sample-openapi",
       "native:microsoft",
       "native:google",
       "native:sample-login",
@@ -1059,6 +1067,7 @@ describe("offering catalog entries", () => {
       "connector:canva",
       "connector:linear",
       "connector:notion",
+      "connector:pipedrive",
       "connector:sentry",
       "composio:hubspot",
       "composio:acme_erp",

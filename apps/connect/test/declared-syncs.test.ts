@@ -266,7 +266,7 @@ const connected = async () => {
   const person = someone("admin");
   const { connectionId } = await exports.default.connectWithKey({
     person,
-    provider: "pipedrive",
+    provider: "sample-openapi",
     scope: "shared",
     key: "a-pipedrive-key",
   });
@@ -349,7 +349,11 @@ const poll = async (
   mode: "listing" | "changes",
   cursor: string | null
 ) =>
-  await pollSync({ id, connector: "pipedrive", sync: "deals" }, mode, cursor);
+  await pollSync(
+    { id, connector: "sample-openapi", sync: "deals" },
+    mode,
+    cursor
+  );
 
 /** One page of the deals sync on `id`, in `mode`, from `cursor`, as connect takes it. */
 const page = async (
@@ -1182,7 +1186,10 @@ describe("a sync of Brain items' content", () => {
       fromUrl: await contentOf(id, ["a"], {
         type: `mcp_${"0".repeat(32)}/pipeline-notes`,
       }),
-      other: await contentOf(id, ["a"], { type: "pipedrive/deals", place: "" }),
+      other: await contentOf(id, ["a"], {
+        type: "sample-openapi/deals",
+        place: "",
+      }),
       tooMany: await contentOf(id, many),
       twice: await contentOf(id, ["note-1", "note-1"]),
     }).toStrictEqual({
