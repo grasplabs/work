@@ -220,7 +220,7 @@ const memoryOfTest = (): SealedRunMemory => ({
     keepFailure: () => {},
     failureOf: () => {},
   },
-  modelCalls: { count: () => 0, keep: () => {} },
+  modelCalls: { count: () => 0, keep: () => {}, release: () => {} },
 });
 
 /** A module of the test's own whose run answers the `inbox` it read. */

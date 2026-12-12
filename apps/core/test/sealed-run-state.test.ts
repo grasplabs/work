@@ -19,9 +19,11 @@ import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { connectModels } from "./model-provider.ts";
+import { admittedFreely } from "./runs.ts";
 import {
   allowedModel,
   moduleOf,
+  newerEngine,
   ranAs,
   retryingEngine,
   sdkWorkflow,
@@ -30,13 +32,14 @@ import {
   send,
   waitingRun,
 } from "./sealed-run-harness.ts";
-import type { Sealed, Tries } from "./sealed-run-harness.ts";
+import type { Engine, Sealed, Tries } from "./sealed-run-harness.ts";
 
 // What a sealed run keeps between its workflow's runs (sealed-run.ts,
 // workflow-state.ts), from its threat model: state the build didn't seal
 // (a key more or less, a literal changed, a sensitive parameter, a record
 // of another shape); a write by an attempt that failed, or a round its
-// retry ran again; a write repeated when its step runs again or is
+// retry ran again; a write by an attempt that lost its lease after its
+// code returned; a write repeated when its step runs again or is
 // replayed; a test run writing; a state too large;
 // and a run's snapshot changing under it as other runs write. Each test
 // runs a module of its own as the run's code, on the run host, against a
@@ -99,6 +102,16 @@ const stateEvents = async (runId: string) => {
   };
 };
 
+/** The receipts of run `runId`'s state writes (workflow-state.ts). */
+const receiptsOf = async (runId: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS n FROM workflow_state_writes WHERE run_id = ?"
+  )
+    .bind(runId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+};
+
 /** A draft's test run, from what its start froze. */
 const asDraft = (frozen: CallingRun): CallingRun => ({
   ...frozen,
@@ -158,6 +171,64 @@ describe("a sealed run's state between runs on the run host", () => {
       },
       state: { count: 1, seen: "Ada", kind: "visit" },
       events: { written: 1 },
+    });
+  });
+
+  it("writes nothing for a step whose run was stopped after its code returned, before its state's write; a step that still holds writes once", async () => {
+    const kept = keepFetch('{ count: 1, seen: input.who, kind: "visit" }');
+    // The run stopped as its attempt's time is settled, after the host
+    // read that the attempt held: every lease ends at once, as
+    // `markStopped` ends them.
+    let stopped = false;
+    const { step, leaseOf } = newerEngine();
+    const stopping: Engine = {
+      step,
+      leaseOf: (key, attempt) => (stopped ? undefined : leaseOf(key, attempt)),
+    };
+    const stoppedRun = await waitingRun(sealed);
+    const lost = await ranAs(stoppedRun, moduleOf(kept), {
+      sealed: keepsFetch,
+      engine: stopping,
+      admitAttempt: () => async () => ({
+        ...(await admittedFreely()),
+        settle: async () => {
+          stopped = true;
+          await Promise.resolve();
+        },
+      }),
+    });
+    const lostState = await workflowStateOf(env, sealed.workflow.id);
+    const heldRun = await waitingRun(sealed);
+    const held = await ranAs(heldRun, moduleOf(kept), { sealed: keepsFetch });
+    expect({
+      lost: {
+        ended: lost.ended,
+        state: lostState,
+        receipts: await receiptsOf(stoppedRun),
+        events: await stateEvents(stoppedRun),
+      },
+      held: {
+        ended: held.ended,
+        state: await workflowStateOf(env, sealed.workflow.id),
+        receipts: await receiptsOf(heldRun),
+        events: await stateEvents(heldRun),
+      },
+    }).toStrictEqual({
+      lost: {
+        ended: "execution.stale_attempt",
+        state: {},
+        receipts: 0,
+        events: { written: 0 },
+      },
+      held: {
+        ended: {
+          output: { status: "done" },
+          state: { count: 1, seen: "Ada", kind: "visit" },
+        },
+        state: { count: 1, seen: "Ada", kind: "visit" },
+        receipts: 1,
+        events: { written: 1 },
+      },
     });
   });
 
