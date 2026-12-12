@@ -76,22 +76,24 @@ const sourceOf = (expression: unknown): string | undefined =>
     : undefined;
 
 /**
- * A condition that holds where an expression is evaluated, and the root
- * the step it comes from binds, if any: a catch's code and `when` read
- * its `error`, a loop's `while` its `item`. The generated code binds each
- * afresh in an inner catch (its own `const error`) or loop (its own
- * `const item`), where the outer one no longer holds.
+ * A condition that holds where an expression is evaluated, and the roots
+ * it reads (`CheckedWorkflow.reads`): the generated code binds `error`
+ * afresh in an inner catch and `item` in an inner loop, where any outer
+ * guard reading that root no longer holds.
  */
 interface Guard {
   readonly source: string;
-  readonly binds?: "error" | "item";
+  readonly reads: ReadonlySet<string>;
 }
 
-/** `guards` but those of an outer `name`, inside a step that binds its own. */
+const noReads: ReadonlySet<string> = new Set();
+const errorReads: ReadonlySet<string> = new Set(["error"]);
+
+/** `guards` but any reading an outer `name`, inside a step that binds its own. */
 const rebinding = (
   guards: readonly Guard[],
-  name: NonNullable<Guard["binds"]>
-): readonly Guard[] => guards.filter(({ binds }) => binds !== name);
+  name: "error" | "item"
+): readonly Guard[] => guards.filter(({ reads }) => !reads.has(name));
 
 /**
  * The conditions that hold where the generated code evaluates each of
@@ -110,28 +112,35 @@ const guardsOf = (
   steps: readonly Step[],
   pointer: string,
   around: readonly Guard[],
+  reads: CheckedWorkflow["reads"],
   guards: Map<string, readonly Guard[]>
 ): void => {
   for (const [index, step] of steps.entries()) {
     const at = `${pointer}/${index}`;
     guards.set(`${at}/if`, around);
     const own = sourceOf(step.if);
-    const inside = own === undefined ? around : [...around, { source: own }];
+    const inside =
+      own === undefined
+        ? around
+        : [...around, { source: own, reads: reads.get(`${at}/if`) ?? noReads }];
     // Every expression of the step's own, but what the cases below set.
     guards.set(at, inside);
     guards.set(`${at}/state`, []);
     if (step.type === "if") {
       const condition = sourceOf(step.condition) ?? "true";
+      const conditionReads = reads.get(`${at}/condition`) ?? noReads;
       guardsOf(
         step.then,
         `${at}/then`,
-        [...inside, { source: condition }],
+        [...inside, { source: condition, reads: conditionReads }],
+        reads,
         guards
       );
       guardsOf(
         step.else ?? [],
         `${at}/else`,
-        [...inside, { source: `!(${condition}\n)` }],
+        [...inside, { source: `!(${condition}\n)`, reads: conditionReads }],
+        reads,
         guards
       );
     } else if (step.type === "forEach") {
@@ -143,14 +152,25 @@ const guardsOf = (
         `${at}/do`,
         holds === undefined
           ? each
-          : [...each, { source: holds, binds: "item" }],
+          : [
+              ...each,
+              { source: holds, reads: reads.get(`${at}/while`) ?? noReads },
+            ],
+        reads,
         guards
       );
     } else if (step.type === "try") {
-      guardsOf(step.try, `${at}/try`, inside, guards);
+      guardsOf(step.try, `${at}/try`, inside, reads, guards);
       const when = sourceOf(step.catch.when);
       const whenGuard: Guard[] =
-        when === undefined ? [] : [{ source: when, binds: "error" }];
+        when === undefined
+          ? []
+          : [
+              {
+                source: when,
+                reads: reads.get(`${at}/catch/when`) ?? noReads,
+              },
+            ];
       // The retry's guard is `Boolean(<catch.when> && <retry.when>)`
       // (generate.ts, `retriesOf`): its `when` reads under the catch's
       // `when` alone, the code filter being the host's.
@@ -162,7 +182,7 @@ const guardsOf = (
           : [
               {
                 source: `error.code === ${JSON.stringify(step.catch.code)}`,
-                binds: "error" as const,
+                reads: errorReads,
               },
             ]),
       ];
@@ -171,6 +191,7 @@ const guardsOf = (
         step.catch.do ?? [],
         `${at}/catch/do`,
         [...caught, ...whenGuard],
+        reads,
         guards
       );
     }
@@ -330,7 +351,7 @@ export const expressionTypeRequest = (
     }
   );
   const guards = new Map<string, readonly Guard[]>();
-  guardsOf(checked.document.steps, "/steps", [], guards);
+  guardsOf(checked.document.steps, "/steps", [], checked.reads, guards);
   const expressions: Record<
     string,
     { source: string; guards?: readonly string[] }

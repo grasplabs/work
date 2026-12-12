@@ -180,6 +180,8 @@ export interface CheckedWorkflow {
   readonly state: ReadonlyMap<string, ValueDescriptor>;
   /** Every root its expressions read: what the generated handler binds. */
   readonly roots: ReadonlySet<string>;
+  /** The roots each expression reads, by the pointer of its `{ $expr }`. */
+  readonly reads: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export type CheckResult =
@@ -629,6 +631,8 @@ interface Walk {
   readonly literals: Map<string, number>;
   /** Every root an expression reads, anywhere. */
   readonly roots: Set<string>;
+  /** The roots each expression reads, by pointer. */
+  readonly reads: Map<string, ReadonlySet<string>>;
   /** Each declared key of the state, by its compiled schema. */
   readonly state: Map<string, ValueSchema<unknown, unknown>>;
   count: number;
@@ -748,9 +752,12 @@ const checkExpressionAt = (
     return;
   }
   walk.literals.set(pointer, checked.literalDepth);
+  const readRoots = new Set<string>();
   for (const read of checked.reads) {
     walk.roots.add(read.root);
+    readRoots.add(read.root);
   }
+  walk.reads.set(pointer, readRoots);
   const refusals = new Map(
     checked.reads.flatMap((read) => {
       const refusal = refusalOf(walk, read, place);
@@ -1696,6 +1703,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     answers: new Map(),
     literals: new Map(),
     roots: new Set(),
+    reads: new Map(),
     state: new Map(),
     count: 0,
   };
@@ -1797,6 +1805,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
         [...walk.state].map(([key, schema]) => [key, schema.descriptor])
       ),
       roots: walk.roots,
+      reads: walk.reads,
     },
   };
 };

@@ -127,4 +127,112 @@ describe("an expression's guards", () => {
       "/steps/6/do/0/do/0/until": ['item.name !== ""'],
     });
   });
+
+  it("drops guards from if, step.if and cross-nested steps that read an outer error or item when an inner step rebinds it", () => {
+    const document = followedBy(
+      {
+        id: "outerTry",
+        type: "try",
+        try: [mailing("first", { $expr: "args.note" })],
+        catch: {
+          code: "connect.unavailable",
+          do: [
+            {
+              id: "narrowError",
+              type: "if",
+              condition: { $expr: "error.step !== undefined" },
+              // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+              then: [
+                {
+                  id: "innerTry",
+                  type: "try",
+                  if: { $expr: 'error.message !== ""' },
+                  try: [mailing("retry", { $expr: "error.step" })],
+                  catch: {
+                    code: "connect.rate_limited",
+                    do: [mailing("afterInner", { $expr: "error.code" })],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        id: "outerLoop",
+        type: "forEach",
+        items: { $expr: "args.pages" },
+        do: [
+          {
+            id: "narrowItem",
+            type: "if",
+            condition: { $expr: "item.open" },
+            // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+            then: [
+              {
+                id: "tryInLoop",
+                type: "try",
+                try: [mailing("sendItem", { $expr: "item.name" })],
+                catch: {
+                  when: { $expr: "item.retryable && error.retryable" },
+                  do: [
+                    {
+                      id: "innerLoop",
+                      type: "forEach",
+                      items: { $expr: "item.rows" },
+                      while: { $expr: "error.code !== undefined" },
+                      do: [
+                        {
+                          id: "innerLoopTry",
+                          type: "try",
+                          try: [
+                            {
+                              id: "waitRow",
+                              type: "wait",
+                              until: { $expr: "item.due" },
+                            },
+                          ],
+                          catch: {
+                            do: [mailing("rowFailed", { $expr: "error.code" })],
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      }
+    );
+
+    expect(
+      guardsAt(document, [
+        "/steps/5/catch/do/0/then/0/try/0/args/subject",
+        "/steps/5/catch/do/0/then/0/catch/do/0/args/subject",
+        "/steps/6/do/0/then/0/catch/do/0/while",
+        "/steps/6/do/0/then/0/catch/do/0/do/0/try/0/until",
+        "/steps/6/do/0/then/0/catch/do/0/do/0/catch/do/0/args/subject",
+      ])
+    ).toStrictEqual({
+      // Inner try body still reads the outer catch's `error`.
+      "/steps/5/catch/do/0/then/0/try/0/args/subject": [
+        'error.code === "connect.unavailable"',
+        "error.step !== undefined",
+        'error.message !== ""',
+      ],
+      // Inner catch drops outer `catch.code`, `if`, and `step.if` guards reading `error`.
+      "/steps/5/catch/do/0/then/0/catch/do/0/args/subject": [
+        'error.code === "connect.rate_limited"',
+      ],
+      // Inner loop drops outer `if` and `catch.when` guards reading `item`.
+      "/steps/6/do/0/then/0/catch/do/0/while": [],
+      "/steps/6/do/0/then/0/catch/do/0/do/0/try/0/until": [
+        "error.code !== undefined",
+      ],
+      // Inner catch inside inner loop drops `forEach.while` guard reading `error`.
+      "/steps/6/do/0/then/0/catch/do/0/do/0/catch/do/0/args/subject": [],
+    });
+  });
 });

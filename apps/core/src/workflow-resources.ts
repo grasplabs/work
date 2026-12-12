@@ -1591,7 +1591,10 @@ const versionTasksOf = async (
  * review and export are refused.
  */
 const formatRefusalOf = (
-  row: typeof workflowResourceVersions.$inferSelect
+  row: Pick<
+    typeof workflowResourceVersions.$inferSelect,
+    "workflowResourceId" | "version" | "sealId" | "manifest"
+  >
 ):
   | { build: SealedBuild; refused?: undefined }
   | { refused: NonNullable<WorkflowResourceVersion["refused"]> } => {
@@ -1627,7 +1630,12 @@ export const versionOutdated = async (
   version: number
 ): Promise<boolean> => {
   const row = await drizzle(env.DB)
-    .select()
+    .select({
+      workflowResourceId: workflowResourceVersions.workflowResourceId,
+      version: workflowResourceVersions.version,
+      sealId: workflowResourceVersions.sealId,
+      manifest: workflowResourceVersions.manifest,
+    })
     .from(workflowResourceVersions)
     .where(
       and(
