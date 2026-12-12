@@ -470,8 +470,14 @@ const verifiedBuild = async (
       entry = build.artifacts[next]
     ) {
       next += 1;
-      // oxlint-disable-next-line no-await-in-loop -- one artifact after another for each reader
-      const text = await artifactText(env, generations, entry);
+      let text: string | undefined;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one artifact after another for each reader
+        text = await artifactText(env, generations, entry);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
       if (text === undefined) {
         failed = true;
         throw corrupt(id, version, entry.path);

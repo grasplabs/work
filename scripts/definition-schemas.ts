@@ -40,7 +40,19 @@ const jsonSchemaOf = (
   override?: z.core.ToJSONSchemaParams["override"]
 ): Record<string, unknown> => ({
   $id: url,
-  ...z.toJSONSchema(schema, { io: "input", override }),
+  ...z.toJSONSchema(schema, {
+    io: "input",
+    override,
+    // `keepsNoState` on non-stateful workflow steps is a `z.custom<never>()`
+    // so `check.ts` receives `workflow.state_not_allowed`; represent it as
+    // `{ not: {} }` in JSON Schema while failing loudly on any other custom.
+    unrepresentable: ({ path: at, zodSchema, message }) => {
+      if (at.at(-1) === "state" && zodSchema._zod.def.type === "custom") {
+        return { not: {} };
+      }
+      throw new Error(message);
+    },
+  }),
 });
 
 /** The package's `definition`: an App's, by its own schema's URL. */

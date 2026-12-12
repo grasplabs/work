@@ -313,6 +313,14 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       }),
       // An alias that names none, and isn't listed as unresolved.
       unlisted: issues({ ...exported, unresolved: [] }),
+      // The same unresolved alias listed twice.
+      duplicateUnresolved: issues({
+        ...exported,
+        unresolved: [
+          ...exported.unresolved,
+          { alias: "later", reason: "missing" },
+        ],
+      }),
       // A key that isn't a workflow version's.
       key: issues({
         ...exported,
@@ -323,6 +331,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       missing: ["app/workflows/followUp", "app/workflows/remind"],
       extra: [`workflows/${key}`],
       unlisted: ["app/workflows/later"],
+      duplicateUnresolved: ["unresolved/1/alias"],
       key: true,
     });
   });

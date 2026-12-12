@@ -200,15 +200,26 @@ export const definitionPackageSchema = z
         });
       }
     }
+    const seenUnresolved = new Set<string>();
     for (const [index, { alias }] of parsed.unresolved.entries()) {
-      if (parsed.app.workflows[alias] !== null) {
+      if (
+        !Object.hasOwn(parsed.app.workflows, alias) ||
+        parsed.app.workflows[alias] !== null
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["unresolved", index, "alias"],
           message:
             "Only a workflow of the App's that names no version is unresolved.",
         });
+      } else if (seenUnresolved.has(alias)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["unresolved", index, "alias"],
+          message: "Each unresolved workflow alias appears at most once.",
+        });
       }
+      seenUnresolved.add(alias);
     }
   })
   .meta({

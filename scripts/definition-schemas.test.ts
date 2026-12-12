@@ -81,6 +81,60 @@ describe("the definitions' published JSON Schemas", () => {
       }),
       workflowMissing: valid(workflowSchemaUrl, noSteps),
       workflowType: valid(workflowSchemaUrl, { ...workflow, steps: "none" }),
+      // Nested shapes behind `.pipe()` guards stay validated, not `{}`.
+      workflowBadStep: valid(workflowSchemaUrl, {
+        ...workflow,
+        steps: [42],
+      }),
+      workflowBogusStep: valid(workflowSchemaUrl, {
+        ...workflow,
+        steps: [{ bogus: true }],
+      }),
+      workflowWaitState: valid(workflowSchemaUrl, {
+        ...workflow,
+        steps: [
+          {
+            id: "pause",
+            type: "wait",
+            for: "1 minute",
+            state: { count: { $expr: "1" } },
+          },
+        ],
+      }),
+      workflowBadParams: valid(workflowSchemaUrl, {
+        ...workflow,
+        params: 123,
+      }),
+      workflowBadState: valid(workflowSchemaUrl, {
+        ...workflow,
+        state: "not-an-object",
+      }),
+      workflowBadConnectors: valid(workflowSchemaUrl, {
+        ...workflow,
+        bindings: { connectors: false },
+      }),
+      workflowBadObjectFields: valid(workflowSchemaUrl, {
+        ...workflow,
+        args: { kind: "object", fields: "not-an-object" },
+      }),
+      appBadObjectFields: valid(appSchemaUrl, {
+        ...emptyDefinition(),
+        tables: [
+          {
+            id: "t1",
+            name: "items",
+            fields: [
+              {
+                id: "f1",
+                name: "meta",
+                type: { kind: "object", fields: "not-an-object" },
+              },
+            ],
+            indexes: [],
+            searchIndex: [],
+          },
+        ],
+      }),
       packageMissing: valid(packageSchemaUrl, noUnresolved),
       packageType: valid(packageSchemaUrl, { ...definitionOf(), app: [] }),
       // The package's definition is checked as an App's.
@@ -94,6 +148,14 @@ describe("the definitions' published JSON Schemas", () => {
       appMarker: false,
       workflowMissing: false,
       workflowType: false,
+      workflowBadStep: false,
+      workflowBogusStep: false,
+      workflowWaitState: false,
+      workflowBadParams: false,
+      workflowBadState: false,
+      workflowBadConnectors: false,
+      workflowBadObjectFields: false,
+      appBadObjectFields: false,
       packageMissing: false,
       packageType: false,
       packageDefinition: false,

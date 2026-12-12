@@ -150,7 +150,7 @@ A workflow starts on a source's events from its Triggers tab: a webhook trigger 
 
 ### Waiting for a webhook event
 
-A workflow can also wait for an event about its own run, such as the payment for the invoice it just sent. Its `events` binding's contract takes the event's type from a webhook source (`ingress: "webhook"`), and an admin names the source as they approve the permission. The wait says which event is the run's own with `match`: a field of the event's data, as a JSON Pointer, and the value it must have.
+A workflow can also wait for an event about its own run, such as the payment for the invoice it just sent. Its `events` binding's contract takes the event's type from a webhook source (`ingress: "webhook"`), and an admin names the source as they approve the binding. The wait says which event is the run's own with `match`: a field of the event's data, as a JSON Pointer, and the value it must have.
 
 ```json
 {
@@ -170,7 +170,7 @@ Grasp works the value out as the wait is reached, and hands the run only the eve
 
 ### Waiting for a connection's event
 
-A run can wait the same way for an event a connection reports, such as the reply to the mail it sent. Its `events` binding's contract takes the connection's own event type, as the connection names it (`m365.mail.received`), from a connection (`ingress: "connector"`), and the event's data is the event's payload. The workflow needs its own permission to read the connection, on the part of it whose events it waits for (a mailbox, or the whole account), allowing the read the event comes from; an admin names that permission as they approve the `events` permission. The wait names its `match` as for a webhook event:
+A run can wait the same way for an event a connection reports, such as the reply to the mail it sent. Its `events` binding's contract takes the connection's own event type, as the connection names it (`m365.mail.received`), from a connection (`ingress: "connector"`), and the event's data is the event's payload. The workflow needs its own permission to read the connection, on the part of it whose events it waits for (a mailbox, or the whole account), allowing the read the event comes from; an admin names that permission as they approve the `events` binding. The wait names its `match` as for a webhook event:
 
 ```json
 {

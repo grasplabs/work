@@ -137,10 +137,9 @@ const keyed = <Key extends z.ZodType<string>, Item extends z.ZodType>(
   value: Item
 ) =>
   z
-    .unknown()
-    .superRefine((input, context) => {
+    .transform((input: unknown, context) => {
       if (!isPlainObject(input) || !Object.hasOwn(input, "__proto__")) {
-        return;
+        return input;
       }
       const checkedKey = key.safeParse("__proto__", { reportInput: true });
       const checked = checkedKey.success
@@ -148,9 +147,11 @@ const keyed = <Key extends z.ZodType<string>, Item extends z.ZodType>(
             reportInput: true,
           })
         : checkedKey;
-      for (const issue of checked.error?.issues ?? []) {
+      const issues = checked.error?.issues ?? [];
+      for (const issue of issues) {
         context.addIssue({ ...issue, path: ["__proto__", ...issue.path] });
       }
+      return issues.length > 0 ? z.NEVER : input;
     })
     .pipe(z.record(key, value));
 
@@ -257,23 +258,28 @@ const value: z.ZodType<Value> = z.lazy(() =>
     // Check key count and `$expr` on the unstripped input before `keyed`
     // (`z.record`) drops any own `__proto__` key.
     z
-      .unknown()
-      .superRefine((input, context) => {
+      .transform((input: unknown, context) => {
         if (!isPlainObject(input)) {
-          return;
+          return input;
         }
+        let failed = false;
         if (Object.keys(input).length > sealedBuildLimits.templateItems) {
+          failed = true;
           context.addIssue({
             code: "custom",
             ...entriesAtMost(sealedBuildLimits.templateItems),
           });
         }
         if (Object.hasOwn(input, "$expr")) {
-          for (const issue of expression.safeParse(input, { reportInput: true })
-            .error?.issues ?? []) {
+          const issues =
+            expression.safeParse(input, { reportInput: true }).error?.issues ??
+            [];
+          for (const issue of issues) {
+            failed = true;
             context.addIssue({ ...issue });
           }
         }
+        return failed ? z.NEVER : input;
       })
       .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value)),
   ])
@@ -292,8 +298,8 @@ const descriptor = compactDescriptorZod;
 // Walk the unstripped input before `z.json()` (`z.record`) strips any own
 // `__proto__` key that could hide an `$expr` object beneath it.
 const details = z
-  .unknown()
-  .superRefine((input, context) => {
+  .transform((input: unknown, context) => {
+    let failed = false;
     const pending: { readonly held: unknown; readonly path: PropertyKey[] }[] =
       [{ held: input, path: [] }];
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
@@ -302,6 +308,7 @@ const details = z
         continue;
       }
       if (!Array.isArray(held) && Object.hasOwn(held, "$expr")) {
+        failed = true;
         context.addIssue({
           code: "custom",
           path: [...path, "$expr"],
@@ -318,6 +325,7 @@ const details = z
         pending.push({ held: item, path: [...path, key] });
       }
     }
+    return failed ? z.NEVER : input;
   })
   .pipe(z.json());
 
@@ -742,15 +750,19 @@ const stepType = z.string().refine(
 
 // Validates `type` in place without rebuilding the object (`z.looseObject`
 // strips own `__proto__` keys before `step`'s `z.strictObject` can reject them).
-const knownType = z.unknown().superRefine((input, context) => {
+// Using `z.transform` lets `z.toJSONSchema(..., { io: "input" })` emit `step`'s
+// real discriminated-union shape instead of `{}`.
+const knownType = z.transform((input: unknown, context) => {
   if (!isPlainObject(input)) {
     context.addIssue({ code: "invalid_type", expected: "object", input });
-    return;
+    return z.NEVER;
   }
-  const checked = stepType.safeParse(input.type, { reportInput: true });
-  for (const issue of checked.error?.issues ?? []) {
+  const issues =
+    stepType.safeParse(input.type, { reportInput: true }).error?.issues ?? [];
+  for (const issue of issues) {
     context.addIssue({ ...issue, path: ["type", ...issue.path] });
   }
+  return issues.length > 0 ? z.NEVER : input;
 });
 
 const step = z.discriminatedUnion("type", [

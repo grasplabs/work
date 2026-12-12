@@ -537,15 +537,18 @@ export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
         onDelete: z.literal("cascade").optional(),
       }),
       compactKind(z.literal("object"), {
-        // Reject unsafe keys before `z.record` strips any own `__proto__` key.
+        // Reject unsafe keys before `z.record` strips any own `__proto__` key;
+        // `z.transform` lets `z.toJSONSchema(..., { io: "input" })` follow the
+        // `z.record` output shape instead of collapsing `fields` to `{}`.
         fields: z
-          .unknown()
-          .superRefine((input, context) => {
+          .transform((input: unknown, context) => {
             if (!isPlainObject(input)) {
-              return;
+              return input;
             }
+            let unsafe = false;
             for (const key of unsafeKeys) {
               if (Object.hasOwn(input, key)) {
+                unsafe = true;
                 context.addIssue({
                   code: "custom",
                   path: [key],
@@ -557,6 +560,7 @@ export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
                 });
               }
             }
+            return unsafe ? z.NEVER : input;
           })
           .pipe(
             z.record(

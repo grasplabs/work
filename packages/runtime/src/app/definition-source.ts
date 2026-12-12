@@ -5,6 +5,7 @@ import type {
   SemanticKind,
   ValueDescriptor,
 } from "../common/value-descriptor.ts";
+import { aliasedKinds } from "./app-bindings.ts";
 import type {
   AppBinding,
   PeopleBinding,
@@ -338,14 +339,14 @@ const printed = (path: string, statements: string[]): string =>
 const sdkImport = (names: readonly string[]): string =>
   `import { ${names.toSorted().join(", ")} } from "@grasp-os/sdk";`;
 
-/** The kinds of binding the config lists, each a list or one. */
+/** The kinds of binding the config lists, in config order. */
 const configKinds = [
-  ["model", false],
-  ["connectors", true],
-  ["brain", false],
-  ["workflows", true],
-  ["files", false],
-  ["links", false],
+  "model",
+  "connectors",
+  "brain",
+  "workflows",
+  "files",
+  "links",
 ] as const;
 
 /**
@@ -360,7 +361,7 @@ const configSource = (definition: AppDefinition): string => {
       each["~binding"] !== "people"
   );
   const byKind: [string, Code][] = [];
-  for (const [kind, listed] of configKinds) {
+  for (const kind of configKinds) {
     const references = declarations
       .filter((each) => each["~binding"] === kind)
       .map((each) => bindingReference(each.alias));
@@ -368,7 +369,9 @@ const configSource = (definition: AppDefinition): string => {
     if (first !== undefined) {
       byKind.push([
         kind,
-        listed ? { type: "Array", elements: references } : first,
+        aliasedKinds.has(kind)
+          ? { type: "Array", elements: references }
+          : first,
       ]);
     }
   }

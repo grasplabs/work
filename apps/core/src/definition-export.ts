@@ -19,7 +19,6 @@ import type {
 import { canonicalText } from "@grasp-os/shared/json";
 import { holdsKnownCredential } from "@grasp-os/shared/redact";
 import { workflowNamespace } from "@grasp-os/shared/workflow-resources";
-import { z } from "zod";
 
 import { loadRelease } from "./app-releases.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
@@ -268,6 +267,7 @@ export const exportAppDefinition = async (
     }
   }
   const { store } = release;
+  const parsedDefinition: unknown = JSON.parse(definition.text);
   const definitionPackage = definitionPackageSchema.parse({
     $schema: packageSchemaUrl,
     app: {
@@ -284,8 +284,9 @@ export const exportAppDefinition = async (
         generated,
       },
       files: own,
-      // The definition as stored, its text the one its hash names.
-      definition: z.json().parse(JSON.parse(definition.text)),
+      // The definition as stored, its text the one its hash names;
+      // `definitionPackageSchema.parse` validates it once.
+      definition: parsedDefinition,
       manifest: registration,
       store:
         store === null
@@ -300,7 +301,7 @@ export const exportAppDefinition = async (
     },
     workflows: versions.packaged,
     unresolved: versions.unresolved,
-  } satisfies DefinitionPackage);
+  });
   await appendAuditEvent(env, {
     actor: actorOf(by),
     action: "app.definition.exported",

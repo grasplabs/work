@@ -79,7 +79,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // The decisions of the workflows an App binds, in the references its
 // pages import: each decision the App declares for the workflow
-// (`permission.workflow`), as the bound version has it, typed in
+// (`binding.workflow`), as the bound version has it, typed in
 // `workflows.<alias>.decisions`. A binding changed later changes no
 // version's pages: they are typed from the App's own code.
 

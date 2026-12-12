@@ -761,7 +761,17 @@
             "default": {
               "$ref": "#/$defs/__schema1"
             },
-            "fields": {}
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/__schema0"
+              }
+            }
           },
           "required": [
             "kind",
