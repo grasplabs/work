@@ -36,9 +36,9 @@ const read = (value: unknown): Described => {
 };
 
 /**
- * An error's message and stack, cut to what a report keeps: a stack names
- * each module by its whole address, which in this frame is the module's
- * code, so it is far longer than what is kept.
+ * An error's message and stack, cut to what a report keeps. A stack names
+ * each module by its address, served on the App's own address
+ * (`pageModulePath`: `/_app/<scope>/<hash>.js`).
  */
 export const describe = (value: unknown): Described => {
   const { message, stack, code } = read(value);

@@ -70,13 +70,13 @@ export interface PageBridge {
    */
   words: (code: string, message: string, output?: string) => Promise<string>;
   /**
-   * A chat's preview's frame alone: a call was answered, failing with
+   * An App's preview frame alone: a call was answered, failing with
    * `code` or not (null), which may have written the preview's test data;
    * or a call, live query or stream was refused with `code`.
    */
   called: (code: string | null) => void;
   /**
-   * A chat's preview's frame alone: it ran into a problem of `kind`;
+   * An App's preview frame alone: it ran into a problem of `kind`;
    * answers the build of the draft's page code it runs now, which its
    * report names.
    */
@@ -110,7 +110,7 @@ export interface PageBridge {
    */
   leaveGuard: (guarded: boolean) => void;
   /**
-   * A chat's preview's frame alone (preview-runtime.ts): hands the page
+   * An App's preview frame alone (preview-runtime.ts): hands the page
    * the frame's receiver of its draft's updates, which the page calls
    * with each version of the page in turn. Once per frame; a live
    * page's page never calls it.
@@ -119,7 +119,7 @@ export interface PageBridge {
 }
 
 /**
- * A version of a chat's preview's pages for its frame to import: the
+ * A version of an App's preview's pages for its frame to import: the
  * address of their route tree's module among the frame's own (core's
  * page-frame.ts), and the CSS of that version.
  */

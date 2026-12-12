@@ -68,7 +68,7 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { appHref, pageHref } from "../pages/app-address.ts";
+import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
 import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
@@ -107,6 +107,7 @@ import {
 } from "./test-data.tsx";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
+import { useWorkspaceSearch } from "./workspace-search.ts";
 
 // The Code view, with its renderer and highlighter, loads once it opens
 // (app-code-load.ts).
@@ -265,6 +266,7 @@ const MoreMenu = ({
   preview?: PreviewControlsProps | undefined;
 }) => {
   const { t } = useLingui();
+  const held = useWorkspaceSearch();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -299,14 +301,13 @@ const MoreMenu = ({
         {team ? (
           <DropdownMenuItem asChild icon={UsersIcon}>
             <Link
-              from="/apps/$app"
               params={{ app }}
               replace
-              search={(held) => ({
+              search={{
                 view: held.view,
                 width: held.width,
                 env: "live",
-              })}
+              }}
               to="/apps/$app"
             >
               {t`See what your team sees`}
@@ -676,17 +677,17 @@ const ReadOnlyBar = ({
  */
 const TeamViewLink = ({ app }: { app: string }) => {
   const { t } = useLingui();
+  const held = useWorkspaceSearch();
   return (
     <Button size="xs" variant="ghost" asChild>
       <Link
-        from="/apps/$app"
         params={{ app }}
         replace
-        search={(held) => ({
+        search={{
           view: held.view,
           width: held.width,
           env: "live",
-        })}
+        }}
         to="/apps/$app"
       >
         {t`See what your team sees`}
@@ -701,6 +702,7 @@ const TeamViewLink = ({ app }: { app: string }) => {
  */
 const TeamViewBar = ({ app }: { app: string }) => {
   const { t } = useLingui();
+  const held = useWorkspaceSearch();
   return (
     <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
       <AlertTitle>{t`What your team sees`}</AlertTitle>
@@ -710,14 +712,13 @@ const TeamViewBar = ({ app }: { app: string }) => {
       <AlertAction>
         <Button size="xs" variant="ghost" asChild>
           <Link
-            from="/apps/$app"
             params={{ app }}
             replace
-            search={(held) => ({
+            search={{
               view: held.view,
               width: held.width,
               env: undefined,
-            })}
+            }}
             to="/apps/$app"
           >
             {t`Back to your version`}
@@ -1334,7 +1335,7 @@ const usePreviewStarts = ({
 };
 
 /**
- * The App's route a link to one of its pages (`/apps/<id>/pages/…`) names,
+ * The App's route a link to one of its pages (`/apps/<id>/pages…`) names,
  * with its search and hash, as the live App reads it (app-page.tsx), for
  * the preview to open there; none at the App's own `/apps/<id>`, whose
  * search is the workspace's.
@@ -1343,7 +1344,7 @@ const usePageLinked = (app: string): string | undefined => {
   const address = { root: `/apps/${app}`, sub: `/apps/${app}/pages` };
   return useRouterState({
     select: ({ location }) =>
-      location.pathname.startsWith(`${address.sub}/`)
+      isSubPath(address, location.pathname)
         ? appHref(address, location.href)
         : undefined,
   });

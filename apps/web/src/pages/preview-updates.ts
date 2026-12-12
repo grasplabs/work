@@ -5,7 +5,7 @@ import type {
   PreviewBuilt,
   PreviewRefresh,
 } from "@grasp-os/shared/chat";
-import { draftSealFailures } from "@grasp-os/shared/functions";
+import { buildFailed } from "@grasp-os/shared/functions";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 
@@ -92,14 +92,11 @@ export interface PreviewUpdatesHost {
 
 /**
  * Whether `code`, why a build failed, says the draft's code doesn't build
- * (its pages' `page.build_failed`, or its server code's
- * `draftSealFailures`), or core kept stopping on it (`page.build_slow`):
- * a problem being fixed.
+ * (`buildFailed`), or core kept stopping on it (`page.build_slow`): a
+ * problem being fixed.
  */
 const fixing = (code: string): boolean =>
-  code === "page.build_failed" ||
-  code === "page.build_slow" ||
-  draftSealFailures.has(code);
+  buildFailed(code) || code === "page.build_slow";
 
 /** What the frame's receiver answers each version with. */
 type FrameReceiver = (load: PreviewLoad) => Promise<PreviewApplied>;

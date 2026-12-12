@@ -42,12 +42,12 @@ import {
   createRoute,
   createRouter,
   useNavigate,
-  useSearch,
 } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { pageHref, pathEnd } from "../pages/app-address.ts";
 import type { ReadOnlyShown } from "./app-workspace.tsx";
+import { useWorkspaceSearch } from "./workspace-search.ts";
 
 // The preview's own controls while the App's preview shows, as one group
 // in the middle of the App's bar (app-workspace.tsx): how wide the App is
@@ -182,13 +182,9 @@ const styles = stylex.create({
   pages: { width: `calc(3 * ${space[24]})`, maxWidth: "100%" },
 });
 
-/** How wide the App's preview is drawn, as its address says. */
+/** How wide the App's preview is drawn, as `/apps/<id>`'s address says. */
 export const usePreviewWidth = (): PreviewWidth =>
-  useSearch({
-    from: "/_shell/apps/$app",
-    shouldThrow: false,
-    select: (search) => search.width,
-  }) ?? "desktop";
+  useWorkspaceSearch().width ?? "desktop";
 
 /** What the preview shows, as a key: the draft, or a checkpoint or a version read-only. */
 export const shownKey = (shown: ReadOnlyShown | undefined): string => {
@@ -315,6 +311,7 @@ const widthIcons: Readonly<Record<PreviewWidth, IconData>> = {
 const WidthChoice = ({ width }: { width: PreviewWidth }) => {
   const { t } = useLingui();
   const navigate = useNavigate({ from: "/apps/$app" });
+  const held = useWorkspaceSearch();
   const names: Readonly<Record<PreviewWidth, string>> = {
     desktop: t`Desktop`,
     tablet: t`Tablet`,
@@ -339,10 +336,10 @@ const WidthChoice = ({ width }: { width: PreviewWidth }) => {
             if (picked !== undefined) {
               void navigate({
                 replace: true,
-                search: (before) => ({
-                  ...before,
+                search: {
+                  ...held,
                   width: picked === "desktop" ? undefined : picked,
-                }),
+                },
               });
             }
           }}

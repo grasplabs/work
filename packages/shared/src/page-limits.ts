@@ -151,9 +151,8 @@ export const pageKitPath = "/_kit";
  * reaches `maxDepth`, counting from 0 at the message's expression:
  *
  * - the call's list of arguments is one level;
- * - a navigation's target (`PagesApi.navigate` and `open`'s
- *   `{ route, input }`) is another, so its input `valueDepth` levels deep
- *   ends at depth `valueDepth + 1`.
+ * - an object around a value an argument carries is another, so a value
+ *   `valueDepth` levels deep in it ends at depth `valueDepth + 1`.
  *
  * A value passed straight as an argument (a run's input, a decision's
  * answer, a function call's request) has one level around it, and an
@@ -205,7 +204,7 @@ export const pageLimits = {
    */
   openMs: 20_000,
   /**
-   * How long the page waits for core to open a preview of a chat's draft:
+   * How long the page waits for core to open an App's preview of its draft:
    * its first open may seal the draft's server code as well as build its
    * page, which on staging took about 10 s (November 2026), so one
    * server invocation's wall time and a moment more, for core to say why

@@ -1,3 +1,5 @@
+import { isPlainObject } from "@grasp-os/shared/json";
+
 // What the page's client modules share: the session client
 // (client-core.ts) and core's file channel and the page's links
 // (file-channel.ts, client-links.ts). How a request is keyed and retried, how a followed
@@ -43,6 +45,21 @@ export const sleep = async (
 /** A refusal core answered, with its code. */
 export const refusal = (code: string, message: string): Error =>
   Object.assign(new Error(message), { code });
+
+/** Core's refusal in `response`, with its code; a lost answer without. */
+export const refusalIn = async (response: Response): Promise<Error> => {
+  let answer: unknown;
+  try {
+    answer = await response.json();
+  } catch {
+    answer = undefined;
+  }
+  return isPlainObject(answer) &&
+    typeof answer.code === "string" &&
+    typeof answer.message === "string"
+    ? refusal(answer.code, answer.message)
+    : new Error(`Core answered ${response.status}.`);
+};
 
 /**
  * Refusals after which following a query or a run again would only be

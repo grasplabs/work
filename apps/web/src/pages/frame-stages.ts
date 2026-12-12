@@ -174,12 +174,6 @@ const isFrameMessage = (event: Event): event is Event & FrameMessage =>
   "source" in event;
 
 /**
- * Waits for the message `accepts` takes, among those `messages` hears,
- * for at most `ms` (`pageLimits.stageMs`): then `StageTimeoutError`. However
- * it ends (the message, the time, or `signal` stopping it), it no longer
- * listens and its timer is gone.
- */
-/**
  * What `work` answers, or `StageTimeoutError` for `name` once `ms` have
  * passed: so a start never waits on core longer than that, whether a
  * build stalls or the connection does.

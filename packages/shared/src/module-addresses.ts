@@ -9,7 +9,7 @@ import { canonicalJson } from "./json.ts";
 // Each module imports the App's others by their addresses, relative to
 // its own (`./<address>.js`), so a changed file changes its address and
 // that of every module importing it, up to its page, and nothing else:
-// a chat's preview loads only that chain for each write (core's
+// an App's preview loads only that chain for each write (core's
 // page-frame.ts). The kit's modules keep their flat names, which the
 // frame's import map resolves.
 //

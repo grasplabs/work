@@ -1,5 +1,5 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
-import { draftSealFailures } from "@grasp-os/shared/functions";
+import { buildFailed as codeBuildFailed } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 
 import { withReferencesText } from "./draft-references.ts";
@@ -67,16 +67,13 @@ export const refreshOf = (
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
-/**
- * Whether `error` says code didn't build: its pages
- * (`page.build_failed`), or its server code (`draftSealFailures`).
- */
+/** Whether `error` says code didn't build, by its code (`codeBuildFailed`). */
 export const buildFailed = (error: unknown): boolean =>
   typeof error === "object" &&
   error !== null &&
   "code" in error &&
   typeof error.code === "string" &&
-  (error.code === "page.build_failed" || draftSealFailures.has(error.code));
+  codeBuildFailed(error.code);
 
 /**
  * The pages of a preview's `files`, built for its frame alone, with the
