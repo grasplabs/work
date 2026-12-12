@@ -9,7 +9,7 @@ import {
   stopRunsStartedBy,
 } from "../src/workflows/resource-runs.ts";
 import { publishApp, withFiles, writeApp } from "./app-definitions.ts";
-import { commitApp, publishDefined, racingDb } from "./apps.ts";
+import { commitApp, publishDefined, racingDb, settlingStop } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -560,6 +560,33 @@ describe("an App's archive", () => {
 
     expect({ refused, archived }).toStrictEqual({
       refused: "app.conflict",
+      archived: true,
+    });
+  });
+
+  it("refuses a restore while a stop claimed since its check still settles, and keeps the App archived", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await liveApp(builder);
+    await builder.api.apps.archive(app);
+    const by = await builder.api.whoami();
+    // The clock claims a stop of a run of the archive's after the restore
+    // found none settling, just before its write lands.
+    const claimed = async (): Promise<void> => {
+      await env.DB.batch(settlingStop(app));
+    };
+
+    const refused = await outcome(
+      setArchived(
+        { ...env, DB: racingDb(claimed, /update "apps" set "archived_at"/iu) },
+        by,
+        app,
+        false
+      )
+    );
+    const { archived } = await builder.api.apps.get(app);
+
+    expect({ refused, archived }).toStrictEqual({
+      refused: "app.stops_pending",
       archived: true,
     });
   });

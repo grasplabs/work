@@ -33,16 +33,16 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 // What could go wrong, and what stops it:
 //
 // - A release is deleted while something still runs on it, or might: it
-//   is kept while it is the App's current version, while it is
-//   one of the App's last `keptReleases` releases, for a
-//   day after its seal (a publish under way), while an open page's lease
-//   on it holds (15 minutes from the last renewal), while any pin holds
-//   it (a compatible migration, a pinned trigger, an admin's legal hold),
-//   and
-//   once revoked, for good. Nothing App code does shortens any of it.
+//   is kept while it is the App's current version, while an admin's
+//   legal hold holds it, and once revoked, for good; and, until its App
+//   is removed, while it is one of the App's last `keptReleases` releases
+//   and for a day after its seal (a publish under way). A removed App
+//   runs nothing and publishes nothing, so retention reaps the rest of
+//   its releases (app-removal.ts). Nothing App code does shortens any of
+//   it.
 // - A release is referenced again as it goes: the statement that deletes
-//   it checks every reference again, and a pin or a lease needs the
-//   release's row, so one is either taken first and keeps it, or refused.
+//   it checks every reference again, and a hold needs the release's row,
+//   so one is either placed first and keeps it, or refused.
 // - A deleted release's version is made current untested: a version
 //   counts as published only while the release its publish tested is
 //   stored (apps.ts, `publishedSql`), so it runs again only once published
@@ -62,8 +62,6 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 // - Replaced package approvals scanned for ever: one no kept release
 //   bundles any more is withdrawn in that batch (packages/approvals.ts
 //   `withdrawUnusedApprovals`).
-// - Pins pile up: every page leases its release over and over. A lapsed
-//   lease is deleted by the next sweep, and a release's pins with it.
 // - A release turns out to be dangerous: an admin of the organization
 //   revokes it, and it runs no more (`version.revoked`, checked on every
 //   load and every authorization of a call, so a call already running
@@ -71,9 +69,6 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 //   recovery.
 // - A demoted admin's session still revokes or holds: each write checks
 //   that they are still an active admin, in its own statement.
-
-/** How long an open page's lease on its release lasts without renewal. */
-const frameLeaseMs = 15 * 60_000;
 
 /** How many of an App's latest releases are kept. */
 export const keptReleases = 10;
@@ -83,12 +78,6 @@ export const sealGraceMs = 24 * 60 * 60_000;
 
 /** The most releases one sweep deletes. */
 const sweepBatch = 20;
-
-/** What may hold a release past its retention, besides an admin's hold. */
-type PinHolder = Exclude<
-  (typeof sdkReleasePins.$inferInsert)["holderKind"],
-  "hold"
->;
 
 /** What one release is, for the statements below. */
 interface ReleaseKey {
@@ -106,16 +95,17 @@ export type Admin = Identity & Pick<Acting, "actor">;
 const retainedSql = (now: Date): SQL =>
   sql`(
     ${sdkReleaseManifests.revokedAt} IS NOT NULL
-    OR ${sdkReleaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
     OR EXISTS (SELECT 1 FROM apps WHERE apps.id = ${sdkReleaseManifests.appId}
       AND apps.current_version = ${sdkReleaseManifests.version})
-    OR (SELECT COUNT(*) FROM sdk_release_manifests AS newer
-      WHERE newer.app_id = ${sdkReleaseManifests.appId}
-        AND newer.version > ${sdkReleaseManifests.version}) < ${keptReleases}
-    OR EXISTS (SELECT 1 FROM sdk_release_pins AS pins
-      WHERE pins.app_id = ${sdkReleaseManifests.appId}
-        AND pins.version = ${sdkReleaseManifests.version}
-        AND (pins.expires_at IS NULL OR pins.expires_at > ${now.getTime()}))
+    OR EXISTS (SELECT 1 FROM sdk_release_pins AS holds
+      WHERE holds.app_id = ${sdkReleaseManifests.appId}
+        AND holds.version = ${sdkReleaseManifests.version})
+    OR (NOT EXISTS (SELECT 1 FROM apps WHERE apps.id = ${sdkReleaseManifests.appId}
+        AND apps.removed_at IS NOT NULL)
+      AND (${sdkReleaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
+        OR (SELECT COUNT(*) FROM sdk_release_manifests AS newer
+          WHERE newer.app_id = ${sdkReleaseManifests.appId}
+            AND newer.version > ${sdkReleaseManifests.version}) < ${keptReleases}))
   )`;
 
 /** The row of release `key`. */
@@ -135,88 +125,6 @@ const manifestHashOf = async (env: Env, key: ReleaseKey): Promise<string> => {
     throw versionErrors.create("version.not_sealed");
   }
   return row.hash;
-};
-
-/**
- * Pins release `key` for `holder`, the platform's own (a run, a
- * migration, a trigger, an open page), until `expiresAt` (a lease) or
- * until it is unpinned. Pinning a release that isn't sealed is refused
- * (`version.not_sealed`): the pin must keep something. A legal hold is
- * an admin's (`placeHold`), never placed here.
- */
-export const pinRelease = async (
-  env: Env,
-  key: ReleaseKey,
-  holder: { kind: PinHolder; id: string },
-  expiresAt: Date | null
-): Promise<void> => {
-  const kind: string = holder.kind;
-  // The type says so; this holds for callers that typed around it.
-  if (kind === "hold") {
-    throw new Error("A legal hold is placed by an admin, with placeHold");
-  }
-  const pinned = await env.DB.prepare(
-    `INSERT INTO sdk_release_pins (app_id, version, holder_kind, holder_id, expires_at, pinned_at)
-     SELECT app_id, version, ?1, ?2, ?3, ?4 FROM sdk_release_manifests
-     WHERE app_id = ?5 AND version = ?6
-     ON CONFLICT (app_id, version, holder_kind, holder_id)
-     DO UPDATE SET expires_at = excluded.expires_at
-     RETURNING app_id`
-  )
-    .bind(
-      kind,
-      holder.id,
-      expiresAt?.getTime() ?? null,
-      Date.now(),
-      key.app,
-      key.version
-    )
-    .all();
-  if (pinned.results.length === 0) {
-    throw versionErrors.create("version.not_sealed");
-  }
-};
-
-/**
- * Leases release `key` for open page `frame` from `now`: the lease
- * holds `frameLeaseMs` and is renewed by leasing again while the page
- * stays connected (spec 16.3).
- */
-export const leaseRelease = async (
-  env: Env,
-  key: ReleaseKey,
-  frame: string,
-  now = new Date()
-): Promise<void> => {
-  await pinRelease(
-    env,
-    key,
-    { kind: "frame", id: frame },
-    new Date(now.getTime() + frameLeaseMs)
-  );
-};
-
-/** Releases `holder`'s pin on release `key`, if it has one. */
-export const unpinRelease = async (
-  env: Env,
-  key: ReleaseKey,
-  holder: { kind: PinHolder; id: string }
-): Promise<void> => {
-  const kind: string = holder.kind;
-  // As for pinRelease: a hold is released by an admin, with releaseHold.
-  if (kind === "hold") {
-    throw new Error("A legal hold is released by an admin, with releaseHold");
-  }
-  await drizzle(env.DB)
-    .delete(sdkReleasePins)
-    .where(
-      and(
-        eq(sdkReleasePins.appId, key.app),
-        eq(sdkReleasePins.version, key.version),
-        eq(sdkReleasePins.holderKind, holder.kind),
-        eq(sdkReleasePins.holderId, holder.id)
-      )
-    );
 };
 
 /** An audit entry of an admin's act on release `key`. */
@@ -257,7 +165,6 @@ export const placeHold = async (
             version: sdkReleaseManifests.version,
             holderKind: sql<"hold">`'hold'`.as("holder_kind"),
             holderId: sql<string>`${hold}`.as("holder_id"),
-            expiresAt: sql<Date | null>`NULL`.as("expires_at"),
             pinnedAt: sql<Date>`${Date.now()}`.as("pinned_at"),
           })
           .from(sdkReleaseManifests)
@@ -404,7 +311,7 @@ export const revokeRelease = async (
 
 /**
  * Deletes release `key` if nothing keeps it at `now`, in the statement
- * that checks it, with its bindings, pins and seal's references, audited
+ * that checks it, with its bindings and seal's references, audited
  * in the same batch; then collects the artifacts it named. Whether it was
  * deleted.
  */
@@ -462,15 +369,6 @@ const deleteRelease = async (
         gone
       )
     ),
-    db
-      .delete(sdkReleasePins)
-      .where(
-        and(
-          eq(sdkReleasePins.appId, key.app),
-          eq(sdkReleasePins.version, key.version),
-          gone
-        )
-      ),
     // A replaced approval of its packages that this was the last kept
     // release of ends with it.
     ...withdrawUnusedApprovals(db, key.app, now),
@@ -487,22 +385,12 @@ const deleteRelease = async (
 };
 
 /**
- * The retention sweep (see the header), from the clock: deletes lapsed
- * leases, then the releases nothing keeps, each checked again as it is
- * deleted, with their artifacts, and then the artifacts nothing
- * references.
+ * The retention sweep (see the header), from the clock: deletes the
+ * releases nothing keeps, each checked again as it is deleted, with their
+ * artifacts, and then the artifacts nothing references.
  */
 export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
-  const db = drizzle(env.DB);
-  await db
-    .delete(sdkReleasePins)
-    .where(
-      and(
-        sql`${sdkReleasePins.expiresAt} IS NOT NULL`,
-        sql`${sdkReleasePins.expiresAt} <= ${now.getTime()}`
-      )
-    );
-  const due = await db
+  const due = await drizzle(env.DB)
     .select({
       app: sdkReleaseManifests.appId,
       version: sdkReleaseManifests.version,

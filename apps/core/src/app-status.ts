@@ -20,6 +20,7 @@ import {
   stopRetryMs,
   stopRunsStartedBy,
   stopsUnsettled,
+  stopsUnsettledSql,
 } from "./workflows/resource-runs.ts";
 
 // Archiving an App, and restoring it: whether an App is archived is all
@@ -47,7 +48,8 @@ import {
 //   unfinished runs the App started (`stopRunsStartedBy`), the clock stops
 //   any left or started in a race with it (`cancelArchivedRuns`), and a
 //   start reads the App again once its row is written (`startRun`). A
-//   restore waits for the stops still settling (`cancelledBeforeRestore`).
+//   restore waits for the stops still settling (`cancelledBeforeRestore`),
+//   and its write lands only with none settling (`app.stops_pending`).
 // - A change by someone who lost their role: the role is read for the
 //   call, and the write only applies to the archive read (`app.conflict`
 //   otherwise). Each is audited with the change itself.
@@ -197,7 +199,10 @@ export const setArchived = async (
           eq(apps.id, found.id),
           sql`${apps.archivedAt} IS ${fence}`,
           // Removed meanwhile (app-removal.ts), it stays removed.
-          isNull(apps.removedAt)
+          isNull(apps.removedAt),
+          // A restore waits, where it lands, for a stop claimed since its
+          // check (`cancelledBeforeRestore`), as a removal does.
+          archived ? undefined : sql`NOT ${stopsUnsettledSql(found.id)}`
         )
       )
       .returning(),
@@ -223,7 +228,11 @@ export const setArchived = async (
         ]),
   ]);
   if (changed === undefined) {
-    throw appErrors.create("app.conflict");
+    throw appErrors.create(
+      !archived && (await stopsUnsettled(env, found.id))
+        ? "app.stops_pending"
+        : "app.conflict"
+    );
   }
   const app = toApp(changed);
   if (archived) {

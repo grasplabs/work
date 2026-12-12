@@ -1616,22 +1616,16 @@ export const packageTypes = sqliteTable("package_types", {
 });
 
 /**
- * What keeps a sealed release past its retention (spec 16.3): an open
- * page's lease, which lapses 15 minutes after its last renewal, or a
- * run, a compatible migration, a pinned trigger or a legal hold, held
- * until released.
+ * An admin's legal hold on a sealed release (spec 16.3), which keeps it
+ * past its retention until the hold is released (release-retention.ts).
  */
 export const sdkReleasePins = sqliteTable(
   "sdk_release_pins",
   {
     appId: text("app_id").notNull(),
     version: integer().notNull(),
-    holderKind: text("holder_kind", {
-      enum: ["frame", "run", "migration", "trigger", "hold"],
-    }).notNull(),
+    holderKind: text("holder_kind", { enum: ["hold"] }).notNull(),
     holderId: text("holder_id").notNull(),
-    /** When it lapses, for a frame's lease; null for a held pin. */
-    expiresAt: timestamp("expires_at"),
     pinnedAt: timestamp("pinned_at").notNull(),
   },
   (table) => [

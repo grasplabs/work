@@ -34,7 +34,7 @@ import {
 // Apps sidebar's row menu ask core for. The App goes; what it doesn't own
 // stays: its stores and their records (whose owner claim it keeps for
 // good, so a store never comes to serve another owner, spec 40.8),
-// independently owned workflows, and what runs elsewhere still pin.
+// independently owned workflows, and the releases an admin holds.
 //
 // A removed App is a tombstone: its row stays, with when it was removed
 // and by whom, so the eighteen tables that name it (audit targets,
@@ -74,7 +74,8 @@ import {
 // - Destroying what it doesn't own: no statement here touches a store, a
 //   store's owner claim, its default store's row, or a workflow resource.
 //   Its releases go only as release retention reaps them: its live
-//   version is cleared, and retention keeps what a live run still pins.
+//   version is cleared, and retention keeps only what an admin holds or
+//   revoked (release-retention.ts).
 // - A race with a restore, or a second removal: the removal writes only
 //   over the App still archived, as read (when it was archived), and
 //   not removed; the rest of its batch only once that write made it
@@ -241,7 +242,7 @@ export const removeApp = async (
       .set({
         removedAt: now,
         removedBy: by.userId,
-        // Retention reaps its releases, but what a live run still pins.
+        // Retention reaps its releases, but those an admin holds or revoked.
         currentVersion: null,
         liveLabel: null,
         // Its link (app-own-links.ts) is free for another App: a tombstone

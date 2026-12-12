@@ -423,6 +423,27 @@ export const racingDb = (
 };
 
 /**
+ * A stop claimed for an independent run App `app` started, that hasn't
+ * ended it yet: what an archive's `stopRunsStartedBy` leaves settling.
+ */
+export const settlingStop = (app: string): D1PreparedStatement[] => {
+  const workflow = crypto.randomUUID();
+  const run = crypto.randomUUID();
+  const now = Date.now();
+  return [
+    env.DB.prepare(
+      "INSERT INTO workflow_resources (id, name, owner_id, created_at) VALUES (?, ?, 'someone', ?)"
+    ).bind(workflow, `w-${workflow}`, now),
+    env.DB.prepare(
+      "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'app', ?, ?, ?, 1, 'm', 'someone', 1, 'i', ?)"
+    ).bind(run, app, run, workflow, now),
+    env.DB.prepare(
+      "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at, stop_requested_at) VALUES (?, ?, 1, 'm', 'b', 'someone', 'running', ?, ?)"
+    ).bind(run, workflow, now, now),
+  ];
+};
+
+/**
  * Core's database, but a batch holding a statement `writes` matches commits
  * and then fails, once, as a batch whose answer was lost does.
  */

@@ -96,7 +96,6 @@ const releasesOf = async (
           .where(
             and(
               eq(sdkReleasePins.appId, app),
-              eq(sdkReleasePins.holderKind, "hold"),
               // One bound parameter for the whole page of versions.
               inList(
                 sdkReleasePins.version,
