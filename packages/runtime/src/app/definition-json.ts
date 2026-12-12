@@ -437,6 +437,9 @@ export const parseDefinition = (data: unknown): AppDefinition => {
  * and what is `placed` as it is.
  */
 const ordered = (value: unknown, placed?: WeakSet<object>): unknown => {
+  if (Object.is(value, -0)) {
+    return 0;
+  }
   if (
     typeof value === "object" &&
     value !== null &&

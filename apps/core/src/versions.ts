@@ -68,6 +68,8 @@ const keptByHash = <Read>(): ((hash: string, read: () => Read) => Read) => {
   return (hash, read) => {
     const warm = kept.get(hash);
     if (warm !== undefined) {
+      kept.delete(hash);
+      kept.set(hash, warm);
       return warm;
     }
     const fresh = deepFreeze(read());

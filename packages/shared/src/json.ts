@@ -30,10 +30,27 @@ export const isPlainObject = (
   return prototype === Object.prototype || prototype === null;
 };
 
+const frozenCollection = (): never => {
+  throw new TypeError("Cannot modify a frozen collection");
+};
+
+const freezeCollection = (
+  target: Map<unknown, unknown> | Set<unknown>,
+  methods: readonly string[]
+): void => {
+  for (const method of methods) {
+    Object.defineProperty(target, method, {
+      value: frozenCollection,
+      writable: false,
+      configurable: false,
+    });
+  }
+};
+
 /**
- * `value` with every object and array in it frozen, frozen ones included,
- * since a frozen object can hold one that isn't; a shared or cyclic value
- * is walked once.
+ * `value` with every object, array, Map and Set in it frozen, frozen
+ * ones included, since a frozen object can hold one that isn't; a
+ * shared or cyclic value is walked once.
  */
 export const deepFreeze = <Value>(
   value: Value,
@@ -41,6 +58,18 @@ export const deepFreeze = <Value>(
 ): Value => {
   if (typeof value === "object" && value !== null && !seen.has(value)) {
     seen.add(value);
+    if (value instanceof Map) {
+      for (const [key, entry] of value) {
+        deepFreeze(key, seen);
+        deepFreeze(entry, seen);
+      }
+      freezeCollection(value, ["set", "delete", "clear"]);
+    } else if (value instanceof Set) {
+      for (const entry of value) {
+        deepFreeze(entry, seen);
+      }
+      freezeCollection(value, ["add", "delete", "clear"]);
+    }
     Object.freeze(value);
     for (const entry of Object.values(value)) {
       deepFreeze(entry, seen);

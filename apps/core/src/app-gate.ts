@@ -789,11 +789,15 @@ export const gate = async (
       const sealed = await release();
       // Its migrations ran on their fixtures as it sealed: one that
       // failed fails the server check, as it would refuse the publish.
-      // Its code type-checked as it sealed: the server check's own.
+      // When the App has no approved packages, its code already
+      // type-checked against the same inputs as it sealed; with
+      // approved packages, the server check still runs against this
+      // gate's package types (so types ready after a cached loose seal
+      // are checked, and a missing types blob marks `typesLater`).
       return {
         manifest: sealed.app,
         evidence: sealed.manifest.migrationEvidence,
-        checked: sealedCheck,
+        ...(packageTypes === undefined ? { checked: sealedCheck } : {}),
       };
     } catch (error) {
       if (!sealRefused(error)) {

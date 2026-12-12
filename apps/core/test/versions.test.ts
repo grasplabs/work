@@ -79,6 +79,23 @@ const manifestOf = async (id: string): Promise<string> => {
   return row?.manifest ?? "";
 };
 
+const frozenCall = (
+  target: object,
+  method: string,
+  ...args: readonly unknown[]
+): string => {
+  const fn: unknown = Reflect.get(target, method);
+  if (typeof fn !== "function") {
+    return "missing";
+  }
+  try {
+    Reflect.apply(fn, target, args);
+    return "mutated";
+  } catch (error) {
+    return error instanceof TypeError ? "frozen" : "other";
+  }
+};
+
 describe("reading a version", { timeout: 60_000 }, () => {
   it("of an App refuses a definition whose hash doesn't match as corrupt, and one an earlier Grasp stored as outdated", async () => {
     const owner = await person("builder");
@@ -259,6 +276,52 @@ describe("reading a version", { timeout: 60_000 }, () => {
       ],
       another: "internal",
       after: { release: "internal", contract: "workflow.version_corrupt" },
+    });
+  });
+
+  it("keeps a cached workflow definition's collections frozen across reads", async () => {
+    const owner = await person("builder");
+    const { id: workflow } = await createWorkflowResource(
+      env,
+      owner,
+      `flow-${unique()}`
+    );
+    await publishDefinition(env, owner, workflow, greetingOf(undefined, "v1"));
+
+    const { checked: first } = await readWorkflowVersion(env, workflow, 1);
+    const exprSize = first.expressions.size;
+    const rootsSize = first.roots.size;
+    const checks = {
+      expressions: frozenCall(first.expressions, "clear"),
+      state: frozenCall(first.state, "set", "tampered", null),
+      roots: frozenCall(first.roots, "add", "tampered"),
+      valuesFrozen: [...first.expressions.values()].every((expression) =>
+        Object.isFrozen(expression)
+      ),
+      readsFrozen: [...first.reads.values()].every(
+        (readSet) => frozenCall(readSet, "clear") === "frozen"
+      ),
+    };
+
+    const { checked: second } = await readWorkflowVersion(env, workflow, 1);
+    expect({
+      checks,
+      same: second === first,
+      expressions: second.expressions.size,
+      roots: second.roots.size,
+      hasTampered: second.roots.has("tampered"),
+    }).toStrictEqual({
+      checks: {
+        expressions: "frozen",
+        state: "frozen",
+        roots: "frozen",
+        valuesFrozen: true,
+        readsFrozen: true,
+      },
+      same: true,
+      expressions: exprSize,
+      roots: rootsSize,
+      hasTampered: false,
     });
   });
 });
