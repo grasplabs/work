@@ -268,6 +268,68 @@ describe("waits raced or awaited together", () => {
     expect(effectsOf(id, "slow")).toHaveLength(1);
   });
 
+  it("reports the time the handler budget allowed a nested attempt", async () => {
+    const id = newId();
+    const child = hold(id, "inner");
+    await workflow("nested-budget", env.BUDGETED_RUNS).create({ id });
+    await child.held;
+    const status = await ended("nested-budget", id, env.BUDGETED_RUNS);
+    child.release();
+    const { attempts } = await journalOf(
+      "nested-budget",
+      id,
+      env.BUDGETED_RUNS
+    );
+    const [, inner] = attempts;
+    if (!inner) {
+      throw new Error("Missing child attempt");
+    }
+    expect(status).toMatchObject({
+      status: "errored",
+      error: {
+        message: `Execution timed out after ${inner.deadline - inner.started_at}ms`,
+      },
+    });
+  });
+
+  it("keeps a parked call's slot when a child and a shorter call share its name", async () => {
+    const id = newId();
+    await workflow("nested-slots", env.BUDGETED_RUNS).create({ id });
+    const status = await ended("nested-slots", id, env.BUDGETED_RUNS);
+    expect(effectsOf(id).map(({ label }) => label)).toStrictEqual([
+      "child",
+      "last",
+      "first",
+    ]);
+    expect(status).toStrictEqual({
+      status: "complete",
+      output: ["first", "child", "last"].map(
+        (label) => effectsOf(id, label)[0]?.receipt
+      ),
+    });
+  });
+
+  it("reuses a completed child when another activation takes over its parent", async () => {
+    const id = newId();
+    const parent = hold(id, "after-child");
+    await workflow("nested-slots").create({ id });
+    await parent.held;
+    await deliverAlarm("nested-slots", id);
+    parent.release();
+    await expect(ended("nested-slots", id)).resolves.toStrictEqual({
+      status: "complete",
+      output: ["first", "child", "last"].map(
+        (label) => effectsOf(id, label)[0]?.receipt
+      ),
+    });
+    expect(effectsOf(id, "child")).toHaveLength(1);
+    const { steps } = await journalOf("nested-slots", id);
+    expect(steps[0]).toMatchObject({
+      name: "outer",
+      attempt: 2,
+    });
+  });
+
   it("lets a timed-out parent's child finish for its retry without repeating the effect", async () => {
     const id = newId();
     const child = hold(id, "inner");

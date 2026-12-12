@@ -756,15 +756,17 @@ export const readStep = (
 export const nestedOccurrence = (
   sql: SqlStorage,
   key: string,
-  name: string
+  name: string,
+  reserved: number
 ): number =>
   sql
     .exec<{ occurrence: number }>(
       `SELECT COALESCE(
        (SELECT occurrence FROM steps WHERE type = 'do' AND idempotency_key = ?),
-       (SELECT COALESCE(MAX(occurrence), 0) + 1 FROM steps WHERE type = 'do' AND name = ?)
+       (SELECT MAX(?, COALESCE(MAX(occurrence), 0)) + 1 FROM steps WHERE type = 'do' AND name = ?)
      ) AS occurrence`,
       key,
+      reserved,
       name
     )
     .one().occurrence;

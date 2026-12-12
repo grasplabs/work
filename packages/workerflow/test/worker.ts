@@ -1163,6 +1163,43 @@ export const definitions: Record<string, WorkflowDefinition> = {
       ]);
     },
   },
+  "nested-budget": {
+    run: async ({ instanceId }, step) =>
+      await step.do(
+        "outer",
+        once,
+        async () =>
+          await step.do(
+            "inner",
+            once,
+            async (context) => await effect(instanceId, "inner", context)
+          )
+      ),
+  },
+  "nested-slots": {
+    run: async ({ instanceId }, step) => {
+      const parent = step.do("outer", async () => {
+        const child = await step.do(
+          "shared",
+          async (context) => await effect(instanceId, "child", context)
+        );
+        await checkpoint(instanceId, "after-child");
+        return child;
+      });
+      // With a short handler budget this call parks before the child starts.
+      const first = step.do(
+        "shared",
+        async (context) => await effect(instanceId, "first", context)
+      );
+      const child = await parent;
+      const last = await step.do(
+        "shared",
+        { timeout: 500 },
+        async (context) => await effect(instanceId, "last", context)
+      );
+      return [await first, child, last];
+    },
+  },
   "nested-timeout": {
     run: async ({ instanceId }, step) =>
       await step.do(

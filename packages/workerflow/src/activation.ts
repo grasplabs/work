@@ -277,10 +277,15 @@ interface StepIdentity {
   key?: string;
 }
 
+const occurrenceKey = (type: StepType, name: string): string =>
+  JSON.stringify([type, name]);
+
 interface Claim {
   ordinal: number;
   attempt: number;
   key: string;
+  /** The time allowed after applying the handler budget. */
+  timeoutMs: number;
   /** When the attempt's timeout ends it. */
   deadline: number;
   /** The step's attempts before it that failed or timed out. */
@@ -1307,6 +1312,7 @@ export class Activation {
         ordinal,
         attempt,
         key,
+        timeoutMs: deadline - now,
         deadline,
         failedAttempts: readAttemptEnds(sql, ordinal, attempt).failed,
       };
@@ -1407,6 +1413,7 @@ export class Activation {
       ordinal: step.ordinal,
       attempt: step.attempt,
       key: step.idempotency_key,
+      timeoutMs: latest.deadline - latest.started_at,
       deadline: latest.deadline,
       failedAttempts: before.failed,
     };
@@ -1417,7 +1424,7 @@ export class Activation {
       config,
       timedOut
         ? {
-            error: JSON.stringify(errorRecord(waitTimedOut(config.timeoutMs))),
+            error: JSON.stringify(errorRecord(waitTimedOut(claim.timeoutMs))),
             ended: "timed_out",
             retryable: true,
           }
@@ -1719,7 +1726,7 @@ export class Activation {
     if ("timedOut" in answer) {
       return {
         ok: false,
-        error: JSON.stringify(errorRecord(waitTimedOut(config.timeoutMs))),
+        error: JSON.stringify(errorRecord(waitTimedOut(claim.timeoutMs))),
         ended: "timed_out",
         retryable: true,
       };
@@ -1879,7 +1886,9 @@ export class Activation {
       const count = (parent.children.get(name) ?? 0) + 1;
       parent.children.set(name, count);
       const key = `${this.#run.execution_uid}:nested:${parent.claim.ordinal}:${count}:${name}`;
-      const occurrence = nestedOccurrence(sql, key, name);
+      // A top-level call can park before it inserts its row.
+      const reserved = this.#occurrences.get(occurrenceKey("do", name)) ?? 0;
+      const occurrence = nestedOccurrence(sql, key, name, reserved);
       const identity: StepIdentity = { type: "do", name, occurrence, key };
       return { identity, step: readStep(sql, identity) };
     }
@@ -1894,7 +1903,7 @@ export class Activation {
 
   /** The next occurrence of `name` among steps of `type`, from 1. */
   #occurrence(type: StepType, name: string): StepIdentity {
-    const counter = JSON.stringify([type, name]);
+    const counter = occurrenceKey(type, name);
     const occurrence = (this.#occurrences.get(counter) ?? 0) + 1;
     this.#occurrences.set(counter, occurrence);
     return { type, name, occurrence };
@@ -2722,6 +2731,7 @@ export class Activation {
             ordinal: row.ordinal,
             attempt: row.attempt,
             key: row.idempotency_key,
+            timeoutMs: 0,
             deadline: 0,
             failedAttempts: ends.failed,
           },
