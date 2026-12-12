@@ -1,8 +1,9 @@
 import { leadsOfTeam } from "@grasp-os/shared/onboarding";
-import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
+import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
   CampaignTeam,
+  TeamHold,
 } from "@grasp-os/shared/onboarding-campaign";
 import {
   AlertDialog,
@@ -42,7 +43,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { failureText } from "../error-words.ts";
-import { formatList } from "../format.ts";
+import { formatDay, formatList } from "../format.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import {
@@ -70,8 +71,6 @@ interface TeamRow {
   /** Its leads' names, as the staff list has them; none for an erased lead. */
   leads: string[];
   waiting: number;
-  /** Someone in it whose link isn't out yet. */
-  waitingLinks: boolean;
   remindedToday: boolean;
   /** Why it can't be reminded now; undefined where it can. */
   refused: string | undefined;
@@ -250,7 +249,8 @@ const openTeamQuietly = async (
 
 /**
  * Sends a team's links now, without waiting for its lead (`onboarding.openTeamLinks`): its people
- * otherwise wait until the lead has talked and the team's work is mapped, or a few working days.
+ * otherwise wait until the lead has talked and the team's work is mapped, or a few working days
+ * (`CampaignTeam.held`).
  */
 const OpenTeam = ({
   team,
@@ -318,8 +318,28 @@ const OpenTeam = ({
 };
 
 /**
- * A team's lead by name, and that they haven't talked yet where they haven't: its people's links
- * wait for the lead, so the admin can send them now.
+ * Why the rest of a team still waits for its lead, as core says it, and the day their links go out
+ * by themselves at the latest. Nothing while no link goes out at all: the page says why above the
+ * tables (`Notices`).
+ */
+const HeldLine = ({ held }: { held: TeamHold }) => {
+  const { t } = useLingui();
+  if (held.why === "stopped") {
+    return null;
+  }
+  const date = formatDay(held.until);
+  return (
+    <Text as="span" color="muted" size="xs">
+      {held.why === "lead"
+        ? t`The rest of the team gets their links once the lead has talked, on ${date} at the latest.`
+        : t`The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on ${date} at the latest.`}
+    </Text>
+  );
+};
+
+/**
+ * A team's lead by name, and that they haven't talked yet where they haven't. While the rest of the
+ * team waits for the lead, why, and the button that sends their links now.
  */
 const LeadCell = ({
   row,
@@ -330,21 +350,23 @@ const LeadCell = ({
 }) => {
   const { t } = useLingui();
   const { team, leads } = row;
+  const { held } = team;
   if (!team.led) {
     return <Text as="span" color="muted" size="sm">{t`No lead`}</Text>;
   }
+  // The numbers move once a day; core's word that the lead has talked holds from the moment it is so.
+  const talked = team.leadTalked || held?.why === "map";
   return (
     <span {...stylex.props(styles.lead)}>
       {leads.length === 0 ? null : <span>{formatList(leads)}</span>}
-      {team.leadTalked ? null : (
-        <>
-          <Text as="span" color="muted" size="xs">
-            {t`Hasn’t talked yet`}
-          </Text>
-          {row.waitingLinks ? (
-            <OpenTeam name={row.name} onChanged={onChanged} team={team.id} />
-          ) : null}
-        </>
+      {talked ? null : (
+        <Text as="span" color="muted" size="xs">
+          {t`Hasn’t talked yet`}
+        </Text>
+      )}
+      {held === null ? null : <HeldLine held={held} />}
+      {held === null || held.why === "stopped" ? null : (
+        <OpenTeam name={row.name} onChanged={onChanged} team={team.id} />
       )}
     </span>
   );
@@ -428,13 +450,10 @@ const OutcomeLines = ({ outcome }: { outcome: Outcome }) => {
 export const InterviewTeams = ({
   campaign,
   view,
-  links,
   onChanged,
 }: {
   campaign: Campaign;
   view: OnboardingView;
-  /** Everyone's link, to tell which teams still have someone waiting for theirs. */
-  links: readonly LinkToSend[];
   onChanged: () => Promise<void>;
 }) => {
   const { t, i18n } = useLingui();
@@ -470,13 +489,6 @@ export const InterviewTeams = ({
       team,
       name: say(i18n, rowName(team, grouped)),
       leads: leadNames(view, team.id),
-      // Someone in it whose link isn't out yet: only then can the admin send the team's links.
-      // Not while the interviews are paused or Grasp's agreements aren't in: no link goes out then
-      // (said over the page, `Notices`).
-      waitingLinks:
-        view.agreed &&
-        !view.paused &&
-        links.some((link) => link.team === team.name && link.path === null),
       waiting: stillToTalk(team),
       remindedToday,
       refused,

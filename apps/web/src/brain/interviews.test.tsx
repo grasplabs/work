@@ -22,6 +22,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
+import { formatDay } from "../format.ts";
 import { Route } from "../routes/_shell.brain.interviews.tsx";
 import { untilShown } from "../test-dom.ts";
 
@@ -57,6 +58,7 @@ const team = (
   notStarted: 3,
   byDay: [2, 4, 0, 0, 0],
   quiet: false,
+  held: null,
   ...numbers,
 });
 
@@ -89,6 +91,8 @@ const campaign: Campaign = {
       notStarted: 6,
       byDay: [0, 0, 0, 0, 0],
       quiet: true,
+      // The rest of Ops waits for Lea, at most until the plan's fourth day.
+      held: { why: "lead", until: "2026-11-26" },
     }),
     team("legal", "Legal", unasked),
   ],
@@ -462,6 +466,25 @@ const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
   };
 };
 
+  /** Ops's row, with core saying `held` of it. */
+  const opsRow = async (held: CampaignTeam["held"]) => {
+    await shown(
+      fakeOf({
+        campaign: {
+          ...campaign,
+          teams: [team("ops", "Ops", { leadTalked: true, held })],
+        },
+      })
+    );
+    const [row] = rowsOf("Teams");
+    const offered = hasButton("Send their links now");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    return { row, offered };
+  };
+
 describe("Brain › Interviews", () => {
   afterEach(() => {
     act(() => {
@@ -591,14 +614,11 @@ describe("Brain › Interviews", () => {
   });
 
   it("lists every team once with its lead, its numbers and one status", async () => {
-    // Someone in Ops still waits for their link: its links can be sent now.
-    await shown(
-      fakeOf({ links: [link("oli", "Oli Berg", { team: "Ops", path: null })] })
-    );
+    await shown(fakeOf());
 
     // Most waiting first, as the table starts: Ops's six before Sales's four.
     expect(rowsOf("Teams")).toStrictEqual([
-      "OpsLea SmitHasn’t talked yetSend their links now606Quiet",
+      `OpsLea SmitHasn’t talked yetThe rest of the team gets their links once the lead has talked, on ${formatDay("2026-11-26")} at the latest.Send their links now606Quiet`,
       "Sales1064",
       "Nobody has been asked yet.Legal000",
     ]);
@@ -652,18 +672,26 @@ describe("Brain › Interviews", () => {
     });
   });
 
-  it("sends a team's links when its lead hasn't talked, at the admin's press, and offers it only while someone waits", async () => {
-    const out = fakeOf({ links: [link("oli", "Oli Berg", { team: "Ops" })] });
-    await shown(out);
-    const offeredWhenOut = hasButton("Send their links now");
-    act(() => {
-      root?.unmount();
+  it("says why the rest of a team waits for its lead, and offers to send their links for as long as core holds them", async () => {
+    const day = formatDay("2026-11-26");
+    expect({
+      // The lead counts as having talked, and the rest still waits: the map isn't drawn yet.
+      map: await opsRow({ why: "map", until: "2026-11-26" }),
+      // Paused, or the agreements not in: the page says so above, and no link goes.
+      stopped: await opsRow({ why: "stopped" }),
+      out: await opsRow(null),
+    }).toStrictEqual({
+      map: {
+        row: `OpsLea SmitThe lead has talked, and Grasp is preparing the team’s interviews. Their links go out on ${day} at the latest.Send their links now1064`,
+        offered: true,
+      },
+      stopped: { row: "OpsLea Smit1064", offered: false },
+      out: { row: "OpsLea Smit1064", offered: false },
     });
-    document.body.innerHTML = "";
-    expect(offeredWhenOut).toBeFalsy();
-    const fake = fakeOf({
-      links: [link("oli", "Oli Berg", { team: "Ops", path: null })],
-    });
+  });
+
+  it("sends a team's links at the admin's press, once confirmed", async () => {
+    const fake = fakeOf();
     await shown(fake);
     await click(found("button", "Send their links now"));
     // Asked first: nothing goes before the admin confirms.

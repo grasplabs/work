@@ -12,8 +12,12 @@ import type {
   RosterPerson,
   TeamProgress,
 } from "@grasp-os/shared/onboarding";
+import type { TeamHold } from "@grasp-os/shared/onboarding-campaign";
 import { flowAgreements } from "@grasp-os/shared/onboarding-flow";
 import type { FlowAgreement } from "@grasp-os/shared/onboarding-flow";
+
+/** A team's rest held for its lead, as the rules decide it: never `stopped`, which the store says. */
+export type LeadHold = Exclude<TeamHold, { why: "stopped" }>;
 
 // The onboarding's rules, as pure functions of what the store holds: whose
 // links are due, and what the company's admin may see of where the
@@ -110,11 +114,50 @@ const leadOf = (roster: Roster, team: string): RosterPerson | undefined => {
 };
 
 /**
+ * Why the rest of a team (everyone but its leads) waits for its lead now:
+ * `lead` while the lead's interview isn't completed, `map` once it is and
+ * the team's map isn't drawn yet (Grasp prepares their interviews from it).
+ * With the day their links go out by themselves at the latest,
+ * `leadWaitWorkingDays` after the team's moment. Null where they wait for
+ * nobody: before the moment, in a team without a lead, once the map is
+ * drawn or the admin sent their links (`openTeamLinks`), and from that
+ * day on.
+ */
+const holdOf = (
+  roster: Roster,
+  plan: Plan,
+  facts: LinkFacts,
+  team: string,
+  now: string
+): LeadHold | null => {
+  const from = sendsFrom(plan, team);
+  const lead = leadOf(roster, team);
+  if (
+    from === null ||
+    now < from ||
+    lead === undefined ||
+    facts.opened?.has(team) === true
+  ) {
+    return null;
+  }
+  const leadDone = facts.interviews.get(lead.id)?.completedAt ?? null;
+  if (leadDone !== null && facts.mapped.has(team)) {
+    return null;
+  }
+  const first = dayOf(from) > plan.start ? dayOf(from) : plan.start;
+  const until = addWorkingDays(first, leadWaitWorkingDays);
+  if (dayOf(now) >= until) {
+    return null;
+  }
+  return { why: leadDone === null ? "lead" : "map", until };
+};
+
+/**
  * Whether one person's link is due by `now`. A lead's (each of them) at
  * their team's moment, and so is everyone's in a team without a lead. Everyone else's
  * once their lead has agreed to their interview and the team's work is
  * mapped; or, when the lead hasn't, `leadWaitWorkingDays` after the team's
- * moment, and Stephen asks them what work they do.
+ * moment, and Stephen asks them what work they do (`holdOf`).
  */
 const isDue = (
   roster: Roster,
@@ -135,24 +178,42 @@ const isDue = (
   if (from === null || now < from) {
     return false;
   }
-  const lead = leadOf(roster, person.team);
   // Every lead of the team talks at its moment: the others wait for the first alone.
   const team = roster.teams.find(({ id }) => id === person.team);
-  if (
-    lead === undefined ||
-    (team !== undefined && leadsOfTeam(team).includes(person.id))
-  ) {
+  if (team !== undefined && leadsOfTeam(team).includes(person.id)) {
     return true;
   }
-  const leadDone = facts.interviews.get(lead.id)?.completedAt ?? null;
-  if (
-    (leadDone !== null && facts.mapped.has(person.team)) ||
-    facts.opened?.has(person.team) === true
-  ) {
-    return true;
+  return holdOf(roster, plan, facts, person.team, now) === null;
+};
+
+/**
+ * Why the rest of `team` is held for its lead by `now`, and the day their
+ * links go out by themselves at the latest (`holdOf`): only while someone
+ * of it, a lead apart, is still waiting for a link that would otherwise be
+ * due. Null where nobody is held so; someone new on a list not confirmed
+ * yet waits for that instead.
+ */
+export const teamHold = (
+  roster: Roster,
+  plan: Plan,
+  facts: LinkFacts,
+  team: string,
+  now: string
+): LeadHold | null => {
+  const listed = roster.teams.find(({ id }) => id === team);
+  if (listed === undefined || facts.unconfirmed.teams.has(team)) {
+    return null;
   }
-  const first = dayOf(from) > plan.start ? dayOf(from) : plan.start;
-  return dayOf(now) >= addWorkingDays(first, leadWaitWorkingDays);
+  const leading = leadsOfTeam(listed);
+  const waiting = roster.people.some(
+    (person) =>
+      person.team === team &&
+      takingPart(roster, person) &&
+      !leading.includes(person.id) &&
+      !facts.sent.has(person.id) &&
+      !facts.unconfirmed.people.has(person.id)
+  );
+  return waiting ? holdOf(roster, plan, facts, team, now) : null;
 };
 
 /** Whose links are due by `now` and not out yet, in the roster's order. */

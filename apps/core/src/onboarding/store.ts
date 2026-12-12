@@ -84,6 +84,7 @@ import type {
   Campaign,
   CampaignAsk,
   CampaignTeam,
+  TeamHold,
 } from "@grasp-os/shared/onboarding-campaign";
 import {
   noChoices,
@@ -284,6 +285,7 @@ import {
   progressOf,
   sendsFrom,
   takingPart,
+  teamHold,
 } from "./rules.ts";
 import type { InterviewState, TeamCount } from "./rules.ts";
 import { SourcesFallError } from "./sources-fall.ts";
@@ -2883,6 +2885,8 @@ export class Onboarding extends CoreObject {
     const after = this.#admittedKeys(person.id, keeping, revisions);
     const lost = before.some((key) => !after.includes(key));
     const changed = admissionKey(before) !== admissionKey(after);
+    // A team whose links this save opened (`#openWithoutMap`).
+    let opened = false;
     const forgetting = this.ctx.storage.transactionSync(() => {
       this.#db
         .update(links)
@@ -2922,6 +2926,10 @@ export class Onboarding extends CoreObject {
       if (changed) {
         this.#admissionChanged(person, after.length > 0, lost, now);
       }
+      // Completed as this save has it: one reopened to add to keeps its `completedAt`.
+      if (keeping.person === "completed") {
+        opened = this.#openWithoutMap(person.id, keeping, roster, now);
+      }
       return this.#keepErased(person.id, erasing, now);
     });
     // The lines it queued go from the cache before it answers, so the
@@ -2936,6 +2944,10 @@ export class Onboarding extends CoreObject {
       this.ctx.waitUntil(this.#afterForget([]));
     } else if (changed) {
       this.ctx.waitUntil(this.#alarmBy(Date.parse(now) + drawAfterMs));
+    }
+    if (opened) {
+      // The team's links go out from the alarm, as a map's open them.
+      this.ctx.waitUntil(this.#alarmBy(Date.parse(now)));
     }
     return acted(work, answered({ saved: true, version: next }));
   }
@@ -5171,6 +5183,19 @@ export class Onboarding extends CoreObject {
     const led = new Set(
       roster.teams.filter(({ lead }) => lead !== null).map(({ id }) => id)
     );
+    // Whose links wait for their lead now, as `releaseDue` decides it: none
+    // goes out at all while the interviews are paused or the agreements
+    // aren't in, and the admin can't send them once the interviews closed
+    // (`openTeamLinks`).
+    const facts = this.#linkFacts();
+    const open = this.isOpen();
+    const holdOfTeam = (team: string): TeamHold | null => {
+      const hold =
+        today > closesOn(plan)
+          ? null
+          : teamHold(roster, plan, facts, team, now);
+      return hold === null || open ? hold : { why: "stopped" };
+    };
     const shown = progress.teams
       .filter(({ off }) => !off)
       .map((team): CampaignTeam => {
@@ -5222,6 +5247,7 @@ export class Onboarding extends CoreObject {
             today >= addWorkingDays(first, remindAfterWorkingDays) &&
             finished === 0 &&
             inProgress === 0,
+          held: holdOfTeam(team.id),
         };
       });
     const teamName = new Map(roster.teams.map(({ id, name }) => [id, name]));
@@ -12290,6 +12316,47 @@ export class Onboarding extends CoreObject {
       .where(eq(teams.id, teamId))
       .run();
     this.#noted(lead, "map.links_opened", at, "grasp");
+  }
+
+  /**
+   * A team's lead whose interview is over with nothing for a map: completed, which their page
+   * says only once they said yes to what was read back to them (`approved` in the interview's
+   * progress.ts), and no line they kept is shared
+   * with their team (`sharedWithTeam`, by the kind settled for their interview, as `drawInput`
+   * reads it). An approval takes only lines they kept (`approve`), so none of theirs can ever
+   * give the map anything to be drawn from (`drawInput` stays null, `#mapTeam` draws nothing),
+   * and the rest of the team would wait `leadWaitWorkingDays` for nothing: their links open now,
+   * as a map's open them. Written in the save that makes it so, once (`mappedAt` stays as it
+   * was where it is set), and only for a team that takes part whose first lead they are now.
+   * Returns whether it opened one.
+   */
+  #openWithoutMap(
+    lead: string,
+    progress: InterviewProgress,
+    roster: Roster,
+    at: string
+  ): boolean {
+    const kind = this.#kindOf(lead, roster);
+    if (
+      progress.facts.some(
+        (fact) => fact.out !== true && sharedWithTeam(fact, kind)
+      )
+    ) {
+      return false;
+    }
+    const opened = this.#db
+      .update(teams)
+      .set({ mappedAt: at })
+      .where(
+        and(eq(teams.lead, lead), eq(teams.off, false), isNull(teams.mappedAt))
+      )
+      .returning({ id: teams.id })
+      .all();
+    if (opened.length === 0) {
+      return false;
+    }
+    this.#noted(lead, "map.nothing_to_draw", at, "grasp");
+    return true;
   }
 
   /**

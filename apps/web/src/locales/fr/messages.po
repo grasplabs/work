@@ -18864,6 +18864,10 @@ msgstr "Le dernier courriel échangé avec chaque prospect."
 msgid "The last read couldn’t list the accounts deleted in the directory."
 msgstr "La dernière lecture n’a pas pu lister les comptes supprimés dans l’annuaire."
 
+#: src/brain/interview-teams.tsx
+msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
+msgstr "Le responsable a parlé, et Grasp prépare les entretiens de l’équipe. Leurs liens partent au plus tard le {date}."
+
 #: src/settings/composer-settings.tsx
 msgid "The light around the box while Grasp works"
 msgstr "La lumière autour de la zone pendant que Grasp travaille"
@@ -18993,6 +18997,10 @@ msgstr "Le fournisseur a refusé l'accès, vos déclencheurs n'y lancent donc pl
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "La demande n’autorise rien tant qu’un administrateur ne l’accorde pas : les administrateurs voient ce que l’app demande et décident."
+
+#: src/brain/interview-teams.tsx
+msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
+msgstr "Le reste de l’équipe reçoit ses liens dès que le responsable a parlé, au plus tard le {date}."
 
 #: src/error-words.ts
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."

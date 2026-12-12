@@ -193,6 +193,7 @@ describe("the campaign the admin watches", () => {
           inProgress: 0,
           notStarted: 5,
           quiet: true,
+          held: null,
         },
         {
           id: ids.sales,
@@ -204,6 +205,7 @@ describe("the campaign the admin watches", () => {
           inProgress: 1,
           notStarted: 2,
           quiet: false,
+          held: null,
         },
         // Two people: its numbers too.
         {
@@ -216,6 +218,7 @@ describe("the campaign the admin watches", () => {
           inProgress: 0,
           notStarted: 2,
           quiet: true,
+          held: null,
         },
       ],
       salesByDay: [
