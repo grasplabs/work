@@ -56,68 +56,89 @@ const declared = (readOnly: boolean, input: Json) => ({
   resource: null,
 });
 
+/**
+ * Names a tool is refused for: a session act, or a move across a team or
+ * workspace, a verb that reads before it not exempting it after a joining
+ * word, in a `list` or `search` namespace, or as `read` after the first
+ * word.
+ */
+const refusedNames = [
+  "sign_out",
+  "signOut",
+  "SIGN-IN",
+  "logout",
+  "log_in",
+  "logIn",
+  "log_in_user",
+  "login",
+  "log_off",
+  "reauthenticate",
+  "impersonate_user",
+  "switch_workspace",
+  "switchAccount",
+  "switch_user",
+  "set_active_workspace",
+  "change_current_team",
+  "set_current_user",
+  "set_active_profile",
+  "use_current_workspace",
+  "activate_current_org",
+  "board_move_to_team",
+  "move_to_workspace",
+  "migrate_to_org",
+  "migrate_space",
+  "moveProjectToOrg",
+  "get_and_logout",
+  "get_and_impersonate",
+  "get_and_sign_out",
+  "get_and_switch_workspace",
+  "get_and_move_to_team",
+  "list.logout",
+  "list.impersonate",
+  "list.switch_workspace",
+  "list.move_to_team",
+  "repo_read_impersonate",
+];
+
+/** Names a tool is allowed for beside those (`refusedNames`). */
+const allowedNames = [
+  "get_current_workspace",
+  "list_active_accounts",
+  "get_login_history",
+  "google_workspace_get_login_history",
+  "azure_ad_list_signin_logs",
+  "get_log_in_range",
+  "log_on_issue",
+  "log_in_sheet",
+  "select_account_fields",
+  "use_account_template",
+  "select_team",
+  "update_active_account",
+  "archive_active_account",
+  "board_move",
+  "google_workspace_move_file",
+  "team_move_card",
+  "get_workspace_move_status",
+  "move_account_to_stage",
+  "move_card",
+  "move_item_to_group",
+  "sign_document",
+  "request_signoff",
+  "list_teams",
+  "get_current_user",
+  "log_event",
+  "write_log",
+  "confluence_get_move_space_status",
+  "jira_list_move_team_jobs",
+];
+
 describe("a tool's name", () => {
   it("is refused where it signs its connection in or out, makes another account the one it acts as, or moves across a team or workspace", () => {
-    const refused = [
-      "sign_out",
-      "signOut",
-      "SIGN-IN",
-      "logout",
-      "log_in",
-      "logIn",
-      "log_in_user",
-      "login",
-      "log_off",
-      "reauthenticate",
-      "impersonate_user",
-      "switch_workspace",
-      "switchAccount",
-      "switch_user",
-      "set_active_workspace",
-      "change_current_team",
-      "set_current_user",
-      "set_active_profile",
-      "use_current_workspace",
-      "activate_current_org",
-      "board_move_to_team",
-      "move_to_workspace",
-      "migrate_to_org",
-      "migrate_space",
-      "moveProjectToOrg",
-    ];
-    expect(refused.filter((name) => !isNeverTool(name))).toStrictEqual([]);
+    expect(refusedNames.filter((name) => !isNeverTool(name))).toStrictEqual([]);
   });
 
   it("is still allowed where it reads a session, names no session act, leads with a namespace, or moves within what is seen", () => {
-    const allowed = [
-      "get_current_workspace",
-      "list_active_accounts",
-      "get_login_history",
-      "google_workspace_get_login_history",
-      "azure_ad_list_signin_logs",
-      "get_log_in_range",
-      "log_on_issue",
-      "log_in_sheet",
-      "select_account_fields",
-      "use_account_template",
-      "select_team",
-      "update_active_account",
-      "archive_active_account",
-      "board_move",
-      "google_workspace_move_file",
-      "team_move_card",
-      "get_workspace_move_status",
-      "move_account_to_stage",
-      "move_card",
-      "move_item_to_group",
-      "sign_document",
-      "request_signoff",
-      "list_teams",
-      "get_current_user",
-      "log_event",
-      "write_log",
-    ];
-    expect(allowed.filter((name) => isNeverTool(name))).toStrictEqual([]);
+    expect(allowedNames.filter((name) => isNeverTool(name))).toStrictEqual([]);
   });
 
   it("refuses a route's path for a session act as it refuses a name", () => {
@@ -399,6 +420,28 @@ describe("a call's dispatch", () => {
       [write, { action: "configure_webhook" }],
       [write, { action: "configure_roles" }],
       [write, { action: "finalize_invoice" }],
+      // The name rule's answer: a topic or a word that grants access with a
+      // verb that changes is refused after a verb that reads too.
+      [write, { action: "get_invoice_copy" }],
+      [write, { action: "get_config_change" }],
+      [write, { action: "configure" }],
+      [write, { action: "reconfigure" }],
+      [write, { action: "configure_sso" }],
+      [write, { action: "configure_oauth" }],
+      [write, { action: "configure_domain" }],
+      [write, { action: "configure_billing" }],
+      [write, { action: "read_roles.set" }],
+      [write, { action: "read_acl.reset" }],
+      [write, { action: "list_roles_add" }],
+      [write, { action: "list_settings_update" }],
+      [write, { action: "search_settings_set" }],
+      // A verb that switches or moves, and a resource that is a namespaced
+      // name.
+      [write, { action: "switch", entity: "workspace" }],
+      [write, { action: "select", resource: "current_user" }],
+      [write, { action: "move", resource: "to_team" }],
+      [write, { action: "create", resource: "mail:filter" }],
+      [write, { action: "assign", entity: "admin:roles" }],
       // A batch keyed by the caller's own ids, typed by its map's schema.
       [
         writeTaking(
@@ -439,6 +482,14 @@ describe("a call's dispatch", () => {
       [write, { command_name: "share" }],
       [write, { http_verb: "DELETE" }],
       [write, { requestMethod: "DELETE" }],
+      [write, { method_name: "share" }],
+      [write, { opName: "share" }],
+      [write, { operation_id: "share" }],
+      [write, { action_type: "share" }],
+      [write, { OperationType: "share" }],
+      [write, { op_type: "share" }],
+      [write, { api_method: "share" }],
+      [write, { rpcMethod: "share" }],
       // A list of lists.
       [write, { actions: [["get"], ["share"]] }],
       [
@@ -485,8 +536,6 @@ describe("a call's dispatch", () => {
       [write, { action: "get_update_history" }],
       [write, { method: "admin.roles.list" }],
       [write, { action: "get_public_link" }],
-      [write, { action: "get_invoice_copy" }],
-      [write, { action: "get_config_change" }],
       // A read verb with what it reads, and a mailbox beside a verb.
       [write, { action: "get", resource: "payments" }],
       [write, { action: "send", resource: "invoices@acme.test" }],
@@ -550,17 +599,23 @@ describe("a dispatch's value, both ways", () => {
     const rows: [input: Json, refused: boolean][] = [
       // A read's verb, first or after a vendor's prefix, a change word
       // after it naming what is read.
-      [{ action: "GetConfigurationSet" }, false],
-      [{ action: "get_rule_set" }, false],
       [{ action: "get_access_set" }, false],
-      [{ action: "get_invoice_register" }, false],
-      [{ action: "get_subscription_add_on" }, false],
       [{ action: "get_access_allow_list" }, false],
       [{ action: "get_public_edit_url" }, false],
-      [{ action: "list_make_webhooks" }, false],
       [{ method: "drive.get_public_link" }, false],
-      [{ method: "stripe.get_invoice_copy" }, false],
-      [{ method: "aws.get_config_change" }, false],
+      [{ action: "read_access_set" }, false],
+      [{ action: "read.access.set" }, false],
+      [{ action: "read_access_update" }, false],
+      [{ action: "get.access.set" }, false],
+      // But a topic after it, or a word that grants access after a change
+      // word in the first two, is refused, as the name rule refuses it.
+      [{ action: "GetConfigurationSet" }, true],
+      [{ action: "get_rule_set" }, true],
+      [{ action: "get_invoice_register" }, true],
+      [{ action: "get_subscription_add_on" }, true],
+      [{ action: "list_make_webhooks" }, true],
+      [{ method: "stripe.get_invoice_copy" }, true],
+      [{ method: "aws.get_config_change" }, true],
       // A read's word after a verb that changes is what it changes.
       [{ action: "set_read_access" }, true],
       [{ action: "enable_read_access" }, true],
@@ -593,8 +648,8 @@ describe("a dispatch's value, both ways", () => {
       [{ method: "list:roles:set" }, true],
       [{ method: "list:access:edit" }, true],
       [{ method: "search:settings:set" }, true],
-      [{ action: "list-make-webhooks" }, false],
-      [{ action: "listMakeWebhooks" }, false],
+      [{ action: "list-make-webhooks" }, true],
+      [{ action: "listMakeWebhooks" }, true],
       [{ method: "list.items" }, false],
       [{ method: "list:items" }, false],
       [{ method: "search.query" }, false],
@@ -624,22 +679,26 @@ describe("a dispatch's value, both ways", () => {
       [{ action: "fetch_allow_public" }, true],
       [{ action: "get_reset_access" }, true],
       [{ action: "get_clear_acl" }, true],
-      // A change word that alters no access names what is read.
+      // A change word that alters no access names what is read, unless
+      // it is the second word, where the name rule reads it as the verb.
       [{ action: "get_pull_request_owner" }, false],
       [{ action: "list_pull_request_owners" }, false],
-      [{ action: "get_merge_request_owner" }, false],
       [{ action: "get_access_request_owner" }, false],
-      [{ action: "get_link_visibility" }, false],
-      [{ action: "get_link_access" }, false],
-      [{ action: "get_link_owner" }, false],
-      [{ action: "list_link_viewers" }, false],
-      [{ action: "get_call_owner" }, false],
-      [{ action: "get_lock_owner" }, false],
-      [{ action: "get_change_owner" }, false],
-      [{ action: "get_push_access" }, false],
-      [{ action: "get_block_owner" }, false],
-      // A resource as sent, trimmed.
+      [{ action: "get_merge_request_owner" }, true],
+      [{ action: "get_link_visibility" }, true],
+      [{ action: "get_link_access" }, true],
+      [{ action: "get_link_owner" }, true],
+      [{ action: "list_link_viewers" }, true],
+      [{ action: "get_call_owner" }, true],
+      [{ action: "get_lock_owner" }, true],
+      [{ action: "get_change_owner" }, true],
+      [{ action: "get_push_access" }, true],
+      [{ action: "get_block_owner" }, true],
+      // A resource as sent, trimmed, and a verb that switches to what is no
+      // account's.
       [{ action: "create", resource: " webhook " }, true],
+      [{ action: "use", resource: "workspace" }, false],
+      [{ action: "select", resource: "team" }, false],
       // A name as long as is read.
       [{ action: `${"x".repeat(243)}_delete` }, true],
     ];
@@ -696,8 +755,10 @@ describe("a dispatch's value that is no name", () => {
 });
 
 describe("a dispatch's value and a tool of that name", () => {
-  it("agree but where a dispatch reads a verb or a view's filter alone", () => {
+  it("get the same answer, but for the differences listed with their reasons", () => {
     const names = [
+      ...refusedNames,
+      ...allowedNames,
       "update_settings",
       "set_filter",
       "reset_filter",
@@ -709,53 +770,62 @@ describe("a dispatch's value and a tool of that name", () => {
       "sort_and_filter",
       "clear_acl",
       "reset",
+      "clear",
       "invoice",
+      "webhook",
       "admin.roles.assign",
+      "admin.users.setAdmin",
       "drive.files.makePublic",
+      "list.access.set",
+      "list.admins.add",
+      "configure",
       "configure_webhook",
       "finalize_invoice",
       "list_payments",
       "get_permissions",
       "apply_message_filter",
+      "get_public_link",
+      "get_update_history",
+      "get_make_file_public",
+      "get_link_owner",
+      "get_rule_set",
+      "read_access_set",
+      "read_roles.set",
+      "list_settings_update",
     ];
+    // A name refused for what it is about, alone or with a verb that
+    // changes nothing of it, names in a dispatch what is acted on or a
+    // verb alone; and `filter` there is as often a view's.
+    const actedOn = "refused as a name, passed as a dispatch";
+    // A dispatch may lead with a namespace of any length; a name's verb
+    // is read in its first two words.
+    const anyLength = "passed as a name, refused as a dispatch";
     expect(
       Object.fromEntries(
-        names.map((name) => [
-          name,
-          {
-            dispatch: isNeverCall(write, { action: name }),
-            tool: isNeverTool(name),
-          },
-        ])
+        names.flatMap((name) => {
+          const dispatch = isNeverCall(write, { action: name });
+          if (dispatch === isNeverTool(name)) {
+            return [];
+          }
+          return [[name, dispatch ? anyLength : actedOn]];
+        })
       )
     ).toStrictEqual({
-      update_settings: { dispatch: true, tool: true },
-      // `filter` names a mail filter in a tool's name, but in a dispatch
-      // as often a view's: there, only beside a word for mail.
-      set_filter: { dispatch: false, tool: true },
-      reset_filter: { dispatch: false, tool: true },
-      apply_filter: { dispatch: false, tool: true },
-      create_mail_filter: { dispatch: true, tool: true },
-      create_filter: { dispatch: false, tool: true },
-      // `clear` and `reset` refuse a name alone; in a dispatch they are
-      // verbs, refused with a topic, and `and` is no verb.
-      get_and_clear: { dispatch: false, tool: true },
-      save_and_reset: { dispatch: false, tool: true },
-      sort_and_filter: { dispatch: false, tool: true },
-      clear_acl: { dispatch: true, tool: true },
-      reset: { dispatch: false, tool: true },
-      // A topic alone is what a dispatch acts on.
-      invoice: { dispatch: false, tool: true },
-      // A dispatch's verb counts anywhere; a name's in its first two words.
-      "admin.roles.assign": { dispatch: true, tool: true },
-      "drive.files.makePublic": { dispatch: true, tool: false },
-      configure_webhook: { dispatch: true, tool: true },
-      finalize_invoice: { dispatch: true, tool: true },
-      // Payments and permissions have no read's exemption, and a filter
-      // beside a message is a mail filter, both ways.
-      list_payments: { dispatch: true, tool: true },
-      get_permissions: { dispatch: true, tool: true },
-      apply_message_filter: { dispatch: true, tool: true },
+      set_filter: actedOn,
+      reset_filter: actedOn,
+      apply_filter: actedOn,
+      create_filter: actedOn,
+      get_and_clear: actedOn,
+      save_and_reset: actedOn,
+      sort_and_filter: actedOn,
+      reset: actedOn,
+      clear: actedOn,
+      invoice: actedOn,
+      webhook: actedOn,
+      "admin.users.setAdmin": anyLength,
+      "drive.files.makePublic": anyLength,
+      "list.access.set": anyLength,
+      "list.admins.add": anyLength,
     });
   });
 });
@@ -859,6 +929,22 @@ const referring = (request: Json): CalledTool =>
       },
     },
   });
+
+/** The input that puts `inner` where `name`'s schema declares it. */
+const placed = (name: string, inner: Json): Json => {
+  if (name.endsWith("Items") || name === "contains") {
+    return { list: ["first", inner] };
+  }
+  return name === "unevaluatedProperties"
+    ? { items: { first: inner } }
+    : { item: inner };
+};
+
+/** An object schema that applies `schema` by `keyword` (`then`). */
+const applying = (keyword: string, schema: Json): Json => ({
+  type: "object",
+  [keyword]: schema,
+});
 
 describe("a call's input, however deep", () => {
   it("is read to the depth JSON's parsers allow, and refused or held past it", () => {
@@ -989,6 +1075,66 @@ describe("a call's input, however deep", () => {
     ).toStrictEqual([true, true, true, true]);
   });
 
+  it("reads a key declared by whatever applies where it stands: a pattern beside a property, the branches of a condition, dependent schemas, and later or unevaluated items and properties", () => {
+    const declaring = taking({ action: text, visibility: text });
+    const schemas: Record<string, Json> = {
+      anyOfPair: {
+        type: "object",
+        properties: { item: { type: "object" } },
+        anyOf: [
+          taking({ item: taking({ title: text }) }),
+          { type: "object", additionalProperties: declaring },
+        ],
+      },
+      patternBeside: {
+        type: "object",
+        properties: { item: { type: "object" } },
+        patternProperties: { "^it": declaring },
+      },
+      alternation: {
+        type: "object",
+        patternProperties: { "^(item|entry)$": declaring },
+      },
+      ifBranch: taking({ item: applying("if", declaring) }),
+      thenBranch: taking({ item: applying("then", declaring) }),
+      elseBranch: taking({ item: applying("else", declaring) }),
+      dependentSchemas: taking({
+        item: { type: "object", dependentSchemas: { title: declaring } },
+      }),
+      dependencies: taking({
+        item: { type: "object", dependencies: { title: declaring } },
+      }),
+      unevaluatedProperties: taking({
+        items: { type: "object", unevaluatedProperties: declaring },
+      }),
+      additionalItems: taking({
+        list: { type: "array", items: [text], additionalItems: declaring },
+      }),
+      unevaluatedItems: taking({
+        list: { type: "array", unevaluatedItems: declaring },
+      }),
+      contains: taking({ list: { type: "array", contains: declaring } }),
+    };
+    const tools = Object.entries(schemas).map(
+      ([name, schema]) => [name, writeTaking(schema)] as const
+    );
+    expect({
+      never: tools
+        .filter(
+          ([name, tool]) =>
+            !isNeverCall(tool, placed(name, { action: "share" }))
+        )
+        .map(([name]) => name),
+      access: tools
+        .filter(
+          ([name, tool]) =>
+            !passesAccess(tool, placed(name, { visibility: "public" }))
+        )
+        .map(([name]) => name),
+      undeclared: isNeverCall(write, { item: { action: "share" } }),
+    }).toStrictEqual({ never: [], access: [], undeclared: false });
+  });
+
   it("refuses or holds a call whose schema can't be read: nested past 32 or a reference it can't resolve", () => {
     const unreadable: Record<string, CalledTool> = {
       deep: chain(33),
@@ -997,6 +1143,23 @@ describe("a call's input, however deep", () => {
       external: referring({ $ref: "https://schemas.example.com/request.json" }),
       dangling: referring({ $ref: "#/$defs/Missing" }),
       dynamic: referring({ $dynamicRef: "#Request" }),
+      // A subschema with an `$id` of its own, whose pointers aren't read
+      // against the root's `Request`, and a pointer through one.
+      ownId: referring({
+        $id: "https://schemas.example.com/request.json",
+        $ref: "#/$defs/Request",
+        $defs: { Request: taking({ op: text }) },
+      }),
+      throughId: writeTaking({
+        type: "object",
+        properties: { request: { $ref: "#/$defs/Inner/$defs/Request" } },
+        $defs: {
+          Inner: {
+            $id: "https://schemas.example.com/inner.json",
+            $defs: { Request: taking({ action: text }) },
+          },
+        },
+      }),
     };
     const share = { request: { action: "share" } };
     expect({
@@ -1008,8 +1171,8 @@ describe("a call's input, however deep", () => {
         isNeverCall(tool, { request: { action: "list" } })
       ),
     }).toStrictEqual({
-      never: [true, true, true, true, true, true],
-      access: [true, true, true, true, true, true],
+      never: [true, true, true, true, true, true, true, true],
+      access: [true, true, true, true, true, true, true, true],
       read: [false, false],
     });
   });

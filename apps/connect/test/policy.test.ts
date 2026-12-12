@@ -40,6 +40,7 @@ const scope = (
 const serverTool: McpServerTool = {
   name: "mail.read",
   inputProperties: ["mailbox", "query", "sharedMailbox"],
+  inputSchema: {},
 };
 
 describe("a tool", () => {

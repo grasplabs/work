@@ -119,8 +119,22 @@ const composio = fakeComposioApi(
         run: ({ query }) => ({ output: { records: [], query } }),
       },
       {
+        // Its server lists what it takes, a nested request included.
         name: "ATTIO_CREATE_NOTE",
-        inputs: ["record_id", "title"],
+        inputSchema: {
+          type: "object",
+          properties: {
+            record_id: { type: "string" },
+            title: { type: "string" },
+            request: {
+              type: "object",
+              properties: {
+                action: { type: "string" },
+                visibility: { type: "string" },
+              },
+            },
+          },
+        },
         run: () => ({ output: { id: "note-1" } }),
       },
       {
@@ -277,6 +291,48 @@ describe("a Composio toolkit no list of Grasp's names, such as Attio", () => {
       asserted: "held",
       notAllowed: "connect.action_not_found",
       ran: ["ATTIO_SEARCH_RECORDS"],
+    });
+  });
+});
+
+describe("a Composio tool's call", () => {
+  it("is read against the schema its server lists: a nested dispatch's never-act is refused, and a nested key setting who may reach it refused where nobody confirms it", async () => {
+    const anna = someone();
+    const connectionId = await addConnection({
+      provider: "attio",
+      ...composioSession(),
+      tools: JSON.stringify(["ATTIO_CREATE_NOTE"]),
+    });
+    const note = (request: Record<string, string>): Call => ({
+      ...read(connectionId, "ATTIO_CREATE_NOTE", {
+        record_id: "r-1",
+        title: "Q3",
+        request,
+      }),
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const inChat = agentFor(anna.userId, "agent-chat", "interactive");
+    const run = agentFor(anna.userId);
+    expect({
+      shared: await outcome(
+        callAs(inChat, note({ action: "share" }), { origin: chatOrigin })
+      ),
+      sharedInRun: await outcome(
+        callAs(run, note({ action: "share" }), { origin: runOrigin })
+      ),
+      madePublic: await outcome(
+        callAs(run, note({ visibility: "public" }), { origin: runOrigin })
+      ),
+      plain: await outcome(
+        callAs(run, note({ action: "append" }), { origin: runOrigin })
+      ),
+      ran: composio.state.mcp.ran.map(({ tool }) => tool),
+    }).toStrictEqual({
+      shared: "connect.never",
+      sharedInRun: "connect.never",
+      madePublic: "connect.confirmation_required",
+      plain: "ok",
+      ran: ["ATTIO_CREATE_NOTE"],
     });
   });
 });

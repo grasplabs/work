@@ -420,12 +420,18 @@ const actionFor = async (
     throw connectErrors.create("connect.class_changed");
   }
   const server = composioServer(env, connection);
-  const tool = composioTool(await toolFor(server, action), rule);
+  const listed = await toolFor(server, action);
+  const tool = composioTool(listed, rule);
   // A remote server's call of unknown outcome is never recovered: we
   // can't know what its tools do with a key, or whether a lookup is true.
   return {
     tool,
-    checked: { reads: rule.read, heldToReads: false, inputSchema: {} },
+    // Read against the schema its server lists now, nested keys and all.
+    checked: {
+      reads: rule.read,
+      heldToReads: false,
+      inputSchema: listed.inputSchema,
+    },
     recovery: "none",
     release: null,
     takesFiles: false,

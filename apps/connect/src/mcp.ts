@@ -11,6 +11,8 @@ import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
+import { isShallowJson, maxSchemaBytes } from "./served-schemas.ts";
+
 // A minimal Model Context Protocol client over the Streamable HTTP
 // transport: `initialize`, `tools/list` and `tools/call`, nothing else.
 // Everything a server sends is untrusted: each response is read up to a
@@ -77,7 +79,18 @@ export interface McpTool {
  * tools (`readOnlyHint`, a resource `_meta`) isn't read at all: only our
  * own word decides whether a tool is a read, or where its resource is.
  */
-export type McpServerTool = Pick<McpTool, "name" | "inputProperties">;
+export interface McpServerTool extends Pick<
+  McpTool,
+  "name" | "inputProperties"
+> {
+  /**
+   * Its input schema, which a call of it is read against for what Grasp
+   * never does (`isNeverCall`): as listed, `{}` if none is, and undefined
+   * if the one listed can't be read (deeper or larger than a served
+   * schema, or no object), so every call of it is refused or held.
+   */
+  inputSchema: Json | undefined;
+}
 
 /**
  * A tool as a server lists it, with its schemas as it declares them, for a
@@ -242,7 +255,9 @@ const toolsPageSchema = z.object({
     z.object({
       name: z.string(),
       inputSchema: z
-        .object({ properties: z.record(z.string(), z.unknown()).optional() })
+        .looseObject({
+          properties: z.record(z.string(), z.unknown()).optional(),
+        })
         .optional(),
     })
   ),
@@ -423,14 +438,32 @@ const readResponse = async (
   return message?.id === id ? message : undefined;
 };
 
+/**
+ * A tool's listed input schema as a call of it is read against: `{}` if
+ * none is listed, and undefined if the one listed is deeper or larger
+ * than a served schema.
+ */
+const listedSchemaOf = (inputSchema: unknown): Json | undefined => {
+  if (inputSchema === undefined) {
+    return {};
+  }
+  return isShallowJson(inputSchema) &&
+    new TextEncoder().encode(JSON.stringify(inputSchema)).byteLength <=
+      maxSchemaBytes
+    ? inputSchema
+    : undefined;
+};
+
 const toolOf = (
   tool: z.infer<typeof toolsPageSchema>["tools"][number]
 ): McpServerTool => {
-  const properties = tool.inputSchema?.properties;
+  const { inputSchema } = tool;
+  const properties = inputSchema?.properties;
   return {
     name: tool.name,
     inputProperties:
       properties === undefined ? undefined : Object.keys(properties),
+    inputSchema: listedSchemaOf(inputSchema),
   };
 };
 
