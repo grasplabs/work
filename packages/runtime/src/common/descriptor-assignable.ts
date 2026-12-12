@@ -134,6 +134,11 @@ export const assignable: Check = (from, to) => {
   if (from.nullable && !allowsNull(to)) {
     return false;
   }
+  // A null is its one value, so anything that allows null takes it: a
+  // union holds its null as `nullable`, never as a member.
+  if (from.kind === "null") {
+    return allowsNull(to);
+  }
   if (from.kind === "union") {
     return from.members.every((member) => assignable(member, to));
   }
@@ -141,7 +146,9 @@ export const assignable: Check = (from, to) => {
     return accepts(to, from.value);
   }
   if (to.kind === "union") {
-    return to.members.some((member) => assignable(from, member));
+    // Its null is taken (above): what is left goes to one member.
+    const value: ValueDescriptor = { ...from, nullable: false };
+    return to.members.some((member) => assignable(value, member));
   }
   // Booleans, null and the semantic kinds have no constraints to narrow.
   return (

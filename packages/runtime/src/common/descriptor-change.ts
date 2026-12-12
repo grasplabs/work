@@ -89,49 +89,69 @@ const childAt = (
   return undefined;
 };
 
-/** No field names: what a descriptor read outside a union is read beside. */
-const noFields: ReadonlySet<string> = new Set();
+/** The members a value of `descriptor` is one of: a union's, at any depth. */
+export const unionMembers = (descriptor: ValueDescriptor): ValueDescriptor[] =>
+  descriptor.kind === "union"
+    ? descriptor.members.flatMap(unionMembers)
+    : [descriptor];
 
 /**
- * The names of the fields `members` declare, each an object or a union of
- * them, at the top: what a caller reading one member of a union may take
- * a field of an answer for.
+ * What each of `siblings` holds at `place`, as members: what a caller
+ * reading one of them may take the answer's child there for. A map's
+ * values stand at every field, and an object's fields at every value.
  */
-export const fieldsOf = (
-  members: readonly ValueDescriptor[]
-): ReadonlySet<string> =>
-  new Set(
-    members.flatMap((member) => {
-      if (member.kind === "object") {
-        return Object.keys(member.fields);
+const siblingsAt = (
+  siblings: readonly ValueDescriptor[],
+  place: Place
+): ValueDescriptor[] =>
+  siblings
+    .flatMap((sibling): ValueDescriptor[] => {
+      if ("field" in place) {
+        if (sibling.kind === "object") {
+          const field = Object.hasOwn(sibling.fields, place.field)
+            ? sibling.fields[place.field]
+            : undefined;
+          return field === undefined ? [] : [field];
+        }
+        return sibling.kind === "record" ? [sibling.value] : [];
       }
-      return member.kind === "union" ? [...fieldsOf(member.members)] : [];
+      if ("item" in place) {
+        return sibling.kind === "array" ? [sibling.item] : [];
+      }
+      if ("value" in place) {
+        if (sibling.kind === "record") {
+          return [sibling.value];
+        }
+        return sibling.kind === "object" ? Object.values(sibling.fields) : [];
+      }
+      return [];
     })
-  );
+    .flatMap(unionMembers);
 
 /**
  * `answer` as a caller reading what `read` declared reads it, at any
  * depth: an object's fields `read` doesn't name left out, so a field added
  * to an answer is one no caller reads, and breaks none. One `read` names,
  * removed or retyped, still does. A union's member is read as the first of
- * `read`'s members it then fits, if any. A field one member doesn't name
- * that another of the union does (`siblings`, `fieldsOf` them) is kept,
- * for `assignable` to refuse: a caller seeing it can't tell which member
- * it reads, nor so what the field holds, or what the rest promise.
+ * `read`'s members it then fits, if any, its null aside: the union takes
+ * that. Read as one member of a union, a field it doesn't name is kept
+ * wherever another member (`siblings`, followed down each place) holds
+ * one there, for `assignable` to refuse: a caller seeing it can't tell
+ * which member it reads, nor so what the field holds or the rest promise.
  */
 export const asRead = (
   answer: ValueDescriptor,
   read: ValueDescriptor,
-  siblings: ReadonlySet<string> = noFields
+  siblings: readonly ValueDescriptor[] = []
 ): ValueDescriptor => {
   if (answer.kind === "union") {
     return rebuilt(answer, (member) => asRead(member, read, siblings));
   }
   if (read.kind === "union") {
-    const declared = new Set([...siblings, ...fieldsOf(read.members)]);
+    const beside = [...siblings, ...unionMembers(read)];
     for (const member of read.members) {
-      const seen = asRead(answer, member, declared);
-      if (assignable(seen, member)) {
+      const seen = asRead(answer, member, beside);
+      if (assignable({ ...seen, nullable: false }, member)) {
         return seen;
       }
     }
@@ -141,13 +161,14 @@ export const asRead = (
     return answer;
   }
   return rebuilt(answer, (child, place) => {
+    const others = siblingsAt(siblings, place);
     const known = childAt(read, place);
     if (known === undefined) {
       // An object's field no caller reads; any other child is kept as it
       // is, for `assignable` to refuse.
-      return "field" in place && !siblings.has(place.field) ? undefined : child;
+      return "field" in place && others.length === 0 ? undefined : child;
     }
-    return asRead(child, known);
+    return asRead(child, known, others);
   });
 };
 

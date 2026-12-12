@@ -6,9 +6,9 @@ import { assignable } from "../common/descriptor-assignable.ts";
 import {
   asRead,
   asSent,
-  fieldsOf,
   stillAnswers,
   stillTakes,
+  unionMembers,
 } from "../common/descriptor-change.ts";
 import { allowsNull } from "../common/schema-fields.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
@@ -183,6 +183,10 @@ const typeAdmits = (type: Json | undefined, value: Json): boolean =>
 const isCount = (value: Json | undefined): boolean =>
   typeof value !== "number" || (Number.isSafeInteger(value) && value >= 0);
 
+/** Whether `type` names no type twice, which says nothing more. */
+const namesEachTypeOnce = (type: Json | undefined): boolean =>
+  !isList(type) || new Set(type).size === type.length;
+
 /**
  * Whether every constraint of `schema`, at every depth, is one this rule
  * compares: one its descriptor holds, or a string rule on a typed schema.
@@ -191,12 +195,17 @@ const isCount = (value: Json | undefined): boolean =>
  * beside `const` but a `type` that admits the constant, beside `enum` but
  * a `type` that admits a string, and beside `anyOf` at all, and an
  * array's `minItems` or `maxItems` that isn't a count. Only that is
- * refused here; what the reader reads alone is left as it is.
+ * refused here, and a `type` that names one type twice, which would be
+ * compared once for each; what the reader reads alone is left as it is.
  */
-const comparedInFull = (schema: Json | undefined): boolean => {
-  if (!isRecord(schema)) {
-    return false;
-  }
+const comparedInFull = (schema: Json | undefined): boolean =>
+  isRecord(schema) &&
+  namesEachTypeOnce(schema.type) &&
+  // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
+  keywordsCompared(schema);
+
+/** Whether the keywords of `schema`, one schema, are all compared. */
+const keywordsCompared = (schema: Schema): boolean => {
   const { anyOf, type, items, properties, additionalProperties } = schema;
   const keywords = Object.keys(schema).filter(
     (key) => !annotationKeywords.has(key)
@@ -406,24 +415,49 @@ const residualWords: Readonly<
   },
 };
 
-/**
- * The schemas a value of `schema` is one of: a union's members, at any
- * depth, and a schema of several types as one schema of each, so members
- * are paired by what they are, never by where they stand.
- */
-const membersOf = (schema: Json | undefined): Schema[] => {
+/** `items` once each, by `key`: a union member written twice is one. */
+const distinct = <Item>(
+  items: readonly Item[],
+  key: (item: Item) => string
+): Item[] => {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const of = key(item);
+    if (seen.has(of)) {
+      return false;
+    }
+    seen.add(of);
+    return true;
+  });
+};
+
+/** The members of a schema, at any depth, before each is told apart. */
+const allMembersOf = (schema: Json | undefined): Schema[] => {
   if (!isRecord(schema)) {
     return [];
   }
   const { anyOf, type } = schema;
   if (isList(anyOf)) {
-    return anyOf.flatMap(membersOf);
+    return anyOf.flatMap(allMembersOf);
   }
   if (isList(type) && !Object.hasOwn(schema, "const") && !isList(schema.enum)) {
     return type.map((each) => ({ ...schema, type: each }));
   }
   return [schema];
 };
+
+/**
+ * The schemas a value of `schema` is one of: a union's members, at any
+ * depth, and a schema of several types as one schema of each, so members
+ * are paired by what they are, never by where they stand. A member
+ * written twice is one, so a repeated one is compared once.
+ */
+const membersOf = (schema: Json | undefined): Schema[] =>
+  distinct(allMembersOf(schema), canonicalJson);
+
+/** `descriptor`'s members, a union's at any depth, each once. */
+const descriptorMembers = (descriptor: ValueDescriptor): ValueDescriptor[] =>
+  distinct(unionMembers(descriptor), (member) => JSON.stringify(member));
 
 /** A member's descriptor, read as the whole schema is. */
 const descriptorOf = (schema: Schema): ValueDescriptor | undefined =>
@@ -434,14 +468,14 @@ const descriptorOf = (schema: Schema): ValueDescriptor | undefined =>
  * nullable: a null is a member of its own), by side: what a caller sends
  * of `wide` (the input before) is taken by `narrow` (the input now); what
  * `wide` answers (the output now) is read as `narrow` (the output before)
- * is, beside the members of its union (`siblings`, the fields they
- * declare): a field one of them declares is never read past.
+ * is, beside the members of its union (`siblings`): a field one of them
+ * holds, at any depth, is never read past.
  */
 const standsIn = (
   wide: ValueDescriptor,
   narrow: ValueDescriptor,
   side: "input" | "output",
-  siblings: ReadonlySet<string>
+  siblings: readonly ValueDescriptor[]
 ): boolean =>
   side === "input"
     ? assignable(asSent(wide), narrow)
@@ -454,8 +488,8 @@ const unmatched =
  * The string constraints `narrow` holds tighter than `wide` for a value of
  * `wide`, which `narrow` must take: each member of `wide` (`membersOf`) is
  * compared with each member of `narrow` its values stand in, and is
- * served when one of those holds nothing tighter. Where none is, the one
- * it stands in names what is tighter; where it stands in none, or in
+ * served by the first of those that holds nothing tighter. Where none
+ * is, the one it stands in names what is tighter; where it stands in none, or in
  * several and none serves, while either holds a string rule, nothing can
  * be proved: a break. A member of `narrow` no value of `wide` stands in
  * takes nothing a caller sent, or answers nothing a caller read.
@@ -474,10 +508,8 @@ const residualBreaks = (
     descriptor: descriptorOf(schema),
   }));
   const narrowHolds = narrowMembers.some(({ schema }) => holdsResidual(schema));
-  const siblings = fieldsOf(
-    narrowMembers.flatMap(({ descriptor }) =>
-      descriptor === undefined ? [] : [descriptor]
-    )
+  const siblings = narrowMembers.flatMap(({ descriptor }) =>
+    descriptor === undefined ? [] : [descriptor]
   );
   return membersOf(wide).flatMap((member): Found[] => {
     const descriptor = descriptorOf(member);
@@ -485,17 +517,20 @@ const residualBreaks = (
     if (descriptor?.kind === "null") {
       return [];
     }
-    const each = narrowMembers
-      .filter(
-        (candidate) =>
-          descriptor !== undefined &&
-          candidate.descriptor !== undefined &&
-          standsIn(descriptor, candidate.descriptor, side, siblings)
-      )
-      // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
-      .map((candidate) => placeBreaks(candidate.schema, member, path, side));
-    if (each.some((found) => found.length === 0)) {
-      return [];
+    const each: Found[][] = [];
+    for (const candidate of narrowMembers) {
+      if (
+        descriptor !== undefined &&
+        candidate.descriptor !== undefined &&
+        standsIn(descriptor, candidate.descriptor, side, siblings)
+      ) {
+        // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
+        const found = placeBreaks(candidate.schema, member, path, side);
+        if (found.length === 0) {
+          return [];
+        }
+        each.push(found);
+      }
     }
     const [only] = each;
     if (each.length === 1 && only !== undefined) {
@@ -605,12 +640,6 @@ const declaresField = (descriptor: ValueDescriptor): boolean => {
   return false;
 };
 
-/** The members a value of `descriptor` is one of: a union's, at any depth. */
-const descriptorMembers = (descriptor: ValueDescriptor): ValueDescriptor[] =>
-  descriptor.kind === "union"
-    ? descriptor.members.flatMap(descriptorMembers)
-    : [descriptor];
-
 /** `descriptor` as one value of it, null and presence aside. */
 const bare = (descriptor: ValueDescriptor): ValueDescriptor => ({
   ...descriptor,
@@ -626,15 +655,15 @@ const unmatchedFields =
  * place both have: a field both name, an array's items, a map's values,
  * and a union's member paired with each member of `after` that answers
  * only what a caller reading it, beside its siblings, reads, never by
- * position: one that still declares all it did serves it.
+ * position: the first that still declares all it did serves it.
  * Leaving out an optional field serves the callers of `before`, but
  * forgets what it promised of it: a later version could answer it again
  * as something else, and serve `after`'s callers while breaking
  * `before`'s. So it is a break, and every version of a major promises at
  * least what the first did. Where a member declaring a field has one
- * such member, what it no longer declares is named; where it has none, or
- * several and none serves it, that is a break too: nothing can be proved
- * of it.
+ * such member, what it no longer declares is named; where it has none
+ * while `after` still answers its kind, or several and none serves it,
+ * that is a break too: nothing can be proved of it.
  */
 const undeclared = (
   before: ValueDescriptor,
@@ -644,18 +673,24 @@ const undeclared = (
   if (before.kind === "union" || after.kind === "union") {
     const was = descriptorMembers(before);
     const now = descriptorMembers(after);
-    const siblings = fieldsOf(was);
     return was.flatMap((member) => {
       if (!declaresField(member)) {
         return [];
       }
       const read = bare(member);
-      const each = now
-        .filter((candidate) =>
-          assignable(asRead(bare(candidate), read, siblings), read)
-        )
-        .map((candidate) => undeclared(member, candidate, path));
-      if (each.some((found) => found.length === 0)) {
+      const each: Found[][] = [];
+      for (const candidate of now) {
+        if (assignable(asRead(bare(candidate), read, was), read)) {
+          const found = undeclared(member, candidate, path);
+          if (found.length === 0) {
+            return [];
+          }
+          each.push(found);
+        }
+      }
+      // Nothing of its kind answered any more: a later version answering
+      // it again answers what `after` didn't, a break of its own.
+      if (each.length === 0 && !now.some(({ kind }) => kind === member.kind)) {
         return [];
       }
       const [only] = each;

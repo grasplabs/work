@@ -780,6 +780,344 @@ const rows: readonly Row[] = [
     forth: ["list tool: runs another tool"],
     back: ["list tool: runs another tool"],
   },
+  {
+    // One level down from the overlapping objects above: a value whose
+    // `a` has `y` was read as the member that declares it.
+    name: "overlapping answer objects, the wider's nested format dropped",
+    a: answers({
+      anyOf: [
+        object({ a: object({ x: text() }, ["x"]) }, ["a"]),
+        object(
+          {
+            a: object({ x: text({ format: "date-time" }), y: text() }, [
+              "x",
+              "y",
+            ]),
+          },
+          ["a"]
+        ),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ a: object({ x: text() }, ["x"]) }, ["a"]),
+        object({ a: object({ x: text(), y: text() }, ["x", "y"]) }, ["a"]),
+      ],
+    }),
+    forth: ["list output.v.a.x: may no longer be in the format it promised"],
+    back: [],
+  },
+  {
+    name: "overlapping answer arrays, the wider items' format dropped",
+    a: answers({
+      anyOf: [
+        list(object({ x: text() }, ["x"])),
+        list(
+          object({ x: text({ format: "date-time" }), y: text() }, ["x", "y"])
+        ),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        list(object({ x: text() }, ["x"])),
+        list(object({ x: text(), y: text() }, ["x", "y"])),
+      ],
+    }),
+    forth: ["list output.v[].x: may no longer be in the format it promised"],
+    back: [],
+  },
+  {
+    name: "overlapping answer maps, the wider values' format dropped",
+    a: answers({
+      anyOf: [
+        map(object({ x: text() }, ["x"])),
+        map(
+          object({ x: text({ format: "date-time" }), y: text() }, ["x", "y"])
+        ),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        map(object({ x: text() }, ["x"])),
+        map(object({ x: text(), y: text() }, ["x", "y"])),
+      ],
+    }),
+    forth: ["list output.v{}.x: may no longer be in the format it promised"],
+    back: [],
+  },
+  {
+    name: "an answer's nested object given a field a sibling declares as another type",
+    a: answers({
+      anyOf: [
+        object({ a: object({}) }, ["a"]),
+        object({ a: object({ x: text(), n: number }, ["x", "n"]) }, ["a"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ a: object({ n: text() }, ["n"]) }, ["a"]),
+        object({ a: object({ x: text(), n: number }, ["x", "n"]) }, ["a"]),
+      ],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    // With the next row, three versions: this one serves, and so must
+    // the next step only if the whole does.
+    name: "an answer's nested object that two objects could have become",
+    a: answers({
+      anyOf: [
+        object({ a: object({ x: text(), n: text() }, ["x"]) }, ["a"]),
+        text(),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ a: object({ x: text(), m: text() }, ["x"]) }, ["a"]),
+        object({ a: object({ x: text(), n: text(), o: text() }, ["x"]) }, [
+          "a",
+        ]),
+        text(),
+      ],
+    }),
+    forth: [],
+    back: [
+      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v.a.o: isn't promised any more",
+    ],
+  },
+  {
+    name: "an answer's nested object given a field a sibling declares, after it could have become either",
+    a: answers({
+      anyOf: [
+        object({ a: object({ x: text(), m: text() }, ["x"]) }, ["a"]),
+        object({ a: object({ x: text(), n: text(), o: text() }, ["x"]) }, [
+          "a",
+        ]),
+        text(),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ a: object({ x: text(), m: text(), n: number }, ["x"]) }, [
+          "a",
+        ]),
+        object({ a: object({ x: text(), n: text(), o: text() }, ["x"]) }, [
+          "a",
+        ]),
+        text(),
+      ],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v.a.n: isn't promised any more"],
+  },
+  {
+    name: "a nullable input given another type",
+    a: takes({ type: ["string", "null"] }),
+    b: takes({ type: ["string", "number", "null"] }),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "a nullable answer of two types narrowed to one",
+    a: answers({ type: ["string", "number", "null"] }),
+    b: answers({ type: ["string", "null"] }),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a nullable answer of two types narrowed to null",
+    a: answers({ type: ["string", "number", "null"] }),
+    b: answers(nothing),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a nullable answer narrowed to null",
+    a: answers({ type: ["string", "null"] }),
+    b: answers(nothing),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a nullable answer's union narrowed to its object, given a field",
+    a: answers({ anyOf: [object({ x: text() }, ["x"]), text(), nothing] }),
+    b: answers({
+      anyOf: [object({ x: text(), z: text() }, ["x"]), nothing],
+    }),
+    forth: [],
+    back: [
+      "list output.v: may answer what it didn't",
+      "list output.v.z: isn't promised any more",
+    ],
+  },
+  {
+    name: "an answer's field that a map beside its object reads as another type",
+    a: answers({
+      anyOf: [
+        object({ k: object({}) }, ["k"]),
+        map(object({ n: number }, ["n"])),
+      ],
+    }),
+    b: answers(object({ k: object({ n: text() }, ["n"]) }, ["k"])),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "an answer's map value that an object beside its map reads as another type",
+    a: answers({
+      anyOf: [map(object({})), object({ f: object({ n: number }, ["n"]) })],
+    }),
+    b: answers(map(object({ n: text() }, ["n"]))),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "an answer's field that a union beside its object reads as another type",
+    a: answers({
+      anyOf: [
+        object({ k: object({ m: object({}) }, ["m"]) }, ["k"]),
+        object(
+          {
+            k: {
+              anyOf: [
+                object({ m: object({ n: number }, ["n"]) }, ["m"]),
+                text(),
+              ],
+            },
+          },
+          ["k"]
+        ),
+      ],
+    }),
+    b: answers(
+      object({ k: object({ m: object({ n: text() }, ["n"]) }, ["m"]) }, ["k"])
+    ),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "an answer's union narrowed to a member of another kind",
+    a: answers({ anyOf: [object({ x: text() }, ["x"]), text()] }),
+    b: answers(text()),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "any JSON taken where a string was",
+    a: takes(text()),
+    b: takes({}),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "any JSON answered where a string was",
+    a: answers(text()),
+    b: answers({}),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input's pattern changed",
+    a: takes(text({ pattern: "^a" })),
+    b: takes(text({ pattern: "^b" })),
+    forth: ["list input.v: must match a pattern it didn't have to"],
+    back: ["list input.v: must match a pattern it didn't have to"],
+  },
+  {
+    name: "an answer's format changed",
+    a: answers(text({ format: "date" })),
+    b: answers(text({ format: "date-time" })),
+    forth: ["list output.v: may no longer be in the format it promised"],
+    back: ["list output.v: may no longer be in the format it promised"],
+  },
+  {
+    name: "two objects of an input's union merged into one",
+    a: takes({
+      anyOf: [object({ x: text() }, ["x"]), object({ y: text() }, ["y"])],
+    }),
+    b: takes(object({ x: text(), y: text() })),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    // Back, it serves every reader, but neither object declares both
+    // fields the one before did: the rule can't pair them, so it breaks.
+    name: "two objects of an answer's union merged into one",
+    a: answers({
+      anyOf: [object({ x: text() }, ["x"]), object({ y: text() }, ["y"])],
+    }),
+    b: answers(object({ x: text(), y: text() })),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [
+      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an input enum taken as any string",
+    a: takes({ enum: ["a", "b"] }),
+    b: takes(text()),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an answer's string answered as an enum",
+    a: answers(text()),
+    b: answers({ enum: ["a", "b"] }),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "an input constant taken as an enum",
+    a: takes({ type: "string", const: "a" }),
+    b: takes({ enum: ["a", "b"] }),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    // Forth, the enum's values match the pattern, but no pattern is
+    // proved to hold of an enum: the annoying side, on purpose.
+    name: "an input enum taken as a string with a pattern",
+    a: takes({ enum: ["a", "b"] }),
+    b: takes(text({ pattern: "^[ab]$" })),
+    forth: ["list input.v: must match a pattern it didn't have to"],
+    back: [
+      "list input.v: takes less than it did",
+      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an answer's string with a pattern answered as an enum",
+    a: answers(text({ pattern: "^[ab]$" })),
+    b: answers({ enum: ["a", "b"] }),
+    forth: ["list output.v: may no longer match the pattern it promised"],
+    back: [
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an answer's minimum lowered",
+    a: answers({ type: "integer", minimum: 1 }),
+    b: answers({ type: "integer", minimum: 0 }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an answer's fewest items lowered",
+    a: answers(list(text(), { minItems: 1 })),
+    b: answers(list(text())),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input's most items lowered",
+    a: takes(list(text(), { maxItems: 20 })),
+    b: takes(list(text(), { maxItems: 10 })),
+    forth: ["list input.v: takes less than it did"],
+    back: [],
+  },
 ];
 
 describe(contractBreaks, () => {
@@ -853,6 +1191,9 @@ describe(contractBreaks, () => {
       list(text(), { maxItems: -1 }),
       list({ anyOf: [number, nothing], minimum: 1 }),
       map({ anyOf: [number, nothing], minimum: 1 }),
+      // Not unseen, but a type named twice is a member twice: each one a
+      // place to compare again.
+      { type: ["string", "string"] },
     ];
     for (const v of unseen) {
       expect(readable(object({ v }, ["v"]))).toBeTruthy();
@@ -863,6 +1204,43 @@ describe(contractBreaks, () => {
         "list output: can't be read, so nothing of it can be proved",
       ]);
     }
+  });
+
+  test("a schema whose members repeat at every depth is compared at once", () => {
+    // Eight of one member, at every level: each a candidate for each other
+    // at every depth, were they compared one by one.
+    const repeated = (leaf: Schema, levels = 4): Schema => {
+      let schema = leaf;
+      for (let level = 0; level < levels; level += 1) {
+        const inner = schema;
+        schema = {
+          anyOf: Array.from({ length: 8 }, () => object({ a: inner }, ["a"])),
+        };
+      }
+      return schema;
+    };
+    expect(
+      breaks(takes(repeated(text())), takes(repeated(text({ pattern: "^a" }))))
+    ).toStrictEqual([
+      "list input.v.a.a.a.a: must match a pattern it didn't have to",
+    ]);
+    expect(
+      breaks(
+        // An object at the leaf: three levels, within what a binding reads.
+        answers(repeated(object({ x: text(), n: text() }, ["x"]), 3)),
+        answers(repeated(object({ x: text() }, ["x"]), 3))
+      )
+    ).toStrictEqual(["list output.v.a.a.a.n: isn't promised any more"]);
+    let typed: Schema = text();
+    for (let level = 0; level < 4; level += 1) {
+      typed = {
+        ...object({ a: typed }, ["a"]),
+        type: Array.from({ length: 8 }, () => "object"),
+      };
+    }
+    expect(breaks(takes(typed), takes(typed))).toStrictEqual([
+      "list input: can't be read, so nothing of it can be proved",
+    ]);
   });
 
   test("a schema is compared as it was read, however its object answers again", () => {
