@@ -9,7 +9,7 @@ Each App has a store of its own. Its definition declares its tables and who may 
 
 ## Tables and fields
 
-A table is a set of fields, each typed with `v`. Every record also has the fields Grasp keeps for it: `_id`, `_ownerId` (who inserted it), `_createdAt`, `_updatedAt` and `_rev` (its revision).
+A table is a set of fields, each typed with `v`. Every record also has the fields Grasp keeps for it: `_id`, `_ownerId` (who inserted it), `_createdAt` and `_updatedAt`. (`_rev` is reserved internally by Grasp, so no table may declare a field named `_rev`, and it is not returned on records.)
 
 Tables live in the App's definition. Grasp adds and changes them with its definition tools: `addTable` adds a table, `addField` a field, `changeField` gives a field another type, `renameField` renames one and `renameTable` a table (their IDs stay, so their records, values, indexes and rules follow them) and `addIndex` adds an index or the table's search index. A field's type is written as code writes it, such as `v.string().max(200)`. Each change answers what it does to the records the App already holds: a field they lack, for instance, takes a default or an answer to fill it in.
 
@@ -214,7 +214,7 @@ export const editTask = mutation({
 
 Grasp applies most changes to the schema on its own as a version is published: a new table, a new optional or defaulted field, a field widened so every value it holds still fits, a renamed table or field (by its ID, so its records and values follow), and changed access, row rules and indexes. A table or field the definition removes is kept in the store with its values, so a later version that brings it back finds them. A field records may lack that the version requires takes its default, or an answer: a value given with the change, filled into each record that lacks it. A field narrowed or given another type needs a migration, and so does a required field with neither; publishing without one is refused with `migration.required`, naming each table.
 
-A migration is the default export of one file in `server/migrations/`, `server/migrations/<name>.ts`, never in a folder. It transforms one table's records from the schema the store holds (`fromSchema`, the hash of the published version's schema) to the version's own (`toSchema`; a save whose migration names another tells you the hash to set), one record at a time, with nothing else to reach: its handler takes the record's fields as `input` declares them and returns exactly the fields `output` declares, the table's own, and Grasp keeps each record's managed fields itself. Its `fixtures` are records it runs on as the version is sealed, before it touches the store: at least one, each with the fields it should give (`expect`) when you say. A migration whose fixture fails runs on no records, and its version can't be published.
+A migration is the default export of one file in `server/migrations/`, `server/migrations/<name>.ts`, never in a folder. It transforms one table's records from the schema the store holds (`fromSchema`, the 64-character lower-case hexadecimal SHA-256 hash of the published version's schema) to the version's own (`toSchema`, a different 64-character lower-case hexadecimal SHA-256 hash; a save whose migration names another valid 64-character hex hash tells you the hash to set), one record at a time, with nothing else to reach: its handler takes the record's fields as `input` declares them and returns exactly the fields `output` declares, the table's own, and Grasp keeps each record's managed fields itself. Its `fixtures` are records it runs on as the version is sealed, before it touches the store: at least one, each with the fields it should give (`expect`) when you say. A migration whose fixture fails runs on no records, and its version can't be published.
 
 ```ts server/migrations/hours-from-text.ts
 import { defineMigration, v } from "@grasp-os/sdk";
@@ -229,8 +229,9 @@ const fields = {
 export default defineMigration({
   name: "hours-from-text",
   table: "tasks",
-  fromSchema: "<the published version's schema hash>",
-  toSchema: "<this version's schema hash>",
+  // Replace these placeholders with the two differing 64-char lower-case hex SHA-256 hashes.
+  fromSchema: "<published-version-64-char-hex-sha256>",
+  toSchema: "<this-version-64-char-hex-sha256>",
   input: v.object({ ...fields, hours: v.string() }),
   output: v.object({ ...fields, hours: v.number().min(0).default(0) }),
   fixtures: [

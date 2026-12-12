@@ -49,7 +49,7 @@ export default defineSchema({
 });
 ```
 
-`appMembers` is everyone with a role in the App, its builders included, so they all read and write tasks here. Grasp adds the fields every record has: `_id`, `_ownerId`, `_createdAt`, `_updatedAt` and `_rev`. [Data](/guides/data) covers tables, indexes and access in full.
+`appMembers` is everyone with a role in the App, its builders included, so they all read and write tasks here. Grasp adds the fields every record has: `_id`, `_ownerId`, `_createdAt` and `_updatedAt` (`_rev` is reserved internally and not returned on records). [Data](/guides/data) covers tables, indexes and access in full.
 
 ## The config
 

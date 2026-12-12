@@ -64,8 +64,9 @@ import type { RunEventDelivery } from "./workflows/run-events.ts";
 //   own `send` grant on the workflow, for the person the call acts for,
 //   with their role in the App and the release not revoked
 //   (`appSendHoldsSql`). Each is read as the sent event is staged
-//   (anything that doesn't hold is `permission.unavailable`, never saying
-//   which, and fails the mutation), and again as it is delivered, with
+//   (anything that doesn't hold rejects `ctx.sendEvent` with
+//   `permission.unavailable`, never saying which, which the mutation
+//   handler may catch), and again as it is delivered, with
 //   the run's own binding authority (`admitRunEvent`): a commit's success
 //   is its local commit, never the run taking the event.
 // - A run of another person's. The App is the sender, for the person the

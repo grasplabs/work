@@ -91,7 +91,7 @@ A mutation reaches past the App's data only once it commits. Each of these is st
 
 - `await ctx.workflows.<alias>.start(args)` starts one of the App's workflows (see [Workflows](/guides/workflows)).
 - `await ctx.sendEvent(workflows.<alias>.events.<name>, { runId, data })` sends a run of one of the App's workflows one of its events, `workflows` imported from `@server/_generated/api`. Grasp checks the run, the data and the App's grant to send as the handler calls it, and rejects when one doesn't hold (`permission.not_allowed`, `permission.unavailable`, `contract.invalid_args`): catch it to commit the rest without the event. It resolves once staged; whether the run takes the event is decided as it is delivered.
-- `await ctx.notifyPeople(to, { title, body })` tells a person or a team (`to`, their ID) about what the mutation did, in their Grasp notifications, which open the App: only members who can open it are told, at most 50 people a send and 200 notifications an App an hour, a title of 120 characters and a body of 1000. A title or body past its limit rejects as it is staged (`permission.invalid_args`); the hourly limit is decided as it is sent, and one past it is dropped. An action tells people the same way, at once.
+- `await ctx.notifyPeople(to, { title, body })` tells a person or a team (`to`, their ID) about what the mutation did, in their Grasp notifications, which open the App: only members who can open it are told, at most 50 people a send and 200 notifications an App an hour, a title of 120 characters and a body of 1000. A title or body past its limit rejects as it is staged (`permission.invalid_args`); the hourly limit is decided as it is sent, and one past it is dropped. An action tells people the same way, at once (rejecting with `permission.limit_reached` past the hourly limit).
 
 A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. It commits once whatever happens: a retry of a mutation that committed answers what it answered then, and of two runs of one call that both reach their commit, only the first commits. Inside a mutation, `Date.now()` and `new Date()` give the time the call's attempt started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of that attempt. A retry is a new attempt, with a time and values of its own. A library that keeps state of its own, such as a pool of random values it drew earlier, can give a different result in another run. Queries and actions use the real clock and randomness. A record's `_createdAt` and `_updatedAt` aren't that fixed time: they are when the run that commits staged the write, so records keep the order they were committed in.
 
@@ -125,6 +125,8 @@ export const addAll = action({
 
 An action isn't atomic: each mutation it runs commits on its own. When a change depends on what you read, read and write in one mutation instead.
 
+Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
+
 ### Streaming actions
 
 An action that declares `stream` reports its progress as it runs: each `await ctx.emit(progress)` publishes a snapshot, checked against `stream`, for the Page that runs it. A Page may skip a snapshot it hasn't shown yet for a newer one, so emit the whole state (the count so far, the text so far), never a change, and keep what must not be lost in a mutation.
@@ -151,7 +153,7 @@ export const addMany = action({
 });
 ```
 
-A Page follows it with `useStream`: `run(args)` starts it and resolves with its result, and the view is `idle` before its first run, `running` (or `recovering` while its connection is restored) with the latest `progress`, then `completed` with its `output`, `failed` with its `error`, or `cancelled`. `cancel()` stops it, and a run no Page follows any longer, as when the person leaves the Page, is cancelled too. Another function can't run a streaming action: its progress would have no one to go to.
+A Page follows it with `useStream`: `run(args)` starts it and resolves with its result (rejecting on failure or cancellation), and the view is `idle` before its first run, `running` (or `recovering` while its connection is restored) with the latest `progress`, then `completed` with its `output`, `failed` with its `error`, or `cancelled`. `cancel()` stops it, and a run no Page follows any longer, as when the person leaves the Page, is cancelled too. Another function can't run a streaming action: its progress would have no one to go to.
 
 ```tsx src/routes/batch.tsx
 import { Button } from "@grasp-os/app-kit/components/button";
@@ -166,7 +168,10 @@ const Batch = () => {
   const active = adding.status === "running" || adding.status === "recovering";
   return (
     <main className="flex flex-col gap-4 p-6">
-      <Button disabled={active} onClick={() => void adding.run({ titles })}>
+      <Button
+        disabled={active}
+        onClick={() => void adding.run({ titles }).catch(() => undefined)}
+      >
         Add {titles.length} tasks
       </Button>
       {adding.status !== "idle" && (
@@ -185,8 +190,6 @@ const Batch = () => {
 
 export const Route = createFileRoute("/batch")({ component: Batch });
 ```
-
-Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
 
 ## A connection's tools, from a chat
 
