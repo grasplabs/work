@@ -140,8 +140,9 @@ const started: string[] = [];
 /**
  * The sources step, showing `given`, with `connected` the connections core
  * lists and `offered` the catalog, which connect answers once `answered`
- * settles; at `at`; what core is asked to keep. `live`, the step shows what
- * core kept once it is read again; else it keeps showing `given`'s choices.
+ * settles, its first `failing` reads refused; at `at`; what core is asked to
+ * keep. `live`, the step shows what core kept once it is read again; else it
+ * keeps showing `given`'s choices.
  */
 const shown = async (
   given: SetupData = data,
@@ -150,12 +151,14 @@ const shown = async (
     live = false,
     offered = [],
     answered = Promise.resolve(),
+    failing = 0,
     at = "/",
   }: {
     connected?: ListedConnection[];
     live?: boolean;
     offered?: OfferedCatalog["entries"];
     answered?: Promise<unknown>;
+    failing?: number;
     at?: string;
   } = {}
 ): Promise<SetupChoicesInput[]> => {
@@ -176,6 +179,7 @@ const shown = async (
   i18n.loadAndActivate({ locale: "en", messages: {} });
   const kept: SetupChoicesInput[] = [];
   held.choices = given.choices;
+  let refusing = failing;
   const core = {
     withSession: async <T,>(
       action: (session: {
@@ -208,6 +212,10 @@ const shown = async (
         connections: {
           catalog: async () => {
             await answered;
+            if (refusing > 0) {
+              refusing -= 1;
+              throw new Error("Connect can't list its catalog");
+            }
             return { entries: offered };
           },
           list: async () => {
@@ -596,16 +604,59 @@ describe("a place Grasp connects here, on the sources step", () => {
     });
   });
 
-  it("says a sign-in that came back unfinished didn't connect, and draws nothing connected", async () => {
+  it("says a sign-in that came back unfinished didn't connect, draws nothing connected, and lets an app picked under Something else go", async () => {
+    // As the sign-ins left them: Notion noted, Linear asked for, each as its sign-in started.
     const kept = await shown(
-      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
-      { offered: catalog, at: "/?connectionError=connection.provider_refused" }
+      {
+        ...data,
+        choices: { sources: ["notion"], sourcesWanted: ["Linear"], hr: null },
+      },
+      {
+        live: true,
+        offered: catalog,
+        at: "/?connectionError=connection.provider_refused",
+      }
     );
+    const before = { notion: heardOf("Notion"), linear: heardOf("Linear") };
+    await pressPlace("Linear");
     expect({
       said: document.body.textContent?.includes("The app didn't connect"),
-      heard: heardOf("Notion"),
+      before,
+      linear: heardOf("Linear"),
       kept,
-    }).toStrictEqual({ said: true, heard: ["Notion"], kept: [] });
+    }).toStrictEqual({
+      said: true,
+      before: { notion: ["Notion"], linear: ["Linear"] },
+      linear: [],
+      kept: [{ sources: ["notion"], sourcesWanted: [], hr: null }],
+    });
+  });
+
+  it("is read again when the person tries again after connect couldn't answer, and only then answers a press", async () => {
+    const kept = await shown(
+      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
+      { live: true, offered: catalog, failing: 1 }
+    );
+    await pressPlace("Notion");
+    await pressPlace("Something else");
+    const failed = {
+      dialog: dialogOpen(),
+      search: document.querySelector('[role="option"]') !== null,
+      kept: [...kept],
+    };
+    await pressButton("Try again");
+    await pressPlace("Notion");
+    expect({
+      failed,
+      opened: dialogOpen(),
+      title: document
+        .querySelector('[role="dialog"]')
+        ?.textContent?.includes("Notion"),
+    }).toStrictEqual({
+      failed: { dialog: false, search: false, kept: [] },
+      opened: true,
+      title: true,
+    });
   });
 
   it("says it is connected once connect lists it, as an app asked for by name", async () => {

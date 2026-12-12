@@ -10,16 +10,17 @@ import {
 } from "@grasp-os/ui/components/item";
 import { FileIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { MessageDescriptor } from "@lingui/core";
+import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { canConnect, ConnectDialog } from "../connections/connect-dialog.tsx";
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
+import type { CoreConnection } from "../core-connection.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
@@ -109,48 +110,71 @@ export const useSaveChoices = () => {
   return { save, busy, failure };
 };
 
+/** Reads the integrations Grasp offers here into `shown`, or why it can't into `failed`, unless `signal` stops it first. */
+const readIntegrations = async (
+  core: CoreConnection,
+  i18n: I18n,
+  signal: AbortSignal,
+  shown: (integrations: Integration[]) => void,
+  failed: (failure?: string) => void
+): Promise<void> => {
+  const loaded = await loadFromCore(
+    core,
+    async (session) =>
+      await Promise.all([
+        session.connections.catalog(),
+        session.connections.list(),
+      ]),
+    signal
+  );
+  if (signal.aborted) {
+    return;
+  }
+  if (loaded.state === "ready") {
+    const [catalog, connections] = loaded.data;
+    shown(integrationsOf(catalog.entries, connections));
+    failed();
+  } else {
+    failed(notLoadedText(loaded, i18n));
+  }
+};
+
 /**
  * The integrations Grasp offers here, with what is connected, as connect lists them: null until
- * connect has answered, and while it can't (then `failure` says why; the page read anew reads them
- * again).
+ * connect has answered, and while it can't (then `failure` says why, and `retry` reads them again).
  */
 export const useIntegrations = (): {
   integrations: Integration[] | null;
   failure: string | undefined;
+  retry: () => Promise<void>;
 } => {
   const core = useCore();
   const { i18n } = useLingui();
   const [integrations, setIntegrations] = useState<Integration[] | null>(null);
   const [failure, setFailure] = useState<string>();
+  // The read under way: a newer one, or the page leaving, stops it.
+  const reading = useRef<AbortController | null>(null);
+  const read = async (): Promise<void> => {
+    reading.current?.abort();
+    const left = new AbortController();
+    reading.current = left;
+    await readIntegrations(
+      core,
+      i18n,
+      left.signal,
+      setIntegrations,
+      setFailure
+    );
+  };
   useEffect(() => {
     const left = new AbortController();
-    const read = async (): Promise<void> => {
-      const loaded = await loadFromCore(
-        core,
-        async (session) =>
-          await Promise.all([
-            session.connections.catalog(),
-            session.connections.list(),
-          ]),
-        left.signal
-      );
-      if (left.signal.aborted) {
-        return;
-      }
-      if (loaded.state === "ready") {
-        const [catalog, connections] = loaded.data;
-        setIntegrations(integrationsOf(catalog.entries, connections));
-        setFailure(undefined);
-      } else {
-        setFailure(notLoadedText(loaded, i18n));
-      }
-    };
-    void read();
+    reading.current = left;
+    void readIntegrations(core, i18n, left.signal, setIntegrations, setFailure);
     return () => {
-      left.abort();
+      reading.current?.abort();
     };
   }, [core, i18n]);
-  return { integrations, failure };
+  return { integrations, failure, retry: read };
 };
 
 /** Where the setup goes back to once a connection's sign-in is done. */
@@ -191,7 +215,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   // An app's sign-in that came back without connecting: said over the step, with the way on.
   const returned = useConnectionReturn();
   const [returnClosed, setReturnClosed] = useState(false);
-  const { integrations, failure: notRead } = useIntegrations();
+  const { integrations, failure: notRead, retry } = useIntegrations();
   // The app whose sign-in is open, and what is kept of the choice once that sign-in starts.
   const [connecting, setConnecting] = useState<{
     integration: Integration;
@@ -435,24 +459,14 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
                 status={state === null ? undefined : "complete"}
                 statusText={state ?? undefined}
                 key={name}
-                // One that connects opens its sign-in; any other not connected, pressed again, is no
-                // longer asked for.
+                // Not connected, pressed again, it is no longer asked for: one whose sign-in came back
+                // unfinished too, which is picked again under "Something else" to try again.
                 {...(connected
                   ? {}
                   : {
                       onClick: () => {
-                        if (integrations === null) {
-                          return;
-                        }
-                        if (toConnect === undefined) {
+                        if (integrations !== null) {
                           void toggleAsked(name);
-                        } else {
-                          setConnecting({
-                            integration: toConnect,
-                            onLeaving: async () => {
-                              // Asked for already.
-                            },
-                          });
                         }
                       },
                     })}
@@ -468,7 +482,10 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           <Item
             size="sm"
             onClick={() => {
-              setSearching(true);
+              // Nothing to search before connect has said what it offers.
+              if (integrations !== null) {
+                setSearching(true);
+              }
             }}
             variant="outline"
           >
@@ -481,7 +498,9 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           </Item>
         </ItemGrid>
         <TopError>{failure}</TopError>
-        <TopError>{notRead ?? null}</TopError>
+        <TopError action={{ label: t`Try again`, run: retry }}>
+          {notRead ?? null}
+        </TopError>
       </div>
       <ConnectorSearch
         integrations={integrations ?? []}

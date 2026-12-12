@@ -332,12 +332,22 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
     const scrolled = await page.evaluate(() => {
       const shown = document.querySelector('ul[aria-label="People"]');
       const whole = document.scrollingElement;
+      // The frame's own room, between its header and its foot.
+      const room = document.querySelector("main")?.parentElement;
       return {
         listScrolls: shown !== null && shown.scrollHeight > shown.clientHeight,
         pageScrolls: whole !== null && whole.scrollHeight > whole.clientHeight,
+        roomScrolls:
+          room !== null &&
+          room !== undefined &&
+          room.scrollHeight > room.clientHeight,
       };
     });
-    expect(scrolled).toStrictEqual({ listScrolls: true, pageScrolls: false });
+    expect(scrolled).toStrictEqual({
+      listScrolls: true,
+      pageScrolls: false,
+      roomScrolls: false,
+    });
     await expect(
       page.getByRole("heading", { name: "Choose who to interview" })
     ).toBeInViewport();
