@@ -320,8 +320,12 @@ const takeLease = async (
 
 /**
  * Lets go of `lease`, taken on `row`, only while it is still the one
- * held: never one taken over since by another call, once this one's ran
- * out, nor one on a credential written since.
+ * held at `row`'s generation: never one another call took over once this
+ * one's ran out, which ends later, nor one on a credential written since,
+ * whose renewal, login, sign-in again or new key moved the generation on.
+ * By generation, not the sealed value: a reseal under a new vault key
+ * (`resealBatch`) keeps the generation and the lease, and a call whose
+ * write lost to it must still let go, so the next takes the lease at once.
  */
 const releaseLease = async (
   db: D1Database,
@@ -331,7 +335,7 @@ const releaseLease = async (
   await drizzle(db)
     .update(connectionTokens)
     .set({ refreshUntil: null })
-    .where(and(asRead(row), eq(connectionTokens.refreshUntil, lease)));
+    .where(and(unchanged(row), eq(connectionTokens.refreshUntil, lease)));
 };
 
 /** Why a connection's tokens are no use any more (`markDead`). */
