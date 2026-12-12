@@ -310,6 +310,51 @@ describe(
       });
     });
 
+    it("refuses a builder with no role in a kept workflow who changes its declared contract in the draft, naming nothing of the workflow", async () => {
+      const [admin, owner, author] = await Promise.all([
+        signedIn("admin"),
+        signedIn("builder"),
+        signedIn("builder"),
+      ]);
+      const events = await jobEventsContract(admin);
+      const first = await declaredWorkflow(owner, events);
+      const { id: app } = await owner.api.apps.create({ name: "Requests" });
+      await owner.api.apps.members.add(app, {
+        type: "person",
+        id: author.userId,
+        role: "builder",
+      });
+      const { version: live } = await publishApp(
+        owner.api,
+        app,
+        boundIn(requestsApp("review", jobEventsDeclared), { review: first })
+      );
+      const { name } = await owner.api.workflowResources.get(first);
+
+      const refusal: unknown = await publishApp(
+        author.api,
+        app,
+        boundIn(
+          requestsApp("review", {
+            ...jobEventsDeclared,
+            listens: { ...jobEventsDeclared.listens, probed: ["jobEvents"] },
+          }),
+          { review: first }
+        )
+      ).catch((error: unknown) => error);
+      const { currentVersion } = await owner.api.apps.get(app);
+
+      expect({
+        refused: refusalCode(refusal),
+        named: `${String(refusal)} ${JSON.stringify(refusal)}`.includes(name),
+        currentVersion,
+      }).toStrictEqual({
+        refused: "workflow.app_version_binding_unavailable",
+        named: false,
+        currentVersion: live,
+      });
+    });
+
     it("refuses an older version restored and published that declares what the workflow it binds no longer has live", async () => {
       const [admin, builder] = await Promise.all([
         signedIn("admin"),

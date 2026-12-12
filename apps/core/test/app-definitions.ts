@@ -284,7 +284,7 @@ export const sourceParts = (
   definition: AppDefinition | undefined;
 } =>
   defined in source
-    ? { files: ownFiles(source.files), definition: source.definition }
+    ? { files: writtenFiles(source.files), definition: source.definition }
     : { files: source, definition: undefined };
 
 /**
@@ -346,9 +346,8 @@ export const writeApp = async (
     // The define was the write after the revision read.
     revision += 1;
   }
-  const written = writtenFiles(files);
-  if (Object.keys(written).length > 0) {
-    ({ revision } = await api.drafts.write(subject, revision, written));
+  if (Object.keys(files).length > 0) {
+    ({ revision } = await api.drafts.write(subject, revision, { ...files }));
   }
   return revision;
 };
@@ -430,12 +429,7 @@ export const definedWith = (
  * writes with `writeFile`, which refuses it.
  */
 export const withoutDefinition = (app: TestApp): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(ownFiles(app.files)).filter(
-      ([path]) =>
-        path !== generatedFiles.config && path !== generatedFiles.schema
-    )
-  );
+  writtenFiles(app.files);
 
 /** `app` with its table `table` declared sensitive. */
 export const withSensitive = (app: TestApp, table: string): TestApp =>

@@ -36,8 +36,11 @@ export const writeDraft = async (
   // Never what Grasp generates (its config, schema and
   // `server/_generated/`), which a write refuses: the agent writes its own
   // files only.
-  const { revision } = await api.drafts.get(subject);
-  await api.drafts.write(subject, revision, writtenFiles(files));
+  const written = writtenFiles(files);
+  if (Object.keys(written).length > 0) {
+    const { revision } = await api.drafts.get(subject);
+    await api.drafts.write(subject, revision, written);
+  }
   const now = Date.now();
   // Named for the chat, as the agent's checkpoints are.
   await executeInObject("AppPreview", app, [

@@ -628,6 +628,9 @@ export class DraftStore {
       if (landed !== undefined) {
         return landed;
       }
+      if (row.base !== onto) {
+        throw conflict();
+      }
       const next = row.head + 1;
       this.#keep({
         live,

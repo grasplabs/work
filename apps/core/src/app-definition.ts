@@ -667,7 +667,7 @@ const setDefinitionOp = z.object({ op: z.literal("setDefinition") });
  * the declaration starts with it quoted.
  */
 const declaredPermission =
-  /^\s*permission\.(?<kind>[A-Za-z]+)\s*\(\s*(?:["'`](?<alias>[\w-]{1,64})["'`])?/u;
+  /^\s*permission\.(?<kind>ai|brain|connection|files|grasp|links|workflow)\s*\(\s*(?:["'`](?<alias>[\w-]{1,64})["'`])?/u;
 
 /**
  * What an audit names of the permission an `addPermission` declares: its

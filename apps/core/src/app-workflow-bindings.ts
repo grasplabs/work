@@ -424,22 +424,25 @@ export const versionBindingChanges = async (
   app: Pick<App, "id" | "name">,
   release: Pick<Release, "app" | "workflows">
 ): Promise<BindingSwitch> => {
-  const active: HeldBinding[] = await drizzle(env.DB)
-    .select({
-      id: appWorkflowBindings.id,
-      alias: appWorkflowBindings.alias,
-      workflowId: appWorkflowBindings.workflowResourceId,
-      version: appWorkflowBindings.workflowResourceVersion,
-    })
-    .from(appWorkflowBindings)
-    .where(
-      and(
-        eq(appWorkflowBindings.appId, app.id),
-        eq(appWorkflowBindings.status, "active")
-      )
-    );
+  const active: (HeldBinding & { readonly contract: string | null })[] =
+    await drizzle(env.DB)
+      .select({
+        id: appWorkflowBindings.id,
+        alias: appWorkflowBindings.alias,
+        workflowId: appWorkflowBindings.workflowResourceId,
+        version: appWorkflowBindings.workflowResourceVersion,
+        contract: appWorkflowBindings.contract,
+      })
+      .from(appWorkflowBindings)
+      .where(
+        and(
+          eq(appWorkflowBindings.appId, app.id),
+          eq(appWorkflowBindings.status, "active")
+        )
+      );
   const changes: BindingChange[] = [];
   const kept: BindingSwitch["kept"][number][] = [];
+  const authorize = new Set<string>();
   const bound: {
     alias: string;
     workflowId: string;
@@ -458,7 +461,11 @@ export const versionBindingChanges = async (
     const held = active.find((binding) => binding.alias === alias);
     if (held?.workflowId === workflowId) {
       kept.push({ id: held.id, contract });
+      if (held.contract !== contract) {
+        authorize.add(workflowId);
+      }
     } else {
+      authorize.add(workflowId);
       changes.push({
         alias,
         workflowId,
@@ -469,10 +476,9 @@ export const versionBindingChanges = async (
     }
   }
   // Before any contract is read, so whoever may not bind a workflow learns
-  // nothing of it, its name included.
-  for (const workflowId of new Set(
-    changes.map((change) => change.workflowId)
-  )) {
+  // nothing of it, its name included — including when a kept binding's
+  // declared contract changed.
+  for (const workflowId of authorize) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
     await requireMayBind(env, by, workflowId);
   }
