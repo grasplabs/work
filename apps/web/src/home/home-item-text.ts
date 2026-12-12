@@ -206,10 +206,12 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
       return {
         title: t`Approve ${name}?`,
         context: connectionOf(action),
+        // Never to its chat: one of the person's Home brief is shown
+        // nowhere, and the card holds everything to decide it by.
         target:
-          context.type === "chat"
-            ? { kind: "chat", chat: context.chatId }
-            : { kind: "app", app: context.appId },
+          context.type === "app"
+            ? { kind: "app", app: context.appId }
+            : undefined,
       };
     }
     case "heldStart": {
@@ -305,6 +307,14 @@ export const itemText = (
           kind: "integration",
           integration: integrationKey(integration.source, integration.id),
         },
+      };
+    }
+    case "briefNotice": {
+      const { card } = subject;
+      return {
+        title: card.title,
+        context: card.source.name,
+        target: undefined,
       };
     }
     case "decision": {

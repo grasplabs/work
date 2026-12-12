@@ -1,42 +1,29 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
   ItemContent,
-  ItemDescription,
-  ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
-import { formatAge } from "../format.ts";
-import { useMinute } from "../use-minute.ts";
-import { CollapsibleSection } from "./collapsible-section.tsx";
+import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
-import { cardStyles } from "./home-card-styles.ts";
 import type { HomeItem } from "./home-items.ts";
+import { listStyles } from "./home-list-styles.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
-// Home's list of what waits on the person: a row each, the most urgent
-// first, its source's mark (a check once settled this visit), what to do
-// and what it is about, and how long it has waited. A row leads to its
-// card (`?item=`). Past the first few, the rest fold under Show all.
+// Home's list of what waits on the person: a row each, in the cards'
+// order and with their titles, its source's mark on a tile (a check once
+// settled this visit) and what to do, nothing more. A row leads to its
+// card (`?item=`), which comes into view with a ring; the row of the card
+// looked at stands out, and a row shows its chevron only under the pointer
+// or with focus. Past the first few, the rest fold under Show all.
 
 /** Rows the list shows before Show all. */
 export const SHOWN_ROWS = 6;
-
-/** How long ago something came in, short, with the long words for a screen reader. */
-export const HomeAge = ({ at }: { at: string }) => {
-  const now = useMinute();
-  const { short, long } = formatAge(at, now);
-  return (
-    <time aria-label={long} dateTime={at}>
-      {short}
-    </time>
-  );
-};
 
 /** A row of the list. */
 export interface HomeRow {
@@ -47,18 +34,35 @@ export interface HomeRow {
 
 const HomeListRow = ({
   row: { item, settled },
-  chosen,
+  selected,
+  onPick,
+  step,
 }: {
   row: HomeRow;
-  chosen: boolean;
-}) => {
-  const { t } = useLingui();
-  return (
-    <Item active={chosen} asChild size="sm">
-      <Link replace search={{ item: item.id }} to="/inbox">
+  selected: boolean;
+  onPick: (id: string) => void;
+  step: number | undefined;
+}) => (
+  <li
+    {...stylex.props(
+      stylex.defaultMarker(),
+      step !== undefined && arrival.row(step)
+    )}
+  >
+    <Item active={selected} asChild showChevron={false} size="sm">
+      <Link
+        onClick={() => {
+          onPick(item.id);
+        }}
+        replace
+        search={{ item: item.id }}
+        to="/inbox"
+      >
         <ItemMedia>
           {settled ? (
-            <CompletionCheckmark label={t`Done`} />
+            <span {...stylex.props(listStyles.tick)}>
+              <CompletionCheckmark />
+            </span>
           ) : (
             <HomeSourceBadge source={item.source} />
           )}
@@ -66,60 +70,66 @@ const HomeListRow = ({
         <ItemContent>
           <ItemTitle>
             <span
-              {...stylex.props(cardStyles.title, settled && cardStyles.struck)}
+              {...stylex.props(
+                listStyles.rowTitle,
+                selected && listStyles.rowChosen,
+                settled && listStyles.struck
+              )}
             >
               {item.title}
             </span>
           </ItemTitle>
-          <ItemDescription>
-            <span>{item.context}</span> · <HomeAge at={item.at} />
-            {item.urgent ? (
-              <>
-                {" "}
-                <Badge size="sm" variant="warning">
-                  {t({
-                    message: "Blocks work",
-                    context: "inbox: something waits on this item",
-                  })}
-                </Badge>
-              </>
-            ) : null}
-          </ItemDescription>
         </ItemContent>
+        <span aria-hidden="true" {...stylex.props(listStyles.rowChevron)}>
+          <Icon icon={ChevronRightIcon} />
+        </span>
       </Link>
     </Item>
-  );
-};
+  </li>
+);
 
 /** The list of what waits; past `SHOWN_ROWS`, the rest unfold while `all`. */
 export const HomeList = ({
   rows,
-  chosen,
+  selected,
   all,
+  onPick,
+  beat,
 }: {
   rows: readonly HomeRow[];
-  /** The row whose card was picked. */
-  chosen: string | undefined;
+  /** The row whose card is looked at. */
+  selected: string | undefined;
   all: boolean;
+  onPick: (id: string) => void;
+  /** Each row's beat in the page's arrival, while it arrives. */
+  beat: (step: number) => number | undefined;
 }) => {
   const { t } = useLingui();
-  const shown = rows.slice(0, SHOWN_ROWS);
-  const rest = rows.slice(SHOWN_ROWS);
-  const row = (each: HomeRow) => (
+  const row = (each: HomeRow, step?: number) => (
     <HomeListRow
-      chosen={each.item.id === chosen}
       key={each.item.id}
+      onPick={onPick}
       row={each}
+      selected={each.item.id === selected}
+      step={step}
     />
   );
+  const rest = rows.slice(SHOWN_ROWS);
   return (
-    <ItemGroup aria-label={t`What waits on you`}>
-      {shown.map(row)}
+    <ul
+      aria-label={t`What waits on you`}
+      {...stylex.props(listStyles.list, listStyles.listOutset)}
+    >
+      {rows
+        .slice(0, SHOWN_ROWS)
+        .map((each, index) => row(each, beat(2.4 + index * 0.5)))}
       {rest.length === 0 ? null : (
         <CollapsibleSection as="li" open={all}>
-          <ItemGroup>{rest.map(row)}</ItemGroup>
+          <ul {...stylex.props(listStyles.list)}>
+            {rest.map((each) => row(each))}
+          </ul>
         </CollapsibleSection>
       )}
-    </ItemGroup>
+    </ul>
   );
 };

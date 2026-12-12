@@ -19,6 +19,7 @@ import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
 import type { DraftsApi, VersionsApi } from "./drafts.ts";
 import type { HeldStartsApi } from "./held-starts.ts";
+import type { HomeBriefApi } from "./home-brief.ts";
 import type { InstructionsApi } from "./instruction-files.ts";
 import type { MembersApi } from "./members.ts";
 import type { ModelsApi } from "./models.ts";
@@ -185,6 +186,12 @@ export interface SessionApi {
    * verdicts it takes: what the inbox shows.
    */
   readonly waiting: WaitingApi;
+  /**
+   * The person's Home brief: what their assistant read for them today
+   * through their own connections, asked only when they ask for it, with
+   * what they want it to look for and leave out.
+   */
+  readonly home: HomeBriefApi;
   /**
    * Decisions workflow runs wait for, answered by the people they are
    * from, whatever their role.

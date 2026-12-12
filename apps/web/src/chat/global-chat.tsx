@@ -316,6 +316,13 @@ export const useGlobalChat = (): GlobalChat => {
 };
 
 /**
+ * Asks Grasp's chat `question` as the person would from its box; none
+ * outside the chat's provider. Open the chat (`openChat`) to show it.
+ */
+export const useChatAsk = (): GlobalChat["ask"] | undefined =>
+  use(GlobalChatContext)?.ask;
+
+/**
  * The chat open in front of the person beside or over the page, if any;
  * none while it is closed to its bar, and never outside the chat's provider.
  */

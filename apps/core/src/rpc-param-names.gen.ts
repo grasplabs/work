@@ -301,6 +301,15 @@ export const rpcParamNames: ParamNames = {
     "decline": ["id"],
     "list": [],
   },
+  "HomeBriefRpc": {
+    "dismiss": ["input"],
+    "read": [],
+    "refresh": [],
+    "reopen": ["input"],
+    "savePreferences": ["prefs"],
+    "setFeedback": ["input"],
+    "snooze": ["input"],
+  },
   "InstructionsRpc": {
     "read": ["file"],
     "save": ["saved"],

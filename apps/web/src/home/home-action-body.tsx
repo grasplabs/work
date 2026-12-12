@@ -55,7 +55,7 @@ const HeldStartBody = ({
       <Details>
         <JsonBlock title={t`What it starts with`} value={start.args} />
       </Details>
-      <HomeAnswers answers={answers} busy={act.busy} />
+      <HomeAnswers act={act} answers={answers} />
     </div>
   );
 };
@@ -96,7 +96,7 @@ const RequestBody = ({
       <Details>
         <RequestDetails directory={directory} request={request} />
       </Details>
-      <HomeAnswers answers={answers} busy={act.busy} />
+      <HomeAnswers act={act} answers={answers} />
     </div>
   );
 };

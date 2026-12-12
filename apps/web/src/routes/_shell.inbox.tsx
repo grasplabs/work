@@ -3,23 +3,24 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { keepRead } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
+import { homeBriefFrame } from "../home/home-brief-read.ts";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
+import { homeRecommendedOf, homeSourcesOf } from "../home/home-sources.ts";
 import { readWaiting } from "../inbox/read-waiting.ts";
-import { ReportItem } from "../inbox/report-row.tsx";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
-// Home at its address, the same for every person: what waits on them,
-// each with its card to act on in place (home/home-page.tsx), and, while
-// the company has a programme with Grasp, the weekly report: a row at the
-// head of the list once it is ready, under it on every other day. The
+// Home at its address, the same for every person: what waits on them and
+// what their Home brief found, each with its card to act on in place
+// (home/home-page.tsx), with the connections their brief may read. The
 // sidebar's Home row leads here, with how many wait; the card a row
-// picked (`?item=`) is the address.
+// picked (`?item=`) is the address. To a person who uses no connection
+// yet, Tune Home suggests a few the catalog offers them.
 
 const Home = () => {
   const { t } = useLingui();
-  const { waiting, programme, report } = Route.useLoaderData();
+  const { waiting, brief, sources, recommended } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
   if (waiting.state !== "ready") {
@@ -27,15 +28,12 @@ const Home = () => {
   }
   return (
     <HomePage
+      brief={brief}
       chosen={item}
       name={identity.name}
       read={waiting.data}
-      report={
-        programme === null || report === undefined ? undefined : (
-          <ReportItem programme={programme} report={report} />
-        )
-      }
-      reportReady={programme?.nextReport.inDays === 0}
+      recommended={recommended}
+      sources={sources}
     />
   );
 };
@@ -54,29 +52,36 @@ export const Route = createFileRoute("/_shell/inbox")({
   // everyone's unknown outcomes for an admin, which core audits.
   preload: false,
   loader: async ({ abortController, context: { core, identity } }) => {
-    const [waiting, read] = await Promise.all([
+    const [waiting, briefRead, connections] = await Promise.all([
       readWaiting(core, identity, { left: abortController.signal }),
-      // The programme with Grasp, for the weekly report; none without a plan.
+      // The brief and the connections it may read: Home without them, when
+      // core can't say, shows what waits all the same.
+      loadFromCore(core, async (session) => await session.home.read()),
       loadFromCore(
         core,
-        async (session) => await session.onboarding.programme()
+        async (session) =>
+          await Promise.all([
+            session.connections.list(),
+            session.connections.catalog(),
+          ])
       ),
     ]);
+    const brief = briefRead.state === "ready" ? briefRead.data : undefined;
+    const sources =
+      connections.state === "ready"
+        ? homeSourcesOf(...connections.data, identity.userId)
+        : [];
+    // What Tune Home suggests to a person who uses none of them yet.
+    const recommended =
+      connections.state === "ready"
+        ? homeRecommendedOf(...connections.data, identity)
+        : [];
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
-    const programme = read.state === "ready" ? read.data : null;
-    // The report on the week, ready or so far, not awaited: its sheet
-    // waits for it.
-    const report =
-      programme === null
-        ? undefined
-        : loadFromCore(
-            core,
-            async (session) => await session.boardReport.read()
-          );
-    return { waiting, programme, report };
+    keepRead(core, homeBriefFrame, brief);
+    return { waiting, brief, sources, recommended };
   },
   component: Home,
 });

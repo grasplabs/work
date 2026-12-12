@@ -55,7 +55,10 @@ import {
   channelThreads,
   channelLinks,
   chatWorkflowOffers,
+  homeBriefCards,
+  homeBriefRuns,
   homeItemState,
+  homePreferences,
   invitations,
   notifications,
   chatAudiences,
@@ -715,6 +718,12 @@ const channels: ErasureStep = {
       db.delete(notifications).where(eq(notifications.personId, userId)),
       // What they set aside of their feed (waiting-rpc.ts), by item ID.
       db.delete(homeItemState).where(eq(homeItemState.userId, userId)),
+      // Their Home brief (home-brief-rpc.ts): what they chose, their run,
+      // and its notices. Its chat goes with their Workspace, as every
+      // chat of theirs does.
+      db.delete(homePreferences).where(eq(homePreferences.userId, userId)),
+      db.delete(homeBriefRuns).where(eq(homeBriefRuns.userId, userId)),
+      db.delete(homeBriefCards).where(eq(homeBriefCards.userId, userId)),
       db.delete(teamMembers).where(eq(teamMembers.userId, userId)),
       // What an admin pinned of their teams (directory-teams.ts), whatever
       // their removal cleaned up before.

@@ -66,6 +66,7 @@ export const OutcomeBody = ({
         unresolvableId={unresolvableId}
       />
       <HomeAnswers
+        act={act}
         answers={[
           {
             label: t`It didn't happen`,
@@ -93,7 +94,6 @@ export const OutcomeBody = ({
             onPress: say("happened", t`Said it happened: ${who}.`),
           },
         ]}
-        busy={act.busy}
       />
     </div>
   );

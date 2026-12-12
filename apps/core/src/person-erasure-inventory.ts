@@ -276,6 +276,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.notifications": { erased: "channels" },
   // What a person set aside of their Home feed (waiting-rpc.ts), by item ID.
   "core.home_item_state": { erased: "channels" },
+  // Their Home brief (home-brief-rpc.ts): preferences, latest run, and notices.
+  "core.home_preferences": { erased: "channels" },
+  "core.home_brief_runs": { erased: "channels" },
+  "core.home_brief_cards": { erased: "channels" },
   // What they asked Stephen.
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
@@ -878,6 +882,9 @@ export const reviewedPersonColumns: Readonly<
   "core.event_sources": ["created_by"],
   "core.hidden_connectors": ["hidden_by"],
   "core.home_item_state": ["user_id"],
+  "core.home_preferences": ["user_id"],
+  "core.home_brief_runs": ["user_id"],
+  "core.home_brief_cards": ["user_id"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
   "core.kept_events": ["owner_id"],

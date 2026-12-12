@@ -2,7 +2,8 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // Home's room, the same whether the day is full, clear, or still loading
-// (home-page.tsx, home-pending.tsx), so Home never moves its first words.
+// (home-page.tsx, home-pending.tsx), so Home never moves its first words:
+// no bar of its own, the greeting first.
 
 /** The list's column at its widest: two thirds of the cards' reading width. */
 const leftWidth = `calc(${size.containerDefault} * 2 / 3)`;
@@ -17,15 +18,29 @@ export const homeStyles = stylex.create({
     flexBasis: 0,
     minWidth: 0,
     minHeight: 0,
+    position: "relative",
   },
-  // The page scrolls on its own under its bar, with room for the chat's
-  // box and a notice over it at its foot, so the last card is never under
-  // them.
+  // Tune Home's button at the page bar's height, where the frame lays the
+  // chat's button (frame/app-frame.tsx), on its layer…
+  tune: {
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
+    zIndex: 25,
+  },
+  // …and a button and a gap before it, while the card has it.
+  tuneBesideChat: {
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]})`,
+  },
+  // The page scrolls on its own, calm, with no bar of its own: room at its
+  // head for the frame's own bar, and at its foot for the chat's box and,
+  // over it, a notice such as "Connect an AI provider", so the last card
+  // is never under them.
   pane: {
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-    paddingBlockStart: space["7"],
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
     paddingBlockEnd: `calc(${space["24"]} + ${space["24"]})`,
     paddingInline: space["6"],
   },
@@ -81,7 +96,8 @@ export const homeStyles = stylex.create({
     margin: 0,
     textWrap: "balance",
   },
-  // The cards' column: what couldn't be read over the cards.
+  // The cards' column: what Home's preferences just changed, and what
+  // couldn't be read, over the cards.
   cards: {
     display: "flex",
     flexDirection: "column",
