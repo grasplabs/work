@@ -2,7 +2,11 @@ import { randomToken } from "@grasp-os/shared/encoding";
 import { labNotice, isLabService } from "@grasp-os/shared/interview-lab";
 import type { LabCommand, LabInvite } from "@grasp-os/shared/interview-lab";
 import type { InterviewSave } from "@grasp-os/shared/interview-links";
-import { reset, runDurableObjectAlarm } from "cloudflare:test";
+import {
+  reset,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -127,7 +131,13 @@ describe("Interview lab sessions", () => {
     const cookie = page.headers.get("set-cookie") ?? "";
     expect(cookie).toMatch(/^__Host-lab=[\w-]{43};/u);
     expect(cookie.split("; ")).toStrictEqual(
-      expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=Lax"])
+      expect.arrayContaining([
+        "Path=/",
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Max-Age=2592000",
+      ])
     );
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
     await expect(manage({ action: "read", id })).resolves.toMatchObject({
@@ -452,6 +462,49 @@ describe("Interview lab sessions", () => {
       });
     }
   );
+
+  it("keeps the staff trail after deletion and expires it even when the study is idle", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const now = Date.now();
+      const store = env.LAB.getByName("research");
+      const { id } = await claim();
+      const trail = async () =>
+        await runInDurableObject(store, (_, state) =>
+          state.storage.sql
+            .exec<{ action: string; staff: string }>(
+              "SELECT action,staff FROM access_log WHERE interview=? ORDER BY rowid",
+              id
+            )
+            .toArray()
+        );
+      await manage({ action: "read", id });
+      await manage({ action: "delete", id });
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        type: "error",
+      });
+      const deadline = now + 30 * 86_400_000;
+      vi.setSystemTime(deadline - 1);
+      await runDurableObjectAlarm(store);
+      await expect(trail()).resolves.toStrictEqual(
+        ["create", "read", "delete"].map((action) => ({
+          action,
+          staff: "researcher@grasp.test",
+        }))
+      );
+      await expect(
+        runInDurableObject(
+          store,
+          async (_, state) => await state.storage.getAlarm()
+        )
+      ).resolves.toBe(deadline);
+      vi.setSystemTime(deadline);
+      await runDurableObjectAlarm(store);
+      await expect(trail()).resolves.toStrictEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([
     { action: "delete", expected: { deleted: true } },

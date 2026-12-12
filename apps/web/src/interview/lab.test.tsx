@@ -181,7 +181,9 @@ describe("lab participation", () => {
         ?.click();
       await Promise.resolve();
     });
-    expect(document.body.textContent).toContain("immediately erases");
+    expect(document.body.textContent).toContain(
+      "Backups may retain a copy for up to 30 days"
+    );
     expect(document.body.textContent).not.toContain("Withdraw instead");
     await press("Delete it");
     expect(asked.map(({ method }) => method)).toStrictEqual(["open", "delete"]);

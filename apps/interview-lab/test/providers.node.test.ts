@@ -15,7 +15,7 @@ const env = {
   LAB_AGENTS: JSON.stringify({
     recordingEnabled: false,
     providerRetentionDays: 30,
-    agents: { pilot: "agent_new" },
+    agents: { pilot: "agent_saved" },
   }),
   LAB_ELEVENLABS_KEY: "voice-key",
   LAB_MISTRAL_KEY: "review-key",
@@ -99,7 +99,7 @@ describe("lab providers", () => {
       agentsOf({
         LAB_AGENTS: JSON.stringify({
           ...settings,
-          agents: { pilot: "agent_new" },
+          agents: { pilot: "agent_saved" },
         }),
       }).size
     ).toBe(0);
@@ -109,7 +109,7 @@ describe("lab providers", () => {
     "refuses invalid agent %s before asking for credentials",
     async (agent) => {
       const request = respond({});
-      expect(agentsOf(env).get("pilot")).toBe("agent_new");
+      expect(agentsOf(env).get("pilot")).toBe("agent_saved");
 
       expect(
         agentsOf({
@@ -126,6 +126,26 @@ describe("lab providers", () => {
       expect(request).not.toHaveBeenCalled();
     }
   );
+
+  it("stops issuing credentials when the research version is disabled or replaced", async () => {
+    const request = respond({ token: "joined", conversation_id: "conv_trial" });
+    await expect(
+      joinInterview({}, invite, "agent_saved", open, "pass")
+    ).rejects.toThrow("Could not start");
+    await expect(
+      joinInterview(
+        { ...env, LAB_AGENTS: "{}" },
+        invite,
+        "agent_saved",
+        open,
+        "pass"
+      )
+    ).rejects.toThrow("Could not start");
+    await expect(
+      joinInterview(env, invite, "agent_removed", open, "pass")
+    ).rejects.toThrow("Could not start");
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it("opens the pinned EU agent and briefs it in the chosen language on resume", async () => {
     const request = respond({ token: "joined", conversation_id: "conv_trial" });

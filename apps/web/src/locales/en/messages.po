@@ -6193,8 +6193,8 @@ msgstr "Deleting this would also delete more than {linkedMax} linked records. De
 
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
-msgid "Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone."
-msgstr "Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone."
+msgid "Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days."
+msgstr "Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days."
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"

@@ -7,6 +7,7 @@ import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
 import {
   labCommandSchema,
+  labInviteDays,
   labRetentionDays,
 } from "@grasp-os/shared/interview-lab";
 import type { LabService, LabResult } from "@grasp-os/shared/interview-lab";
@@ -138,7 +139,10 @@ const serve = async (request: Request, env: LabEnv, url: URL) => {
   const asset = await env.ASSETS.fetch(request);
   const response = new Response(asset.body, asset);
   if (url.pathname === "/" && cookieOf(request) === undefined) {
-    response.headers.set("set-cookie", sessionCookie(randomToken(), 1));
+    response.headers.set(
+      "set-cookie",
+      sessionCookie(randomToken(), labInviteDays)
+    );
   }
   return response;
 };

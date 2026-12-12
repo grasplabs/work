@@ -126,13 +126,17 @@ export const joinInterview = async (
 ): Promise<VoiceSessionJoin> => {
   try {
     const key = env.LAB_ELEVENLABS_KEY?.trim() ?? "";
-    // Use the ID pinned at invitation time, even after a label changes.
+    // A removed or reassigned version stops issuing joins to existing links.
     const asked = voiceOpenSchema.parse(open);
     const provider = aiProviders.elevenlabs;
     const path = asked.textOnly
       ? provider.agentSignedUrls
       : provider.agentTokens;
-    if (!key || path === undefined || !agentId.safeParse(agent).success) {
+    if (
+      !key ||
+      path === undefined ||
+      agentsOf(env).get(invite.version) !== agent
+    ) {
       throw new Error("Missing configuration");
     }
     const url = new URL(path, `https://${elevenHost}`);

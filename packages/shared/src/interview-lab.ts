@@ -6,7 +6,7 @@ import { interviewKindSchema, interviewLocaleSchema } from "./onboarding.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-export const labNotice = 3;
+export const labNotice = 4;
 // Compare changes across one annual cycle. Invites without consent lapse
 // sooner. Neither opening a link nor editing a transcript renews a deadline.
 export const labRetentionDays = 365;

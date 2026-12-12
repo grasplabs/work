@@ -39,6 +39,10 @@ export const voiceConfig = async (env: Settings): Promise<ProviderConfig> => {
   ]);
   return { LAB_AGENTS: agents, LAB_ELEVENLABS_KEY: key };
 };
-export const reviewConfig = async (env: Settings): Promise<ProviderConfig> => ({
-  LAB_MISTRAL_KEY: await readSecret(env.LAB_MISTRAL_KEY),
-});
+export const reviewConfig = async (env: Settings): Promise<ProviderConfig> => {
+  const [agents, key] = await Promise.all([
+    readSecret(env.LAB_AGENTS),
+    readSecret(env.LAB_MISTRAL_KEY),
+  ]);
+  return { LAB_AGENTS: agents, LAB_MISTRAL_KEY: key };
+};

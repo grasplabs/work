@@ -321,7 +321,7 @@ export const DeleteInterview = ({
             <AlertDialogDescription>
               {research === null
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
-                : t`Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone.`}
+                : t`Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days.`}
             </AlertDialogDescription>
             {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogDescription>

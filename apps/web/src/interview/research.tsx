@@ -52,8 +52,9 @@ export const ResearchConsent = ({
       </Text>
       <Text>
         <Trans>
-          Deleting your interview withdraws consent and immediately erases the
-          lab’s copy of your interview and feedback. This can’t be undone.
+          Deleting your interview withdraws consent and removes your interview
+          and feedback from the lab. Backups may retain a copy for up to 30
+          days.
         </Trans>
       </Text>
       <Text>

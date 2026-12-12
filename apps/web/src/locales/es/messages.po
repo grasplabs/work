@@ -6193,8 +6193,8 @@ msgstr "Eliminar esto también eliminaría más de {linkedMax} registros vincula
 
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
-msgid "Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone."
-msgstr "Al eliminar tu entrevista, retiras tu consentimiento y el laboratorio borra de inmediato su copia de la entrevista y tus comentarios. Esta acción es irreversible."
+msgid "Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days."
+msgstr "Al eliminar tu entrevista, retiras tu consentimiento y borras del laboratorio la entrevista y tus comentarios. Las copias de seguridad pueden conservar estos datos hasta 30 días más."
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"

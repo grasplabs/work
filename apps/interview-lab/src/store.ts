@@ -47,6 +47,9 @@ import { labSpeech } from "./speech.ts";
 //   Budget issued credentials and spoken text, not its reports. No audio,
 //   tokens, interview content or provider errors go into logs.
 const day = 86_400_000;
+// Keep evidence of staff access and deletion independently of the content.
+// A random study ID is the only link. Never copy participant data here.
+const auditRetention = 30 * day;
 const pageSize = 100;
 const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
@@ -109,7 +112,8 @@ export class InterviewLab extends DurableObject<Settings> {
   #arm() {
     const next = this.ctx.storage.sql
       .exec<{ at: number | null }>(
-        "SELECT min(at) AS at FROM (SELECT min(expires) AS at FROM interviews UNION ALL SELECT min(review) AS at FROM interviews)"
+        "SELECT min(at) AS at FROM (SELECT min(expires) AS at FROM interviews UNION ALL SELECT min(review) AS at FROM interviews UNION ALL SELECT min(at)+? AS at FROM access_log)",
+        auditRetention
       )
       .one().at;
     if (next !== null) {
@@ -134,7 +138,6 @@ export class InterviewLab extends DurableObject<Settings> {
     this.ctx.storage.kv.delete(id);
     this.ctx.storage.kv.delete(`row:${id}`);
     this.ctx.storage.sql.exec("DELETE FROM interviews WHERE id=?", id);
-    this.ctx.storage.sql.exec("DELETE FROM access_log WHERE interview=?", id);
   }
 
   #read(id: string) {
@@ -158,16 +161,13 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #log(staff: string, action: string, id: string | null) {
     this.ctx.storage.sql.exec(
-      "DELETE FROM access_log WHERE at<?",
-      Date.now() - 30 * day
-    );
-    this.ctx.storage.sql.exec(
       "INSERT INTO access_log VALUES(?,?,?,?)",
       Date.now(),
       staff,
       action,
       id
     );
+    this.#arm();
   }
 
   async #invitations(
@@ -274,8 +274,9 @@ export class InterviewLab extends DurableObject<Settings> {
       case "read": {
         const access = this.ctx.storage.sql
           .exec<{ at: number; staff: string; action: string }>(
-            "SELECT at,staff,action FROM access_log WHERE interview=? ORDER BY at DESC LIMIT 10",
-            id
+            "SELECT at,staff,action FROM access_log WHERE interview=? AND at>? ORDER BY at DESC, rowid DESC LIMIT 10",
+            id,
+            Date.now() - auditRetention
           )
           .toArray();
         const interview = detailOf(record, access);
@@ -395,6 +396,9 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#authorized(who);
     const config = await voiceConfig(this.env);
     const record = this.#authorized(who);
+    if (agentsOf(config).get(record.invite.version) !== record.agent) {
+      return new Response(null, { status: 503 });
+    }
     // Charge even refused or interrupted requests. The minimum bounds
     // requests for a single character as well as total speech.
     record.speechCharacters += Math.max(200, body.length);
@@ -543,6 +547,7 @@ export class InterviewLab extends DurableObject<Settings> {
   override async alarm() {
     const { sql } = this.ctx.storage;
     const now = Date.now();
+    sql.exec("DELETE FROM access_log WHERE at<=?", now - auditRetention);
     for (const { id } of sql
       .exec<{ id: string }>(
         "SELECT id FROM interviews WHERE expires<=? LIMIT 100",
@@ -586,14 +591,16 @@ export class InterviewLab extends DurableObject<Settings> {
       ) {
         return;
       }
-      const result =
-        config.LAB_MISTRAL_KEY === undefined
-          ? null
-          : await evaluateInterview(
-              config,
-              record.invite.kind,
-              record.state.progress
-            ).catch(() => null);
+      const enabled =
+        config.LAB_MISTRAL_KEY !== undefined &&
+        agentsOf(config).get(record.invite.version) === record.agent;
+      const result = enabled
+        ? await evaluateInterview(
+            config,
+            record.invite.kind,
+            record.state.progress
+          ).catch(() => null)
+        : null;
       const current = this.#read(record.id);
       if (
         !current ||
@@ -602,8 +609,7 @@ export class InterviewLab extends DurableObject<Settings> {
       ) {
         return;
       }
-      current.reviewStatus =
-        config.LAB_MISTRAL_KEY === undefined ? "unavailable" : "failed";
+      current.reviewStatus = enabled ? "failed" : "unavailable";
       if (result) {
         current.review = result.review;
         current.grader = grader;
