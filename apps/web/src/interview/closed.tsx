@@ -23,11 +23,13 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { formatDateTime } from "../format.ts";
 import { SaveTrouble } from "./composer.tsx";
 import { tool } from "./frame.tsx";
 import { sayingMs } from "./loop.ts";
 import { StephenOrb } from "./orb.tsx";
 import { Rating } from "./rating.tsx";
+import { useResearch } from "./research.tsx";
 import { SpokenText, useSaid } from "./spoken.tsx";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
@@ -145,6 +147,18 @@ const moodOf = (
   return rating === 3 ? "okay" : "sad";
 };
 
+const useClosingNote = (readOnly: boolean): string => {
+  const { t } = useLingui();
+  const research = useResearch();
+  if (research !== null) {
+    const date = formatDateTime(research.expiresAt);
+    return t`Your link expires and your research data is erased on ${date}.`;
+  }
+  return readOnly
+    ? t`What you approved is saved. The 7 days to add something or delete it have passed.`
+    : "";
+};
+
 /** His thanks, and what they can still do: add something, and say how it was; or, once the link only reads, that it does. */
 export const Closed = ({
   name,
@@ -167,11 +181,7 @@ export const Closed = ({
 }) => {
   const { t } = useLingui();
   const title = t`Thank you, ${name}.`;
-  // Read only, a line says why nothing can be done; else the screen asks only how it was: that
-  // what they approved is saved, and for how long they can add to it, he said as he said goodbye.
-  const message = readOnly
-    ? t`What you approved is saved. The 7 days to add something or delete it have passed.`
-    : "";
+  const message = useClosingNote(readOnly);
   const line = message === "" ? title : `${title} ${message}`;
   // He says his thanks once, as the screen comes.
   const [saying, setSaying] = useState(true);
@@ -283,6 +293,7 @@ export const DeleteInterview = ({
   onWithdraw?: () => void;
 }) => {
   const { t } = useLingui();
+  const research = useResearch();
   const [asking, setAsking] = useState(false);
   return (
     <>
@@ -308,9 +319,11 @@ export const DeleteInterview = ({
           <AlertDialogHeader>
             <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`}
+              {research === null
+                ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
+                : t`Withdrawing or deleting your interview immediately erases your interview and feedback. Neither action can be undone.`}
             </AlertDialogDescription>
-            {onWithdraw === undefined ? null : (
+            {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogDescription>
                 {t`Or withdraw: nothing you said is used from now on, and you can still read it here.`}
               </AlertDialogDescription>

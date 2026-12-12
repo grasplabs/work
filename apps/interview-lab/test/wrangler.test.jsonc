@@ -1,0 +1,7 @@
+// A named Worker lets Miniflare bind LabAdmin to the same script without
+// loading the deployed Worker's Secrets Store or built client assets.
+{
+  "name": "interview-lab-test",
+  "compatibility_date": "2026-09-15",
+  "compatibility_flags": ["nodejs_compat"],
+}

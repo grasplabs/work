@@ -56,6 +56,7 @@ import {
   BuildingIcon,
   ContrastIcon,
   HouseIcon,
+  MicIcon,
   Icon,
   LogOutIcon,
   MonitorIcon,
@@ -355,6 +356,13 @@ const homeGroups = ({
       collapsible: true,
       rows: [
         {
+          id: "interview-lab",
+          label: "Interview Lab",
+          icon: MicIcon,
+          render: <Link to="/interview-lab" />,
+          current: isAt("/interview-lab"),
+        },
+        {
           id: "ask",
           label: "Ask Grasp",
           icon: SparklesIcon,
@@ -541,6 +549,7 @@ const Search = ({
         { value: "/", label: "Home", icon: HouseIcon },
         { value: "/platform", label: "Platform", icon: ServerIcon },
         { value: "/platform/releases", label: "Releases", icon: ServerIcon },
+        { value: "/interview-lab", label: "Interview Lab", icon: MicIcon },
         { value: "/connectors", label: "Apps asked for", icon: WrenchIcon },
         {
           value: "/new-organization",

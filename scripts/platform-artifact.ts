@@ -45,6 +45,7 @@ import { extract, list } from "tar";
 const workerOutputs = [
   "apps/deployer/.cloudflare/output",
   "apps/admin/.cloudflare/output",
+  "apps/interview-lab/.cloudflare/output",
 ];
 /** The package builder's image context and its code's smoke answer. */
 const builderImage = "packages/builder/image";

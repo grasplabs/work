@@ -59,7 +59,7 @@ const staged = (base: string, stage: Stage): string =>
  * The platform's own Workers: the admin (Grasp's staff's pages), the
  * deployer (the deploy pipeline, which the admin alone reaches, by service
  * binding), the router, the gateway (connect's calls, mail and the
- * package builder: apps/gateway) and the schemas (the definition schemas'
+ * package builder: apps/gateway), the interview lab and the schemas (the definition schemas'
  * static files, at the URLs their `$schema` names: apps/schemas).
  */
 export const platformWorkers = [
@@ -68,6 +68,7 @@ export const platformWorkers = [
   "router",
   "gateway",
   "schemas",
+  "interview-lab",
 ] as const;
 export type PlatformWorker = (typeof platformWorkers)[number];
 
@@ -141,6 +142,10 @@ const productionDomain = "joingrasp.app";
  */
 export const clientDomain = (stage: Stage): string =>
   stage === "staging" ? `staging.${productionDomain}` : productionDomain;
+
+/** The public interview host, separate from the staff pages. */
+export const interviewLabHost = (stage: Stage): string =>
+  `interviews.${clientDomain(stage)}`;
 
 /** The admin's own hostname in `stage`. */
 export const adminHost = (stage: Stage): string =>
@@ -216,7 +221,7 @@ export const platformMailSender = (
  * Where a platform Worker answers in `stage`, as its wrangler.jsonc
  * declares it (`routes`), so every deploy applies it:
  *
- * - the admin, on a route for its own hostname, `adminHost`;
+ * - the admin and the interview lab, each on its own hostname;
  * - the router, on a route for every host below `clientDomain` (each
  *   client's, and the auth relay's), in `platformZone`, and one for every
  *   App's address, below `appsDomain`, in that domain's own zone;
@@ -250,6 +255,11 @@ export const platformRoutes = (
   worker: PlatformWorker,
   stage: Stage
 ): { pattern: string; zone_name: string }[] => {
+  if (worker === "interview-lab") {
+    return [
+      { pattern: `${interviewLabHost(stage)}/*`, zone_name: platformZone },
+    ];
+  }
   if (worker === "admin") {
     return [{ pattern: `${adminHost(stage)}/*`, zone_name: platformZone }];
   }

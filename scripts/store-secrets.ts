@@ -1,13 +1,13 @@
 /**
  * Copies the platform's runtime secrets from the stage's 1Password
  * Environment, which is where every secret lives, into the account's one
- * Secrets Store, where the admin, the deployer and the router read them (Deploy
+ * Secrets Store, where the platform Workers read them (Deploy
  * platform, .github/workflows/deploy-platform.yml):
  *
  *   node scripts/store-secrets.ts names <staging|production>
  *   node scripts/store-secrets.ts copy <staging|production>
  *
- * `names` prints every secret the stage's admin, deployer and router bind
+ * `names` prints every secret the stage's platform Workers bind
  * (store-secrets-lib.ts), by binding name, space-separated: the names the
  * workflow loads from 1Password, which always keeps the plain name. `copy`
  * writes each from the env under its stage's store name
@@ -49,6 +49,7 @@ const root = path.join(import.meta.dirname, "..");
 const configs = [
   "apps/deployer/wrangler.jsonc",
   "apps/admin/wrangler.jsonc",
+  "apps/interview-lab/wrangler.jsonc",
   "apps/router/wrangler.jsonc",
 ];
 

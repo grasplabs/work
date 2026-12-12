@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   adminBindingErrors,
-  deployerErrors,
+  adminServiceErrors,
   migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
@@ -843,10 +843,40 @@ const deployerBinding = (
   mcp: McpAud = mcpAud
 ) => binding("grasp-deployer", { production: [], staging: [] }, aud, mcp);
 
-describe("the deployer's callers", () => {
+describe("the admin's private services", () => {
+  it("rejects a second lab caller and a lab accepting another stage's staff tokens", () => {
+    const labFile = "apps/interview-lab/wrangler.jsonc";
+    expect(
+      adminServiceErrors([
+        { file: adminFile, text: adminBinding(adminAud) },
+        {
+          file: labFile,
+          text: binding(
+            "grasp-interview-lab",
+            { production: [], staging: [] },
+            { ...adminAud, staging: adminAud.production },
+            { production: mcpAud.production }
+          ),
+        },
+        {
+          file: routerFile,
+          text: binding(
+            "grasp-router",
+            { production: ["grasp-interview-lab"], staging: [] },
+            adminAud
+          ),
+        },
+      ])
+    ).toStrictEqual([
+      `${routerFile}: binds the interview-lab, which only the admin calls (${adminFile}).`,
+      `${labFile} (production): remove vars.CF_ACCESS_MCP_AUD. Only staff pages call LabAdmin.`,
+      `${labFile} (staging): vars.CF_ACCESS_AUD is admin-aud, not the admin's admin-staging-aud.`,
+    ]);
+  });
+
   it("accept the admin alone binding the deployer, which verifies the admin's Access application in each stage", () => {
     expect(
-      deployerErrors([
+      adminServiceErrors([
         { file: adminFile, text: adminBinding(adminAud) },
         { file: deployerFile, text: deployerBinding(adminAud) },
       ])
@@ -860,7 +890,7 @@ describe("the deployer's callers", () => {
       adminAud
     );
     expect(
-      deployerErrors([
+      adminServiceErrors([
         { file: adminFile, text: adminBinding(adminAud) },
         { file: deployerFile, text: deployerBinding(adminAud) },
         { file: routerFile, text: routerBinding },
@@ -872,7 +902,7 @@ describe("the deployer's callers", () => {
 
   it("refuse a stage whose admin names no Access application, or whose deployer names another one than the admin's", () => {
     expect(
-      deployerErrors([
+      adminServiceErrors([
         {
           file: adminFile,
           text: adminBinding({ production: "", staging: "admin-staging-aud" }),
@@ -893,7 +923,7 @@ describe("the deployer's callers", () => {
 
   it("hold the deployer to the admin's MCP application, set in each stage and never the pages' one", () => {
     const errorsOf = (admin: McpAud, deployer: McpAud) =>
-      deployerErrors([
+      adminServiceErrors([
         { file: adminFile, text: adminBinding(adminAud, admin) },
         { file: deployerFile, text: deployerBinding(adminAud, deployer) },
       ]);
@@ -926,7 +956,7 @@ describe("the deployer's callers", () => {
       services: [{ binding: "BOUND", service: "grasp-deployer-staging" }],
     });
     expect(platformNameErrors(routerFile, crossed)).toStrictEqual([
-      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway, grasp-schemas.`,
+      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway, grasp-schemas, grasp-interview-lab.`,
     ]);
   });
 });

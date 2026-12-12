@@ -1,10 +1,9 @@
+import { agentContextOf } from "@grasp-os/shared/interview-context";
+import type { Briefed } from "@grasp-os/shared/interview-context";
 import { describe, expect, it } from "vite-plus/test";
 
-import { agentContextOf } from "../src/onboarding/agent-context.ts";
-import type { Briefed } from "../src/onboarding/agent-context.ts";
-
 // What Grasp's ElevenLabs agent is told as a conversation begins
-// (src/onboarding/agent-context.ts). The ways it can fail, tried here:
+// (shared/interview-context.ts). The ways it can fail, tried here:
 //
 // - Others' words read as its own: a name, title or colleague's line
 //   that breaks out of its quotes or onto a line of its own.

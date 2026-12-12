@@ -73,6 +73,7 @@ import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { log } from "@grasp-os/shared/log";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -87,7 +88,6 @@ import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
 import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
-import { boundedText } from "../request-body.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { pipelineRead } from "./pipeline-read.ts";
 import { organizationsOf } from "./views.ts";

@@ -68,6 +68,7 @@ describe("the platform's names", () => {
           "grasp-router",
           "grasp-gateway",
           "grasp-schemas",
+          "grasp-interview-lab",
         ],
         databases: ["grasp-admin-db", "grasp-deployer-db"],
         releases: "grasp-releases",
@@ -82,6 +83,7 @@ describe("the platform's names", () => {
           "grasp-router-staging",
           "grasp-gateway-staging",
           "grasp-schemas-staging",
+          "grasp-interview-lab-staging",
         ],
         databases: ["grasp-admin-db-staging", "grasp-deployer-db-staging"],
         releases: "grasp-releases-staging",
@@ -184,6 +186,7 @@ describe("the platform's names", () => {
         ],
         [],
         [{ pattern: "joingrasp.app/schemas/*", zone_name: "joingrasp.app" }],
+        [{ pattern: "interviews.joingrasp.app/*", zone_name: "joingrasp.app" }],
       ],
       staging: [
         [
@@ -204,6 +207,12 @@ describe("the platform's names", () => {
         [
           {
             pattern: "staging.joingrasp.app/schemas/*",
+            zone_name: "joingrasp.app",
+          },
+        ],
+        [
+          {
+            pattern: "interviews.staging.joingrasp.app/*",
             zone_name: "joingrasp.app",
           },
         ],

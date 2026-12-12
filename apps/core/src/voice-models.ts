@@ -1,4 +1,5 @@
-import type { SpokenWord } from "@grasp-os/shared/voice";
+export { alignedWordsOf } from "@grasp-os/shared/interview-speech";
+export type { Alignment } from "@grasp-os/shared/interview-speech";
 
 // The voice models the model gateway offers (models.ts) for Grasp's own
 // speech and listening (@grasp-os/shared/platform-ai), beside the text
@@ -172,57 +173,3 @@ export const conversationCostOf = (seconds: number): number =>
  * is never below what the line is billed.
  */
 export const charactersOf = (text: string): number => text.length;
-
-/** When each character of a line is said, in seconds, as ElevenLabs aligns it. */
-export interface Alignment {
-  characters: readonly string[];
-  character_start_times_seconds: readonly number[];
-  character_end_times_seconds: readonly number[];
-}
-
-const space = /^\s$/u;
-
-/**
- * The words of a line ElevenLabs aligned, each a run of characters
- * between spaces, with when its first character starts and its last
- * ends, in whole ms. `undefined` when the alignment doesn't hold one time
- * of each kind for every character.
- */
-export const alignedWordsOf = ({
-  characters,
-  character_start_times_seconds: starts,
-  character_end_times_seconds: ends,
-}: Alignment): SpokenWord[] | undefined => {
-  if (
-    starts.length !== characters.length ||
-    ends.length !== characters.length
-  ) {
-    return undefined;
-  }
-  const words: SpokenWord[] = [];
-  let word: { text: string; start: number; end: number } | undefined;
-  const close = (): void => {
-    if (word !== undefined) {
-      words.push({
-        text: word.text,
-        startMs: Math.round(word.start * 1000),
-        endMs: Math.round(word.end * 1000),
-      });
-      word = undefined;
-    }
-  };
-  for (const [at, character] of characters.entries()) {
-    const start = starts[at] ?? 0;
-    const end = ends[at] ?? start;
-    if (space.test(character)) {
-      close();
-    } else if (word === undefined) {
-      word = { text: character, start, end };
-    } else {
-      word.text += character;
-      word.end = end;
-    }
-  }
-  close();
-  return words;
-};

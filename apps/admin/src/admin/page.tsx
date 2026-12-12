@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 /** A page above this one in the bar: its name, and where it is. */
 export interface Crumb {
   label: string;
-  to: "/" | "/platform" | "/platform/releases";
+  to: "/" | "/interview-lab" | "/platform" | "/platform/releases";
 }
 
 const noParents: readonly Crumb[] = [];

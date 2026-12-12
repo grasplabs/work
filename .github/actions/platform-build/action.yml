@@ -1,4 +1,4 @@
-# The platform's deployer and admin built for a stage (`vp build --mode
+# The platform's deployer, interview lab and admin built for a stage (`vp build --mode
 # <stage>`, each app's cloudflare.config.ts), with the workspace's whole
 # toolchain: Vite and its plugins; and the package builder's image context
 # (packages/builder/image.ts, with Rolldown) and what the builder's code
@@ -14,7 +14,7 @@
 # and of each Worker's only its code and static files; the Worker's config
 # is the deploy's own (scripts/cf-deploy.ts).
 name: Build the platform
-description: Build the deployer and the admin, and the package builder's image context, for a stage, into an artifact
+description: Build the deployer, interview lab and admin, and the package builder's image context, for a stage, into an artifact
 
 inputs:
   stage:
@@ -35,9 +35,9 @@ runs:
       run: |
         set -euo pipefail
         built=()
-        for app in deployer admin; do
+        for app in deployer interview-lab admin; do
           (cd "apps/$app" && vp build --mode "$STAGE")
-          # No local dev bypass in a deployed admin or deployer
+          # No local dev bypass in a deployed Worker
           # (src/access-token.ts): it sits behind `import.meta.env.DEV`,
           # which a build drops. The output must be there, or the grep
           # finds nothing in nothing.

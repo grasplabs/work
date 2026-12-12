@@ -1,0 +1,202 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { LabInvite, LabRow } from "@grasp-os/shared/interview-lab";
+import {
+  approvedFactsSchema,
+  erasedFact,
+  factRevision,
+  interviewErrors,
+  interviewSaveSchema,
+  isErased,
+  readBackOrder,
+} from "@grasp-os/shared/interview-links";
+import type {
+  ApprovedFact,
+  InterviewApproval,
+  InterviewProgress,
+  InterviewSave,
+  InterviewSaved,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
+
+export interface LabProgress {
+  progress: InterviewProgress | null;
+  version: number;
+  consentAt: number | null;
+  completedAt: number | null;
+  feedback: string | null;
+  lineTimes: (number | null)[];
+  page: NonNullable<InterviewSave["page"]> | null;
+  approvals: Record<string, true>;
+  receipts: Record<string, string>;
+  /** Distinct facts edited, taken out or added during read-back. */
+  corrected: string[];
+}
+
+export const emptyProgress = (): LabProgress => ({
+  progress: null,
+  version: 0,
+  consentAt: null,
+  completedAt: null,
+  feedback: null,
+  lineTimes: [],
+  page: null,
+  approvals: {},
+  receipts: {},
+  corrected: [],
+});
+
+export const sessionOf = (
+  state: LabProgress,
+  invite: LabInvite,
+  expiresAt: number
+): InterviewSession => ({
+  state: "open",
+  name: invite.name.split(/\s+/u)[0] ?? "",
+  team: invite.team,
+  company: invite.company,
+  lead: null,
+  kind: invite.kind,
+  closes: new Date(expiresAt).toISOString().slice(0, 10),
+  closed: false,
+  reminds: false,
+  readOnly: false,
+  withdrawn: false,
+  removing: false,
+  progress: state.progress,
+  feedback: state.feedback,
+  version: state.version,
+});
+
+const restoresErased = (held: InterviewProgress, next: InterviewProgress) =>
+  held.lines.some(
+    (line, index) =>
+      line.removed === true && next.lines[index]?.removed !== true
+  ) ||
+  held.facts.some(
+    (fact) =>
+      isErased(fact) &&
+      !next.facts.some((other) => other.id === fact.id && isErased(other))
+  );
+
+export const saveProgress = async (
+  state: LabProgress,
+  save: InterviewSave,
+  now: number
+): Promise<InterviewSaved> => {
+  const parsed = interviewSaveSchema.safeParse(save);
+  if (!parsed.success) {
+    throw interviewErrors.create("interview.invalid");
+  }
+  const { page, version, progress } = parsed.data;
+  const held = state.progress;
+  // A later save from the same page includes its own unacknowledged edits.
+  const follows =
+    page !== undefined &&
+    state.page?.id === page.id &&
+    page.save > state.page.save;
+  if (
+    (version !== state.version && !follows) ||
+    (held && restoresErased(held, progress))
+  ) {
+    return { saved: false, version: state.version, progress: held };
+  }
+
+  const previous = new Map(held?.facts.map((fact) => [fact.id, fact]));
+  const corrected = new Set(state.corrected);
+  progress.facts = await Promise.all(
+    progress.facts.map(async ({ agreed: _agreed, ...fact }) => {
+      const before = previous.get(fact.id);
+      if (
+        fact.out ||
+        fact.pin !== undefined ||
+        (before && (before.text !== fact.text || before.record !== fact.record))
+      ) {
+        corrected.add(fact.id);
+      }
+      if (fact.out && progress.person === "completed") {
+        return erasedFact(fact);
+      }
+      return state.approvals[await factRevision(fact)]
+        ? { ...fact, agreed: true as const }
+        : fact;
+    })
+  );
+  progress.told = state.consentAt !== null;
+  if (progress.readBack !== readBackOrder) {
+    progress.readBack = readBackOrder;
+    progress.confirmed = 0;
+  }
+  state.corrected = [...corrected];
+  state.lineTimes = progress.lines.map((line, index) =>
+    line.removed ? null : (state.lineTimes[index] ?? now)
+  );
+  if (progress.person === "completed") {
+    state.completedAt ??= now;
+  }
+  state.progress = progress;
+  state.page = page ?? null;
+  state.version += 1;
+  return { saved: true, version: state.version };
+};
+
+export const approveProgress = async (
+  state: LabProgress,
+  facts: ApprovedFact[],
+  now: number
+): Promise<InterviewApproval> => {
+  const parsed = approvedFactsSchema.safeParse(facts);
+  if (!parsed.success) {
+    throw interviewErrors.create("interview.invalid");
+  }
+  const { progress, version } = state;
+  const standing = new Map(
+    progress?.facts.filter((fact) => !fact.out).map((fact) => [fact.id, fact])
+  );
+  const matches = await Promise.all(
+    parsed.data.map(async ({ id, revision }) => {
+      const fact = standing.get(id);
+      return fact && (await factRevision(fact)) === revision ? fact : null;
+    })
+  );
+  if (matches.includes(null)) {
+    return { approved: false, version, progress };
+  }
+  const keys = parsed.data
+    .map(({ id, revision }) => `${id}\u0000${revision}`)
+    .toSorted();
+  const hash = await sha256Hex(keys.join("\u0001"));
+  const receipt = `rb-${hash.slice(0, 32)}`;
+  const at = state.receipts[receipt] ?? new Date(now).toISOString();
+  state.receipts[receipt] = at;
+  for (const { revision } of parsed.data) {
+    state.approvals[revision] = true;
+  }
+  for (const fact of matches) {
+    if (fact) {
+      fact.agreed = true;
+    }
+  }
+  return { approved: true, receipt, at };
+};
+
+export const progressStats = ({
+  progress,
+  corrected,
+}: LabProgress): Pick<
+  LabRow,
+  "durationMs" | "turns" | "facts" | "rating" | "corrections"
+> => ({
+  durationMs:
+    progress?.seenAt === undefined || progress.startedAt === null
+      ? 0
+      : Math.max(
+          0,
+          progress.seenAt - progress.startedAt - (progress.awayMs ?? 0)
+        ),
+  turns:
+    progress?.lines.filter((line) => line.from === "person" && !line.removed)
+      .length ?? 0,
+  facts: progress?.facts.filter((fact) => !fact.out).length ?? 0,
+  rating: progress?.rating ?? null,
+  corrections: corrected.length,
+});

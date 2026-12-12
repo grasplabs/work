@@ -52,7 +52,7 @@ export const inLanguage = (text: string, locale: Locale): string =>
 /**
  * The three lines Stephen says word for word at the end of an interview, in each language: the
  * sentence his summary opens with, the question it ends on, and the goodbye, with `{name}` for
- * their first name. Core tells him only the interview's own (agent-context.ts): with all five
+ * their first name. Core tells him only the interview's own (interview-context.ts): with all five
  * side by side in his prompt, he opened or closed English and German summaries in Dutch
  * (2026-12-12). The page knows his summary by its opening sentence (web summary-words.ts).
  */

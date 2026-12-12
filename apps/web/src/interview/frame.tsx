@@ -178,6 +178,7 @@ export const DitherOver = () => (
  */
 export const Frame = ({
   language = true,
+  startOver = true,
   pose,
   actions,
   scene,
@@ -187,6 +188,8 @@ export const Frame = ({
   scene?: string;
   /** The header's language picker; not on the screen where the language is first picked. */
   language?: boolean;
+  /** Only the company onboarding flow can be reset on a local stack. */
+  startOver?: boolean;
   /** Where Stephen's field rests behind the screen; left out, he keeps out of the way and the header has its texture. */
   pose?: Pose;
   /** More at the header's end, after the language and light or dark, as the setup's bar ends with its way out. */
@@ -219,7 +222,7 @@ export const Frame = ({
             </span>
           ) : null}
           <LightDarkButton owner={themeOwner} size={tool.button} />
-          <StartOver size="icon-sm" />
+          {startOver ? <StartOver size="icon-sm" /> : null}
           {actions}
         </div>
       </header>

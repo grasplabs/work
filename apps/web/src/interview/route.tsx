@@ -25,10 +25,9 @@ import {
 import { Actions, Page as Calm, Words } from "./calm.tsx";
 import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
-import { holdInterview, releaseInterview } from "./kept.ts";
+import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
-import { resumed } from "./progress.ts";
 
 // Where someone's interview invitation leads (`/interviews`): their
 // interview with Stephen, full screen, outside the app. They sign in with
@@ -134,11 +133,7 @@ const opened = async (core: CoreConnection): Promise<Page> => {
     };
   }
   // Back after stopping, it carries on where it was.
-  holdInterview({
-    kind: answer.kind,
-    version: answer.version,
-    progress: answer.progress === null ? null : resumed(answer.progress),
-  });
+  holdSession(answer);
   // On a local stack, `?jump=` puts the interview where it asks first.
   await jumpOnOpen();
   return { state: "open", session: answer };

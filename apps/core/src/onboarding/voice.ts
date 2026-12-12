@@ -3,6 +3,7 @@ import {
   platformRouteOf,
 } from "@grasp-os/shared/ai-providers";
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
+import { agentContextOf } from "@grasp-os/shared/interview-context";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 import type {
@@ -19,7 +20,6 @@ import { models } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
-import { agentContextOf } from "./agent-context.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkCaller, ListeningRefusal } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";

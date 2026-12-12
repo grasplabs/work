@@ -1,11 +1,14 @@
 import { factRevision } from "@grasp-os/shared/interview-links";
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewProgress,
+  InterviewSession,
+} from "@grasp-os/shared/interview-links";
 import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
 import { reportError } from "../error-reports.ts";
 import { approveFacts, farewell, isRefused, saveProgress } from "./api.ts";
-import { freshProgress } from "./progress.ts";
+import { freshProgress, resumed } from "./progress.ts";
 
 // Someone's interview as this page holds it, kept in core after every
 // change (`InterviewApi.save`): shortly after it, one save at a
@@ -566,6 +569,19 @@ export const holdInterview = ({
   document.removeEventListener("visibilitychange", onHidden);
   document.addEventListener("visibilitychange", onHidden);
   notify();
+};
+
+/** Resume a saved conversation when its participant opens it again. */
+export const holdSession = ({
+  kind,
+  version,
+  progress,
+}: InterviewSession): void => {
+  holdInterview({
+    kind,
+    version,
+    progress: progress === null ? null : resumed(progress),
+  });
 };
 
 /** The page lets the interview go: nothing more is saved from it. */

@@ -103,7 +103,7 @@ jobs:
         part: [main, core, apps]
     env:
       CORE_PART: apps/core
-      APPS_PART: apps/web apps/admin apps/deployer apps/connect apps/docs apps/router
+      APPS_PART: apps/web apps/admin apps/interview-lab apps/deployer apps/connect apps/docs apps/router
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1181,7 +1181,7 @@ jobs:
           set -euo pipefail
           for stage in staging production; do
             node scripts/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$stage.tar"
-            for app in deployer admin; do
+            for app in deployer interview-lab admin; do
               (
                 cd "apps/$app"
                 built=.cloudflare/output/v1/workers/default/worker.config.json

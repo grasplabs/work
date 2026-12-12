@@ -15,7 +15,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import { formatDay } from "../format.ts";
+import { formatDateTime, formatDay } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import type { Pose } from "../onboarding/field/engine.ts";
@@ -81,6 +81,7 @@ import {
   resumed,
   timeUpSecondsLeft,
 } from "./progress.ts";
+import { ResearchConsent, useResearch } from "./research.tsx";
 import {
   prepareSentences,
   setSound,
@@ -160,18 +161,24 @@ const onEscape = (then: () => void): (() => void) => {
 const inConversation = (progress: InterviewProgress): boolean =>
   isTalking(progress) && progress.told;
 
-/**
- * Whether there is an interview to delete: something said, and it is
- * agreed to, over or withdrawn from; never once the link only reads.
- */
+/** Lab participants can erase their interview at any time after consent. */
 const deletable = (
   progress: InterviewProgress,
-  ended: boolean,
-  readOnly: boolean
-): boolean =>
-  !readOnly &&
-  (progress.person === "completed" || ended) &&
-  progress.lines.length > 0;
+  session: InterviewSession,
+  withdrawn: boolean,
+  research: boolean
+): boolean => {
+  if (session.readOnly) {
+    return false;
+  }
+  if (research) {
+    return progress.told && !withdrawn;
+  }
+  return (
+    (progress.person === "completed" || session.closed || withdrawn) &&
+    progress.lines.length > 0
+  );
+};
 
 /** Deleting the interview: whether it is, and why it didn't work when it didn't. */
 const useDeleting = () => {
@@ -199,6 +206,7 @@ const useDeleting = () => {
 
 /** Withdrawing: whether they did, and why it didn't work when it didn't. */
 const useWithdrawing = (session: InterviewSession) => {
+  const research = useResearch();
   const [withdrawn, setWithdrawn] = useState(session.withdrawn);
   // Still being removed, as core said when the page opened, until it isn't.
   const [removing, setRemoving] = useState(session.removing);
@@ -212,11 +220,20 @@ const useWithdrawing = (session: InterviewSession) => {
       setWithdrawFailed(answer.message);
       return;
     }
+    if (research !== null) {
+      forgetInterview();
+    }
     setWithdrawFailed(null);
     setRemoving(answer.removing === true);
     setWithdrawn(true);
   };
-  return { withdrawn, removing, withdrawFailed, withdraw };
+  return {
+    withdrawn,
+    erased: research !== null && withdrawn,
+    removing,
+    withdrawFailed,
+    withdraw,
+  };
 };
 
 /** Withdrawing is offered while they take part and haven't withdrawn. */
@@ -368,6 +385,7 @@ const BeforeTalk = ({
   /** The language is chosen: from now on the header offers to change it. */
   onLanguage: () => void;
 }) => {
+  const research = useResearch();
   const speaker = useInterviewer();
   const who = interviewerNames[speaker];
   // First the language they talk in, then the welcome in it.
@@ -384,11 +402,11 @@ const BeforeTalk = ({
   const opening = useGuideOpening(loopFirstName(), loopCompany());
   const atStart = before.at === "start";
   useEffect(() => {
-    if (atStart && willGuide && soundIsOn()) {
+    if (research === null && atStart && willGuide && soundIsOn()) {
       prepareSentences(opening, guideVoicing(speaker));
       warmAgent();
     }
-  }, [atStart, willGuide, opening, speaker]);
+  }, [research, atStart, willGuide, opening, speaker]);
   const [refusal, setRefusal] = useState<string | null>(null);
   // A second press while core is asked does nothing.
   const [asking, setAsking] = useState(false);
@@ -435,7 +453,10 @@ const BeforeTalk = ({
   // The times to be reminded at, while any is left before the interviews
   // close; none where Grasp can't email them a reminder.
   const now = useMinute();
-  const times = session.reminds ? remindTimes(now, session.closes) : [];
+  const times =
+    research === null && session.reminds
+      ? remindTimes(now, session.closes)
+      : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
     if (!isHeld() || asking) {
@@ -486,6 +507,18 @@ const BeforeTalk = ({
       return <Reminded onStart={toStart} picked={before.picked} />;
     }
     case "start": {
+      if (research !== null) {
+        return (
+          <ResearchConsent
+            expiresAt={research.expiresAt}
+            asking={asking}
+            refusal={refusal}
+            onAgree={() => {
+              void agree();
+            }}
+          />
+        );
+      }
       return (
         <Consent
           company={session.company}
@@ -856,13 +889,16 @@ const HeaderEnd = ({
   /** The conversation runs: the minutes count. */
   running: boolean;
   onJumped: () => void;
-}) => (
-  <>
-    <DevJump onJumped={onJumped} />
-    {actions}
-    {running ? <Countdown left={left} /> : null}
-  </>
-);
+}) => {
+  const research = useResearch();
+  return (
+    <>
+      {research === null ? <DevJump onJumped={onJumped} /> : null}
+      {actions}
+      {running ? <Countdown left={left} /> : null}
+    </>
+  );
+};
 
 /**
  * Where the conversation stands: once, before anything is said, the quick
@@ -913,6 +949,7 @@ const opensPaused = (progress: InterviewProgress): boolean =>
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const progress = useProgress();
+  const research = useResearch();
   const gone = useGone();
   // Opening paused is a pause like one pressed: the clock stops from now, so Continue counts only the wait.
   const [stopped, setStopped] = useState(() => {
@@ -925,12 +962,15 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();
-  const { withdrawn, removing, withdrawFailed, withdraw } =
+  const { withdrawn, erased, removing, withdrawFailed, withdraw } =
     useWithdrawing(session);
   // What they wrote with their rating, as core keeps it: here, not on his
   // thanks, which goes while they add something and comes again after.
   const [feedback, setFeedback] = useState(session.feedback);
-  const closes = formatDay(session.closes);
+  const closes =
+    research === null
+      ? formatDay(session.closes)
+      : formatDateTime(research.expiresAt);
   const { readOnly } = session;
   const talking = inTalkNow(
     progress,
@@ -976,7 +1016,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   );
   const canDelete =
     deleted !== "yes" &&
-    deletable(progress, session.closed || withdrawn, readOnly);
+    deletable(progress, session, withdrawn, research !== null);
 
   let actions: ReactNode = null;
   if (talkTools) {
@@ -988,21 +1028,25 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
         transcript={transcript}
       />
     );
-  } else if (canDelete) {
+  }
+  if (canDelete) {
     actions = (
-      <DeleteInterview
-        onDelete={() => {
-          void remove();
-        }}
-        onWithdraw={withdrawOffered(withdrawn, progress.told, withdraw)}
-      />
+      <>
+        {actions}
+        <DeleteInterview
+          onDelete={() => {
+            void remove();
+          }}
+          onWithdraw={withdrawOffered(withdrawn, progress.told, withdraw)}
+        />
+      </>
     );
   }
 
   const started = progress.person !== "invited" && progress.person !== "opened";
   const ended = endedAs({
     name: session.name,
-    deleted: deleted === "yes",
+    deleted: deleted === "yes" || erased,
     removingDeleted,
     withdrawn,
     removingWithdrawn: removing,
@@ -1071,6 +1115,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
 
   return (
     <Frame
+      startOver={research === null}
       language={!choosing}
       actions={
         <HeaderEnd

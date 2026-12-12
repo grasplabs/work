@@ -33,6 +33,7 @@ import { smoothly } from "../onboarding/smoothly.ts";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
 import { DitherOver } from "./frame.tsx";
 import { budgetMinutes } from "./progress.ts";
+import { useResearch } from "./research.tsx";
 
 // The start of the interview as someone meets it on their link: one
 // screen, one decision, agree and start. The title on two lines, one short
@@ -294,6 +295,7 @@ export const PickLanguage = ({
 }) => {
   const { t } = useLingui();
   const title = useTitleSize();
+  const research = useResearch();
   // Only what to do, as in the setup (Ruben: "pick your language, nothing more").
   const lines = [t`Pick your language`];
   return (
@@ -316,7 +318,7 @@ export const PickLanguage = ({
         </Heading>
         <div {...stylex.props(styles.cards)}>
           <LanguageCards
-            chosen={null}
+            chosen={research?.locale ?? null}
             onPick={(code) => {
               onPicked();
               // The language and the welcome in it arrive together, in one quiet fade, as in the setup.

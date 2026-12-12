@@ -8,6 +8,7 @@ import {
   deployerBindings,
   deployerTestOptions,
 } from "../deployer/test/pool.ts";
+import { labSettings } from "./test/lab-settings.ts";
 import { damskoStyles } from "./vite.config.ts";
 
 const migrations = await readD1Migrations(
@@ -104,11 +105,16 @@ export default defineProject({
           // Off production's hostname in wrangler.jsonc: the tests of the
           // admin's own hostname set it themselves (src/admin-host.ts).
           ADMIN_HOST: "",
+          ...labSettings,
           // Where TanStack Start answers server functions: the build sets
           // it; here the Worker reads it from process.env, which workerd
           // fills from its vars, so tests can call them through the entry.
           TSS_SERVER_FN_BASE: "/_serverFn/",
           ADMIN_MIGRATIONS: migrations,
+        },
+        durableObjects: {
+          ...deployer.durableObjects,
+          LAB: { className: "InterviewLab", useSQLite: true },
         },
         d1Databases: {
           ...deployer.d1Databases,
@@ -117,7 +123,8 @@ export default defineProject({
         serviceBindings: {
           ...deployer.serviceBindings,
           ...deployerTestOptions.serviceBindings,
-          // The deployer, at this Worker's own `Deployer` entrypoint.
+          // Both services run at this test Worker's own entrypoints.
+          INTERVIEW_LAB: { name: "grasp-admin", entrypoint: "LabAdmin" },
           DEPLOYER: { name: "grasp-admin", entrypoint: "Deployer" },
           // The router the admin calls organizations' cores through, which
           // each test's fake answers in place of (test/cloudflare.ts).

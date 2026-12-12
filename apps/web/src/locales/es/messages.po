@@ -7655,6 +7655,10 @@ msgstr "Exportó el registro de auditoría"
 msgid "Exporting"
 msgstr "Exportando"
 
+#: src/interview/research.tsx
+msgid "External providers process your voice or text during the interview. Grasp uses external AI providers to review the interview. The lab keeps no audio."
+msgstr "Durante la entrevista, proveedores externos procesan tu voz o tu texto. Grasp usa servicios externos de IA para revisar la entrevista. El laboratorio no conserva el audio."
+
 #: src/agents/setup/words.ts
 msgid "Extra high"
 msgstr "Muy alto"
@@ -9063,6 +9067,10 @@ msgstr "Nombre de la cabecera"
 msgid "Help desk"
 msgstr "Mesa de ayuda"
 
+#: src/interview/research.tsx
+msgid "Help Grasp improve its AI interviewer"
+msgstr "Ayuda a Grasp a mejorar su entrevistador de IA"
+
 #: src/chat/chat-start.tsx
 msgid "Help me write an email about"
 msgstr "Ayúdame a escribir un correo sobre"
@@ -9338,6 +9346,10 @@ msgstr "Cómo inicia sesión tu gente"
 msgctxt "kind of app"
 msgid "HR"
 msgstr "RR. HH."
+
+#: src/interview/research.tsx
+msgid "I agree to participate"
+msgstr "Acepto participar"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -10354,6 +10366,10 @@ msgstr "Lleva el control del cierre de mes: quién hace qué, y avisa a la gente
 #: src/make/examples.ts
 msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 msgstr "Lleva el control de los controles anuales de cumplimiento: quién hace cada uno, para cuándo y la prueba de que se hizo."
+
+#: src/interview/research.tsx
+msgid "Keep your link secret. Return in this browser without signing in. The link expires and your data is erased on {date}."
+msgstr "Mantén tu enlace en secreto. Puedes volver desde este navegador sin iniciar sesión. El enlace caduca y tus datos se borran el {date}."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Keeps"
@@ -13636,6 +13652,10 @@ msgstr "Abrir a página completa"
 msgid "Open in a new tab"
 msgstr "Abrir en una pestaña nueva"
 
+#: src/interview/lab.tsx
+msgid "Open interview"
+msgstr "Abrir entrevista"
+
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
 msgstr "Facturas pendientes en el sistema contable, con sus fechas de vencimiento."
@@ -13689,6 +13709,10 @@ msgstr "Abrir el onboarding"
 msgid "Open the run"
 msgstr "Abrir la ejecución"
 
+#: src/interview/lab.tsx
+msgid "Open this private link on the device and in the browser you’ll use for the interview."
+msgstr "Abre este enlace privado en el dispositivo y el navegador que vayas a usar para la entrevista."
+
 #: src/connections/connection-audience.tsx
 msgid "Open to"
 msgstr "Abierta a"
@@ -13731,6 +13755,7 @@ msgstr "Abriendo {provider}"
 msgid "Opening the note"
 msgstr "Abriendo la nota"
 
+#: src/interview/lab.tsx
 #: src/interview/route.tsx
 msgid "Opening your conversation…"
 msgstr "Abriendo tu conversación…"
@@ -18109,6 +18134,10 @@ msgstr "Dando un paso"
 msgid "Taking long? Try again"
 msgstr "¿Tarda mucho? Reintentar"
 
+#: src/interview/research.tsx
+msgid "Taking part is optional. Grasp researchers can read the transcript, facts and feedback you submit. Nothing goes to your employer or the Brain."
+msgstr "Participar es voluntario. El equipo de investigación de Grasp puede leer la transcripción, los datos y los comentarios que envíes. No se envía nada a tu empresa ni al Cerebro."
+
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Te llevamos al inicio de sesión de Microsoft…"
@@ -20109,6 +20138,7 @@ msgstr "Esto tiene los mismos cambios que una versión que se desactivó, así q
 msgid "This has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Esto tiene que volver a publicarse tras una actualización de Grasp. Puede hacerlo alguien que lo cree."
 
+#: src/interview/lab.tsx
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
 msgstr "Esta entrevista no se puede abrir"
@@ -20205,6 +20235,11 @@ msgstr "Este enlace ha caducado. Escribe a Grasp en la aplicación de chat para 
 #: src/settings/chat-accounts.tsx
 msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a new one."
 msgstr "Este enlace no lo envió Grasp. Escribe a Grasp en la aplicación de chat para recibir uno nuevo."
+
+#: src/interview/api.ts
+#: src/interview/lab.tsx
+msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used."
+msgstr "Puede que el enlace no sea válido, haya caducado o ya se haya abierto en otro navegador. Prueba el enlace original en el navegador que usaste la primera vez."
 
 #: src/error-words.ts
 msgid "This links to a record that no longer exists or that you can't see. Choose another."
@@ -21102,6 +21137,7 @@ msgstr "Intentar"
 #: src/inbox/inbox-page.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
+#: src/interview/lab.tsx
 #: src/interview/route.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/document-shelf.tsx
@@ -22964,6 +23000,11 @@ msgstr "Mejor retirarme"
 msgid "Withdraw invitation"
 msgstr "Retirar la invitación"
 
+#: src/interview/closed.tsx
+#: src/interview/research.tsx
+msgid "Withdrawing or deleting your interview immediately erases your interview and feedback. Neither action can be undone."
+msgstr "Si te retiras o eliminas tu entrevista, la entrevista y tus comentarios se borran de inmediato. Ninguna de las dos acciones se puede deshacer."
+
 #: src/activity/audit-words.ts
 msgid "Withdrew a held write to an App, as something its chat read was erased"
 msgstr "Retiró un cambio retenido en una aplicación, porque se borró algo que leyó su chat"
@@ -23794,6 +23835,10 @@ msgstr "Tu entrevista aún no está abierta. Vuelve cuando lo esté."
 msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
 msgstr "Tu entrevista aún no se ha guardado, así que tus palabras no se enviaron. Vuelve a intentarlo en un momento."
 
+#: src/interview/lab.tsx
+msgid "Your interview with Stephen"
+msgstr "Tu entrevista con Stephen"
+
 #: src/onboarding/language-cards.tsx
 msgid "Your language"
 msgstr "Tu idioma"
@@ -23801,6 +23846,10 @@ msgstr "Tu idioma"
 #: src/error-words.ts
 msgid "Your last conversation is still closing. Try again in a minute."
 msgstr "Tu última conversación todavía se está cerrando. Vuelve a intentarlo dentro de un minuto."
+
+#: src/interview/closed.tsx
+msgid "Your link expires and your research data is erased on {date}."
+msgstr "Tu enlace caduca y tus datos de investigación se borran el {date}."
 
 #: src/interview/transcript-looks.tsx
 msgid "Your message"
