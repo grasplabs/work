@@ -1,4 +1,5 @@
 import { errorFields, log } from "@grasp-os/shared/log";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type {
   DefinitionIdentity,
   WorkflowDefinition,
@@ -121,9 +122,7 @@ export const modelCallsIn = (sql: SqlStorage): RunModelCalls => {
       // Older runs counted attempts separately. Their request history
       // cannot prove that another send is safe.
       if (present("grasp_action_model_calls")) {
-        throw new Error(
-          "This run uses an older model call format. Start a new run."
-        );
+        throw workflowResourceErrors.create("workflow.run_format_unsupported");
       }
       const [row] = present()
         ? sql

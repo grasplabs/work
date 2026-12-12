@@ -2733,12 +2733,30 @@ class SealedRun implements SealedRunKind {
     );
   }
 
-  #requireNoneSent(attempt: StepAttempt, key: string): void {
-    const sent = this.#memory.modelCalls.sent(key);
+  /** Check before auditing and again synchronously with the send mark. */
+  #requireModelSend(attempt: StepAttempt, key: string): void {
+    let sent;
+    try {
+      sent = this.#memory.modelCalls.sent(key);
+    } catch (error) {
+      if (
+        isExpectedError(error) &&
+        error.code === "workflow.run_format_unsupported"
+      ) {
+        attempt.final = error;
+      }
+      throw error;
+    }
     if (sent) {
       const error = triedBefore(sent.failure ?? leftOpen);
       attempt.final = error;
       throw error;
+    }
+    const { maxModelCalls } = this.run;
+    if (this.#memory.modelCalls.count() >= maxModelCalls) {
+      throw workflowResourceErrors.create("workflow.model_call_limit", {
+        limit: maxModelCalls,
+      });
     }
   }
 
@@ -2838,7 +2856,7 @@ class SealedRun implements SealedRunKind {
       // that went out.
       const key = stepIdempotencyKey(this.run.runId, attempt.step);
       if (template.call.name === "grasp.model") {
-        this.#requireNoneSent(attempt, key);
+        this.#requireModelSend(attempt, key);
       }
       await this.#auditCall(attempt, template, args.value);
       return await this.#sent(
@@ -2942,8 +2960,8 @@ class SealedRun implements SealedRunKind {
             {
               ...effect,
               sending: () => {
-                this.#requireNoneSent(attempt, effect.key);
-                this.#reserveModelCall(effect.key, attempt.leaseId);
+                this.#requireModelSend(attempt, effect.key);
+                this.#memory.modelCalls.keep(effect.key, attempt.leaseId);
               },
             }
           );
@@ -3032,21 +3050,6 @@ class SealedRun implements SealedRunKind {
       built,
       effect
     );
-  }
-
-  /**
-   * Takes one of the run's model calls for the call keyed `key`, with
-   * nothing awaited between the check and the count: `workflow.model_call_limit`
-   * once none is left.
-   */
-  #reserveModelCall(key: string, lease: string): void {
-    const { maxModelCalls } = this.run;
-    if (this.#memory.modelCalls.count() >= maxModelCalls) {
-      throw workflowResourceErrors.create("workflow.model_call_limit", {
-        limit: maxModelCalls,
-      });
-    }
-    this.#memory.modelCalls.keep(key, lease);
   }
 }
 
