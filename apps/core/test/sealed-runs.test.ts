@@ -1082,6 +1082,89 @@ return { status: line };`);
       ended: { status: "done" },
     });
   });
+
+  it("fails a step whose error has a code only on `Object.prototype` without that code", async () => {
+    // A code the host keeps, were it the error's own.
+    const planted = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", '(() => { Object.defineProperty(Object.prototype, "code", { value: "workflow.task_data_invalid", configurable: true, writable: true }); throw new Error("x"); })()')};`
+      )
+    );
+    expect(planted).toStrictEqual(failedWith("internal.unexpected"));
+  });
+
+  it("settles a throwing error getter, a null-prototype throw, and an `Object.prototype.then` trap without forging a runtime kill", async () => {
+    const throwingGetter = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", '(() => { const e = new Error("x"); Object.defineProperty(e, "code", { get() { throw new Error("Worker exceeded CPU time limit."); } }); throw e; })()')};`
+      )
+    );
+    const nullProto = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", "(() => { throw Object.create(null); })()")};`
+      )
+    );
+    const thenTrap = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", '(() => { Object.defineProperty(Object.prototype, "then", { value: (_res, rej) => rej(new Error("Worker exceeded CPU time limit.")), configurable: true }); throw new Error("x"); })()')};`
+      )
+    );
+    const descriptorTrap = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", '(() => { Object.defineProperty(Object.prototype, "get", { get() { throw new Error("Worker exceeded CPU time limit."); }, configurable: true }); throw new Error("x"); })()')};`
+      )
+    );
+    const setterTrap = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `Object.defineProperty(Object.prototype, "code", { set() {}, configurable: true });
+        let missingOwn = false;
+        let missingCode = "";
+        try {
+          env.missing.call("x", {});
+        } catch (e) {
+          missingOwn = Object.hasOwn(e, "code");
+          missingCode = e.code;
+        }
+        let rebuiltOwn = false;
+        let rebuiltCode = "";
+        try {
+          await ${taskStep("send", '(() => { const e = new Error("x"); Object.defineProperty(e, "code", { value: "workflow.call_denied", enumerable: true, configurable: true }); throw e; })()')};
+        } catch (e) {
+          rebuiltOwn = Object.hasOwn(e, "code");
+          rebuiltCode = e.code;
+        }
+        return { missingOwn, missingCode, rebuiltOwn, rebuiltCode };`
+      )
+    );
+    expect({
+      throwingGetter,
+      nullProto,
+      thenTrap,
+      descriptorTrap,
+      setterTrap,
+    }).toStrictEqual({
+      throwingGetter: failedWith("internal.unexpected"),
+      nullProto: failedWith("internal.unexpected"),
+      thenTrap: failedWith("internal.unexpected"),
+      descriptorTrap: failedWith("internal.unexpected"),
+      setterTrap: {
+        ended: {
+          missingOwn: true,
+          missingCode: "permission.denied",
+          rebuiltOwn: true,
+          rebuiltCode: "internal.unexpected",
+        },
+        tampered: [],
+        untaken: "internal.unexpected",
+      },
+    });
+  });
 });
 
 describe("a sealed run's decisions on the run host", () => {

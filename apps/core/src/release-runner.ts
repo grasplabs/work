@@ -43,6 +43,7 @@ import type { OpenStore } from "./data-stores.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
+import { envelopeModule, envelopeSource } from "./isolate-envelope.ts";
 import { packageRoomWaitMs } from "./load-slots.ts";
 import {
   capability,
@@ -147,11 +148,12 @@ import type { PackageLoad } from "./server-packages.ts";
 //   another App's or organisation's calls (what crosses back is data,
 //   read again by `settledSchema`, and a platform error's code counts
 //   only when the host raised it in that call). The run module reads an
-//   error's `code` and `details` only where they are its own, so nothing
-//   a module planted on `Object.prototype` as it loaded rides on a
-//   platform error. Measured on local workerd: no difference a typical
-//   call shows end to end (a query that reads and answers a list, a
-//   mutation, an `AppError`); making an `Error` takes about a
+//   error's `code` and `details` only where they are its own
+//   (isolate-envelope.ts), so nothing a module planted on
+//   `Object.prototype` as it loaded rides on a platform error. Measured
+//   on local workerd: no difference a typical call shows end to end (a
+//   query that reads and answers a list, a mutation, an `AppError`);
+//   making an `Error` takes about a
 //   microsecond more (Hardened JavaScript's constructor records its
 //   stack twice); an isolate's start about 11 ms more, for the module's
 //   86 KB. The guide says never to deep-merge
@@ -169,7 +171,7 @@ import type { PackageLoad } from "./server-packages.ts";
 //   before any App code runs. A call's lines come back with its answer,
 //   never another's.
 // - A call that throws, runs out of its CPU time or memory, breaks the
-//   isolate for the next: a throw is the call's answer (`failed`), and
+//   isolate for the next: a throw is the call's answer (`described`), and
 //   what code leaves uncaught is caught (@grasp-os/shared/quiet-isolate).
 //   The runtime ends a call past its CPU time, and an isolate past its
 //   memory, and the Loader starts the isolate again for the next call;
@@ -231,10 +233,13 @@ const answerMaxLength = functionResultMaxBytes;
  * The isolate's main module: the SDK's runner, over the invocation's
  * channel, each channel call's settled answer turned back into a value or
  * an error, and the function's own answer or failure sent back as data,
- * with what the call wrote. Everything in the isolate is untrusted, this
- * module too: core checks all of it again.
+ * with what the call wrote (isolate-envelope.ts). Everything in the
+ * isolate is untrusted, this module too: core checks all of it again.
  */
 const runMain = `import { hardenBuiltIns, runCall, jsonAnswer, stringify } from ${JSON.stringify(callModule)};
+// After the call module, which readies the built-ins to be frozen: the
+// \`Error\` the envelope keeps is the one that is frozen.
+import { own, rebuilt, settler } from ${JSON.stringify(envelopeModule)};
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { runFunction } from ${JSON.stringify(kitModuleName(serverRunner))};
 import registered from ${JSON.stringify(appModuleName(serverEntryPath))};
@@ -242,30 +247,6 @@ import registered from ${JSON.stringify(appModuleName(serverEntryPath))};
 // Every module has loaded, the App's and its packages': JavaScript's
 // built-ins are frozen before any call runs (call-modules.ts).
 hardenBuiltIns();
-
-// An error's \`code\` or \`details\`, only where it is its own: never what
-// App code planted on \`Object.prototype\`, which every object would show.
-const own = (error, key) =>
-  typeof error === "object" && error !== null && Object.hasOwn(error, key)
-    ? error[key]
-    : undefined;
-
-const rebuilt = (settled) => {
-  if (settled.ok) {
-    return settled.value;
-  }
-  const error = new Error(settled.error.message);
-  error.name = settled.error.name;
-  const code = own(settled.error, "code");
-  if (code !== undefined) {
-    error.code = code;
-  }
-  const details = own(settled.error, "details");
-  if (details !== undefined) {
-    error.details = details;
-  }
-  throw error;
-};
 
 const channelOf = (remote) => ({
   read: async (request) => rebuilt(await remote.read(request)),
@@ -279,34 +260,34 @@ const channelOf = (remote) => ({
 const bounded = (value, max) =>
   typeof value === "string" ? value.slice(0, max) : undefined;
 
-const failed = (error) => {
+// An App's error, as its caller's contract has it: a message one past its
+// longest, so that core refuses one too long (\`contract.invalid_error\`).
+const described = (error) => {
   try {
     const code = own(error, "code");
     const given = own(error, "details");
     const details = given === undefined ? undefined : stringify(given);
     return {
-      ok: false,
-      error: {
-        name: bounded(error?.name, 100) ?? "Error",
-        message: bounded(error?.message, ${appErrorMessageMaxLength + 1}) ?? "",
-        ...(typeof code === "string" ? { code: code.slice(0, 200) } : {}),
-        ...(typeof details === "string" && details.length <= ${appErrorDetailsMaxBytes}
-          ? { details }
-          : details === undefined ? {} : { details: "null", detailsTooLarge: true }),
-      },
+      name: bounded(error?.name, 100) ?? "Error",
+      message: bounded(error?.message, ${appErrorMessageMaxLength + 1}) ?? "",
+      ...(typeof code === "string" ? { code: code.slice(0, 200) } : {}),
+      ...(typeof details === "string" && details.length <= ${appErrorDetailsMaxBytes}
+        ? { details }
+        : details === undefined ? {} : { details: "null", detailsTooLarge: true }),
     };
   } catch {
-    return { ok: false, error: { name: "Error", message: "" } };
+    return { name: "Error", message: "" };
   }
 };
 
+const settled = settler(described);
+
 const answered = async (path, args, remote) => {
-  let value;
-  try {
-    value = await runFunction(registered, path, args, channelOf(remote));
-  } catch (error) {
-    return failed(error);
+  const result = await settled(async () => await runFunction(registered, path, args, channelOf(remote)));
+  if (!result.ok) {
+    return result;
   }
+  const { value } = result;
   // Read as the host reads a value, before it is serialized: JSON alone
   // would turn NaN or an undefined in an array into a valid null. A
   // handler that returns nothing answers null, as Convex's do.
@@ -352,7 +333,7 @@ export class Run extends WorkerEntrypoint {
       const { answer, lines } = await runCall(start, async () => await answered(path, args, remote));
       return { ...answer, lines };
     } catch (error) {
-      return { ...failed(error), lines: [] };
+      return { ok: false, error: described(error), lines: [] };
     }
   }
 }
@@ -645,9 +626,9 @@ const functionSandbox = {
 } satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
 /**
- * A digest of the modules core adds to every isolate (the run module and
- * the call module) and of the call runtime, which the release's compiler
- * (`compilerVersion`) names: made once an isolate first needs it, as none
+ * A digest of the modules core adds to every isolate (the run module, the
+ * call module and the envelope) and of the call runtime, which the
+ * release's compiler (`compilerVersion`) names: made once an isolate first needs it, as none
  * of it changes before core does (two first calls at once make the same
  * one).
  */
@@ -728,7 +709,7 @@ const isolateOf = async (
 ): Promise<{ name: string; contentHash: string }> => {
   if (runModulesDigest === undefined) {
     const digest = await sha256Hex(
-      JSON.stringify([compilerVersion, callMain, runMain])
+      JSON.stringify([compilerVersion, callMain, envelopeSource, runMain])
     );
     runModulesDigest = digest.slice(0, 24);
   }
@@ -1228,6 +1209,7 @@ export const releaseRunner =
       ...release.modules,
       ...release.sdk,
       ...(await callModules(env.ASSETS)),
+      [envelopeModule]: envelopeSource,
       [runModule]: runMain,
     };
     const isolateChannel = new IsolateChannel(channel);

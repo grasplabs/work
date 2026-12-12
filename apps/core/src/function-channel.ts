@@ -50,14 +50,29 @@ import {
 // App code rethrew from a code it made up (`raised`). A domain failure of
 // a function this one called passes through as the `AppError` it was.
 
+/**
+ * Each capability of a channel, by whether it counts against the
+ * invocation's host calls (`platformLimits.invocationHostCalls`). A mapped
+ * type over `FunctionChannel`: a capability added there and missing here
+ * doesn't compile, and `#use`, which every capability goes through,
+ * counts it unless its entry here says otherwise.
+ */
+const countsAsHostCall: {
+  readonly [Name in keyof FunctionChannel]: boolean;
+} = {
+  read: true,
+  // A commit bounds staged writes (`commitMaxWrites`).
+  write: false,
+  call: true,
+  permission: true,
+  // Progress snapshots have a budget of their own (`streamMaxEmits`).
+  emit: false,
+  // The runner's one read of who calls included.
+  people: true,
+};
+
 /** What a channel can be asked to do. */
-type CapabilityName =
-  | "read"
-  | "write"
-  | "call"
-  | "permission"
-  | "emit"
-  | "people";
+type CapabilityName = keyof FunctionChannel;
 
 /** One capability of a channel: how the host answers it. */
 type Capability = (...args: unknown[]) => Promise<unknown>;
@@ -198,10 +213,7 @@ class Channel extends ChannelTarget implements FunctionChannel {
   async #use(name: CapabilityName, args: unknown[]): Promise<unknown> {
     const capability = this.#capabilities[name];
     try {
-      // Staged writes and progress snapshots have budgets of their own;
-      // everything else, the runner's one read of who calls included,
-      // counts.
-      const counted = name !== "write" && name !== "emit";
+      const counted = countsAsHostCall[name];
       if (counted) {
         this.#state.uses += 1;
       }
