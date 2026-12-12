@@ -295,6 +295,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
         chatId: chatIdSchema.parse(crypto.randomUUID()),
       });
     }
+    const listed = await full.admin.api.connections.list();
+    const shared = listed.find(({ id }) => id === connectionId);
     expect({
       narrow: await offersOf(narrow),
       full: await offersOf(full),
@@ -307,7 +309,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
           offered: [
             {
               target: full.approval.target,
-              label: "MAIL: microsoft-365.users.messages@1",
+              label: `MAIL: microsoft-365.users.messages@1 (${shared?.accountName ?? ""} on Microsoft 365)`,
             },
           ],
         },
