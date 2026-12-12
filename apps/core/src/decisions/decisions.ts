@@ -300,9 +300,8 @@ const recipientsStored = (
       ];
 
 /**
- * Privately prepares the run's decision for `step`, or finds the one it opened: a step
- * that runs again after a crash opens nothing new. Its deadline is set
- * here, once, and is the one the run and every answer go by.
+ * Privately prepares one decision per run and step. After a crash the
+ * step finds the same decision with its original deadline.
  */
 export const openDecision = async (
   env: Env,
@@ -347,14 +346,14 @@ export const openDecision = async (
     input: request.input ?? null,
     response: request.response ?? null,
   };
-  // Opened only for a run that goes on, as the batch finds it: a decision
+  // Prepared only for a run that goes on, as the batch finds it: a decision
   // of a run cancelled meanwhile is taken out again in the same batch, and
   // neither audited nor told of.
   const liveRun = liveRunOf(run);
   const stands = sql`EXISTS (SELECT 1 FROM ${workflowDecisions} WHERE ${workflowDecisions.id} = ${row.id})`;
   await auditedBatch(env, db, [
     // One per run and step, whichever of the two unique indexes its run
-    // falls under: a step that runs again opens nothing new.
+    // falls under: a replay keeps the original decision.
     db.insert(workflowDecisions).values(row).onConflictDoNothing(),
     db
       .delete(workflowDecisions)
@@ -364,7 +363,7 @@ export const openDecision = async (
     ...recipientsStored(db, row.id, request.recipients ?? [], stands),
     outboxedWhere(
       db,
-      decisionEntry(runActor, "workflow.decision.opened", run, row, {
+      decisionEntry(runActor, "workflow.decision.prepared", run, row, {
         from: request.from,
         ...(request.recipients === undefined
           ? {}
@@ -737,8 +736,8 @@ export const askDecision = async (
     recipients,
     listed: whom !== undefined,
   });
-  // Only the transition records an ask. A replay after a lost commit reply
-  // must still refresh inboxes and deliver the same keyed chat message.
+  // Only the transition records an ask. If the host restarts after commit,
+  // replay still refreshes inboxes and delivers the same keyed chat message.
   requireLease();
   const {
     2: [current],

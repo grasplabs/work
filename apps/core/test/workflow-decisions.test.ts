@@ -406,12 +406,12 @@ const startedFromUnreadableChat = async (id: string): Promise<void> => {
   ).run();
 };
 
-/** How often decision `decision` was opened, as the audit log has it. */
-const openings = async (decision: string): Promise<number> => {
+/** How often decision `decision` was prepared, as the audit log has it. */
+const preparations = async (decision: string): Promise<number> => {
   const events = await allEvents();
   return events.filter(
     ({ action, target }) =>
-      action === "workflow.decision.opened" && target?.id === decision
+      action === "workflow.decision.prepared" && target?.id === decision
   ).length;
 };
 
@@ -608,10 +608,9 @@ describe("an invoice approval's decision", () => {
         starterExcluded: row?.starter_excluded,
       },
       end: endOf(run),
-      // A replay after the answer opened nothing more: one decision, one
-      // opening, one receipt of each half of the call.
+      // Replay preserves one preparation and one receipt per phase.
       decisions: await decisionCount(runId),
-      openings: await openings(decision),
+      preparations: await preparations(decision),
       receipts: await receiptsOf(runId),
     }).toStrictEqual({
       answered: {
@@ -623,8 +622,8 @@ describe("an invoice approval's decision", () => {
       row: { deciders: `person:${reviewer.userId}`, starterExcluded: 1 },
       end: { status: "completed", output: { status: "approved" } },
       decisions: 1,
-      openings: 1,
-      receipts: ["opened", "answered"],
+      preparations: 1,
+      receipts: ["prepared", "answered"],
     });
   });
 
@@ -1179,6 +1178,7 @@ describe("authority behind a JSON workflow's decision", () => {
       opens: {
         end: endOf(refused),
         receipts: await receiptsOf(opening),
+        preparations: await preparations(opened),
         asks: await asksOf(opened),
         read: await outcome(decisionFor(env, reviewer, opened)),
         review: await outcome(
@@ -1198,13 +1198,14 @@ describe("authority behind a JSON workflow's decision", () => {
     }).toStrictEqual({
       waits: {
         end: { status: "failed", code: "workflow.call_denied" },
-        receipts: ["opened", "workflow.call_denied"],
+        receipts: ["prepared", "workflow.call_denied"],
       },
       // Its people never shown what it asks; its refusal kept as the
       // answer's would be.
       opens: {
         end: { status: "failed", code: "workflow.call_denied" },
-        receipts: ["opened", "workflow.call_denied"],
+        receipts: ["prepared", "workflow.call_denied"],
+        preparations: 1,
         asks: [],
         read: "decision.not_found",
         review: "decision.not_found",
@@ -1466,8 +1467,8 @@ describe("durability of a JSON workflow's decision", () => {
     ]);
     await expect(asksOf(decision)).resolves.toHaveLength(1);
     await expect(receiptsOf(runId)).resolves.toStrictEqual([
-      "opened",
-      "opened",
+      "prepared",
+      "prepared",
     ]);
     await confirmedAnswer(reviewer, first, { approved: true });
     await ended(owner, workflow.id, runId);
@@ -1536,15 +1537,15 @@ describe("durability of a JSON workflow's decision", () => {
       other,
       end: endOf(run),
       decisions: await decisionCount(runId),
-      openings: await openings(decision),
+      preparations: await preparations(decision),
       receipts: await receiptsOf(runId),
     }).toStrictEqual({
       again: "ok",
       other: "decision.closed",
       end: { status: "completed", output: { status: "approved" } },
       decisions: 1,
-      openings: 1,
-      receipts: ["opened", "answered"],
+      preparations: 1,
+      receipts: ["prepared", "answered"],
     });
   });
 });

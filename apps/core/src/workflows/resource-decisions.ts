@@ -48,15 +48,13 @@ import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
 //   goes on. The run takes the outcome from the decision's row, never from
 //   the event that wakes it, nor from the isolate: the call step's answer
 //   is the host's (`takeDecision`).
-// - A revoked binding. Opening decides the call's authority again
-//   (`requireCallAuthority`): the approval its start froze still active
-//   (of the binding's declaration, whichever version declares it), the
-//   person's role, the workflow live, the start's grant.
-//   Taking the outcome decides it again, with whoever answered still one
-//   the binding's deciders cover now: anything revoked since refuses the
-//   call (`workflow.call_denied`), which fails its step; a catch may take
-//   it, and every later call is decided again. An answer is never
-//   taken as an approval once its authority is gone.
+// - A revoked binding. Preparation checks the approval, the person's
+//   role, the live workflow and the start's grant (`requireCallAuthority`).
+//   Publication checks the same authority in the update that makes the
+//   decision visible. Taking the outcome checks it again and verifies
+//   that the binding still covers the person who answered. Revocation
+//   fails the step with `workflow.call_denied`. A catch may handle the
+//   failure, and every later call checks its own authority.
 // - Recipients outside the binding. The host builds them from what the
 //   build sealed; exactly one, a person, team or role, that the binding's
 //   deciders cover now: a team or role it names exactly, a person it
@@ -64,9 +62,9 @@ import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
 //   own person (R8), whom the decision also excludes (`starterExcluded`),
 //   so a team or role recipient's member who started it can't answer.
 // - A replay or retry asking twice. Preparation pins the ID and deadline
-//   per run and step. Publication records one ask. If its reply is lost,
-//   replay checks authority again before refreshing inboxes and sending
-//   chat notifications keyed by decision and recipient.
+//   per run and step. Publication records one ask. If the host restarts
+//   after publication, replay checks authority again before refreshing
+//   inboxes and sending chat notifications keyed by decision and recipient.
 // - A decline taken for an approval. The outcome is the row's: `approved`
 //   is true only for an approved decision; one nobody answered before its
 //   deadline closes as timed out, in the same conditional update an answer
@@ -328,7 +326,7 @@ const keepReceipt = async (
 
 /**
  * Runs `work`, `run`'s decision call of task `task` through `binding`,
- * leaving its receipt in the audit log: `done` (`opened`, `answered`;
+ * leaving its receipt in the audit log: `done` (`prepared`, `answered`;
  * none when `null`, for a check whose going ahead another receipt stands
  * for), or its refusal's code. Every refusal of a decision call is kept
  * here, once. The outcome's receipt that can't be kept is logged, never
@@ -347,7 +345,7 @@ const receipted = async <T>(
     return await work();
   } catch (error) {
     // A lost ask reply leaves publication uncertain. Only a known refusal
-    // warrants another receipt alongside the opening in that case.
+    // warrants another receipt alongside the preparation in that case.
     if (isExpectedError(error)) {
       outcome = error.code;
     } else if (done !== null) {
@@ -364,7 +362,7 @@ const receipted = async <T>(
 /**
  * Publish or redeliver the ask only while the evidence is readable and
  * the binding still holds. A refusal gets its own receipt. A successful
- * ask is covered by the opening receipt and the decision's ask event.
+ * ask is covered by the preparation receipt and the decision's ask event.
  */
 export const askDeciders = async (
   env: Env,
@@ -419,7 +417,7 @@ export const openRunDecision = async (
   call: BuiltDecision
 ): Promise<{ decision: string; deadline: number }> => {
   const binding = decisionBinding(run, call.binding);
-  return await receipted(env, run, task, binding, "opened", async () => {
+  return await receipted(env, run, task, binding, "prepared", async () => {
     await requireCallAuthority(env, run, binding);
     // Its input is shown to people other than the run's person.
     await requireResourceRunEvidenceReadable(env, run);

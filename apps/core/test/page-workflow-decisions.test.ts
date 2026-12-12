@@ -1907,9 +1907,9 @@ describe(
           .bind(runId)
           .all()
           .then(({ results }) => results),
-        openings: events.filter(
+        preparations: events.filter(
           ({ action, target }) =>
-            action === "workflow.decision.opened" && target?.id === decisionId
+            action === "workflow.decision.prepared" && target?.id === decisionId
         ).length,
         approvals: events.filter(
           ({ action, target }) =>
@@ -1929,9 +1929,9 @@ describe(
         other: "decision.closed",
         ended: { status: "completed", output: { status: "done" } },
         decisions: [{ status: "approved", decidedBy: reviewer.userId }],
-        openings: 1,
+        preparations: 1,
         approvals: 1,
-        receipts: ["opened", "answered"],
+        receipts: ["prepared", "answered"],
       });
     });
 
