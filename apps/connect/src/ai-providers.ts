@@ -1008,6 +1008,15 @@ export const modelSocket = async (
     return refused("endpoint", claims);
   }
   const startedAt = Date.now();
+  // Only the opening is timed. An upgrade's fetch keeps its signal for the
+  // socket's whole life: aborted later, it ends the socket mid-listening
+  // (workerd), so the timer is cleared once the provider answered.
+  const opening = new AbortController();
+  const openTimer = setTimeout(() => {
+    opening.abort(
+      new DOMException("The provider didn't accept the socket", "TimeoutError")
+    );
+  }, socketOpenMs);
   let answered: Response;
   try {
     answered = await aiRoute(env).fetch(sending.to, {
@@ -1019,7 +1028,7 @@ export const modelSocket = async (
           : { "x-forwarded-host": sending.forwardedHost }),
       },
       redirect: "manual",
-      signal: AbortSignal.timeout(socketOpenMs),
+      signal: opening.signal,
     });
   } catch (error) {
     log.warn("ai.unanswered", {
@@ -1028,6 +1037,8 @@ export const modelSocket = async (
       error: error instanceof Error ? error.name : "unknown",
     });
     return refused("unreachable", claims);
+  } finally {
+    clearTimeout(openTimer);
   }
   const upstream = answered.webSocket;
   if (upstream === null) {
