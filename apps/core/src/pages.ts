@@ -112,16 +112,11 @@ export const withinBuildWait = async <T>(
 type AppFiles = Record<string, string>;
 
 /** What a build of `kind` takes, as its errors past it. */
-const limitsOf = (kind: string): ((files: AppFiles) => Diagnostic[]) => {
+const limitsOf = (kind: BuildKind): ((files: AppFiles) => Diagnostic[]) => {
   // An App's server code carries the host's generated modules, held to
   // their own allowance, so they never count against the App's limits;
   // so do its pages, which read them (and its server code) for types.
-  if (
-    kind === "app" ||
-    kind === "app-check" ||
-    kind === "workflow" ||
-    kind === "page"
-  ) {
+  if (kind === "app" || kind === "app-check" || kind === "page") {
     return appCodeLimitErrors;
   }
   // A JSON workflow's generated module: one file, held to its own bound.
@@ -141,6 +136,27 @@ interface FailedBuild {
    */
   stopped?: true;
 }
+
+/**
+ * The build the compiler was stopped on at a bound (`error`) before it
+ * finished, with the key of the manifest of its packages, as it read it
+ * (`WithManifest`): failed, `stopped`, and saying so.
+ */
+const stoppedBuild = (
+  error: PlatformBoundError,
+  manifest: string | null
+): WithManifest<FailedBuild> => ({
+  ok: false,
+  stopped: true,
+  packagesManifest: manifest,
+  diagnostics: [
+    {
+      rule: "compile",
+      severity: "error",
+      message: `The compiler was stopped before it finished: ${error.message} It tries again at the next build; should it stop again, simplify the App's types (a type that recurses without end holds the type checker).`,
+    },
+  ],
+});
 
 /**
  * What building reads from core's env: the sandbox, the cache (in R2, in
@@ -675,6 +691,8 @@ const runCompiler = async (
   types: PackageTypesOf | undefined,
   /** Whether its check must have them (`BuildOptions.typesRequired`). */
   typesRequired: boolean,
+  /** The key of the manifest of its packages, as it read them (`WithManifest`): null for none. */
+  manifest: string | null,
   /** The compiler call, when not the kind's own: the build, and whether to keep it. */
   call: () => Promise<{ built: unknown; cache: boolean }> = async () => {
     const [method, target] = compilerCallOf(kind, profile);
@@ -717,18 +735,7 @@ const runCompiler = async (
     ) {
       throw error;
     }
-    const failed: FailedBuild = {
-      ok: false,
-      stopped: true,
-      diagnostics: [
-        {
-          rule: "compile",
-          severity: "error",
-          message: `The compiler was stopped before it finished: ${error.message} It tries again at the next build; should it stop again, simplify the App's types (a type that recurses without end holds the type checker).`,
-        },
-      ],
-    };
-    return { built: failed, cache: false };
+    return { built: stoppedBuild(error, manifest), cache: false };
   }
 };
 
@@ -925,7 +932,8 @@ const cachedBuild = async <Build>(
         await handedFiles(files, packages),
         profile,
         types,
-        typesRequired === true
+        typesRequired === true,
+        manifest
       );
       if (!isBuild(answer.built)) {
         throw new TypeError(
@@ -1665,18 +1673,7 @@ export const compiledPreview = async (
     if (!(error instanceof PlatformBoundError)) {
       throw error;
     }
-    const stopped: WithManifest<FailedBuild> = {
-      ok: false,
-      stopped: true,
-      packagesManifest: manifest,
-      diagnostics: [
-        {
-          rule: "compile",
-          severity: "error",
-          message: `The compiler was stopped before it finished: ${error.message} It tries again at the next build.`,
-        },
-      ],
-    };
+    const stopped = stoppedBuild(error, manifest);
     return {
       built: stopped,
       check: async () => await Promise.resolve(stopped),
@@ -1755,42 +1752,69 @@ export const compiledPreview = async (
       const kept = checks.reused(partKeys);
       const found: Diagnostic[][] = [];
       const made: Record<string, string> = {};
-      for (const [at, request] of requests.entries()) {
-        const key = partKeys[at] ?? "";
-        const text = kept[key];
-        if (text !== undefined) {
-          // SAFETY: a part's diagnostics, as this gate kept them.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-          found.push(JSON.parse(text) as Diagnostic[]);
-          continue;
+      // A part the checker was stopped on at a bound (`PlatformBoundError`)
+      // ends the check unfinished; the parts checked before it are kept.
+      let stop: PlatformBoundError | undefined;
+      try {
+        for (const [at, request] of requests.entries()) {
+          const key = partKeys[at] ?? "";
+          const text = kept[key];
+          if (text !== undefined) {
+            // SAFETY: a part's diagnostics, as this gate kept them.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            found.push(JSON.parse(text) as Diagnostic[]);
+            continue;
+          }
+          // Its types whole, where it is keyed by them: none where their
+          // blob can't be read now, which it then runs without, kept by no one.
+          const packages =
+            keyedBy === undefined
+              ? undefined
+              : // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+                await handle?.types();
+          const { packages: _keyed, ...loose } = request;
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          const diagnostics = await checkedWithPackages(
+            async (checked, read) =>
+              await runTypeChecker(runner, checked, "pages", runs, read),
+            packages === undefined
+              ? loose
+              : { ...request, packages: packages.request },
+            packages?.read
+          );
+          found.push(diagnostics);
+          if (
+            stopOf(diagnostics) === undefined &&
+            (keyedBy === undefined || packages !== undefined)
+          ) {
+            made[key] = JSON.stringify(diagnostics);
+          }
         }
-        // Its types whole, where it is keyed by them: none where their
-        // blob can't be read now, which it then runs without, kept by no one.
-        const packages =
-          keyedBy === undefined
-            ? undefined
-            : // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
-              await handle?.types();
-        const { packages: _keyed, ...loose } = request;
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        const diagnostics = await checkedWithPackages(
-          async (checked, read) =>
-            await runTypeChecker(runner, checked, "pages", runs, read),
-          packages === undefined
-            ? loose
-            : { ...request, packages: packages.request },
-          packages?.read
-        );
-        found.push(diagnostics);
-        if (
-          stopOf(diagnostics) === undefined &&
-          (keyedBy === undefined || packages !== undefined)
-        ) {
-          made[key] = JSON.stringify(diagnostics);
+      } catch (error) {
+        if (!(error instanceof PlatformBoundError)) {
+          throw error;
         }
+        stop = error;
       }
       checks.keep(partKeys, made);
       noteChecks("pages", found.length, runs, Date.now() - checking);
+      if (stop !== undefined) {
+        // What the compile and the parts checked found, as the check puts
+        // them together (`withTypeCheck`), answered beside the stop.
+        const { failing: _failing, ...plain } = plan;
+        const { diagnostics: soFar = [] } = withTypeCheck<{
+          ok: boolean;
+          diagnostics?: Diagnostic[];
+        }>(
+          { built: { ok: true }, typeCheck: { ...plain, carries: true } },
+          found
+        );
+        const stopped = stoppedBuild(stop, manifest);
+        return {
+          ...stopped,
+          diagnostics: [...soFar, ...stopped.diagnostics],
+        };
+      }
       const checked = withTypeCheck(unchecked, found);
       // SAFETY: as `built` above, with its type check's diagnostics in.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY

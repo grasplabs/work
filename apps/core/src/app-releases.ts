@@ -109,12 +109,7 @@ import {
   preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
-import {
-  buildAppCode,
-  buildAppTests,
-  pageArtifact,
-  versionPages,
-} from "./pages.ts";
+import { buildAppTests, pageArtifact, versionPages } from "./pages.ts";
 import type { BuildProfile, BuiltPage } from "./pages.ts";
 import {
   releaseRevocationRead,
@@ -1362,6 +1357,8 @@ const boundStore = async (
 interface InspectedRelease {
   /** The registration, as the inspection read it. */
   readonly manifest: AppManifest;
+  /** The paths of the functions its code exports, as the inspection's build found them. */
+  readonly exported: readonly string[];
   /** The modules generated from it, with the release's identity. */
   readonly generated: Readonly<Record<string, string>>;
   /** The App's code, built with the generated modules. */
@@ -1490,6 +1487,7 @@ const inspectForSeal = async (
     });
     return {
       manifest,
+      exported: symbolic.functions,
       generated,
       final: checked.modules,
       packages: checked.packages,
@@ -1945,25 +1943,20 @@ export const sealDraftRelease = async (
 
 /**
  * Refuses sealing a version whose definition gives no ID to a query or
- * mutation its code exports, as the commit's build finds them
- * (`buildAppCode`, the same build, cached): one committed while its build
+ * mutation its code exports (`exported`), as the seal's inspection built
+ * it with the symbolic references (`inspectForSeal`), as a commit's build
+ * does (apps.ts `exportedPaths`): one committed while its build
  * didn't finish in time gave none (apps.ts, `storedVersion`), and the
  * next commit does. So every query and mutation the compiler finds in a
  * sealed version (`export const name = query(…)` or `mutation(…)`) has
  * one; one exported another way gets none, and can't be granted.
  */
-const requireFunctionIds = async (
-  env: Env,
-  app: AppId,
-  files: Readonly<Record<string, string>>,
-  definition: AppDefinition
-): Promise<void> => {
-  const build = await buildAppCode(env, { ...files }, app);
-  if (!build.ok) {
-    return;
-  }
+const requireFunctionIds = (
+  definition: AppDefinition,
+  exported: readonly string[]
+): void => {
   const given = new Set((definition.functions ?? []).map(({ name }) => name));
-  const missing = (build.functions ?? []).filter(
+  const missing = exported.filter(
     (path) => isFunctionPath(path) && !given.has(path)
   );
   if (missing.length > 0) {
@@ -2010,7 +2003,7 @@ export const sealRelease = async (
     defined,
     "production"
   );
-  await requireFunctionIds(env, app, files, defined);
+  requireFunctionIds(defined, built.exported);
   const store = await boundStore(env, request, built.manifest, built.schema);
   // Every page built and sealed with the release, so none is compiled
   // when it opens.

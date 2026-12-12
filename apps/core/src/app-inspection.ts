@@ -147,7 +147,7 @@ const sourceLine = (
  */
 const thrownAt = (
   error: unknown,
-  { modules, maps }: BuiltCode
+  { modules, maps }: Pick<BuiltCode, "modules" | "maps">
 ): { file: string; line: number } | Record<string, never> => {
   const text = [
     error instanceof Error ? error.message : "",
@@ -183,12 +183,15 @@ const buildDetails = (diagnostics: readonly Diagnostic[]) => ({
 
 /**
  * App code built: its modules by flat name, and their source maps beside
- * them; the files of its approved packages its modules load, by name
- * (server-packages.ts), never their code, and the graph they are of.
+ * them; the paths of the functions it exports, as the compiler finds them
+ * from their syntax; the files of its approved packages its modules load,
+ * by name (server-packages.ts), never their code, and the graph they are
+ * of.
  */
 export interface BuiltCode {
   modules: Record<string, string>;
   maps: Readonly<Record<string, string>>;
+  functions: readonly string[];
   packages: readonly ServerPackage[];
   packageGraph: string | null;
   /** The key of the manifest of its packages, as its build read it (pages.ts `WithManifest`): null for none. */
@@ -216,6 +219,7 @@ export const builtCode = async (
   return {
     modules: build.modules,
     maps: build.maps,
+    functions: build.functions ?? [],
     packages: serverPackagesOf(build.packages),
     packageGraph: build.packageGraph ?? null,
     packagesManifest: build.packagesManifest,
@@ -234,7 +238,7 @@ export const checkedCode = async (
   /** Whose code it is: the App's ID. */
   app: string,
   profile: BuildProfile
-): Promise<Omit<BuiltCode, "maps">> => {
+): Promise<Omit<BuiltCode, "maps" | "functions">> => {
   // A release's seal: checked with the App's package types, or not at
   // all. A draft's preview's may go without them for now.
   const build = await checkAppCode(env, { ...files }, app, {
@@ -263,7 +267,7 @@ export const checkedCode = async (
  */
 export const inspected = async (
   env: SandboxedEnv & Pick<Env, "ASSETS"> & { FILES: Pick<R2Bucket, "get"> },
-  code: BuiltCode,
+  code: Omit<BuiltCode, "functions">,
   sdk: Readonly<Record<string, string>>,
   /** Whose code it is: the App's ID, whose one slot its packages load in. */
   app: string
@@ -346,8 +350,11 @@ export const readManifest = (text: string): AppManifest => {
 /**
  * What a first inspection of `files` reads: the App's code, with the
  * symbolic references the host lends it in place of generated modules.
+ * What any build of the App's code that reads no real generated modules
+ * builds, so its relative imports of them resolve and it shares the
+ * inspection's cached build.
  */
-const symbolicCode = (
+export const symbolicCode = (
   files: Readonly<Record<string, string>>
 ): Record<string, string> => ({
   ...appCodeFiles(files),

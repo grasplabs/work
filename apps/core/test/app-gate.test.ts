@@ -204,8 +204,8 @@ const checkStopped = async (): Promise<unknown> =>
     cold: false,
   });
 
-/** The server check's compile stopped as the runtime stops an isolate past its CPU time. */
-const compileStopped = async (): Promise<never> => {
+/** A call stopped as the runtime stops an isolate past its CPU time: a compile's, or a type check's. */
+const cpuStopped = async (): Promise<never> => {
   await Promise.resolve();
   throw new Error("Worker exceeded CPU time limit.");
 };
@@ -671,7 +671,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
         "server/notes.ts": `${notesFiles("released").files["server/notes.ts"] ?? ""}\n// stopped\n`,
       },
       (loader: Env["LOADER"]) =>
-        loaderAnswering(loader, "build", compileStopped, "app"),
+        loaderAnswering(loader, "build", cpuStopped, "app"),
       { kept: false, unfinished: "server" },
     ],
     [
@@ -727,6 +727,56 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       }).toStrictEqual(expected);
     }
   );
+
+  it("answers a pages type check stopped at a bound as unfinished, with its compile's findings, and keeps no verdict", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const read = await draftOf(env, app);
+    const { LOADER: loader } = env;
+    // Every type check stopped at the checker's CPU time.
+    env.LOADER = loaderAnswering(loader, "check", cpuStopped);
+    let written: Awaited<ReturnType<typeof saveDraft>>;
+    try {
+      written = await saveDraft(
+        env,
+        app,
+        read.revision,
+        {
+          changes: {
+            // A class the kit's Tailwind doesn't know: the compile's finding.
+            "src/routes/index.tsx": deskSaying("Stopped").replace(
+              "<main>",
+              '<main className="itmes-center">'
+            ),
+          },
+        },
+        await agentWriting(builder, chatId)
+      );
+    } finally {
+      env.LOADER = loader;
+    }
+    const builds = countingBuilds();
+    const from = builds.mark();
+    await appPreview(env, app).checked(written.revision);
+    const { gate } = written;
+    const pages = "builds" in gate ? gate.builds.pages : undefined;
+
+    expect({
+      status: pages?.status,
+      error: pages?.error,
+      found: pages?.diagnostics.map(({ rule }) => rule),
+      kept: builds.since(from).previewCompiles === 0,
+    }).toStrictEqual({
+      // Unfinished, never a build that couldn't run.
+      status: "error",
+      error:
+        "The build didn't finish this time. It runs again at the next check.",
+      // The compile's finding, beside the stop.
+      found: ["design/no-unknown-classes", "compile"],
+      kept: false,
+    });
+  });
 
   it("answers a gate whose builds couldn't run as unchecked, keeps no verdict, and builds again at the next check", async () => {
     const builder = await signedInApi(idp, "builder");

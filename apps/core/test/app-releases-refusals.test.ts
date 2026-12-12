@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { sealRelease } from "../src/app-releases.ts";
+import { draftDataModel } from "../src/app-review.ts";
 import {
   appKind,
   commitDraft,
@@ -36,6 +37,7 @@ import {
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
+import { notesFiles as clientNotes } from "./notes-client-app.ts";
 import { appWith, failure, person, seal, sweptAway } from "./sealed-apps.ts";
 
 // Sealing an App's release (spec 8, 16) through the real compiler, Loader
@@ -530,6 +532,99 @@ export const reach = action({
     ).resolves.toBe("app.invalid");
   });
 });
+
+describe(
+  "App code that imports its generated modules by a relative path",
+  { timeout: 120_000 },
+  () => {
+    it("seals only once a commit gave each of its queries an ID, and lists the index a query reads", async () => {
+      const owner = await person("builder");
+      const { id } = await createApp(env, owner, { name: "Notes" });
+      // Its list reads the notes' index, and a page calls it.
+      const server = clientNotes.files["server/notes.ts"]?.replace(
+        '"@server/_generated/server"',
+        '"./_generated/server"'
+      );
+      const relative = withFiles(clientNotes, {
+        "server/notes.ts": server ?? "",
+      });
+      // Committed while every build is held past the build wait, which the
+      // test shortens: none of its functions gets an ID.
+      const held = Promise.withResolvers<boolean>();
+      const { FILES: files } = env;
+      env.FILES = new Proxy(files, {
+        get: (target, property) => {
+          const value: unknown = Reflect.get(target, property);
+          if (property === "get" && typeof value === "function") {
+            return async (
+              key: string,
+              ...rest: unknown[]
+            ): Promise<unknown> => {
+              if (key.startsWith("build-cache/")) {
+                await held.promise;
+              }
+              return await Reflect.apply(value, target, [key, ...rest]);
+            };
+          }
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+      env.BUILD_WAIT_MS = "50";
+      try {
+        await commitDefined(env, owner, id, relative);
+      } finally {
+        env.FILES = files;
+        delete env.BUILD_WAIT_MS;
+        held.resolve(true);
+      }
+      const unnamed = await sealRelease(env, {
+        app: id,
+        version: 1,
+        by: owner,
+      }).catch((error: unknown) => error);
+      // Committed again with its build answering: each query gets an ID.
+      await commitDefined(
+        env,
+        owner,
+        id,
+        withFiles(relative, { "README.md": "Notes, again.\n" })
+      );
+      const named = await draftDefinition(env, id, {
+        base: 2,
+        definition: null,
+      });
+      await makeLive(env, owner, id, 2);
+      const { uses } = await draftDataModel(env, owner, id);
+
+      expect({
+        unnamed,
+        named: named?.definition.functions?.some(
+          ({ name }) => name === "notes.list"
+        ),
+        uses,
+      }).toMatchObject({
+        unnamed: {
+          code: "app.definition_invalid",
+          details: {
+            issues: [expect.stringContaining("`notes.list`")],
+          },
+        },
+        named: true,
+        uses: [
+          {
+            table: "notes",
+            index: "by_updated",
+            query: "notes.list",
+            pages: ["/"],
+          },
+        ],
+      });
+    });
+  }
+);
 
 describe("import boundaries", { timeout: 120_000 }, () => {
   it.each(
