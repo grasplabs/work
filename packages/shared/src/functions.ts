@@ -276,6 +276,14 @@ export const draftSealFailures: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Whether `code`, why a draft's build failed, says its code doesn't
+ * build: its pages (`page.build_failed`), or its server code
+ * (`draftSealFailures`).
+ */
+export const buildFailed = (code: string): boolean =>
+  code === "page.build_failed" || draftSealFailures.has(code);
+
+/**
  * Whether a preview's call of a draft's function failed with `code`
  * through the draft's own fault, for it to fix: its code (`source`), a
  * contract it or its caller broke, or code that doesn't seal. Never an

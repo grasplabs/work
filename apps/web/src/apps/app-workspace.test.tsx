@@ -1152,7 +1152,7 @@ describe(AppWorkspace, () => {
       "desktop"
     );
     await act(async () => {
-      router.history.push("/apps/invoice-desk?status=open#top");
+      router.history.push("/apps/invoice-desk/pages?status=open#top");
       await router.load();
     });
     await settled();

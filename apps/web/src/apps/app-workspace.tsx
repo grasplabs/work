@@ -68,7 +68,7 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { appHref, pageHref } from "../pages/app-address.ts";
+import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
 import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
@@ -1334,7 +1334,7 @@ const usePreviewStarts = ({
 };
 
 /**
- * The App's route a link to one of its pages (`/apps/<id>/pages/…`) names,
+ * The App's route a link to one of its pages (`/apps/<id>/pages…`) names,
  * with its search and hash, as the live App reads it (app-page.tsx), for
  * the preview to open there; none at the App's own `/apps/<id>`, whose
  * search is the workspace's.
@@ -1343,7 +1343,7 @@ const usePageLinked = (app: string): string | undefined => {
   const address = { root: `/apps/${app}`, sub: `/apps/${app}/pages` };
   return useRouterState({
     select: ({ location }) =>
-      location.pathname.startsWith(`${address.sub}/`)
+      isSubPath(address, location.pathname)
         ? appHref(address, location.href)
         : undefined,
   });

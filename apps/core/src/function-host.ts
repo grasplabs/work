@@ -385,7 +385,7 @@ export interface Invocation {
    * Told what the function the caller named threw that its caller hears
    * only as `internal.unexpected`, at most once a call: its name and
    * message, when they are strings, cut to `draftFailureMaxLength`, as
-   * data (`tellerOf`). Only a chat's preview of its
+   * data (`tellerOf`). Only an App's preview of its
    * own draft (draft-runs.ts) is told, for the agent's check to read
    * as a tool's result; every other caller's App code keeps its failures
    * to the log, and no caller's answer ever carries them.
@@ -1126,7 +1126,7 @@ const tokenOf = (details: unknown): string | undefined => {
 };
 
 /**
- * Keeps what a draft's code threw for its chat's preview (`draftFailure`),
+ * Keeps what a draft's code threw for its App's preview (`draftFailure`),
  * told once the call has failed with it (`hostFunctionCall`): an attempt a
  * stale read discards, or a call that answers after all, tells nothing.
  * A nested function's failure is kept by the error it failed with, and
@@ -4104,7 +4104,7 @@ const admitFiles = async (
 };
 
 /**
- * Tells a chat's preview what its draft's code threw (`draftFailure`),
+ * Tells an App's preview what its draft's code threw (`draftFailure`),
  * once the call failed with it: the last attempt's (`tellerOf`).
  */
 const tellDraft = (invocation: Invocation, told: Told): void => {

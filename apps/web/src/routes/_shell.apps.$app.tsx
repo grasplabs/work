@@ -25,6 +25,24 @@ import { openPreviewEarly } from "../pages/preview-opens.ts";
 /** What the address asks of the workspace, as `validateSearch` read it. */
 type AppSearch = ReturnType<typeof validateSearch>;
 
+/** What the workspace reads under `pages/`: nothing. */
+const noSearch: AppSearch = {};
+
+/**
+ * What the address asks of the workspace: only at the App's own
+ * `/apps/<id>`. `validateSearch` reads the search under `pages/` too (its
+ * splat is among the match's params there), but that search is the
+ * App's (pages/app-address.ts), so a link into the App never opens
+ * the workspace in another view, version or chat.
+ */
+const workspaceSearch = ({
+  params,
+  search,
+}: {
+  params: { app: string };
+  search: AppSearch;
+}): AppSearch => ("_splat" in params ? noSearch : search);
+
 /** What the preview shows read-only, as the address names it: a point first. */
 const shownOf = ({ point, version }: AppSearch): ReadOnlyShown | undefined => {
   if (point !== undefined) {
@@ -35,7 +53,7 @@ const shownOf = ({ point, version }: AppSearch): ReadOnlyShown | undefined => {
 
 const AppRoute = () => {
   const page = Route.useLoaderData();
-  const search = Route.useSearch();
+  const search = Route.useMatch({ select: workspaceSearch });
   const { identity } = Route.useRouteContext();
   const { t } = useLingui();
   if (page.state !== "ready") {
@@ -83,9 +101,9 @@ const whole = (value: unknown): number | undefined =>
 
 /**
  * What the workspace reads from the address; any other value (an old or
- * hand-typed address) shows the preview, or General. The App's own search
- * and hash, for one who uses it, are the App's (pages/app-address.ts),
- * read raw.
+ * hand-typed address) shows the preview, or General. The search and hash
+ * under `pages/` are the App's (pages/app-address.ts), read raw, and none
+ * of the workspace's (`workspaceSearch`).
  */
 const validateSearch = (
   search: Record<string, unknown>
@@ -121,6 +139,7 @@ const validateSearch = (
 interface WorkspaceMatch {
   context: { core: CoreConnection };
   loaderData?: Loaded<{ app: ViewedApp }> | undefined;
+  params: { app: string };
   search: AppSearch;
 }
 
@@ -133,10 +152,12 @@ interface WorkspaceMatch {
  * workspace, which the router counts as staying) opens again only for
  * another App or another state of it.
  */
-const openWorkspacePreview = (
-  { context: { core }, loaderData, search }: WorkspaceMatch,
-  stays: boolean
-): void => {
+const openWorkspacePreview = (match: WorkspaceMatch, stays: boolean): void => {
+  const {
+    context: { core },
+    loaderData,
+  } = match;
+  const search = workspaceSearch(match);
   if (
     loaderData?.state === "ready" &&
     buildsApp(loaderData.data.app) &&

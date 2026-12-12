@@ -16,7 +16,7 @@ import type { PageFrameApi, PageProblem } from "@grasp-os/shared/pages";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 
-import { refusal } from "./client-shared.ts";
+import { refusal, refusalIn } from "./client-shared.ts";
 import type { ClientTransport, StreamLink } from "./client-transport.ts";
 import { channelFiles, fileChannel } from "./file-channel.ts";
 import { codeOf } from "./file-requests.ts";
@@ -351,21 +351,6 @@ export const frameLink = (
       });
     },
   };
-};
-
-/** Core's refusal in `response`, with its code; a lost answer without. */
-const refusalIn = async (response: Response): Promise<Error> => {
-  let answer: unknown;
-  try {
-    answer = await response.json();
-  } catch {
-    return lostError();
-  }
-  return isPlainObject(answer) &&
-    typeof answer.code === "string" &&
-    typeof answer.message === "string"
-    ? refusal(answer.code, answer.message)
-    : lostError();
 };
 
 /** Whether `frame` ends a stream: its result, or a refusal. */

@@ -1,5 +1,5 @@
 /**
- * How a chat's preview shows an update it takes: each element the update
+ * How an App's preview shows an update it takes: each element the update
  * changed fades in, and what is new rises a little as it comes.
  *
  * What changed is what React touched while the update rendered: the

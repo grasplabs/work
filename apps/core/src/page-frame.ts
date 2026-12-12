@@ -2464,6 +2464,18 @@ const appModuleResponse = async (
   return new Response(bytes, { headers: moduleHeaders });
 };
 
+/** Whether `url` has the shape of a draft module or package asset (and no query string). */
+const isDraftModuleOrAssetUrl = (url: URL): boolean => {
+  if (url.href.includes("?")) {
+    return false;
+  }
+  const asset = packageAssetPath.exec(url.pathname)?.groups;
+  if (asset?.type !== undefined && isPackageAssetType(asset.type)) {
+    return true;
+  }
+  return modulePath.test(url.pathname);
+};
+
 /**
  * App `app`'s file at `url`, as its frame imports it on the App's own
  * address (app-hosts.ts), its draft's (`draft`) or its published one, or
@@ -2491,18 +2503,6 @@ const appModuleResponse = async (
  * in one read; any other is read once the asker is in. A file gone drops
  * what stands for it only as often as `gate` lets it (`mayDrop`).
  */
-/** Whether `url` has the shape of a draft module or package asset (and no query string). */
-const isDraftModuleOrAssetUrl = (url: URL): boolean => {
-  if (url.href.includes("?")) {
-    return false;
-  }
-  const asset = packageAssetPath.exec(url.pathname)?.groups;
-  if (asset?.type !== undefined && isPackageAssetType(asset.type)) {
-    return true;
-  }
-  return modulePath.test(url.pathname);
-};
-
 export const pageModuleResponse = async (
   env: Env,
   owner: ModuleOwner,
@@ -2613,12 +2613,12 @@ const scriptJson = (value: unknown): string =>
 //   build has an artifact of its own profile and preview, never one a
 //   production frame is staged under (pages.ts, `previewFrame`). A frame
 //   whose scope isn't its own artifact runs only if it takes updates.
-// - The frame runs a module of another App, another chat, or a release
-//   revoked since: the directory is its own preview's scope, on the
-//   draft's own address, and core serves a module there only with its
-//   MAC over its App, address and scope (`pageModuleResponse`), which only staging
-//   the preview's own draft puts there (chats-rpc.ts, which refuses
-//   anyone who doesn't build the App).
+// - The frame runs a module of another App, or a release revoked since:
+//   the directory is its own preview's scope, on the draft's own address,
+//   and core serves a module there only with its MAC over its App,
+//   address and scope (`pageModuleResponse`), which only staging the
+//   App's own preview puts there (preview-build.ts `stagedPreview`, for
+//   someone who builds the App).
 // - The frame runs other bytes than core built: core checks its MAC over
 //   the bytes as it serves them.
 // - Draft code loads a module of its own: it already runs unreviewed

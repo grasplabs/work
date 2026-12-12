@@ -5,7 +5,7 @@ import type { RpcStub } from "capnweb";
 import type { PageBridge, PreviewApplied, PreviewLoad } from "./page-bridge.ts";
 import type { PageHooks, PageStart } from "./page-runtime.ts";
 /**
- * What runs a chat's preview of a draft in its frame: the
+ * What runs an App's preview of its draft in its frame: the
  * page runtime (page-runtime.ts) with React Fast Refresh. The preview
  * frame's document loads this in place of the page runtime; published
  * Apps never do, and only the preview kit has it.

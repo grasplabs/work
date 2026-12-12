@@ -1,7 +1,6 @@
 import { appFilesPath, fileLimits } from "@grasp-os/shared/app-file-limits";
-import { isPlainObject } from "@grasp-os/shared/json";
 
-import { refusal, retryDelay, sleep } from "./client-shared.ts";
+import { refusalIn, retryDelay, sleep } from "./client-shared.ts";
 import { readState } from "./file-answers.ts";
 import type { UploadState } from "./file-answers.ts";
 import { following, stallWatch } from "./stall-watch.ts";
@@ -90,20 +89,7 @@ export const fileRequests = ({
     if (response.ok) {
       return response;
     }
-    let payload: unknown;
-    try {
-      payload = await bodyOf(response);
-    } catch {
-      payload = undefined;
-    }
-    if (
-      isPlainObject(payload) &&
-      typeof payload.code === "string" &&
-      typeof payload.message === "string"
-    ) {
-      throw refusal(payload.code, payload.message);
-    }
-    throw new Error(`Core answered ${response.status}.`);
+    throw await refusalIn(response);
   };
 
   /**

@@ -358,11 +358,6 @@ export interface PageOpening {
 }
 
 /**
- * Asks the person, in Grasp's own dialog outside the frame, to confirm an
- * answer a page asked to give (decision-confirmation.tsx): whether they
- * did.
- */
-/**
  * Asks the person whether to open a link to `link.origin` (ASCII; the
  * whole URL too, when core wants it confirmed), in the page's own
  * dialog; rejects while another question waits.
@@ -372,6 +367,11 @@ export type ConfirmLink = (link: {
   readonly url?: string;
 }) => Promise<boolean>;
 
+/**
+ * Asks the person, in Grasp's own dialog outside the frame, to confirm an
+ * answer a page asked to give (decision-confirmation.tsx): whether they
+ * did.
+ */
 export type ConfirmDecision = (
   pending: PendingConfirmation
 ) => Promise<boolean>;

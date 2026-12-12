@@ -33,6 +33,26 @@ const Page = () => {
 export const Route = createFileRoute("${path}")({ component: Page });
 `;
 
+/**
+ * The board, at `/`, saying where the App's router is (its path, search
+ * and hash), with links to the list and to card 7.
+ */
+const boardPage = `import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
+
+const Board = () => {
+  const at = useLocation({ select: ({ href }) => href });
+  return (
+    <main className="p-4">
+      <h2 className="text-lg font-medium">The board</h2>
+      <p>At {at}</p>
+      <Link to="/list">Go to /list</Link>
+      <Link to="/cards/$cardId" params={{ cardId: "7" }}>Open card 7</Link>
+    </main>
+  );
+};
+export const Route = createFileRoute("/")({ component: Board });
+`;
+
 /** A card's page, at `/cards/$cardId`, saying which card it is. */
 const cardPage = `import { createFileRoute } from "@tanstack/react-router";
 
@@ -53,10 +73,7 @@ const boardPages = testApp(
     tables: { marks: { fields: { at: "v.number()" } } },
   },
   {
-    "src/routes/index.tsx": pageSaying("/", "The board", "/list").replace(
-      `</main>`,
-      `<Link to="/cards/$cardId" params={{ cardId: "7" }}>Open card 7</Link>\n    </main>`
-    ),
+    "src/routes/index.tsx": boardPage,
     "src/routes/list.tsx": pageSaying("/list", "The list", "/"),
     "src/routes/cards/$cardId.tsx": cardPage,
   }
@@ -124,6 +141,11 @@ test("someone it is shared with uses the live App and moves between its pages; i
   // Its address opens it there again.
   await page.goto(`/apps/${app}/pages/list`);
   await pageShowing(page, "The list");
+  // A builder's workspace address hands the App none of its search: the
+  // App's `/` is the bare `/`.
+  await page.goto(`/apps/${app}?view=data`);
+  const bare = await pageShowing(page, "The board");
+  await expect(bare.getByText("At /", { exact: true })).toBeVisible();
 
   // The live App is its people's: nothing to share here, no workspace
   // in the sidebar, and no chat about the App.
@@ -228,6 +250,15 @@ test("someone it is shared with uses the live App and moves between its pages; i
   ).toBeVisible({ timeout: 20_000 });
   await expect(
     controls.getByRole("button", { name: "Page: List" })
+  ).toBeVisible();
+  // A link to the App's `/` with a search of its own opens the preview
+  // there, the search the App's: never the workspace's Code.
+  await workspace.goto(`/apps/${app}/pages/?view=code`);
+  await expect(
+    preview.frameLocator("iframe").getByText("At /?view=code", { exact: true })
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(
+    controls.getByRole("button", { name: "Page: Home" })
   ).toBeVisible();
 });
 

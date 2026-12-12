@@ -65,8 +65,6 @@ export const chatChannelSchema = z.union([
 ]);
 export type ChatChannel = z.infer<typeof chatChannelSchema>;
 
-/** A chat's title: what the person, or their first question, named it. */
-/** The longest a chat's name may be. */
 /**
  * The kinds of thing a question may mention: what the person picks with
  * `@` in the composer, an App, a workflow or a member of the organization.
@@ -106,7 +104,9 @@ export const chatMentionsSchema = z
     { message: "Each mention once" }
   );
 
+/** The longest a chat's title may be. */
 export const chatTitleMaxLength = 200;
+/** A chat's title: what the person, or their first question, named it. */
 export const chatTitleSchema = z.string().trim().min(1).max(chatTitleMaxLength);
 
 /** The longest seed (`seedTitleOf`), in UTF-16 units, its ellipsis included. */
@@ -395,7 +395,8 @@ export const shownAt = ({
 /**
  * A page of an App's draft, ready for a frame, as
  * `PageBundle` is for a running App (`apps.preview.open`): at the draft's
- * revision instead of a version, with the names of the draft's pages.
+ * revision instead of a version, with its pages' addresses, in its
+ * `refresh` while it follows the draft's writes, else in its `pages`.
  */
 export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
 

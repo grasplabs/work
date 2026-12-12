@@ -7,7 +7,10 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 // shared link all land where the person was. The App's `/` is the App's
 // page itself; every other route sits under `sub` (`/apps/<id>/pages`
 // in the shell, so an App's `/settings` never meets the page's own
-// `/apps/<id>/settings`).
+// `/apps/<id>/settings`), and so does its `/` with a search or a hash
+// (`/apps/<id>/pages?tab=2`, the router's form of `/apps/<id>/pages/`):
+// the page's own search at `root` is the workspace's (`view`, `chat`, …,
+// _shell.apps.$app.tsx), never the App's.
 //
 // What that means for a link someone wrote: any route of an App, with any
 // search parameters and hash, opens from a crafted `/apps/<id>/pages/…`
@@ -31,29 +34,39 @@ export const pathEnd = (href: string): number => {
   return at === -1 ? href.length : at;
 };
 
-/** The page's address for the App's route `href` (`/tasks/12?tab=notes`). */
+/**
+ * The page's address for the App's route `href` (`/tasks/12?tab=notes`):
+ * `root` for a bare `/`, every other under `sub`.
+ */
 export const pageHref = ({ root, sub }: AppAddress, href: string): string => {
   const end = pathEnd(href);
   const path = href.slice(0, end);
-  return `${path === "/" ? root : `${sub}${path}`}${href.slice(end)}`;
+  const rest = href.slice(end);
+  if (path !== "/") {
+    return `${sub}${path}${rest}`;
+  }
+  return rest === "" ? root : `${sub}${rest}`;
 };
 
+/** Whether the page's `pathname` is under `sub`: an App's route, its `/` with a search or a hash included. */
+export const isSubPath = ({ sub }: AppAddress, pathname: string): boolean =>
+  pathname === sub || pathname.startsWith(`${sub}/`);
+
 /**
- * The App's route the page's address `href` is at: `/` for the App's page,
- * the rest under `sub`, with the address's search and hash.
+ * The App's route the page's address `href` is at: under `sub`, with the
+ * address's search and hash; `/` with neither anywhere else (`root`).
  */
-export const appHref = ({ sub }: AppAddress, href: string): string => {
+export const appHref = (address: AppAddress, href: string): string => {
   const end = pathEnd(href);
   const path = href.slice(0, end);
-  const rest = href.slice(end);
-  return path.startsWith(`${sub}/`)
-    ? `${path.slice(sub.length)}${rest}`
-    : `/${rest}`;
+  return isSubPath(address, path)
+    ? `${path.slice(address.sub.length) || "/"}${href.slice(end)}`
+    : "/";
 };
 
 /** Whether the page's `pathname` is one of the App's own routes. */
-export const isAppPath = ({ root, sub }: AppAddress, pathname: string) =>
-  pathname === root || pathname.startsWith(`${sub}/`);
+export const isAppPath = (address: AppAddress, pathname: string): boolean =>
+  pathname === address.root || isSubPath(address, pathname);
 
 /**
  * Where in the App the page's address is now (`at`), and how the frame's

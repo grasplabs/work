@@ -1,5 +1,5 @@
 /**
- * React Fast Refresh in a chat's preview frame: the
+ * React Fast Refresh in an App's preview frame: the
  * preview kit's only module that loads the Refresh runtime. It hooks into
  * React before React DOM loads (preview-runtime.ts loads it
  * first), so the renderer hands Refresh what it needs to swap components.
