@@ -273,7 +273,12 @@ const OpenTeam = ({
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button disabled={busy} size="xs" variant="outline">
+        <Button
+          disabled={busy}
+          size="xs"
+          style={styles.start}
+          variant="outline"
+        >
           {t`Send their links now`}
         </Button>
       </AlertDialogTrigger>
@@ -619,7 +624,8 @@ export const InterviewTeams = ({
                   </TableCell>
                 ) : null}
                 <TableCell rowHeader>{row.name}</TableCell>
-                <TableCell>
+                {/* Why the rest of a team waits is a sentence: it wraps, and leaves the numbers be. */}
+                <TableCell wrap>
                   <LeadCell onChanged={onChanged} row={row} />
                 </TableCell>
                 <NumberCells row={row} />

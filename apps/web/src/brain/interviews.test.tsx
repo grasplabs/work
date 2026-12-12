@@ -466,24 +466,28 @@ const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
   };
 };
 
-  /** Ops's row, with core saying `held` of it. */
-  const opsRow = async (held: CampaignTeam["held"]) => {
-    await shown(
-      fakeOf({
-        campaign: {
-          ...campaign,
-          teams: [team("ops", "Ops", { leadTalked: true, held })],
-        },
-      })
-    );
-    const [row] = rowsOf("Teams");
-    const offered = hasButton("Send their links now");
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    return { row, offered };
-  };
+/** Ops's row, with core saying `held` of it. */
+const opsRow = async (held: CampaignTeam["held"]) => {
+  await shown(
+    fakeOf({
+      campaign: {
+        ...campaign,
+        // Two teams: one alone stands as everyone.
+        teams: [
+          team("sales", "Sales"),
+          team("ops", "Ops", { leadTalked: true, held }),
+        ],
+      },
+    })
+  );
+  const row = rowsOf("Teams").find((each) => each.startsWith("Ops"));
+  const offered = hasButton("Send their links now");
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+  return { row, offered };
+};
 
 describe("Brain › Interviews", () => {
   afterEach(() => {

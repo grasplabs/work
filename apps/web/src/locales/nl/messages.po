@@ -18866,7 +18866,7 @@ msgstr "De laatste uitlezing kon de in de directory verwijderde accounts niet op
 
 #: src/brain/interview-teams.tsx
 msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
-msgstr "De leider heeft gesproken en Grasp bereidt de interviews van het team voor. Hun links gaan uiterlijk op {date} uit."
+msgstr "De teamleider heeft gesproken en Grasp bereidt de interviews van het team voor. Hun links gaan uiterlijk op {date} uit."
 
 #: src/settings/composer-settings.tsx
 msgid "The light around the box while Grasp works"
@@ -19000,7 +19000,7 @@ msgstr "Het verzoek staat niets toe tot een beheerder het verleent. Die ziet wat
 
 #: src/brain/interview-teams.tsx
 msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
-msgstr "De rest van het team krijgt zijn links zodra de leider heeft gesproken, uiterlijk op {date}."
+msgstr "De rest van het team krijgt zijn links zodra de teamleider heeft gesproken, uiterlijk op {date}."
 
 #: src/error-words.ts
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."

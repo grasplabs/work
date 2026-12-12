@@ -194,8 +194,8 @@ const mailedOf = (mail: CapturedMail, people: readonly string[]) =>
 /** Why the rest of `team` waits for its lead, as the campaign says it. */
 const heldOf = (
   campaign: Awaited<ReturnType<ReturnType<typeof onboardingStore>["campaign"]>>,
-  team: string
-) => campaign?.teams.find(({ id }) => id === team)?.held;
+  teamId: string
+) => campaign?.teams.find(({ id }) => id === teamId)?.held;
 
 /** What the store noted of `lead`'s team's map, oldest first. */
 const mapLogOf = async (lead: string) => {
