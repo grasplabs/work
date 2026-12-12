@@ -4,5 +4,10 @@
 // loads, as a browser compiles nothing this size synchronously. The
 // frontend's policy lets WebAssembly compile ('wasm-unsafe-eval').
 const response = await fetch(new URL("oxc-parse.wasm", import.meta.url));
+if (!response.ok) {
+  throw new Error(
+    `oxc-parse.wasm couldn't be fetched (HTTP ${response.status}): load the page again.`
+  );
+}
 
 export default await WebAssembly.compile(await response.arrayBuffer());

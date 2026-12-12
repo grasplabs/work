@@ -15,11 +15,17 @@ import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { CoreDroppedError } from "../core-dropped-error.ts";
 import { catalogOf } from "./canvas/step-app.tsx";
 import type { DraftStore } from "./use-workflow-editing.ts";
-import { documentOf, stepIdsOf, stepRecordAt } from "./workflow-edit.ts";
+import {
+  documentOf,
+  loadExpressionParser,
+  stepIdsOf,
+  stepRecordAt,
+} from "./workflow-edit.ts";
 import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
 // A workflow's Flow: its builders' draft drawn on its canvas under what
@@ -120,12 +126,15 @@ const act$ = async (run: () => void): Promise<void> => {
  * A draft kept as core keeps it, from `start`: each edit saved as the
  * next revision over the one it names, or refused with `refusal`.
  */
-const storeOf = (start: WorkflowDraft, refusal?: { code: string }) => {
+const storeOf = (start: WorkflowDraft, refusal?: { code: string } | Error) => {
   const saved: { revision: number; source: string }[] = [];
   let at = start;
   const store: DraftStore = {
     edit: async (input) => {
       saved.push(input);
+      if (refusal instanceof Error) {
+        throw refusal;
+      }
       if (refusal !== undefined) {
         throw Object.assign(new Error("Refused"), refusal);
       }
@@ -223,6 +232,10 @@ const greetOpened = async (): Promise<void> => {
 };
 
 describe("a workflow's Flow", () => {
+  beforeAll(async () => {
+    await loadExpressionParser();
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -356,6 +369,77 @@ describe("a workflow's Flow", () => {
       said: true,
       tries: 2,
     });
+  });
+
+  it("offers no Try again for a change whose connection dropped, as it may have gone through", async () => {
+    const draft = draftOf(4, ["greet"]);
+    const { saved, store } = storeOf(draft, new CoreDroppedError(undefined));
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={store}
+        trigger={null}
+      />
+    );
+    await pressNamed("Add a step after Greet");
+    await pick("Wait");
+    const buttons = new Set(
+      [...document.querySelectorAll<HTMLButtonElement>("button")].map(
+        ({ textContent }) => textContent
+      )
+    );
+
+    expect({
+      said: document.body.textContent.includes("It may have gone through"),
+      tryAgain: buttons.has("Try again"),
+      refresh: buttons.has("Refresh"),
+      tries: saved.length,
+    }).toStrictEqual({ said: true, tryAgain: false, refresh: true, tries: 1 });
+  });
+
+  it("undoes with its shortcut on the canvas, and not while another view of the page shows", async () => {
+    const draft = draftOf(4, ["greet"]);
+    const { saved, store } = storeOf(draft);
+    const flow = (away: boolean) => (
+      <I18nProvider i18n={i18n}>
+        <WorkflowFlow
+          away={away}
+          catalog={new Map()}
+          draft={draft}
+          store={store}
+          trigger={null}
+        />
+      </I18nProvider>
+    );
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={store}
+        trigger={null}
+      />
+    );
+    await pressNamed("Add a step after Greet");
+    await pick("Wait");
+    const undo = async (): Promise<void> => {
+      await act$(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", metaKey: true })
+        );
+      });
+    };
+    await act$(() => {
+      root?.render(flow(true));
+    });
+    await undo();
+    const away = saved.length;
+    await act$(() => {
+      root?.render(flow(false));
+    });
+    await undo();
+
+    expect({ away, back: saved.length }).toStrictEqual({ away: 1, back: 2 });
   });
 
   it("changes nothing while Grasp's chat changes the draft, and says so", async () => {

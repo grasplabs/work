@@ -30,8 +30,8 @@ import { Icon, LoaderIcon, RedoIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { typedIn } from "./canvas/canvas-behaviour.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
@@ -59,10 +59,13 @@ import type {
   DraftChange,
   DraftStore,
   EditFailure,
+  WorkflowEditing,
 } from "./use-workflow-editing.ts";
 import {
   anchorOf,
   callableMembers,
+  expressionParserLoaded,
+  loadExpressionParser,
   deleteStep,
   duplicateStep,
   fieldReaders,
@@ -95,6 +98,7 @@ import type { ActionChoice, InsertAt } from "./workflow-edit.ts";
 const styles = stylex.create({
   empty: { margin: "auto", maxWidth: size.emptyMeasure },
   caption: {
+    display: "block",
     margin: 0,
     paddingInline: space["4"],
     paddingBlock: space["3"],
@@ -189,18 +193,21 @@ const Caption = ({
 }) => {
   const { t } = useLingui();
   const unchecked = problems.some(({ code }) => code === uncheckedProblemCode);
-  let shown = "";
-  if (from === "earlier") {
-    shown = ` ${t`Its steps show as they last passed.`}`;
-  } else if (from === "live") {
-    shown = ` ${t`Its live version shows meanwhile.`}`;
-  }
+  // One whole sentence for each case, as each language orders it.
+  const words = unchecked
+    ? {
+        earlier: t`The draft couldn't be checked just now. Its steps show as they last passed.`,
+        live: t`The draft couldn't be checked just now. Its live version shows meanwhile.`,
+        none: t`The draft couldn't be checked just now.`,
+      }
+    : {
+        earlier: t`The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed.`,
+        live: t`The draft doesn't pass yet: ask Grasp in the chat to fix it. Its live version shows meanwhile.`,
+        none: t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`,
+      };
   return (
-    <p {...stylex.props(styles.caption)}>
-      {unchecked
-        ? t`The draft couldn't be checked just now.`
-        : t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`}
-      {shown}
+    <output {...stylex.props(styles.caption)}>
+      {words[from === "draft" ? "none" : from]}
       {unchecked ? (
         <>
           {" "}
@@ -217,7 +224,7 @@ const Caption = ({
           </Button>
         </>
       )}
-    </p>
+    </output>
   );
 };
 
@@ -257,6 +264,114 @@ const useDrawn = (
   return live === undefined || live === null
     ? { diagram: null, from: "none" }
     : { diagram: live.diagram, from: "live" };
+};
+
+/**
+ * The format's expression parser for a builder's changes (`wanted`):
+ * loaded once, after the page draws, as only changing the draft needs it.
+ */
+const useExpressionParser = (
+  wanted: boolean
+): "loading" | "ready" | "failed" => {
+  const [state, setState] = useState<"loading" | "ready" | "failed">(() =>
+    expressionParserLoaded() ? "ready" : "loading"
+  );
+  useEffect(() => {
+    if (!wanted || state !== "loading") {
+      return () => {
+        // Nothing loads.
+      };
+    }
+    let mounted = true;
+    const load = async (): Promise<void> => {
+      let loaded: "ready" | "failed" = "ready";
+      try {
+        await loadExpressionParser();
+      } catch {
+        loaded = "failed";
+      }
+      if (mounted) {
+        setState(loaded);
+      }
+    };
+    void load();
+    return () => {
+      mounted = false;
+    };
+  }, [wanted, state]);
+  return state;
+};
+
+/**
+ * ⌘Z and ⇧⌘Z (or Ctrl+Y) undo and redo the builder's own changes, on the
+ * canvas (`root`) or with nothing focused: never from a field, the chat
+ * beside it or a dialog over it, nor while `locked` or `away`.
+ */
+const useUndoKeys = (
+  editing: WorkflowEditing,
+  locked: boolean,
+  away: boolean | undefined,
+  root: RefObject<HTMLDivElement | null>
+): void => {
+  const off = locked || away === true;
+  useEffect(() => {
+    if (off) {
+      return () => {
+        // Nothing to undo while the draft changes, or another view shows.
+      };
+    }
+    const keys = (event: globalThis.KeyboardEvent) => {
+      const { target } = event;
+      if (!(event.metaKey || event.ctrlKey) || typedIn(target)) {
+        return;
+      }
+      if (
+        target instanceof Node &&
+        target !== document.body &&
+        root.current?.contains(target) !== true
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const redo =
+        (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey);
+      if (key === "z" && !event.shiftKey && editing.canUndo) {
+        event.preventDefault();
+        void editing.undo();
+      } else if (redo && editing.canRedo) {
+        event.preventDefault();
+        void editing.redo();
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => {
+      window.removeEventListener("keydown", keys);
+    };
+  }, [off, editing, root]);
+};
+
+/**
+ * Whether the builder changes the draft here (`store`, once the parser
+ * loaded), and whether the parser failed to load.
+ */
+const useEditable = (
+  store: DraftStore | undefined
+): { edits: boolean; failed: boolean } => {
+  const parser = useExpressionParser(store !== undefined);
+  return {
+    edits: store !== undefined && parser === "ready",
+    failed: parser === "failed",
+  };
+};
+
+/** Why the draft can't be changed here: the parser didn't load. */
+const ParserFailed = ({ failed }: { failed: boolean }) => {
+  const { t } = useLingui();
+  return failed ? (
+    <output {...stylex.props(styles.caption)}>
+      {t`Changing it here couldn't load. Reload the page to try again.`}
+    </output>
+  ) : null;
 };
 
 /** Every step of `tasks`, nested ones too, in order. */
@@ -398,6 +513,7 @@ export const WorkflowFlow = ({
   catalog,
   busy = false,
   onTriggers,
+  away,
 }: {
   /** Where a change of the draft is saved: none, and it is read only. */
   store?: DraftStore;
@@ -412,10 +528,15 @@ export const WorkflowFlow = ({
   busy?: boolean;
   /** Opens its triggers, in its settings. */
   onTriggers?: () => void;
+  /** Another view of the page shows instead: its keys do nothing here. */
+  away?: boolean;
 }) => {
   const { t } = useLingui();
   const editing = useWorkflowEditing(store, given);
-  const edits = store !== undefined;
+  // Changed by hand only once the format's parser has loaded: who reads a
+  // step comes from it.
+  const { edits, failed } = useEditable(store);
+  const root = useRef<HTMLDivElement>(null);
   const { draft } = editing;
   const { diagram, from } = useDrawn(draft, live);
   const { chosen, step, open, openId, close } = useOpenStep(diagram);
@@ -488,32 +609,7 @@ export const WorkflowFlow = ({
     }
     void removeNow(task);
   };
-  useEffect(() => {
-    if (locked) {
-      return () => {
-        // Nothing to undo while the draft changes.
-      };
-    }
-    const keys = (event: globalThis.KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || typedIn(event.target)) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      const redo =
-        (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey);
-      if (key === "z" && !event.shiftKey && editing.canUndo) {
-        event.preventDefault();
-        void editing.undo();
-      } else if (redo && editing.canRedo) {
-        event.preventDefault();
-        void editing.redo();
-      }
-    };
-    window.addEventListener("keydown", keys);
-    return () => {
-      window.removeEventListener("keydown", keys);
-    };
-  }, [locked, editing]);
+  useUndoKeys(editing, locked, away, root);
   const record =
     step === null ? undefined : stepRecordAt(draft.source, step.pointer);
   const panelOf = (): ReactNode => {
@@ -589,7 +685,8 @@ export const WorkflowFlow = ({
   const content = panelOf();
   const { failure } = editing;
   return (
-    <div {...stylex.props(styles.flow)}>
+    <div ref={root} {...stylex.props(styles.flow)}>
+      <ParserFailed failed={failed} />
       {failure === null ? null : (
         <FailureBanner
           failure={failure}

@@ -4684,6 +4684,10 @@ msgstr "Ändert, wer die Datensätze von {table} sehen und ändern kann."
 msgid "Changing"
 msgstr "Wird geändert"
 
+#: src/workflows/workflow-flow.tsx
+msgid "Changing it here couldn't load. Reload the page to try again."
+msgstr "Das Bearbeiten konnte hier nicht geladen werden. Laden Sie die Seite neu, um es noch einmal zu versuchen."
+
 #: src/chat/thread.tsx
 msgid "Changing the App's definition"
 msgstr "Ändert die Definition der App"
@@ -10370,10 +10374,6 @@ msgstr "Sein Host und Port sind die eine Adresse, die Grasp in Ihrem Netzwerk er
 msgid "Its link"
 msgstr "Ihr Link"
 
-#: src/workflows/workflow-flow.tsx
-msgid "Its live version shows meanwhile."
-msgstr "Bis dahin wird die Live-Version angezeigt."
-
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "Seine Nachrichten werden endgültig gelöscht, und jede Änderung, die sein Agent für Sie zurückhält, wird abgelehnt. Was der Agent getan hat, bleibt im Prüfprotokoll."
@@ -10409,10 +10409,6 @@ msgstr "Seine Quelldateien"
 #: src/workflows/workflow-triggers.tsx
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "Seine Quelle wurde gelöscht, daher startet er nichts: Löschen Sie ihn, oder fügen Sie einen Auslöser für eine andere Quelle hinzu."
-
-#: src/workflows/workflow-flow.tsx
-msgid "Its steps show as they last passed."
-msgstr "Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
 
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
@@ -19305,8 +19301,24 @@ msgid "The draft couldn't be checked just now."
 msgstr "Der Entwurf konnte gerade nicht geprüft werden."
 
 #: src/workflows/workflow-flow.tsx
+msgid "The draft couldn't be checked just now. Its live version shows meanwhile."
+msgstr "Der Entwurf konnte gerade nicht geprüft werden. Bis dahin wird die Live-Version angezeigt."
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft couldn't be checked just now. Its steps show as they last passed."
+msgstr "Der Entwurf konnte gerade nicht geprüft werden. Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
+
+#: src/workflows/workflow-flow.tsx
 msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
 msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, ihn zu korrigieren."
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its live version shows meanwhile."
+msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, ihn zu korrigieren. Bis dahin wird die Live-Version angezeigt."
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
+msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, ihn zu korrigieren. Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."

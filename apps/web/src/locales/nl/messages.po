@@ -4684,6 +4684,10 @@ msgstr "Wijzigt wie de records van {table} kan zien en wijzigen."
 msgid "Changing"
 msgstr "Bezig met wijzigen"
 
+#: src/workflows/workflow-flow.tsx
+msgid "Changing it here couldn't load. Reload the page to try again."
+msgstr "Wijzigen kon hier niet laden. Laad de pagina opnieuw om het nog eens te proberen."
+
 #: src/chat/thread.tsx
 msgid "Changing the App's definition"
 msgstr "Wijzigt de definitie van de App"
@@ -10370,10 +10374,6 @@ msgstr "De host en poort zijn het ene adres dat Grasp binnen je netwerk bereikt,
 msgid "Its link"
 msgstr "De link"
 
-#: src/workflows/workflow-flow.tsx
-msgid "Its live version shows meanwhile."
-msgstr "Tot die tijd zie je de live versie."
-
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "De berichten worden definitief verwijderd en elke wijziging die de agent voor je vasthoudt, wordt afgewezen. Wat de agent deed, blijft in het auditlog."
@@ -10409,10 +10409,6 @@ msgstr "Zijn bronbestanden"
 #: src/workflows/workflow-triggers.tsx
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "De bron ervan is verwijderd, dus hij start niets: verwijder hem, of voeg een trigger toe op een andere bron."
-
-#: src/workflows/workflow-flow.tsx
-msgid "Its steps show as they last passed."
-msgstr "De stappen worden getoond zoals ze het laatst slaagden."
 
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
@@ -19305,8 +19301,24 @@ msgid "The draft couldn't be checked just now."
 msgstr "Het concept kon zojuist niet worden gecontroleerd."
 
 #: src/workflows/workflow-flow.tsx
+msgid "The draft couldn't be checked just now. Its live version shows meanwhile."
+msgstr "Het concept kon zojuist niet worden gecontroleerd. Tot die tijd zie je de live versie."
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft couldn't be checked just now. Its steps show as they last passed."
+msgstr "Het concept kon zojuist niet worden gecontroleerd. De stappen worden getoond zoals ze het laatst slaagden."
+
+#: src/workflows/workflow-flow.tsx
 msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
 msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen."
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its live version shows meanwhile."
+msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen. Tot die tijd zie je de live versie."
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
+msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen. De stappen worden getoond zoals ze het laatst slaagden."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."

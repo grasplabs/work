@@ -1,7 +1,7 @@
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { useRef, useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
+import { CoreDroppedError, changeFailureText } from "../core-dropped-error.ts";
 import { isConflict } from "../drafts/publish-errors.ts";
 import type { Settled } from "../drafts/publish-errors.ts";
 
@@ -173,7 +173,10 @@ export const useWorkflowEditing = (
             kind: "failed",
             text: changeFailureText(result.error),
             change,
-            retry,
+            // A dropped connection may have saved it already: made again,
+            // an insert or a duplicate would land twice. Refresh shows
+            // whether it did.
+            retry: retry && !(result.error instanceof CoreDroppedError),
           }
     );
     return undefined;
