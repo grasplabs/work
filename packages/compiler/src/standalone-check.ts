@@ -76,8 +76,6 @@ interface Kind {
   readonly steered: (file: string) => boolean;
   /** Whether `file` may declare ambient modules or globals: the host's own code. */
   readonly declares: (file: string) => boolean;
-  /** Whether `file`'s own type errors aren't yet the platform's. */
-  readonly lenient: (file: string) => boolean;
 }
 
 const every = (): boolean => true;
@@ -103,25 +101,21 @@ const serverTypes = (file: string): boolean =>
     file.startsWith("server/"));
 
 /**
- * The kinds of code, as each tsconfig's `grasp.kind` names it. Server
- * code's migrations are checked for what they name, not yet for their
- * own type errors (compiler `checkAppCode`, GRA-690); and the host's
- * generated modules are its own.
+ * The kinds of code, as each tsconfig's `grasp.kind` names it. The
+ * host's generated modules are its own.
  */
 const kinds: Readonly<Record<string, Kind>> = {
   pages: {
     reports: (file) => !serverTypes(file),
     steered: none,
     declares: routeTree,
-    lenient: none,
   },
   server: {
     reports: every,
     steered: (file) => !generated(file),
     declares: generated,
-    lenient: (file) => file.startsWith("server/migrations/"),
   },
-  generated: { reports: every, steered: none, declares: every, lenient: none },
+  generated: { reports: every, steered: none, declares: every },
 };
 
 /** `value`'s own `key`, when `value` is an object (parsed JSON). */
@@ -719,7 +713,7 @@ const checkKind = (tsrs: WebAssembly.Module, config: string): Problem[] => {
         { file: config, line: undefined, column: undefined, code, message },
       ];
     }
-    if (!kind.reports(file) || kind.lenient(file)) {
+    if (!kind.reports(file)) {
       return [];
     }
     return [

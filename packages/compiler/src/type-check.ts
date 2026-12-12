@@ -93,20 +93,17 @@ export const compilerOptions = {
 } as const satisfies CompilerOptions;
 
 /**
- * What a type check holds App files to: its options (the lib among them),
- * the bare names that map to App files, and the modules an App file may
- * resolve by name (`undefined`: any).
+ * What a type check holds App files to: its options (the lib among them)
+ * and the modules an App file may resolve by name (`undefined`: any).
  */
 export interface TypeTarget {
   readonly options: CompilerOptions;
-  readonly mapped: ReadonlySet<string>;
   readonly allowed?: ReadonlySet<string>;
 }
 
 /** A page's files: the DOM's lib, the kit's modules (`allowed`). */
 export const pageTarget = (allowed: ReadonlySet<string>): TypeTarget => ({
   options: compilerOptions,
-  mapped: new Set([pageReferences.specifier, pageDataModel.specifier]),
   allowed,
 });
 
@@ -143,7 +140,6 @@ export const serverTarget = (
         Object.entries(generated).map(([alias, path]) => [alias, [`./${path}`]])
       ),
     },
-    mapped: new Set(Object.keys(generated)),
     allowed,
   };
 };

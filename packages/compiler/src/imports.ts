@@ -5,6 +5,7 @@ import type { Import } from "es-module-lexer/js";
 import {
   appCodeImport,
   isRelative,
+  joinRelative,
   pageImportError,
   typeImportError,
 } from "./app-code.ts";
@@ -361,20 +362,12 @@ export const resolveRelative = (
   specifier: string,
   files: ReadonlySet<string>
 ): string | undefined => {
-  const parts = importer.split("/").slice(0, -1);
-  for (const part of specifier.split("/")) {
-    if (part === "..") {
-      if (parts.pop() === undefined) {
-        return undefined;
-      }
-    } else if (part !== ".") {
-      parts.push(part);
-    }
-  }
-  const path = parts.join("/");
-  return importSuffixes
-    .map((suffix) => `${path}${suffix}`)
-    .find((candidate) => files.has(candidate));
+  const path = joinRelative(importer, specifier);
+  return path === undefined
+    ? undefined
+    : importSuffixes
+        .map((suffix) => `${path}${suffix}`)
+        .find((candidate) => files.has(candidate));
 };
 
 /** The packages App code may import from, for error messages. */
@@ -418,20 +411,12 @@ export const resolveTypeFile = (
   specifier: string,
   files: ReadonlySet<string>
 ): string | undefined => {
-  const parts = file.split("/").slice(0, -1);
-  for (const part of specifier.replace(scriptExtension, "").split("/")) {
-    if (part === "..") {
-      if (parts.pop() === undefined) {
-        return undefined;
-      }
-    } else if (part !== ".") {
-      parts.push(part);
-    }
-  }
-  const path = parts.join("/");
-  return typeSuffixes
-    .map((suffix) => `${path}${suffix}`)
-    .find((candidate) => files.has(candidate));
+  const path = joinRelative(file, specifier.replace(scriptExtension, ""));
+  return path === undefined
+    ? undefined
+    : typeSuffixes
+        .map((suffix) => `${path}${suffix}`)
+        .find((candidate) => files.has(candidate));
 };
 
 /** A specifier TypeScript resolves as a path rather than by name: relative, or absolute. */
@@ -664,12 +649,9 @@ export const rewriteImports = (
       return approved;
     }
     if (!isRelative(specifier)) {
-      if (!allowed.has(specifier)) {
-        throw new Error(
-          `"${specifier}" is outside the kit, and the compiled file imports it: remove what adds it, such as a @jsxImportSource comment.`
-        );
-      }
-      return kitModule(kitModuleName(specifier));
+      throw new Error(
+        `"${specifier}" is outside the kit, and the compiled file imports it: remove what adds it, such as a @jsxImportSource comment.`
+      );
     }
     const target = resolveRelative(file, specifier, files);
     if (target === undefined) {

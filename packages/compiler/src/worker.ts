@@ -1320,42 +1320,43 @@ const withPackageFiles = (
 };
 
 /**
- * Adds to `code` the entry the host runs the App from, made from its file
- * list: its config and schema with every server module's functions and
- * every migration, built as the host's own code, never type-checked as
- * the App's. With the App's approved packages, built by the package
- * builder for its isolate, which has no network: each entry imported by
- * its flat name (`packageModuleName`), pointed at its file once compiled.
+ * What App code (`code`) may import as a module: its own files, the entry
+ * the host runs the App from (`serverEntryPath`), and the App's approved
+ * packages (`approved`), built by the package builder for its isolate,
+ * which has no network: each entry imported by its flat name
+ * (`packageModuleName`), pointed at its file once compiled.
  */
-const addServerEntry = (
-  code: Record<string, string>,
-  files: Record<string, string>
-): { approved: BundledPackages | undefined; known: ReadonlySet<string> } => {
-  code[serverEntryPath] = serverEntrySource(Object.keys(code));
-  const approved = bundledPackagesOf(files[packageModulesFile]);
-  return {
-    approved,
-    known: new Set([...Object.keys(code), ...packageModuleNames(approved)]),
-  };
-};
+const modulesKnown = (
+  code: Readonly<Record<string, string>>,
+  approved: BundledPackages | undefined
+): ReadonlySet<string> =>
+  new Set([
+    ...Object.keys(code),
+    serverEntryPath,
+    ...packageModuleNames(approved),
+  ]);
 
-/** `buildAppCode` (below), adding each file the parser refuses to `unparsed`. */
+/**
+ * `buildAppCode` (below) of the App's server code (`appCode`, its
+ * `appCodeFiles`) and approved packages, adding each file the parser
+ * refuses to `unparsed`.
+ */
 const buildAppCodeNoting = (
-  files: Record<string, string>,
+  appCode: Readonly<Record<string, string>>,
+  approved: BundledPackages | undefined,
   unparsed: Set<string>
 ): AppCodeBuild => {
-  const code = appCodeFiles(files);
-  const tooMuch = appCodeLimitErrors(code);
+  const tooMuch = appCodeLimitErrors(appCode);
   if (tooMuch.length > 0) {
     return { ok: false, diagnostics: tooMuch };
   }
   // Nothing under server/ is passed over: what isn't server code is
   // refused, by name.
-  const strays = strayFileErrors(code, serverCodeFolders, "server");
+  const strays = strayFileErrors(appCode, serverCodeFolders, "server");
   if (strays.length > 0) {
     return { ok: false, diagnostics: strays };
   }
-  if (!isAppLayout(code)) {
+  if (!isAppLayout(appCode)) {
     return {
       ok: false,
       diagnostics: [
@@ -1366,7 +1367,15 @@ const buildAppCodeNoting = (
       ],
     };
   }
-  const { approved, known } = addServerEntry(code, files);
+  // With the entry the host runs the App from, made from its file list:
+  // its config and schema with every server module's functions and every
+  // migration, built as the host's own code, never type-checked as the
+  // App's.
+  const code = {
+    ...appCode,
+    [serverEntryPath]: serverEntrySource(Object.keys(appCode)),
+  };
+  const known = modulesKnown(code, approved);
   const modules: Record<string, string> = {};
   const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
@@ -1437,15 +1446,24 @@ const buildAppCodeNoting = (
  * stripped, not checked.
  */
 const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
-  buildAppCodeNoting(files, new Set());
+  buildAppCodeNoting(
+    appCodeFiles(files),
+    bundledPackagesOf(files[packageModulesFile]),
+    new Set()
+  );
 
 /**
- * Builds an App's tests (`tests/**`), each held to what a test may import
- * (app-code.ts): only the test files become modules. The schema and
- * values they import, and the `@server/_generated/api` references, are the release's own
- * modules, which core loads with them. Types are stripped, not checked.
+ * An App's tests (`tests/**`) compiled, each held to what a test may
+ * import and name (app-code.ts), or why they don't build: what
+ * `buildAppTests` builds, and the tests `checkAppCode` checks with the
+ * server code. Its approved packages are `approved`.
  */
-const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
+const compiledAppTests = (
+  files: Record<string, string>,
+  approved: BundledPackages | undefined
+):
+  | { ok: true; compiled: [path: string, { code: string; map?: string }][] }
+  | { ok: false; diagnostics: Diagnostic[] } => {
   const code = appTestFiles(files);
   const tooMuch = limitErrors(code);
   if (tooMuch.length > 0) {
@@ -1475,9 +1493,9 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
       ],
     };
   }
-  const { approved, known } = addServerEntry(code, files);
-  const modules: Record<string, string> = {};
-  const maps: Record<string, string> = {};
+  const known = modulesKnown(code, approved);
+  const typeFiles = new Set(Object.keys(files));
+  const compiled: [string, { code: string; map?: string }][] = [];
   const errors: Diagnostic[] = [];
   for (const [path, source] of Object.entries(code)) {
     if (appCodeKind(path) === "test") {
@@ -1486,16 +1504,13 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
         source,
         known,
         new Set(),
-        new Set(Object.keys(files)),
+        typeFiles,
         [],
         [],
         approved
       );
       if ("code" in result) {
-        modules[appModuleName(path)] = result.code;
-        if (result.map !== undefined) {
-          maps[appModuleName(path)] = result.map;
-        }
+        compiled.push([path, result]);
       } else {
         errors.push(...result.errors);
       }
@@ -1503,7 +1518,30 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   }
   return errors.length > 0
     ? { ok: false, diagnostics: errors }
-    : { ok: true, ...withPackageFiles(modules, approved), maps };
+    : { ok: true, compiled };
+};
+
+/**
+ * Builds an App's tests (`compiledAppTests`): only the test files become
+ * modules. The schema and values they import, and the
+ * `@server/_generated/api` references, are the release's own modules,
+ * which core loads with them. Types are stripped, not checked.
+ */
+const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
+  const approved = bundledPackagesOf(files[packageModulesFile]);
+  const tests = compiledAppTests(files, approved);
+  if (!tests.ok) {
+    return tests;
+  }
+  const modules: Record<string, string> = {};
+  const maps: Record<string, string> = {};
+  for (const [path, { code, map }] of tests.compiled) {
+    modules[appModuleName(path)] = code;
+    if (map !== undefined) {
+      maps[appModuleName(path)] = map;
+    }
+  }
+  return { ok: true, ...withPackageFiles(modules, approved), maps };
 };
 
 /**
@@ -1518,17 +1556,19 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
 const checkAppCode = (
   files: Record<string, string>
 ): Unchecked<AppCodeBuild> => {
-  const tooMuch = appCodeLimitErrors(appCodeFiles(files));
+  const appCode = appCodeFiles(files);
+  const tooMuch = appCodeLimitErrors(appCode);
   if (tooMuch.length > 0) {
     return { built: { ok: false, diagnostics: tooMuch } };
   }
+  const approved = bundledPackagesOf(files[packageModulesFile]);
   // The type check runs whatever the build found, so one check names
   // everything there is to fix (`mergeDiagnostics`).
   const unparsed = new Set<string>();
-  const built = buildAppCodeNoting(files, unparsed);
+  const built = buildAppCodeNoting(appCode, approved, unparsed);
   // Its tests, checked in the same program: their `@server/_generated/api` is the
   // references generated for this very release, which exist only here.
-  // Only tests that build (`buildAppTests`: what a test may import and
+  // Only tests that build (`compiledAppTests`: what a test may import and
   // name, no directive, suppression or ambient module) join it, so none
   // can steer the server code's check; tests that don't build are
   // refused where they run, as a version is made current (app-tests.ts).
@@ -1536,21 +1576,23 @@ const checkAppCode = (
     Object.entries(files).filter(([path]) => appCodeKind(path) === "test")
   );
   const tests =
-    Object.keys(candidates).length > 0 && buildAppTests(files).ok
+    Object.keys(candidates).length > 0 && compiledAppTests(files, approved).ok
       ? candidates
       : {};
   // Its migrations included: a migration's row is typed as the previous
   // shape it declares (`input`), or as the stored JSON it is handed when
   // it declares none, so a correct one checks and a wrong output fails here,
   // before the host refuses it at run time anyway.
-  const checked = { ...appCodeFiles(files), ...tests };
-  const approved = packageEntriesOf(files[packageModulesFile]);
+  const checked = { ...appCode, ...tests };
   return {
     built,
     typeCheck: {
       requests: [
         typeCheckRequest(
-          { ...checked, ...packageDeclarations(approved) },
+          {
+            ...checked,
+            ...packageDeclarations([...(approved?.entries.keys() ?? [])]),
+          },
           appCodeTarget
         ),
       ],
