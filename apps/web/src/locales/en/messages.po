@@ -115,6 +115,10 @@ msgstr "{account} · Only you"
 msgid "{account} on {name}"
 msgstr "{account} on {name}"
 
+#: src/apps/resource-bindings.tsx
+msgid "{account} on {name}, {resource}"
+msgstr "{account} on {name}, {resource}"
+
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
 msgstr "{action} {count} {unit}?"
@@ -3538,10 +3542,6 @@ msgstr "Article"
 msgid "As"
 msgstr "As"
 
-#: src/inbox/request-details.tsx
-msgid "as {binding}"
-msgstr "as {binding}"
-
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
 msgstr "As for Stephen"
@@ -4251,10 +4251,6 @@ msgstr "Cancel"
 #: src/frame/ui-words.tsx
 msgid "Cancel dictation"
 msgstr "Cancel dictation"
-
-#: src/apps/app-access-requests.tsx
-msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
-msgstr "Capital letters, digits and underscores, starting with a letter, such as CRM."
 
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
@@ -11553,7 +11549,6 @@ msgstr "Name each of the workflow's input fields and the place in the event its 
 msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
 msgstr "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
 
-#: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
 msgstr "Name in the App's code"
@@ -11565,6 +11560,14 @@ msgstr "Name not shown"
 #: src/apps/release-controls.tsx
 msgid "Name of the hold, such as a case reference"
 msgstr "Name of the hold, such as a case reference"
+
+#: src/apps/app-access-requests.tsx
+msgid "Name of this access"
+msgstr "Name of this access"
+
+#: src/inbox/request-details.tsx
+msgid "Name of this access: {binding}"
+msgstr "Name of this access: {binding}"
 
 #: src/agents/agent-templates.ts
 msgid "Name people only for what they did, never to blame."
@@ -18109,6 +18112,10 @@ msgstr "Technical details"
 msgid "Tell me again"
 msgstr "Tell me again"
 
+#: src/apps/app-access-requests.tsx
+msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+msgstr "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+
 #: src/frame/ui-words.tsx
 msgid "Terminal"
 msgstr "Terminal"
@@ -18490,12 +18497,12 @@ msgid "The App starts no workflow of its own."
 msgstr "The App starts no workflow of its own."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
-msgstr "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves."
-msgstr "The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
+msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
@@ -18581,10 +18588,6 @@ msgstr "The Brain keeps what agents read through these connections an admin shar
 #: src/brain/sources-page.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
-
-#: src/workflows/binding-approvals.tsx
-msgid "The Brain, as each run's person may read it"
-msgstr "The Brain, as each run's person may read it"
 
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
@@ -18674,6 +18677,10 @@ msgstr "The company has no skills of its own yet."
 #: src/agents/agent-share.tsx
 msgid "The company's admins may take {name} on"
 msgstr "The company's admins may take {name} on"
+
+#: src/apps/brain-grant-name.ts
+msgid "The company's Brain"
+msgstr "The company's Brain"
 
 #: src/agents/agent-templates.ts
 msgid "The company's documents and knowledge."
@@ -18994,6 +19001,7 @@ msgstr "The pin on {who} couldn't be released. Try again."
 msgid "The places picked from {label} were changed in the meantime. These are the ones picked now: pick again if you still want to change them."
 msgstr "The places picked from {label} were changed in the meantime. These are the ones picked now: pick again if you still want to change them."
 
+#: src/apps/app-access-requests.tsx
 #: src/apps/resource-bindings.tsx
 msgid "The platform's statistics"
 msgstr "The platform's statistics"
@@ -22017,6 +22025,10 @@ msgstr "What each run gets from the message"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "What every chat in the company starts with. Only admins change them."
+
+#: src/workflows/binding-approvals.tsx
+msgid "What everyone in the company may read in the Brain, read only"
+msgstr "What everyone in the company may read in the Brain, read only"
 
 #: src/brain/opportunity-drafts.ts
 msgid "What five or more of the team were seen doing:"

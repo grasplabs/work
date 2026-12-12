@@ -115,6 +115,10 @@ msgstr "{account} · Alleen jij"
 msgid "{account} on {name}"
 msgstr "{account} bij {name}"
 
+#: src/apps/resource-bindings.tsx
+msgid "{account} on {name}, {resource}"
+msgstr "{account} bij {name}, {resource}"
+
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
 msgstr "{action}: {count} {unit}?"
@@ -3538,10 +3542,6 @@ msgstr "Artikel"
 msgid "As"
 msgstr "Als"
 
-#: src/inbox/request-details.tsx
-msgid "as {binding}"
-msgstr "als {binding}"
-
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
 msgstr "Zoals voor Stephen"
@@ -4251,10 +4251,6 @@ msgstr "Annuleren"
 #: src/frame/ui-words.tsx
 msgid "Cancel dictation"
 msgstr "Dicteren annuleren"
-
-#: src/apps/app-access-requests.tsx
-msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
-msgstr "Hoofdletters, cijfers en underscores, beginnend met een letter, zoals CRM."
 
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
@@ -11553,7 +11549,6 @@ msgstr "Geef als JSON elk invoerveld van de workflow op en de plek in de gebeurt
 msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
 msgstr "Geef als JSON elk invoerveld van de workflow op en de plek in het bericht waar de waarde vandaan komt, zoals {example}. Elke plek is een pad (een JSON Pointer)."
 
-#: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
 msgstr "Naam in de code van de app"
@@ -11565,6 +11560,14 @@ msgstr "Naam niet getoond"
 #: src/apps/release-controls.tsx
 msgid "Name of the hold, such as a case reference"
 msgstr "Naam van de bewaarplicht, zoals een zaaknummer"
+
+#: src/apps/app-access-requests.tsx
+msgid "Name of this access"
+msgstr "Naam van deze toegang"
+
+#: src/inbox/request-details.tsx
+msgid "Name of this access: {binding}"
+msgstr "Naam van deze toegang: {binding}"
 
 #: src/agents/agent-templates.ts
 msgid "Name people only for what they did, never to blame."
@@ -18109,6 +18112,10 @@ msgstr "Technische details"
 msgid "Tell me again"
 msgstr "Nog een keer"
 
+#: src/apps/app-access-requests.tsx
+msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+msgstr "Onderscheidt deze toegang van de andere toegang van de app. Hoofdletters, cijfers en underscores, beginnend met een letter, zoals CRM."
+
 #: src/frame/ui-words.tsx
 msgid "Terminal"
 msgstr "Terminal"
@@ -18490,12 +18497,12 @@ msgid "The App starts no workflow of its own."
 msgstr "De app start geen eigen workflow."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
-msgstr "De acties van de app bereiken een model, een connector of kennis alleen via een koppeling die een beheerder hier goedkeurt. Iets declareren verleent niets, en een koppeling intrekken stopt het volgende verzoek erdoor."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgstr "De acties van de app bereiken een model, een connector of het Brein alleen via een koppeling die een beheerder hier goedkeurt. Iets declareren verleent niets, en een koppeling intrekken stopt het volgende verzoek erdoor."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves."
-msgstr "De acties van de app bereiken een model, een connector of kennis alleen via een koppeling die een beheerder van je organisatie goedkeurt."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
+msgstr "De acties van de app bereiken een model, een connector of het Brein alleen via een koppeling die een beheerder van je organisatie goedkeurt."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
@@ -18581,10 +18588,6 @@ msgstr "Het Brain bewaart wat agents lezen via deze verbindingen die een admin d
 #: src/brain/sources-page.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "Het brein bewaart mogelijk, alleen voor jou, een deel van wat een agent via deze koppeling voor jou leest, zolang die gekoppeld blijft."
-
-#: src/workflows/binding-approvals.tsx
-msgid "The Brain, as each run's person may read it"
-msgstr "Het Brein, zoals de persoon van elke run het mag lezen"
 
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
@@ -18674,6 +18677,10 @@ msgstr "Het bedrijf heeft nog geen eigen skills."
 #: src/agents/agent-share.tsx
 msgid "The company's admins may take {name} on"
 msgstr "De beheerders van het bedrijf mogen {name} overnemen"
+
+#: src/apps/brain-grant-name.ts
+msgid "The company's Brain"
+msgstr "Het Brein van het bedrijf"
 
 #: src/agents/agent-templates.ts
 msgid "The company's documents and knowledge."
@@ -18994,6 +19001,7 @@ msgstr "De vastzetting van {who} kon niet worden opgeheven. Probeer het opnieuw.
 msgid "The places picked from {label} were changed in the meantime. These are the ones picked now: pick again if you still want to change them."
 msgstr "De plekken die uit {label} zijn gekozen, zijn intussen gewijzigd. Deze zijn nu gekozen: kies opnieuw als je ze nog wilt wijzigen."
 
+#: src/apps/app-access-requests.tsx
 #: src/apps/resource-bindings.tsx
 msgid "The platform's statistics"
 msgstr "De statistieken van het platform"
@@ -22017,6 +22025,10 @@ msgstr "Wat elke run uit het bericht krijgt"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "Waar elke chat in het bedrijf mee begint. Alleen beheerders veranderen ze."
+
+#: src/workflows/binding-approvals.tsx
+msgid "What everyone in the company may read in the Brain, read only"
+msgstr "Wat iedereen in het bedrijf in het Brein mag lezen, alleen lezen"
 
 #: src/brain/opportunity-drafts.ts
 msgid "What five or more of the team were seen doing:"

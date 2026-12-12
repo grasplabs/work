@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { workspaceAgentIdSchema } from "./agent-scope.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { agents } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 
 // The company's agents, as records the agents pages list and edit. The
 // first of them, Stephen, has the organization's ID. What an agent is told
@@ -96,6 +97,47 @@ export const readAgent = async (
 ): Promise<Agent | undefined> => {
   const found = await kept(env, id);
   return found === "deleted" ? undefined : found;
+};
+
+/**
+ * The names of agents `ids` as `by` may know them, by ID: the company's,
+ * and `by`'s own; the first agent as Grasp ships it until an admin changes
+ * it. One deleted, another person's own, or an ID nobody made is left out.
+ * One read, however many are named.
+ */
+export const agentNamesOf = async (
+  env: Env,
+  by: Pick<Identity, "userId">,
+  ids: readonly string[]
+): Promise<Map<string, string>> => {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) {
+    return new Map();
+  }
+  const rows = await drizzle(env.DB)
+    .select({
+      id: agents.id,
+      name: agents.name,
+      state: agents.state,
+      ownerId: agents.ownerId,
+    })
+    .from(agents)
+    .where(inList(agents.id, unique))
+    .all();
+  const names = new Map(
+    rows.flatMap(({ id, name, state, ownerId }) =>
+      state === "deleted" || (ownerId !== null && ownerId !== by.userId)
+        ? []
+        : [[id, name] as const]
+    )
+  );
+  if (
+    unique.includes(firstAgentId) &&
+    !rows.some(({ id }) => id === firstAgentId)
+  ) {
+    names.set(firstAgentId, firstAgent.name);
+  }
+  return names;
 };
 
 // Whose an agent is. One of the company's is made and changed by the

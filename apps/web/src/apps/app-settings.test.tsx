@@ -126,6 +126,9 @@ const fakeCore = (role: ViewedApp["role"]) => {
         await Promise.resolve([billing]),
       catalog: async () => await Promise.resolve({ entries: [] }),
     },
+    organization: {
+      teams: async () => await Promise.resolve([]),
+    },
     // Its current version declares `ai`, bound to nothing yet.
     resourceBindings: {
       review: async (): Promise<ResourceBindingsReview> =>
@@ -185,17 +188,25 @@ const opened = async (
   section?: AppSettingsSection,
   role: Identity["role"] = "user"
 ) => {
-  const { apps, permissions, connections, resourceBindings } = fake;
+  const { apps, permissions, connections, organization, resourceBindings } =
+    fake;
   const core = {
     withSession: async <T,>(
       action: (session: {
         apps: typeof apps;
         permissions: typeof permissions;
         connections: typeof connections;
+        organization: typeof organization;
         resourceBindings: typeof resourceBindings;
       }) => Promise<T>
     ): Promise<T> =>
-      await action({ apps, permissions, connections, resourceBindings }),
+      await action({
+        apps,
+        permissions,
+        connections,
+        organization,
+        resourceBindings,
+      }),
     // A section that didn't load reads again once core is back: never, here.
     connected: false,
     onConnected: () => () => {},

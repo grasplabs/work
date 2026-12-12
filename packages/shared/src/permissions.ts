@@ -556,15 +556,17 @@ export type GrantReview = z.infer<typeof grantReviewSchema>;
 
 /**
  * A connection a permission names, as its reader may see it: by its
- * account, else its provider (`named`), where connect lists it to them, a
- * shared one or their own, as a workflow's Triggers tab names it; as
- * another person's own (`personal`), never by its account, which is
- * usually that person's address, and by its owner only where the request
- * already shows them, as the one who asked; or as disconnected, or gone
- * from connect (`disconnected`).
+ * provider and its account as connect has them, the account null where
+ * connect has none (`named`), where connect lists it to them, a shared one
+ * or their own, so the page names it by its integration and its account
+ * (the same address often signs in to several); as another person's own
+ * (`personal`), never by its account, which is usually that person's
+ * address, and by its owner only where the request already shows them,
+ * as the one who asked; or as disconnected, or gone from connect
+ * (`disconnected`).
  */
 export type ConnectionLabel =
-  | { kind: "named"; name: string }
+  | { kind: "named"; provider: string; account: string | null }
   | { kind: "personal"; ownerUserId: string | null }
   | { kind: "disconnected" };
 
@@ -609,6 +611,12 @@ export interface Permission {
    * is reached. Absent where it names none.
    */
   workflowNames?: Record<string, string>;
+  /**
+   * The names of the agents it names, as its subject, by ID: so whoever
+   * decides it knows which agent asks. Absent where it names none, or
+   * none the reader may know by name.
+   */
+  agentNames?: Record<string, string>;
   /**
    * The connections it names, as its object or its trigger's connection,
    * by ID, as the reader may see each (`ConnectionLabel`). Absent where it

@@ -34,6 +34,7 @@ import { loadRelease } from "./app-releases.ts";
 import { appFor, findApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { shownTeamsOf } from "./brain-grant-teams.ts";
 import { personOf } from "./connections.ts";
 import { appResourceBindings, apps, permissions } from "./db/core/schema.ts";
 // Each list bound as one parameter: a review may name more permissions
@@ -627,9 +628,10 @@ interface ReviewGrants {
    * newest first, at most `choicesMax`: read once for each action, when
    * the platform's functions (`grasp`) or a brain permission asks.
    */
-  readonly platform: (
-    action: PlatformAction
-  ) => Promise<{ ids: string[]; truncated: boolean }>;
+  readonly platform: (action: PlatformAction) => Promise<{
+    granted: Awaited<ReturnType<typeof platformGrantsOf>>;
+    truncated: boolean;
+  }>;
 }
 
 /** The App's grants, read once for a review. */
@@ -639,7 +641,10 @@ const reviewGrants = async (
   contracts: ContractReader
 ): Promise<ReviewGrants> => {
   const connections = await appGrants(env, app, "connection");
-  const platform = new Map<PlatformAction, Promise<string[]>>();
+  const platform = new Map<
+    PlatformAction,
+    ReturnType<typeof platformGrantsOf>
+  >();
   return {
     platform: async (action) => {
       const reading =
@@ -648,7 +653,7 @@ const reviewGrants = async (
       platform.set(action, reading);
       const granted = await reading;
       return {
-        ids: granted.slice(0, choicesMax),
+        granted: granted.slice(0, choicesMax),
         truncated: granted.length > choicesMax,
       };
     },
@@ -700,13 +705,19 @@ const choicesFor = async (
         truncated || serving.some(([, serves]) => serves === undefined),
     };
   }
-  // The rest are bound to one of the App's platform permissions.
-  const platformKind = kind === "brain" ? kind : "grasp";
-  const granted = await grants.platform(platformActionOf[platformKind]);
+  // The rest are bound to one of the App's platform permissions: a Brain
+  // grant's with the teams it reads, which decide who may use the App.
+  if (kind === "brain") {
+    const { granted, truncated } = await grants.platform(
+      platformActionOf.brain
+    );
+    return { kind, permissions: granted, truncated };
+  }
+  const { granted, truncated } = await grants.platform(platformActionOf.grasp);
   return {
-    kind: platformKind,
-    permissions: granted.ids.map((permissionId) => ({ permissionId })),
-    truncated: granted.truncated,
+    kind: "grasp",
+    permissions: granted.map(({ permissionId }) => ({ permissionId })),
+    truncated,
   };
 };
 
@@ -714,8 +725,9 @@ const choicesFor = async (
  * How a review names each of `rows`' own bound target, for anyone who may
  * read the review, builders included: a connector binding's connection,
  * as `by` can see it in their own connections (connect lists them a
- * person's personal ones and the shared ones). Only the targets bound,
- * never what else the App holds: that is an admin's choices.
+ * person's personal ones and the shared ones), and a brain binding's
+ * permission's teams, which decide who may use the App. Only the targets
+ * bound, never what else the App holds: that is an admin's choices.
  */
 const targetLabels = async (
   env: Env,
@@ -732,18 +744,24 @@ const targetLabels = async (
   const permissionIds = [
     ...new Set(
       [...targets.values()].flatMap((target) =>
-        target.kind === "connector" ? [target.permissionId] : []
+        target.kind === "connector" || target.kind === "brain"
+          ? [target.permissionId]
+          : []
       )
     ),
   ];
-  const objects =
+  const bound =
     permissionIds.length === 0
       ? []
       : await drizzle(env.DB)
-          .select({ id: permissions.id, objectId: permissions.objectId })
+          .select({
+            id: permissions.id,
+            objectId: permissions.objectId,
+            teams: permissions.teams,
+          })
           .from(permissions)
           .where(inList(permissions.id, permissionIds));
-  const objectOf = new Map(objects.map(({ id, objectId }) => [id, objectId]));
+  const boundOf = new Map(bound.map((row) => [row.id, row]));
   const connectorBound = [...targets.values()].some(
     ({ kind }) => kind === "connector"
   );
@@ -753,7 +771,7 @@ const targetLabels = async (
   return (row) => {
     const target = targets.get(row.id);
     if (target?.kind === "connector") {
-      const connectionId = objectOf.get(target.permissionId);
+      const connectionId = boundOf.get(target.permissionId)?.objectId;
       const connection = visible.find(({ id }) => id === connectionId);
       return {
         connection:
@@ -763,9 +781,17 @@ const targetLabels = async (
                 account: connection.accountName,
                 name: connection.name,
               },
+        teams: null,
       };
     }
-    return { connection: null };
+    if (target?.kind === "brain") {
+      const permission = boundOf.get(target.permissionId);
+      return {
+        connection: null,
+        teams: permission === undefined ? null : shownTeamsOf(permission.teams),
+      };
+    }
+    return { connection: null, teams: null };
   };
 };
 

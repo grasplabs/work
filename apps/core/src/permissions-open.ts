@@ -5,6 +5,7 @@ import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { drizzle } from "drizzle-orm/d1";
 
+import { agentNamesOf } from "./agents.ts";
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
 import type { Member } from "./auth/identity.ts";
 import { connectionOwnersOf } from "./connections.ts";
@@ -102,6 +103,10 @@ const workflowsOf = ({ subject, object }: Permission): string[] => [
   ...(object.type === "workflow" ? [object.workflowId] : []),
 ];
 
+/** The agent `permission` names: its subject. */
+const agentsOf = ({ subject }: Permission): string[] =>
+  subject.type === "agent" ? [subject.agentId] : [];
+
 /** The names of independent workflows `ids`, by ID. */
 const namesOfWorkflows = async (
   env: Env,
@@ -148,9 +153,11 @@ const ownersOf = async (
 
 /**
  * Connection `owner` (undefined: gone from connect) as `by` may see it in
- * a request `requestedBy` asked for (`ConnectionLabel`): by its account,
- * else its provider, where connect lists it to them (`listConnections`:
- * the shared ones and their own), as a workflow's Triggers tab names it.
+ * a request `requestedBy` asked for (`ConnectionLabel`): by its provider
+ * and its account as connect has them, the account null where it has
+ * none, where connect lists it to them (`listConnections`: the shared
+ * ones and their own), so the page names it by its integration and its
+ * account.
  * Another person's own is never named by its account, which is usually
  * that person's address and which no page shows `by`, admins included;
  * its owner only when they asked for the request, which shows them.
@@ -164,7 +171,11 @@ const labelOf = (
     return { kind: "disconnected" };
   }
   if (owner.ownerUserId === null || owner.ownerUserId === by.userId) {
-    return { kind: "named", name: owner.accountName ?? owner.provider };
+    return {
+      kind: "named",
+      provider: owner.provider,
+      account: owner.accountName,
+    };
   }
   return {
     kind: "personal",
@@ -179,11 +190,12 @@ const labelOf = (
  * (`app.unreadable`) shows none of its permissions either. Each App named
  * is checked once. One naming an independent workflow or trigger
  * only if they have a role in it or manage it (`resourcesOpen`). One a
- * live trigger holds carries what the trigger is (`trigger`), and one
- * naming a workflow that workflow's name (`workflowNames`), and one
+ * live trigger holds carries what the trigger is (`trigger`), one
+ * naming a workflow that workflow's name (`workflowNames`), one an agent
+ * holds that agent's name as `by` may know it (`agentNames`), and one
  * naming a connection that connection as `by` may see it (`labelOf`), so
- * whoever decides it knows which trigger or workflow asks and what it
- * reaches.
+ * whoever decides it knows which trigger, workflow or agent asks and what
+ * it reaches.
  */
 export const permissionsOpenTo = async (
   env: Env,
@@ -222,7 +234,7 @@ export const permissionsOpenTo = async (
       open.push(permission);
     }
   }
-  const [triggers, workflowNames] = await Promise.all([
+  const [triggers, workflowNames, agentNames] = await Promise.all([
     triggerSummaries(
       env,
       open.flatMap(({ subject: of }) =>
@@ -232,6 +244,11 @@ export const permissionsOpenTo = async (
     namesOfWorkflows(
       env,
       open.flatMap((permission) => workflowsOf(permission))
+    ),
+    agentNamesOf(
+      env,
+      by,
+      open.flatMap((permission) => agentsOf(permission))
     ),
   ]);
   const described = open.map((permission) => {
@@ -276,6 +293,10 @@ export const permissionsOpenTo = async (
       const name = workflowNames.get(id);
       return name === undefined ? [] : [[id, name] as const];
     });
+    const ofAgents = agentsOf(permission).flatMap((id) => {
+      const name = agentNames.get(id);
+      return name === undefined ? [] : [[id, name] as const];
+    });
     const ofConnections =
       owners === undefined
         ? []
@@ -288,6 +309,9 @@ export const permissionsOpenTo = async (
       ...(ofWorkflows.length === 0
         ? {}
         : { workflowNames: Object.fromEntries(ofWorkflows) }),
+      ...(ofAgents.length === 0
+        ? {}
+        : { agentNames: Object.fromEntries(ofAgents) }),
       ...(ofConnections.length === 0
         ? {}
         : { connectionLabels: Object.fromEntries(ofConnections) }),

@@ -15,6 +15,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { firstAgentId } from "../src/agents.ts";
 import {
   authorize,
   grantPermission,
@@ -30,7 +31,13 @@ import {
   waitingInOutbox,
   whileLogDown,
 } from "./maintenance.ts";
-import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
+import {
+  auditedDuring,
+  outcome,
+  signedInApi,
+  unique,
+  uniqueLetters,
+} from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // Apps and agents start with nothing: a person asks, an admin grants, and
@@ -800,6 +807,36 @@ describe("permissions", () => {
         admin.api.permissions.list(app, "pending" as never)
       )
     ).resolves.toBe("permission.invalid");
+  });
+
+  it("name the agent that asks to whoever decides, and an agent nobody made by nothing but its ID", async () => {
+    const admin = await permissionApi("admin");
+    const nobody = `agent-${unique()}`;
+    const ask = async (agentId: string) =>
+      await admin.api.permissions.request({
+        ...outlook("unused", `AGENT_${uniqueLetters().toUpperCase()}`),
+        subject: { type: "agent", agentId },
+      });
+    const [first, unknown] = await Promise.all([
+      ask(firstAgentId),
+      ask(nobody),
+    ]);
+    const namesOf = async (agentId: string, id: string) => {
+      const listed = await admin.api.permissions.list(
+        { type: "agent", agentId },
+        "requested"
+      );
+      return listed.find((permission) => permission.id === id)?.agentNames;
+    };
+
+    expect({
+      first: await namesOf(firstAgentId, first.id),
+      unknown: await namesOf(nobody, unknown.id),
+    }).toStrictEqual({
+      // The first agent as Grasp ships it, until an admin changes it.
+      first: { [firstAgentId]: "Stephen" },
+      unknown: undefined,
+    });
   });
 
   it("keep their audit event when the audit log is down, and append it later, once", async () => {

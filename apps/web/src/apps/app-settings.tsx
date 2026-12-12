@@ -52,7 +52,7 @@ import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { timeoutMs, withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
-import { readPeople } from "../directory.ts";
+import { readPeople, readTeams } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
@@ -803,15 +803,16 @@ const readDeclared = async (session: Session, app: string) => {
   return { integrations, catalog };
 };
 
-/** The App's declared resources and their bindings, and the connections an admin names them by. */
+/** The App's declared resources and their bindings, the teams to name them by, and an admin's connections. */
 const readResources =
   (decides: boolean) =>
   async (session: Session, app: string): Promise<ResourcesPage> => {
-    const [review, connections] = await Promise.all([
+    const [review, connections, teams] = await Promise.all([
       session.resourceBindings.review(app),
       decides ? session.connections.list() : [],
+      readTeams(session),
     ]);
-    return { review, connections };
+    return { review, connections, teams };
   };
 
 const readResourcesAsAdmin = readResources(true);

@@ -10,11 +10,16 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, ph, plural, select } from "@lingui/core/macro";
 
+import {
+  connectionName,
+  integrationNames,
+} from "../connections/connection-name.ts";
 import { eventNameOf } from "../connections/event-names.ts";
 import type { Session } from "../core.ts";
 import {
   appName,
   appsById,
+  listedOrNone,
   readPeople,
   readTeams,
   teamName,
@@ -39,45 +44,63 @@ export interface PendingRequests {
   directory: Directory;
 }
 
+/** The catalog's entries, to name integrations by. */
+const catalogEntries = async (session: Session) => {
+  const { entries } = await session.connections.catalog();
+  return entries;
+};
+
 /**
  * The requests waiting for an admin (as the feed of what waits lists
  * them), with the names to show. The Apps are read in full, not only for
  * names: they say which version an admin reviews, so the tab fails
- * without them rather than offer the wrong decisions.
+ * without them rather than offer the wrong decisions. The catalog is read
+ * for names only: without it, a connection's integration is named by its
+ * provider's ID.
  */
 export const readRequestNames = async (
   session: Session,
   requests: Permission[]
 ): Promise<PendingRequests> => {
-  const [apps, people, teams] = await Promise.all([
+  const [apps, people, teams, entries] = await Promise.all([
     session.apps.list(),
     readPeople(session),
     readTeams(session),
+    listedOrNone(catalogEntries(session)),
   ]);
-  return { requests, directory: { people, teams, apps: appsById(apps) } };
+  return {
+    requests,
+    directory: {
+      people,
+      teams,
+      apps: appsById(apps),
+      integrations: integrationNames(entries),
+    },
+  };
 };
 
 /** Workflow `id`, by the name core gave it in `names`, else by its ID. */
-const workflowNamed = (
+export const workflowNamed = (
   id: string,
   names: Permission["workflowNames"]
 ): string => i18n._(msg`Workflow ${ph({ workflow: names?.[id] ?? id })}`);
 
 /**
- * What holds a permission other than an App, for people: the agent, or an
- * independent workflow (by its name in `names`, where core gave it), or a
- * trigger, by its ID.
+ * What holds a permission other than an App, for people: the agent or an
+ * independent workflow, by its name in `names` where core gave it, or a
+ * trigger; each by its ID otherwise.
  */
 export const holderName = (
   subject: Exclude<PermissionSubject, { type: "app" }>,
-  names?: Permission["workflowNames"]
+  names: Pick<Permission, "workflowNames" | "agentNames"> = {}
 ): string => {
   switch (subject.type) {
     case "agent": {
-      return i18n._(msg`Agent ${ph({ agent: subject.agentId })}`);
+      const agent = names.agentNames?.[subject.agentId] ?? subject.agentId;
+      return i18n._(msg`Agent ${ph({ agent })}`);
     }
     case "workflow": {
-      return workflowNamed(subject.workflowId, names);
+      return workflowNamed(subject.workflowId, names.workflowNames);
     }
     case "trigger": {
       return i18n._(msg`Trigger ${ph({ trigger: subject.triggerId })}`);
@@ -90,7 +113,9 @@ export const holderName = (
 
 /**
  * Where connection `id` is, as core labelled it for the reader in
- * `labels`: by its account; as another person's own, by that person where
+ * `labels`: by its integration, as the catalog names it (its provider's
+ * ID where the catalog doesn't list it), and its account
+ * (`connectionName`); as another person's own, by that person where
  * core named them (the one who asked) and the directory knows them; as
  * disconnected; or unknown, where core gave no label (connect didn't
  * answer).
@@ -106,7 +131,12 @@ const placeOf = (
   }
   switch (label.kind) {
     case "named": {
-      return { where: "named", account: label.name };
+      const integration =
+        directory.integrations?.get(label.provider) ?? label.provider;
+      return {
+        where: "named",
+        account: connectionName(integration, label.account),
+      };
     }
     case "personal": {
       const person =
@@ -131,14 +161,15 @@ const placeOf = (
  * a trigger by its kind and what starts it, as core lists it.
  */
 export const subjectOf = (
-  { subject, trigger, workflowNames, connectionLabels }: Permission,
+  request: Permission,
   directory: Directory
 ): string => {
+  const { subject, trigger, connectionLabels } = request;
   if (subject.type === "app") {
     return appName(directory, subject.appId);
   }
   if (trigger === undefined) {
-    return holderName(subject, workflowNames);
+    return holderName(subject, request);
   }
   const kind = i18n._(kindLabels[trigger.kind]);
   const id = trigger.connection?.connectionId;
@@ -248,14 +279,19 @@ export const reviewedVersion = (
     : (directory.apps.get(app)?.currentVersion ?? null);
 };
 
-/** The label people know the version to review by (`App.liveLabel`). */
+/**
+ * The label people know the version to review by (`App.liveLabel`), of
+ * the App `reviewedApp` names.
+ */
 const reviewedLabel = (
-  { subject }: Permission,
+  request: Permission,
   directory: Directory
-): string | null =>
-  subject.type === "app"
-    ? (directory.apps.get(subject.appId)?.liveLabel ?? null)
-    : null;
+): string | null => {
+  const app = reviewedApp(request);
+  return app === undefined
+    ? null
+    : (directory.apps.get(app)?.liveLabel ?? null);
+};
 
 /** What `reviewedVersionText` says for a request with no App version to review. */
 export const noVersion = "–";

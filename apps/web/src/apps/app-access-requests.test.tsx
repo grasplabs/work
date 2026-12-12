@@ -61,11 +61,20 @@ const hubspot = {
   offeredTools: ["HUBSPOT_LIST_DEALS", "HUBSPOT_CREATE_DEAL"],
 };
 
-/** Core for one App, its requests, and each request asked. */
-const fakeCore = ({ refusing }: { refusing?: string } = {}) => {
+/** Core for one App, its requests (`waiting` at first), and each request asked. */
+const fakeCore = ({
+  refusing,
+  waiting = [],
+}: { refusing?: string; waiting?: unknown[] } = {}) => {
   const asked: PermissionRequest[] = [];
-  const requested: unknown[] = [];
+  const requested: unknown[] = [...waiting];
   const session = {
+    organization: {
+      teams: async () => {
+        await Promise.resolve();
+        return [{ id: "team-hr", name: "HR" }];
+      },
+    },
     permissions: {
       list: async (subject: unknown, status: unknown) => {
         await Promise.resolve();
@@ -234,9 +243,27 @@ const listed = (): string[][] =>
   );
 
 const bindingOf = (): string | undefined => {
-  const box = labelled("Name in the App's code");
+  const box = labelled("Name of this access");
   return box instanceof HTMLInputElement ? box.value : undefined;
 };
+
+/** A request of the App's waiting for an admin, for `object`. */
+const waitingFor = (
+  id: string,
+  object: object,
+  actions: string[],
+  extra: object = {}
+) => ({
+  id,
+  subject: { type: "app", appId: "app-1" },
+  object,
+  actions,
+  binding: id.toUpperCase(),
+  status: "requested",
+  requestedBy: "user-owner",
+  requestedAt: "2026-10-30T09:00:00.000Z",
+  ...extra,
+});
 
 describe("Asking for access for an App, for its builders", () => {
   afterEach(() => {
@@ -277,6 +304,32 @@ describe("Asking for access for an App, for its builders", () => {
         ],
       }
     );
+  });
+
+  it("lists a request for the Brain or a workflow by what it reaches, never by its type", async () => {
+    const { session } = fakeCore({
+      waiting: [
+        waitingFor("brain", { type: "platform", teams: ["team-hr"] }, [
+          "brain",
+        ]),
+        waitingFor("company", { type: "platform" }, ["brain"]),
+        waitingFor("statistics", { type: "platform" }, ["statistics"]),
+        waitingFor(
+          "invoices",
+          { type: "workflow", workflowId: "workflow-1" },
+          ["start"],
+          { workflowNames: { "workflow-1": "Invoice approval" } }
+        ),
+      ],
+    });
+    await shown(session);
+
+    expect(listed().map(([what]) => what)).toStrictEqual([
+      "The company's Brain and HR",
+      "The company's Brain",
+      "The platform's statistics",
+      "Workflow Invoice approval",
+    ]);
   });
 
   it("says why core refused, and keeps the request to change", async () => {

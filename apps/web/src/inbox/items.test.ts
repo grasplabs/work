@@ -554,7 +554,7 @@ describe(inboxItems, () => {
       type: "workflow",
       workflowId: workflowResourceIdSchema.parse("workflow-1"),
     } as const;
-    const read = waiting();
+    const read: Waiting = waiting();
     read.requests = {
       state: "ready",
       data: {
@@ -588,7 +588,11 @@ describe(inboxItems, () => {
             ),
             // Its connection as core labelled it for the admin.
             connectionLabels: {
-              "connection-1": { kind: "named", name: "sales@acme.test" },
+              "connection-1": {
+                kind: "named",
+                provider: "microsoft",
+                account: "sales@acme.test",
+              },
             },
           },
           triggerAsks("email-1", workflow, ["start"], {
@@ -612,7 +616,12 @@ describe(inboxItems, () => {
           // Listed without what it is: by its ID, as before.
           triggerAsks("unknown-1", workflow, ["start"]),
         ],
-        directory: { people: new Map(), teams: new Map(), apps: new Map() },
+        directory: {
+          people: new Map(),
+          teams: new Map(),
+          apps: new Map(),
+          integrations: new Map([["microsoft", "Microsoft 365"]]),
+        },
       },
     };
 
@@ -632,7 +641,7 @@ describe(inboxItems, () => {
       scheduled: 1,
       cron: false,
       others: [
-        "Grant Connection trigger (New mail arrives in a mailbox, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
+        "Grant Connection trigger (New mail arrives in a mailbox, at Microsoft 365 · sales@acme.test): users.messages.list on Connection Microsoft 365 · sales@acme.test?",
         "Let workflow-1 start when an email arrives?",
         "Let workflow-1 start when its webhook is called?",
         "Grant Trigger unknown-1: start on Workflow workflow-1?",

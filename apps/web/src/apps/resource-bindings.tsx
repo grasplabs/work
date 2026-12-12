@@ -61,6 +61,7 @@ import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { firstChoice, formKey, noChoice, targetOf } from "./binding-form.ts";
+import { brainGrantName } from "./brain-grant-name.ts";
 
 // What an App's actions reach through its declared resources (core's
 // resource-bindings.ts): the models, integrations and the Brain
@@ -70,11 +71,16 @@ import { firstChoice, formKey, noChoice, targetOf } from "./binding-form.ts";
 // organization's admins, never builders) and checks every choice again;
 // the page only offers the controls to those core gives choices to.
 
-/** An App's resources, with the connections an admin may name. */
+/** An App's resources, with the teams and an admin's connections to name them by. */
 export interface ResourcesPage {
   review: ResourceBindingsReview;
   /** The connections the viewer can see, to name connection permissions. */
   connections: ListedConnection[];
+  /**
+   * Teams' names by ID, to name a Brain permission's teams (`organization.teams`);
+   * a team not here is named by its ID.
+   */
+  teams: ReadonlyMap<string, string>;
 }
 
 const kindLabels: Readonly<
@@ -114,28 +120,48 @@ const styles = stylex.create({
 /** A change to what core holds, then the page read again. */
 type Decide = (change: (session: Session) => Promise<unknown>) => Promise<void>;
 
-/** What a resource's binding binds it to, named as far as the page can. */
-const useBoundTo = () => {
+/**
+ * A connection as an admin binds it: "<account> on <integration>" (its
+ * integration's name for an account it has none of), with the one
+ * resource a permission is limited to, where it is.
+ */
+const useConnectorName = () => {
   const { t } = useLingui();
+  return (
+    name: string,
+    accountName: string | null,
+    resource: string | null = null
+  ): string => {
+    const account = accountName ?? name;
+    return resource === null
+      ? t`${account} on ${name}`
+      : t`${account} on ${name}, ${resource}`;
+  };
+};
+
+/** What a resource's binding binds it to, named as far as the page can. */
+const useBoundTo = (teams: ReadonlyMap<string, string>) => {
+  const { t } = useLingui();
+  const connectorName = useConnectorName();
   return (binding: NonNullable<DeclaredResource["binding"]>): string => {
     const { target, label } = binding;
     if (target.kind === "model") {
       return target.model;
     }
+    const { permissionId: permission } = target;
     if (target.kind === "connector") {
       // Core names the bound connection for everyone who reads the review,
       // while they can see it; its permission otherwise.
-      const { permissionId: permission } = target;
-      if (label.connection === null) {
-        return t`Permission ${permission}`;
-      }
-      const { name } = label.connection;
-      const account = label.connection.account ?? name;
-      return t`${account} on ${name}`;
+      return label.connection === null
+        ? t`Permission ${permission}`
+        : connectorName(label.connection.name, label.connection.account);
     }
-    // The platform's statistics or the Brain: one of the App's
-    // platform permissions.
-    const { permissionId: permission } = target;
+    if (target.kind === "brain" && label.teams !== null) {
+      // Core names the bound permission's teams for everyone who reads
+      // the review, builders too, who get no choices to name them from.
+      return brainGrantName(label.teams, teams);
+    }
+    // The platform's statistics, or a Brain permission no longer found.
     return t`Permission ${permission}`;
   };
 };
@@ -205,7 +231,7 @@ const NothingToChoose = ({
   );
 };
 
-/** The permissions a choice of the platform's offers, as a select's items. */
+/** The permissions a choice of the platform's statistics offers, as a select's items. */
 const permissionItems = (
   permissions: readonly { permissionId: string }[],
   name: (permission: string) => string
@@ -222,6 +248,7 @@ const BindForm = ({
   resource,
   choices,
   connections,
+  teams,
   busy,
   decide,
 }: {
@@ -230,10 +257,12 @@ const BindForm = ({
   resource: DeclaredResource;
   choices: BindingChoices;
   connections: ListedConnection[];
+  teams: ReadonlyMap<string, string>;
   busy: boolean;
   decide: Decide;
 }) => {
   const { t } = useLingui();
+  const connectorName = useConnectorName();
   const { alias, binding } = resource;
   const [picked, setPicked] = useState(() => firstChoice(choices));
   if (noChoice(choices)) {
@@ -278,12 +307,18 @@ const BindForm = ({
       ) : null}
       {choices.kind === "connector" ? (
         <Choice
-          items={choices.permissions.map(({ permissionId, connectionId }) => ({
-            value: permissionId,
-            label:
-              connections.find(({ id }) => id === connectionId)?.accountName ??
-              t`Connection ${connectionId}`,
-          }))}
+          items={choices.permissions.map(
+            ({ permissionId, connectionId, resource: limit }) => {
+              const found = connections.find(({ id }) => id === connectionId);
+              return {
+                value: permissionId,
+                label:
+                  found === undefined
+                    ? t`Connection ${connectionId}`
+                    : connectorName(found.name, found.accountName, limit),
+              };
+            }
+          )}
           label={t`Connection`}
           onChange={setPicked}
           value={picked}
@@ -299,7 +334,10 @@ const BindForm = ({
       ) : null}
       {choices.kind === "brain" ? (
         <Choice
-          items={permissionItems(choices.permissions, named)}
+          items={choices.permissions.map(({ permissionId, teams: reads }) => ({
+            value: permissionId,
+            label: brainGrantName(reads, teams),
+          }))}
           label={t`Permission to read the Brain`}
           onChange={setPicked}
           value={picked}
@@ -373,9 +411,9 @@ const Revoke = ({
 };
 
 /** What `resource` declares, and what it is bound to, as facts. */
-const useFacts = () => {
+const useFacts = (teams: ReadonlyMap<string, string>) => {
   const { t } = useLingui();
-  const boundTo = useBoundTo();
+  const boundTo = useBoundTo(teams);
   return (resource: DeclaredResource): KeyValueItem[] => {
     const { contract, actions, operations, binding } = resource;
     const tokens = resource.maxOutputTokens;
@@ -419,6 +457,7 @@ const ResourcePart = ({
   version,
   resource,
   connections,
+  teams,
   busy,
   decide,
 }: {
@@ -426,11 +465,12 @@ const ResourcePart = ({
   version: number;
   resource: DeclaredResource;
   connections: ListedConnection[];
+  teams: ReadonlyMap<string, string>;
   busy: boolean;
   decide: Decide;
 }) => {
   const { t, i18n } = useLingui();
-  const facts = useFacts();
+  const facts = useFacts(teams);
   const { alias, kind, state, binding, choices } = resource;
   const reason = stateReasons[state];
   // Named by its heading, so a screen reader lists each resource by its alias.
@@ -485,6 +525,7 @@ const ResourcePart = ({
           connections={connections}
           decide={decide}
           resource={resource}
+          teams={teams}
           version={version}
         />
       )}
@@ -564,7 +605,7 @@ export const ResourceBindings = ({
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
-  const { review, connections } = page;
+  const { review, connections, teams } = page;
   const { app, version, resources, undeclared } = review;
   const decide: Decide = async (change) => {
     await run(async (session) => {
@@ -587,8 +628,8 @@ export const ResourceBindings = ({
               of="title"
               info={
                 decides
-                  ? t`The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
-                  : t`The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves.`
+                  ? t`The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
+                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves.`
               }
             >
               <CardTitle level={3}>{t`Resources`}</CardTitle>
@@ -615,6 +656,7 @@ export const ResourceBindings = ({
                     // starts its forms afresh, on the newest choice.
                     key={formKey(app, version, resource)}
                     resource={resource}
+                    teams={teams}
                     version={version}
                   />,
                 ])

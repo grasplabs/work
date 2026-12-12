@@ -1,3 +1,4 @@
+import type { App } from "@grasp-os/shared/apps";
 import {
   agentIdSchema,
   appIdSchema,
@@ -6,7 +7,7 @@ import {
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
-import type { Permission } from "@grasp-os/shared/permissions";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { i18n } from "@lingui/core";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -16,6 +17,7 @@ import {
   requestAsker,
   requestNextRun,
   requestWords,
+  reviewedVersionText,
   subjectOf,
 } from "./pending.tsx";
 import type { NotOnConnection } from "./pending.tsx";
@@ -78,6 +80,50 @@ describe("a pending request on an App", () => {
   });
 });
 
+/** App `app`, live at version 3. */
+const liveApp: App = {
+  id: appIdSchema.parse(app),
+  name: "Pipeline",
+  description: "",
+  owner: "person",
+  responsible: "person",
+  audience: null,
+  blueprint: null,
+  currentVersion: 3,
+  liveLabel: "26.12.1",
+  archived: false,
+  link: null,
+  process: null,
+  createdAt: "2026-10-01T09:00:00.000Z",
+};
+
+describe("the version an admin reviews", () => {
+  it("is the live one of the App whose function a workflow asks to call, as of an App that asks", () => {
+    const calls: Permission = {
+      ...onApp(["call"]),
+      subject: {
+        type: "workflow",
+        workflowId: workflowResourceIdSchema.parse(
+          "55555555-5555-4555-8555-555555555555"
+        ),
+      },
+      object: { type: "app", appId: appIdSchema.parse(app), function: "f1" },
+    };
+    const live = { ...directory, apps: new Map([[app, liveApp]]) };
+    const unpublished = {
+      ...directory,
+      apps: new Map([
+        [app, { ...liveApp, currentVersion: null, liveLabel: null }],
+      ]),
+    };
+
+    expect({
+      live: reviewedVersionText(calls, live),
+      unpublished: reviewedVersionText(calls, unpublished),
+    }).toStrictEqual({ live: "26.12.1", unpublished: "None live" });
+  });
+});
+
 /** A workflow's request to read a connection. */
 const onConnection = (): Permission => ({
   ...onApp([]),
@@ -111,6 +157,67 @@ const startRequest = (
   },
   object: { type: "workflow", workflowId: workflow },
   ...(workflowNames === undefined ? {} : { workflowNames }),
+});
+
+/** `onConnection`, its connection labelled `label` by core. */
+const labelled = (label: ConnectionLabel): Permission => {
+  const asked = onConnection();
+  const id =
+    asked.object.type === "connection" ? asked.object.connectionId : "";
+  return { ...asked, connectionLabels: { [id]: label } };
+};
+const hubspot = (account: string | null): ConnectionLabel => ({
+  kind: "named",
+  provider: "hubspot",
+  account,
+});
+
+describe("a pending request for a connection", () => {
+  const listed = {
+    ...directory,
+    integrations: new Map([["hubspot", "HubSpot"]]),
+  };
+
+  it("names a shared connection by its integration and its account, and by its integration alone without an account", () => {
+    const words = [
+      requestWords(labelled(hubspot("sales@acme.test")), listed),
+      requestWords(labelled(hubspot(null)), listed),
+    ];
+
+    expect({
+      words,
+      provider: words.some((each) => each.includes("hubspot")),
+    }).toStrictEqual({
+      words: [
+        expect.stringMatching(
+          /: read on Connection HubSpot · sales@acme\.test$/u
+        ),
+        expect.stringMatching(/: read on Connection HubSpot$/u),
+      ],
+      // Its provider's ID, never: the catalog names it.
+      provider: false,
+    });
+  });
+
+  it("names an integration the catalog no longer lists by its provider's ID", () => {
+    expect(
+      requestWords(labelled(hubspot("sales@acme.test")), directory)
+    ).toMatch(/: read on Connection hubspot · sales@acme\.test$/u);
+  });
+});
+
+describe("a pending request of an agent", () => {
+  it("names the agent by the name core gave it, and by its ID only where core couldn't", () => {
+    const asked = onApp(["read"]);
+
+    expect({
+      named: subjectOf(
+        { ...asked, agentNames: { agent: "Stephen" } },
+        directory
+      ),
+      unnamed: subjectOf(asked, directory),
+    }).toStrictEqual({ named: "Agent Stephen", unnamed: "Agent agent" });
+  });
 });
 
 describe("a pending request that names a workflow", () => {

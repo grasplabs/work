@@ -86,16 +86,18 @@ export interface HeldPermissions {
   appNames: ReadonlyMap<string, string>;
 }
 
-/** Who holds a permission, for people: the App's name, or the agent. */
+/** Who holds a permission, for people: the App's name, or the agent's. */
 const holderOf = (
-  { subject }: Permission,
+  permission: Permission,
   appNames: ReadonlyMap<string, string>
-): string =>
-  subject.type === "app"
+): string => {
+  const { subject } = permission;
+  return subject.type === "app"
     ? i18n._(
         msg`App ${ph({ app: appNames.get(subject.appId) ?? subject.appId })}`
       )
-    : holderName(subject);
+    : holderName(subject, permission);
+};
 
 const HolderItem = ({
   permission,

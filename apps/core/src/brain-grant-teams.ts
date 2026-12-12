@@ -33,3 +33,10 @@ export const storedTeamsOf = (stored: string | null): string[] | undefined => {
   const parsed = brainTeamsSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 };
+
+/**
+ * The teams `stored` names as a grant is shown: none for NULL, and a
+ * malformed value as the team nobody is in (`unreadableTeam`).
+ */
+export const shownTeamsOf = (stored: string | null): string[] =>
+  storedTeamsOf(stored) ?? [unreadableTeam];

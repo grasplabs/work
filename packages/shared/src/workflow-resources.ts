@@ -514,8 +514,9 @@ export const workflowBindingTargetSchema = z.discriminatedUnion("kind", [
       { message: "Name a webhook source or a connection's grant, not both." }
     ),
   // The Brain, through the workflow's own `{ type: "platform" }`
-  // permission to read it (`brain`): its runs recall what the person a
-  // run acts for may read, never more.
+  // permission to read it (`brain`), read only: its runs recall what
+  // everyone in the company may read, as the company alone, never a
+  // team's or anyone's own content (core's brain-recall.ts).
   z.strictObject({
     kind: z.literal("brain"),
     permissionId: identifierSchema,

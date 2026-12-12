@@ -100,7 +100,9 @@ const requestOf = (id: string, name: string): Permission => ({
   revokedAt: null,
   requestedVia: null,
   chat: null,
-  connectionLabels: { invoices: { kind: "named", name: "invoices" } },
+  connectionLabels: {
+    invoices: { kind: "named", provider: "microsoft", account: "invoices" },
+  },
 });
 
 /**
@@ -345,7 +347,12 @@ const shown = async ({
         state: "ready",
         data: {
           requests: pending,
-          directory: { people, teams: new Map(), apps: new Map() },
+          directory: {
+            people,
+            teams: new Map(),
+            apps: new Map(),
+            integrations: new Map([["microsoft", "Microsoft 365"]]),
+          },
         },
       },
       decisions: { state: "ready", data: waitingOn },
@@ -830,13 +837,13 @@ describe("the inbox", () => {
       answered: ["grant 2"],
       rows: ["request:1"],
       arrived: {
-        open: "Grant app-1: read on Connection invoices?",
+        open: "Grant app-1: read on Connection Microsoft 365 · invoices?",
         answers: false,
-        focus: "Grant app-1: read on Connection invoices?",
+        focus: "Grant app-1: read on Connection Microsoft 365 · invoices?",
         pause: true,
       },
       later: true,
-      said: "Approved: Grant app-2: read on Connection invoices?",
+      said: "Approved: Grant app-2: read on Connection Microsoft 365 · invoices?",
     });
   });
 
@@ -924,7 +931,7 @@ describe("the inbox", () => {
       watch.disconnect();
       const landing = {
         decision: "Pay Initech?",
-        request: "Grant app-1: read on Connection invoices?",
+        request: "Grant app-1: read on Connection Microsoft 365 · invoices?",
         nothing: "Nothing waits for you",
       }[after];
 
@@ -986,7 +993,7 @@ describe("the inbox", () => {
         ...document.querySelectorAll("ul[aria-label='What waits on you'] a"),
       ].map((row) => row.textContent.includes("Email trigger for")),
       open: document.querySelector("aside h2")?.textContent,
-      binding: panelText().includes("as START"),
+      binding: panelText().includes("Name of this access: START"),
     };
     await press("Allow");
     const arrived = {
@@ -1022,7 +1029,11 @@ describe("the inbox", () => {
   it("names a connection trigger's connection as core labelled it, in its row and its question, and never by its ID", async () => {
     await shown({
       requests: [
-        eventsRequestOf("1", { kind: "named", name: "sales@acme.test" }),
+        eventsRequestOf("1", {
+          kind: "named",
+          provider: "microsoft",
+          account: "sales@acme.test",
+        }),
         eventsRequestOf("2", { kind: "personal", ownerUserId: "anna" }),
         eventsRequestOf("3", { kind: "personal", ownerUserId: null }),
         eventsRequestOf("4", { kind: "disconnected" }),
@@ -1036,7 +1047,10 @@ describe("the inbox", () => {
       seen.push(await read(id));
     }
     expect(seen).toStrictEqual([
-      hearingAsked("sales@acme.test", "Connection sales@acme.test"),
+      hearingAsked(
+        "Microsoft 365 · sales@acme.test",
+        "Connection Microsoft 365 · sales@acme.test"
+      ),
       hearingAsked("Anna de Vries's own account"),
       hearingAsked("someone's own account"),
       hearingAsked("a connection that was disconnected"),
@@ -1110,15 +1124,15 @@ describe("the inbox", () => {
       }).toStrictEqual({
         answered: [`${answer === "Decline" ? "decline" : "grant"} 2`],
         kept: {
-          open: "Grant app-2: read on Connection invoices?",
-          focus: "Grant app-2: read on Connection invoices?",
+          open: "Grant app-2: read on Connection Microsoft 365 · invoices?",
+          focus: "Grant app-2: read on Connection Microsoft 365 · invoices?",
           reason: true,
           head: true,
           answers: false,
           rows: ["request:1"],
         },
         movedOn: {
-          open: "Grant app-1: read on Connection invoices?",
+          open: "Grant app-1: read on Connection Microsoft 365 · invoices?",
           answers: true,
         },
       });
@@ -1244,12 +1258,12 @@ describe("the inbox", () => {
     }).toStrictEqual({
       answered: ["grant 2", "grant 2"],
       refused: {
-        open: "Grant app-2: read on Connection invoices?",
+        open: "Grant app-2: read on Connection Microsoft 365 · invoices?",
         place: true,
         answers: true,
       },
       after: {
-        open: "Grant app-1: read on Connection invoices?",
+        open: "Grant app-1: read on Connection Microsoft 365 · invoices?",
         rows: ["request:1"],
       },
     });
