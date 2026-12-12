@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { authErrors } from "@grasp-os/shared/errors";
 import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { Campaign } from "@grasp-os/shared/onboarding-campaign";
 import { noContext } from "@grasp-os/shared/onboarding-context";
@@ -19,9 +20,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core-connection.ts";
 import { Route } from "../routes/onboarding.interviews.tsx";
-import { tabOn } from "../test-core.ts";
+import { coreStandIn, tabOn } from "../test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
 
 // The interviews' page alone (routes/onboarding.interviews.tsx), for an
@@ -141,13 +142,30 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** The tab's connection to a core that signs nobody in, as core refuses them. */
+const nobodyOn = (): CoreConnection =>
+  new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    connect: () =>
+      coreStandIn({
+        authenticate: async () =>
+          await Promise.reject(authErrors.create("auth.unauthenticated")),
+      }).api,
+    watchPage: () => {
+      // The page never comes back here.
+    },
+    clock: { now: () => 0, visible: () => true },
+  });
+
 /**
- * The page's address opened as `role`, on a core that says whether the
- * onboarding is `behind` them, with the setup, the Brain's page, the wait
- * and home beside it. `asked` is what the page asked of core, as it was
- * asked.
+ * The page's address opened as `who` (nobody signed in for null), on a
+ * core that says whether the onboarding is `behind` them, with the setup,
+ * the Brain's page, the wait, the guests' page, sign-in and home beside
+ * it. `asked` is what the page asked of core, as it was asked.
  */
-const opened = async (role: Identity["role"], behind: boolean) => {
+const opened = async (who: Identity | null, behind: boolean) => {
   const asked: string[] = [];
   const answering =
     <T,>(name: string, value: T) =>
@@ -155,19 +173,22 @@ const opened = async (role: Identity["role"], behind: boolean) => {
       asked.push(name);
       return await Promise.resolve(value);
     };
-  const core = tabOn({
-    whoami: async () => await Promise.resolve(signedInAs(role)),
-    onboarding: {
-      behind: answering("onboarding.behind", behind),
-      view: answering("onboarding.view", view),
-      campaign: answering("onboarding.campaign", campaign),
-      links: answering("onboarding.links", links),
-      nudge: async (team: string) => {
-        asked.push(`onboarding.nudge ${team}`);
-        return await Promise.resolve({ mailed: 6 });
-      },
-    },
-  });
+  const core =
+    who === null
+      ? nobodyOn()
+      : tabOn({
+          whoami: async () => await Promise.resolve(who),
+          onboarding: {
+            behind: answering("onboarding.behind", behind),
+            view: answering("onboarding.view", view),
+            campaign: answering("onboarding.campaign", campaign),
+            links: answering("onboarding.links", links),
+            nudge: async (team: string) => {
+              asked.push(`onboarding.nudge ${team}`);
+              return await Promise.resolve({ mailed: 6 });
+            },
+          },
+        });
   const top = createRootRouteWithContext<{ core: CoreConnection }>()({
     component: Outlet,
   });
@@ -192,6 +213,8 @@ const opened = async (role: Identity["role"], behind: boolean) => {
       beside("/setup", "The setup"),
       beside("/brain/interviews", "The Brain's interviews"),
       beside("/waiting", "Waiting"),
+      beside("/guest", "Shared with you"),
+      beside("/sign-in", "Sign in"),
     ]),
     history: createMemoryHistory({
       initialEntries: ["/onboarding/interviews"],
@@ -212,7 +235,11 @@ const opened = async (role: Identity["role"], behind: boolean) => {
     await router.load();
   });
   await settled();
-  return { asked, at: () => router.state.location.pathname };
+  return {
+    asked,
+    at: () => router.state.location.pathname,
+    search: () => router.state.location.search,
+  };
 };
 
 /** An element's words, as a screen reader hears them. */
@@ -284,7 +311,7 @@ describe("the interviews' page alone, while the onboarding isn't behind the admi
   });
 
   it("shows a held admin the interviews, reads nothing else of core's, and lets them remind a team and find a link", async () => {
-    const page = await opened("admin", false);
+    const page = await opened(signedInAs("admin"), false);
     const read = [...new Set(page.asked)].toSorted();
 
     await click(found('[role="checkbox"]', "Select Ops"));
@@ -317,7 +344,7 @@ describe("the interviews' page alone, while the onboarding isn't behind the admi
   });
 
   it("takes the admin back to the setup, and offers the setup's own way out", async () => {
-    const page = await opened("admin", false);
+    const page = await opened(signedInAs("admin"), false);
     const leave = found("button", "Leave for now");
 
     await click(found("button", "Back"));
@@ -329,17 +356,49 @@ describe("the interviews' page alone, while the onboarding isn't behind the admi
   });
 
   it("leads an admin to the Brain's page once the onboarding is behind them", async () => {
-    const page = await opened("admin", true);
+    const page = await opened(signedInAs("admin"), true);
 
     expect(page.at()).toBe("/brain/interviews");
   });
 
   it("leads anyone but an admin to the wait, never to the interviews", async () => {
-    const page = await opened("user", false);
+    const page = await opened(signedInAs("user"), false);
 
     expect({
       at: page.at(),
       read: page.asked.filter((each) => each !== "onboarding.behind"),
     }).toStrictEqual({ at: "/waiting", read: [] });
+  });
+
+  it("sends nobody signed in to sign in first, and back here after", async () => {
+    const page = await opened(null, false);
+
+    expect({
+      at: page.at(),
+      search: { ...page.search() },
+      read: page.asked,
+    }).toStrictEqual({
+      at: "/sign-in",
+      search: { returnTo: "/onboarding/interviews" },
+      read: [],
+    });
+  });
+
+  it("leads a guest to what is shared with them, never to the interviews", async () => {
+    const page = await opened({ ...signedInAs("user"), guest: true }, false);
+
+    expect({
+      at: page.at(),
+      read: page.asked.filter((each) => each !== "onboarding.behind"),
+    }).toStrictEqual({ at: "/guest", read: [] });
+  });
+
+  it("leads a member to the Brain's page once the onboarding is behind them, which holds the interviews from them as ever", async () => {
+    const page = await opened(signedInAs("user"), true);
+
+    expect({
+      at: page.at(),
+      read: page.asked.filter((each) => each !== "onboarding.behind"),
+    }).toStrictEqual({ at: "/brain/interviews", read: [] });
   });
 });

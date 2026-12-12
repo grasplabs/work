@@ -430,9 +430,12 @@ const SETTLING_MS = 1200;
  * first press or key on it (or that moment's end) it stays where it stands, so what opens on it
  * (the AI step's cards, files, the list of leads) grows downward and nothing above it moves. A
  * step taller than the room starts under the bar and the page scrolls. A new screen, or a
- * resized window, finds its place again.
+ * resized window, finds its place again. A page of wide tables (`centred` false) isn't a step:
+ * it starts under the bar.
  */
-const useMiddle = (): {
+const useMiddle = (
+  centred: boolean
+): {
   setRoom: (room: HTMLElement | null) => void;
   setBlock: (block: HTMLDivElement | null) => void;
   top: number;
@@ -446,7 +449,7 @@ const useMiddle = (): {
     lowered.current = top;
   }, [top]);
   useLayoutEffect(() => {
-    if (room === null || block === null) {
+    if (!centred || room === null || block === null) {
       return () => {
         // Nothing to place.
       };
@@ -492,7 +495,7 @@ const useMiddle = (): {
       room.removeEventListener("pointerdown", settle);
       room.removeEventListener("keydown", settle);
     };
-  }, [room, block]);
+  }, [centred, room, block]);
   return { setRoom, setBlock, top };
 };
 
@@ -530,7 +533,7 @@ export const CalmFrame = ({
   children: ReactNode;
 }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const { setRoom, setBlock, top } = useMiddle();
+  const { setRoom, setBlock, top } = useMiddle(!wide);
   // A page without steps (the waiting page) keeps its buttons where they are.
   const tracked = ways !== undefined || progress !== undefined;
   return (
@@ -558,8 +561,7 @@ export const CalmFrame = ({
                 ref={setBlock}
                 {...stylex.props(
                   styles.column,
-                  wide && styles.columnWide,
-                  styles.lowered(top)
+                  wide ? styles.columnWide : styles.lowered(top)
                 )}
               >
                 {children}

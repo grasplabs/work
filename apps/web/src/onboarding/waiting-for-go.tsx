@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent } from "react";
 
 import { heldInterviewsPage } from "../landing.ts";
 import { useCore } from "../use-core.ts";
+import { stopSpeaking } from "../voice/voice.ts";
 import { CalmFrame, CalmStep } from "./calm-frame.tsx";
 import { goGiven } from "./go.ts";
 
@@ -59,6 +60,8 @@ export const WaitingForGo = ({
           interviews ? (
             <Button
               onClick={() => {
+                // Stephen says nothing more of the wait once they left it.
+                stopSpeaking();
                 void navigate({ to: heldInterviewsPage });
               }}
               size="lg"

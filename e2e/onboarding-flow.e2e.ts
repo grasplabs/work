@@ -135,20 +135,22 @@ test("an admin waiting for Grasp's go follows the interviews on their page alone
   page,
 }) => {
   const admin = await signInConfiguredAdmin();
-  await adminCommand({ type: "onboarding.gate.close", payload: {} });
   const flow: OnboardingFlow = {
     ...flowWithOnly(["welcome", "interviews"]),
     opens: "go",
   };
-  await adminCommand({ type: "onboarding.flow", payload: { flow } });
-  // Every screen finished, as the admin's last press does: they wait.
-  const { core, api } = apiOf(admin);
+  // Everything it changes on the shared stack inside the try, so the
+  // finally puts it back for the tests after this one, whatever fails.
   try {
-    await api.onboarding.finishSteps(flowScreens(flow));
-  } finally {
-    core[Symbol.dispose]();
-  }
-  try {
+    await adminCommand({ type: "onboarding.gate.close", payload: {} });
+    await adminCommand({ type: "onboarding.flow", payload: { flow } });
+    // Every screen finished, as the admin's last press does: they wait.
+    const { core, api } = apiOf(admin);
+    try {
+      await api.onboarding.finishSteps(flowScreens(flow));
+    } finally {
+      core[Symbol.dispose]();
+    }
     await signInTo(page.context(), admin);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/setup");

@@ -35,18 +35,21 @@ const AloneFrame = ({ children }: { children: ReactNode }) => {
   const { identity } = Route.useRouteContext();
   const navigate = useNavigate();
   return (
-    <CalmFrame
-      userId={identity.userId}
-      ways={{
-        onBack: () => {
-          void navigate({ to: "/setup" });
-        },
-      }}
-      wide
-    >
-      <InterviewsFrame>{children}</InterviewsFrame>
+    <>
+      <CalmFrame
+        userId={identity.userId}
+        ways={{
+          onBack: () => {
+            void navigate({ to: "/setup" });
+          },
+        }}
+        wide
+      >
+        <InterviewsFrame>{children}</InterviewsFrame>
+      </CalmFrame>
+      {/* Outside the shell, so with a Toaster of its own, beside the frame as the shell's is. */}
       <Toaster />
-    </CalmFrame>
+    </>
   );
 };
 
@@ -98,7 +101,7 @@ export const Route = createFileRoute("/onboarding/interviews")({
     // A guest reaches the Apps shared with them alone (routes/guest.tsx).
     if (identity.guest === true) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/", replace: true });
+      throw redirect({ to: "/guest", replace: true });
     }
     // Only for an admin held here: anyone else goes where they are held,
     // and an admin, once the onboarding is behind them, to the Brain's page.
