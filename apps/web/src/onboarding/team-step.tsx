@@ -60,6 +60,12 @@ const styles = stylex.create({
       [wide]: "calc((100% - min(68rem, calc(100vw - 4rem))) / 2)",
     },
   },
+  // The message alone, with no plan beside it: the column's own width, on its middle.
+  alone: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    width: "100%",
+    marginInline: 0,
+  },
   // The plan and Grasp's note over it, one column: beside the message, never pushed under it.
   side: {
     display: "flex",
@@ -224,6 +230,8 @@ export const TeamStep = ({
   const planned = view.roster !== null;
   // A link went out: the day had its effect, and stays as it is.
   const told = data.links.some((link) => link.path !== null);
+  // The plan, or Grasp's note that the agreements aren't in yet, beside the message.
+  const beside = (planned && !told) || !view.agreed;
   let body = t`Send your team this message first. Grasp’s staff pick the interview day with you.`;
   let spoken = t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`;
   if (told) {
@@ -255,7 +263,7 @@ export const TeamStep = ({
       spoken={spoken}
       title={t`Schedule the interviews`}
     >
-      <div {...stylex.props(styles.stack)}>
+      <div {...stylex.props(styles.stack, !beside && styles.alone)}>
         <MessageCompose
           changed={kept !== null}
           foot={
@@ -281,7 +289,7 @@ export const TeamStep = ({
           value={message}
         />
         {/* The plan's column: Grasp's note over the plan, so the plan stays beside the message. */}
-        {(planned && !told) || !view.agreed ? (
+        {beside ? (
           <div {...stylex.props(styles.side)}>
             {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
             {view.agreed ? null : (
