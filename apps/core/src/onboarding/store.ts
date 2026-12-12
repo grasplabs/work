@@ -605,6 +605,7 @@ export type LinkRefusal =
   | "interview.deleted"
   | "interview.limited"
   | "interview.not_participating"
+  | "interview.voice_not_started"
   | "interview.notice_changed"
   | "interview.withdrawn"
   | "interview.finished"
@@ -3361,12 +3362,15 @@ export class Onboarding extends CoreObject {
         return taking;
       }
       if (opening) {
-        this.conversationOpened(
+        const opened = this.conversationOpened(
           heardKey(`${linkWho}${person.id}`),
           opening.hold,
           opening.conversation,
           now
         );
+        if (!opened) {
+          return refused("interview.voice_not_started");
+        }
       }
       return answered(this.#contextOf(person, roster, routine));
     });
@@ -5994,8 +5998,21 @@ export class Onboarding extends CoreObject {
     hold: string,
     conversation: string | null,
     now: string = new Date().toISOString()
-  ): void {
-    this.ctx.storage.transactionSync(() => {
+  ): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      // A repeated provider reply must not send another person into an
+      // existing conversation, even when both opens arrived together.
+      if (conversation !== null) {
+        const [other] = this.#db
+          .select({ hold: voiceConversations.hold })
+          .from(voiceConversations)
+          .where(eq(voiceConversations.conversation, conversation))
+          .limit(1)
+          .all();
+        if (other !== undefined) {
+          return false;
+        }
+      }
       const [held] = this.#db
         .update(voiceConversations)
         .set({ conversation })
@@ -6008,9 +6025,11 @@ export class Onboarding extends CoreObject {
         )
         .returning()
         .all();
-      if (held !== undefined) {
-        this.meter({ ...conversationTook, seconds: held.seconds }, now);
+      if (held === undefined) {
+        return false;
       }
+      this.meter({ ...conversationTook, seconds: held.seconds }, now);
+      return true;
     });
   }
 

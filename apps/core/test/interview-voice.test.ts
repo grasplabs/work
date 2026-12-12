@@ -454,6 +454,60 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
+  it("joins only the conversation and agent named by the signed address", async () => {
+    const { link, person } = await openedFor();
+    const conversation = `conv_${unique()}`;
+    const address = `wss://api.elevenlabs.io/v1/convai/conversation?agent_id=${agent.id}&conversation_id=${conversation}`;
+    const typed = { ...start, textOnly: true };
+    await plan(platformElevenLabsKey, [
+      {
+        status: 200,
+        body: { signed_url: address, conversation_id: `conv_${unique()}` },
+      },
+      {
+        status: 200,
+        body: { signed_url: address.replace(agent.id, "agent_other") },
+      },
+      {
+        status: 200,
+        body: { signed_url: `${address}&conversation_id=conv_other` },
+      },
+      {
+        status: 200,
+        body: { signed_url: address, conversation_id: conversation },
+      },
+    ]);
+    const results = [
+      await outcome(ask(link, typed)),
+      await outcome(ask(link, typed)),
+      await outcome(ask(link, typed)),
+      await outcome(ask(link, typed)),
+    ];
+    expect(results).toStrictEqual([
+      "interview.voice_not_started",
+      "interview.voice_not_started",
+      "interview.voice_not_started",
+      "ok",
+    ]);
+    await expect(
+      onboardingStore(env).voiceSaid(`link:${person}:heard`)
+    ).resolves.toBe(longest);
+  });
+
+  it("hands a conversation to one interview only when the provider answers twice", async () => {
+    const [own, other] = await openedTwo();
+    const talk = `conv_${unique()}`;
+    await plan(platformElevenLabsKey, [tokenFor(talk), tokenFor(talk)]);
+    const results = await Promise.all([
+      outcome(join(own)),
+      outcome(join(other)),
+    ]);
+    expect(results.toSorted()).toStrictEqual([
+      "interview.voice_not_started",
+      "ok",
+    ]);
+  });
+
   it("gives back on a close only what ElevenLabs reports the conversation didn't run, once it is over, held by Grasp's agent, and only once", async () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);

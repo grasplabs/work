@@ -220,16 +220,23 @@ const agentSignedUrlSchema = z.object({
 /**
  * A typed conversation's ID: as ElevenLabs answers it beside its signed
  * address, or as the address carries it. Null when it names none: that
- * conversation is charged in full, and never given back.
+ * conversation is charged in full, and never given back. Undefined if
+ * the address and the reply disagree about the call or its agent.
  */
 const signedConversationOf = (
   answered: z.output<typeof agentSignedUrlSchema>
-): string | null => {
-  const named = conversationIdSchema.safeParse(
-    answered.conversation_id ??
-      new URL(answered.signed_url).searchParams.get("conversation_id")
-  );
-  return named.success ? named.data : null;
+): string | null | undefined => {
+  const params = new URL(answered.signed_url).searchParams;
+  const ids = params.getAll("conversation_id");
+  const named = answered.conversation_id ?? ids[0];
+  if (
+    params.getAll("agent_id").some((id) => id !== platformAi.agent.id) ||
+    ids.some((id) => id !== named) ||
+    (named !== undefined && !agentConversationId.test(named))
+  ) {
+    return undefined;
+  }
+  return named ?? null;
 };
 
 // ---- Open and close ----------------------------------------------------
@@ -415,8 +422,12 @@ export const openVoice = async (
     if (!signed.success) {
       return await notOpened({ status: answered.status });
     }
+    const named = signedConversationOf(signed.data);
+    if (named === undefined) {
+      return await notOpened({ status: answered.status });
+    }
     joinWith = { signedUrl: signedUrlAt(signed.data.signed_url, route) };
-    conversation = signedConversationOf(signed.data);
+    conversation = named;
   } else {
     const token = agentTokenSchema.safeParse(body);
     if (!token.success) {
