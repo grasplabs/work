@@ -504,6 +504,9 @@ export const memoryOfTest = (): SealedRunMemory => {
       count: () => calls.size,
       sent: (key) => calls.get(key),
       keep: (key, lease) => {
+        if (calls.has(key)) {
+          throw new Error("The run already sent this model call.");
+        }
         calls.set(key, { lease, failure: undefined });
       },
       keepFailure: (key, lease, error) => {

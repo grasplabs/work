@@ -22,6 +22,7 @@ import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { modelCallsIn } from "../src/workflows/run-object.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -104,6 +105,11 @@ const providerWaitOf = async (by: Identity, id: string, runId: string) =>
       return { provider, trouble };
     },
     { timeout: 20_000, interval: 100 }
+  );
+
+const modelCallCount = async (runId: string) =>
+  await runInDurableObject(runObject(runId), (_object, state) =>
+    modelCallsIn(state.storage.sql).count()
   );
 
 describe("model calls", () => {
@@ -216,12 +222,14 @@ describe("model calls", () => {
       const tracedEnd = await resourceRunTrace(env, ada, workflow.id, runId);
       expect({
         held,
+        charged: await modelCallCount(runId),
         traced: [tracedHeld.aiProvider?.trouble, tracedEnd.aiProvider],
         end: endOf(run),
         shown: run.aiProvider,
         requests: fake.requests.length,
       }).toStrictEqual({
         held: { provider: "mistral", trouble: "refused" },
+        charged: 1,
         traced: ["refused", undefined],
         end: { status: "completed", output: { status: "Hello Ada" } },
         shown: undefined,
@@ -354,34 +362,66 @@ describe("model calls", () => {
     });
   });
 
-  it("waits while the provider fails its call with a 5xx and no answer, and goes on by itself once calls work again", async () => {
-    const admin = await person("admin");
-    const ada = await person("builder");
-    const { workflow } = await greetingWorkflow(ada, admin);
-    const provider = { working: false };
-    const fake = await answeringProvider(
-      () =>
-        provider.working
-          ? answer('{"line":"Hello Ada"}')
-          : { status: 503, errorType: "overloaded_error" },
-      { models: [allowedModel] }
-    );
-    const runId = await started(ada, workflow.id);
-    const held = await providerWaitOf(ada, workflow.id, runId);
-    // The outage ends: nobody touches Grasp.
-    provider.working = true;
-    const run = await ended(ada, workflow.id, runId);
-    expect({
-      held,
-      end: endOf(run),
-      // One request per try, each sent once.
-      tries: fake.requests.length >= 2,
-    }).toStrictEqual({
-      held: { provider: "mistral", trouble: "not_answering" },
-      end: { status: "completed", output: { status: "Hello Ada" } },
-      tries: true,
-    });
-  });
+  it.each([500, 502, 503])(
+    "keeps the send charged after an ambiguous HTTP %i",
+    async (status) => {
+      const admin = await person("admin");
+      const ada = await person("builder");
+      const { workflow } = await greetingWorkflow(ada, admin);
+      const provider = await providerAnswering(
+        { status, errorType: "api_error" },
+        answer('{"line":"Never sent"}')
+      );
+      const runId = await started(ada, workflow.id);
+      const run = await ended(ada, workflow.id, runId);
+      expect({
+        end: endOf(run),
+        requests: provider.requests.length,
+        charged: await modelCallCount(runId),
+      }).toStrictEqual({
+        end: { status: "failed", code: "model.provider_unavailable" },
+        requests: 1,
+        charged: 1,
+      });
+    }
+  );
+
+  it.each([
+    [429, "rate_limit_error", "limiting"],
+    [503, "overloaded_error", "not_answering"],
+  ] as const)(
+    "waits after HTTP %i with %s and counts only the successful request",
+    async (status, errorType, trouble) => {
+      const admin = await person("admin");
+      const ada = await person("builder");
+      const { workflow } = await greetingWorkflow(ada, admin);
+      const provider = { working: false };
+      const fake = await answeringProvider(
+        () =>
+          provider.working
+            ? answer('{"line":"Hello Ada"}')
+            : { status, errorType, headers: { "retry-after": "1" } },
+        { models: [allowedModel] }
+      );
+      const runId = await started(ada, workflow.id);
+      const held = await providerWaitOf(ada, workflow.id, runId);
+      // The provider accepts requests again without an admin intervening.
+      provider.working = true;
+      const run = await ended(ada, workflow.id, runId);
+      expect({
+        held,
+        charged: await modelCallCount(runId),
+        end: endOf(run),
+        // One request per try, each sent once.
+        tries: fake.requests.length >= 2,
+      }).toStrictEqual({
+        charged: 1,
+        held: { provider: "mistral", trouble },
+        end: { status: "completed", output: { status: "Hello Ada" } },
+        tries: true,
+      });
+    }
+  );
 
   it("fails with the clear code, never sending again, once the provider's answer broke off partway", async () => {
     const admin = await person("admin");

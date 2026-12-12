@@ -57,7 +57,6 @@ import {
   greeting,
   hello,
   journalingEngine,
-  memoryOfTest,
   moduleOf,
   modulesOfTest,
   newerEngine,
@@ -603,29 +602,49 @@ describe("a sealed build's run on the run host", () => {
       models: [allowedModel],
     });
     const runId = await waitingRun(sealed);
-    const memory = memoryOfTest();
-    const { step, leaseOf } = newerEngine();
-    let stale = false;
-    vi.spyOn(memory.modelCalls, "count").mockImplementationOnce(() => {
-      stale = true;
-      return 0;
-    });
-    const first = await ranAs(runId, retryingGreeting, {
-      memory,
-      engine: {
-        step,
-        leaseOf: (key, attempt) => (stale ? undefined : leaseOf(key, attempt)),
-      },
-    });
-    expect(first).toStrictEqual(failedWith("execution.stale_attempt"));
-    expect(provider.requests).toHaveLength(0);
-    expect(memory.modelCalls.count()).toBe(0);
-    const next = await ranAs(runId, retryingGreeting, {
-      memory,
-      maxModelCalls: 1,
-    });
-    expect(next).toStrictEqual({ ended: { line: "Hello Ada" }, tampered: [] });
-    expect(provider.requests).toHaveLength(1);
+    await runInDurableObject(
+      runObjectOf(env, runId),
+      async (_object, state) => {
+        const memory = { modelCalls: modelCallsIn(state.storage.sql) };
+        const { step, leaseOf } = newerEngine();
+        // The engine withdraws the lease while the host checks authority.
+        const prepare = serving.DB.prepare.bind(serving.DB);
+        let stale = false;
+        const read = vi
+          .spyOn(serving.DB, "prepare")
+          .mockImplementation((statement) => {
+            if (statement.includes("binding_approvals AS approval")) {
+              stale = true;
+            }
+            return prepare(statement);
+          });
+        try {
+          const first = await ranAs(runId, retryingGreeting, {
+            memory,
+            engine: {
+              step,
+              leaseOf: (key, attempt) =>
+                stale ? undefined : leaseOf(key, attempt),
+            },
+          });
+          expect(first).toStrictEqual(failedWith("execution.stale_attempt"));
+          expect(provider.requests).toHaveLength(0);
+          expect(memory.modelCalls.count()).toBe(0);
+        } finally {
+          read.mockRestore();
+        }
+        const next = await ranAs(runId, retryingGreeting, {
+          memory,
+          maxModelCalls: 1,
+        });
+        expect(next).toStrictEqual({
+          ended: { line: "Hello Ada" },
+          tampered: [],
+        });
+        expect(provider.requests).toHaveLength(1);
+        expect(memory.modelCalls.count()).toBe(1);
+      }
+    );
   });
 
   it("keeps a timed-out send across a busy wait that restarts attempt numbering", async () => {

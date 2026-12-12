@@ -88,8 +88,8 @@ import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
 //   key, its step's (`Effect.key`, the run and the task, so the same in
 //   every attempt and replay), which connect keys a side effect's stored
 //   result by.
-//   A model call's step isn't retried
-//   (sealed-run.ts, `triedOnceCalls`): a model request is not idempotent.
+//   A model request is not idempotent. The run keeps its send mark
+//   unless the provider provably refused it (sealed-run.ts, `#sent`).
 // - Arguments or answers that aren't the contract's. Arguments are checked
 //   against the binding's catalog contract before anything is sent, and
 //   what comes back against it before the run sees it, by the SDK's
@@ -827,7 +827,7 @@ const callModel = async (
       // (`maxModelCalls`, sealed-run.ts) bounds its requests: an answer
       // that doesn't fit the task's schema fails the call, never asks again,
       // and a request the provider refused for a moment isn't sent again
-      // either: the step is tried once (spec 13.7), so a refusal fails it.
+      // within this call. Only a provably unbilled wait permits a new send.
       askAgain: false,
       providerRetries: false,
       // No longer than its attempt may run, from now through its admission

@@ -76,8 +76,9 @@ export interface TransportRoute {
  *   long it asks to wait. Nothing was taken on.
  * - `refused`: the endpoint refused this request (another 4xx). Nothing
  *   was taken on.
- * - `provider_down`: the endpoint failed (5xx) or didn't answer. It may
- *   have taken the request on, and billed it: never sent again.
+ * - `provider_down`: the endpoint failed (5xx) or didn't answer. The
+ *   transport never retries it. Only an explicit overload refusal can
+ *   establish that a workflow may send again (models.ts, `RequestFate`).
  */
 export type TransportFailure =
   | { kind: "auth"; status: number }

@@ -25,8 +25,8 @@ import { withQuotas } from "./quota-limits.ts";
 import { runObject } from "./runs.ts";
 
 // A JSON workflow's model call when the organization's own AI provider
-// fails it: it refuses the key (401/403), it isn't answering (5xx, an
-// outage), or it is limiting requests (429, a rate or spending limit). A
+// fails it: it refuses the key (401/403), it explicitly refuses
+// for overload, or it limits requests (429, a rate or spending limit). A
 // call bound to its model never falls back to another, so the run must
 // neither fail nor spend its tries on a provider that may come back. The
 // ways it can fail come first: it waits for good, unseen; it waits on
@@ -38,9 +38,8 @@ import { runObject } from "./runs.ts";
 // waits and wakes.
 //
 // A run held while the key is refused and going on once an admin replaces
-// it, and one held through an outage going on by itself, are
-// workflow-calls' "waits while the provider refuses the key…" and "waits
-// while the provider fails its call with a 5xx…".
+// it, and one held through overload going on by itself, are covered in
+// workflow-model-calls.test.ts.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);
