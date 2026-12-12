@@ -1,4 +1,4 @@
-import { parseExpression } from "@grasp-os/runtime/check";
+import type { parseExpression } from "@grasp-os/runtime/check";
 import { isRecord } from "@grasp-os/shared/json";
 import {
   reservedStepIds,
@@ -413,6 +413,21 @@ const boundNames = (pattern: unknown): string[] => {
   }
 };
 
+// The format's expression parser: oxc's, compiled from about 730 KB of
+// WebAssembly, so it loads only for changing a draft, never as a workflow
+// page opens (`loadExpressionParser`).
+let parse: typeof parseExpression | undefined;
+
+/** Loads the format's expression parser, once. */
+export const loadExpressionParser = async (): Promise<void> => {
+  if (parse === undefined) {
+    ({ parseExpression: parse } = await import("@grasp-os/runtime/check"));
+  }
+};
+
+/** Whether the expression parser has loaded (`loadExpressionParser`). */
+export const expressionParserLoaded = (): boolean => parse !== undefined;
+
 /**
  * The names `expression` reads at its root, each where it stands, as the
  * format's check reads it: parsed by the same parser (oxc's, through
@@ -422,7 +437,13 @@ const boundNames = (pattern: unknown): string[] => {
  * expression that doesn't parse reads nothing: the check refuses it.
  */
 const rootReads = (expression: string): RootRead[] => {
-  const parsed = parseExpression(expression, "js");
+  if (parse === undefined) {
+    // Read nothing would call a step unread: refuse instead.
+    throw new Error(
+      "The expression parser isn't loaded: await loadExpressionParser first."
+    );
+  }
+  const parsed = parse(expression, "js");
   if (!parsed.ok) {
     return [];
   }

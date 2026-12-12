@@ -449,6 +449,7 @@ const BuilderViews = ({
         <div {...stylex.props(view === undefined ? styles.flow : styles.away)}>
           {draft.state === "ready" ? (
             <WorkflowFlow
+              away={view !== undefined}
               busy={busy}
               catalog={catalog}
               draft={latest ?? draft.data}

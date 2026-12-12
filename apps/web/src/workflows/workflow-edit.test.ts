@@ -6,6 +6,7 @@ import {
   StepEditError,
   anchorOf,
   callableMembers,
+  loadExpressionParser,
   deleteStep,
   documentOf,
   duplicateStep,
@@ -111,6 +112,9 @@ const branch = (id: string, expression: string) => ({
   condition: { $expr: expression },
   then: [],
 });
+
+// Who reads a step comes from the format's parser, loaded once.
+await loadExpressionParser();
 
 describe("step IDs", () => {
   it("allows what the format allows", () => {
