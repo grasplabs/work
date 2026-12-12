@@ -3,8 +3,9 @@ import type { ValueShape } from "@grasp-os/runtime/app";
 import type { FrozenJson } from "@grasp-os/runtime/definition";
 import { manifestText, schemaManifest } from "@grasp-os/runtime/host";
 import type { StoreFields } from "@grasp-os/shared/stores";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { OpenStore } from "../src/data-stores.ts";
 import type { SchemaIds } from "../src/schema-changes.ts";
@@ -15,6 +16,7 @@ import {
   insertAll,
   newStore,
   notesOf,
+  objectOf,
   schemaHashOf,
 } from "./notes-stores.ts";
 import { manifestHash, newRecordId } from "./store-schemas.ts";
@@ -1148,6 +1150,72 @@ describe("two publishes of one store at once", { timeout: 120_000 }, () => {
     });
   });
 
+  it("applies only over the schema its migration began from, whatever applied since and however long it took", async () => {
+    const { store } = await storeWith({ title: "Launch", category: "news" });
+    await store.applySchema(
+      change(v1, v1Ids, { version: { app: "notes", number: 1, basedOn: null } })
+    );
+    const v3 = notesText({ title, category: v.number().optional() });
+    const publishing = { app: "notes", number: 3, basedOn: 1 };
+    // Version 3's publish begins its migration from version 1's schema.
+    const started = await store.beginMigration(publishing);
+    const migration = await staged(store, (fields) => ({
+      ...fields,
+      category: 4,
+    }));
+    // Version 2, code only, its schema version 1's, goes live meanwhile,
+    // and stands past the settle window.
+    await store.applySchema(
+      change(v1, v1Ids, { version: { app: "notes", number: 2, basedOn: 1 } })
+    );
+    await runInDurableObject(objectOf(store), (_, state) => {
+      state.storage.sql.exec(
+        "UPDATE sdk_store SET schema_applied_at = schema_applied_at - 61000"
+      );
+    });
+    const before = await heldBy(store);
+
+    const refused = await codeOf(
+      store.applySchema(
+        change(v3, v1Ids, {
+          version: publishing,
+          onlyIfAppliedAt: started.appliedAt,
+          migration,
+        })
+      )
+    );
+
+    expect({ refused, held: await heldBy(store) }).toStrictEqual({
+      refused: "migration.busy",
+      held: before,
+    });
+  });
+
+  it("begins a publish's migration only once another version's schema settled", async () => {
+    const { store } = await storeWith({ title: "Launch" });
+    await store.applySchema(
+      change(v1, v1Ids, { version: { app: "notes", number: 1, basedOn: null } })
+    );
+    // Version 2's publish applied its schema, and is making it current.
+    await store.applySchema(
+      change(v1, v1Ids, { version: { app: "notes", number: 2, basedOn: 1 } })
+    );
+    const publishing = { app: "notes", number: 3, basedOn: 1 };
+
+    const settling = await codeOf(store.beginMigration(publishing));
+    await runInDurableObject(objectOf(store), (_, state) => {
+      state.storage.sql.exec(
+        "UPDATE sdk_store SET schema_applied_at = schema_applied_at - 61000"
+      );
+    });
+    const settled = await codeOf(store.beginMigration(publishing));
+
+    expect({ settling, settled }).toStrictEqual({
+      settling: "migration.busy",
+      settled: "ok",
+    });
+  });
+
   it("puts a schema back only while nothing applied it again since", async () => {
     const { store } = await storeWith({ title: "Launch" });
     await store.applySchema(
@@ -1277,5 +1345,175 @@ describe("a reset of a store's data", { timeout: 120_000 }, () => {
       refused: "migration.invalid",
       held: before,
     });
+  });
+
+  it("is refused once a schema was applied since the state it read, however long ago", async () => {
+    const { store } = await storeWith({ title: "Launch" });
+    await store.applySchema(
+      change(v1, v1Ids, { version: { app: "notes", number: 1, basedOn: null } })
+    );
+    // The reset read the store, then version 1 as current.
+    const { appliedAt } = await store.beginMigration();
+    // Version 2 published meanwhile, and stood past the settle window.
+    const v2 = notesText({ title, category: v.string().optional() });
+    await store.applySchema(
+      change(v2, v1Ids, { version: { app: "notes", number: 2, basedOn: 1 } })
+    );
+    await runInDurableObject(objectOf(store), (_, state) => {
+      state.storage.sql.exec(
+        "UPDATE sdk_store SET schema_applied_at = schema_applied_at - 61000"
+      );
+    });
+    const before = await heldBy(store);
+
+    const refused = await codeOf(
+      env.DATA_STORES.getByName(store.id).resetData(store.id, {
+        actor: { type: "person", userId: "ada" },
+        app: "notes",
+        apply: change(v1, v1Ids, {
+          version: { app: "notes", number: 1, basedOn: 1 },
+        }),
+        onlyIfAppliedAt: appliedAt,
+      })
+    );
+
+    expect({ refused, held: await heldBy(store) }).toStrictEqual({
+      refused: "migration.busy",
+      held: before,
+    });
+  });
+});
+
+/** Version 1 of `notes`, published first. */
+const firstPublish = { app: "notes", number: 1, basedOn: null };
+
+/** Clearing the schema version 1's first publish applied at `appliedAt`. */
+const clearing = (appliedAt: number) => ({
+  actor: { type: "person" as const, userId: "ada" },
+  version: { app: "notes", number: 1 },
+  appliedAt,
+});
+
+describe("a first publish's schema cleared", { timeout: 120_000 }, () => {
+  it("leaves the store as it was before, so any schema applies", async () => {
+    const store = await newStore();
+    const { appliedAt } = await store.applySchema(
+      change(v1, v1Ids, { version: firstPublish })
+    );
+
+    await store.clearSchema(clearing(appliedAt));
+    // A field's type changed: no records, so nothing to migrate.
+    const retyped = notesText({ title, category: v.number().optional() });
+    const next = await store.applySchema(
+      change(retyped, v1Ids, { version: { ...firstPublish, number: 2 } })
+    );
+
+    expect(next.schemaHash).toBe(await manifestHash(retyped));
+  });
+
+  it("is refused while the store holds records, or once anything was applied since, changing nothing", async () => {
+    const { store } = await storeWith();
+    const { appliedAt, schemaHash } = await store.applySchema(
+      change(v1, v1Ids, { version: firstPublish })
+    );
+    await insertAll(store, schemaHash, [{ title: "Launch" }]);
+    const holding = await codeOf(store.clearSchema(clearing(appliedAt)));
+    const fresh = await newStore();
+    const applied = await fresh.applySchema(
+      change(v1, v1Ids, { version: firstPublish })
+    );
+    const wrongVersion = await codeOf(
+      fresh.clearSchema({
+        ...clearing(applied.appliedAt),
+        version: { app: "notes", number: 2 },
+      })
+    );
+    await fresh.applySchema(change(v1, v1Ids, { version: firstPublish }));
+    const since = await codeOf(fresh.clearSchema(clearing(applied.appliedAt)));
+
+    expect({
+      holding,
+      wrongVersion,
+      since,
+      held: await schemaHashOf(store),
+      heldSince: await schemaHashOf(fresh),
+    }).toStrictEqual({
+      holding: "migration.busy",
+      wrongVersion: "migration.busy",
+      since: "migration.busy",
+      held: schemaHash,
+      heldSince: schemaHash,
+    });
+  });
+
+  it("advances appliedAt past the pre-reset value even within the same millisecond and keeps schemaState read-only", async () => {
+    const store = await newStore();
+    const { appliedAt, schemaHash } = await store.applySchema(
+      change(v1, v1Ids, { version: firstPublish })
+    );
+    await insertAll(store, schemaHash, [{ title: "Launch" }]);
+    const { migrationId } = await store.beginMigration(firstPublish);
+    const [row] = await store.migrationRows(notesId, null);
+    if (row === undefined) {
+      throw new Error("Expected a record to migrate");
+    }
+    await store.stageMigration({
+      migrationId,
+      table: notesId,
+      rows: [
+        {
+          id: row.id,
+          revision: row.revision,
+          fields: { title: "Staged" },
+        },
+      ],
+    });
+    // Reading schemaState does not clear staged migration rows.
+    const state = await store.schemaState();
+    const retyped = notesText({ title, category: v.number().optional() });
+    const stagedBefore = await store.applySchema(
+      change(retyped, v1Ids, {
+        version: { app: "notes", number: 2, basedOn: 1 },
+        onlyIfAppliedAt: appliedAt,
+        migration: { id: migrationId, from: schemaHash, tables: ["notes"] },
+      })
+    );
+    // Resetting in the same millisecond still strictly advances appliedAt.
+    const nowSpy = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(stagedBefore.appliedAt);
+    try {
+      const reset = await objectOf(store).resetData(store.id, {
+        actor: { type: "person", userId: "ada" },
+        app: "notes",
+        onlyIfAppliedAt: stagedBefore.appliedAt,
+        apply: change(retyped, v1Ids, {
+          version: { app: "notes", number: 2, basedOn: 2 },
+        }),
+      });
+      const staleAfterReset = await codeOf(
+        store.applySchema(
+          change(retyped, v1Ids, {
+            version: { app: "notes", number: 3, basedOn: 2 },
+            onlyIfAppliedAt: stagedBefore.appliedAt,
+          })
+        )
+      );
+      expect({
+        stateVersion: state.schemaVersion,
+        stateAppliedAt: state.appliedAt,
+        migratedRecords: stagedBefore.records,
+        advanced: (reset?.appliedAt ?? 0) > stagedBefore.appliedAt,
+        staleAfterReset,
+      }).toStrictEqual({
+        stateVersion: 1,
+        stateAppliedAt: appliedAt,
+        migratedRecords: 1,
+        advanced: true,
+        staleAfterReset: "migration.busy",
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

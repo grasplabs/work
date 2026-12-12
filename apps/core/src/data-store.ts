@@ -32,6 +32,8 @@ import type {
   MigrationBatch,
   MigrationStart,
   SchemaApply,
+  SchemaClear,
+  SchemaState,
   StoreReset,
   TableFacts,
 } from "./store-host.ts";
@@ -121,9 +123,23 @@ export class DataStore extends CoreObject {
     return applied;
   }
 
+  /** `StoreHost.clearSchema`; its event handed to core. */
+  async clearSchema(storeId: StoreId, clear: SchemaClear): Promise<void> {
+    this.#live().clearSchema(storeId, clear);
+    await this.#afterFiles();
+  }
+
+  /** `StoreHost.schemaState`. */
+  schemaState(storeId: StoreId, version?: SchemaApply["version"]): SchemaState {
+    return this.#live().schemaState(storeId, version);
+  }
+
   /** `StoreHost.beginMigration`. */
-  beginMigration(storeId: StoreId): MigrationStart {
-    return this.#live().beginMigration(storeId);
+  beginMigration(
+    storeId: StoreId,
+    version?: SchemaApply["version"]
+  ): MigrationStart {
+    return this.#live().beginMigration(storeId, version);
   }
 
   /**

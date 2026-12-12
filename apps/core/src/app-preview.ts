@@ -240,21 +240,15 @@ const testStoreRefusals: ReadonlySet<string> = new Set([
 
 /**
  * Refuses, as the store refuses a change it can't carry
- * (`migration.required`, naming the tables), bringing `store` to
- * `release`'s schema while the draft declares a migration from a schema
- * the store doesn't hold: written from the published schema, it doesn't
- * run from one the test data moved to since, and the plain change would
- * carry records the migration makes otherwise at publish.
+ * (`migration.required`, naming the tables), bringing a store that holds
+ * schema `held` to `release`'s schema while the draft declares a
+ * migration from a schema the store doesn't hold: written from the
+ * published schema, it doesn't run from one the test data moved to since,
+ * and the plain change would carry records the migration makes otherwise
+ * at publish.
  */
-const requireMigrationsFrom = async (
-  store: OpenStore,
-  release: Release
-): Promise<void> => {
+const requireMigrationsFrom = (held: string | null, release: Release): void => {
   const declared = Object.values(release.app.migrations);
-  if (declared.length === 0) {
-    return;
-  }
-  const { schemaHash: held } = await store.beginMigration();
   if (held === null || held === release.manifest.schemaHash) {
     return;
   }
@@ -1003,10 +997,18 @@ export class AppPreview extends CoreObject {
     // Marked before the store is asked, cleared once it answered.
     kv.put(testStoreKey, { ...before, seed, moving: schema });
     try {
-      await requireMigrationsFrom(store, release);
-      const migration = await runMigrations(this.#env, store, release, ids);
+      const started = await store.beginMigration();
+      requireMigrationsFrom(started.schemaHash, release);
+      const migration = await runMigrations(
+        this.#env,
+        store,
+        release,
+        ids,
+        started
+      );
       await store.applySchema({
         ...change,
+        onlyIfAppliedAt: started.appliedAt,
         ...(migration === undefined ? {} : { migration }),
       });
       const { moving: _done, ...moved } = this.#testStoreState();
