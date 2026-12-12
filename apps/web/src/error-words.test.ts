@@ -18,6 +18,7 @@ import {
   requestErrors,
 } from "@grasp-os/shared/errors";
 import { eventSourceErrors } from "@grasp-os/shared/event-sources";
+import { homeBriefErrors } from "@grasp-os/shared/home-brief";
 import { hrErrors } from "@grasp-os/shared/hr";
 import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
@@ -233,6 +234,15 @@ const areaCodes: [string, string][] = [
     "skills.name_erased": true,
     "skills.not_in_team": true,
     "skills.name_taken": true,
+  }),
+  ...personCodes(homeBriefErrors, {
+    "home.refresh_cooldown": true,
+    "home.invalid_preferences": true,
+    "home.connection_not_accessible": true,
+    "home.card_not_found": true,
+    "home.invalid_snooze": true,
+    "home.invalid_feedback": true,
+    "home.rules_limit_reached": true,
   }),
   ...personCodes(waitingErrors, {
     "waiting.invalid_verdict": false,

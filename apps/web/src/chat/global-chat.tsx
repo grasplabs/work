@@ -316,6 +316,10 @@ export const useGlobalChat = (): GlobalChat => {
   return chat;
 };
 
+/** A Home card can offer a draft for the person to review before sending. */
+export const useChatComposer = (): GlobalChat["composer"] | undefined =>
+  use(GlobalChatContext)?.composer;
+
 /**
  * The chat open in front of the person beside or over the page, if any;
  * none while it is closed to its bar, and never outside the chat's provider.

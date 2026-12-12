@@ -1,29 +1,28 @@
 import type { HomeItemSource } from "@grasp-os/shared/waiting";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
-import { useLingui } from "@lingui/react/macro";
+import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useState } from "react";
 
+import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { GraspMark } from "../frame/grasp-mark.ts";
-import { HomeHoverCard } from "./home-hover-card.tsx";
 
 // Where an item on Home comes from: the connection it is about, by its
-// catalog entry's mark (ProviderMark: the logo core serves, else the
-// first letter), whatever the vendor, or Grasp's own mark for what
-// Grasp itself asks. The name says who it is; the mark is decorative.
+// catalog entry's mark (the logo core serves, else the product's own mark
+// for a connector Grasp knows by its exact id, else the first letter),
+// whatever the vendor, or Grasp's own mark for what Grasp itself asks.
+// On a tile in the list (`HomeSourceBadge`); bare beside a card's title
+// and in a hover card's tile (`HomeSourceMark`). The name beside it says
+// who it is; the mark is decorative.
 
 const styles = stylex.create({
-  // The source's name in the card's quiet line: no look of a button.
-  name: {
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: colors.mutedForeground,
-    font: "inherit",
-    cursor: "default",
+  // A served logo, bare: at the mark's own size beside words.
+  sm: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
+  xs: {
+    width: `calc(${size.avatarXs} / 2)`,
+    height: `calc(${size.avatarXs} / 2)`,
+    objectFit: "contain",
   },
 });
 
@@ -40,29 +39,52 @@ export const HomeSourceBadge = ({
   );
 
 /**
- * The source's name, which opens a hover card with its mark and the
- * account at the provider, where core names one.
+ * The item's source mark alone, without a tile: `sm` (16px) beside a
+ * card's title, `xs` (12px) in a chip or a hover card's tile. A source
+ * with no mark at all shows its first letter on the smallest tile.
  */
-export const HomeSourceName = ({
+export const HomeSourceMark = ({
   source,
+  scale = "sm",
 }: {
   source: HomeItemSource | undefined;
+  scale?: "sm" | "xs";
 }) => {
-  const { t } = useLingui();
+  const [missing, setMissing] = useState<string>();
   if (source === undefined) {
-    return <span>Grasp</span>;
+    return (
+      <BrandIcon
+        decorative
+        logo={GraspMark}
+        name="Grasp"
+        size={scale}
+        tile={false}
+      />
+    );
   }
-  const account = source.account ?? undefined;
+  const { id, name, logo } = source;
+  if (logo !== null && logo !== missing) {
+    return (
+      <img
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        loading="lazy"
+        onError={() => {
+          setMissing(logo);
+        }}
+        src={logo}
+        {...stylex.props(styles[scale])}
+      />
+    );
+  }
   return (
-    <HomeHoverCard
-      media={<HomeSourceBadge source={source} />}
-      meta={account ?? t`No account named`}
-      name={source.name}
-      trigger={
-        <button type="button" {...stylex.props(styles.name, focusRingText)}>
-          {source.name}
-        </button>
-      }
+    <BrandIcon
+      decorative
+      logo={logo === null && isBrand(id) ? brands[id].logo : undefined}
+      name={name}
+      size="xs"
+      tile={false}
     />
   );
 };

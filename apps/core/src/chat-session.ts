@@ -65,6 +65,8 @@ import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
 import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
+import { finishHomeBrief } from "./home-brief-writer.ts";
+import type { HomeBriefFinish } from "./home-brief-writer.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
@@ -998,6 +1000,45 @@ export class ChatSession extends ConversationObject {
       question,
       as,
       this.#turnEnded(chat.ref.chatId)
+    );
+  }
+
+  /**
+   * Asks `personId`'s Home brief chat (workspace.ts `ensureHomeBriefChat`)
+   * `question`, as `send` asks a chat of theirs, and resolves once pi has
+   * it: a turn of the platform's assistant acting for them, whose calls
+   * are checked, held and recorded as any turn's of their own chat. Never
+   * queued into a turn under way here: refused (`agent.busy`) then. As
+   * the turn ends, its answer, or that it stopped short, goes to `finish`
+   * (home-brief-writer.ts), which keeps the brief only for the run that
+   * asked it.
+   */
+  async brief(
+    personId: string,
+    listed: TurnListed,
+    question: Question,
+    finish: HomeBriefFinish
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
+    if (
+      this.conversation.live !== undefined ||
+      (await this.conversation.activeTurn()) !== undefined
+    ) {
+      throw agentErrors.create("agent.busy");
+    }
+    const shown = this.#turnEnded(chat.ref.chatId);
+    await this.conversation.ask(
+      chat,
+      listed,
+      question,
+      { id: crypto.randomUUID(), key: undefined },
+      (turnId, end) => {
+        shown(turnId, end);
+        this.ctx.waitUntil(
+          finishHomeBrief(this.ownEnv, finish, "end" in end ? end.end : null)
+        );
+      }
     );
   }
 

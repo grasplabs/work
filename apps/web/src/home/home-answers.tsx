@@ -16,18 +16,21 @@ import { useState } from "react";
 import type { Target } from "../inbox/target-link.tsx";
 import { TargetLink } from "../inbox/target-link.tsx";
 import { cardStyles } from "./home-card-styles.ts";
+import type { CardAct } from "./home-card.tsx";
 
-// A card's answers, in one row at its foot, its next step last: a press
-// that goes to core, one asked once more where it can't be taken back,
-// or the way to where it is done. An answer that waits says why, and
-// stays a Tab stop that says so.
+// A card's foot, in one row: its answers, its next step first, each quiet
+// and outlined (a press that goes to core, one asked once more where it
+// can't be taken back, or the way to where it is done); then the card's
+// own tools as icons (ask in chat, remind me later, mark done); then, at
+// the row's end, why an answer waits or why core refused it. An answer
+// that waits says why, and stays a Tab stop that says so.
 
 /** One of a card's answers. */
 export interface Answer {
   label: string;
   /** Its name, when the word alone doesn't say what it acts on. */
   name?: string;
-  /** The card's own next step: filled; the rest quiet. */
+  /** The card's own next step: first in the row. */
   primary?: boolean;
   onPress?: () => void;
   /** Done on its own page: the button leads there. */
@@ -43,9 +46,6 @@ export interface Answer {
     variant?: "default" | "destructive";
   };
 }
-
-const variantOf = ({ primary }: Answer) =>
-  primary === true ? "default" : "outline";
 
 /** An answer asked once more, in an alert dialog that closes once it is given. */
 const ConfirmedAnswer = ({
@@ -66,8 +66,7 @@ const ConfirmedAnswer = ({
           aria-label={answer.name}
           disabled={disabled}
           focusableWhenDisabled={disabled && answer.describedBy !== undefined}
-          size="sm"
-          variant={variantOf(answer)}
+          variant="outline"
         >
           {answer.label}
         </Button>
@@ -98,7 +97,7 @@ const ConfirmedAnswer = ({
 const AnswerButton = ({ answer, busy }: { answer: Answer; busy: boolean }) => {
   if (answer.to !== undefined) {
     return (
-      <Button asChild size="sm" variant={variantOf(answer)}>
+      <Button asChild variant="outline">
         <TargetLink aria-label={answer.name} destination={answer.to}>
           {answer.label}
           <Icon icon={ArrowUpRightIcon} />
@@ -126,25 +125,62 @@ const AnswerButton = ({ answer, busy }: { answer: Answer; busy: boolean }) => {
       onClick={() => {
         answer.onPress?.();
       }}
-      size="sm"
-      variant={variantOf(answer)}
+      variant="outline"
     >
       {answer.label}
     </Button>
   );
 };
 
-/** A card's answers, in one row; off while something of the card's is on its way. */
+/**
+ * What the foot says after its buttons: why core refused what was asked,
+ * said at once to a screen reader, else why an answer waits (`held`, the
+ * line that answer names as its description). One line at the row's end,
+ * under the buttons where the card is narrow.
+ */
+const FootNote = ({
+  problem,
+  held,
+}: {
+  problem: string | undefined;
+  held: { id: string; text: string } | undefined;
+}) => {
+  if (problem !== undefined) {
+    return (
+      <p role="alert" {...stylex.props(cardStyles.note)}>
+        {problem}
+      </p>
+    );
+  }
+  return held === undefined ? null : (
+    <p id={held.id} {...stylex.props(cardStyles.note)}>
+      {held.text}
+    </p>
+  );
+};
+
+/**
+ * A card's foot: its answers, the next step first, then its tools, then
+ * its note; off while something of the card's is on its way.
+ */
 export const HomeAnswers = ({
   answers,
-  busy,
+  act,
+  held,
 }: {
   answers: readonly Answer[];
-  busy: boolean;
+  act: Pick<CardAct, "busy" | "problem" | "tools">;
+  /** Why an answer waits, while one does. */
+  held?: { id: string; text: string } | undefined;
 }) => (
-  <div {...stylex.props(cardStyles.foot)}>
-    {answers.map((answer) => (
-      <AnswerButton answer={answer} busy={busy} key={answer.label} />
+  <div {...stylex.props(cardStyles.foot, cardStyles.regularLabels)}>
+    {[
+      ...answers.filter(({ primary }) => primary === true),
+      ...answers.filter(({ primary }) => primary !== true),
+    ].map((answer) => (
+      <AnswerButton answer={answer} busy={act.busy} key={answer.label} />
     ))}
+    {act.tools}
+    <FootNote held={held} problem={act.problem} />
   </div>
 );

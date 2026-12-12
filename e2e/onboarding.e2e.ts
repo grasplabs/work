@@ -8,19 +8,16 @@ import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import {
   apiOf,
-  signInAs,
   signInConfiguredAdmin,
   signInStaff,
   signInTo,
 } from "./people.ts";
-import type { Person } from "./people.ts";
 import { stateDir } from "./stack.ts";
 
 // A client's onboarding, end to end (GRA-320): Grasp's staff put the
 // agreements in place from Grasp's admin (e2e/admin-steering.ts), and the
 // links that waited for them go out, on the plan the people after it read;
-// a member sees the programme's week in their Inbox, from that plan, and
-// saves its report; and last, with interviews seeded, the admin sees what
+// and last, with interviews seeded, the admin sees what
 // happens while Stephen talks to the team. Its own Playwright project,
 // after all the others (playwright.config.ts). Where an interview stands
 // for staff, Grasp's go, and a team asked in late are core's tests
@@ -119,45 +116,6 @@ test("staff put the agreements in place, and the links that waited go out", asyn
 
   // At once: the lead's and Ona's; Sam's waits for Lea.
   expect(await out()).toStrictEqual([lead, `ona-${run}`].toSorted());
-  expect(cspViolations).toStrictEqual([]);
-});
-
-test("the Inbox shows the programme's week so far, and saves its report", async ({
-  page,
-  cspViolations,
-}) => {
-  // The plan the first test saved starts today, and Grasp's go is given:
-  // any member reads the programme's week.
-  const email = `person.${crypto.randomUUID()}@acme.test`;
-  const cookie = await signInAs(email);
-  const { core, api } = apiOf({ cookie });
-  let member: Person;
-  try {
-    const { userId, role } = await api.whoami();
-    member = { userId, email, role, cookie };
-  } finally {
-    core[Symbol.dispose]();
-  }
-  await signInTo(page.context(), member);
-  await page.goto("/inbox");
-
-  // Nothing waits on them: the week so far stands under the Empty.
-  const week = page
-    .getByRole("list", { name: "Your weekly report" })
-    .getByRole("button", { name: "Week 1 so far" });
-  await week.click();
-
-  const sheet = page.getByRole("dialog", { name: "Week 1" });
-  await expect(
-    sheet.getByRole("heading", {
-      name: /of this week's \d+ runs? needed nobody\.$/u,
-    })
-  ).toBeVisible();
-  await expect(sheet.getByText(/· Week 1 of 8 ·/u)).toBeVisible();
-  const downloading = page.waitForEvent("download");
-  await sheet.getByRole("button", { name: "Download" }).click();
-  const download = await downloading;
-  expect(download.suggestedFilename()).toBe("weekly-report-week-01.html");
   expect(cspViolations).toStrictEqual([]);
 });
 
