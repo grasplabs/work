@@ -1,4 +1,10 @@
+import { parseExpression } from "@grasp-os/runtime/check";
 import { isRecord } from "@grasp-os/shared/json";
+import {
+  reservedStepIds,
+  stepIdPattern,
+  stepListPaths,
+} from "@grasp-os/workflow-schema/format";
 
 // Edits a builder makes on the canvas to a draft's grasp-workflow/2 text:
 // a step inserted into a list of steps, changed, duplicated or deleted.
@@ -14,12 +20,9 @@ import { isRecord } from "@grasp-os/shared/json";
 
 type JsonRecord = Record<string, unknown>;
 
-/** The lists of steps each type of step holds, as the format's `stepListPaths`. */
-export const stepListPaths: Readonly<Record<string, readonly string[]>> = {
-  if: ["then", "else"],
-  try: ["try", "catch/do"],
-  forEach: ["do"],
-};
+/** The paths of the lists of steps a step of `type` holds (the format's `stepListPaths`): none for a type the format doesn't have. */
+export const listPathsOf = (type: unknown): readonly string[] =>
+  Object.entries(stepListPaths).find(([each]) => each === type)?.[1] ?? [];
 
 /** The list path of each kind of a diagram's scope. */
 export const scopePaths = {
@@ -31,89 +34,11 @@ export const scopePaths = {
   each: "do",
 } as const;
 
-/** A step's ID, as the format's `stepIdPattern`. */
-const stepIdPattern = /^[a-z][A-Za-z0-9]{0,63}$/u;
-
-/**
- * The names a step can't take, as the format's `reservedStepIds`: the
- * language's reserved words, the expression roots and what the generated
- * code binds.
- */
-const reservedStepIds: ReadonlySet<string> = new Set([
-  "await",
-  "break",
-  "case",
-  "catch",
-  "class",
-  "const",
-  "continue",
-  "debugger",
-  "default",
-  "delete",
-  "do",
-  "else",
-  "enum",
-  "export",
-  "extends",
-  "false",
-  "finally",
-  "for",
-  "function",
-  "if",
-  "implements",
-  "import",
-  "in",
-  "instanceof",
-  "interface",
-  "let",
-  "new",
-  "null",
-  "package",
-  "private",
-  "protected",
-  "public",
-  "return",
-  "static",
-  "super",
-  "switch",
-  "this",
-  "throw",
-  "true",
-  "try",
-  "typeof",
-  "var",
-  "void",
-  "while",
-  "with",
-  "yield",
-  "arguments",
-  "eval",
-  "undefined",
-  "async",
-  "of",
-  "args",
-  "params",
-  "run",
-  "result",
-  "ctx",
-  "thrown",
-  "defineWorkflow",
-  "v",
-  "caughtError",
-  "itemsOf",
-  "sensitiveParam",
-  "inbox",
-  "state",
-  "error",
-  "item",
-  "output",
-  "constructor",
-  "prototype",
-]);
+const stepIdFormat = new RegExp(stepIdPattern, "u");
 
 /** Whether `id` may name a step. */
 export const isStepId = (id: string): boolean =>
-  stepIdPattern.test(id) && !reservedStepIds.has(id);
+  stepIdFormat.test(id) && !reservedStepIds.has(id);
 
 /**
  * A list of steps: the workflow's own (`step` null, `/steps`), or one a
@@ -223,9 +148,7 @@ const listAt = (document: JsonRecord, target: StepListAt): unknown[] => {
     return steps;
   }
   const { step } = stepAt(document, target.step);
-  const type = own(step, "type");
-  const paths = typeof type === "string" ? stepListPaths[type] : undefined;
-  if (paths === undefined || !paths.includes(target.path)) {
+  if (!listPathsOf(own(step, "type")).includes(target.path)) {
     throw new StepEditError(`No list ${target.path} in ${target.step}.`);
   }
   const [first = "", second] = target.path.split("/");
@@ -250,8 +173,7 @@ const listAt = (document: JsonRecord, target: StepListAt): unknown[] => {
 
 /** The lists of steps `step` holds. */
 const listsIn = (step: JsonRecord): unknown[][] => {
-  const type = own(step, "type");
-  const paths = typeof type === "string" ? (stepListPaths[type] ?? []) : [];
+  const paths = listPathsOf(own(step, "type"));
   const lists: unknown[][] = [];
   for (const path of paths) {
     let list: unknown = step;
@@ -431,139 +353,152 @@ export const updateStep = (
   return sourceOf(document);
 };
 
-/** A name an expression reads at its root: where it stands, and whether it is an object's shorthand key too (`{ ask }`). */
+/**
+ * A name an expression reads at its root: where it stands, whether it is
+ * an object's shorthand key too (`{ ask }`), and the member it is read by
+ * right after, if one (`brief` of `ask.brief` or `ask["brief"]`).
+ */
 interface RootRead {
   readonly name: string;
   readonly start: number;
   readonly end: number;
   readonly shorthand: boolean;
+  readonly member: string | undefined;
 }
 
-const identifierChar = /[A-Za-z0-9_$]/u;
-const identifierFirst = /[A-Za-z_$]/u;
+/** The name a member read reads (`.brief`, `["brief"]`), if a name. */
+const memberNameOf = (node: JsonRecord): string | undefined => {
+  const { property } = node;
+  if (!isRecord(property)) {
+    return undefined;
+  }
+  if (node.computed === true) {
+    return property.type === "Literal" && typeof property.value === "string"
+      ? property.value
+      : undefined;
+  }
+  return typeof property.name === "string" ? property.name : undefined;
+};
 
-/** The first character at or after `from` (`step` 1) or before it (`step` -1) that isn't white space. */
-const nextSolid = (text: string, from: number, step: 1 | -1): string => {
-  for (let index = from; index >= 0 && index < text.length; index += step) {
-    const char = text.charAt(index);
-    if (!/\s/u.test(char)) {
-      return char;
+/** The names a callback's parameter binds: its identifiers, through any pattern. */
+const boundNames = (pattern: unknown): string[] => {
+  if (Array.isArray(pattern)) {
+    return pattern.flatMap(boundNames);
+  }
+  if (!isRecord(pattern)) {
+    return [];
+  }
+  switch (pattern.type) {
+    case "Identifier": {
+      return typeof pattern.name === "string" ? [pattern.name] : [];
+    }
+    case "ObjectPattern": {
+      return boundNames(pattern.properties);
+    }
+    case "Property": {
+      return boundNames(pattern.value);
+    }
+    case "ArrayPattern": {
+      return boundNames(pattern.elements);
+    }
+    case "RestElement": {
+      return boundNames(pattern.argument);
+    }
+    case "AssignmentPattern": {
+      return boundNames(pattern.left);
+    }
+    default: {
+      return [];
     }
   }
-  return "";
-};
-
-/** Where the number at `from` ends, its dots and digits past. */
-const pastNumber = (expression: string, from: number): number => {
-  let index = from;
-  while (index < expression.length && /[\w.]/u.test(expression.charAt(index))) {
-    index += 1;
-  }
-  return index;
 };
 
 /**
- * The name at `start` and whether it is read at the root: not a property
- * after `.`, nor a key of an object literal (`inBraces`: the innermost
- * bracket open is one).
- */
-const readAt = (
-  expression: string,
-  start: number,
-  inBraces: boolean
-): RootRead & { root: boolean } => {
-  let index = start;
-  while (
-    index < expression.length &&
-    identifierChar.test(expression.charAt(index))
-  ) {
-    index += 1;
-  }
-  const before = nextSolid(expression, start - 1, -1);
-  const after = nextSolid(expression, index, 1);
-  const inObject = inBraces && (before === "{" || before === ",");
-  return {
-    name: expression.slice(start, index),
-    start,
-    end: index,
-    shorthand: inObject && (after === "," || after === "}"),
-    root: before !== "." && !(inObject && after === ":"),
-  };
-};
-
-/**
- * The names `expression` reads at its root, as JavaScript reads it: never
- * a word in a string, a property after `.`, or an object literal's key.
+ * The names `expression` reads at its root, each where it stands, as the
+ * format's check reads it: parsed by the same parser (oxc's, through
+ * `@grasp-os/runtime/check`), so a word in a string, a comment or a
+ * regular expression, a property after `.`, an object literal's key and a
+ * callback's own parameter are never one, and a spread's operand is. An
+ * expression that doesn't parse reads nothing: the check refuses it.
  */
 const rootReads = (expression: string): RootRead[] => {
+  const parsed = parseExpression(expression, "js");
+  if (!parsed.ok) {
+    return [];
+  }
   const reads: RootRead[] = [];
-  // What each open bracket is: an object literal's `{`, or `(`, `[`, or a template's `${`.
-  const open: string[] = [];
-  let index = 0;
-  const skipString = (quote: string) => {
-    index += 1;
-    while (index < expression.length) {
-      const char = expression.charAt(index);
-      if (char === "\\") {
-        index += 2;
-        continue;
+  const read = (
+    node: JsonRecord,
+    bound: ReadonlySet<string>,
+    shorthand: boolean,
+    member?: string
+  ): void => {
+    const { name, start, end } = node;
+    if (
+      typeof name === "string" &&
+      typeof start === "number" &&
+      typeof end === "number" &&
+      !bound.has(name)
+    ) {
+      reads.push({ name, start, end, shorthand, member });
+    }
+  };
+  const visit = (node: unknown, bound: ReadonlySet<string>): void => {
+    if (Array.isArray(node)) {
+      for (const each of node) {
+        visit(each, bound);
       }
-      if (
-        quote === "`" &&
-        char === "$" &&
-        expression.charAt(index + 1) === "{"
-      ) {
-        open.push("${");
-        index += 2;
+      return;
+    }
+    if (!isRecord(node)) {
+      return;
+    }
+    switch (node.type) {
+      case "Identifier": {
+        read(node, bound, false);
         return;
       }
-      index += 1;
-      if (char === quote) {
+      case "MemberExpression": {
+        if (isRecord(node.object) && node.object.type === "Identifier") {
+          read(node.object, bound, false, memberNameOf(node));
+        } else {
+          visit(node.object, bound);
+        }
+        if (node.computed === true) {
+          visit(node.property, bound);
+        }
         return;
+      }
+      case "Property": {
+        if (node.computed === true) {
+          visit(node.key, bound);
+        }
+        if (
+          node.shorthand === true &&
+          isRecord(node.value) &&
+          node.value.type === "Identifier"
+        ) {
+          read(node.value, bound, true);
+        } else {
+          visit(node.value, bound);
+        }
+        return;
+      }
+      case "ArrowFunctionExpression":
+      case "FunctionExpression": {
+        visit(node.body, new Set([...bound, ...boundNames(node.params)]));
+        return;
+      }
+      default: {
+        for (const value of Object.values(node)) {
+          visit(value, bound);
+        }
       }
     }
   };
-  while (index < expression.length) {
-    const char = expression.charAt(index);
-    if (char === "'" || char === '"' || char === "`") {
-      skipString(char);
-      continue;
-    }
-    if (char === "{" || char === "(" || char === "[") {
-      open.push(char);
-      index += 1;
-      continue;
-    }
-    if (char === "}" || char === ")" || char === "]") {
-      const closed = open.pop();
-      index += 1;
-      if (closed === "${") {
-        // Back in the template's words.
-        index -= 1;
-        skipString("`");
-      }
-      continue;
-    }
-    if (/\d/u.test(char)) {
-      index = pastNumber(expression, index);
-      continue;
-    }
-    if (!identifierFirst.test(char)) {
-      index += 1;
-      continue;
-    }
-    const read = readAt(expression, index, open.at(-1) === "{");
-    index = read.end;
-    if (read.root) {
-      reads.push(read);
-    }
-  }
-  return reads;
+  visit(parsed.node, new Set());
+  return reads.toSorted((one, other) => one.start - other.start);
 };
-
-/** Whether an expression reads one of `ids` as a root name. */
-const readsAny = (expression: string, ids: readonly string[]): boolean =>
-  rootReads(expression).some(({ name }) => ids.includes(name));
 
 /** `expression` with its root reads of each key of `renamed` renamed. */
 const renamedIn = (
@@ -584,25 +519,27 @@ const renamedIn = (
   return next + expression.slice(from);
 };
 
-/** Whether `value` holds an expression (`{ "$expr": … }`) that reads one of `ids`. */
-const mentions = (value: unknown, ids: readonly string[]): boolean => {
+/** Whether `value` holds an expression (`{ "$expr": … }`) with a root read `reads` takes. */
+const mentions = (
+  value: unknown,
+  reads: (read: RootRead) => boolean
+): boolean => {
   if (Array.isArray(value)) {
-    return value.some((each) => mentions(each, ids));
+    return value.some((each) => mentions(each, reads));
   }
   if (!isRecord(value)) {
     return false;
   }
   const expression = own(value, "$expr");
   if (typeof expression === "string") {
-    return readsAny(expression, ids);
+    return rootReads(expression).some(reads);
   }
-  return Object.values(value).some((each) => mentions(each, ids));
+  return Object.values(value).some((each) => mentions(each, reads));
 };
 
 /** `step`'s own fields: without the steps it holds. */
 const ownFields = (step: JsonRecord): JsonRecord => {
-  const type = own(step, "type");
-  const paths = typeof type === "string" ? (stepListPaths[type] ?? []) : [];
+  const paths = listPathsOf(own(step, "type"));
   const fields: JsonRecord = { ...step };
   for (const path of paths) {
     const [first = "", second] = path.split("/");
@@ -620,10 +557,32 @@ const ownFields = (step: JsonRecord): JsonRecord => {
 const stepWithId = (document: JsonRecord, id: string): JsonRecord | undefined =>
   allSteps(document).find((step) => step.id === id);
 
+/** What `referencingSteps` and `fieldReaders` name the workflow's result by: its pointer, which no step ID can be. */
+export const workflowResult = "/result";
+
+/**
+ * The steps of `document` but `skipped` with an expression that has a
+ * root read `reads` takes, by ID, then `workflowResult` when the
+ * workflow's result has one.
+ */
+const readersWhere = (
+  document: JsonRecord,
+  reads: (read: RootRead) => boolean,
+  skipped: ReadonlySet<JsonRecord>
+): string[] => {
+  const readers = allSteps(document)
+    .filter((each) => !skipped.has(each) && mentions(ownFields(each), reads))
+    .flatMap((each) => (typeof each.id === "string" ? [each.id] : []));
+  if (mentions(own(document, "result"), reads)) {
+    readers.push(workflowResult);
+  }
+  return readers;
+};
+
 /**
  * What reads step `stepId`, or a step it holds, by an expression: the
- * IDs of those steps outside it, then `result` when the workflow's result
- * does. What would break if it were deleted.
+ * IDs of those steps outside it, then `workflowResult` when the
+ * workflow's result does. What would break if it were deleted.
  */
 export const referencingSteps = (source: string, stepId: string): string[] => {
   const document = documentOf(source);
@@ -632,18 +591,27 @@ export const referencingSteps = (source: string, stepId: string): string[] => {
     return [];
   }
   const inside = stepsIn([step]);
-  const ids = inside.flatMap((each) =>
-    typeof each.id === "string" ? [each.id] : []
+  const ids = new Set(
+    inside.flatMap((each) => (typeof each.id === "string" ? [each.id] : []))
   );
-  const gone = new Set(inside);
-  const readers = allSteps(document)
-    .filter((each) => !gone.has(each) && mentions(ownFields(each), ids))
-    .flatMap((each) => (typeof each.id === "string" ? [each.id] : []));
-  if (mentions(own(document, "result"), ids)) {
-    readers.push("result");
-  }
-  return readers;
+  return readersWhere(document, ({ name }) => ids.has(name), new Set(inside));
 };
+
+/**
+ * What reads field `field` of step `stepId`'s result by its name
+ * (`ask.brief`): the IDs of those steps, then `workflowResult` when the
+ * workflow's result does. What renaming or removing the field would break.
+ */
+export const fieldReaders = (
+  source: string,
+  stepId: string,
+  field: string
+): string[] =>
+  readersWhere(
+    documentOf(source),
+    ({ name, member }) => name === stepId && member === field,
+    new Set()
+  );
 
 /** `value` with every expression's reads of a key of `renamed` renamed. */
 const renameReads = (
@@ -748,8 +716,7 @@ export const pointerOf = (source: string, id: string): string => {
       if (step.id === id) {
         return pointer;
       }
-      const type = own(step, "type");
-      const paths = typeof type === "string" ? (stepListPaths[type] ?? []) : [];
+      const paths = listPathsOf(own(step, "type"));
       for (const path of paths) {
         let inner: unknown = step;
         for (const key of path.split("/")) {
@@ -779,33 +746,6 @@ export const stepIdsWithin = (source: string, id: string): string[] => {
         typeof each.id === "string" ? [each.id] : []
       );
 };
-
-/** Where the step at `pointer` is: its list and index. */
-export const placeOf = (pointer: string): InsertAt | undefined => {
-  const slash = pointer.lastIndexOf("/");
-  const index = pointer.slice(slash + 1);
-  const listPointer = pointer.slice(0, slash);
-  if (!indexPattern.test(index)) {
-    return undefined;
-  }
-  if (listPointer === "/steps") {
-    return { ...topSteps, index: Number(index) };
-  }
-  for (const path of ["catch/do", "then", "else", "try", "do"]) {
-    if (listPointer.endsWith(`/${path}`)) {
-      return {
-        step: listPointer.slice(0, -path.length - 1),
-        path,
-        index: Number(index),
-      };
-    }
-  }
-  return undefined;
-};
-
-/** The pointer of the step `place` names. */
-export const pointerAt = (place: InsertAt): string =>
-  `${listPointerOf(place)}/${place.index}`;
 
 /** What the action picker offers: a kind of step, or a call of a permission's member. */
 export type ActionChoice =
@@ -909,6 +849,77 @@ export const stepRecordAt = (
   }
   const step = at(document, pointer);
   return isRecord(step) && typeof step.id === "string" ? step : undefined;
+};
+
+/**
+ * Where an insert goes, by the IDs of the steps around it rather than an
+ * index: the step that holds its list (null for the workflow's own), the
+ * list's path, and the step it goes before or, at the list's end, after.
+ * Made again on a draft that moved, it lands beside the same step.
+ */
+export interface InsertAnchor {
+  readonly held: string | null;
+  readonly path: string;
+  readonly before: string | null;
+  readonly after: string | null;
+}
+
+/** `place` in `source`, anchored on its neighbours' IDs; undefined where no step holds its list. */
+export const anchorOf = (
+  source: string,
+  place: InsertAt
+): InsertAnchor | undefined => {
+  const idAt = (pointer: string): string | null => {
+    const id = stepRecordAt(source, pointer)?.id;
+    return typeof id === "string" ? id : null;
+  };
+  const held = place.step === null ? null : idAt(place.step);
+  if (place.step !== null && held === null) {
+    return undefined;
+  }
+  const list = listPointerOf(place);
+  return {
+    held,
+    path: place.path,
+    before: idAt(`${list}/${place.index}`),
+    after: place.index > 0 ? idAt(`${list}/${place.index - 1}`) : null,
+  };
+};
+
+/**
+ * The place `anchor` names in `source`, wherever its steps now stand:
+ * before its step, else after the other, else the list's start. Refused
+ * when the list's step is gone, or both neighbours left its list.
+ */
+export const insertAtOf = (source: string, anchor: InsertAnchor): InsertAt => {
+  const list: StepListAt = {
+    step: anchor.held === null ? null : pointerOf(source, anchor.held),
+    path: anchor.path,
+  };
+  const indexOf = (id: string | null): number | undefined => {
+    if (id === null) {
+      return undefined;
+    }
+    const pointer = stepIdsOf(documentOf(source)).has(id)
+      ? pointerOf(source, id)
+      : "";
+    const slash = pointer.lastIndexOf("/");
+    return pointer.slice(0, slash) === listPointerOf(list)
+      ? Number(pointer.slice(slash + 1))
+      : undefined;
+  };
+  if (anchor.before === null && anchor.after === null) {
+    return { ...list, index: 0 };
+  }
+  const before = indexOf(anchor.before);
+  if (before !== undefined) {
+    return { ...list, index: before };
+  }
+  const after = indexOf(anchor.after);
+  if (after !== undefined) {
+    return { ...list, index: after + 1 };
+  }
+  throw new StepEditError("The steps around the new one moved.");
 };
 
 /**

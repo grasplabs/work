@@ -4,15 +4,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   StepEditError,
+  anchorOf,
   callableMembers,
   deleteStep,
   documentOf,
   duplicateStep,
+  fieldReaders,
+  insertAtOf,
   insertStep,
   isStepId,
   lackFor,
   newStepId,
-  placeOf,
   referencingSteps,
   stepFor,
   stepIdsOf,
@@ -22,6 +24,7 @@ import {
   pointerOf,
   stepIdsWithin,
   updateTop,
+  workflowResult,
 } from "./workflow-edit.ts";
 
 const workflow = {
@@ -101,11 +104,19 @@ const idsAt = (text: string, ...keys: (string | number)[]): unknown[] => {
 const keysOf = (value: unknown): string[] =>
   typeof value === "object" && value !== null ? Object.keys(value) : [];
 
+/** A branch step whose condition is `expression`. */
+const branch = (id: string, expression: string) => ({
+  id,
+  type: "if",
+  condition: { $expr: expression },
+  then: [],
+});
+
 describe("step IDs", () => {
   it("allows what the format allows", () => {
     expect(["summary", "summary2"].map(isStepId)).toStrictEqual([true, true]);
     expect(
-      ["Summary", "summary_2", "if", "result", "item"].map(isStepId)
+      ["Summary", "summary_2", "if", "state", "item"].map(isStepId)
     ).toStrictEqual([false, false, false, false, false]);
   });
 
@@ -260,6 +271,52 @@ describe("adding a step", () => {
     );
     expect(taken.id).toBe("wait");
   });
+
+  it("lands beside the same step when made again on a draft that moved", () => {
+    const between = anchorOf(source, { ...topSteps, index: 1 });
+    const last = anchorOf(source, { step: "/steps/1", path: "then", index: 1 });
+    expect(between).toStrictEqual({
+      held: null,
+      path: "steps",
+      before: "check",
+      after: "lookup",
+    });
+    // Someone else put a step first meanwhile.
+    const moved = insertStep(
+      source,
+      { ...topSteps, index: 0 },
+      { type: "wait", for: "1 day", id: "pause" }
+    ).source;
+    expect(between && insertAtOf(moved, between)).toStrictEqual({
+      ...topSteps,
+      index: 2,
+    });
+    expect(last && insertAtOf(moved, last)).toStrictEqual({
+      step: "/steps/2",
+      path: "then",
+      index: 1,
+    });
+  });
+
+  it("lands after the other neighbour once the one it went before is gone, and is refused once both are", () => {
+    const between = anchorOf(source, { ...topSteps, index: 1 });
+    const last = anchorOf(source, { step: "/steps/1", path: "then", index: 1 });
+    const moved = insertStep(
+      source,
+      { ...topSteps, index: 0 },
+      { type: "wait", for: "1 day", id: "pause" }
+    ).source;
+    // The step it went before is gone: after the other.
+    const without = deleteStep(moved, "/steps/2");
+    expect(between && insertAtOf(without, between)).toStrictEqual({
+      ...topSteps,
+      index: 2,
+    });
+    // Both are gone, or the list's step is.
+    const bare = deleteStep(without, "/steps/1");
+    expect(() => between && insertAtOf(bare, between)).toThrow(StepEditError);
+    expect(() => last && insertAtOf(without, last)).toThrow(StepEditError);
+  });
 });
 
 describe("deleteStep and referencingSteps", () => {
@@ -282,28 +339,55 @@ describe("deleteStep and referencingSteps", () => {
       "check",
       "summary",
     ]);
-    expect(referencingSteps(source, "summary")).toStrictEqual(["result"]);
+    expect(referencingSteps(source, "summary")).toStrictEqual([workflowResult]);
     // Deleting the branch takes its summary, which the result reads.
-    expect(referencingSteps(source, "check")).toStrictEqual(["result"]);
+    expect(referencingSteps(source, "check")).toStrictEqual([workflowResult]);
     expect(referencingSteps(source, "notify")).toStrictEqual([]);
     expect(referencingSteps(source, "missing")).toStrictEqual([]);
   });
 
-  it("matches whole root names only", () => {
+  it("matches root reads only, as JavaScript reads them", () => {
     const text = JSON.stringify({
       $schema: "x",
       steps: [
         { id: "a", type: "wait", for: "1 hour" },
-        {
-          id: "b",
-          type: "if",
-          condition: { $expr: "args.a && ab.c && x.a" },
-          then: [],
-        },
-        { id: "c", type: "if", condition: { $expr: "(a).ok" }, then: [] },
+        branch("b", "args.a && ab.c && x.a"),
+        branch("c", "(a).ok"),
+        branch("d", "({ ...a, x: 1 }).x"),
+        branch("e", "[...a].length > 0"),
+        branch("f", "/a/u.test(args.s) // a"),
+        branch("g", "args.s /* a */ === 'a'"),
+        branch("h", "args.list.some((a) => a.ok)"),
+        branch("i", "args.list.some(({ a }) => a)"),
       ],
     });
-    expect(referencingSteps(text, "a")).toStrictEqual(["c"]);
+    expect(referencingSteps(text, "a")).toStrictEqual(["c", "d", "e"]);
+  });
+});
+
+describe(fieldReaders, () => {
+  it("finds what reads a step's field by its name, never the step whole or another field", () => {
+    const text = JSON.stringify({
+      $schema: "x",
+      result: { $expr: "ask?.brief" },
+      steps: [
+        { id: "ask", type: "generate", instructions: "Ask" },
+        branch("dot", "ask.urgent"),
+        branch("bracket", 'ask["urgent"] && args.x'),
+        branch("whole", "Object.keys(ask).length > 0"),
+        branch("other", "ask.brief.length > 0"),
+        branch("param", "args.list.some((ask) => ask.urgent)"),
+      ],
+    });
+    expect({
+      urgent: fieldReaders(text, "ask", "urgent"),
+      brief: fieldReaders(text, "ask", "brief"),
+      gone: fieldReaders(text, "ask", "gone"),
+    }).toStrictEqual({
+      urgent: ["dot", "bracket"],
+      brief: ["other", workflowResult],
+      gone: [],
+    });
   });
 });
 
@@ -385,7 +469,7 @@ describe("duplicating a step", () => {
     );
   });
 
-  it("renames only the copy's reads: never words in strings, keys or properties", () => {
+  it("renames only the copy's reads: never words in strings, comments, regular expressions, keys, properties or parameters", () => {
     const text = JSON.stringify({
       $schema: "x",
       steps: [
@@ -403,6 +487,14 @@ describe("duplicating a step", () => {
               },
               then: [],
             },
+            {
+              id: "spread",
+              type: "if",
+              condition: {
+                $expr: `({ ...ask, x: 1 }).x && [...ask.list].length > 0 && /ask/u.test(args.ask) /* ask */ && args.list.some((ask) => ask)`,
+              },
+              then: [],
+            },
           ],
         },
       ],
@@ -410,6 +502,9 @@ describe("duplicating a step", () => {
     const made = duplicateStep(text, "/steps/0").source;
     expect(at(made, "steps", 1, "do", 1, "condition", "$expr")).toBe(
       `({ ask: ask2.id, ask: ask2 }).ask && ask2.status === 'ask' && \`ask \${ask2.id}\` !== args.ask`
+    );
+    expect(at(made, "steps", 1, "do", 2, "condition", "$expr")).toBe(
+      `({ ...ask2, x: 1 }).x && [...ask2.list].length > 0 && /ask/u.test(args.ask) /* ask */ && args.list.some((ask) => ask)`
     );
   });
 });
@@ -423,23 +518,6 @@ describe("finding a step by its ID", () => {
     ]).toStrictEqual(["/steps/0", "/steps/1/then/0", "/steps/2/try/0"]);
     expect(() => pointerOf(source, "gone")).toThrow(StepEditError);
     expect(stepIdsWithin(source, "check")).toStrictEqual(["check", "summary"]);
-  });
-});
-
-describe("places", () => {
-  it("reads a step's list and index from its pointer", () => {
-    expect(placeOf("/steps/3")).toStrictEqual({ ...topSteps, index: 3 });
-    expect(placeOf("/steps/2/catch/do/0")).toStrictEqual({
-      step: "/steps/2",
-      path: "catch/do",
-      index: 0,
-    });
-    expect(placeOf("/steps/1/then/4")).toStrictEqual({
-      step: "/steps/1",
-      path: "then",
-      index: 4,
-    });
-    expect(placeOf("/steps")).toBeUndefined();
   });
 });
 

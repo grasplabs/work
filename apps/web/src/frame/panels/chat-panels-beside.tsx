@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { ChatPanels } from "../../chat/chat-panel.tsx";
-import { setNoRoomBeside } from "../../chat/room-beside.ts";
 import { Panels } from "./panels.tsx";
 
 // The page's card with Grasp's chat beside it (app-frame.tsx), as #2503's
@@ -93,7 +92,6 @@ export const ChatPanelsBeside = ({
         min={panels.minWidth}
         narrow={cover.narrow}
         onCrowdedChange={cover.handleCrowdedChange}
-        onTightChange={setNoRoomBeside}
         onNarrowChange={cover.handleNarrowChange}
         open={panels.open}
         panels={panels.panels}
@@ -110,7 +108,7 @@ export const ChatPanelsBeside = ({
         onPositionChange={handlePositionChange}
         {...(panels.height === undefined ? {} : { height: panels.height })}
         onHeightChange={handleHeightChange}
-        {...(handleClose === undefined ? {} : { onClose: handleClose })}
+        onClose={handleClose}
       />
     </div>
   );

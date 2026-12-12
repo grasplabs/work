@@ -12,7 +12,8 @@
     "#oxc-parse": {
       "types": "./src/common/oxc-parse-module.ts",
       "workerd": "./src/common/oxc-parse-module.ts",
-      "node": "./src/common/oxc-parse-module.node.ts"
+      "node": "./src/common/oxc-parse-module.node.ts",
+      "browser": "./src/common/oxc-parse-module.browser.ts"
     },
     "#connector-manifest": {
       "types": "./src/connector/manifest-check.ts",

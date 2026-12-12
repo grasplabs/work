@@ -7,7 +7,6 @@ import {
   use,
   useEffect,
   useEffectEvent,
-  useRef,
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
@@ -29,7 +28,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
-import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
+import { closeChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
   chatPresence,
@@ -46,7 +45,6 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
-import { useNoRoomBeside } from "./room-beside.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
 
@@ -223,30 +221,14 @@ const useGlobalChatValue = () => {
   }, [chatId, gone, slot]);
   const layout = useChatLayout();
   const roomBeside = !useMatches(narrowQuery);
-  const noRoomBeside = useNoRoomBeside();
-  // About the page's subject, it opens docked beside the page where there
-  // is room (chat-subject.ts), and can be closed and reopened like
-  // anywhere else. On a phone or where the page has no room beside it
-  // docked (room-beside.ts), the page shows first and the chat opens when
-  // the person asks.
+  // About the page's subject, it opens and closes as anywhere else: where
+  // the person last left it (chat-layout.ts), docked beside the page.
   const about = subjectOf(slot) !== undefined;
-  const openedFor = useRef<ChatSlot | null>(null);
-  useEffect(() => {
-    if (!about) {
-      openedFor.current = null;
-      return;
-    }
-    if (!phone && !noRoomBeside && openedFor.current !== slot) {
-      openedFor.current = slot;
-      openChat();
-    }
-  }, [about, slot, phone, noRoomBeside]);
-  const keptOpen = false;
   // A subject's page has it docked, wherever it was put elsewhere.
   const placement = about
     ? (placementOn(presence, layout.placement) ?? layout.placement)
     : layout.placement;
-  const open = (keptOpen || layout.open) && allows(presence, placement);
+  const open = layout.open && allows(presence, placement);
   const stage = stageOf({
     available,
     open,
@@ -283,8 +265,6 @@ const useGlobalChatValue = () => {
     available,
     /** Whether it is open here: where it was put, if this page allows that. */
     open,
-    /** Whether it stays open here, about the page's subject: no closing it. */
-    keptOpen,
     /** Whether there is room beside the page to dock into: not on a phone. */
     roomBeside,
     /** Where it opens, or is. */
@@ -351,12 +331,11 @@ export const useShownPresence = (): ChatPresence => {
 
 /**
  * Whether the card's own button may open and close the chat here: where
- * the chat is, and doesn't stay open about the page's subject (on a phone
- * it never does); none outside the chat's provider.
+ * the chat is; none outside the chat's provider.
  */
 export const useChatToggles = (): boolean => {
   const chat = use(GlobalChatContext);
-  return chat !== null && chat.available && !chat.keptOpen;
+  return chat !== null && chat.available;
 };
 
 /** Whether anything in `waits` still waits for the person's decision (not already being sent or decided). */
@@ -421,10 +400,10 @@ export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     event.preventDefault();
-    if (!chat.open) {
-      openHere();
-    } else if (!chat.keptOpen) {
+    if (chat.open) {
       closeChat();
+    } else {
+      openHere();
     }
   });
   useEffect(() => {
