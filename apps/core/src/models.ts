@@ -413,6 +413,14 @@ const sessionShape = {
        */
       z.strictObject({ platform: z.literal("dictation") }),
       /**
+       * A member's writing help in a document (document-ai.ts): rewriting
+       * the passage they chose, or checking what they wrote, on the
+       * organization's models, from their own words and what the Brain
+       * recalls as them, made for them, counted as theirs. Only core's own
+       * code makes such a call.
+       */
+      z.strictObject({ platform: z.literal("document_ai") }),
+      /**
        * Core's own sample records for the picture on an App's card
        * (app-picture-samples.ts): from its published version's sealed
        * contracts and its name and description, never any data, asked by

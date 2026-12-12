@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
+import { useArtifactOpen } from "../brain/artifact-open.ts";
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
 import type { BrainData } from "../brain/brain-data.ts";
@@ -21,9 +22,11 @@ import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
+import { WorkspaceTabsProvider } from "../frame/artifact-viewer/workspace-tabs.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
+import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // The Brain, as the prototype lays it out (`routes/brain.tsx`): its
@@ -114,6 +117,7 @@ const BrainLayout = () => {
       : undefined;
   // The brain's own pages beside the map.
   const sources = shown.route === "/brain/sources";
+  const artifactOpen = useArtifactOpen();
   const opportunities = shown.route === "/brain/opportunities";
   const interviews = shown.route === "/brain/interviews";
   const brainLabel = t`Brain`;
@@ -155,27 +159,37 @@ const BrainLayout = () => {
   } else if (interviews) {
     crumbs = [{ label: brainLabel, to: "/brain" }, { label: t`Interviews` }];
   }
+  // While a file is open, the workspace is the page from edge to edge, its
+  // bar the card's top row, the app's sidebar folded away; Grasp's chat
+  // stays beside it. The files open stay as tabs while the Brain is, from
+  // Sources to Skills and back (workspace-tabs.ts). The page stays where it
+  // is in the tree either way, so closing the file finds it as it was left.
   return (
-    <>
-      <SiteHeader
-        actions={
-          // A Brain page's actions; a team's or a subject's article keeps its own.
-          note === undefined || onArticle(note) ? undefined : (
-            <NoteActions note={note} workspace={workspace} />
-          )
-        }
-        crumbs={crumbs}
-      />
+    <WorkspaceTabsProvider full={artifactOpen}>
+      {artifactOpen ? null : (
+        <SiteHeader
+          actions={
+            // A Brain page's actions; a team's or a subject's article keeps its own.
+            note === undefined || onArticle(note) ? undefined : (
+              <NoteActions note={note} workspace={workspace} />
+            )
+          }
+          crumbs={crumbs}
+        />
+      )}
       <div
-        {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
+        {...stylex.props(
+          artifactOpen ? brainStyles.canvasBody : brainStyles.body,
+          !artifactOpen && chatBar && brainStyles.underChatBar
+        )}
       >
         {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
         <div {...stylex.props(brainStyles.page)}>
           <Outlet />
-          <NoteReveal />
+          {artifactOpen ? null : <NoteReveal />}
         </div>
       </div>
-    </>
+    </WorkspaceTabsProvider>
   );
 };
 
@@ -184,13 +198,26 @@ export const Route = createFileRoute("/_shell/brain")({
     abortController,
     context: { core },
   }): Promise<Loaded<BrainData>> => {
-    const read = await readBrain(core, abortController.signal);
+    // The connections' sync beside it, for the sidebar's Sources and the
+    // Sources page: its failure leaves the brain to show without it.
+    const [read, syncs] = await Promise.all([
+      readBrain(core, abortController.signal),
+      loadFromCore(
+        core,
+        async (session) => await session.brainSources.syncStatus(),
+        abortController.signal
+      ),
+    ]);
     if (read.state !== "ready") {
       return read;
     }
     return {
       state: "ready",
-      data: { workspace: read.data, brain: buildBrain(read.data) },
+      data: {
+        workspace: read.data,
+        brain: buildBrain(read.data),
+        syncs: syncs.state === "ready" ? syncs.data : null,
+      },
     };
   },
   // Never read again while it stays (`stay`): not going from note to note

@@ -4,6 +4,7 @@ import {
   brainExportsPath,
   brainOwnExportPath,
 } from "@grasp-os/shared/brain-exports";
+import { brainUploadFilesPrefix } from "@grasp-os/shared/brain-sources";
 import { chatFilesPrefix } from "@grasp-os/shared/chat";
 import { catalogLogoPath } from "@grasp-os/shared/connect";
 import {
@@ -247,8 +248,8 @@ export const catalogLogoPolicy = `${policy({
 
 /**
  * Whether `pathname` is where an App file's, a run file's, a Brain
- * export's, the organization's logo's, a chat's picture's or an App
- * version's picture's bytes are sent.
+ * export's, the organization's logo's, a chat's picture's, an App
+ * version's picture's or a Brain upload's file's bytes are sent.
  */
 const isFileContentPath = (pathname: string): boolean =>
   (pathname.startsWith(`${runFilesPath}/`) && pathname.endsWith("/content")) ||
@@ -256,7 +257,8 @@ const isFileContentPath = (pathname: string): boolean =>
   pathname === brainOwnExportPath ||
   pathname.startsWith(organizationLogoPrefix) ||
   pathname.startsWith(chatFilesPrefix) ||
-  pathname.startsWith(appPicturesPrefix);
+  pathname.startsWith(appPicturesPrefix) ||
+  pathname.startsWith(brainUploadFilesPrefix);
 
 /** Where a response is served: Grasp's own address, or an App's. */
 export interface ServedAt {
@@ -334,7 +336,8 @@ export const setSecurityHeaders = (
     // attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
     // (chat-file-route.ts) or an App version's (app-pictures.ts), an
-    // image only: should a
+    // image only, or a Brain upload's file (brain-upload-file-route.ts),
+    // shown in place only as a PDF, a picture or plain text: should a
     // browser open one as a document anyway, a sandbox that runs nothing,
     // loads nothing and isn't read by another site.
     headers.set("content-security-policy", "default-src 'none'; sandbox");

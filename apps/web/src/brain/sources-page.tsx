@@ -1,4 +1,4 @@
-import type { Connection, Source as BrainSource } from "@grasp-os/shared/brain";
+import type { Source as BrainSource } from "@grasp-os/shared/brain";
 import type {
   BrainFoundBy,
   BrainMemoryFoundBy,
@@ -9,9 +9,12 @@ import type {
   BrainSourcePage,
   BrainSourceProducer,
   BrainSourceRef,
+  BrainSourcesAfter,
+  BrainSourceScope,
   BrainSourceText,
   BrainSourceVersionPage,
   BrainSharedUploadPage,
+  BrainSyncStatus,
   BrainUpload,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
@@ -20,11 +23,7 @@ import {
   brainUploadErrors,
   firstLineOf,
 } from "@grasp-os/shared/brain-sources";
-import {
-  uploadErrors,
-  uploadMaxBytes,
-  uploadTypes,
-} from "@grasp-os/shared/uploads";
+import { uploadErrors, uploadMaxBytes } from "@grasp-os/shared/uploads";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,25 +43,24 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Dialog,
   DialogBody,
-  DialogClose,
   DialogContent,
-  DialogFooter,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import { Empty, EmptyHeader, EmptyTitle } from "@grasp-os/ui/components/empty";
+import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
+import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
-import { Form } from "@grasp-os/ui/components/form";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
   InputGroup,
@@ -83,67 +81,104 @@ import {
 } from "@grasp-os/ui/components/item";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
-import {
-  SidePanel,
-  SidePanelContent,
-  SidePanelHeader,
-  SidePanelSection,
-  SidePanelText,
-} from "@grasp-os/ui/components/side-panel";
-import { Skeleton } from "@grasp-os/ui/components/skeleton";
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
-import { CableIcon, Icon, SearchIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
+import { toast } from "@grasp-os/ui/components/toast";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
+import {
+  CableIcon,
+  FilePenIcon,
+  Icon,
+  LinkIcon,
+  PlusIcon,
+  SearchIcon,
+  SheetIcon,
+  TrashIcon,
+  UploadIcon,
+} from "@grasp-os/ui/lib/icons";
+import { fadeIn } from "@grasp-os/ui/lib/styles";
 import {
   colors,
+  font,
   media,
+  radius,
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 
 import { brands } from "../connections/brands.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatBytes, formatDate, formatDay, formatList } from "../format.ts";
+import { formatDate, formatDay, formatList } from "../format.ts";
+import { evictBinaryPrefix } from "../frame/artifact-viewer/binary-cache.ts";
+import {
+  preloadViewer,
+  viewerKindOfFormat,
+} from "../frame/artifact-viewer/viewer-preload.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { given } from "./brain.ts";
 import { LearnedSection } from "./learned-section.tsx";
 import { OwnExportSection } from "./own-export.tsx";
-import { SourceItem, SourceItemParts, sourcesByKind } from "./source-item.tsx";
+import { NewSourceDocument, SourceArtifact } from "./source-artifact.tsx";
+import type { SourceSaid } from "./source-artifact.tsx";
+import { SourceCard, SourceCardGrid } from "./source-card/source-card.tsx";
+import { sourceFormat } from "./source-card/source-mark.tsx";
+import type { SourceOrigin } from "./source-card/source-mark.tsx";
+import {
+  markdownFileName,
+  markdownOfDocument,
+  stemOf,
+} from "./source-document.ts";
+import { SourceItemParts } from "./source-item.tsx";
 import type { Source, SourceKind } from "./source-item.tsx";
+import { onShelf, shelfFilter, shelves } from "./sources-view.ts";
+import type { Shelf, SourcesView } from "./sources-view.ts";
+import { UploadFilesDialog, uploadAccept } from "./upload-files-dialog.tsx";
 
-// The Brain's sources, a section per kind on the library's rows: the
-// interviews, documents, chats, imports and run logs the Brain learned
-// from (each opens its own page, an interview on the library's Interview),
-// and what the new Brain keeps that the person may read (GRA-1734), a page
-// at a time, newest first; one kept source's versions and text, in an
-// inspector beside the list; search, which is recall as that person, shown as recall packs it (no
+// The Brain's sources, on a shelf per who the Brain may answer with each
+// for (All, Company, Teams, Only you), as the Skills and Memories pages
+// sort theirs: the interviews, documents, chats, imports and run logs the
+// Brain learned from (each opens its own page), and what the new Brain
+// keeps that the person may read (GRA-1734), a page at a time, newest
+// first, each marked with who else it answers for as core says it (an
+// item synced from a connected system is read by whoever may read it
+// there, never labelled the company's); the connected systems the Brain
+// syncs that the person may see, each with how its sync stands and what
+// to do when it stopped; one source's versions and text, in the Artifact
+// workspace that takes the whole page while it is open
+// (source-artifact.tsx), its source and version in the address so a
+// link opens it; search, which is recall as that person, shown as recall packs it (no
 // ranking of the page's own), its memories each with where it came from,
-// and everything the pack holds shown, as its budget was spent on it; and
-// how each of their connections feeds the Brain today. Core answers each
-// from what they may read alone. Texts are shown as text, never markup.
-// A file uploaded here goes straight into the Brain, for who the person
-// chooses: only them, a team of theirs, or everyone (GRA-1824); its
-// uploader adds its next version. Its uploader deletes one for only them,
-// erasing it; one shared with a team or everyone its uploader removes,
-// out of use for everyone with its history kept (GRA-1877), and an admin
-// erases, from the shared uploads listed for admins, removed ones among
-// them. What each may do to an upload, and what their Delete does, is
-// core's to say (`uploadOf`). At its foot, the person's own export of
-// what only they may read (own-export.tsx).
+// and everything the pack holds shown, as its budget was spent on it.
+// Core answers each from what they may read alone. Texts are shown as
+// text, never markup. A file uploaded here goes straight into the Brain,
+// for who the person chooses: only them, a team of theirs, or everyone
+// (GRA-1824); its uploader adds its next version. Its uploader deletes
+// one for only them, erasing it; one shared with a team or everyone its
+// uploader removes, out of use for everyone with its history kept
+// (GRA-1877), and an admin erases, from the shared uploads behind the
+// page's "…", removed ones among them. What each may do to an upload,
+// and what their Delete does, is core's to say (`uploadOf`). At the foot
+// of Only you, the person's own export of what only they may read
+// (own-export.tsx).
 
 /** A team the person is in. */
 interface Team {
@@ -213,6 +248,46 @@ const fileOf = async (file: File) => {
   return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
 };
 
+/** A document titled `heading` as an upload's file: Markdown, its title its first heading. */
+const documentFileOf = (heading: string, body: string, fallback: string) => ({
+  name: markdownFileName(heading, fallback),
+  bytes: new TextEncoder().encode(markdownOfDocument(heading, body)),
+});
+
+/**
+ * A new workbook as an upload's file: one empty sheet, written as Excel
+ * the way a saved spreadsheet is (workbook-bridge.ts); none when it
+ * couldn't be written.
+ */
+const blankWorkbookOf = async (
+  name: string,
+  sheetName: string
+): Promise<{ name: string; bytes: Uint8Array } | undefined> => {
+  try {
+    const [bridge, model] = await Promise.all([
+      import("../frame/artifact-viewer/viewers/workbook-bridge.ts"),
+      import("../frame/artifact-viewer/viewers/spreadsheet-model.ts"),
+    ]);
+    const snapshot = bridge.blankSnapshot(crypto.randomUUID(), sheetName);
+    const bytes = await bridge.xlsxOfSnapshot(
+      snapshot,
+      await model.loadExcelJs()
+    );
+    return { name: `${name}.xlsx`, bytes };
+  } catch {
+    return undefined;
+  }
+};
+
+/** Whether `answer` came, else says why in a toast. */
+const answered = (answer: Read<unknown>): boolean => {
+  if (answer.state === "ready") {
+    return true;
+  }
+  toast.error(answer.state === "refused" ? answer.message : "");
+  return false;
+};
+
 /**
  * Whether `answer` is a delete refused as not found: one done before, its
  * answer lost, or one they may no longer make (an admin no longer one).
@@ -220,19 +295,6 @@ const fileOf = async (file: File) => {
  */
 const notFound = (answer: Read<unknown>): boolean =>
   answer.state === "refused" && answer.code === "brain.upload_not_found";
-
-/** The file types an upload may be, for the file picker: core's own list. */
-const uploadAccept = Object.keys(uploadTypes)
-  .map((extension) => `.${extension}`)
-  .join(",");
-
-/** Who may read an upload, as the form's choice names it: `me`, `everyone` or a team's id. */
-const readersOf = (choice: string): BrainUploadReaders => {
-  if (choice === "me" || choice === "everyone") {
-    return { kind: choice };
-  }
-  return { kind: "team", teamId: choice };
-};
 
 /** The same source, by its producer and id. */
 const sameSource = (one: BrainSourceRef, other: BrainSourceRef): boolean =>
@@ -258,25 +320,43 @@ const producerKind: Record<BrainSourceProducer, SourceKind> = {
   sync: "record",
 };
 
-/** The library's kind for each of the Brain's own sources. */
-const sourceKind: Record<BrainSource["kind"], SourceKind> = {
-  interview: "meeting",
-  chat: "message",
-  document: "file",
-  import: "record",
-  runLog: "workflow",
-};
-
-/** One row of the list: its key, the source, and what opening it does when it is no link. */
-interface Row {
-  key: string;
-  item: Source;
-  open?: () => void;
-}
-
 const styles = stylex.create({
   // A page of the brain: its own pane that scrolls, round the library's page column.
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
+  // The shelf's place, under files dragged over it: the pane, and the
+  // veil that says they are imported when dropped.
+  dropArea: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  gone: { display: "none" },
+  veil: {
+    position: "absolute",
+    inset: space["3"],
+    zIndex: 1,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space["3"],
+    borderWidth: "2px",
+    borderStyle: "dashed",
+    borderColor: colors.brandPine,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: `color-mix(in oklch, ${colors.background} 78%, transparent)`,
+    backdropFilter: "blur(6px)",
+    pointerEvents: "none",
+    color: colors.pine,
+    fontFamily: font.sans,
+    fontSize: font.textLg,
+    lineHeight: font.textLgLine,
+    fontWeight: font.weightMedium,
+    [iconVars.size]: "1.5rem",
+  },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   stack: { display: "flex", flexDirection: "column", gap: space["4"] },
   list: { display: "flex", flexDirection: "column", gap: space["3"] },
@@ -291,15 +371,6 @@ const styles = stylex.create({
     alignItems: { default: "stretch", [media.md]: "flex-end" },
     gap: space["3"],
   },
-  // The opened source beside the list, or under it where there is no
-  // room for both.
-  split: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "flex-start",
-    gap: space["6"],
-    minWidth: 0,
-  },
   listed: {
     display: "flex",
     flexDirection: "column",
@@ -307,18 +378,6 @@ const styles = stylex.create({
     flexGrow: 1,
     flexBasis: "24rem",
     minWidth: 0,
-  },
-  inspector: {
-    flexShrink: 0,
-    width: `min(${sizes.sidePanelWidth}, 100%)`,
-  },
-  // The panel itself, as inspector-01's root.
-  panel: { display: "flex", flexDirection: "column", minWidth: 0 },
-  // What a section of the inspector holds, other than its rows and its
-  // text: at the panel's own inset, as the text is.
-  cardBody: {
-    paddingBlock: space["3"],
-    paddingInline: space.sidePanelPadding,
   },
   // The list's sections, one per kind.
   groups: { display: "flex", flexDirection: "column", gap: space["6"] },
@@ -418,28 +477,6 @@ const useFoundLabel = () => {
         context: "how search found a passage",
       }),
     })[found];
-};
-
-/** A group of the list's heading: the kind of its sources, in a word. */
-const useKindHeading = () => {
-  const { t } = useLingui();
-  return (kind: SourceKind): string =>
-    ({
-      meeting: t`Meetings`,
-      file: t`Documents`,
-      message: t`Messages`,
-      record: t({ message: "Records", context: "a table's records" }),
-      workflow: t`Workflows`,
-      person: t`People`,
-      table: t`Tables`,
-      memory: t({ message: "Memories", context: "the Brain's memories page" }),
-      web: t({
-        message: "Web pages",
-        context: "a kind of source of the Brain",
-      }),
-      agent: t`Agents`,
-      code: t`Code`,
-    })[kind];
 };
 
 const MemoryFoundBadge = ({ found }: { found: BrainMemoryFoundBy }) => {
@@ -691,171 +728,94 @@ const SearchResults = ({
   );
 };
 
-/** Uploading a file into the Brain: the file, and who may read it, then Upload. */
-const UploadForm = ({
-  teams,
-  onUploaded,
-  onUploading,
-}: {
-  teams: Team[];
-  onUploaded: (source: BrainSourceRef) => void;
-  /** Whether it uploads now: the dialog stays open meanwhile. */
-  onUploading: (uploading: boolean) => void;
-}) => {
-  const { t } = useLingui();
-  const core = useCore();
-  // The upload's id, minted for the file chosen and sent again when it is
-  // retried, so a retry after a lost answer is the same upload.
-  const [file, setFile] = useState<{ chosen: File; uploadId: string }>();
-  const [choice, setChoice] = useState("me");
-  const [sent, setSent] = useState<Read<{ source: BrainSourceRef }>>();
-  const busy = sent?.state === "loading";
-  // The limit, from core's own.
-  const size = formatBytes(uploadMaxBytes);
-  const readers = [
-    { value: "me", label: t`Only me` },
-    ...teams.map(({ id, name }) => ({ value: id, label: t`Team ${name}` })),
-    { value: "everyone", label: t`Everyone` },
-  ];
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>
-          <Trans>Upload a file</Trans>
-        </DialogTitle>
-      </DialogHeader>
-      <DialogBody>
-        <Form>
-          <Field>
-            <FieldLabel>
-              <Trans>File</Trans>
-            </FieldLabel>
-            <FileUpload
-              accept={uploadAccept}
-              // Out of reach while a file uploads: the dialog closes when
-              // it is done, which would drop a file chosen meanwhile.
-              disabled={busy}
-              onValueChange={([chosen]) => {
-                setFile(
-                  chosen === undefined
-                    ? undefined
-                    : { chosen, uploadId: crypto.randomUUID() }
-                );
-              }}
-              variant="button"
-            />
-            <FieldDescription>
-              <Trans>PDF, Word, Excel or transcripts, up to {size}.</Trans>
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel>
-              <Trans context="a file uploaded into the Brain">
-                Who may read it
-              </Trans>
-            </FieldLabel>
-            <Select
-              items={readers}
-              onValueChange={(value) => {
-                if (value !== null) {
-                  setChoice(value);
-                }
-              }}
-              value={choice}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent />
-            </Select>
-          </Field>
-          {sent?.state === "refused" ? (
-            <ErrorText>{sent.message}</ErrorText>
-          ) : null}
-        </Form>
-      </DialogBody>
-      <DialogFooter>
-        <DialogClose>{t`Cancel`}</DialogClose>
-        {/* While it uploads the dialog stays open, whatever closes it
-            otherwise, so the form keeps the file, the upload's id and
-            what core answers. */}
-        <Button
-          disabled={file === undefined || busy}
-          errorText={t`Couldn't upload`}
-          loadingText={t`Uploading…`}
-          onClick={async () => {
-            if (file === undefined) {
-              return;
-            }
-            setSent({ state: "loading" });
-            onUploading(true);
-            const answer = await changeIn(
-              core,
-              async (sources) =>
-                await sources.upload(
-                  await fileOf(file.chosen),
-                  readersOf(choice),
-                  file.uploadId
-                )
-            );
-            setSent(answer);
-            onUploading(false);
-            if (answer.state !== "ready") {
-              throw new Error("Not uploaded");
-            }
-            onUploaded(answer.data.source);
-          }}
-        >
-          {t`Upload`}
-        </Button>
-      </DialogFooter>
-    </>
-  );
-};
-
 /**
- * The page's Upload, in its head: a dialog with the upload's form, which
- * starts afresh each time it opens and closes once the file is uploaded.
+ * The page's Upload, in its head (upload-files-dialog.tsx), each file sent
+ * to core on the person's session.
  */
 const UploadDialog = ({
+  importing,
   teams,
+  onImportingChange,
   onUploaded,
 }: {
+  importing: Importing;
   teams: Team[];
-  onUploaded: (source: BrainSourceRef) => void;
+  onImportingChange: (importing: Importing) => void;
+  onUploaded: (source: BrainSourceRef, done: boolean) => void;
 }) => {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const core = useCore();
   return (
-    <Dialog
-      onOpenChange={(next, details) => {
-        if (!next && uploading) {
-          details.cancel();
-          return;
-        }
-        setOpen(next);
+    <UploadFilesDialog
+      files={importing.files}
+      onOpenChange={(open) => {
+        onImportingChange({ open, files: [] });
       }}
-      open={open}
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline">{t`Upload`}</Button>
-      </DialogTrigger>
-      <DialogContent>
-        <UploadForm
-          onUploaded={(source) => {
-            setOpen(false);
-            onUploaded(source);
-          }}
-          onUploading={setUploading}
-          teams={teams}
-        />
-      </DialogContent>
-    </Dialog>
+      onUploaded={onUploaded}
+      open={importing.open}
+      teams={teams}
+      upload={async (file, readers, uploadId) => {
+        const answer = await changeIn(
+          core,
+          async (sources) =>
+            await sources.upload(await fileOf(file), readers, uploadId)
+        );
+        if (answer.state === "ready") {
+          return { state: "ready", source: answer.data.source };
+        }
+        return {
+          state: "refused",
+          message: answer.state === "refused" ? answer.message : "",
+        };
+      }}
+    />
   );
 };
 
-/** Who may read an upload, in words. */
+/** Import files open or not, and the files dropped on the page it starts with. */
+interface Importing {
+  open: boolean;
+  files: readonly File[];
+}
+
+/** Who may read a source (an upload's readers, or a source's scope), and what that means, said for Share. */
+const useAccessWords = () => {
+  const { t } = useLingui();
+  return (who: BrainUploadReaders | BrainSourceScope): string => {
+    switch (who.kind) {
+      case "me":
+      case "own": {
+        return t`Only you can read it. Grasp answers with it in your own chats.`;
+      }
+      case "everyone":
+      case "company": {
+        return t`Everyone in your company can read it, and Grasp answers with it in their chats.`;
+      }
+      case "team": {
+        return t`People in this team can read it, and Grasp answers with it in their chats.`;
+      }
+      case "synced": {
+        return t`Whoever may open it where it lives can read it here too.`;
+      }
+      case "shared": {
+        return t`Others can read it too: it was shared with them.`;
+      }
+      default: {
+        return who satisfies never;
+      }
+    }
+  };
+};
+
+/** Files over the shelf: says they are imported into Sources when dropped. */
+const DropVeil = ({ shown }: { shown: boolean }) =>
+  shown ? (
+    <div aria-hidden="true" {...stylex.props(styles.veil, fadeIn)}>
+      <Icon icon={UploadIcon} />
+      <Trans>Drop files to import into Sources</Trans>
+    </div>
+  ) : null;
+
+/** Who may read an upload, in a word or two. */
 const ReadersLine = ({
   readers,
   teams,
@@ -864,16 +824,20 @@ const ReadersLine = ({
   teams: Team[];
 }) => {
   if (readers.kind === "me") {
-    return <Trans>Only you can read this upload.</Trans>;
+    return <Trans context="a source nobody else may read">Only you</Trans>;
   }
   if (readers.kind === "everyone") {
-    return <Trans>Everyone can read this upload.</Trans>;
+    return (
+      <Trans context="a source everyone in the company may read">
+        Everyone
+      </Trans>
+    );
   }
   const team = teams.find(({ id }) => id === readers.teamId)?.name;
   return team === undefined ? (
-    <Trans>A team can read this upload.</Trans>
+    <Trans>A team</Trans>
   ) : (
-    <Trans>Team {team} can read this upload.</Trans>
+    <Trans>Team {team}</Trans>
   );
 };
 
@@ -884,14 +848,17 @@ const ReadersLine = ({
 const UploadActions = ({
   source,
   upload,
-  teams,
+  confirming,
+  onConfirmingChange,
   onChanged,
   onDeleted,
 }: {
   source: BrainSourceRef;
   /** What core says the person may do to it. */
   upload: BrainUpload;
-  teams: Team[];
+  /** Whether Delete's confirmation is open: the tab's "…" opens it too. */
+  confirming: boolean;
+  onConfirmingChange: (open: boolean) => void;
   onChanged: (source: BrainSourceRef) => void;
   onDeleted: (source: BrainSourceRef) => void;
 }) => {
@@ -903,13 +870,10 @@ const UploadActions = ({
   const [acting, setActing] = useState<Read<unknown>>();
   // Which action is under way: a new version shows it uploads.
   const [uploading, setUploading] = useState(false);
-  const { readers, mayAddVersion, deletes } = upload;
+  const { mayAddVersion, deletes } = upload;
   const busy = acting?.state === "loading";
   return (
-    <div {...stylex.props(styles.stack, styles.cardBody)}>
-      <Text size="sm" color="muted">
-        <ReadersLine readers={readers} teams={teams} />
-      </Text>
+    <div {...stylex.props(styles.stack)}>
       {mayAddVersion ? (
         <form
           {...stylex.props(styles.fields)}
@@ -940,7 +904,7 @@ const UploadActions = ({
         >
           <Field style={styles.grow}>
             <FieldLabel>
-              <Trans>New version</Trans>
+              <Trans>Replace file</Trans>
             </FieldLabel>
             <FileUpload
               accept={uploadAccept}
@@ -959,12 +923,12 @@ const UploadActions = ({
             disabled={file === undefined || busy}
             type="submit"
           >
-            {uploading ? t`Uploading…` : t`Upload new version`}
+            {uploading ? t`Uploading…` : t`Replace file`}
           </Button>
         </form>
       ) : null}
       {deletes === null ? null : (
-        <AlertDialog>
+        <AlertDialog onOpenChange={onConfirmingChange} open={confirming}>
           <AlertDialogTrigger asChild style={styles.start}>
             <Button
               aria-label={t`Delete this upload`}
@@ -996,6 +960,8 @@ const UploadActions = ({
                     const answer = await changeIn(core, async (sources) => {
                       await sources.deleteUpload(source.id);
                     });
+                    // Its files kept in memory go with it, whatever the answer.
+                    evictBinaryPrefix(source.id);
                     if (answer.state === "ready") {
                       setActing(undefined);
                       onDeleted(source);
@@ -1132,71 +1098,6 @@ const ConnectionMark = ({ name }: { name: string }) => {
 };
 
 /**
- * How the person's connections feed the Brain. What an agent reads as one
- * item (a message, a page) through a connection of their own is kept in
- * their own Brain, for them alone (core's connection-capture.ts,
- * GRA-1730); everything else agents search live, and the Brain keeps
- * nothing of it. A full copy comes with native sync. These connections
- * don't say which are the person's own, so the rule is said once.
- */
-const ConnectionFeeds = ({ connections }: { connections: Connection[] }) => {
-  const heading = useId();
-  // With no connection there is nothing to say how it feeds the Brain.
-  if (connections.length === 0) {
-    return null;
-  }
-  return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans>How your connections feed the Brain</Trans>
-      </Heading>
-      <Text size="sm" color="muted">
-        <Trans>
-          When an agent reads for you through an account you connected yourself,
-          the Brain keeps what it read for you alone, while that account stays
-          connected: one Gmail message or attachment, one OneNote page, or the
-          answer of a read in another app, the company’s records included.
-          Everything else agents search live when you ask, and the Brain keeps
-          nothing of it.
-        </Trans>
-      </Text>
-      <ItemGroup>
-        {connections.map(({ name, keepsReads, activityGap }, index) => (
-          <Fragment key={name}>
-            {index > 0 ? <ItemSeparator /> : null}
-            <Item size="xs">
-              <ConnectionMark name={name} />
-              <ItemContent>
-                <ItemTitle>{name}</ItemTitle>
-                <ItemDescription>
-                  {keepsReads === true ? (
-                    <Trans>
-                      The Brain may keep, for you alone, some of what an agent
-                      reads for you through this connection, while it stays
-                      connected.
-                    </Trans>
-                  ) : (
-                    <Trans>Searched live, nothing kept.</Trans>
-                  )}
-                </ItemDescription>
-                {activityGap === true ? (
-                  <Text size="sm" color="muted">
-                    <Trans>
-                      A gap: this connection can’t tell Grasp what changed in
-                      it, so Grasp sees only what is done there through Grasp.
-                    </Trans>
-                  </Text>
-                ) : null}
-              </ItemContent>
-            </Item>
-          </Fragment>
-        ))}
-      </ItemGroup>
-    </section>
-  );
-};
-
-/**
  * The shared connections whose kept reads the person may read
  * (GRA-1831): what agents read through a connection an admin shared,
  * kept for the people the admin chose. One row a connection, not one a
@@ -1289,286 +1190,418 @@ const ReadFrom = ({
   );
 };
 
-/** A source's versions, newest first, the one shown marked. */
-const VersionList = ({
+/** Who a source answers for, in a word or two. */
+const useScopeLabel = () => {
+  const { t } = useLingui();
+  return (scope: BrainSourceScope): string => {
+    switch (scope.kind) {
+      case "own": {
+        return t({
+          message: "Only you",
+          context: "a source nobody else may read",
+        });
+      }
+      case "company": {
+        return t({
+          message: "Everyone",
+          context: "a source everyone in the company may read",
+        });
+      }
+      case "team": {
+        const { teamName } = scope;
+        return teamName === null ? t`A deleted team` : t`Team ${teamName}`;
+      }
+      case "synced": {
+        return t({
+          message: "Shared as in its system",
+          context: "a synced file whose readers follow where it lives",
+        });
+      }
+      case "shared": {
+        return t({
+          message: "Shared",
+          context: "a source others may read too",
+        });
+      }
+      default: {
+        return scope satisfies never;
+      }
+    }
+  };
+};
+
+/** What wrote a source, for the mark on its card when its title and system name no format. */
+const originOf: Readonly<Record<BrainSourceProducer, SourceOrigin>> = {
+  upload: "document",
+  chat: "chat",
+  channel: "chat",
+  run: "run",
+  capture: "document",
+  interview: "interview",
+  claim: "foundation",
+  drawing: "foundation",
+  opinion: "foundation",
+  kickoff: "foundation",
+  roster: "directory",
+  connected: "document",
+  sync: "document",
+};
+
+/** Older versions of a source, a page at a time, while core has more: in the inspector. */
+const OlderVersions = ({
   page,
-  shown,
   source,
-  onChoose,
   onMore,
 }: {
   page: BrainSourceVersionPage;
-  shown: number | undefined;
   source: BrainSourceRef;
-  onChoose: (version: number) => void;
   onMore: (page: BrainSourceVersionPage) => void;
 }) => {
   const core = useCore();
   const [more, setMore] = useState<Read<BrainSourceVersionPage>>();
   const { before } = page;
+  if (more?.state !== "refused" && before === null) {
+    return null;
+  }
   return (
     <div {...stylex.props(styles.versions)}>
-      <ItemGroup>
-        {page.versions.map(({ version, addedAt }) => {
-          const added = formatDate(addedAt);
-          return (
-            <Item active={version === shown} asChild key={version} size="xs">
-              {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the version and its date are its words, as the Item's children */}
-              <button
-                aria-pressed={version === shown}
-                onClick={() => {
-                  onChoose(version);
-                }}
-                type="button"
-              >
-                <ItemContent>
-                  <ItemTitle>
-                    <Trans>
-                      Version {version}, added {added}
-                    </Trans>
-                  </ItemTitle>
-                </ItemContent>
-              </button>
-            </Item>
-          );
-        })}
-      </ItemGroup>
-      {more?.state === "refused" || before !== null ? (
-        <div {...stylex.props(styles.versions, styles.cardBody)}>
-          {more?.state === "refused" ? (
-            <ErrorText>{more.message}</ErrorText>
-          ) : null}
-          {before === null ? null : (
-            <Button
-              disabled={more?.state === "loading"}
-              style={styles.start}
-              onClick={() => {
-                setMore({ state: "loading" });
-                void (async () => {
-                  const answer = await readFrom(
-                    core,
-                    async (sources) => await sources.versions(source, before)
-                  );
-                  setMore(answer.state === "refused" ? answer : undefined);
-                  if (answer.state === "ready") {
-                    onMore(answer.data);
-                  }
-                })();
-              }}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              <Trans>Older versions</Trans>
-            </Button>
-          )}
-        </div>
-      ) : null}
+      {more?.state === "refused" ? <ErrorText>{more.message}</ErrorText> : null}
+      {before === null ? null : (
+        <Button
+          disabled={more?.state === "loading"}
+          style={styles.start}
+          onClick={() => {
+            setMore({ state: "loading" });
+            void (async () => {
+              const answer = await readFrom(
+                core,
+                async (sources) => await sources.versions(source, before)
+              );
+              setMore(answer.state === "refused" ? answer : undefined);
+              if (answer.state === "ready") {
+                onMore(answer.data);
+              }
+            })();
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <Trans>Older versions</Trans>
+        </Button>
+      )}
     </div>
   );
 };
 
-/** What the panel says of a source it can't show, under its name: nothing for one it can. */
+/** Whether an upload is written in place: one they may add a version to, at its newest. */
+const writableAt = (
+  upload: BrainUpload | undefined,
+  shown: number | undefined,
+  newest: number | undefined
+): boolean =>
+  upload?.mayAddVersion === true && shown !== undefined && shown === newest;
+
+/**
+ * Why the person can't save a source shown, in one line: one kept in sync
+ * from a connected system (`system`, its name, when known), an older
+ * version of an upload, or an upload they may not add a version to.
+ * Nothing for one they may save, or any other source.
+ */
+const lockedOf = ({
+  connected,
+  system,
+  upload,
+  older,
+}: {
+  connected: boolean;
+  system: string | undefined;
+  upload: BrainUpload | undefined;
+  older: boolean;
+}): ReactNode => {
+  if (connected) {
+    return system === undefined ? (
+      <Trans>
+        This is kept in sync from another app, so it can&apos;t be edited here.
+      </Trans>
+    ) : (
+      <Trans>
+        This is kept in sync from {system}, so it can&apos;t be edited here.
+      </Trans>
+    );
+  }
+  if (upload === undefined) {
+    return undefined;
+  }
+  if (older) {
+    return (
+      <Trans>
+        This is an older version. Open the newest version to edit it.
+      </Trans>
+    );
+  }
+  return upload.mayAddVersion ? undefined : (
+    <Trans>
+      You can read this file, but you can&apos;t save a new version of it.
+    </Trans>
+  );
+};
+
+/** A source's name: as its row says it, else the first line of the version read, else what wrote it. */
+const sourceTitleOf = ({
+  listed,
+  read,
+  untitled,
+  producer,
+}: {
+  listed: BrainSourceListed | undefined;
+  read: BrainSourceText | undefined;
+  untitled: string;
+  producer: string;
+}): string => {
+  if (listed !== undefined && listed.firstLine !== "") {
+    return listed.firstLine;
+  }
+  if (read !== undefined) {
+    return firstLineOf(read.text) || untitled;
+  }
+  return producer;
+};
+
+/** When a version was added: its date, or when it was read from its connection. */
+const AddedLine = ({
+  connectionId,
+  names,
+  read,
+}: {
+  connectionId: string | undefined;
+  names: ReadonlyMap<string, string>;
+  read: BrainSourceText;
+}) =>
+  connectionId === undefined ? (
+    formatDate(read.addedAt)
+  ) : (
+    <ReadFrom connectionId={connectionId} names={names} read={read} />
+  );
+
+/** What the workspace says of a source it can't show, in the canvas's place: nothing for one it can. */
 const aboutOf = (versions: Read<BrainSourceVersionPage>): ReactNode => {
   if (versions.state === "refused") {
     return <ErrorText>{versions.message}</ErrorText>;
   }
   if (versions.state === "ready" && versions.data.versions.length === 0) {
-    return <Trans>You can&apos;t read this source.</Trans>;
+    return (
+      <Text color="muted" size="sm">
+        <Trans>You can&apos;t read this source.</Trans>
+      </Text>
+    );
   }
   return undefined;
 };
 
-/** One section of a source's panel: its words, or what it holds. */
-interface PanelPart {
-  id: string;
-  label: string;
-  text?: ReactNode;
-  content?: ReactNode;
-}
-
-/**
- * A source's panel, as Damsko's inspector-01 lays one out (SidePanel, its
- * head and its sections), with what that block lacks and the reference's
- * had: the head waiting while the source is read, and what the Brain
- * learned from the version after the sections (the registry gap
- * "inspector-01 has no loading state and nothing after its sections").
- */
-const SourceInspector = ({
-  title,
-  description,
-  meta,
-  loading,
-  sections,
-  foot,
-  onClose,
-}: {
-  title: string;
-  description: ReactNode;
-  meta: ReactNode[] | undefined;
-  loading: boolean;
-  sections: readonly PanelPart[];
-  foot: ReactNode;
-  onClose: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <div data-slot="inspector" {...stylex.props(styles.panel)}>
-      <SidePanel aria-label={title}>
-        <SidePanelHeader
-          description={description}
-          loading={loading}
-          meta={meta}
-          onClose={onClose}
-          title={title}
-        />
-        <SidePanelContent>
-          {sections.map((section) => (
-            <SidePanelSection key={section.id} title={section.label}>
-              {section.text === undefined ? (
-                section.content
-              ) : (
-                <SidePanelText aria-label={t`Show the whole text`}>
-                  {section.text}
-                </SidePanelText>
-              )}
-            </SidePanelSection>
-          ))}
-          {foot}
-        </SidePanelContent>
-      </SidePanel>
-    </div>
-  );
-};
-
-/** The version's text for its section, a placeholder while it is read, or why it isn't there. */
-const saidOf = (
-  text: Read<BrainSourceText | null>
-): { text?: ReactNode; content?: ReactNode } => {
+/** The version's text for its page, loading while it is read, or why it isn't there. */
+const saidOf = (text: Read<BrainSourceText | null>): SourceSaid => {
   if (text.state === "refused") {
-    return {
-      content: (
-        <div {...stylex.props(styles.cardBody)}>
-          <ErrorText>{text.message}</ErrorText>
-        </div>
-      ),
-    };
+    return { state: "notice", notice: <ErrorText>{text.message}</ErrorText> };
   }
   if (text.state === "loading") {
-    return {
-      content: (
-        <div {...stylex.props(styles.cardBody)}>
-          <Skeleton />
-        </div>
-      ),
-    };
+    return { state: "loading" };
   }
   return text.data === null
     ? {
-        content: (
-          <div {...stylex.props(styles.cardBody)}>
-            <Text size="sm" color="muted">
-              <Trans>You can&apos;t read this version.</Trans>
-            </Text>
-          </div>
-        ),
+        state: "notice",
+        notice: <Trans>You can&apos;t read this version.</Trans>,
       }
-    : {
-        text: <span {...stylex.props(styles.plain)}>{text.data.text}</span>,
-      };
+    : { state: "text", text: text.data.text };
 };
 
+/** What the person may do to an upload, for the inspector and the tab's "…". */
+interface UploadSection {
+  /** Its actions, for the inspector: none for any other source, or an upload they may not change. */
+  section: ReactNode;
+  /** What core says they may do to it, once read: undefined for any other source. */
+  upload: BrainUpload | undefined;
+  /** Opens Delete's confirmation. */
+  confirmDelete: () => void;
+}
+
 /**
- * What the person may do to an upload, as core says, as the panel's
- * section: none for any other source, or an upload they may not change.
+ * What the person may do to an upload, as core says, for the inspector
+ * and the tab's "…": nothing for any other source.
  */
 const useUploadSection = (
   source: BrainSourceRef,
   {
-    teams,
     onChanged,
     onDeleted,
   }: {
-    teams: Team[];
     onChanged: (source: BrainSourceRef) => void;
     onDeleted: (source: BrainSourceRef) => void;
   }
-): PanelPart[] => {
+): UploadSection => {
   const core = useCore();
-  const producerLabel = useProducerLabel();
   const [upload, setUpload] = useState<Read<BrainUpload | null>>({
     state: "loading",
   });
+  const [confirming, setConfirming] = useState(false);
+  const confirmDelete = () => {
+    setConfirming(true);
+  };
+  // By its producer and id: the address gives the same source anew on
+  // every render, which is no reason to read it again.
+  const { producer, id } = source;
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.uploadOf(source.id)
+        async (sources) => await sources.uploadOf(id)
       );
       if (!left) {
         setUpload(answer);
       }
     };
-    if (source.producer === "upload") {
+    if (producer === "upload") {
       void read();
     }
     return () => {
       left = true;
     };
-  }, [core, source]);
+  }, [core, producer, id]);
   if (upload.state === "refused") {
-    return [
-      {
-        id: "upload",
-        label: producerLabel("upload"),
-        content: (
-          <div {...stylex.props(styles.cardBody)}>
-            <ErrorText>{upload.message}</ErrorText>
-          </div>
-        ),
-      },
-    ];
+    return {
+      section: <ErrorText>{upload.message}</ErrorText>,
+      upload: undefined,
+      confirmDelete,
+    };
   }
   if (upload.state === "loading" || upload.data === null) {
-    return [];
+    return { section: undefined, upload: undefined, confirmDelete };
   }
-  return [
-    {
-      id: "upload",
-      label: producerLabel("upload"),
-      content: (
-        <UploadActions
-          onChanged={onChanged}
-          onDeleted={onDeleted}
-          source={source}
-          teams={teams}
-          upload={upload.data}
-        />
-      ),
+  return {
+    section: (
+      <UploadActions
+        confirming={confirming}
+        onChanged={onChanged}
+        onConfirmingChange={setConfirming}
+        onDeleted={onDeleted}
+        source={source}
+        upload={upload.data}
+      />
+    ),
+    upload: upload.data,
+    confirmDelete,
+  };
+};
+
+/**
+ * The tab's "…" of a source open: its link, and what core says may be
+ * done to an upload, each in the inspector (`showDetails`) where it is done.
+ */
+const useSourceMenu = (
+  uploads: UploadSection,
+  showDetails: () => void
+): DropdownMenuMoreItem[] => {
+  const { t } = useLingui();
+  const { upload, confirmDelete } = uploads;
+  const copy: DropdownMenuMoreItem = {
+    label: t`Copy link`,
+    icon: LinkIcon,
+    onSelect: () => {
+      void navigator.clipboard.writeText(window.location.href);
     },
+  };
+  if (upload === undefined) {
+    return [copy];
+  }
+  const { mayAddVersion, deletes } = upload;
+  return [
+    copy,
+    ...(mayAddVersion
+      ? [
+          {
+            label: t`Replace file…`,
+            icon: UploadIcon,
+            onSelect: showDetails,
+          },
+        ]
+      : []),
+    ...(deletes === null
+      ? []
+      : [
+          {
+            label: deletes === "erase" ? t`Delete for good…` : t`Delete…`,
+            icon: TrashIcon,
+            variant: "destructive" as const,
+            onSelect: () => {
+              showDetails();
+              confirmDelete();
+            },
+          },
+        ]),
   ];
 };
 
 /**
- * One source, in an inspector: its first line, its versions the person may
- * read, the text of the one in hand, and what they may do to an upload.
+ * Whom a source answers for (as core says of an upload, else as its row
+ * does), and Share's words for it: that, and what it means.
+ */
+const useSourceAccess = (
+  upload: BrainUpload | undefined,
+  listed: BrainSourceListed | undefined,
+  teams: Team[]
+) => {
+  const scopeLabel = useScopeLabel();
+  const accessWords = useAccessWords();
+  if (upload !== undefined) {
+    const scope = <ReadersLine readers={upload.readers} teams={teams} />;
+    return {
+      scope,
+      access: { audience: scope, explanation: accessWords(upload.readers) },
+    };
+  }
+  if (listed === undefined) {
+    return { scope: undefined, access: undefined };
+  }
+  const scope = scopeLabel(listed.scope);
+  return {
+    scope,
+    access: { audience: scope, explanation: accessWords(listed.scope) },
+  };
+};
+
+/**
+ * One source, in the Artifact workspace: its first line, its versions the
+ * person may read, the text of the one in hand, what the Brain learned
+ * from it, and what they may do to an upload.
  */
 const SourcePanel = ({
   source,
   version: asked,
+  listed,
   teams,
   connectedNames,
+  onChoose,
   onChanged,
   onDeleted,
   onClose,
+  newMenu,
 }: {
   source: BrainSourceRef;
-  /** The version to show first: the newest they may read when left out. */
+  /** `+` in its bar: the new files the page offers. */
+  newMenu: readonly DropdownMenuMoreItem[];
+  /** The version to show: the newest they may read when left out. */
   version: number | undefined;
+  /** A version was picked in its list. */
+  onChoose: (version: number) => void;
   teams: Team[];
   /** The names of the shared connections whose kept reads they may read, by ID. */
   connectedNames: ReadonlyMap<string, string>;
+  /**
+   * Its row on the shelf, when listed: its title until its text is read,
+   * and who else it answers for.
+   */
+  listed: BrainSourceListed | undefined;
   /** A new version of it was added. */
   onChanged: (source: BrainSourceRef) => void;
   /** It was deleted. */
@@ -1578,18 +1611,21 @@ const SourcePanel = ({
   const { t } = useLingui();
   const core = useCore();
   const producerLabel = useProducerLabel();
+  // Read by its producer and id: the address gives the same source anew
+  // on every render, which is no reason to read it again.
+  const { producer, id } = source;
   const [versions, setVersions] = useState<Read<BrainSourceVersionPage>>({
     state: "loading",
   });
-  const [chosen, setChosen] = useState(asked);
   // Each read is kept with the version it is of, so a version picked
   // after it shows as loading, never under the text of the one before.
   const [readOf, setReadOf] = useState<{
     version: number;
     answer: Read<BrainSourceText | null>;
   }>();
-  const uploadSection = useUploadSection(source, {
-    teams,
+  // The inspector, closed until asked for from the "…".
+  const [details, setDetails] = useState(false);
+  const uploads = useUploadSection(source, {
     onChanged,
     onDeleted,
   });
@@ -1598,7 +1634,7 @@ const SourcePanel = ({
     const read = async (): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.versions(source)
+        async (sources) => await sources.versions({ producer, id })
       );
       if (!left) {
         setVersions(answer);
@@ -1608,16 +1644,16 @@ const SourcePanel = ({
     return () => {
       left = true;
     };
-  }, [core, source]);
+  }, [core, producer, id]);
   const newest =
     versions.state === "ready" ? versions.data.versions[0]?.version : undefined;
-  const shown = chosen ?? newest;
+  const shown = asked ?? newest;
   useEffect(() => {
     let left = false;
     const read = async (version: number): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.read(source, version)
+        async (sources) => await sources.read({ producer, id }, version)
       );
       if (!left) {
         setReadOf({ version, answer });
@@ -1629,7 +1665,7 @@ const SourcePanel = ({
     return () => {
       left = true;
     };
-  }, [core, source, shown]);
+  }, [core, producer, id, shown]);
 
   const text: Read<BrainSourceText | null> =
     readOf !== undefined && readOf.version === shown
@@ -1637,99 +1673,152 @@ const SourcePanel = ({
       : { state: "loading" };
   const read =
     text.state === "ready" && text.data !== null ? text.data : undefined;
-  const version = read?.version;
   const connectionId = connectionOfSource(source);
-  const said = saidOf(text);
-  const sections: PanelPart[] = [];
-  if (shown !== undefined) {
-    sections.push({
-      id: "text",
-      label: t({ message: "Text", context: "a version of a source's text" }),
-      ...said,
-    });
-  }
-  if (versions.state === "ready" && versions.data.versions.length > 0) {
-    sections.push({
-      id: "versions",
-      label: t`Versions`,
-      content: (
-        <VersionList
-          onChoose={setChosen}
-          page={versions.data}
-          shown={shown}
-          source={source}
-          onMore={(page) => {
-            setVersions({
-              state: "ready",
-              data: {
-                versions: [...versions.data.versions, ...page.versions],
-                before: page.before,
-              },
-            });
-          }}
-        />
-      ),
-    });
-  }
-  // A source whose versions core refused shows only why.
-  if (versions.state !== "refused") {
-    sections.push(...uploadSection);
-  }
-  const title =
-    read === undefined
-      ? producerLabel(source.producer)
-      : firstLineOf(read.text) || t`No first line`;
+  const listedVersions =
+    versions.state === "ready" ? versions.data.versions : [];
+  // Its name as its card says it, so the tab names the file opened (its
+  // format with it); else the first line of the version read.
+  const title = sourceTitleOf({
+    listed,
+    read,
+    untitled: t`No first line`,
+    producer: producerLabel(source.producer),
+  });
+  const system =
+    connectionId === undefined ? undefined : connectedNames.get(connectionId);
+  const format = sourceFormat({
+    title,
+    system,
+    origin: originOf[source.producer],
+  });
+  const added =
+    read === undefined ? undefined : (
+      <AddedLine
+        connectionId={connectionId}
+        names={connectedNames}
+        read={read}
+      />
+    );
+  const menu = useSourceMenu(uploads, () => {
+    setDetails(true);
+  });
+  const { scope, access } = useSourceAccess(uploads.upload, listed, teams);
+  const writable = writableAt(uploads.upload, shown, newest);
+  const locked = lockedOf({
+    connected: connectionId !== undefined,
+    system,
+    upload: uploads.upload,
+    older: shown !== newest,
+  });
+  const save = async (heading: string, body: string): Promise<boolean> => {
+    const saved = answered(
+      await changeIn(
+        core,
+        async (sources) =>
+          await sources.uploadVersion(
+            source.id,
+            documentFileOf(heading, body, stemOf(title)),
+            crypto.randomUUID()
+          )
+      )
+    );
+    if (saved) {
+      toast.success(t`Saved as a new version`);
+      onChanged(source);
+    }
+    return saved;
+  };
+  // A file as edited in its viewer (a spreadsheet), saved as its next version.
+  const saveFile = async (file: File): Promise<boolean> => {
+    const saved = answered(
+      await changeIn(
+        core,
+        async (sources) =>
+          await sources.uploadVersion(
+            source.id,
+            await fileOf(file),
+            crypto.randomUUID()
+          )
+      )
+    );
+    if (saved) {
+      toast.success(t`Saved as a new version`);
+      onChanged(source);
+    }
+    return saved;
+  };
   return (
-    <SourceInspector
-      description={aboutOf(versions)}
+    <SourceArtifact
+      access={access}
+      added={added}
+      details={details}
+      // A version picked starts afresh: its own text, nothing typed over it.
+      key={shown}
       foot={
+        // A source whose versions core refused shows only why.
+        versions.state === "refused" ? undefined : (
+          <>
+            {versions.state === "ready" ? (
+              <OlderVersions
+                onMore={(page) => {
+                  setVersions({
+                    state: "ready",
+                    data: {
+                      versions: [...versions.data.versions, ...page.versions],
+                      before: page.before,
+                    },
+                  });
+                }}
+                page={versions.data}
+                source={source}
+              />
+            ) : null}
+            {uploads.section}
+          </>
+        )
+      }
+      format={format}
+      locked={locked}
+      learned={
         read === undefined ? undefined : (
           <LearnedSection
             key={`${keyOf(source)}#${read.version}`}
-            source={source}
+            // As core read it: the same while it is shown.
+            source={read.source}
             version={read.version}
           />
         )
       }
-      loading={
-        versions.state === "loading" ||
-        (shown !== undefined && text.state === "loading")
-      }
-      meta={
-        read === undefined
-          ? undefined
-          : [
-              t`Version ${version}`,
-              ...(connectionId === undefined
-                ? []
-                : [
-                    <ReadFrom
-                      connectionId={connectionId}
-                      key="read"
-                      names={connectedNames}
-                      read={read}
-                    />,
-                  ]),
-            ]
-      }
+      menu={menu}
+      newMenu={newMenu}
+      onChoose={onChoose}
       onClose={onClose}
-      sections={sections}
+      onDetailsChange={setDetails}
+      originalFile={read?.originalFile}
+      producer={producerLabel(source.producer)}
+      said={shown === undefined ? { state: "loading" } : saidOf(text)}
+      {...(writable ? { save, saveFile } : {})}
+      scope={scope}
+      shown={shown}
+      tab={{ id: `source:${keyOf(source)}`, kind: "source" }}
       title={title}
+      unavailable={aboutOf(versions)}
+      upload={source.producer === "upload"}
+      versions={listedVersions}
     />
   );
 };
 
 /**
- * For an admin: the uploads shared with a team or everyone, newest first,
- * each by its file's name, who may read it, who uploaded it and when, and
- * when its uploader removed it, never its text, with Erase for good: a
- * shared upload only an admin erases, also one of a team they aren't in,
- * or one removed.
+ * For an admin, in a dialog opened from the page's "…": the uploads shared
+ * with a team or everyone, newest first, each by its file's name, who may
+ * read it, who uploaded it and when, and when its uploader removed it,
+ * never its text, with Erase for good: a shared upload only an admin
+ * erases, also one of a team they aren't in, or one removed.
  */
 const SharedUploads = ({ onErased }: { onErased: () => void }) => {
   const { t } = useLingui();
   const core = useCore();
-  const heading = useId();
   const [listed, setListed] = useState<Read<BrainSharedUploadPage>>({
     state: "loading",
   });
@@ -1753,15 +1842,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
   }, [core]);
   const busy = acting?.state === "loading";
   return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans>Shared uploads</Trans>
-      </Heading>
-      <Text size="sm" color="muted">
-        <Trans>
-          Uploads shared with a team or everyone, which only an admin can erase.
-        </Trans>
-      </Text>
+    <>
       {listed.state === "refused" ? (
         <ErrorText>{listed.message}</ErrorText>
       ) : null}
@@ -1774,9 +1855,6 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
         <ItemGroup>
           {listed.data.uploads.map((upload, index) => {
             const { uploaderName, teamName, readers } = upload;
-            // Named only for an admin who may read it; else told apart by
-            // its team, uploader and the day it was uploaded.
-            const { name } = upload;
             const uploaded = formatDate(upload.uploadedAt);
             const removed =
               upload.removedAt === null ? null : formatDate(upload.removedAt);
@@ -1785,12 +1863,19 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
               readBy =
                 teamName === null ? t`A deleted team` : t`Team ${teamName}`;
             }
+            // Named only for an admin who may read it; else told apart by
+            // its team, uploader and the day it was uploaded.
+            const { name } = upload;
+            let shown = name ?? t`An upload`;
+            if (name === null && readers.kind === "team") {
+              shown = t`Team upload`;
+            }
             return (
               <Fragment key={upload.source.id}>
                 {index > 0 ? <ItemSeparator /> : null}
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle>{name ?? t`An upload`}</ItemTitle>
+                    <ItemTitle>{shown}</ItemTitle>
                     <ItemDescription>
                       <span {...stylex.props(styles.facts)}>
                         <Badge size="sm" variant="outline">
@@ -1798,7 +1883,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                         </Badge>
                         <span>
                           <Trans>
-                            Uploaded by {uploaderName}, {uploaded}
+                            Uploaded by {uploaderName} · {uploaded}
                           </Trans>
                         </span>
                         {removed === null ? null : (
@@ -1822,14 +1907,13 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                           size="sm"
                           variant="ghost"
                         >
-                          {t`Erase for good`}
+                          <Icon icon={TrashIcon} />
+                          {t({ message: "Erase", context: "an upload" })}
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>
-                            {t`Erase this upload for good?`}
-                          </AlertDialogTitle>
+                          <AlertDialogTitle>{t`Erase this upload for good?`}</AlertDialogTitle>
                           <AlertDialogDescription>
                             {t`Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used.`}
                           </AlertDialogDescription>
@@ -1849,6 +1933,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                                     );
                                   }
                                 );
+                                evictBinaryPrefix(upload.source.id);
                                 // Not found: read the lists again, which show what
                                 // is there (or that they may no longer list it).
                                 if (
@@ -1909,76 +1994,469 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
           <Trans>Show more</Trans>
         </Button>
       ) : null}
+    </>
+  );
+};
+
+/**
+ * The page's "…", for an admin: Manage shared uploads, in a dialog that
+ * reads them afresh each time it opens.
+ */
+const SourcesMore = ({
+  listing,
+  onErased,
+}: {
+  /** How often the sources changed: the shared uploads read again on each. */
+  listing: number;
+  onErased: () => void;
+}) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DropdownMenuMore
+        aria-label={t`More, sources`}
+        items={[
+          {
+            label: t`Manage shared uploads…`,
+            onSelect: () => {
+              setOpen(true);
+            },
+          },
+        ]}
+      />
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              <Trans>Shared uploads</Trans>
+            </DialogTitle>
+            <DialogDescription>
+              <Trans>
+                Only an admin can erase an upload shared with a team or
+                everyone.
+              </Trans>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <SharedUploads
+              // Read again from the start whenever the sources are (an
+              // upload, a new version, a delete), as the shelf is.
+              key={`shared-${listing}`}
+              onErased={onErased}
+            />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+/** The producers that wrote the company's foundation in onboarding, whose mark never names them. */
+const foundationProducers: ReadonlySet<BrainSourceProducer> = new Set([
+  "claim",
+  "drawing",
+  "opinion",
+  "kickoff",
+  "roster",
+]);
+
+/** The connected systems a shelf's cards name: each one's name, and those whose sync needs attention. */
+interface Channels {
+  names: ReadonlyMap<string, string>;
+  attention: ReadonlySet<string>;
+}
+
+/**
+ * One source of a shelf as a card: its kind and channel, first line, what
+ * added it, when it was last read, its versions, when it was added and who
+ * else it answers for; amber, with how it stands, when the connection it is
+ * synced from needs attention.
+ */
+const ShelfCard = ({
+  listed,
+  scoped,
+  channels,
+  onOpen,
+}: {
+  listed: BrainSourceListed;
+  /** Whether to say who else it answers for. */
+  scoped: boolean;
+  channels: Channels;
+  onOpen: () => void;
+}) => {
+  const { t } = useLingui();
+  const producerLabel = useProducerLabel();
+  const scopeLabel = useScopeLabel();
+  const { source, scope, versions } = listed;
+  const lastRead =
+    listed.readAt === undefined ? undefined : formatDate(listed.readAt);
+  const connectionId =
+    scope.kind === "synced" ? scope.connectionId : connectionOfSource(source);
+  const channel =
+    connectionId === undefined ? undefined : channels.names.get(connectionId);
+  // Where it came from, by name, on its sheet: the connected system it
+  // came through, or what wrote the company's foundation (whose mark is
+  // one for all of it). A file's or a chat's own mark says it already.
+  const origin =
+    channel ??
+    (foundationProducers.has(source.producer)
+      ? producerLabel(source.producer)
+      : undefined);
+  const title = listed.firstLine === "" ? t`No first line` : listed.firstLine;
+  const attention =
+    scope.kind === "synced" && channels.attention.has(scope.connectionId)
+      ? t({
+          message: "Needs attention",
+          context: "a connection whose sync stopped",
+        })
+      : undefined;
+  const open = () => {
+    onOpen();
+  };
+  const format = sourceFormat({
+    title,
+    system: channel,
+    origin: originOf[source.producer],
+  });
+  // The viewer of its kind of file, loaded as the card is come to.
+  const viewerKind = viewerKindOfFormat(format.id);
+  return (
+    <SourceCard
+      actions={[
+        { label: t({ message: "Open", context: "a source" }), onSelect: open },
+        ...(versions > 1 ? [{ label: t`View versions`, onSelect: open }] : []),
+      ]}
+      attention={attention}
+      format={format}
+      id={keyOf(source)}
+      lines={[
+        ...(origin === undefined ? [] : [origin]),
+        ...(lastRead === undefined ? [] : [t`Last read ${lastRead}`]),
+        ...(versions > 1
+          ? [t`${plural(versions, { one: "# version", other: "# versions" })}`]
+          : []),
+      ]}
+      meta={[formatDate(listed.addedAt), scoped ? scopeLabel(scope) : undefined]
+        .filter(given)
+        .join(" · ")}
+      onPreload={
+        viewerKind === undefined
+          ? undefined
+          : () => {
+              preloadViewer(viewerKind);
+            }
+      }
+      open={{ onOpen: open }}
+      personal={scope.kind === "own"}
+      title={title}
+    />
+  );
+};
+
+/** How a connection's sync stands, in plain words, and what to do when it stopped. */
+const SyncLine = ({ sync }: { sync: BrainSyncStatus }) => {
+  const { attention, items, state, syncedAt } = sync;
+  if (attention === "reconnect") {
+    return (
+      <Trans>
+        Grasp can’t read this connection any more. Connect it again to pick up
+        where it stopped.
+      </Trans>
+    );
+  }
+  if (attention === "service_off") {
+    return (
+      <Trans>
+        This service isn’t switched on for Grasp yet, so nothing new is read.
+        Contact Grasp support.
+      </Trans>
+    );
+  }
+  if (attention === "org_blocked") {
+    return (
+      <Trans>
+        Your company’s settings for this service don’t allow Grasp to read it.
+        Ask whoever manages it at your company to allow Grasp.
+      </Trans>
+    );
+  }
+  if (state === "listing") {
+    return (
+      <Plural
+        one="Reading it for the first time: # item so far"
+        other="Reading it for the first time: # items so far"
+        value={items}
+      />
+    );
+  }
+  if (syncedAt === null) {
+    return <Trans>Waiting for its first read.</Trans>;
+  }
+  const synced = formatDate(syncedAt);
+  return (
+    <span {...stylex.props(styles.facts)}>
+      <span>
+        <Trans>Synced {synced}</Trans>
+      </span>
+      <span>
+        <Plural one="# item" other="# items" value={items} />
+      </span>
+    </span>
+  );
+};
+
+/**
+ * The connected systems the Brain syncs that a shelf holds, each with how
+ * its sync stands: all of them on All, the person's own on Only you, the
+ * shared ones on Company. None on Teams: a shared connection's files are
+ * read by whoever may read them where they live, not by a team of Grasp's.
+ */
+const SyncChannels = ({
+  shelf,
+  syncs,
+}: {
+  shelf: Shelf;
+  syncs: BrainSyncStatus[] | null;
+}) => {
+  const { t } = useLingui();
+  const heading = useId();
+  if (shelf === "teams") {
+    return null;
+  }
+  if (syncs === null) {
+    return (
+      <ErrorText>
+        {t`Couldn’t read how your connections sync. Reload the page to try again.`}
+      </ErrorText>
+    );
+  }
+  const shown = syncs.filter(
+    ({ own }) => shelf === "all" || (shelf === "own") === own
+  );
+  if (shown.length === 0) {
+    return null;
+  }
+  const title = {
+    all: t`Connected systems`,
+    company: t`Shared connections`,
+    own: t`Your connections`,
+  }[shelf];
+  return (
+    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
+      <Heading id={heading} level={2} size="2xs">
+        {title}
+      </Heading>
+      <ItemGroup>
+        {shown.map((sync, index) => (
+          <Fragment key={sync.connectionId}>
+            {index > 0 ? <ItemSeparator /> : null}
+            <Item size="xs">
+              <ConnectionMark name={sync.name} />
+              <ItemContent>
+                <ItemTitle>
+                  {sync.account === null
+                    ? sync.name
+                    : `${sync.name} (${sync.account})`}
+                </ItemTitle>
+                <ItemDescription>
+                  <SyncLine sync={sync} />
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                {sync.attention === null ? null : (
+                  <Badge size="sm" variant="warning">
+                    <Trans context="a connection whose sync stopped">
+                      Needs attention
+                    </Trans>
+                  </Badge>
+                )}
+                {sync.attention === "reconnect" ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/connectors">
+                      <Trans>Connect again</Trans>
+                    </Link>
+                  </Button>
+                ) : null}
+                {shelf === "all" && sync.own ? (
+                  <Badge size="sm" variant="outline">
+                    {t({
+                      message: "Only you",
+                      context: "a source nobody else may read",
+                    })}
+                  </Badge>
+                ) : null}
+              </ItemActions>
+            </Item>
+          </Fragment>
+        ))}
+      </ItemGroup>
     </section>
   );
 };
 
-/** The Brain's sources page: Upload in its head, search, then every source, newest first; the connections and the person's own export last. */
-export const SourcesPage = ({
-  sources,
-  connections,
-  teams,
-  admin,
-}: {
-  /** The Brain's own sources, as `brain.read` gave them. */
-  sources: BrainSource[];
-  /** The person's connections, each one they have connected. */
-  connections: Connection[];
-  /** The teams the person is in, whom they may upload for. */
-  teams: Team[];
-  /** Whether they are an admin, who erases shared uploads. */
-  admin: boolean;
-}) => {
-  const { t } = useLingui();
+/** What a shelf holds, in a sentence under the tabs. */
+const ShelfLede = ({ shelf }: { shelf: Shelf }) => {
+  const lede = {
+    all: (
+      <Trans>
+        Everything the Brain may answer with for you, each marked with who else
+        it answers for.
+      </Trans>
+    ),
+    company: (
+      <Trans>
+        The Brain answers with these for everyone in the company. A file synced
+        from a shared connection is read by whoever may read it where it lives.
+      </Trans>
+    ),
+    teams: (
+      <Trans>
+        The Brain answers with these only for a team’s members. You see the
+        teams you’re in.
+      </Trans>
+    ),
+    own: <Trans>Only you. Nobody else sees these, admins included.</Trans>,
+  }[shelf];
+  return (
+    <Text color="muted" size="sm">
+      {lede}
+    </Text>
+  );
+};
+
+/** A shelf with nothing on it: what it would hold, and how to put something there. */
+const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
+  const words = {
+    all: {
+      title: <Trans>Nothing in the Brain you may read yet</Trans>,
+      description: (
+        <Trans>
+          Upload a file or connect a system, and what the Brain learns from it
+          shows here.
+        </Trans>
+      ),
+    },
+    company: {
+      title: <Trans>Nothing is shared with everyone yet</Trans>,
+      description: (
+        <Trans>
+          Upload a file for everyone, or ask an admin to share a connection with
+          the company.
+        </Trans>
+      ),
+    },
+    teams: {
+      title: <Trans>Nothing is shared with your teams yet</Trans>,
+      description: (
+        <Trans>
+          Upload a file for a team you’re in, and the Brain answers with it for
+          its members.
+        </Trans>
+      ),
+    },
+    own: {
+      title: <Trans>Nothing only you may read yet</Trans>,
+      description: (
+        <Trans>
+          Upload a file just for you, or connect an account of your own.
+        </Trans>
+      ),
+    },
+  }[shelf];
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle level={2}>{words.title}</EmptyTitle>
+        <EmptyDescription>{words.description}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+};
+
+/** A read of a shelf's list, with the shelf and the listing it is of. */
+interface ShelfRead {
+  key: string;
+  read: Read<BrainSourcePage>;
+}
+
+/**
+ * A shelf's sources as core lists them for it (`shelfFilter`), read from
+ * the start for each shelf and each `listing`, and its next page on
+ * asking: a page that answers once the shelf was read again (an upload,
+ * a delete, another shelf) belongs to the list before it, and is dropped.
+ */
+const useShelf = (shelf: Shelf, listing: number) => {
   const core = useCore();
-  const producerLabel = useProducerLabel();
-  const kindHeading = useKindHeading();
-  const listHeading = useId();
-  // Each opening counts, so opening a source again (a search result
-  // citing a version, after another was picked in its panel) starts its
-  // panel afresh at what was asked.
-  const [opened, setOpened] = useState<{
-    source: BrainSourceRef;
-    version?: number;
-    opening: number;
-  }>();
-  // Each change to the sources counts, so the shared uploads read them again.
-  const [listing, setListing] = useState(0);
-  const [listed, setListed] = useState<Read<BrainSourcePage>>({
-    state: "loading",
-  });
-  const [more, setMore] = useState<Read<BrainSourcePage>>();
-  // The list's reads, counted, so only the latest one's answer is shown.
-  const reads = useRef(0);
+  const shelfKey = `${shelf}#${listing}`;
+  const [listed, setListed] = useState<ShelfRead>();
+  const [more, setMore] = useState<ShelfRead>();
   useEffect(() => {
     let left = false;
-    const mine = reads.current;
+    const key = `${shelf}#${listing}`;
+    const asked = shelfFilter[shelf];
     const read = async (): Promise<void> => {
-      const answer = await readFrom(core, async (kept) => await kept.list());
-      // A read again from the start since (a change) answers in its place.
-      if (!left && mine === reads.current) {
-        setListed(answer);
+      const answer = await readFrom(core, async (kept) =>
+        asked === undefined ? await kept.list() : await kept.list(null, asked)
+      );
+      if (!left) {
+        setListed({ key, read: answer });
       }
     };
     void read();
     return () => {
       left = true;
     };
-  }, [core]);
-  // After a change to the sources, the list and the shared uploads read
-  // them again from the start.
-  const relist = () => {
-    setListing((before) => before + 1);
-    reads.current += 1;
-    const mine = reads.current;
+  }, [core, shelf, listing]);
+  const current: Read<BrainSourcePage> =
+    listed?.key === shelfKey ? listed.read : { state: "loading" };
+  const loadMore = (next: BrainSourcesAfter) => {
+    const key = shelfKey;
+    const filter = shelfFilter[shelf];
+    setMore({ key, read: { state: "loading" } });
     void (async () => {
-      const answer = await readFrom(core, async (kept) => await kept.list());
-      if (mine === reads.current) {
-        setListed(answer);
-        setMore(undefined);
+      const answer = await readFrom(core, async (read) =>
+        filter === undefined
+          ? await read.list(next)
+          : await read.list(next, filter)
+      );
+      setMore((before) =>
+        before?.key === key && answer.state === "refused"
+          ? { key, read: answer }
+          : undefined
+      );
+      if (answer.state !== "ready") {
+        return;
       }
+      setListed((before) =>
+        before?.key === key && before.read.state === "ready"
+          ? {
+              key,
+              read: {
+                state: "ready",
+                data: {
+                  sources: [
+                    ...before.read.data.sources,
+                    ...answer.data.sources,
+                  ],
+                  next: answer.data.next,
+                },
+              },
+            }
+          : before
+      );
     })();
   };
+  return {
+    current,
+    more: more?.key === shelfKey ? more.read : undefined,
+    loadMore,
+  };
+};
+
+/** The shared connections whose kept reads the person may read, read once. */
+const useConnected = (): Read<BrainConnectedSource[]> => {
+  const core = useCore();
   const [connected, setConnected] = useState<Read<BrainConnectedSource[]>>({
     state: "loading",
   });
@@ -1998,266 +2476,610 @@ export const SourcesPage = ({
       left = true;
     };
   }, [core]);
-  const connectedList = connected.state === "ready" ? connected.data : [];
-  const connectedNames = new Map(
-    connectedList.map(({ connectionId, name }) => [connectionId, name])
+  return connected;
+};
+
+/** What wrote each kind of the Brain's own sources, for the mark on its card. */
+const ownOrigin: Readonly<Record<BrainSource["kind"], SourceOrigin>> = {
+  interview: "interview",
+  chat: "chat",
+  document: "document",
+  import: "directory",
+  runLog: "run",
+};
+
+/** One of the Brain's own sources as a card, which opens its own page. */
+const OwnSourceCard = ({ source }: { source: BrainSource }) => {
+  const { t } = useLingui();
+  const origin = [source.who, source.how].filter(given).join(" · ");
+  return (
+    <SourceCard
+      actions={[
+        {
+          label: t({ message: "Open", context: "a source" }),
+          // Its own page, in this tab, at its own address.
+          render: <Link params={{ noteId: source.id }} to="/brain/$noteId" />,
+        },
+      ]}
+      format={sourceFormat({
+        title: source.title,
+        origin: ownOrigin[source.kind],
+      })}
+      id={`note:${source.id}`}
+      lines={origin === "" ? [] : [origin]}
+      meta={formatDay(source.date)}
+      open={{ noteId: source.id }}
+      title={source.title}
+    />
   );
-  const open = (source: BrainSourceRef, version?: number) => {
-    const opening = (opened?.opening ?? 0) + 1;
-    setOpened(
-      version === undefined ? { source, opening } : { source, version, opening }
-    );
+};
+
+/** On Teams, the person's teams to narrow it to one: none for a person in one team or none. */
+const TeamPicker = ({
+  teams,
+  team,
+  onTeam,
+}: {
+  teams: Team[];
+  team: string | undefined;
+  onTeam: (team: string | undefined) => void;
+}) => {
+  const { t } = useLingui();
+  if (teams.length < 2) {
+    return null;
+  }
+  return (
+    <ToggleGroup
+      aria-label={t`Team`}
+      onValueChange={([value]) => {
+        // Pressing the team picked again keeps it.
+        if (value !== undefined) {
+          onTeam(value === "all" ? undefined : value);
+        }
+      }}
+      size="sm"
+      value={[team ?? "all"]}
+    >
+      <ToggleGroupItem value="all">
+        <Trans>All teams</Trans>
+      </ToggleGroupItem>
+      {teams.map(({ id, name }) => (
+        <ToggleGroupItem key={id} value={id}>
+          {name}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+};
+
+/** On Company, what agents read through the shared connections the person may read, or why not. */
+const CompanyReads = ({
+  connected,
+}: {
+  connected: Read<BrainConnectedSource[]>;
+}) => {
+  if (connected.state === "refused") {
+    return <ErrorText>{connected.message}</ErrorText>;
+  }
+  return (
+    <SharedConnectionReads
+      connected={connected.state === "ready" ? connected.data : []}
+    />
+  );
+};
+
+/** A shelf's rows, newest first, and its Show more while core has more. */
+const ShelfList = ({
+  rows,
+  next,
+  more,
+  onMore,
+}: {
+  rows: readonly { key: string; row: ReactNode }[];
+  next: BrainSourcesAfter | null;
+  more: Read<BrainSourcePage> | undefined;
+  onMore: (next: BrainSourcesAfter) => void;
+}) => {
+  const heading = useId();
+  return (
+    <div {...stylex.props(styles.listed)}>
+      {rows.length === 0 ? null : (
+        <section aria-labelledby={heading} {...stylex.props(styles.section)}>
+          <Heading id={heading} level={2} size="2xs">
+            <Trans>Sources you may read</Trans>
+          </Heading>
+          <SourceCardGrid
+            cards={rows.map(({ key, row }) => ({ key, card: row }))}
+          />
+        </section>
+      )}
+      {more?.state === "refused" ? <ErrorText>{more.message}</ErrorText> : null}
+      {next === null ? null : (
+        <Button
+          disabled={more?.state === "loading"}
+          style={styles.start}
+          onClick={() => {
+            onMore(next);
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <Trans>Show more</Trans>
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** The shelves, as the tabs name them. */
+const ShelfTabs = () => {
+  const { t } = useLingui();
+  return (
+    <TabsList aria-label={t`Who the Brain answers for`} variant="line">
+      <TabsTrigger value="all">
+        <Trans context="every source the person may read">All</Trans>
+      </TabsTrigger>
+      <TabsTrigger value="company">
+        <Trans context="sources everyone in the company may read">
+          Company
+        </Trans>
+      </TabsTrigger>
+      <TabsTrigger value="teams">
+        <Trans context="sources a team of the person's may read">Teams</Trans>
+      </TabsTrigger>
+      <TabsTrigger value="own">
+        {t({ message: "Only you", context: "a source nobody else may read" })}
+      </TabsTrigger>
+    </TabsList>
+  );
+};
+
+/** Whether a row on `shelf` says who else its source answers for: where the shelf holds more than one kind of reader. */
+const scopedOn = (
+  shelf: Shelf,
+  team: string | undefined,
+  scope: BrainSourceScope
+): boolean =>
+  shelf === "all" ||
+  (shelf === "teams" && team === undefined) ||
+  scope.kind === "synced";
+
+/** The page's head: New document, Import files, and for an admin the page's "…". */
+const SourcesActions = ({
+  admin,
+  listing,
+  teams,
+  importing,
+  onImportingChange,
+  onNewDocument,
+  onUploaded,
+  onErased,
+}: {
+  admin: boolean;
+  listing: number;
+  teams: Team[];
+  importing: Importing;
+  onImportingChange: (importing: Importing) => void;
+  onNewDocument: () => void;
+  onUploaded: (source: BrainSourceRef, done: boolean) => void;
+  onErased: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <>
+      <Button onClick={onNewDocument} variant="outline">
+        <Icon icon={PlusIcon} />
+        {t`New document`}
+      </Button>
+      <UploadDialog
+        importing={importing}
+        onImportingChange={onImportingChange}
+        onUploaded={onUploaded}
+        teams={teams}
+      />
+      {admin ? <SourcesMore listing={listing} onErased={onErased} /> : null}
+    </>
+  );
+};
+
+/** Whether a drag carries files from outside the page. */
+const carriesFiles = (event: DragEvent): boolean =>
+  event.dataTransfer?.types.includes("Files") === true;
+
+/**
+ * Files dragged over an area and dropped there: whether they are over it
+ * now, the handlers to spread on it, and `onFiles` with those dropped.
+ */
+const useFileDrop = (onFiles: (files: File[]) => void) => {
+  const [over, setOver] = useState(false);
+  const holding = (event: ReactDragEvent<HTMLElement>) => {
+    if (!carriesFiles(event.nativeEvent)) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setOver(true);
   };
-  // What an action on `source` changed, once it finished: read from the
-  // state as it is then, as the person may have opened another source
-  // meanwhile, which stays open.
+  return {
+    over,
+    handlers: {
+      onDragEnter: holding,
+      onDragOver: holding,
+      onDragLeave: (event: ReactDragEvent<HTMLElement>) => {
+        // Only leaving the area itself, not moving between its parts.
+        if (!(
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )) {
+          setOver(false);
+        }
+      },
+      onDrop: (event: ReactDragEvent<HTMLElement>) => {
+        if (!carriesFiles(event.nativeEvent)) {
+          return;
+        }
+        event.preventDefault();
+        setOver(false);
+        const files = [...event.dataTransfer.files];
+        if (files.length > 0) {
+          onFiles(files);
+        }
+      },
+    },
+  };
+};
+
+/**
+ * Adds a new file as an upload for the readers chosen, true once added:
+ * says `created`, and tells `onCreated` the source it became.
+ */
+const useAddNewFile = (onCreated: (source: BrainSourceRef) => void) => {
+  const core = useCore();
+  return async (
+    file: { name: string; bytes: Uint8Array },
+    readers: BrainUploadReaders,
+    created: string
+  ): Promise<boolean> => {
+    const answer = await changeIn(
+      core,
+      async (sources) =>
+        await sources.upload(file, readers, crypto.randomUUID())
+    );
+    if (!answered(answer) || answer.state !== "ready") {
+      return false;
+    }
+    toast.success(created);
+    onCreated(answer.data.source);
+    return true;
+  };
+};
+
+/**
+ * `+`'s new files: a document, as a Markdown upload for the readers
+ * chosen; a spreadsheet, an empty Excel workbook only the person reads
+ * until they share it, opened to be written in place.
+ */
+const useCreateNew = (onCreated: (source: BrainSourceRef) => void) => {
+  const { t } = useLingui();
+  const add = useAddNewFile(onCreated);
+  return {
+    document: async (
+      heading: string,
+      body: string,
+      readers: BrainUploadReaders
+    ): Promise<boolean> =>
+      await add(
+        documentFileOf(heading, body, t`Untitled document`),
+        readers,
+        t`Document created`
+      ),
+    spreadsheet: async () => {
+      const file = await blankWorkbookOf(
+        t`Untitled spreadsheet`,
+        t({ message: "Sheet1", context: "a new workbook's first sheet" })
+      );
+      if (file === undefined) {
+        toast.error(
+          t`Grasp couldn't write this spreadsheet. Try again in a moment.`
+        );
+        return;
+      }
+      await add(file, { kind: "me" }, t`Spreadsheet created`);
+    },
+  };
+};
+
+/**
+ * The Brain's sources page, a shelf per who a source answers for (All,
+ * Company, Teams, Only you), as the Skills and Memories pages are: Upload
+ * and search in its head; on each shelf, the connected systems it holds
+ * with how their sync stands, then its sources, newest first, a page at a
+ * time; one opened in the Artifact workspace in their place, at the version
+ * the address names. The person's own export sits at the foot of Only you, and an
+ * admin erases shared uploads from the page's "…".
+ */
+export const SourcesPage = ({
+  sources,
+  syncs,
+  teams,
+  admin,
+  view,
+  onView,
+}: {
+  /** The Brain's own sources, as `brain.read` gave them: on All alone. */
+  sources: BrainSource[];
+  /** How each connection the person may see syncs: null when it couldn't be read. */
+  syncs: BrainSyncStatus[] | null;
+  /** The teams the person is in, whom they may upload for. */
+  teams: Team[];
+  /** Whether they are an admin, who erases shared uploads. */
+  admin: boolean;
+  /** What the address shows. */
+  view: SourcesView;
+  /** Shows another shelf, or opens or closes a source. */
+  onView: (view: SourcesView) => void;
+}) => {
+  const { t } = useLingui();
+  const { shelf, team, open: opened, compose } = view;
+  // What the address shows now, for an action that finishes later: the
+  // person may have opened another source or shelf meanwhile, which stays.
+  const shownNow = useRef(view);
+  useEffect(() => {
+    shownNow.current = view;
+  }, [view]);
+  // Each change to the sources counts, so the shelf and the shared
+  // uploads read them again, and a page asked for before is dropped.
+  const [listing, setListing] = useState(0);
+  // Each change to the source open counts, so its reader reads it afresh.
+  const [opening, setOpening] = useState(0);
+  const { current, more, loadMore } = useShelf(shelf, listing);
+  const [importing, setImporting] = useState<Importing>({
+    open: false,
+    files: [],
+  });
+  const drop = useFileDrop((files) => {
+    setImporting({ open: true, files });
+  });
+  const connected = useConnected();
+  const relist = () => {
+    setListing((before) => before + 1);
+  };
+  const connectedNames: ReadonlyMap<string, string> = new Map(
+    (connected.state === "ready" ? connected.data : []).map(
+      ({ connectionId, name }) => [connectionId, name]
+    )
+  );
+  // The connected systems a card names, and those whose sync needs attention.
+  const channels: Channels = {
+    names: new Map([
+      ...connectedNames,
+      ...(syncs ?? []).map(
+        ({ connectionId, name }) => [connectionId, name] as const
+      ),
+    ]),
+    attention: new Set(
+      (syncs ?? []).flatMap(({ connectionId, attention }) =>
+        attention === null ? [] : [connectionId]
+      )
+    ),
+  };
+  /** The shelf and team shown now, without a source open. */
+  const shelfNow = (): SourcesView => {
+    const now = shownNow.current;
+    return {
+      shelf: now.shelf,
+      ...(now.team === undefined ? {} : { team: now.team }),
+    };
+  };
+  const open = (source: BrainSourceRef, version?: number) => {
+    onView({
+      ...shelfNow(),
+      open: version === undefined ? { source } : { source, version },
+    });
+  };
+  const close = () => {
+    onView(shelfNow());
+  };
+  const startDocument = () => {
+    onView({ ...shelfNow(), compose: true });
+  };
+  const create = useCreateNew((source) => {
+    relist();
+    open(source);
+  });
+  // `+` in an open file's bar: a new document or spreadsheet, or files imported.
+  const newMenu: DropdownMenuMoreItem[] = [
+    { label: t`New document`, icon: FilePenIcon, onSelect: startDocument },
+    {
+      label: t`New spreadsheet`,
+      icon: SheetIcon,
+      onSelect: () => {
+        void create.spreadsheet();
+      },
+    },
+    {
+      label: t`Import file…`,
+      icon: UploadIcon,
+      onSelect: () => {
+        setImporting({ open: true, files: [] });
+      },
+    },
+  ];
+  /** Whether `source` is the one open now. */
+  const openNow = (source: BrainSourceRef): boolean => {
+    const now = shownNow.current.open;
+    return now !== undefined && sameSource(now.source, source);
+  };
+  // What an action on `source` changed, once it finished: the shelf reads
+  // again, and the source, if it is still the one open, shows afresh at
+  // its newest version.
   const changed = (source: BrainSourceRef) => {
     relist();
-    setOpened((current) =>
-      current !== undefined && sameSource(current.source, source)
-        ? { source, opening: current.opening + 1 }
-        : current
-    );
+    if (openNow(source)) {
+      setOpening((before) => before + 1);
+      open(source);
+    }
   };
   const deleted = (source: BrainSourceRef) => {
     relist();
-    setOpened((current) =>
-      current !== undefined && sameSource(current.source, source)
-        ? undefined
-        : current
-    );
+    if (openNow(source)) {
+      close();
+    }
   };
   const kept: BrainSourceListed[] =
-    listed.state === "ready" ? listed.data.sources : [];
-  const next = listed.state === "ready" ? listed.data.next : null;
+    current.state === "ready" ? current.data.sources : [];
+  const next = current.state === "ready" ? current.data.next : null;
   const titleOf = (source: BrainSourceRef): string | undefined =>
     kept.find((each) => sameSource(each.source, source))?.firstLine;
-  const sourceWord = {
-    interview: t({ message: "Interview", context: "a source of the Brain" }),
-    chat: t({ message: "Chat", context: "a source of the Brain" }),
-    document: t({ message: "Document", context: "a source of the Brain" }),
-    import: t({ message: "Import", context: "a source of the Brain" }),
-    runLog: t({ message: "Run log", context: "a source of the Brain" }),
-  };
-
-  // Newest first, whoever added them. A source taken out of the brain is
-  // no longer one.
-  const dated: { at: string; row: Row }[] = [
-    ...sources
+  // Newest first, whoever added them. The Brain's own sources sit on All
+  // alone (who reads each isn't a shelf's), and wait, older than the last
+  // kept one given, while core has older ones to give, so the shelf stays
+  // newest first as "Show more" adds them. A source taken out of the
+  // brain is no longer one.
+  const rows = [
+    ...(shelf === "all" ? sources : [])
       .filter((source) => source.removedAt === undefined)
       .map((source) => ({
         at: source.date,
-        row: {
-          key: `note:${source.id}`,
-          item: {
-            kind:
-              source.transcriptTurns === undefined
-                ? sourceKind[source.kind]
-                : "meeting",
-            title: source.title,
-            origin: [
-              source.transcriptTurns === undefined
-                ? sourceWord[source.kind]
-                : t({
-                    message: "Transcript",
-                    context: "a source of the Brain",
-                  }),
-              source.who,
-              source.how,
-            ]
-              .filter(given)
-              .join(" · "),
-            when: formatDay(source.date),
-            // Its own page, in this tab, at its own address.
-            noteId: source.id,
-          },
-        },
+        key: `note:${source.id}`,
+        row: <OwnSourceCard source={source} />,
       })),
-    ...kept.map((each) => {
-      const { versions } = each;
-      const lastRead =
-        each.readAt === undefined ? undefined : formatDate(each.readAt);
-      return {
+    ...kept
+      .filter((each) => onShelf(shelf, each.scope, team))
+      .map((each) => ({
         at: each.addedAt,
-        row: {
-          key: keyOf(each.source),
-          item: {
-            kind: producerKind[each.source.producer],
-            title: each.firstLine === "" ? t`No first line` : each.firstLine,
-            origin: [
-              producerLabel(each.source.producer),
-              each.personal
-                ? t({
-                    message: "Only you",
-                    context: "a source nobody else may read",
-                  })
-                : undefined,
-              lastRead === undefined ? undefined : t`Last read ${lastRead}`,
-              versions > 1
-                ? t`${plural(versions, { one: "# version", other: "# versions" })}`
-                : undefined,
-            ]
-              .filter(given)
-              .join(" · "),
-            when: formatDate(each.addedAt),
-          },
-          open: () => {
-            open(each.source);
-          },
-        },
-      };
-    }),
-  ];
-  // While core has older kept sources to give, the Brain's own sources
-  // older than the last one given wait for them, so each kind's section
-  // stays newest first as "Show more" adds older ones.
-  const rows: Row[] = dated
+        key: keyOf(each.source),
+        row: (
+          <ShelfCard
+            channels={channels}
+            listed={each}
+            onOpen={() => {
+              open(each.source);
+            }}
+            scoped={scopedOn(shelf, team, each.scope)}
+          />
+        ),
+      })),
+  ]
     .filter(({ at }) => next === null || at >= next.addedAt)
-    .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at))
-    .map(({ row }) => row);
-  // Each source's row, as sourcesByKind gives the sources back.
-  const rowOf = new Map(rows.map((row) => [row.item, row]));
+    .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at));
+  const empty = current.state === "ready" && rows.length === 0 && next === null;
+  // A source or a new document takes the whole page.
+  const away = opened !== undefined || compose === true;
+  const listShown = current.state !== "loading" && !empty;
+
+  const shelfBody = (
+    <div {...stylex.props(styles.stack)}>
+      <ShelfLede shelf={shelf} />
+      {shelf === "teams" ? (
+        <TeamPicker
+          onTeam={(picked) => {
+            onView({
+              shelf,
+              ...(picked === undefined ? {} : { team: picked }),
+            });
+          }}
+          team={team}
+          teams={teams}
+        />
+      ) : null}
+      <SyncChannels shelf={shelf} syncs={syncs} />
+      {shelf === "company" ? <CompanyReads connected={connected} /> : null}
+      {current.state === "refused" ? (
+        <ErrorText>{current.message}</ErrorText>
+      ) : null}
+      {empty ? <ShelfEmpty shelf={shelf} /> : null}
+      {listShown ? (
+        <ShelfList more={more} next={next} onMore={loadMore} rows={rows} />
+      ) : null}
+      {shelf === "own" ? <OwnExportSection /> : null}
+    </div>
+  );
 
   return (
-    // A page of the brain: the title in the serif, in the library's page column.
-    <div {...stylex.props(styles.pane)}>
-      <Container size="lg">
-        <PageHeader
-          actions={
-            <UploadDialog
-              onUploaded={(source) => {
-                relist();
-                open(source);
-              }}
-              teams={teams}
-            />
-          }
-          title={<Trans context="the Brain's sources page">Sources</Trans>}
+    <>
+      {/* A source open takes the whole page, in the Artifact workspace;
+          Back and its × close it onto the shelf as it was left, its
+          search and place kept. */}
+      {compose === true ? (
+        <NewSourceDocument
+          create={create.document}
+          newMenu={newMenu}
+          onClose={close}
+          teams={teams}
         />
-        <Search onOpen={open} titleOf={titleOf} />
-        {listed.state === "refused" ? (
-          <ErrorText>{listed.message}</ErrorText>
-        ) : null}
-        {listed.state === "ready" && rows.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle level={2}>
-                <Trans>Nothing in the Brain you may read yet</Trans>
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : null}
-        {opened === undefined &&
-        (listed.state === "loading" || rows.length === 0) ? null : (
-          <div {...stylex.props(styles.split)}>
-            <div {...stylex.props(styles.listed)}>
-              {rows.length === 0 ? null : (
-                <section
-                  aria-labelledby={listHeading}
-                  {...stylex.props(styles.section)}
-                >
-                  <Heading id={listHeading} level={2} size="2xs">
-                    <Trans>Sources you may read</Trans>
-                  </Heading>
-                  <div {...stylex.props(styles.groups)}>
-                    {sourcesByKind(rows.map(({ item }) => item)).map(
-                      ({ kind, sources: ofKind }) => (
-                        <SidePanelSection
-                          key={kind}
-                          level={3}
-                          title={kindHeading(kind)}
-                        >
-                          <ItemGroup stack>
-                            {ofKind.map((item, index) => (
-                              <Fragment key={rowOf.get(item)?.key}>
-                                {index > 0 ? <ItemSeparator /> : null}
-                                <SourceItem
-                                  onOpen={rowOf.get(item)?.open}
-                                  source={item}
-                                />
-                              </Fragment>
-                            ))}
-                          </ItemGroup>
-                        </SidePanelSection>
-                      )
-                    )}
-                  </div>
-                </section>
-              )}
-              {more?.state === "refused" ? (
-                <ErrorText>{more.message}</ErrorText>
-              ) : null}
-              {next === null ? null : (
-                <Button
-                  disabled={more?.state === "loading"}
-                  style={styles.start}
-                  onClick={() => {
-                    setMore({ state: "loading" });
-                    const mine = reads.current;
-                    void (async () => {
-                      const answer = await readFrom(
-                        core,
-                        async (read) => await read.list(next)
-                      );
-                      // The list read again from the start meanwhile (an upload,
-                      // a delete): this older page belongs to the list before it.
-                      if (mine !== reads.current) {
-                        return;
-                      }
-                      setMore(answer.state === "refused" ? answer : undefined);
-                      if (answer.state === "ready") {
-                        setListed({
-                          state: "ready",
-                          data: {
-                            sources: [...kept, ...answer.data.sources],
-                            next: answer.data.next,
-                          },
-                        });
-                      }
-                    })();
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trans>Show more</Trans>
-                </Button>
-              )}
-            </div>
-            {opened === undefined ? null : (
-              <div {...stylex.props(styles.inspector)}>
-                <SourcePanel
-                  connectedNames={connectedNames}
-                  key={`panel-${opened.opening}`}
-                  onChanged={changed}
-                  onClose={() => {
-                    setOpened(undefined);
-                  }}
-                  onDeleted={deleted}
-                  source={opened.source}
-                  teams={teams}
-                  version={opened.version}
-                />
-              </div>
-            )}
-          </div>
-        )}
-        {admin ? (
-          <SharedUploads
-            // Read again from the start whenever the sources are (an
-            // upload, a new version, a delete), as the list above is.
-            key={`shared-${listing}`}
-            onErased={relist}
+      ) : null}
+      {opened === undefined ? null : (
+        <SourcePanel
+          connectedNames={connectedNames}
+          key={`${keyOf(opened.source)}#${opening}`}
+          listed={kept.find((each) => sameSource(each.source, opened.source))}
+          newMenu={newMenu}
+          onChanged={changed}
+          onChoose={(version) => {
+            open(opened.source, version);
+          }}
+          onClose={close}
+          onDeleted={deleted}
+          source={opened.source}
+          teams={teams}
+          version={opened.version}
+        />
+      )}
+      {/* A page of the brain: full width inside the Brain body (matching
+          /apps). Files dropped anywhere on it open Import files with them. */}
+      <div
+        hidden={away}
+        {...drop.handlers}
+        {...stylex.props(styles.dropArea, away && styles.gone)}
+      >
+        <DropVeil shown={drop.over} />
+        <div {...stylex.props(styles.pane)}>
+          <PageHeader
+            actions={
+              <SourcesActions
+                admin={admin}
+                importing={importing}
+                listing={listing}
+                onImportingChange={setImporting}
+                onErased={relist}
+                onNewDocument={startDocument}
+                onUploaded={(source, done) => {
+                  relist();
+                  if (done) {
+                    open(source);
+                  }
+                }}
+                teams={teams}
+              />
+            }
+            description={
+              <Trans>Who the Brain may answer with each source for.</Trans>
+            }
+            title={<Trans context="the Brain's sources page">Sources</Trans>}
           />
-        ) : null}
-        <ConnectionFeeds connections={connections} />
-        {connected.state === "refused" ? (
-          <ErrorText>{connected.message}</ErrorText>
-        ) : (
-          <SharedConnectionReads connected={connectedList} />
-        )}
-        <OwnExportSection />
-      </Container>
-    </div>
+          <div {...stylex.props(styles.stack)}>
+            <Search onOpen={open} titleOf={titleOf} />
+            <Tabs
+              onValueChange={(value) => {
+                const chosen = shelves.find((each) => each === value);
+                if (chosen !== undefined) {
+                  onView({ shelf: chosen });
+                }
+              }}
+              value={shelf}
+            >
+              <ShelfTabs />
+              {shelves.map((each) => (
+                <TabsContent key={each} value={each}>
+                  {each === shelf ? shelfBody : null}
+                </TabsContent>
+              ))}
+            </Tabs>
+          </div>
+        </div>
+      </div>
+    </>
   );
 };

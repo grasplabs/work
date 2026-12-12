@@ -18,6 +18,17 @@ export const brainStyles = stylex.create({
     paddingBlockEnd: space["8"],
     paddingInline: size.appShellPageInline,
   },
+  // A page that is the whole card, its own bar its top row (a source open
+  // in the Artifact workspace): no room kept round it.
+  canvasBody: {
+    display: "flex",
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    minHeight: 0,
+    padding: 0,
+    overflow: "hidden",
+  },
   // While the chat's bar stands at the card's foot, room for it below
   // (#2503's shell, `roomForChat`); docked or floating, the chat leaves
   // the page its usual room.

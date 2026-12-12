@@ -334,6 +334,38 @@ catalog:
   # DiffViewer's diffs (packages/ui): jsdiff.
   diff: 9.0.0
   remark-gfm: 4.0.1
+  # The web app's document editor (apps/web/src/frame/document-editor):
+  # Tiptap, Markdown in and out, at the release Damsko's editor pins.
+  "@tiptap/core": 3.33.0
+  "@tiptap/extension-details": 3.33.0
+  "@tiptap/extension-highlight": 3.33.0
+  "@tiptap/extension-list": 3.33.0
+  "@tiptap/extension-table": 3.33.0
+  "@tiptap/extensions": 3.33.0
+  "@tiptap/markdown": 3.33.0
+  "@tiptap/pm": 3.33.0
+  "@tiptap/react": 3.33.0
+  "@tiptap/starter-kit": 3.33.0
+  # The document editor's exports and imports, each loaded only when
+  # chosen: a Word file written from the document (docx), and a Word file
+  # read into it (mammoth, its text and structure as HTML).
+  docx: 9.16.2
+  mammoth: 1.13.1
+  # The Artifact workspace's viewers of an upload as it came
+  # (apps/web/src/frame/artifact-viewer/viewers), each loaded only when a
+  # file of its kind opens: a PDF drawn by pdf.js, a workbook read and
+  # written by ExcelJS, a Word file laid out as pages by docx-preview and
+  # a deck's slides by pptx-preview.
+  pdfjs-dist: 6.5.438
+  exceljs: 4.4.0
+  docx-preview: 0.4.1
+  pptx-preview: 1.0.7
+  # A spreadsheet written in place (frame/artifact-viewer/viewers): Univer's
+  # sheets, its open-source preset only (Apache-2.0), loaded only when a
+  # workbook opens, and RxJS, the peer its packages share.
+  "@univerjs/presets": 1.6.3
+  "@univerjs/preset-sheets-core": 1.6.3
+  rxjs: 7.8.2
   # The kit's message scroller and questionnaire, upstream's unstyled parts.
   "@shadcn/react": 0.3.1
   # The kit's code block: its highlighter, on the JavaScript regex engine.

@@ -60,6 +60,7 @@ export const sessionAreaNames = [
   "apps",
   "brain",
   "brainSources",
+  "documentAi",
   "skills",
   "brainMemories",
   "opportunities",
@@ -163,6 +164,10 @@ export const sessionAreas = (
     brainSources: once(ended, async () => {
       const { BrainSourcesRpc } = await import("./brain-sources-rpc.ts");
       return new BrainSourcesRpc(env, check);
+    }),
+    documentAi: once(ended, async () => {
+      const { DocumentAiRpc } = await import("./document-ai-rpc.ts");
+      return new DocumentAiRpc(env, check);
     }),
     skills: once(ended, async () => {
       const { SkillsRpc } = await import("./skills-rpc.ts");
@@ -395,6 +400,7 @@ export class SessionRpc
   declare readonly apps: RpcPromise<SessionArea<"apps">>;
   declare readonly brain: RpcPromise<SessionArea<"brain">>;
   declare readonly brainSources: RpcPromise<SessionArea<"brainSources">>;
+  declare readonly documentAi: RpcPromise<SessionArea<"documentAi">>;
   declare readonly skills: RpcPromise<SessionArea<"skills">>;
   declare readonly brainMemories: RpcPromise<SessionArea<"brainMemories">>;
   declare readonly opportunities: RpcPromise<SessionArea<"opportunities">>;

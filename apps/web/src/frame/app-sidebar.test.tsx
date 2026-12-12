@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { BrainSyncStatus } from "@grasp-os/shared/brain-sources";
 import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -187,7 +188,10 @@ const slow = (
  * the address (`?group=`), which reads first; Settings, with Profile and
  * Teams.
  */
-const sidebarOn = async (start: string) => {
+const sidebarOn = async (
+  start: string,
+  syncs: BrainSyncStatus[] | null = []
+) => {
   const gates = {
     apps: Promise.withResolvers<boolean>(),
     workflows: Promise.withResolvers<boolean>(),
@@ -216,7 +220,7 @@ const sidebarOn = async (start: string) => {
     path: "brain",
     loader: () => ({
       state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
+      data: { workspace, brain: buildBrain(workspace), syncs },
     }),
   });
   // Connectors as its overview reads it: every kind of app, none connected.
@@ -401,6 +405,26 @@ const sidebarOn = async (start: string) => {
     await resolved.promise;
   };
   return { gates, go, back };
+};
+
+/** How a connection of the person's syncs, stopped on `attention` or not. */
+const sync = (
+  connectionId: string,
+  attention: BrainSyncStatus["attention"]
+): BrainSyncStatus => ({
+  connectionId,
+  name: "Google Drive",
+  account: null,
+  own: true,
+  state: "syncing",
+  attention,
+  items: 4,
+  syncedAt: "2026-11-12T10:00:00.000Z",
+});
+/** The Brain's Sources row in the sidebar, as a screen reader says it. */
+const sourcesRow = async () => {
+  await untilShown('a[href="/brain/sources"]');
+  return reachable('a[href="/brain/sources"]').map(heard);
 };
 
 describe("the sidebar's rows", () => {
@@ -645,6 +669,34 @@ describe("the sidebar's rows", () => {
       runs: ["Runs3 runs"],
       triggers: ["Triggers"],
       used: ["Workflows"],
+    });
+  });
+
+  it("count on the Brain's Sources the connections whose sync stopped on something a person has to do, and nothing once none has", async () => {
+    await sidebarOn("/brain", [
+      sync("c-1", "reconnect"),
+      sync("c-2", "org_blocked"),
+      sync("c-3", null),
+    ]);
+    const stopped = await sourcesRow();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await sidebarOn("/brain", [sync("c-3", null)]);
+    const fine = await sourcesRow();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    // How they sync couldn't be read: nothing counted, nothing claimed.
+    await sidebarOn("/brain", null);
+    const unread = await sourcesRow();
+
+    expect({ stopped, fine, unread }).toStrictEqual({
+      stopped: ["Sources2 connections need attention"],
+      fine: ["Sources"],
+      unread: ["Sources"],
     });
   });
 

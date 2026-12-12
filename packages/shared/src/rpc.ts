@@ -17,6 +17,7 @@ import type { DataPolicyApi } from "./data-policy.ts";
 import type { DecisionsApi } from "./decisions.ts";
 import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
+import type { DocumentAiApi } from "./document-ai.ts";
 import type { DraftsApi, VersionsApi } from "./drafts.ts";
 import type { HeldStartsApi } from "./held-starts.ts";
 import type { InstructionsApi } from "./instruction-files.ts";
@@ -149,6 +150,12 @@ export interface SessionApi {
    * search, which is recall as that person.
    */
   readonly brainSources: BrainSourcesApi;
+  /**
+   * Writing help in a document: rewriting a passage, and checking what
+   * was written, on the organization's models, reading the Brain as the
+   * person alone.
+   */
+  readonly documentAi: DocumentAiApi;
   /**
    * Skills: the person's own, which they write; asking to share one with
    * the company; and, for admins, deciding those asks and retiring the

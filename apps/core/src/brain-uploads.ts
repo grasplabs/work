@@ -2,6 +2,8 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import {
+  brainImageExtensionOf,
+  brainImageTypes,
   brainSourceErrors,
   brainUploadErrors,
   brainUploadReadersSchema,
@@ -26,6 +28,7 @@ import {
   uploadNameSchema,
   uploadTypes,
 } from "@grasp-os/shared/uploads";
+import type { UploadExtension } from "@grasp-os/shared/uploads";
 import { and, asc, desc, eq, exists, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -63,6 +66,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
+import { imageHeaderOf } from "./files/image-header.ts";
 import { hasText, signatures } from "./files/upload-checks.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 
@@ -110,10 +114,57 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 //
 // Who may do what, from core's records read now, never the page's word:
 // readers are only the uploader, a team they are in, or everyone; a new
-// version is its uploader's alone, while it is in use; a delete as above.
+// version is its uploader's, or an admin's for one shared with everyone or
+// a team they are in, while it is in use; a delete as above.
 // An upload they may not read answers as one that doesn't exist, alike.
+//
+// The file each version came from is kept too, as it came, in the
+// organization's bucket (`FILES`) under the upload's id and the version
+// (`brainUploadFileKey`): never its name, which for an upload of its
+// uploader's alone is theirs alone, and is kept with the file's own
+// metadata. It is served only to whoever may read the upload now
+// (`brainUploadFileResponse`), and goes with the upload's erasure, and
+// with its uploader's (person-erasure.ts). A picture, or a PDF with no
+// text core can read (a drawing, a scan), is kept too: its name and type
+// are its text in the Brain, so it is found by its name and opened as it
+// came.
 
 type UploadRow = typeof brainUploads.$inferSelect;
+
+/** Where the files of the upload `uploadId`'s versions are kept in `FILES`. */
+const uploadFilesPrefix = (uploadId: string): string =>
+  `brain-uploads/${uploadId}/`;
+
+/**
+ * Where the file version `version` of the upload `uploadId` came from is
+ * kept in `FILES`: by IDs alone, never the file's name.
+ */
+export const brainUploadFileKey = (uploadId: string, version: number) =>
+  `${uploadFilesPrefix(uploadId)}${version}`;
+
+/**
+ * Deletes every file kept for the upload `uploadId`'s versions, a page at
+ * a time, as App pictures go (app-pictures.ts `deletePictures`). Safe to
+ * repeat: what is gone already is nothing to delete.
+ */
+export const deleteBrainUploadFiles = async (
+  env: Pick<Env, "FILES">,
+  uploadId: string
+): Promise<void> => {
+  const prefix = uploadFilesPrefix(uploadId);
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- page after page
+    const listed = await env.FILES.list({ prefix, limit: 1000 });
+    if (listed.objects.length === 0) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- page after page
+    await env.FILES.delete(listed.objects.map(({ key }) => key));
+    if (!listed.truncated) {
+      return;
+    }
+  }
+};
 
 const uploadFileSchema = z.strictObject({
   name: uploadNameSchema,
@@ -204,8 +255,16 @@ const mayRead = (member: Member, row: UploadRow): boolean => {
   }
 };
 
+/**
+ * Whether `member` may add a version to `row`'s upload: its uploader, and
+ * an admin for one shared with everyone or with a team they are in, while
+ * it is in use. One its uploader alone reads stays theirs alone.
+ */
 const mayAddVersion = (member: Member, row: UploadRow): boolean =>
-  row.uploadedBy === member.userId && row.removedAt === null;
+  row.removedAt === null &&
+  (row.uploadedBy === member.userId ||
+    (row.readers === "everyone" && isAdmin(member.role)) ||
+    (row.readers === "team" && isAdmin(member.role) && mayRead(member, row)));
 
 /**
  * What `member`'s delete of `row`'s upload does, if they may delete it
@@ -273,10 +332,21 @@ const readableUpload = async (
   uploadId: unknown
 ): Promise<UploadRow> => await reachableUpload(env, member, uploadId, mayRead);
 
-/** The file `input` names, checked by what arrived: its name, size and first bytes. */
-const checkedFile = (
-  input: unknown
-): BrainUploadFile & { type: keyof typeof uploadTypes } => {
+/** A file checked by what arrived (`checkedFile`). */
+interface CheckedFile extends BrainUploadFile {
+  /** The type its bytes were found to be: what it is kept and served as. */
+  mediaType: string;
+  /** Its type when core reads text from it; undefined for a picture. */
+  reads: UploadExtension | undefined;
+}
+
+/**
+ * The file `input` names, checked by what arrived: its name, size and
+ * first bytes. A file core reads text from starts as its type does
+ * (`signatures`); a picture's header is the type its name says
+ * (`imageHeaderOf`).
+ */
+const checkedFile = (input: unknown): CheckedFile => {
   const { name, bytes } = uploadErrors.parse(
     "upload.invalid",
     uploadFileSchema,
@@ -290,27 +360,46 @@ const checkedFile = (
     });
   }
   const type = uploadExtensionOf(name);
-  if (type === undefined || !signatures[type](bytes)) {
+  if (type !== undefined) {
+    if (!signatures[type](bytes)) {
+      throw uploadErrors.create("upload.unsupported");
+    }
+    return { name, bytes, mediaType: uploadTypes[type], reads: type };
+  }
+  const image = brainImageExtensionOf(name);
+  if (
+    image === undefined ||
+    imageHeaderOf(bytes)?.type !== brainImageTypes[image]
+  ) {
     throw uploadErrors.create("upload.unsupported");
   }
-  return { name, bytes, type };
+  return { name, bytes, mediaType: brainImageTypes[image], reads: undefined };
 };
+
+/**
+ * The text the Brain keeps of a file it has no text of, a picture or a
+ * PDF that is drawn rather than written (a floor plan, a scan): its name
+ * and type, so it is found by its name and opened as it came.
+ */
+const visualTextOf = (file: CheckedFile): string =>
+  `${file.name}\n\n(Visual document: ${file.mediaType})`.toWellFormed();
 
 /**
  * The text of `file`, under its name, as the Brain keeps it: read in the
  * extractor's sandbox, its errors as the person reads them. The name is
  * the text's first line, so it is the source's title, found by search and
- * erased with it.
+ * erased with it. A picture's, and a PDF's with no text to read, is its
+ * name and type (`visualTextOf`); any other file without text is refused.
  */
-const textOf = async (
-  env: Env,
-  file: BrainUploadFile & { type: keyof typeof uploadTypes }
-): Promise<string> => {
+const textOf = async (env: Env, file: CheckedFile): Promise<string> => {
+  if (file.reads === undefined) {
+    return visualTextOf(file);
+  }
   let markdown: string;
   try {
     ({ markdown } = await localExtractor(env)({
       name: file.name,
-      mediaType: uploadTypes[file.type],
+      mediaType: uploadTypes[file.reads],
       bytes: file.bytes,
     }));
   } catch (error) {
@@ -331,6 +420,9 @@ const textOf = async (
     throw uploadErrors.create("upload.unreadable");
   }
   if (!hasText(markdown)) {
+    if (file.reads === "pdf") {
+      return visualTextOf(file);
+    }
     throw uploadErrors.create("upload.no_text");
   }
   // A file's text may hold half a surrogate pair, which the Brain refuses:
@@ -349,13 +441,10 @@ const textOf = async (
 };
 
 /** What an upload's audit events say of it: IDs, its readers' kind and the file's type and size. */
-const detailOf = (
-  row: UploadRow,
-  file: BrainUploadFile & { type: keyof typeof uploadTypes }
-) => ({
+const detailOf = (row: UploadRow, file: CheckedFile) => ({
   readers: row.readers,
   ...(row.teamId === null ? {} : { teamId: row.teamId }),
-  mediaType: uploadTypes[file.type],
+  mediaType: file.mediaType,
   bytes: file.bytes.byteLength,
 });
 
@@ -454,6 +543,42 @@ const refusalOf = (error: unknown) => {
 };
 
 /**
+ * Keeps `file` as the file version `version` of the upload `uploadId`
+ * came from (`brainUploadFileKey`), its name and type in its metadata.
+ * After the Brain answered the add with that version, so a retry of the
+ * same change, answered with the same version, writes the same key: the
+ * same file, never a second one. A put that fails throws, the version
+ * added: the page sends the same change again, which keeps it then.
+ *
+ * An erasure may have run meanwhile: it deletes the upload's files, then
+ * forgets its row, then deletes them again (`deleteBrainUpload`). So once
+ * kept, the file is deleted again here should the row be gone: whichever
+ * comes last, the erasure's second delete or this check, finds it.
+ */
+const keepFile = async (
+  env: Env,
+  uploadId: string,
+  version: number,
+  file: CheckedFile
+): Promise<void> => {
+  await env.FILES.put(brainUploadFileKey(uploadId, version), file.bytes, {
+    httpMetadata: { contentType: file.mediaType },
+    customMetadata: {
+      fileName: file.name,
+      mediaType: file.mediaType,
+      bytes: String(file.bytes.byteLength),
+    },
+  });
+  const [kept] = await drizzle(env.DB)
+    .select({ id: brainUploads.id })
+    .from(brainUploads)
+    .where(eq(brainUploads.id, uploadId));
+  if (kept === undefined) {
+    await deleteBrainUploadFiles(env, uploadId);
+  }
+};
+
+/**
  * Adds `text` to the Brain as the next version of `row`'s upload, as the
  * change `change`, with the one event the upload is audited by, its counts
  * with it, written before the person is answered. `first` when it is the
@@ -474,7 +599,7 @@ const addVersion = async (
   env: Env,
   person: Identity,
   row: UploadRow,
-  file: BrainUploadFile & { type: keyof typeof uploadTypes },
+  file: CheckedFile,
   text: string,
   { first, change }: { first: boolean; change: string }
 ): Promise<SourceVersionRef> => {
@@ -508,15 +633,16 @@ const addVersion = async (
       : auditedBatch(env, db, [refused]));
     throw refusal.error(first);
   }
+  await keepFile(env, row.id, added.version, file);
   // Every answered add records its version, once: the same event each
   // time, its ID the upload's and the version's and its time the
   // version's, so the outbox and the log keep it once (`outboxedEvent`),
   // even one sent again after the first was logged: a duplicate the log
   // drops, never a conflict. Each version is audited exactly once
   // whatever order its adds land in or however often one is retried. Its
-  // uploader is the only one who adds (`mayAddVersion`), so its actor is
-  // the same too; so is its detail, but for a retry with another file
-  // whose text is the same (its type and size; see the PR's Known). The
+  // actor is who added it (`mayAddVersion`: its uploader, or an admin for
+  // one shared), whose retry it is; so is its detail, but for a retry with
+  // another file whose text is the same (its type and size; see the PR's Known). The
   // version's time is listed as its uploader reads it (no text, the
   // versions' own record), whom its readers were checked to include just
   // before the add: should they have left since (or it been erased), the
@@ -648,7 +774,7 @@ export const uploadToBrain = async (
         detail: {
           reason: "id_taken",
           readers: readers.kind,
-          mediaType: uploadTypes[file.type],
+          mediaType: file.mediaType,
           bytes: file.bytes.byteLength,
         },
       }),
@@ -663,7 +789,8 @@ export const uploadToBrain = async (
 
 /**
  * Uploads `input` as the next version of `uploadId`, for its readers, as
- * `person`, who must be its uploader, under `versionIdInput`: the id the
+ * `person`, who must be its uploader or an admin for one shared
+ * (`mayAddVersion`), under `versionIdInput`: the id the
  * page mints for the file it was given and sends again when it retries (a
  * UUID). It is the version's change, so a retry after a lost answer is
  * the version it made, even after a later one, and the same id sent with
@@ -704,6 +831,35 @@ export const uploadVersionToBrain = async (
     first: false,
     change: versionId.data,
   });
+};
+
+/**
+ * The file version `version` of the upload `uploadId` came from, for
+ * `person` while they may read the upload now (`mayRead`): its uploader
+ * alone for one theirs alone (admins neither), a member of its team for a
+ * team's, and nobody once it was removed. Null when there is none, they
+ * are no member now, or they may not read it, alike.
+ */
+export const brainUploadFileFor = async (
+  env: Env,
+  person: Identity,
+  uploadId: string,
+  version: number
+): Promise<R2ObjectBody | null> => {
+  const member = await memberOf(env, person.userId);
+  if (member === undefined) {
+    return null;
+  }
+  let row: UploadRow;
+  try {
+    row = await readableUpload(env, member, uploadId);
+  } catch (error) {
+    if (brainUploadErrors.codeOf(error) === "brain.upload_not_found") {
+      return null;
+    }
+    throw error;
+  }
+  return await env.FILES.get(brainUploadFileKey(row.id, version));
 };
 
 /**
@@ -1061,6 +1217,9 @@ export const deleteBrainUpload = async (
         row.uploadedBy
       );
     }
+    // Before the row goes, so a delete that fails here leaves the row,
+    // naming the files, for the next delete to finish.
+    await deleteBrainUploadFiles(env, row.id);
   } catch (error) {
     await auditedBatch(env, db, [
       outboxed(db, {
@@ -1073,6 +1232,17 @@ export const deleteBrainUpload = async (
     throw error;
   }
   await forgetErased(env, actor, row.id);
+  // Again once the row is gone: a file an add kept meanwhile, after the
+  // delete above, is deleted here, or by that add's own check (`keepFile`).
+  // The upload is erased by now, so a failure is logged, not answered.
+  try {
+    await deleteBrainUploadFiles(env, row.id);
+  } catch (error) {
+    log.warn("brain.upload.files_left", {
+      uploadId: row.id,
+      errorName: errorName(error),
+    });
+  }
 };
 
 /** How many shared uploads one page of an admin's listing holds. */
@@ -1160,6 +1330,50 @@ export const sharedUploadsFor = async (
         ? { uploadedAt: last.createdAt.toISOString(), id: last.id }
         : null,
   };
+};
+
+/**
+ * Who may read each of the uploads `uploadIds` that is shared with a team
+ * or everyone, with the team's name (null for a team since deleted): for
+ * the Sources page's scope of a source the person was already listed, so
+ * it says nothing of an upload they may not read. One read, however many.
+ */
+export const sharedReadersOf = async (
+  env: Pick<Env, "DB">,
+  uploadIds: readonly string[]
+): Promise<
+  Map<
+    string,
+    {
+      readers: "team" | "everyone";
+      teamId: string | null;
+      teamName: string | null;
+    }
+  >
+> => {
+  if (uploadIds.length === 0) {
+    return new Map();
+  }
+  const rows = await drizzle(env.DB)
+    .select({
+      id: brainUploads.id,
+      readers: brainUploads.readers,
+      teamId: brainUploads.teamId,
+      teamName: teams.name,
+    })
+    .from(brainUploads)
+    .leftJoin(teams, eq(teams.id, brainUploads.teamId))
+    .where(
+      and(
+        inList(brainUploads.id, uploadIds),
+        sql`${brainUploads.readers} <> 'me'`
+      )
+    );
+  return new Map(
+    rows.flatMap(({ id, readers, teamId, teamName }) =>
+      readers === "me" ? [] : [[id, { readers, teamId, teamName }] as const]
+    )
+  );
 };
 
 /** Who uploaded an upload, as `uploadersOf` names them. */

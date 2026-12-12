@@ -128,6 +128,7 @@
     "./diagnostics": "./src/diagnostics.ts",
     "./directory": "./src/directory.ts",
     "./docs": "./src/docs.ts",
+    "./document-ai": "./src/document-ai.ts",
     "./document-places": "./src/document-places.ts",
     "./encoding": "./src/encoding.ts",
     "./error-categories": "./src/error-categories.ts",

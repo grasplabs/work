@@ -128,10 +128,11 @@ export const rpcParamNames: ParamNames = {
     "connections": [],
     "deleteUpload": ["uploadId"],
     "learned": ["source","version","next"],
-    "list": ["after"],
+    "list": ["after","filter"],
     "read": ["source","version"],
     "search": ["question"],
     "sharedUploads": ["after"],
+    "syncStatus": [],
     "upload": ["file","readers","uploadId"],
     "uploadOf": ["uploadId"],
     "uploadVersion": ["uploadId","file","versionId"],
@@ -272,6 +273,10 @@ export const rpcParamNames: ParamNames = {
     "preview": ["groupId"],
     "search": ["query"],
     "unmap": ["groupId"],
+  },
+  "DocumentAiRpc": {
+    "check": ["input"],
+    "rewrite": ["input"],
   },
   "DraftsRpc": {
     "check": ["subject"],
