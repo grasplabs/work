@@ -12,6 +12,7 @@ import type {
 import { closeVoice, farewell, isRefused, openVoice } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
+import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
 // agent (core's onboarding/voice.ts), as core opens it. ElevenLabs's own
@@ -82,6 +83,8 @@ export interface LiveHandlers {
    * conversation ended (`notThemFunction`): nothing of it is theirs to keep.
    */
   notThem: () => void;
+  /** Remove a stranger’s words as soon as the tool fires, even if the page leaves during the goodbye. */
+  discard: () => void;
   /**
    * They want to stop for now (ill, called away, had enough): Stephen asked
    * whether they are sure, heard yes, said they can carry on any time with
@@ -311,17 +314,38 @@ export const joinAgent = async (
   /** Whether his first line came. */
   let begun = false;
   /**
-   * Their turns as his latest summary began: as he goes to it (`part("readback")`), and again at
+   * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
    * whether it is right), also one said without that call (a simulated interview, 2026-11-28) and
    * each one said again after they put something right. His hang-up is the end only once they
    * answered his latest summary: never while it is unanswered, so nothing is agreed for them.
    */
   let summaryAt: number | null = null;
+  // A part is only a navigation signal. It can arrive before his first question
+  // or after the summary itself. It cannot turn a refusal to start into agreement.
+  let readingBack = false;
   /** Their turns so far in this conversation, typed or said: the summary is seen against them. */
   let turns = 0;
+  const asksAboutSummary = (line: string): boolean => {
+    if (!line.endsWith("?")) {
+      return false;
+    }
+    // A follow-up after a correction can be short. Before the summary,
+    // a long question alone is still just a question.
+    if (summaryAt !== null) {
+      return true;
+    }
+    if (readingBack) {
+      return line.length >= summaryChars && leadsIn.test(line);
+    }
+    return (
+      turns >= summaryAfterTurns &&
+      line.length >= summaryLineChars &&
+      leadsIn.test(line)
+    );
+  };
   /** Ends a conversation his first line never came in: set once it began. */
-  let fail: ((why: string) => void) | null = null;
+  let fail: (() => void) | null = null;
   /**
    * The agent's own words for their turn so far, while they talk (its `tentative_user_transcript`):
    * the same ear that writes their turn down, so the same quality. Our own live ear's words are no
@@ -363,7 +387,7 @@ export const joinAgent = async (
   let typeAsked = false;
   const goTyped = (): void => {
     window.clearTimeout(toType);
-    if (typeAsked && !closed) {
+    if (typeAsked && !closed && ending === null) {
       typeAsked = false;
       on.typeInstead();
     }
@@ -383,7 +407,7 @@ export const joinAgent = async (
     if (closed) {
       return;
     }
-    ending = "stopped";
+    ending ??= "stopped";
     endNotThem?.();
   };
   const endAs = (how: "notThem" | "stopped"): void => {
@@ -420,7 +444,7 @@ export const joinAgent = async (
       clientTools: {
         // He writes down what was just said: the page checks it against what it heard, and keeps it.
         [noteFunction]: (parameters: unknown) =>
-          closed ? tookIt : on.note(parameters),
+          closed || ending !== null ? tookIt : on.note(parameters),
         // He goes to another part: the page follows.
         [partFunction]: (parameters: unknown) => {
           const part =
@@ -429,19 +453,18 @@ export const joinAgent = async (
             "part" in parameters
               ? parameters.part
               : null;
-          if (!closed && isPart(part)) {
-            if (part === "readback") {
-              // His summary starts: only their answer to it makes his hang-up the end.
-              summaryAt = turns;
-            }
+          if (!closed && ending === null && isPart(part)) {
+            readingBack = part === "readback";
             on.part(part);
           }
           return tookIt;
         },
         // Not the person the interview is for: he says so, and it ends, never as a failure.
         [notThemFunction]: () => {
-          if (!closed && ending === null) {
+          if (!closed && ending !== "notThem") {
             ending = "notThem";
+            window.clearTimeout(notThemTimer);
+            on.discard();
             // Typed, his last line comes whole and is soon read: no voice to wait out.
             notThemTimer = window.setTimeout(
               () => {
@@ -513,6 +536,7 @@ export const joinAgent = async (
         // Their words as they are heard, before the agent settles on them.
         if (
           closed ||
+          ending !== null ||
           typeof event !== "object" ||
           event === null ||
           !("type" in event) ||
@@ -537,7 +561,15 @@ export const joinAgent = async (
         }
       },
       onMessage: ({ role, message }) => {
-        if (closed) {
+        if (closed || (ending !== null && role === "user")) {
+          return;
+        }
+        // His goodbye can repeat a stranger's words. In a typed call
+        // there is no voice to wait for once that message arrives.
+        if (ending === "notThem") {
+          if (textOnly) {
+            endNotThem?.();
+          }
           return;
         }
         if (role === "user") {
@@ -582,15 +614,7 @@ export const joinAgent = async (
           return;
         }
         begun = true;
-        const asks = message.trim().endsWith("?");
-        if (
-          asks &&
-          // Once he summed up, any question of his asks whether it is right now (a short "Is that
-          // right now?" after they put something right too): only their answer to it is the end.
-          (summaryAt !== null ||
-            (turns >= summaryAfterTurns &&
-              message.trim().length >= summaryLineChars))
-        ) {
+        if (asksAboutSummary(message.trim())) {
           summaryAt = turns;
         }
         keep({ from: "stephen", text: message });
@@ -630,11 +654,11 @@ export const joinAgent = async (
           };
         }
       },
-      onError: (message: string) => {
-        // What ElevenLabs said went wrong, for whoever looks: never what was said.
-        console.warn("[interview] ElevenLabs:", message);
+      onError: () => {
+        // Provider errors can contain what was said.
+        console.warn("[interview] Conversation error");
         if (!begun) {
-          fail?.(message);
+          fail?.();
         }
       },
       onDisconnect: (details) => {
@@ -668,17 +692,23 @@ export const joinAgent = async (
         }
       },
     });
-    const close = async (): Promise<void> => {
-      window.clearInterval(quietWatch);
-      if (closed) {
-        return;
-      }
-      closed = true;
+    const hangUp = async (): Promise<void> => {
       try {
         await conversation.endSession();
       } catch {
         // Nothing more to let go of: the agent ends it by itself.
       }
+    };
+    let closing: Promise<void> | undefined;
+    const close = async (): Promise<void> => {
+      window.clearInterval(quietWatch);
+      if (!closed) {
+        closed = true;
+        closing = hangUp();
+      }
+      // A terminal tool can start the hang-up. The loop waits on the
+      // same hang-up before telling core to settle this conversation.
+      await closing;
     };
     // Long without a word or a key from them, however the turns went: it stops for now too.
     quietWatch = window.setInterval(() => {
@@ -702,16 +732,16 @@ export const joinAgent = async (
       conversation.sendContextualUpdate(context);
     }
     // Begun, but without his first line, it is no conversation: closed, and the page goes on without it.
-    fail = (why) => {
-      if (closed || begun) {
+    fail = () => {
+      if (closed || begun || ending !== null) {
         return;
       }
-      console.warn("[interview] Stephen's first line never came:", why);
+      console.warn("[interview] Stephen's first line never came");
       void close();
       on.failed();
     };
     window.setTimeout(() => {
-      fail?.("nothing in time");
+      fail?.();
     }, firstLineMs);
     return {
       pass: join.pass,
@@ -731,7 +761,7 @@ export const joinAgent = async (
               theirs: conversation.getInputVolume(),
             },
       type: (text) => {
-        if (closed) {
+        if (closed || ending !== null) {
           return;
         }
         typed = text.trim();

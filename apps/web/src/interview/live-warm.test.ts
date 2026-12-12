@@ -121,6 +121,9 @@ const on: LiveHandlers = {
   finished: () => {
     heardBack.push("finished");
   },
+  discard: () => {
+    heardBack.push("discard");
+  },
   notThem: () => {
     heardBack.push("notThem");
   },

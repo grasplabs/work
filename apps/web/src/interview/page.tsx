@@ -61,7 +61,7 @@ import {
   setLoopName,
   setLoopWords,
   startLoop,
-  carryOnAfterStop,
+  startVisit,
   doneNow,
   pausedAtEnd,
   stopLoop,
@@ -79,6 +79,7 @@ import {
   rated,
   reopened,
   resumed,
+  timeUpSecondsLeft,
 } from "./progress.ts";
 import {
   prepareSentences,
@@ -546,6 +547,7 @@ const carryOn = (): void => {
     seenAt: at,
     awayMs: (was.awayMs ?? 0) + Math.max(0, at - (was.seenAt ?? at)),
   }));
+  startVisit();
 };
 
 /** His thanks, once they agreed to the read-back; only that once the link's 7 days are over. */
@@ -587,6 +589,7 @@ const Thanks = ({
           // Back to talking on this press: his voice and the microphone are had from it.
           pressedToTalk();
           update(reopened);
+          startVisit();
         }}
         onFeedback={async (words) => {
           // Each press is said anew: what it says next shows, though it says the same.
@@ -697,15 +700,11 @@ const Gone = ({
       onCarryOn={() => {
         pressedToTalk();
         carryOn();
-        carryOnAfterStop();
       }}
       {...(wrote
         ? {
             onDone: () => {
-              void (async () => {
-                await doneNow();
-                carryOnAfterStop();
-              })();
+              void doneNow();
             },
           }
         : {})}
@@ -768,7 +767,7 @@ const useClock = (progress: InterviewProgress, talkingNow: boolean) => {
   const now = useNow(asking);
   const left = secondsLeft(progress, now);
   useCountdownMarks(left, asking);
-  return { left, timeUp: asking && left <= 0 };
+  return { left, timeUp: asking && left <= timeUpSecondsLeft };
 };
 
 /** The transcript goes with the conversation, beside the stage or in its place; Escape puts it away. */
@@ -961,7 +960,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   }, [session.name, session.kind, session.company]);
   // The conversation runs while it is on screen; a moment after, so a screen that only flashes by asks nothing.
   const running = talking && !guiding;
-  // The minutes are over: he finishes his point and sums it up, in the conversation.
+  // The minutes are nearly over (`timeUpSecondsLeft`), with time for his summary: he finishes his
+  // point and sums it up, in the conversation.
   useEffect(() => {
     if (timeUp) {
       timeIsUp();

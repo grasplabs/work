@@ -357,7 +357,6 @@ describe("what the team already told about a piece of work", () => {
   it("tells how the work goes, in the order of the drawing", () => {
     expect(
       toldAbout(
-        "incoming invoices",
         drawing({
           starts: "An invoice arrives by email.",
           steps: [step("Open the invoice."), step("Match it to the order.")],
@@ -375,24 +374,20 @@ describe("what the team already told about a piece of work", () => {
         }),
         ["Inge de Vries", "Mo Mertens"]
       )
-    ).toBe(
-      [
-        "What the team already told about incoming invoices (how it goes, no names):",
-        "- An invoice arrives by email.",
-        "- Open the invoice.",
-        "- Match it to the order.",
-        "- It waits: For the budget holder's approval.",
-        "- Sometimes the order is missing.",
-        "- They decide by: The amount against the order.",
-        "- After them: Finance, which pays it.",
-      ].join("\n")
-    );
+    ).toStrictEqual([
+      "An invoice arrives by email.",
+      "Open the invoice.",
+      "Match it to the order.",
+      "It waits: For the budget holder's approval.",
+      "Sometimes the order is missing.",
+      "They decide by: The amount against the order.",
+      "After them: Finance, which pays it.",
+    ]);
   });
 
   it("leaves out every line that holds a name from the staff list, and tells nothing when none is left", () => {
     expect({
       lines: toldAbout(
-        "incoming invoices",
         drawing({
           steps: [
             step("Open the invoice."),
@@ -403,23 +398,15 @@ describe("what the team already told about a piece of work", () => {
         }),
         staff
       ),
-      nothing: toldAbout(
-        "incoming invoices",
-        drawing({ steps: [step("Inge books it.")] }),
-        staff
-      ),
+      nothing: toldAbout(drawing({ steps: [step("Inge books it.")] }), staff),
     }).toStrictEqual({
-      lines: [
-        "What the team already told about incoming invoices (how it goes, no names):",
-        "- Open the invoice.",
-      ].join("\n"),
-      nothing: "",
+      lines: ["Open the invoice."],
+      nothing: [],
     });
   });
 
   it("tells no more than a brief should carry, in whole lines", () => {
     const long = toldAbout(
-      "incoming invoices",
       drawing({
         steps: Array.from({ length: 30 }, (_, index) =>
           step(`Step ${index + 1} ${"of the same work ".repeat(8)}`.trim())
@@ -428,12 +415,9 @@ describe("what the team already told about a piece of work", () => {
       staff
     );
     expect({
-      lines: long.split("\n").length <= 13,
-      letters: long.length <= 1200,
-      whole: long
-        .split("\n")
-        .slice(1)
-        .every((line) => line.endsWith("work")),
+      lines: long.length <= 12,
+      letters: long.join("\n").length <= 1000,
+      whole: long.every((line) => line.endsWith("work")),
     }).toStrictEqual({ lines: true, letters: true, whole: true });
   });
 });

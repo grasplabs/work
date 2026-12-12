@@ -112,6 +112,13 @@ export const ticked = (
 /** The interview's one budget, in minutes, said the same everywhere. */
 export const budgetMinutes = 20;
 
+/**
+ * The seconds of the budget left as Stephen is told the time is up (loop.ts `timeIsUp`), well
+ * before its end: his summary took 80 to 110 seconds to say in December's interviews, and one told
+ * only at the end was cut off in the middle of it by the agent's own limit (2026-12-11).
+ */
+export const timeUpSecondsLeft = 150;
+
 /** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
 const mostMinutes = 240;
 
@@ -204,15 +211,15 @@ export const withSpoken = (
  */
 export const withoutStranger = (
   progress: InterviewProgress,
-  from: { lines: number; facts: number }
+  from: Pick<InterviewProgress, "lines" | "facts">
 ): InterviewProgress => ({
   ...progress,
   lines: progress.lines.map((line, at) =>
-    at >= from.lines && line.from === "person" ? removedLine(line) : line
+    at >= from.lines.length ? removedLine(line) : line
   ),
-  facts: progress.facts.map((fact, at) =>
-    at >= from.facts ? { ...fact, out: true } : fact
-  ),
+  // His own lines can repeat their words. A changed fact can also hold
+  // them, even if the fact itself dates from an earlier conversation.
+  facts: progress.facts.map((fact, at) => from.facts[at] ?? erasedFact(fact)),
 });
 
 /** Where the interview goes, known with his line, before what he wrote down. */

@@ -55,13 +55,6 @@ import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// ElevenLabs's SDK and its audio worklets, which the page loads as a
-// conversation opens (live.ts), and the English catalog, which it loads as
-// they pick English (i18n.ts `chooseLocale`): fetched while this file loads,
-// before any hook or test runs or any test's clock is faked, so none of the
-// time one is given goes to it, however busy the machine is.
-await Promise.all([import("../locales/en/messages.po"), agentSdkLoaded()]);
-
 /**
  * The page's modules, loaded afresh for each test: a page that let go of
  * a conversation asked ahead never asks one ahead again (live.ts
@@ -92,6 +85,18 @@ const pageModules = async () => {
     reachFakeInterview: testing.reachFakeInterview,
   };
 };
+
+// The page itself, ElevenLabs's SDK and its audio worklets, loaded as a
+// conversation opens (live.ts), and the English catalog, which it loads as
+// they pick English (i18n.ts `chooseLocale`): fetched while this file loads,
+// before any hook or test runs or any test's clock is faked, so none of the
+// time one is given goes to it, however busy the machine is.
+await Promise.all([
+  import("../locales/en/messages.po"),
+  agentSdkLoaded(),
+  pageModules(),
+]);
+
 let m: Awaited<ReturnType<typeof pageModules>>;
 
 let root: Root | undefined;

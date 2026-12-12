@@ -30,7 +30,7 @@ import { z } from "zod";
 
 import { leaveInterview } from "./api.ts";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
-import { noteFunction } from "./live.ts";
+import { noteFunction, notThemFunction, stopFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
@@ -383,6 +383,12 @@ const opened = async (
     closeVoice: async () => {
       await Promise.resolve();
     },
+    approve: async () =>
+      await Promise.resolve({
+        approved: true,
+        receipt: "receipt",
+        at: new Date(now).toISOString(),
+      }),
     save: async () => {
       await Promise.resolve();
       version += 1;
@@ -454,14 +460,106 @@ describe("the interview page in its live conversation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("pauses on a refusal and opens the same interview again without approving it", async () => {
+    await opened({ ...underWay, lines: underWay.lines.slice(0, 1) });
+    await types("I'd rather not.");
+    await calls(stopFunction, {});
+    await calls(stopFunction, {});
+    await says("Come back later.");
+    await after(10_000);
+    expect(progressNow().confirmed).toBe(0);
+    await press("Continue");
+    await after(1000);
+    expect(sockets).toHaveLength(2);
+    expect(progressNow().person).toBe("progress");
+  });
+
+  it.each(["a pause", "approval"])(
+    "removes a stranger's words after %s before the goodbye finishes",
+    async (visit) => {
+      await opened(underWay);
+      const answer = async (text: string) => {
+        await types(text);
+        await calls(noteFunction, {
+          facts: [{ tag: "step", text, record: text, quote: text }],
+        });
+      };
+      await answer("I reconcile the accounts.");
+      if (visit === "approval") {
+        await calls(partFunction, { part: "readback" });
+        await says(
+          "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
+        );
+        await types("Yes, that's right.");
+        await act(async () => {
+          open().close();
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+      } else {
+        await calls(stopFunction, {});
+        await says("Come back later.");
+        await after(10_000);
+      }
+      const earlier = progressNow();
+      await press(
+        visit === "approval" ? "Forgot something? Add it" : "Continue"
+      );
+      await says("Welcome back. Ready to continue?");
+      await answer("I run the weekly reports.");
+      await dropsAndOpensAgain();
+      await answer("I also send the invoices.");
+      expect({
+        earlierAgreed: earlier.facts[0]?.agreed === true,
+        joins: sockets.length,
+        notes: progressNow().facts.length,
+      }).toStrictEqual({
+        earlierAgreed: visit === "approval",
+        joins: 3,
+        notes: 3,
+      });
+      await calls(notThemFunction, {});
+      // The page can leave before the goodbye. Both connections belong
+      // to the stranger, but the earlier visit belongs to the recipient.
+      expect(progressNow().facts).toStrictEqual([
+        ...earlier.facts,
+        { id: "f2", tag: "step", text: "", record: "", out: true },
+        { id: "f3", tag: "step", text: "", record: "", out: true },
+      ]);
+      const { lines } = progressNow();
+      expect(lines).toStrictEqual([
+        ...earlier.lines,
+        { from: "stephen", text: "", removed: true },
+        { from: "person", text: "", removed: true },
+        { from: "stephen", text: "", removed: true },
+        { from: "person", text: "", removed: true },
+      ]);
+      await after(21_000);
+      const kept = progressNow();
+      expect(kept.confirmed).toBe(0);
+      // The right person opens the same link later in this tab.
+      await act(async () => {
+        root?.unmount();
+        stopLoop({ keep: false });
+        releaseInterview();
+        leaveInterview();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await opened(kept);
+      expect(sockets).toHaveLength(4);
+    }
+  );
+
   describe("its clock", () => {
-    it("counts a conversation that never pauses all the way, and tells him once that the time is up", async () => {
+    it("counts a conversation that never pauses all the way, and tells him once that the time is up, with the minutes his summary takes still left", async () => {
       await opened(underWay);
       await twoMinutesTimes(6);
       const atTwelve = countdown();
-      await twoMinutesTimes(5);
-      expect({ atTwelve, timeUp: toldTimeUp() }).toStrictEqual({
+      await twoMinutesTimes(3);
+      const atEighteen = { left: countdown(), timeUp: toldTimeUp() };
+      await twoMinutesTimes(2);
+      expect({ atTwelve, atEighteen, timeUp: toldTimeUp() }).toStrictEqual({
         atTwelve: "7:58",
+        atEighteen: { left: "1:58", timeUp: 1 },
         timeUp: 1,
       });
     });
@@ -567,6 +665,38 @@ describe("the interview page in its live conversation", () => {
       });
     });
 
+    it("tells him plainly that nothing is written down once three answers went by without a note, and not once he wrote one down", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(3);
+      await turn("I check the invoices in Exact.");
+      await calls(noteFunction, {
+        facts: [
+          {
+            tag: "task",
+            text: "You check the invoices in Exact.",
+            record: "Check the invoices in Exact.",
+            quote: "check the invoices in Exact",
+          },
+        ],
+        changes: [],
+      });
+      await twoMinutesTimes(2);
+      const [atSix, atTen] = checkIns();
+      expect({
+        told: minutesTold(),
+        atSix: atSix?.split("\n")[1],
+        atTen: atTen?.includes("Nothing is written down"),
+      }).toStrictEqual({
+        told: [
+          "Check-in: 6 of 20 minutes used (14 minutes left).",
+          "Check-in: 10 of 20 minutes used (10 minutes left).",
+        ],
+        atSix:
+          "Nothing is written down from their last 3 answers. Write down what they told you with the note tool now, then go on.",
+        atTen: false,
+      });
+    });
+
     it("tells him on his own line once it passed a mark, not an exchange later", async () => {
       await opened(underWay);
       await twoMinutesTimes(2);
@@ -659,13 +789,13 @@ describe("the interview page in its live conversation", () => {
       expect(checkIns()).toStrictEqual([]);
     });
 
-    it("tells him nothing once the minutes have run out, even in the moment before the page says so", async () => {
-      // Almost 20 minutes passed before this conversation: his first line, past 15, is a check-in's.
+    it("stops check-ins when the time reserved for the summary starts, even before the next tick", async () => {
+      // Just before the last two and a half minutes, his first line is due a check-in.
       // The countdown ticks a whole second after the conversation opened: at his line it still has
       // most of a second left.
-      await opened({ ...underWay, startedAt: now - 20 * minute + 2700 });
+      await opened({ ...underWay, startedAt: now - 17.5 * minute + 2700 });
       const before = checkIns().length;
-      // Eight tenths of a second on, the 20 minutes are over; the countdown says so at its next second.
+      // Eight tenths of a second later, the time for his summary has started.
       await after(800);
       await calls(partFunction, { part: "you" });
       expect({ before, after: checkIns().length }).toStrictEqual({

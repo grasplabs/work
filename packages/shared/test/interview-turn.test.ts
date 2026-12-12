@@ -299,8 +299,87 @@ describe("a turn from the model", () => {
     });
   });
 
-  it("counts what it leaves out, by why", () => {
-    const { turn, dropped } = checkedTurn(
+  it("takes a spoken quote without the sounds of a pause, or past where they broke off and said the same words again, and never one that leaves out a word", () => {
+    const answers = [
+      "I open the, uh, supplier portal. Then I compare the amounts on the, how do you call it, the amounts on the order. We send it to the client, not to the bookkeeper, and then we always wait.",
+    ];
+    const keptOf = (quote: string, typed: boolean) =>
+      checked(
+        { say: "Then?", facts: [stepFrom(quote)] },
+        {
+          ...context,
+          answers: answers.map((text) => (typed ? { text, typed } : { text })),
+        }
+      ).facts.length === 1;
+    const quotes = [
+      // Without the sound of a pause in the middle.
+      "I open the supplier portal",
+      // Past where they broke off: they picked up again with the same three words.
+      "I compare the amounts on the order",
+      // A word left out that changes what was said, a word left out, a word put right.
+      "We send it to the bookkeeper",
+      "the client and then we always wait",
+      "and then we wait",
+      "I opens the supplier portal",
+    ];
+    expect({
+      spoken: quotes.filter((quote) => keptOf(quote, false)),
+      typed: quotes.filter((quote) => keptOf(quote, true)),
+    }).toStrictEqual({
+      spoken: [
+        "I open the supplier portal",
+        "I compare the amounts on the order",
+      ],
+      typed: [],
+    });
+  });
+
+  it.each([
+    [
+      "I send the invoices, no, I do not send the invoices to finance.",
+      "I send the invoices to finance",
+    ],
+    [
+      "I send the invoices, actually, my colleagues send the invoices to finance.",
+      "I send the invoices to finance",
+    ],
+    [
+      "Ik mag de facturen versturen, ik mag niet de facturen versturen naar de klant.",
+      "Ik mag de facturen versturen naar de klant",
+    ],
+    [
+      "Ik zie facturen uit het, ik zie geen facturen uit het vorige jaar.",
+      "Ik zie facturen uit het vorige jaar",
+    ],
+    [
+      "Ich darf die Rechnungen schicken, ich darf nicht die Rechnungen schicken, die noch offen sind.",
+      "Ich darf die Rechnungen schicken, die noch offen sind",
+    ],
+    [
+      "Ich sehe Rechnungen aus dem, ich sehe keine Rechnungen aus dem Vorjahr.",
+      "Ich sehe Rechnungen aus dem Vorjahr",
+    ],
+    [
+      "Yo envío las facturas, no envío las facturas a contabilidad.",
+      "Yo envío las facturas a contabilidad",
+    ],
+    [
+      "Je dois envoyer les factures, je ne dois pas envoyer les factures au client.",
+      "Je dois envoyer les factures au client",
+    ],
+  ])("keeps the correction in a spoken answer: %s", (text, quote) => {
+    const { turn, left } = checkedTurn(
+      { say: "Then?", facts: [stepFrom(quote), stepFrom(text)] },
+      { ...context, answers: [{ text }] }
+    );
+    expect({
+      kept: turn.facts.map((fact) => fact.quote),
+      refused: left.map(({ why }) => why),
+    }).toStrictEqual({ kept: [text], refused: ["notSaid"] });
+  });
+
+  it("says what it leaves out, and why, one reason each", () => {
+    const { turn, left } = checkedTurn(
       {
         say: "Then?",
         facts: [
@@ -313,6 +392,7 @@ describe("a turn from the model", () => {
             quote: "I approve",
           },
           { tag: "step", text: "You pay it.", record: "", quote: "I pay it" },
+          { tag: "step", text: "You check it.", record: "", quote: " " },
           {
             tag: "system",
             text: "The ticket lands in Zendesk.",
@@ -323,9 +403,15 @@ describe("a turn from the model", () => {
       },
       context
     );
-    expect({ kept: turn.facts.length, dropped }).toStrictEqual({
+    expect({ kept: turn.facts.length, left }).toStrictEqual({
       kept: 1,
-      dropped: { unknownTag: 1, noText: 1, notSaid: 2 },
+      left: [
+        { why: "unknownTag", tag: "mood", text: "You like it." },
+        { why: "noText", tag: "step", text: "" },
+        { why: "notSaid", tag: "step", text: "You approve it." },
+        { why: "notSaid", tag: "step", text: "You pay it." },
+        { why: "noQuote", tag: "step", text: "You check it." },
+      ],
     });
   });
 

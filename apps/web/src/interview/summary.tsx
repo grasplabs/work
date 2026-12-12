@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { agreeToSummary, useLoop } from "./loop.ts";
 import { wordsOf } from "./spoken.tsx";
-import { leadsIn } from "./summary-words.ts";
+import { introducesSummary } from "./summary-words.ts";
 
 // The one summary (the owner's ask, 2026-11-27): what Stephen says when he
 // sums the conversation up, and nothing else. As he begins it his orb
@@ -34,9 +34,15 @@ const sentenceStarts = (text: string): number[] => {
   return starts;
 };
 
+/** Only a thanks may precede the sentence introducing the summary. */
+const thanks =
+  /^(?:thanks|thank you|dank je(?:wel)?|bedankt|danke|vielen dank|merci|gracias)\b/iu;
+
 /**
- * The summary as he says it, cut where it shows: a lead-in sentence that only says a summary
- * follows, and a point for each sentence after it, each with where it starts in `text`.
+ * The summary as he says it, cut where it shows: a lead-in that only says a summary follows (with
+ * the thanks he may say before it), and a point for each sentence after it, each with where it
+ * starts in `text`. A long thanks first ("Thanks Jakob, that was a really clear picture. Here's
+ * your summary.") stood as two points to agree to (2026-12-04, 12-10).
  */
 export const summaryPoints = (
   text: string
@@ -49,13 +55,22 @@ export const summaryPoints = (
     start,
     end: starts[at + 1] ?? text.length,
   }));
-  const [first, ...rest] = sentences;
-  if (
-    first !== undefined &&
-    rest.length > 0 &&
-    leadsIn.test(text.slice(first.start, first.end))
-  ) {
-    return { lead: first, points: rest };
+  const [first, second] = sentences;
+  if (first && second) {
+    const opening = text.slice(first.start, first.end).trim();
+    if (introducesSummary.test(opening)) {
+      return { lead: first, points: sentences.slice(1) };
+    }
+    if (
+      sentences.length > 2 &&
+      thanks.test(opening) &&
+      introducesSummary.test(text.slice(second.start, second.end).trim())
+    ) {
+      return {
+        lead: { start: first.start, end: second.end },
+        points: sentences.slice(2),
+      };
+    }
   }
   return { lead: null, points: sentences };
 };

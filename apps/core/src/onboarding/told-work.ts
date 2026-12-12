@@ -25,6 +25,9 @@ import { namedIn } from "./names.ts";
 // - A colleague's name in a line all the same: the Brain took the staff's
 //   names out, and a line that still holds a word of one (names.ts) is
 //   left out whole. A backstop behind the rules above, not a guarantee.
+// - The person reading it: it reaches the agent through their own page
+//   (voice.ts `agentContextOf`), so they can read every word of it. It is
+//   the team's standing drawing, which they read in the Brain already.
 
 /** How many people besides the listener must have told how a piece of work goes before any of it is told on. */
 export const toldByEnough = 2;
@@ -53,7 +56,7 @@ export const tellsHowItGoes = (facts: readonly { tag: FactTag }[]): boolean =>
 
 /** The most lines and letters the brief gets of it: it is context, not the interview. */
 const toldLinesMost = 12;
-const toldLettersMost = 1200;
+const toldLettersMost = 1000;
 
 /** The parts of the Brain's drawing that are told on. */
 export type ToldParts = Pick<
@@ -69,16 +72,16 @@ export type ToldParts = Pick<
 >;
 
 /**
- * What the team already told about `work`, for the brief of the next
- * interview about it: the lines of the Brain's standing drawing of how it
- * goes, with no line that holds a name from `names` (everyone on the staff
- * list). Empty when nothing of it may be told.
+ * What the team already told about a piece of work, for the brief of the
+ * next interview about it: the lines of the Brain's standing drawing of
+ * how it goes, with no line that holds a name from `names` (everyone on
+ * the staff list), whole lines only, as many as fit. None when nothing of
+ * it may be told.
  */
 export const toldAbout = (
-  work: string,
   drawing: ToldParts,
   names: readonly string[]
-): string => {
+): string[] => {
   const named = namedIn(names);
   const lines = [
     drawing.starts,
@@ -90,19 +93,18 @@ export const toldAbout = (
     ...(drawing.right === "" ? [] : [`Done right: ${drawing.right}`]),
     ...(drawing.ask === "" ? [] : [`They stop and ask: ${drawing.ask}`]),
   ]
-    .filter((line) => line.trim() !== "" && !named(line))
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !named(line))
     .slice(0, toldLinesMost);
-  const heading = `What the team already told about ${work} (how it goes, no names):`;
   // Whole lines only, as many as fit: half a line says something else.
-  // When not one fits, nothing is told: a heading alone says nothing.
   const fitting: string[] = [];
-  let letters = heading.length + 1;
+  let letters = 0;
   for (const line of lines) {
-    letters += line.length + 3;
+    letters += line.length + 1;
     if (letters > toldLettersMost) {
       break;
     }
-    fitting.push(`- ${line}`);
+    fitting.push(line);
   }
-  return fitting.length === 0 ? "" : [heading, ...fitting].join("\n");
+  return fitting;
 };
