@@ -23,9 +23,9 @@ import {
   definitionInput,
   definitionOf,
   publishApp,
-  sourceParts,
   testApp,
   withFiles,
+  withoutDefinition,
 } from "./app-definitions.ts";
 import {
   appVersionOf,
@@ -759,7 +759,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
     const recorded = await auditedDuring(async () => {
       const app = await newApp(apps);
       await publishApp(api, app.id, {
-        ...sourceParts(first).files,
+        ...withoutDefinition(first),
         "AGENTS.md": "# Secret plans\n",
       });
     });

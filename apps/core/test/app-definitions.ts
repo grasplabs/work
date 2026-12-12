@@ -284,7 +284,7 @@ export const sourceParts = (
   definition: AppDefinition | undefined;
 } =>
   defined in source
-    ? { files: writtenFiles(source.files), definition: source.definition }
+    ? { files: ownFiles(source.files), definition: source.definition }
     : { files: source, definition: undefined };
 
 /**
@@ -346,8 +346,9 @@ export const writeApp = async (
     // The define was the write after the revision read.
     revision += 1;
   }
-  if (Object.keys(files).length > 0) {
-    ({ revision } = await api.drafts.write(subject, revision, { ...files }));
+  const written = definition === undefined ? { ...files } : writtenFiles(files);
+  if (Object.keys(written).length > 0) {
+    ({ revision } = await api.drafts.write(subject, revision, written));
   }
   return revision;
 };

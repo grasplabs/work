@@ -27,7 +27,11 @@ import { filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { publish } from "../src/publish.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
-import { definitionInput, sourceParts } from "./app-definitions.ts";
+import {
+  definitionInput,
+  sourceParts,
+  writtenFiles,
+} from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -58,8 +62,9 @@ export const publishDefined = async (
     }
     revision += 1;
   }
-  if (Object.keys(files).length > 0) {
-    await writeAppDraft(on, by, app, revision, files);
+  const written = definition === undefined ? files : writtenFiles(files);
+  if (Object.keys(written).length > 0) {
+    await writeAppDraft(on, by, app, revision, written);
     revision += 1;
   }
   return await publish(on, appKind, by, app, revision);
