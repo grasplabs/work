@@ -2407,8 +2407,8 @@ export default appTest(schema, {
         packageFileKey(sha256)
       )
     );
-    // The deletes of the manifest that named them, and the builds begun.
-    const counted = { forgotten: 0, begun: 0 };
+    // The deletes of the manifest that named them, and the builds kept.
+    const counted = { forgotten: 0, built: 0 };
     const { FILES: kept } = env;
     env.FILES = new Proxy(kept, {
       get: (target, property): unknown => {
@@ -2425,15 +2425,18 @@ export default appTest(schema, {
       },
     });
     // oxlint-disable-next-line typescript/unbound-method -- called with its results below
-    const { begin } = PreviewResults.prototype;
-    const begins = vi
-      .spyOn(PreviewResults.prototype, "begin")
-      .mockImplementation(function begun(this: PreviewResults<unknown>) {
-        counted.begun += 1;
-        return begin.call(this);
+    const { keep } = PreviewResults.prototype;
+    const keeps = vi
+      .spyOn(PreviewResults.prototype, "keep")
+      .mockImplementation(function keptResult(
+        this: PreviewResults<unknown>,
+        ...args: Parameters<PreviewResults<unknown>["keep"]>
+      ) {
+        counted.built += 1;
+        keep.apply(this, args);
       });
     onTestFinished(() => {
-      begins.mockRestore();
+      keeps.mockRestore();
       env.FILES = kept;
     });
     const calls = await withBuilderHeld(async ({ reached, release }) => {
@@ -2455,7 +2458,7 @@ export default appTest(schema, {
       first: "page.build_slow",
       second: "page.build_slow",
       forgotten: 1,
-      begun: 1,
+      built: 1,
       after: { ok: true, value: 42 },
     });
   });
