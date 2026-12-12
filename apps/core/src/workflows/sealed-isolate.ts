@@ -129,7 +129,7 @@ const bindingsModule = "grasp-run-bindings.js";
 /** What a binding called outside any step fails with, in the isolate. */
 const outsideStep = workflowErrors.create("workflow.outside_step");
 const bindingsSource = `import { AsyncLocalStorage } from "node:async_hooks";
-import { rebuilt } from ${JSON.stringify(envelopeModule)};
+import { rebuilt, setOwn } from ${JSON.stringify(envelopeModule)};
 
 const ProxyOf = Proxy;
 const ErrorOf = Error;
@@ -144,7 +144,7 @@ export const currentAttempt = () => {
   const attempt = attemptOf();
   if (attempt === undefined) {
     const error = new ErrorOf(${JSON.stringify(outsideStep.message)});
-    error.code = "workflow.outside_step";
+    setOwn(error, "code", "workflow.outside_step");
     throw error;
   }
   return attempt;
@@ -157,8 +157,8 @@ const guarded = (env) =>
         return target[name];
       }
       const error = new ErrorOf(\`This workflow has no permission named \${name}: it was never granted, or it was revoked.\`);
-      error.name = "PermissionError";
-      error.code = "permission.denied";
+      setOwn(error, "name", "PermissionError");
+      setOwn(error, "code", "permission.denied");
       throw error;
     },
   });
@@ -208,18 +208,24 @@ const mainSource = ({
   module,
   refusal,
 }: RunDefinition): string => `import { WorkerEntrypoint } from "cloudflare:workers";
-import { own, rebuilt, settler } from ${JSON.stringify(envelopeModule)};
+import { own, rebuilt, settler, textOf } from ${JSON.stringify(envelopeModule)};
 import { bindings, currentAttempt, inAttempt } from ${JSON.stringify(bindingsModule)};
 import ${JSON.stringify(kitModuleName("@grasp-os/runtime/workflow"))};
 import definition from ${JSON.stringify(module)};
 
 const described = (error) => {
-  const code = own(error, "code");
-  return {
-    name: String(error?.name ?? "Error"),
-    message: String(error?.message ?? error),
-    ...(typeof code === "string" ? { code } : {}),
-  };
+  try {
+    const code = own(error, "code");
+    const name = error?.name;
+    const message = error?.message;
+    return {
+      name: name === undefined || name === null ? "Error" : textOf(name, "Error"),
+      message: message === undefined || message === null ? textOf(error, "") : textOf(message, ""),
+      ...(typeof code === "string" ? { code } : {}),
+    };
+  } catch {
+    return { name: "Error", message: "" };
+  }
 };
 const settled = settler(described);
 
