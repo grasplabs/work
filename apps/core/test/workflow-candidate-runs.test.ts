@@ -1248,6 +1248,7 @@ describe("a draft's test run keeping and attaching run files", () => {
     const invalid = await Promise.all(
       [
         { read: { text: "Hé" } },
+        { read: { file: { ...file, file: "invalid" }, text: "Hé" } },
         { write: file },
         { list: [{ ...file, sha256: "wrong" }] },
         { delete: false },
@@ -1288,7 +1289,7 @@ describe("a draft's test run keeping and attaching run files", () => {
       ),
       calls: await callsOf(runId),
     }).toStrictEqual({
-      invalid: Array.from({ length: 9 }, () => "workflow.resource_invalid"),
+      invalid: Array.from({ length: 10 }, () => "workflow.resource_invalid"),
       complete: {
         status: "completed",
         output: { status: `distinct note.txt text/plain 3 ${file.sha256} Hé` },
@@ -1369,7 +1370,6 @@ describe("a draft's test run keeping and attaching run files", () => {
             result: {
               read: {
                 file: {
-                  file: crypto.randomUUID(),
                   name: invoiceFile.name,
                   type: invoiceFile.contentType,
                   size: 3,

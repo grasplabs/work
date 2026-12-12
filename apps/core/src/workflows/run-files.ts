@@ -153,13 +153,18 @@ const argumentSchemas = {
 
 // A list may include binary files kept by a connector. A step itself
 // reads and writes only text that fits in one call.
-const fileRefSchema = keptFileSchema.safeExtend({
-  file: runFileIdSchema,
+const fileMetadataSchema = keptFileSchema.safeExtend({
   size: z.int().min(0).max(runFileLimits.fileBytes),
   sha256: z.string().regex(sha256Pattern),
+});
+
+const fileRefSchema = fileMetadataSchema.safeExtend({
+  file: runFileIdSchema,
 }) satisfies z.ZodType<RunFileRef>;
 
-const textRefSchema = fileRefSchema.safeExtend({
+// A read uses the requested ID, even when given a complete reference.
+const textRefSchema = fileMetadataSchema.safeExtend({
+  file: runFileIdSchema.optional(),
   type: textTypeSchema,
   size: z.int().min(0).max(runFileLimits.callBytes),
 });
