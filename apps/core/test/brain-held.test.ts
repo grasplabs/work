@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { addSource } from "../src/brain-next.ts";
-import { clockTasks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   brainWorkTasks,
@@ -11,6 +10,7 @@ import {
   runningClockTasks,
 } from "./brain-held.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import { clockTasks } from "./maintenance.ts";
 
 // Core's tests hold the Brain's work (brain-held.ts, core-worker.ts): a
 // store's own alarm, fired by the runtime, works nothing, and core's clock

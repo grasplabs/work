@@ -285,6 +285,7 @@ const noOps = (
   AUDIT_LOG: objects(env, env.AUDIT_LOG),
   BUILTINS: objects(env, env.BUILTINS),
   CLOCK: objects(env, env.CLOCK),
+  WORKFLOW_CLOCKS: objects(env, env.WORKFLOW_CLOCKS),
   ONBOARDING: objects(env, env.ONBOARDING),
   DATA_STORES: objects(env, env.DATA_STORES),
   WORKFLOW_RUNS: objects(env, env.WORKFLOW_RUNS),

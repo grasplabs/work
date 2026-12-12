@@ -375,20 +375,9 @@ const notReadYet = (error: unknown): boolean =>
   (error.message === "no such table: clock_schedule" ||
     Reflect.get(error, "errcode") === sqliteBusy);
 
-/**
- * The tasks the clock whose Durable Objects are in `objects` has recorded
- * in its object's database on disk, read only: none until something armed
- * it and its alarm ran.
- */
-const clockTasksIn = (objects: string): z.infer<typeof clockTaskSchema>[] => {
-  const dir = path.join(objects, "Clock");
-  const file = existsSync(dir)
-    ? readdirSync(dir).find((name) => name.endsWith(".sqlite"))
-    : undefined;
-  if (file === undefined) {
-    return [];
-  }
-  const db = new DatabaseSync(path.join(dir, file), { readOnly: true });
+/** One clock's task records, read only, once its database is ready. */
+const clockTasksIn = (file: string): z.infer<typeof clockTaskSchema>[] => {
+  const db = new DatabaseSync(file, { readOnly: true });
   try {
     return z
       .array(clockTaskSchema)
@@ -413,17 +402,40 @@ const clockTasksIn = (objects: string): z.infer<typeof clockTaskSchema>[] => {
  * task that failed.
  */
 const clocksRan = async (signal: AbortSignal): Promise<void> => {
-  const clocks = { core: storage, connect: connectStorage };
+  const clocks = [
+    { dir: path.join(storage, "Clock"), count: 1 },
+    { dir: path.join(storage, "WorkflowClock"), count: 5 },
+    { dir: path.join(connectStorage, "Clock"), count: 1 },
+  ];
   while (!signal.aborted) {
-    const ran = Object.entries(clocks).map(([worker, dir]) => {
-      const tasks = clockTasksIn(dir);
+    const ran = clocks.map(({ dir, count }) => {
+      if (!existsSync(dir)) {
+        return false;
+      }
+      // Each namespace also has metadata.sqlite, which belongs to workerd.
+      const databases = readdirSync(dir).filter(
+        (name) => name !== "metadata.sqlite" && name.endsWith(".sqlite")
+      );
+      if (databases.length > count) {
+        throw new Error(
+          `${dir} has ${databases.length} clock databases, expected ${count}`
+        );
+      }
+      const records = databases.map((name) =>
+        clockTasksIn(path.join(dir, name))
+      );
+      const tasks = records.flat();
       const failed = tasks.filter(({ outcome }) => outcome === "failed");
       if (failed.length > 0) {
         throw new Error(
-          `${worker}'s clock tasks failed: ${failed.map(({ name }) => name).join(", ")}`
+          `${dir} clock tasks failed: ${failed.map(({ name }) => name).join(", ")}`
         );
       }
-      return tasks.length > 0 && tasks.every(({ outcome }) => outcome === "ok");
+      return (
+        records.length === count &&
+        records.every((rows) => rows.length > 0) &&
+        tasks.every(({ outcome }) => outcome === "ok")
+      );
     });
     if (ran.every(Boolean)) {
       return;

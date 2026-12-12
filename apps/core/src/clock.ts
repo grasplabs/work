@@ -1,6 +1,10 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { ClockObject } from "@grasp-os/workerflow/clock";
-import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
+import type {
+  ClockRegistration,
+  ClockTask,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
@@ -16,6 +20,7 @@ import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
 import { cleanup } from "./cleanup.ts";
+import { report } from "./clock-start.ts";
 import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
 import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
@@ -40,32 +45,17 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
+import { workflowClocks } from "./workflow-clock.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
-import { pumpConnectorEvents } from "./workflows/connector-events.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
 import { sweepEventWaits } from "./workflows/event-waits.ts";
 import { deleteExpiredEmail } from "./workflows/kept-email.ts";
-import {
-  repairResourceStarts,
-  repairResourceTerminations,
-} from "./workflows/resource-runs.ts";
 import { sweepRunDetails } from "./workflows/retention.ts";
 import { sweepRunFiles } from "./workflows/run-files.ts";
-import { startDueScheduleTriggers } from "./workflows/schedule-triggers.ts";
 import { sweepSourceDeliveries } from "./workflows/source-deliveries.ts";
-import { repairWakes } from "./workflows/wakes.ts";
 
-// The client's clock for core (spec 43.5, @grasp-os/workerflow/clock):
-// core's maintenance, repair and schedule-admission tasks, each run at
-// least once per slot of its period with its own durable state, on the
-// clock's alarm. Core has no cron: a Workers for Platforms user Worker
-// can't.
-
-/**
- * Every task, in the order each alarm starts the ones due. Each runs
- * concurrently with the rest; its own failure is its own.
- */
-export const clockTasks: readonly ClockTask<Env>[] = [
+/** Maintenance tasks share one alarm. Each workflow queue has its own D1 allowance. */
+export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
   // stopped hearing, and of the sources whose records it began leaving
   // out (src/connector-source-notices.ts).
@@ -148,23 +138,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     period: "minute",
     run: retryAccessRevocations,
   },
-  // Independent schedule triggers' due occurrences
-  // (src/workflows/schedule-triggers.ts).
-  {
-    name: "workflows.schedule_triggers",
-    period: "minute",
-    run: startDueScheduleTriggers,
-  },
-  {
-    name: "workflows.resource_starts",
-    period: "minute",
-    run: repairResourceStarts,
-  },
-  {
-    name: "workflows.resource_terminations",
-    period: "minute",
-    run: repairResourceTerminations,
-  },
   {
     // The runs archived Apps started, stopped in bounded passes
     // (app-status.ts).
@@ -173,12 +146,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     run: async (env) => {
       await cancelArchivedRuns(env);
     },
-  },
-  { name: "workflows.wakes", period: "minute", run: repairWakes },
-  {
-    name: "workflows.connector_events",
-    period: "minute",
-    run: pumpConnectorEvents,
   },
   // Apps' events sent to company webhooks, through connect
   // (src/app-webhooks.ts).
@@ -299,11 +266,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   cleanup("apps.test_fixtures", sweepTestFixtures),
 ];
 
-/** How core logs a task that failed: its name and the error, nothing it worked on. */
-export const report: ClockReport = (event, task, error) => {
-  log.error(event, { task, ...errorFields(error) });
-};
-
 /** The question embedder warmed (`warmQuestionEmbedder`), a failure logged. */
 const warmed = async (env: Env): Promise<void> => {
   try {
@@ -313,14 +275,58 @@ const warmed = async (env: Env): Promise<void> => {
   }
 };
 
-/** The client's one clock for core. */
+/** The maintenance clock and its independently armed workflow clocks. */
 export class Clock extends ClockObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, objectEnv(env, ctx));
   }
 
-  protected readonly clockTasks = clockTasks;
+  protected readonly clockTasks = maintenanceTasks;
   protected report = report;
+
+  async #ensureQueues(): Promise<ClockRegistration[]> {
+    return await Promise.all(
+      workflowClocks(this.env, this.ctx.id).map(
+        async ({ name, stub }) => await stub.ensureQueue(name)
+      )
+    );
+  }
+
+  async #repairQueues(): Promise<void> {
+    try {
+      await this.#ensureQueues();
+    } catch (error) {
+      log.error("clock.ensure_failed", errorFields(error));
+    }
+  }
+
+  override async ensure(): Promise<void> {
+    await super.ensure();
+    await this.#ensureQueues();
+  }
+
+  override async ensureRegistered(): Promise<ClockRegistration> {
+    await super.ensure();
+    const queues = await this.#ensureQueues();
+    return {
+      armed:
+        (await this.ctx.storage.getAlarm()) !== null &&
+        queues.every((queue) => queue.armed),
+      tasks: [
+        ...this.clockTasks.map(({ name }) => name),
+        ...queues.flatMap((queue) => queue.tasks),
+      ],
+    };
+  }
+
+  override async tasks(): Promise<ClockTaskState[]> {
+    const queues = await Promise.all(
+      workflowClocks(this.env, this.ctx.id).map(
+        async ({ stub }) => await stub.tasks()
+      )
+    );
+    return [...(await super.tasks()), ...queues.flat()];
+  }
 
   /** Whether this start of the clock warmed the question embedder. */
   #warmed = false;
@@ -336,6 +342,8 @@ export class Clock extends ClockObject<Env> {
    * start tries again.
    */
   override async alarm(): Promise<void> {
+    // A quiet deployment may upgrade via its already armed alarm alone.
+    this.ctx.waitUntil(this.#repairQueues());
     recordPlatformUpdateOnce(this.env, this.ctx);
     if (!this.#warmed) {
       this.#warmed = true;

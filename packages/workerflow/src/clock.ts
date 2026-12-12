@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-// A Worker's clock (spec 43.5): one Durable Object per client deployment
+// A Worker's clock (spec 43.5): a Durable Object
 // that runs the Worker's maintenance, repair and admission tasks on its own
 // alarm, so they run without a platform cron (Workers for Platforms user
 // Workers can't have one). Each task has its own durable state: when it is
@@ -22,10 +22,10 @@ import { DurableObject } from "cloudflare:workers";
 // runs of itself at once, as they had to when crons could overlap: each
 // claims what it works on, or writes conditionally.
 //
-// Nothing arms the clock but its own alarm and `ensure`: a deployment's
-// first request or mail, its provisioning probe, and (for connect's) core's
-// clock every minute call it, so the clock never depends on already
-// running.
+// A clock is armed by its alarm or by `ensure`. Requests, mail and the
+// provisioning probe arm core's maintenance clock and its workflow queues.
+// Every maintenance alarm also repairs the workflow queues' alarms.
+// The provisioning probe and core's minute task both arm connect's clock.
 //
 // Nothing of a task's own work is here: a Worker gives the clock its tasks
 // (`ClockObject.clockTasks`) and how a failure is reported.
@@ -229,34 +229,27 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Starts every task that is due and no live activation runs, each on
-   * its own, then arms the alarm for the earliest task due next. The
-   * watchdog is armed first: an activation that dies, evicted or crashed,
-   * before it arms the next is followed by another once its lease is
-   * over, and that one runs what's due then.
+   * Claim all due tasks and arm the earliest wake before starting them
+   * independently. The alarm covers both leases and unrelated work.
    */
   override async alarm(): Promise<void> {
     const now = Date.now();
-    await this.ctx.storage.setAlarm(now + clockLeaseMs);
-    try {
-      startClaimed(
-        this.env,
-        this.#claim(now),
-        now,
-        async (task, ending) => {
-          this.#settle(task, now, ending);
-          await this.#armEarliest();
-        },
-        this.report,
-        (promise) => {
-          this.ctx.waitUntil(promise);
-        }
-      );
-    } finally {
-      // Armed for the next before any task ends: the claimed ones hold
-      // their leases, so it doesn't run them again meanwhile.
-      await this.#armEarliest();
-    }
+    const claimed = this.#claim(now);
+    // Persist the next wake alongside the claims, before starting any I/O.
+    await this.ctx.storage.setAlarm(this.#nextAlarm(now));
+    startClaimed(
+      this.env,
+      claimed,
+      now,
+      async (task, ending) => {
+        this.#settle(task, now, ending);
+        await this.#armEarliest();
+      },
+      this.report,
+      (promise) => {
+        this.ctx.waitUntil(promise);
+      }
+    );
   }
 
   /**
@@ -276,8 +269,11 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     }
   }
 
-  /** What the clock records of each task, for diagnostics and tests. */
-  tasks(): ClockTaskState[] {
+  /**
+   * Local diagnostics read synchronously. A clock that also reports on
+   * other objects can await their records. RPC callers await either.
+   */
+  tasks(): ClockTaskState[] | Promise<ClockTaskState[]> {
     this.#forgetUnknown();
     return [...this.#states().values()];
   }

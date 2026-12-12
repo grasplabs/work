@@ -17,9 +17,9 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { isDrainQuery, isOutboxWrite } from "../audit-outbox.ts";
-import { countingQueries, queriesPerInvocationMax } from "../db/d1.ts";
+import { queriesPerInvocationMax } from "../db/d1.ts";
 import { classesOn } from "../tool-classes.ts";
+import { countedWork } from "./clock-batch.ts";
 import {
   connectorTakers,
   startConnectorTrigger,
@@ -30,7 +30,6 @@ import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   connectorEventsInUse,
   deliveryQueries,
-  drainQueries,
   eventsPerMinute,
   routeConnectorEvent,
   waitListenerCount,
@@ -208,28 +207,16 @@ interface Read {
   read: Delivered;
 }
 
-// What starting connector triggers costs core's D1, out of the queries
-// one invocation may make (`queriesPerInvocationMax`, 1,000, Cloudflare's
-// documented limit), which every task of the clock's alarm shares: the
-// minute's delivery has three tenths, 300, for trigger starts, beside
-// routing's tenth (event-waits.ts `deliveryQueries`). Measured through the
-// real path with a counting D1 (connector-event-waits.test.ts, "a
-// minute's delivery"): a new start makes 16 queries and starts one audit
-// drain (up to 3 more, `drainQueries`), so the share starts about 15 runs
-// a minute; one held back at its trigger's hourly limit makes 2 and
-// starts none; one refused for good makes 9 and starts two. Finding every
-// event's triggers is one query for the whole minute (`connectorTakers`),
-// and a stamped event's stamp read 3 (`stampQueries`). Each turn is
-// charged what it made and the drains it started, at their most, and none
-// starts once the share is spent: at most 299 and one turn's most. By the
-// code, not measured, the costliest turn is a stamped event's start
-// refused as stale, its grant revoked as it was admitted: about 20
-// queries and three drains' 9, so about 30. The delivery's worst minute
-// is then its own 4 queries (whom connect listens for, which events have
-// a use), 299 and 30 here, and routing's 190 (its share and one more
-// routing at its most): about 525 of the 1,000. The clock's other tasks
-// have no share of their own, so on a busy minute the alarm as a whole
-// can still pass 1,000.
+// Trigger starts get 300 of the alarm's 1,000 D1 queries. The cost of
+// each turn depends on its bindings and outcome. The "a minute's delivery"
+// tests in connector-event-waits.test.ts measure those paths through D1.
+// countedWork reserves a full drain for each potential audit outbox write,
+// even when a conditional insert stores nothing.
+//
+// A turn can start with 299 queries already spent. Allow the last turn
+// all of triggerStartQueries, including 64 bindings, fixed work and drains.
+// With four queries for listeners and event use and 190 for routing,
+// the alarm needs at most 4 + 299 + 320 + 190 = 813.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
@@ -274,9 +261,8 @@ const turnAt = async (
  * in the order connect hands them (oldest due first), one trigger's turn
  * at a time, while the minute's share lasts (`startQueries`): each turn
  * is charged the D1 queries it made, counted on a copy of `env` whose `DB`
- * counts them, and at their most (`drainQueries`) the audit drains its
- * writes started, one for each statement or batch storing an event in the
- * outbox (`isOutboxWrite`). Once the share is spent, no other turn starts:
+ * counts them, plus a reserve for possible audit drains (`countedWork`).
+ * Once the share is spent, no other turn starts:
  * the event it stopped in, and every event after it, is left as connect
  * handed it (`left`), not acknowledged, neither routed nor settled, so
  * connect hands it again the next minute, counting no attempt; the
@@ -290,21 +276,15 @@ const turnAt = async (
  * which may go another time, is delivered again whole (`failed`).
  */
 const triggersStarted = async (
-  env: Env,
-  read: readonly Read[]
+  counted: Env,
+  read: readonly Read[],
+  spent: () => number
 ): Promise<Started> => {
   const started: Started = {
     failed: new Set(),
     left: new Set(),
     stampedOf: new Map(),
   };
-  const counting = countingQueries(env.DB, (query) => !isDrainQuery(query));
-  const drains = countingQueries(counting.db, isOutboxWrite);
-  const counted = new Proxy(env, {
-    get: (target, key): unknown =>
-      key === "DB" ? drains.db : Reflect.get(target, key),
-  });
-  const spent = () => counting.queries() + drains.queries() * drainQueries;
   const fresh = read.filter(({ outboxed: each }) => !each.triggered);
   let takers: Taker[][];
   try {
@@ -379,11 +359,7 @@ const routedOne = async (
   each: Read,
   stamped: Stamped | undefined
 ): Promise<{ done: boolean; queries: number }> => {
-  const counting = countingQueries(env.DB);
-  const counted = new Proxy(env, {
-    get: (target, key): unknown =>
-      key === "DB" ? counting.db : Reflect.get(target, key),
-  });
+  const { counted, spent } = countedWork(env);
   try {
     const run =
       stamped ?? (await stampedEventRun(counted, each.read.delivered));
@@ -392,10 +368,10 @@ const routedOne = async (
       each.read.event,
       run?.runId
     );
-    return { done: outcome !== "retry", queries: counting.queries() };
+    return { done: outcome !== "retry", queries: spent() };
   } catch (error) {
     log.error("workflow.event_route_failed", errorFields(error));
-    return { done: false, queries: counting.queries() };
+    return { done: false, queries: spent() };
   }
 };
 
@@ -500,9 +476,11 @@ const routedAll = async (
  * minute drops it the same way.
  */
 export const pumpConnectorEvents = async (
-  env: Env,
+  source: Env,
   at: Date = new Date()
 ): Promise<void> => {
+  const started = Date.now();
+  const { counted: env, spent } = countedWork(source);
   try {
     await env.CONNECT.syncEventSources({
       listeners: await listenersOf(env),
@@ -554,7 +532,12 @@ export const pumpConnectorEvents = async (
   const used = new Set(read.filter((_, place) => inUse[place] === true));
   // Triggers first, then routing while the share lasts; an event whose
   // triggers' share ran out is neither routed nor settled.
-  const triggers = await triggersStarted(env, read);
+  const beforeStarts = spent();
+  const triggers = await triggersStarted(
+    env,
+    read,
+    () => spent() - beforeStarts
+  );
   await routedAll(
     env,
     read.filter(({ outboxed: each }) => !triggers.left.has(each.id)),
@@ -562,4 +545,17 @@ export const pumpConnectorEvents = async (
     settled
   );
   await env.CONNECT.ackConnectorEvents(settled);
+  const acknowledged = Object.values(settled).reduce(
+    (sum, ids) => sum + ids.length,
+    0
+  );
+  log.info("workflow.clock_batch", {
+    task: "connector_events",
+    queries: spent(),
+    processed: acknowledged,
+    deferred: outboxed.length - acknowledged + settled.triggered.length,
+    oldestEventMs:
+      at.getTime() - Math.min(...outboxed.map((each) => each.createdAt)),
+    elapsedMs: Date.now() - started,
+  });
 };

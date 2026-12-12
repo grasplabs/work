@@ -166,9 +166,10 @@
       // The one object that installs what ships with each release
       // (src/builtins.ts).
       { "name": "BUILTINS", "class_name": "Builtins" },
-      // The client's clock: maintenance, repair and schedule admission on
-      // its own alarm (src/clock.ts).
+      // The client's maintenance clock also arms the workflow queues (src/clock.ts).
       { "name": "CLOCK", "class_name": "Clock" },
+      // Each workflow queue has its own alarm and D1 budget (src/workflow-clock.ts).
+      { "name": "WORKFLOW_CLOCKS", "class_name": "WorkflowClock" },
       // The onboarding's one store (src/onboarding/store.ts).
       { "name": "ONBOARDING", "class_name": "Onboarding" },
       // One object per business store, named by the store's ID
@@ -220,6 +221,7 @@
     { "tag": "v15", "new_sqlite_classes": ["DraftWatch"] },
     { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
     { "tag": "v17", "new_sqlite_classes": ["ConnectorDraft"] },
+    { "tag": "v18", "new_sqlite_classes": ["WorkflowClock"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],

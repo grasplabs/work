@@ -27,11 +27,11 @@ import { privateBindings } from "../../../apps/deployer/src/hosting/probe.ts";
 import { putTestModel } from "../../../packages/embed/test/test-models.ts";
 import golden from "../../../scripts/release/testdata/golden-manifest.json" with { type: "json" };
 import { clock } from "../src/clock-start.ts";
-import { clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
 import { heldClockTasks } from "./brain-held.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { clockTasks } from "./maintenance.ts";
 import { setBuilder } from "./package-builder.ts";
 import { coreOrigin, signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -264,6 +264,7 @@ describe("the console's provisioning probe", () => {
           AUDIT_LOG: true,
           BUILTINS: true,
           CLOCK: true,
+          WORKFLOW_CLOCKS: true,
           ONBOARDING: true,
           DATA_STORES: true,
           WORKFLOW_RUNS: true,

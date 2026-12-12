@@ -7,7 +7,7 @@ import {
 import { errorFields, log } from "@grasp-os/shared/log";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -27,6 +27,7 @@ import {
   refusedForNow,
   startWorkflow,
 } from "../workflow-starts.ts";
+import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
 
 // Starting the runs of independent schedule triggers (platform
 // specification 15.1, 15.2; trigger-resources.ts) from core's clock, every
@@ -86,9 +87,6 @@ import {
 //   counts (`sameOccurrence`). A start read before such a change and
 //   admitted after it is fenced on the occurrence still being the
 //   schedule's next (`stillNext`), so it starts nothing either.
-
-/** Most due schedules one clock run starts; the rest start a minute later. */
-const schedulesPerRun = 50;
 
 const minuteMs = 60_000;
 
@@ -150,7 +148,12 @@ const tryNow = (now: Date) =>
   sql`(${triggerSchedules.attempts} = 0 OR ${triggerSchedules.lastAttemptAt} IS NULL OR ${triggerSchedules.lastAttemptAt} + MIN(1 << MIN(${triggerSchedules.attempts} - 1, ${maxBackoffDoublings}), ${maxBackoffMinutes}) * ${minuteMs} <= ${now.getTime()})`;
 
 /** That `schedule` is still as it was read, as SQL. */
-const asRead = (schedule: DueSchedule) =>
+const asRead = (
+  schedule: Pick<
+    DueSchedule,
+    "triggerId" | "nextAt" | "failedStarts" | "attempts"
+  >
+) =>
   and(
     eq(triggerSchedules.triggerId, schedule.triggerId),
     eq(triggerSchedules.nextAt, schedule.nextAt),
@@ -459,19 +462,18 @@ const startScheduled = async (
 export const startDueScheduleTriggers = async (
   env: Env,
   now = new Date()
-): Promise<void> => {
+): Promise<Date | undefined> => {
   const due = await drizzle(env.DB)
     .select({
       triggerId: triggerSchedules.triggerId,
       ownerId: triggerResources.ownerId,
       principal: triggerResources.principalBinding,
-      nextAt: triggerSchedules.nextAt,
+      // The due-time comparison excludes nulls. Keep the column's Date decoder.
+      nextAt: sql`${triggerSchedules.nextAt}`.mapWith(triggerSchedules.nextAt),
       failedStarts: triggerSchedules.failedStarts,
       attempts: triggerSchedules.attempts,
       awaitingStart: sql`${startStatusSql} = 'requested'`.mapWith(Boolean),
       workflowId: workflowResources.id,
-      // None while no version is live: nothing to start yet.
-      liveVersion: workflowResources.currentVersion,
       cron: triggerResources.scheduleCron,
       timeZone: triggerResources.scheduleTimeZone,
       input: triggerResources.scheduleInput,
@@ -490,24 +492,46 @@ export const startDueScheduleTriggers = async (
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
     )
-    .where(and(lte(triggerSchedules.nextAt, now), tryNow(now)))
-    .orderBy(asc(triggerSchedules.nextAt))
-    .limit(schedulesPerRun);
-  await Promise.all(
-    due.flatMap(({ nextAt, cron, timeZone, input, liveVersion, ...schedule }) =>
-      nextAt === null ||
-      cron === null ||
-      timeZone === null ||
-      input === null ||
-      liveVersion === null
-        ? []
-        : [
-            startScheduled(
-              env,
-              { ...schedule, nextAt, cron, timeZone, input },
-              now
-            ),
-          ]
+    .where(
+      and(
+        isNotNull(workflowResources.currentVersion),
+        lte(triggerSchedules.nextAt, now),
+        tryNow(now)
+      )
     )
+    .orderBy(asc(triggerSchedules.nextAt), asc(triggerSchedules.triggerId))
+    .limit(rowsPerAlarm + 1);
+  return await runDue(
+    env,
+    now,
+    "schedule_triggers",
+    due,
+    (row) => row.nextAt,
+    async (counted, { nextAt, cron, timeZone, input, ...schedule }) => {
+      try {
+        if (cron === null || timeZone === null || input === null) {
+          throw new Error("Incomplete schedule");
+        }
+        await startScheduled(
+          counted,
+          { ...schedule, nextAt, cron, timeZone, input },
+          now
+        );
+        return true;
+      } catch (error) {
+        log.error("trigger.schedule.failed", {
+          trigger: schedule.triggerId,
+          ...errorFields(error),
+        });
+        // Even moving on after admission can throw. Back off this exact
+        // occurrence without counting a failed start or losing its receipt.
+        await drizzle(counted.DB)
+          .update(triggerSchedules)
+          .set({ attempts: schedule.attempts + 1, lastAttemptAt: now })
+          .where(asRead({ ...schedule, nextAt }));
+        return false;
+      }
+    },
+    { queriesPerRow: triggerStartQueries }
   );
 };

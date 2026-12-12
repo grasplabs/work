@@ -4,7 +4,7 @@
 // core's (loaded-object.ts).
 // oxlint-disable max-classes-per-file -- the two classes core's tests run in place of core's own
 import { BrainStore as CoreBrainStore } from "../src/brain-store.ts";
-import { Clock as CoreClock, clockTasks } from "../src/clock.ts";
+import { Clock as CoreClock, maintenanceTasks } from "../src/clock.ts";
 import {
   alarmsRunByTests,
   everyTaskClock,
@@ -20,8 +20,8 @@ import {
 export class Clock extends CoreClock {
   protected override readonly clockTasks =
     this.ctx.id.name === everyTaskClock
-      ? clockTasks
-      : clockTasks.filter(({ name }) => !heldClockTasks.has(name));
+      ? maintenanceTasks
+      : maintenanceTasks.filter(({ name }) => !heldClockTasks.has(name));
 }
 
 /** How long a held store's alarm waits before it sets itself again. */

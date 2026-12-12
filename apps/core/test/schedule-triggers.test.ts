@@ -452,19 +452,22 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     const occurrence = lastMinute();
     await dueAt(trigger.id, occurrence);
 
-    // Killed after the start, before its next occurrence was written.
-    const killed = await outcome(
-      startDueScheduleTriggers(
-        failingOnce(/^update "trigger_schedules" set "next_at"/iu)
-      )
+    // Losing the write after admission backs off this occurrence without
+    // blocking a later schedule in the same page.
+    const later = await scheduleTrigger(admin, workflow.id);
+    await dueAt(later.id, new Date(occurrence.getTime() + 1));
+    await startDueScheduleTriggers(
+      failingOnce(/^update "trigger_schedules" set "next_at"/iu)
     );
     const stillDue = await scheduleOf(trigger.id);
-    // Two clock runs at once, then one more.
+    const laterRuns = await runsOf(later.id);
+    // Two clock runs at once after backoff, then one more.
+    const retry = new Date(Date.now() + minuteMs);
     await Promise.all([
-      startDueScheduleTriggers(env),
-      startDueScheduleTriggers(env),
+      startDueScheduleTriggers(env, retry),
+      startDueScheduleTriggers(env, retry),
     ]);
-    await startDueScheduleTriggers(env);
+    await startDueScheduleTriggers(env, retry);
     const runs = await runsOf(trigger.id);
     const after = await scheduleOf(trigger.id);
     const run = await vi.waitFor(
@@ -488,7 +491,8 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
 
     expect({
       firstDue: (created?.nextAt ?? 0) > Date.now() - minuteMs,
-      killed,
+      laterRuns: laterRuns.length,
+      attempts: stillDue?.attempts,
       stillDue: stillDue?.nextAt,
       runs,
       output: run.result,
@@ -496,7 +500,8 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
       admitted: admitted.map(({ detail }) => detail.scheduledAt),
     }).toStrictEqual({
       firstDue: true,
-      killed: "Error: The database went away",
+      laterRuns: 1,
+      attempts: 1,
       stillDue: occurrence.getTime(),
       runs: [
         {

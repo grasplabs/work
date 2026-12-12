@@ -21,6 +21,7 @@ import { z } from "zod";
 
 import {
   auditedBatch,
+  drainQueries,
   outboxedEventWhere,
   storedEvent,
   uuidFromHash,
@@ -1289,8 +1290,7 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 // What routing connections' events to waiting runs costs core's D1, out
 // of the queries one invocation may make (`queriesPerInvocationMax`,
 // 1,000): the minute's delivery (connector-events.ts
-// `pumpConnectorEvents`) has a tenth, 100, as each task of the clock's
-// does (brain-run-sources.ts `pagesPerTick`), for routing alone, and
+// `pumpConnectorEvents`) has a tenth, 100, for routing alone, and
 // charges each event the queries its routing actually made; starting
 // triggers has a share of its own (connector-events.ts `startQueries`).
 // What bounds one
@@ -1319,9 +1319,6 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 
 /** The minute's share of an invocation's D1 queries, for routing. */
 export const deliveryQueries = queriesPerInvocationMax / 10;
-
-/** The most D1 queries an audited write's drain soon makes in its invocation (audit-outbox.ts `drainSoon`): take, note, settle. */
-export const drainQueries = 3;
 
 /** The most D1 queries a routed event makes besides its hand-offs and drains (measured). */
 export const routedQueries = 7;

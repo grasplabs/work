@@ -62,6 +62,7 @@ import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
 import { writeJson } from "./bounded-json.ts";
+import { rowsPerAlarm, runDue } from "./clock-batch.ts";
 import {
   markResourceRunStopped,
   runEngine,
@@ -525,8 +526,6 @@ export const startResourceRun = async (
 
 /** How long a run may say `starting` before the repair sends it again. */
 const repairAfterMs = 60_000;
-/** Most runs one repair looks at. */
-const repairsPerRun = 50;
 /** The most times the repair sends one run's start. */
 const maxStartAttempts = 8;
 /** The longest wait before the repair sends a run's start again. */
@@ -775,7 +774,7 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
 export const repairResourceStarts = async (
   env: Env,
   now: Date = new Date()
-): Promise<void> => {
+): Promise<Date | undefined> => {
   const stale = await drizzle(env.DB)
     .select()
     .from(workflowResourceRuns)
@@ -797,18 +796,30 @@ export const repairResourceStarts = async (
         sql`coalesce(${workflowResourceRuns.nextStartAt}, ${workflowResourceRuns.createdAt})`
       )
     )
-    .limit(repairsPerRun);
-  for (const row of stale) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one start at a time
-      await repairStart(env, row, now);
-    } catch (error) {
-      log.error("workflow.resource_run_repair_failed", {
-        runId: row.id,
-        ...errorFields(error),
-      });
-    }
-  }
+    .limit(rowsPerAlarm + 1);
+  return await runDue(
+    env,
+    now,
+    "resource_starts",
+    stale,
+    (row) =>
+      row.nextStartAt ?? new Date(row.createdAt.getTime() + repairAfterMs),
+    async (counted, row) => {
+      try {
+        await repairStart(counted, row, now);
+        return true;
+      } catch (error) {
+        log.error("workflow.resource_run_repair_failed", {
+          runId: row.id,
+          ...errorFields(error),
+        });
+      }
+      return false;
+    },
+    // A repair reuses the frozen receipt. Even abandonment settles only
+    // a cancel and one pending pause or resume, including their drains.
+    { queriesPerRow: 64 }
+  );
 };
 
 /**
