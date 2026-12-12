@@ -565,8 +565,8 @@ describe("a call's dispatch", () => {
   });
 });
 
-describe("a dispatch named for reading", () => {
-  it("is a read whatever nouns follow its verb, but not after a verb that changes, as a namespace, or where a change grants access", () => {
+describe("a dispatch's value, both ways", () => {
+  it("is a read whatever nouns follow its verb, but not after a verb that changes, as a namespace, or where a change grants access, and is read whole beside a path, a URL or a resource", () => {
     const rows: [input: Json, refused: boolean][] = [
       // A read's verb, first or after a vendor's prefix, a change word
       // after it naming what is read.
@@ -664,6 +664,25 @@ describe("a dispatch named for reading", () => {
       [{ action: "get_change_owner" }, false],
       [{ action: "get_push_access" }, false],
       [{ action: "get_block_owner" }, false],
+      // An HTTP write with its `url` or `uri`, a full URL by its pathname.
+      [{ method: "POST", url: "/v1/payments" }, true],
+      [{ method: "POST", uri: "/v1/payments" }, true],
+      [
+        { method: "POST", url: "https://api.example.com/v1/payments?x=1" },
+        true,
+      ],
+      [{ method: "POST", url: "https://pay.example.com/v1/items" }, false],
+      [{ method: "GET", url: "/v1/payments" }, false],
+      // A query's padding past the length read, and a path's braces,
+      // which a path a call passes holds as written.
+      [{ action: `DELETE /v1/users/1?${"a".repeat(300)}` }, true],
+      [{ action: `POST /v1/payments?${"a ".repeat(200)}` }, true],
+      [{ action: `/v1/%70ayments/create?${"a".repeat(300)}` }, true],
+      [{ method: "POST", path: "/v1/{payments}" }, true],
+      [{ method: "POST", path: "/v1/%7bpayments%7d" }, true],
+      [{ action: "POST /v1/{payments}" }, true],
+      // A resource as sent, trimmed.
+      [{ action: "create", resource: " webhook " }, true],
     ];
     expect(
       rows.filter(([input, refused]) => isNeverCall(write, input) !== refused)
@@ -795,6 +814,49 @@ describe("a call's input, however deep", () => {
       access: passesAccess(rows, input),
       resolved,
     }).toStrictEqual({ never: false, access: false, resolved: 2 });
+  });
+
+  it("resolves a schema that refers to itself once per schema node, however many objects nest under it", () => {
+    let resolved = 0;
+    const wide = Object.fromEntries(
+      Array.from({ length: 200 }, (_, index) => [`field${index}`, text])
+    );
+    // Counts each time the walk reads the schema's properties to resolve
+    // a level.
+    const inputSchema: Json = new Proxy(
+      {
+        type: "object",
+        properties: { a: { $ref: "#" }, b: { $ref: "#" }, ...wide },
+      },
+      {
+        get: (target, key) => {
+          if (key === "properties") {
+            resolved += 1;
+          }
+          const value: unknown = Reflect.get(target, key);
+          return value;
+        },
+      }
+    );
+    const tree = (depth: number): Json =>
+      depth === 0 ? {} : { a: tree(depth - 1), b: tree(depth - 1) };
+    // 8,191 objects, under the input's size limit.
+    const input = tree(12);
+    const tool = writeTaking(inputSchema);
+    const never = isNeverCall(tool, input);
+    const levelsByNever = resolved;
+    const access = passesAccess(tool, input);
+    expect({
+      never,
+      access,
+      levelsByNever,
+      levelsByAccess: resolved - levelsByNever,
+    }).toStrictEqual({
+      never: false,
+      access: false,
+      levelsByNever: 3,
+      levelsByAccess: 3,
+    });
   });
 
   it("reads a key outside plain ASCII under a pattern of symbols as the caller's data", () => {

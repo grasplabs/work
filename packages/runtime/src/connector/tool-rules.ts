@@ -1848,12 +1848,14 @@ const decodedPath = (path: string): string =>
  * names what Grasp never does, by the rule of a route's path
  * (`isNeverPath`), its query and fragment left out
  * (`/v1/deals/search?filter_id=42`), its percent-encoded ASCII decoded
- * (`decodedPath`); and `filter` only beside a word for mail, as in a
- * dispatch's value (`nameOnlyParts`): Jira's `/rest/api/3/filter` is a
- * saved search, Gmail's `/gmail/v1/users/me/settings/filters` is refused.
+ * (`decodedPath`), each segment whole, as a path a call passes has no
+ * parameters (`/v1/{payments}`); and `filter` only beside a word for
+ * mail, as in a dispatch's value (`nameOnlyParts`): Jira's
+ * `/rest/api/3/filter` is a saved search, Gmail's
+ * `/gmail/v1/users/me/settings/filters` is refused.
  */
 const isNeverRunPath = (path: string): boolean => {
-  const pieces = literalPieces(decodedPath(path.replace(/[?#].*$/su, "")));
+  const pieces = decodedPath(path.replace(/[?#].*$/su, "")).split("/");
   const mail = pieces.some((piece) =>
     allWordsOf(piece).some((word) => mailWords.has(word))
   );
@@ -1886,10 +1888,15 @@ const requestLine =
  * request line by its method, and a write's by its path too
  * (`isNeverRunPath`: `POST /v1/payments`). A read's path isn't: a
  * GET reads whatever its path names (`GET /me/drive/sharedWithMe`), as a
- * declared read held to GET does.
+ * declared read held to GET does. A request line's or a path's query and
+ * fragment are left out before its length is weighed, so padding there
+ * hides nothing.
  */
 const isNeverValue = (value: Json): boolean => {
-  const trimmed = typeof value === "string" ? value.trim() : "";
+  const sent = typeof value === "string" ? value.trim() : "";
+  const trimmed = /^(?:[A-Z]+ +)?\//u.test(sent)
+    ? sent.replace(/[?#].*$/su, "")
+    : sent;
   if (trimmed === "" || trimmed.length > maxActionLength) {
     return false;
   }
@@ -1903,11 +1910,7 @@ const isNeverValue = (value: Json): boolean => {
   }
   return (
     !/\s/u.test(trimmed) &&
-    isNeverAct(
-      trimmed.startsWith("/")
-        ? decodedPath(trimmed.replace(/[?#].*$/su, ""))
-        : trimmed
-    )
+    isNeverAct(trimmed.startsWith("/") ? decodedPath(trimmed) : trimmed)
   );
 };
 
@@ -2086,21 +2089,49 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
 };
 
 /**
- * `levelOf` for one call: each list of schemas resolved once, however
- * many values stand at it. A list is the same object for every value
- * under one key or in one list (`Level`), so a few thousand items of a
- * list whose schema has a wide `anyOf` resolve it once, not once each.
+ * `levelOf` for one call: each set of schema objects resolved once,
+ * however many values stand at it, keyed by the schemas themselves (one
+ * by itself, several by their ids in this call, sorted), not by the list
+ * that holds them, as each level makes lists of its own. So a few
+ * thousand items of a list whose schema has a wide `anyOf` resolve it
+ * once, and a tree of a few thousand objects under a schema that refers
+ * to itself (`{ $ref: "#" }`) resolves as many levels as the schema has
+ * nodes, not one per object.
  */
 const levelsOf = (root: Json): ((nodes: readonly Json[]) => Level) => {
-  const resolved = new Map<readonly Json[], Level>();
-  return (nodes) => {
-    const known = resolved.get(nodes);
+  const ids = new Map<Json, number>();
+  const idOf = (node: Json): number => {
+    const known = ids.get(node);
+    if (known !== undefined) {
+      return known;
+    }
+    ids.set(node, ids.size);
+    return ids.size - 1;
+  };
+  const single = new Map<Json, Level>();
+  const several = new Map<string, Level>();
+  const cached = <Key>(
+    levels: Map<Key, Level>,
+    key: Key,
+    nodes: readonly Json[]
+  ): Level => {
+    const known = levels.get(key);
     if (known !== undefined) {
       return known;
     }
     const level = levelOf(root, nodes);
-    resolved.set(nodes, level);
+    levels.set(key, level);
     return level;
+  };
+  return (nodes) => {
+    const [only] = nodes;
+    return nodes.length === 1 && only !== undefined
+      ? cached(single, only, nodes)
+      : cached(
+          several,
+          [...new Set(nodes.map(idOf))].toSorted((a, b) => a - b).join(","),
+          nodes
+        );
   };
 };
 
@@ -2148,7 +2179,29 @@ const dispatchesUnder = (parent: string, key: string): boolean =>
   );
 
 /** Sibling keys of an HTTP method's dispatch that hold its path. */
-const routeKeys: ReadonlySet<string> = new Set(["endpoint", "path", "route"]);
+const routeKeys: ReadonlySet<string> = new Set([
+  "endpoint",
+  "path",
+  "route",
+  "uri",
+  "url",
+]);
+
+/**
+ * The path a sibling route names: its pathname, for a full `http` or
+ * `https` URL (`https://api.example.com/v1/payments?x=1`), else as
+ * passed.
+ */
+const routePathOf = (route: string): string => {
+  if (!/^https?:\/\//iu.test(route)) {
+    return route;
+  }
+  try {
+    return new URL(route).pathname;
+  } catch {
+    return route;
+  }
+};
 
 /** Sibling keys of a verb's dispatch that name what it acts on. */
 const entityKeys: ReadonlySet<string> = new Set(["entity", "resource"]);
@@ -2158,8 +2211,8 @@ const identifier = /^[A-Za-z][A-Za-z0-9_.-]*$/u;
 
 /**
  * Whether an object, `at`, whose dispatch keys hold `dispatched`, names
- * a never-act together with a sibling: an HTTP write method with its
- * `path`, `endpoint` or `route`, read as a path a call passes
+ * a never-act together with a sibling, trimmed: an HTTP write method with
+ * its `path`, `endpoint`, `route`, `url` or `uri` (a full URL's pathname), read as a path a call passes
  * (`isNeverRunPath`: `method: "POST", path: "/v1/payments"`); a single verb that changes
  * with its `resource` or `entity`, an identifier, read as one value
  * (`action: "create", resource: "webhook"`). Not a read verb with what it
@@ -2168,12 +2221,14 @@ const identifier = /^[A-Za-z][A-Za-z0-9_.-]*$/u;
 const pairsNever = (at: JsonRecord, dispatched: readonly string[]): boolean => {
   const siblings = (keys: ReadonlySet<string>): string[] =>
     Object.entries(at).flatMap(([key, value]) =>
-      keys.has(joinedOf(key)) && typeof value === "string" ? [value] : []
+      keys.has(joinedOf(key)) && typeof value === "string" ? [value.trim()] : []
     );
   const verbs = dispatched.map((value) => value.trim());
   return (
     (verbs.some((verb) => writeMethods.has(verb.toUpperCase())) &&
-      siblings(routeKeys).some(isNeverRunPath)) ||
+      siblings(routeKeys).some((route) =>
+        isNeverRunPath(routePathOf(route))
+      )) ||
     verbs.some(
       (verb) =>
         /^[A-Za-z]+$/u.test(verb) &&
