@@ -1,0 +1,236 @@
+// @vitest-environment happy-dom
+import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
+import { describe, expect, it } from "vite-plus/test";
+
+import { readySnapshot } from "../../../deployer/test/snapshots.ts";
+import {
+  act,
+  answeredAdmin,
+  gridRow,
+  openAdmin,
+  sectionReads,
+  settle,
+  until,
+} from "../../test/app.tsx";
+
+// Grasp's AI on an organization's AI use page: what its Grasp offers,
+// with prices and what can't be chosen there and why; the model chosen
+// that can't run there said plainly; a limit under this month's use said
+// before it is saved; and each save one command. What the commands do
+// there is in core's tests, apps/core/test/ai-providers.test.ts.
+
+const acme = gridRow({ id: "acme", name: "Acme" });
+
+const sonnet = {
+  model: "anthropic/claude-sonnet-5-5",
+  name: "Claude Sonnet 5.5",
+  provider: "anthropic",
+  inputUsd: 2,
+  outputUsd: 10,
+  keyed: true,
+  whereItRuns: "Anthropic, United States",
+};
+const opus = {
+  ...sonnet,
+  model: "anthropic/claude-opus-5-5",
+  name: "Claude Opus 5.5",
+  inputUsd: 4,
+  outputUsd: 20,
+};
+const gpt = {
+  model: "openai/gpt-5.5",
+  name: "GPT-5.5",
+  provider: "openai",
+  inputUsd: 5,
+  outputUsd: 30,
+  keyed: false,
+  whereItRuns: "OpenAI, European Union",
+};
+
+/** Grasp's AI as Acme's Grasp says it, with `changes`: nobody chose, $42 used of the default $100. */
+const graspAiOf = (changes: Partial<AdminGraspAi> = {}): AdminGraspAi => ({
+  source: "grasp",
+  chosen: null,
+  model: sonnet.model,
+  defaultModel: sonnet.model,
+  limitUsd: 100,
+  limitChosen: false,
+  spentUsd: 42,
+  models: [sonnet, opus, gpt],
+  ...changes,
+});
+
+/** What `data` holds under `key`, as the page sent it. */
+const fieldOf = (data: unknown, key: string): unknown =>
+  typeof data === "object" && data !== null
+    ? Reflect.get(data, key)
+    : undefined;
+
+/** Acme's AI use page, its Grasp saying `graspAi`, and the commands it gave. */
+const openAiUse = async (graspAi?: AdminGraspAi) => {
+  const given: unknown[] = [];
+  await openAdmin("/organizations/acme/ai-use", {
+    fetchClientGrid: [acme],
+    fetchClientAdmin: () =>
+      answeredAdmin({
+        client: acme,
+        snapshot: { ...readySnapshot("Acme"), graspAi },
+      }),
+    ...sectionReads,
+    commandFn: (data: unknown) => {
+      given.push(fieldOf(data, "command"));
+      return { refused: null, issuedAt: "2026-12-12T09:00:00.000Z" };
+    },
+  });
+  return given;
+};
+
+const main = (): Element => document.querySelector("main") ?? document.body;
+
+const says = (words: string): boolean => main().textContent?.includes(words);
+
+const button = (words: string): HTMLButtonElement | undefined =>
+  [...main().querySelectorAll("button")].find(
+    (each) => each.textContent?.trim() === words
+  );
+
+const press = async (element: HTMLElement | undefined) => {
+  await act(() => {
+    element?.click();
+  });
+  await settle();
+};
+
+/** Sets `control`'s value as a person does, through its own setter, and says so. */
+const typeInto = async (
+  control: HTMLInputElement | HTMLSelectElement | null,
+  value: string,
+  event: "input" | "change"
+) => {
+  await act(() => {
+    if (control === null) {
+      return;
+    }
+    const prototype =
+      control instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+    Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+      control,
+      value
+    );
+    control.dispatchEvent(new Event(event, { bubbles: true }));
+  });
+  await settle();
+};
+
+const modelSelect = (): HTMLSelectElement | null =>
+  main().querySelector("select");
+
+const limitInput = (): HTMLInputElement | null =>
+  main().querySelector('[data-slot="number-field-input"]');
+
+describe("an organization's Grasp's AI", () => {
+  it("offers what its Grasp offers, by provider with list prices, a provider without Grasp's key out of use and why, and saves the model picked as one command", async () => {
+    const given = await openAiUse(graspAiOf());
+    await until(() => modelSelect() !== null);
+    const groups = [...main().querySelectorAll("optgroup")].map((group) => ({
+      heading: group.label,
+      disabled: group.disabled,
+      options: [...group.querySelectorAll("option")].map((option) => ({
+        words: option.textContent,
+        disabled: option.disabled,
+      })),
+    }));
+    const atFirst = {
+      shown: modelSelect()?.value,
+      saveOff: button("Save model")?.disabled,
+      where: says("Its calls run at Anthropic, United States"),
+    };
+
+    await typeInto(modelSelect(), opus.model, "change");
+    await press(button("Save model"));
+
+    expect({ groups, atFirst, given }).toStrictEqual({
+      groups: [
+        {
+          heading: "Anthropic",
+          disabled: false,
+          options: [
+            {
+              words:
+                "Claude Sonnet 5.5 (default): $2 in, $10 out per million tokens",
+              disabled: false,
+            },
+            {
+              words: "Claude Opus 5.5: $4 in, $20 out per million tokens",
+              disabled: false,
+            },
+          ],
+        },
+        {
+          heading: "OpenAI: not available, Grasp has no key for it there",
+          disabled: true,
+          options: [
+            {
+              words: "GPT-5.5: $5 in, $30 out per million tokens",
+              disabled: true,
+            },
+          ],
+        },
+      ],
+      atFirst: { shown: sonnet.model, saveOff: true, where: true },
+      given: [{ type: "grasp_ai.model", payload: { model: opus.model } }],
+    });
+  });
+
+  it("says before saving that a limit under this month's use refuses its calls until the next month, takes whole dollars only, and saves it as one command", async () => {
+    const given = await openAiUse(graspAiOf());
+    await until(() => limitInput() !== null);
+    const warning =
+      "This month’s use, $42.00, is already at or over $40: once this is saved, its calls on Grasp’s AI are refused until the next month.";
+
+    await typeInto(limitInput(), "40", "input");
+    const under = {
+      warned: says(warning),
+      saveOn: button("Save limit")?.disabled === false,
+    };
+    await typeInto(limitInput(), "12.5", "input");
+    const fraction = {
+      said: says("A whole number of US dollars, from 1 to $50,000."),
+      saveOff: button("Save limit")?.disabled,
+    };
+    await typeInto(limitInput(), "250", "input");
+    const over = { warned: says(warning) };
+    await press(button("Save limit"));
+
+    expect({ under, fraction, over, given }).toStrictEqual({
+      under: { warned: true, saveOn: true },
+      fraction: { said: true, saveOff: true },
+      over: { warned: false },
+      given: [{ type: "grasp_ai.limit", payload: { limitUsd: 250 } }],
+    });
+  });
+
+  it("says plainly that the model staff chose can't run there, why, and what its calls go to instead", async () => {
+    await openAiUse(graspAiOf({ chosen: gpt.model }));
+    await until(() => modelSelect() !== null);
+
+    expect(
+      says(
+        "Staff chose GPT-5.5 for it, but Grasp has no OpenAI key there: its calls go to the default, Claude Sonnet 5.5."
+      )
+    ).toBeTruthy();
+  });
+
+  it("says a Grasp of an earlier release can't take a choice yet, and what it runs on", async () => {
+    await openAiUse();
+    await until(() => says("Not chosen here yet"));
+
+    expect(
+      says(
+        "This organization’s Grasp runs Grasp’s AI on the default model, with a limit of $100 a month"
+      )
+    ).toBeTruthy();
+  });
+});

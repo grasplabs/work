@@ -29,6 +29,7 @@ import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
 import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
+import { graspAiForAdmin } from "./grasp-ai.ts";
 import { membersOf } from "./members.ts";
 import { gateView } from "./onboarding/gate.ts";
 import { closesOn, talkingMs } from "./onboarding/rules.ts";
@@ -227,6 +228,20 @@ const stephenOf = async (
 };
 
 /**
+ * Grasp's AI as staff set it, or null when connect, which says which
+ * keys Grasp has here, didn't answer: the rest of the snapshot is still
+ * worth reading.
+ */
+const graspAiOf = async (env: Env): Promise<AdminSnapshot["graspAi"]> => {
+  try {
+    return await graspAiForAdmin(env);
+  } catch (error) {
+    log.warn("admin.snapshot.grasp_ai_unread", errorFields(error));
+    return null;
+  }
+};
+
+/**
  * Everything the admin reads of this client, from what core holds, at
  * `now`, for the admin's read below. Only what the schema names may
  * leave core.
@@ -256,6 +271,7 @@ export const snapshotOf = async (
     place,
     failedMails,
     roster,
+    graspAi,
   ] = await Promise.all([
     store.adminFacts(),
     store.agreements(),
@@ -275,6 +291,7 @@ export const snapshotOf = async (
     // With what each team does as its lead's map drew it: staff's to read
     // (GRA-1748), never a member's.
     store.rosterAsMapped(),
+    graspAiOf(env),
   ]);
   const config = signInConfig(env);
   const sent = new Map(facts.links.map((link) => [link.person, link]));
@@ -340,6 +357,7 @@ export const snapshotOf = async (
     usage: usageOf(usage),
     stephen,
     reviews: facts.reviews,
+    graspAi,
   };
 };
 

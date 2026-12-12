@@ -1,6 +1,7 @@
 /**
  * What one company takes in AI, and what that costs Grasp, composed as
- * the organization's Overview is: the figures first (this month against
+ * the organization's Overview is, under what staff set for its Grasp's AI
+ * (src/admin/grasp-ai.tsx): the figures first (this month against
  * what the contract covers, everything so far, its tokens and minutes),
  * then what it cost over time, split by model or by use, with the line the
  * contract covers, then what each use cost and which model did it, and
@@ -82,6 +83,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { GraspAiSettings } from "./grasp-ai.tsx";
 import { useOrganization } from "./organization.tsx";
 import { OrganizationPlatformSpend } from "./platform-spend.tsx";
 import { sectionTo, sectionWords } from "./sections.ts";
@@ -707,9 +709,13 @@ export const AiUse = ({
 }: {
   aiStatus: Promise<AiStatusReport | null>;
 }) => {
-  const { view } = useOrganization();
+  const { admin, view } = useOrganization();
   return (
     <div {...stylex.props(styles.parts)}>
+      <GraspAiSettings
+        clientId={admin.client.id}
+        graspAi={admin.snapshot.graspAi}
+      />
       {/* Nothing used is nothing counted: a model without a price adds tokens but no spend, and its use still shows. */}
       {taken(view.usage.total) ? <Used /> : <NothingUsed />}
       <OrganizationPlatformSpend status={aiStatus} />

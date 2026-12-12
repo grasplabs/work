@@ -418,6 +418,14 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Chose between Grasp's AI and the organization's own key`,
   },
   { action: "ai_provider", text: msg`Changed the AI providers` },
+  {
+    action: "grasp_ai.model_set",
+    text: msg`Changed the model Grasp's AI runs on`,
+  },
+  {
+    action: "grasp_ai.limit_set",
+    text: msg`Changed the monthly limit of Grasp's AI`,
+  },
   { action: "platform", text: msg`Updated Grasp` },
   {
     action: "improvement.signals.computed",

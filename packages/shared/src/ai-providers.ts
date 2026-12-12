@@ -660,29 +660,55 @@ export const aiSourceSchema = z.enum(aiSources);
 export type AiSource = z.infer<typeof aiSourceSchema>;
 
 /**
- * Grasp's AI: the model it runs on, on a key of Grasp's, by which keys this
- * deployment has: the first of `models` whose provider Grasp has a key for
- * here (`graspAiOf` in core). Anthropic's where it can; OpenAI's where
- * Grasp has only that one, so a deployment with an OpenAI key alone still
- * offers it. Nothing to choose: changing a model is a change here,
- * released as any change is.
+ * Grasp's AI: an organization's own AI on a key of Grasp's. Grasp's staff
+ * choose, per organization, which model it runs on, from every model of
+ * Grasp's `providers` that core's catalog offers with list prices (core's
+ * `graspAiModelsOf`), so a new model is offered once the catalog lists
+ * it; and its monthly limit. Where they chose none, or chose a model this
+ * deployment can't run now (the catalog no longer lists it, or Grasp has
+ * no key here for its provider), the default rule: the first of `models`
+ * whose provider Grasp has a key for here (`graspAiOf` in core).
+ * Anthropic's where it can; OpenAI's where Grasp has only that one, so a
+ * deployment with an OpenAI key alone still offers it.
  */
 export const graspAi = {
+  /** The providers whose models staff can choose for it. */
+  providers: ["anthropic", "openai"],
+  /** The default rule, in order: what an organization nobody chose for runs on. */
   models: [
     { provider: "anthropic", model: "anthropic/claude-sonnet-5-5" },
     { provider: "openai", model: "openai/gpt-5.5" },
   ],
   /**
    * The most an organization's use of Grasp's AI may come to in a UTC
-   * month, in US dollars at list prices: past it, its calls on Grasp's
-   * key are refused until the next month. One amount for every
-   * organization for now.
+   * month, in US dollars at list prices, until staff set its own: past
+   * it, its calls on Grasp's key are refused until the next month.
    */
   monthlyLimitUsd: 100,
+  /**
+   * The most staff can set an organization's monthly limit to, in US
+   * dollars: five hundred times the default, far past what a company's
+   * use comes to on any plan Grasp sells, so it never stands in the way of
+   * a real one, while a slip of the keyboard (a few zeros too many) can't
+   * leave Grasp's key open to a bill without bound. A client that needs
+   * more is a change here.
+   */
+  maxMonthlyLimitUsd: 50_000,
 } as const satisfies {
+  providers: readonly AiProviderId[];
   models: readonly { provider: AiProviderId; model: string }[];
   monthlyLimitUsd: number;
+  maxMonthlyLimitUsd: number;
 };
+
+/** An organization's monthly limit for Grasp's AI as staff set it: whole US dollars, from 1 to `graspAi.maxMonthlyLimitUsd`. */
+export const graspAiLimitSchema = z
+  .int()
+  .min(1)
+  .max(graspAi.maxMonthlyLimitUsd);
+
+/** A model staff choose for Grasp's AI, as `<provider>/<model>`: core checks it against its catalog. */
+export const graspAiModelSchema = z.string().min(3).max(256);
 
 /** Grasp's AI, as an organization's admins see it. */
 export interface GraspAiListed {

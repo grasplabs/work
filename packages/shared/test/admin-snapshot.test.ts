@@ -143,4 +143,78 @@ describe("the admin snapshot as the console reads it", () => {
       changed: true,
     });
   });
+
+  // Grasp's AI as staff set it: production's admin is deployed apart from
+  // the cores, and can be older or newer than the one it reads.
+  describe("Grasp's AI", () => {
+    const graspAi = {
+      source: "grasp",
+      chosen: "anthropic/claude-opus-5-5",
+      model: "anthropic/claude-opus-5-5",
+      defaultModel: "anthropic/claude-sonnet-5-5",
+      limitUsd: 250,
+      limitChosen: true,
+      spentUsd: 12.5,
+      models: [
+        {
+          model: "anthropic/claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          provider: "anthropic",
+          inputUsd: 4,
+          outputUsd: 20,
+          keyed: true,
+          whereItRuns: "Anthropic, United States",
+        },
+      ],
+    };
+
+    it("reads an older core's answer, which has none, as nothing chosen there yet", () => {
+      const read = adminSnapshotSchema.parse(snapshot());
+
+      expect(read.graspAi).toBeUndefined();
+    });
+
+    it("is read by an admin of an earlier release, which doesn't know it, as if it weren't there", () => {
+      const older = adminSnapshotSchema.omit({ graspAi: true });
+
+      expect(older.parse(snapshot({ graspAi }))).toStrictEqual(
+        older.parse(snapshot())
+      );
+    });
+
+    it("reads a newer core's, with a provider and fields this admin doesn't know, keeping what it knows", () => {
+      const [opus] = graspAi.models;
+      const read = adminSnapshotSchema.parse(
+        snapshot({
+          graspAi: {
+            ...graspAi,
+            source: "someone_else",
+            budgetAlerts: [80, 100],
+            models: [
+              { ...opus, context: 1_000_000 },
+              {
+                model: "gemini/gemini-4-pro",
+                name: "Gemini 4 Pro",
+                provider: "gemini",
+                inputUsd: 2,
+                outputUsd: 12,
+                keyed: false,
+                whereItRuns: "Google, United States",
+              },
+            ],
+          },
+        })
+      );
+
+      expect({
+        source: read.graspAi?.source,
+        providers: read.graspAi?.models.map(({ provider }) => provider),
+        opus: read.graspAi?.models[0],
+      }).toStrictEqual({
+        source: "someone_else",
+        providers: ["anthropic", "gemini"],
+        opus,
+      });
+    });
+  });
 });

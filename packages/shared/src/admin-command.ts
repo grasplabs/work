@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { graspAiLimitSchema, graspAiModelSchema } from "./ai-providers.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import { onboardingFlowSchema } from "./onboarding-flow.ts";
@@ -12,8 +13,9 @@ import {
   rosterTeamSchema,
 } from "./onboarding.ts";
 
-// Steering a client's onboarding from Grasp's admin: every change staff
-// make to a company's onboarding is a command, one envelope core applies
+// Steering a client's onboarding from Grasp's admin, and setting what
+// Grasp's AI runs on for it: every change staff make to a company's
+// onboarding, or to its Grasp's AI, is a command, one envelope core applies
 // in one place (core's admin-command.ts), audited as the staff member
 // Cloudflare Access let into the admin. Steering is part of setting up a
 // deployment, so it lives in the admin, never in the company's own Grasp:
@@ -112,6 +114,13 @@ const commandPayloads = {
   "onboarding.flow": z.strictObject({
     flow: onboardingFlowSchema.nullable(),
   }),
+  /**
+   * The model Grasp's AI runs on for the company: one its core's catalog
+   * offers for Grasp's AI, of a provider Grasp has a key for there.
+   */
+  "grasp_ai.model": z.strictObject({ model: graspAiModelSchema }),
+  /** The most the company's use of Grasp's AI may come to in a month, in whole US dollars. */
+  "grasp_ai.limit": z.strictObject({ limitUsd: graspAiLimitSchema }),
 } as const;
 
 type CommandPayloads = typeof commandPayloads;
@@ -141,6 +150,8 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
   commandOf("onboarding.draw_again"),
   commandOf("onboarding.stephen"),
   commandOf("onboarding.flow"),
+  commandOf("grasp_ai.model"),
+  commandOf("grasp_ai.limit"),
 ]);
 /** What the admin asks: a type and what it carries. */
 export type AdminCommand = z.input<typeof adminCommandSchema>;
@@ -180,6 +191,8 @@ export const adminCommandEnvelopeSchema = z.discriminatedUnion("type", [
   envelopeOf("onboarding.draw_again"),
   envelopeOf("onboarding.stephen"),
   envelopeOf("onboarding.flow"),
+  envelopeOf("grasp_ai.model"),
+  envelopeOf("grasp_ai.limit"),
 ]);
 export type AdminCommandEnvelope = z.output<typeof adminCommandEnvelopeSchema>;
 export type AdminCommandEnvelopeInput = z.input<
@@ -197,4 +210,12 @@ export type AdminCommandAnswer = z.output<typeof adminCommandAnswerSchema>;
 export const adminCommandErrors = defineErrorFamily({
   "admin.command_pending":
     "That command is being applied right now. Try again in a moment.",
+});
+
+/** Why core didn't take a model chosen for Grasp's AI. */
+export const graspAiErrors = defineErrorFamily({
+  "grasp_ai.model_not_offered":
+    "That model isn't offered for Grasp's AI on this organization's release. Choose one from its list.",
+  "grasp_ai.no_key":
+    "Grasp has no key here for that model's provider. Choose a model of a provider Grasp has a key for.",
 });

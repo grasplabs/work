@@ -153,7 +153,7 @@ export const command = async (
   return adminCommandAnswerSchema.parse(body);
 };
 
-/** The admin's commands, one call each, as staff used to make them in the company's Grasp. */
+/** The admin's commands, one call each, as staff used to make them in the company's Grasp, and Grasp's AI's. */
 export const adminCommands = (coreEnv: Env = env) => ({
   setAgreements: async (agreements: Agreements) =>
     await command(
@@ -205,4 +205,8 @@ export const adminCommands = (coreEnv: Env = env) => ({
     await command({ type: "onboarding.stephen", payload: { setup } }, coreEnv),
   setFlow: async (flow: OnboardingFlow | null) =>
     await command({ type: "onboarding.flow", payload: { flow } }, coreEnv),
+  setGraspModel: async (model: string) =>
+    await command({ type: "grasp_ai.model", payload: { model } }, coreEnv),
+  setGraspLimit: async (limitUsd: number) =>
+    await command({ type: "grasp_ai.limit", payload: { limitUsd } }, coreEnv),
 });

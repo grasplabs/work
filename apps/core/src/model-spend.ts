@@ -20,10 +20,12 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { graspAiLimitKind, storedGraspLimitSchema } from "./ai-model-choice.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import {
   apps,
   modelUsage,
+  orgSettings,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
@@ -551,12 +553,41 @@ export const graspAiSpent = async (
   return row?.total ?? 0;
 };
 
-/** The organization's use of Grasp's AI in `month` against its limit. */
+/**
+ * The organization's monthly limit for Grasp's AI, in US dollars: what
+ * Grasp's staff set for it (grasp-ai.ts), else the default; the default
+ * too where what is stored no longer parses.
+ */
+export const graspAiLimit = async (
+  env: Pick<Env, "DB">
+): Promise<{ limitUsd: number; chosen: boolean }> => {
+  const [row] = await drizzle(env.DB)
+    .select({ value: orgSettings.value })
+    .from(orgSettings)
+    .where(eq(orgSettings.kind, graspAiLimitKind));
+  if (row === undefined) {
+    return { limitUsd: graspAi.monthlyLimitUsd, chosen: false };
+  }
+  let stored: number | undefined;
+  try {
+    stored = storedGraspLimitSchema.safeParse(JSON.parse(row.value)).data
+      ?.limitUsd;
+  } catch {
+    stored = undefined;
+  }
+  return stored === undefined
+    ? { limitUsd: graspAi.monthlyLimitUsd, chosen: false }
+    : { limitUsd: stored, chosen: true };
+};
+
+/** The organization's use of Grasp's AI in `month` against its limit (`graspAiLimit`). */
 export const graspAiMonth = async (
   env: Pick<Env, "DB">,
   month: string
 ): Promise<{ spentUsd: number; limitUsd: number; reached: boolean }> => {
-  const spentUsd = await graspAiSpent(env, month);
-  const limitUsd = graspAi.monthlyLimitUsd;
+  const [spentUsd, { limitUsd }] = await Promise.all([
+    graspAiSpent(env, month),
+    graspAiLimit(env),
+  ]);
   return { spentUsd, limitUsd, reached: spentUsd >= limitUsd };
 };

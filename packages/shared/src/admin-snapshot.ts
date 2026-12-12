@@ -352,6 +352,56 @@ export const adminStephenSignalsSchema = z.object({
 });
 export type AdminStephenSignals = z.output<typeof adminStephenSignalsSchema>;
 
+/**
+ * One model staff can choose for the company's Grasp's AI, as its core's
+ * catalog offers it (core's `graspAiModelsOf`): the admin offers what the
+ * core it talks to can run, whichever release each is on.
+ */
+export const adminGraspAiModelSchema = z.object({
+  /** `<provider>/<model>`, as the command names it. */
+  model: z.string(),
+  /** Its name for people, as the catalog has it. */
+  name: z.string(),
+  /** Its provider, by id: a string, so a provider a newer core offers still reads. */
+  provider: z.string(),
+  /** List prices, in US dollars per million tokens read and written. */
+  inputUsd: z.number().min(0),
+  outputUsd: z.number().min(0),
+  /** Whether Grasp has a key here for its provider: without one it can't be chosen. */
+  keyed: z.boolean(),
+  /** Where its calls run, in plain words. */
+  whereItRuns: z.string(),
+});
+export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
+
+/**
+ * Grasp's AI for the company, as staff set it and as it runs now. Read
+ * with `z.object`, its strings unrestricted, so a core on a newer release
+ * still reads here.
+ */
+export const adminGraspAiSchema = z.object({
+  /** Whose key the company's AI runs on, as its admins chose: `grasp` while it runs on Grasp's AI. */
+  source: z.string(),
+  /** The model staff chose; null while nobody did. */
+  chosen: z.string().nullable(),
+  /**
+   * The model its calls on Grasp's AI go to now: the one chosen while
+   * this deployment can run it, else the default rule's; null where Grasp
+   * has no key here for any.
+   */
+  model: z.string().nullable(),
+  /** The default rule's model here; null where Grasp has no key here for any. */
+  defaultModel: z.string().nullable(),
+  /** Its monthly limit in whole US dollars, and whether staff set it (else the default). */
+  limitUsd: z.int().min(0),
+  limitChosen: z.boolean(),
+  /** What its use of Grasp's AI came to this month, in US dollars at list prices. */
+  spentUsd: z.number().min(0),
+  /** Every model staff can choose, by provider, each provider's by name. */
+  models: z.array(adminGraspAiModelSchema),
+});
+export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
+
 export const adminSnapshotSchema = z.object({
   /** Core's clock when it answered: what the admin counts days to. */
   now: isoTime,
@@ -468,5 +518,12 @@ export const adminSnapshotSchema = z.object({
    * (`minTeamShown`), and absent from a core that doesn't review yet.
    */
   reviews: reviewTotalsSchema.nullable().optional(),
+  /**
+   * Grasp's AI for the company, which staff set here: null when its core
+   * couldn't read which keys Grasp has there now; absent from a core that
+   * doesn't let staff set it yet, which runs on the default rule and the
+   * default limit and takes no command for it.
+   */
+  graspAi: adminGraspAiSchema.nullable().optional(),
 });
 export type AdminSnapshot = z.output<typeof adminSnapshotSchema>;

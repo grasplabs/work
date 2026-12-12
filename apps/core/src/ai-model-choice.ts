@@ -19,8 +19,10 @@ import { orgSettings } from "./db/core/schema.ts";
 import {
   catalogModelsOf,
   parseModelRef,
+  pricedModelsOf,
   smallModelFor,
 } from "./model-catalog.ts";
+import type { PricedModel } from "./model-catalog.ts";
 
 // The organization's own AI providers, as core's model gateway routes by
 // them (models.ts): which providers it connected, from connect, which holds
@@ -33,7 +35,10 @@ import {
 // or called. Beside them, the model they chose for small tasks
 // (`org_settings`, kind `ai_small_model`), none for Automatic: kept as
 // they chose it, as a provider comes and goes, and used only while it is
-// usable (`smallModelOf`).
+// usable (`smallModelOf`). And Grasp's AI as Grasp's staff set it for
+// the organization from Grasp's admin (grasp-ai.ts): the model it runs on
+// (`grasp_ai_model`) and its monthly limit (`grasp_ai_limit`), none until
+// they set one.
 
 /** The setting's kind in `org_settings`. */
 export const aiModelsKind = "ai_models";
@@ -95,6 +100,24 @@ const storedSmallModelSchema = z.strictObject({
   model: aiSmallModelSchema,
 });
 
+/** The setting's kind in `org_settings` for the model Grasp's staff chose for Grasp's AI. */
+export const graspAiModelKind = "grasp_ai_model";
+
+/** The model chosen for Grasp's AI as stored. */
+export const storedGraspModelSchema = z.strictObject({ model: z.string() });
+
+/** The setting's kind in `org_settings` for the monthly limit Grasp's staff set for Grasp's AI. */
+export const graspAiLimitKind = "grasp_ai_limit";
+
+/** The monthly limit as stored. */
+export const storedGraspLimitSchema = z.strictObject({
+  limitUsd: z.int().min(1),
+});
+
+/** `value`, the stored model chosen for Grasp's AI: none when it no longer parses. */
+export const storedGraspModelOf = (value: string): string | undefined =>
+  storedAs(value, storedGraspModelSchema)?.model;
+
 /**
  * The models the organization's admins chose (none until they chose, or
  * when it no longer parses) and whose key its AI runs on, in one query.
@@ -110,12 +133,18 @@ export const readAiSettings = async (
   choice: AiModelChoiceNow | null;
   source: AiSource;
   small: string | null;
+  grasp: string | null;
 }> => {
   const rows = await drizzle(env.DB)
     .select({ kind: orgSettings.kind, value: orgSettings.value })
     .from(orgSettings)
     .where(
-      inArray(orgSettings.kind, [aiModelsKind, aiSourceKind, aiSmallModelKind])
+      inArray(orgSettings.kind, [
+        aiModelsKind,
+        aiSourceKind,
+        aiSmallModelKind,
+        graspAiModelKind,
+      ])
     );
   const valueOf = (kind: string) =>
     rows.find((row) => row.kind === kind)?.value;
@@ -132,22 +161,69 @@ export const readAiSettings = async (
   if (small !== undefined && storedSmall === undefined) {
     log.warn("ai_small_model.unreadable", {});
   }
+  const grasp = valueOf(graspAiModelKind);
+  const storedGrasp =
+    grasp === undefined ? undefined : storedGraspModelOf(grasp);
+  if (grasp !== undefined && storedGrasp === undefined) {
+    log.warn("grasp_ai_model.unreadable", {});
+  }
   return {
     choice: choice === undefined ? null : storedChoiceOf(choice),
     source: stored?.source ?? "own",
     small: storedSmall?.model ?? null,
+    grasp: storedGrasp ?? null,
   };
 };
 
-/** Grasp's AI on this deployment: its first model whose provider Grasp has a key for here; none without one. */
-export const graspAiOf = (
-  routes: AiProviderRoutes
-): (typeof graspAi.models)[number] | undefined =>
-  graspAi.models.find(({ provider }) => routes.platform.includes(provider));
+/** A model Grasp's AI runs on: its provider, and the model as `<provider>/<model>`. */
+export interface GraspAiModel {
+  provider: AiProviderId;
+  model: string;
+}
 
-/** Whether this deployment has a key of Grasp's for Grasp's AI. */
+/** Every model staff can choose for Grasp's AI: each of Grasp's providers' priced models (`pricedModelsOf`). */
+export const graspAiModelsOf = (): PricedModel[] =>
+  graspAi.providers.flatMap((provider) => pricedModelsOf(provider));
+
+/**
+ * How `model`, chosen for Grasp's AI, stands on this deployment: it
+ * `runs`; the catalog doesn't offer it for Grasp's AI (`not_offered`: not
+ * of Grasp's providers, retired, or without a price); or Grasp has no key
+ * here for its provider (`no_key`).
+ */
+export const graspModelStanding = (
+  routes: AiProviderRoutes,
+  model: string
+): { runs: GraspAiModel } | { refused: "not_offered" | "no_key" } => {
+  const offered = graspAiModelsOf().find((each) => each.model === model);
+  if (offered === undefined) {
+    return { refused: "not_offered" };
+  }
+  return routes.platform.includes(offered.provider)
+    ? { runs: { provider: offered.provider, model: offered.model } }
+    : { refused: "no_key" };
+};
+
+/**
+ * Grasp's AI on this deployment: the model Grasp's staff chose
+ * (`chosen`) while it runs here (`graspModelStanding`); else, as for an
+ * organization nobody chose for, the first of the default rule's models
+ * whose provider Grasp has a key for here; none without one.
+ */
+export const graspAiOf = (
+  routes: AiProviderRoutes,
+  chosen: string | null
+): GraspAiModel | undefined => {
+  const standing =
+    chosen === null ? undefined : graspModelStanding(routes, chosen);
+  return standing !== undefined && "runs" in standing
+    ? standing.runs
+    : graspAi.models.find(({ provider }) => routes.platform.includes(provider));
+};
+
+/** Whether this deployment has a key of Grasp's for Grasp's AI: its default rule runs wherever any of its models does. */
 export const graspAiAvailable = (routes: AiProviderRoutes): boolean =>
-  graspAiOf(routes) !== undefined;
+  graspAiOf(routes, null) !== undefined;
 
 /** Whether `model` is one of `providers`. */
 const isModelOf = (
@@ -220,19 +296,21 @@ export const chosenModels = (
 
 /**
  * The models the organization's calls may use now, in order. On its own
- * key, the ones its admins chose (`chosenModels`). On Grasp's AI, Grasp's
- * one model and no other, whatever it chose or connected; none where this
+ * key, the ones its admins chose (`chosenModels`). On Grasp's AI, its
+ * one model (`graspAiOf`, with the model Grasp's staff chose, `grasp`)
+ * and no other, whatever it chose or connected; none where this
  * deployment has no key of Grasp's for it, never a model on its own key
  * instead: a call goes on the key the organization chose, or nowhere.
  */
 export const usableModels = (
   routes: AiProviderRoutes,
   choice: AiModelChoiceNow | null,
-  source: AiSource
+  source: AiSource,
+  grasp: string | null
 ): string[] => {
   if (source === "grasp") {
-    const grasp = graspAiOf(routes);
-    return grasp === undefined ? [] : [grasp.model];
+    const model = graspAiOf(routes, grasp);
+    return model === undefined ? [] : [model.model];
   }
   return chosenModels(routes, choice);
 };
@@ -283,9 +361,10 @@ export const smallModelOf = (
   routes: AiProviderRoutes,
   choice: AiModelChoiceNow | null,
   source: AiSource,
-  small: string | null
+  small: string | null,
+  grasp: string | null
 ): string | undefined => {
-  const [main] = usableModels(routes, choice, source);
+  const [main] = usableModels(routes, choice, source, grasp);
   if (main === undefined || source === "grasp") {
     return main;
   }

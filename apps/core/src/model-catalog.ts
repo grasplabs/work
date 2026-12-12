@@ -240,6 +240,47 @@ export type RouteApi = keyof typeof adapters;
 export const isRouteApi = (api: string): api is RouteApi =>
   Object.hasOwn(adapters, api);
 
+/** A model Grasp's staff can choose for an organization's Grasp's AI, with its list prices. */
+export interface PricedModel extends AiProviderModel {
+  provider: AiProviderId;
+  /** US dollars per million tokens read and written, at list price. */
+  inputUsd: number;
+  outputUsd: number;
+}
+
+/**
+ * The models of `provider` Grasp's AI can run on: the ones an admin can
+ * choose of it (`catalogModelsOf`) that the gateway runs as a chat model
+ * (pi's chat models, on an API whose adapter takes the gateway's fetch:
+ * `isRouteApi`) and that have list prices, without which a month's limit
+ * couldn't be counted. pi's catalog says nothing of when a model came
+ * out, so by name, the highest first: within a family, its newest first.
+ */
+export const pricedModelsOf = (provider: AiProviderId): PricedModel[] =>
+  catalogModelsOf(provider)
+    .flatMap(({ model, name }) => {
+      const ref = parseModelRef(model);
+      const catalog = ref?.catalog;
+      return catalog !== undefined &&
+        (catalog.type === undefined || catalog.type === "chat") &&
+        isRouteApi(catalog.api) &&
+        catalog.cost.input > 0 &&
+        catalog.cost.output > 0
+        ? [
+            {
+              model,
+              name,
+              provider,
+              inputUsd: catalog.cost.input,
+              outputUsd: catalog.cost.output,
+            },
+          ]
+        : [];
+    })
+    .toSorted((one, other) =>
+      other.name.localeCompare(one.name, "en", { numeric: true })
+    );
+
 /**
  * Each API's adapter once this isolate has loaded it, at its first model
  * request, and never again. Kept as the function, never as a promise of
