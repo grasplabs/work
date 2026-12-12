@@ -253,22 +253,24 @@ export interface PricedModel extends AiProviderModel {
  * can run it for `provider`, or none: a chat model on an API whose adapter
  * takes the gateway's fetch (`isRouteApi`) and that the provider has an
  * endpoint for (its `baseUrls`, as `connectRoute` needs, or every call
- * would be refused), with finite list prices above zero, without which a
- * month's limit couldn't be counted.
+ * would be refused), with finite list prices above zero, and cache prices
+ * finite and not negative, without which a month's limit couldn't be
+ * counted.
  */
 export const pricedModelOf = (
   provider: AiProviderId,
   { model, name }: AiProviderModel,
   catalog: Model<Api>
 ): PricedModel | undefined => {
-  const { input, output } = catalog.cost;
+  const { input, output, cacheRead, cacheWrite } = catalog.cost;
   return (catalog.type === undefined || catalog.type === "chat") &&
     isRouteApi(catalog.api) &&
     aiProviders[provider].baseUrls[catalog.api] !== undefined &&
-    Number.isFinite(input) &&
-    Number.isFinite(output) &&
+    [input, output, cacheRead, cacheWrite].every(Number.isFinite) &&
     input > 0 &&
-    output > 0
+    output > 0 &&
+    cacheRead >= 0 &&
+    cacheWrite >= 0
     ? { model, name, provider, inputUsd: input, outputUsd: output }
     : undefined;
 };

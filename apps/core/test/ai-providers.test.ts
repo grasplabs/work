@@ -2419,6 +2419,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
           base === undefined
             ? "no catalog"
             : offered({ cost: { ...base.cost, input, output } });
+        const cached = (cacheRead: number, cacheWrite: number) =>
+          base === undefined
+            ? "no catalog"
+            : offered({ cost: { ...base.cost, cacheRead, cacheWrite } });
 
         expect({
           asListed: offered({}),
@@ -2429,6 +2433,9 @@ describe("AI providers", { timeout: 60_000 }, () => {
           infiniteInput: priced(Number.POSITIVE_INFINITY, 15),
           notANumberOutput: priced(3, Number.NaN),
           free: priced(0, 0),
+          cacheReadNotANumber: cached(Number.NaN, 3.75),
+          cacheWriteNegative: cached(0.3, -1),
+          cacheFree: cached(0, 0),
           everyListedOneRoutes: graspAiModelsOf().every(
             (each) =>
               each.inputUsd > 0 &&
@@ -2442,6 +2449,9 @@ describe("AI providers", { timeout: 60_000 }, () => {
           infiniteInput: false,
           notANumberOutput: false,
           free: false,
+          cacheReadNotANumber: false,
+          cacheWriteNegative: false,
+          cacheFree: true,
           everyListedOneRoutes: true,
         });
       });

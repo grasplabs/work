@@ -125,6 +125,9 @@ const ModelChoice = ({
   const picked = ai.models.find((each) => each.model === shown && each.keyed);
   const fallback = fallbackWords(ai);
   const changed = draft !== null && draft !== ai.chosen;
+  // A model picked that the list (read again since) no longer offers, or
+  // offers out of use, is not one to send.
+  const savable = changed && picked !== undefined;
   return (
     <div {...stylex.props(styles.part)}>
       <Field disabled={busy} style={styles.model}>
@@ -188,9 +191,9 @@ const ModelChoice = ({
       <CommandFailure failure={failure} />
       <div {...stylex.props(styles.row)}>
         <Button
-          disabled={busy || !changed}
+          disabled={busy || !savable}
           onClick={() => {
-            if (draft !== null) {
+            if (draft !== null && savable) {
               void (async () => {
                 if (
                   await give({

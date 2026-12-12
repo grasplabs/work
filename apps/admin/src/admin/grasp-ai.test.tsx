@@ -66,15 +66,18 @@ const fieldOf = (data: unknown, key: string): unknown =>
     ? Reflect.get(data, key)
     : undefined;
 
-/** Acme's AI use page, its Grasp saying `graspAi`, and the commands it gave. */
-const openAiUse = async (graspAi?: AdminGraspAi) => {
+/** Acme's AI use page, its Grasp saying `graspAi` (what it says at each read), and the commands it gave. */
+const openAiUse = async (graspAi?: AdminGraspAi | (() => AdminGraspAi)) => {
   const given: unknown[] = [];
   await openAdmin("/organizations/acme/ai-use", {
     fetchClientGrid: [acme],
     fetchClientAdmin: () =>
       answeredAdmin({
         client: acme,
-        snapshot: { ...readySnapshot("Acme"), graspAi },
+        snapshot: {
+          ...readySnapshot("Acme"),
+          graspAi: typeof graspAi === "function" ? graspAi() : graspAi,
+        },
       }),
     ...sectionReads,
     commandFn: (data: unknown) => {
@@ -181,6 +184,26 @@ describe("an organization's Grasp's AI", () => {
       ],
       atFirst: { shown: sonnet.model, saveOff: true, where: true },
       given: [{ type: "grasp_ai.model", payload: { model: opus.model } }],
+    });
+  });
+
+  it("offers no save for a model picked that its Grasp, read again, no longer offers", async () => {
+    let now = graspAiOf();
+    const given = await openAiUse(() => now);
+    await until(() => modelSelect() !== null);
+    await typeInto(modelSelect(), opus.model, "change");
+    const picked = button("Save model")?.disabled;
+
+    now = graspAiOf({ models: [sonnet, gpt] });
+    await press(button("Read again"));
+    await until(() => says(`${opus.model}: not offered now`));
+    const saveOff = button("Save model")?.disabled;
+    await press(button("Save model"));
+
+    expect({ picked, saveOff, given }).toStrictEqual({
+      picked: false,
+      saveOff: true,
+      given: [],
     });
   });
 
