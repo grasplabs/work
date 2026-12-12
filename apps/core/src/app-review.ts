@@ -40,6 +40,7 @@ import {
   usesOf,
 } from "./app-definition.ts";
 import { draftOf } from "./app-drafted.ts";
+import { symbolicCode } from "./app-inspection.ts";
 import { versionManifest } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
@@ -507,7 +508,9 @@ const indexUses = async (
   const given = ownFiles(Object.fromEntries(files));
   try {
     const [code, pages] = await Promise.all([
-      buildAppCode(env, given, app),
+      // With the symbolic references an inspection lends it, so its
+      // relative imports of them resolve: the inspection's build, cached.
+      buildAppCode(env, symbolicCode(given), app),
       // Compiled for what each page calls, as for a frame alone, with no
       // class checks or type check (pages.ts): a page that calls a
       // function reads as calling it whether or not it builds.

@@ -708,7 +708,9 @@ const carriedDefinitions = async (
 
 /**
  * The paths of the queries and mutations `files`' server code exports,
- * as the App compiler finds them building it, from their syntax, so code
+ * as the App compiler finds them building it with the symbolic references
+ * an inspection lends it (app-inspection.ts `symbolicCode`), from their
+ * syntax, so code
  * that doesn't build yet (a package not approved yet) has them too;
  * undefined for a server file that doesn't parse, a build refused (a
  * bound passed, the builders busy) or one that doesn't answer within the
@@ -723,16 +725,23 @@ const exportedPaths = async (
   files: ReadonlyMap<string, string>
 ): Promise<string[] | undefined> => {
   // Imported here, not at the top: builds reach back into this module.
-  const { buildAppCode, withinBuildWait } = await import("./pages.ts");
+  const [{ buildAppCode, withinBuildWait }, { symbolicCode }] =
+    await Promise.all([import("./pages.ts"), import("./app-inspection.ts")]);
   try {
     // Within the build wait, as a save waits on its builds: a later
     // commit gives what this one couldn't.
     const build = await withinBuildWait(
       env,
-      // Without their copy of `server/_generated/`, as a seal builds
-      // them (app-releases.ts, `sealedSource`): the same build, cached.
+      // Without their copy of `server/_generated/`, with the symbolic
+      // references in its place, so its relative imports of them
+      // resolve: the build an inspection of the same files makes
+      // (app-inspection.ts `filesManifest`), cached.
       async () =>
-        await buildAppCode(env, ownFiles(Object.fromEntries(files)), app)
+        await buildAppCode(
+          env,
+          symbolicCode(ownFiles(Object.fromEntries(files))),
+          app
+        )
     );
     if (build === "late" || build.functions === undefined) {
       return undefined;
