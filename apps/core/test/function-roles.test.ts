@@ -81,7 +81,7 @@ const auditStaff = mutation({
 });
 
 const teamApp = registerApp({
-  config: defineApp({ name: "Team" }),
+  config: defineApp({}),
   schema,
   modules: {
     team: { addShared, addStaff, countShared, countStaff, auditStaff },

@@ -18,7 +18,7 @@ import {
   gaps,
   png,
   rawChannel,
-  permissions,
+  bindings,
   sha256,
   storedObjects,
   sweepIn,
@@ -313,7 +313,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const previewed = await colleague.page.channel.preview("files", image);
     await previewed.arrayBuffer();
     const refused = await codeOf(colleague.page.channel.preview("files", text));
-    await colleague.client.files.download(permissions.files, {
+    await colleague.client.files.download(bindings.files, {
       id: image,
     });
     const events = await fileEvents();
@@ -342,10 +342,10 @@ describe("an App's files", { timeout: 120_000 }, () => {
       id: note,
       file: { id: kept },
     });
-    await colleague.client.files.download(permissions.files, { id: kept });
+    await colleague.client.files.download(bindings.files, { id: kept });
     // Logged, its outbox row gone, before the next download that day.
     const before = await gaps();
-    await colleague.client.files.download(permissions.files, { id: kept });
+    await colleague.client.files.download(bindings.files, { id: kept });
     const after = await gaps();
     const events = await fileEvents();
     expect({
@@ -367,11 +367,11 @@ describe("an App's files", { timeout: 120_000 }, () => {
       file: { id: kept },
     });
     // Downloaded twice by a colleague, once by its uploader.
-    await colleague.client.files.download(permissions.files, { id: kept });
-    await colleague.client.files.download(permissions.files, { id: kept });
-    await client.files.download(permissions.files, { id: kept });
+    await colleague.client.files.download(bindings.files, { id: kept });
+    await colleague.client.files.download(bindings.files, { id: kept });
+    await client.files.download(bindings.files, { id: kept });
     const deleted = await upload(page.channel, blobOf(png(), "image/png"));
-    await client.files.delete(permissions.files, { id: deleted });
+    await client.files.delete(bindings.files, { id: deleted });
     const orphan = await upload(page.channel, blobOf(png(), "image/png"));
     await sweepIn(release, fileLimits.orphanMs + 1);
     await codeOf(upload(page.channel, blobOf(utf8("not a png"), "image/png")));

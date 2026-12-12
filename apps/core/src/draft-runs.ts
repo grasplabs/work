@@ -1,5 +1,5 @@
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
-import { declaredPermission, generateModules } from "@grasp-os/runtime/host";
+import { declaredBinding, generateModules } from "@grasp-os/runtime/host";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
@@ -618,7 +618,7 @@ const invocationOf = (
     userId: by.userId,
     roles: authorize,
     declared:
-      declaredPermission(run.release.app, "people", "people") !== undefined,
+      declaredBinding(run.release.app, "people", "people") !== undefined,
     actor: { type: "app", appId: run.app, part: "server" },
     requestId,
   }),
@@ -816,8 +816,7 @@ export const callDraft = async (
           userId: by.userId,
           roles: authorize,
           declared:
-            declaredPermission(run.release.app, "people", "people") !==
-            undefined,
+            declaredBinding(run.release.app, "people", "people") !== undefined,
           actor: { type: "app", appId: run.app, part: "page" },
           requestId,
         }),

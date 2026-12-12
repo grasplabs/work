@@ -79,10 +79,9 @@ export const signedIn = async (member: Member): Promise<Member> => ({
 export const memoriesApp = (tables: Readonly<Record<string, TableSpec>> = {}) =>
   testApp(
     {
-      name: "Accounts",
       tables,
-      permissions: [
-        'permission.brain({ operations: ["remember", "forget", "entities.get", "entities.find"] })',
+      bindings: [
+        'binding.brain({ operations: ["remember", "forget", "entities.get", "entities.find"] })',
       ],
     },
     {

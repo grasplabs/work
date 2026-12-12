@@ -465,9 +465,6 @@ const typeRules: readonly {
   // Improvement signals: the daily computation, and reading them.
   { action: "improvement.signals.computed", type: "action" },
   { action: "improvement.signals.read", type: "read" },
-  // An App reading a measure the platform publishes of an App's runs
-  // (src/statistics.ts): counts and sums only.
-  { action: "statistics.read", type: "read" },
   // Events already in the log from the removed published templates: a
   // read of the version a binding pinned, and an admin publishing a
   // version. Nothing writes them now.

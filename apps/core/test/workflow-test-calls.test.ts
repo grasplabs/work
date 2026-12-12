@@ -48,14 +48,14 @@ interface Flow {
 /** A workflow of `flow`, its args `who` and its result `status`. */
 const definitionOf = (
   { steps, status }: Flow,
-  permissions: Record<string, unknown>
+  bindings: Record<string, unknown>
 ): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
-    permissions,
+    bindings,
     steps,
   });
 
@@ -88,23 +88,22 @@ interface StartOptions {
 const filesWith = (tests: Record<string, string> = {}): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
     },
     {
       "server/requests.ts": `import { v } from "@grasp-os/sdk";
 import { mutation, query } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
+export const followUp = bindings.followUp;
 
 export const add = mutation({
   args: { who: v.string() },
@@ -156,7 +155,7 @@ const requestsApp = async (
     env,
     builder,
     resource.id,
-    definitionOf(flow, { ai: { contract: model } })
+    definitionOf(flow, { model: { contract: model } })
   );
   const fixture = await appWith(
     boundIn(files, { followUp: resource.id }),

@@ -18,7 +18,7 @@ import { openRpc, signedInApi } from "./sign-in.ts";
 // An App's external links (spec 10.7.7, 32.3), as Grasp's page around a
 // running App's frame asks core over the tab's own connection
 // (`PagesApi.checkLink`, `openLink`; core's page-links.ts): which URL may
-// open through the App's `permission.links` declaration, for whom, through
+// open through the App's `binding.links` declaration, for whom, through
 // which build, and the record of each opened. From the threat model on
 // GRA-762: adversarial URLs (userinfo, Unicode names and punycode, ports,
 // trailing dots, schemes, private networks, redirects through an allowed
@@ -38,11 +38,11 @@ const linkedFiles = (origins: readonly string[] | null = declared) =>
   testApp(
     {
       ...notesSpec,
-      permissions: [
+      bindings: [
         ...(origins === null
           ? []
-          : [`permission.links({ origins: ${JSON.stringify(origins)} })`]),
-        'permission.files({ operations: ["read"] })',
+          : [`binding.links({ origins: ${JSON.stringify(origins)} })`]),
+        'binding.files({ operations: ["read"] })',
       ],
     },
     notesFiles.files

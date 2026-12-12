@@ -1,6 +1,6 @@
 {
-  "name": "Hello",
-  "permissions": [],
+  "$schema": "https://joingrasp.app/schemas/app.v1.json",
+  "bindings": {},
   "tables": [
     {
       "id": "id1",
@@ -23,5 +23,6 @@
       }
     }
   ],
-  "answers": []
+  "answers": [],
+  "functions": []
 }

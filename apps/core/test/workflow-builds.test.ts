@@ -46,7 +46,7 @@ const objectSchema = (fields: Record<string, unknown>) => ({
 });
 
 /**
- * A grasp-workflow/2 definition running `steps`, ending with `status`: a
+ * A workflow/1 definition running `steps`, ending with `status`: a
  * plain parameter `greeting` and a sensitive one, `token`.
  */
 const definitionOf = (status: unknown, steps: unknown[] = [idleStep]): string =>
@@ -226,15 +226,18 @@ describe("JSON workflow builds", () => {
       imports: ["@grasp-os/sdk/workflow"],
     });
     // What runs is sealed with it: the compiled module and the SDK too.
+    // The definition is kept once, in its version's row: never again
+    // beside its build.
     const artifacts = await sealedArtifacts(workflow.id, 1);
-    expect(artifacts.map(({ path }) => path)).toStrictEqual(
-      expect.arrayContaining([
-        "source/workflow.json",
-        generatedPath,
-        "tasks.json",
-        "source-map.json",
-      ])
+    const paths = artifacts.map(({ path }) => path);
+    expect(paths).toStrictEqual(
+      expect.arrayContaining([generatedPath, "tasks.json"])
     );
+    expect(
+      paths.filter(
+        (path) => path.startsWith("source/") || path === "source-map.json"
+      )
+    ).toStrictEqual([]);
   });
 
   it("writes the definition's text into the code only as literals", async () => {

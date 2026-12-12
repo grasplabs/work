@@ -30,7 +30,7 @@ import type {
 // seals one, and `compactDescriptor` writes a full descriptor back. Where
 // the text is kept (a file, a database row) is its holder's business.
 // `compactDescriptorZod` is its shape as a Zod schema, for a format that
-// holds it (grasp-workflow/2).
+// holds it (workflow/1).
 
 /** A descriptor's compact form (see the header). */
 export type CompactDescriptor = CompactModifiers & CompactKind;
@@ -453,7 +453,7 @@ export const descriptorFromCompact = (input: unknown): ValueDescriptor =>
   expand(input, [], { nodes: 0 });
 
 // The compact form as a Zod schema, for a format that holds descriptors
-// (grasp-workflow/2): each kind with its own keys, of their types. Whether a
+// (workflow/1): each kind with its own keys, of their types. Whether a
 // descriptor holds (its bounds, its default) is `descriptorFromCompact`'s
 // to decide. A rule of its own refuses with the code
 // `descriptorFromCompact` throws for it, as its issue's `params.code`.
@@ -537,15 +537,18 @@ export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
         onDelete: z.literal("cascade").optional(),
       }),
       compactKind(z.literal("object"), {
-        // Reject unsafe keys before `z.record` strips any own `__proto__` key.
+        // Reject unsafe keys before `z.record` strips any own `__proto__` key;
+        // `z.transform` lets `z.toJSONSchema(..., { io: "input" })` follow the
+        // `z.record` output shape instead of collapsing `fields` to `{}`.
         fields: z
-          .unknown()
-          .superRefine((input, context) => {
+          .transform((input: unknown, context) => {
             if (!isPlainObject(input)) {
-              return;
+              return input;
             }
+            let unsafe = false;
             for (const key of unsafeKeys) {
               if (Object.hasOwn(input, key)) {
+                unsafe = true;
                 context.addIssue({
                   code: "custom",
                   path: [key],
@@ -557,6 +560,7 @@ export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
                 });
               }
             }
+            return unsafe ? z.NEVER : input;
           })
           .pipe(
             z.record(

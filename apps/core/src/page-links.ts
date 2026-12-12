@@ -1,4 +1,4 @@
-import { declaredPermission } from "@grasp-os/runtime/host";
+import { declaredBinding } from "@grasp-os/runtime/host";
 import { linkTargetOf } from "@grasp-os/shared/app-link-limits";
 import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import {
@@ -21,7 +21,7 @@ import { requireInForce } from "./release-in-force.ts";
 
 // Core's side of an App's links (spec 10.7.7, 32.3): whether a running
 // App's page, through Grasp's page around its frame, may open a URL
-// through one of its App's `permission.links` declarations, and the
+// through one of its App's `binding.links` declarations, and the
 // record of each it opens (`PagesApi.checkLink`, `openLink`). Core never
 // fetches or follows the URL: the page opens it in a context of its own,
 // with no opener and no referrer, and the frame hears only that it was
@@ -49,8 +49,8 @@ import { requireInForce } from "./release-in-force.ts";
 //   the App's data before and after. A check and its open each decide anew, so a
 //   revocation while the person reads the confirmation opens nothing.
 // - A page opens what its App didn't declare: the origins are the
-//   current release's `permission.links` declaration's, never what the
-//   page says; a resource of another kind, or none, opens nothing.
+//   current release's `binding.links` declaration's, never what the
+//   page says; a binding of another kind, or none, opens nothing.
 // - A page sends what it read out in a URL: no admin reviews a page's
 //   code, so unless an admin classified the App's data `ordinary`
 //   (data-policy.ts), its links open only once the person confirmed each
@@ -60,10 +60,10 @@ import { requireInForce } from "./release-in-force.ts";
 // - A flood: each ask counts against the person's requests of the App's
 //   pages (`countedRequest`, pages-rpc.ts) before anything else is read.
 // - The record holds what it shouldn't: each open is audited with its
-//   origin, resource, version and how it was asked, never its path or
+//   origin, binding alias, version and how it was asked, never its path or
 //   query, which may carry personal data.
 
-/** What an App's link resource lets open, as its current release says. */
+/** What an App's links binding lets open, as its current release says. */
 interface AllowedLink {
   readonly url: string;
   readonly origin: string;
@@ -76,14 +76,14 @@ interface AllowedLink {
 }
 
 /**
- * Whether `person` may open `url` through App `app`'s links resource
- * `resource` now, as its current release declares it (see the header).
+ * Whether `person` may open `url` through App `app`'s links binding
+ * `alias` now, as its current release declares it (see the header).
  */
 const resolveLink = async (
   env: Env,
   person: Identity,
   app: AppId,
-  resource: string,
+  alias: string,
   url: string
 ): Promise<AllowedLink> => {
   const found = await usableApp(env, person, app, "user");
@@ -92,7 +92,7 @@ const resolveLink = async (
   }
   const release = await loadRelease(env, found.id, found.currentVersion);
   await requireInForce(env, found.id, found.currentVersion);
-  const declared = declaredPermission(release.app, resource, "links");
+  const declared = declaredBinding(release.app, alias, "links");
   if (declared === undefined) {
     throw linkErrors.create("link.not_allowed");
   }
@@ -111,12 +111,12 @@ const resolveLink = async (
   };
 };
 
-/** Records that `person` opened `opened` through `resource`, as `intent`. */
+/** Records that `person` opened `opened` through `alias`, as `intent`. */
 const auditOpen = async (
   env: Env,
   person: Identity,
   app: AppId,
-  resource: string,
+  alias: string,
   opened: AllowedLink,
   intent: LinkIntent
 ): Promise<void> => {
@@ -127,7 +127,7 @@ const auditOpen = async (
       action: "app.link_opened",
       target: { type: "app", id: app },
       detail: {
-        resource,
+        resource: alias,
         origin: opened.origin,
         version: opened.version,
         intent,
@@ -137,8 +137,8 @@ const auditOpen = async (
 };
 
 /**
- * What `person` asked of a link through App `app`'s links resource
- * `resource` (see the header): whether `url` may open (no `intent`), or
+ * What `person` asked of a link through App `app`'s links binding
+ * `resource`, its alias (see the header): whether `url` may open (no `intent`), or
  * that it opens now, recorded as the person asked for it (`intent`).
  * Answers the URL to open, its origin and whether the person must
  * confirm it; for a page whose request was counted, and whose build gets
@@ -161,13 +161,13 @@ export const pageLink = async (
   if (!link.success || (request.intent !== undefined && intent === undefined)) {
     throw linkErrors.create("link.invalid");
   }
-  const { resource, url } = link.data;
-  const allowed = await resolveLink(env, person, app, resource, url);
+  const { resource: alias, url } = link.data;
+  const allowed = await resolveLink(env, person, app, alias, url);
   if (intent !== undefined) {
     if (allowed.confirm && intent === "activation") {
       throw linkErrors.create("link.confirmation_required");
     }
-    await auditOpen(env, person, app, resource, allowed, intent);
+    await auditOpen(env, person, app, alias, allowed, intent);
   }
   return { url: allowed.url, origin: allowed.origin, confirm: allowed.confirm };
 };

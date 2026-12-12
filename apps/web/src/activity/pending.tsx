@@ -190,7 +190,7 @@ export type NotOnConnection = Omit<Permission, "object"> & {
 /**
  * What it asks for, other than a connection (`requestWords` asks about a
  * connection in one whole sentence): a workflow by its name, an App's
- * functions, the Brain or the platform's statistics.
+ * functions, or the Brain.
  */
 export const objectOf = (
   { object, actions, workflowNames, functionName }: NotOnConnection,
@@ -220,7 +220,7 @@ export const objectOf = (
       ? i18n._(msg`Mutations and actions of ${ph({ app })}`)
       : i18n._(msg`Queries of ${ph({ app })}`);
   }
-  if (object.type === "platform" && actions.includes("brain")) {
+  if (object.type === "platform") {
     // Consent in plain words: what it reads, whose access bounds it, and
     // who it may then be shared with (core's brain-recall.ts). The teams
     // by name, or by ID for one that no longer exists.
@@ -237,13 +237,6 @@ export const objectOf = (
         one: `Company Brain, read only. This App can recall what everyone in the company may read and what the team ${teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded`,
         other: `Company Brain, read only. This App can recall what everyone in the company may read and what the teams ${teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded`,
       })}`
-    );
-  }
-  if (object.type === "platform") {
-    // Consent in plain words: what the App reads is published company-wide
-    // on purpose (counts only, never a run), and it may show it to anyone.
-    return i18n._(
-      msg`Platform statistics. This App can read run and signal counts for every App, and may show them to anyone who uses it`
     );
   }
   return workflowNamed(object.workflowId, workflowNames);

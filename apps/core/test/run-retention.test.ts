@@ -167,7 +167,7 @@ const approvalDefinition = (contract: string): string =>
         sensitive: false,
       },
     },
-    permissions: { decisions: { approval: { contract } } },
+    bindings: { decisions: { approval: { contract } } },
     steps: [
       {
         id: "review",

@@ -29,7 +29,7 @@ import {
 } from "../src/pages.ts";
 import { starterDefinition } from "../src/workflow-resources.ts";
 
-// grasp-workflow/2's generated code, held to the compiler's own type
+// workflow/1's generated code, held to the compiler's own type
 // check against the SDK's real declarations, as the host's generated
 // workflow module is built (`buildGeneratedWorkflow`): the generator's
 // output is the host's own, so a type error in it is the generator's, and
@@ -71,7 +71,7 @@ const fixtures = {
         },
       ],
     }),
-    permissions: withDecisions().permissions,
+    bindings: withDecisions().bindings,
   }),
   // A loop's item read bare, as arithmetic takes it, in nested loops.
   bareItems: () =>
@@ -173,7 +173,7 @@ const buildProblems = async (code: string): Promise<string[]> => {
     : build.diagnostics.map(({ rule, message }) => `${rule} ${message}`);
 };
 
-describe("grasp-workflow/2's generated code", () => {
+describe("workflow/1's generated code", () => {
   it("type-checks against the SDK, for every fixture", async () => {
     const diagnostics = Object.fromEntries(
       await Promise.all(

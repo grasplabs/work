@@ -433,7 +433,6 @@ const appWithStore = async () => {
   const fixture = await appWith(
     testApp(
       {
-        name: "Desk",
         tables: {
           notes: {
             fields: { title: "v.string()" },

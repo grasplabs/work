@@ -3,20 +3,25 @@
 // Only Grasp writes one: core's definition tools and builds, and the seed.
 // Apart from `host`, as oxc parses it (oxc-parse.ts), which nothing a page
 // or the sandbox loads needs.
-export { definitionManifest, readDefinition } from "./definition-app.ts";
+export {
+  definedDeclarations,
+  definitionManifest,
+  readDefinition,
+} from "./definition-app.ts";
 export {
   canonicalDefinition,
+  definitionSchema,
   definitionText,
   isFunctionPath,
 } from "./definition-json.ts";
 export { emptyDefinition, generatedFiles } from "./definition-types.ts";
 export type {
   AppDefinition,
+  DefinedBindings,
   DefinedField,
-  DefinedFunction,
   DefinedRule,
   DefinedTable,
-  DefinedWorkflowBinding,
+  DefinedWorkflow,
 } from "./definition-types.ts";
 export type {
   FrozenJson,
@@ -26,7 +31,6 @@ export {
   applyOperation,
   tryOperation,
   tryReadDefinition,
-  typeFrom,
   withExportedFunctions,
 } from "./definition-operations.ts";
 export type { DefinitionOperation } from "./definition-operations.ts";

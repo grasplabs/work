@@ -290,7 +290,7 @@ export const currentFunctionNames = async (
     }
     const { definition } = await readAppVersion(env, app, currentVersion);
     return new Map(
-      (definition.definition.functions ?? []).map(({ id, name }) => [id, name])
+      definition.definition.functions.map(({ id, path }) => [id, path])
     );
   } catch (error) {
     if (isExpectedError(error)) {

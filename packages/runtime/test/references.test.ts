@@ -23,7 +23,7 @@ import type {
   ServerModules,
 } from "../src/app/host.ts";
 import type { AnyFunctionReference } from "../src/app/index.ts";
-import { defineApp, permission, v } from "../src/app/index.ts";
+import { defineApp, binding, v } from "../src/app/index.ts";
 import { readPageBuild } from "../src/app/page-functions.ts";
 import { runFunction } from "../src/app/runner.ts";
 import type { FunctionChannel } from "../src/app/runner.ts";
@@ -43,7 +43,7 @@ import { functions as builtFunctions } from "./notes/.grasp/functions.ts";
 import { archiveNotes, summarizeNote } from "./notes/grasp.config.ts";
 // oxlint-disable-next-line import/default -- a ?raw import is the file's text
 import referencesText from "./notes/server/_generated/api.ts?raw";
-import { api, permissions, workflows } from "./notes/server/_generated/api.ts";
+import { api, bindings, workflows } from "./notes/server/_generated/api.ts";
 // oxlint-disable-next-line import/default -- a ?raw import is the file's text
 import dataModelText from "./notes/server/_generated/dataModel.ts?raw";
 // oxlint-disable-next-line import/default -- a ?raw import is the file's text
@@ -206,7 +206,7 @@ describe("generated modules", () => {
       Object.isFrozen(api.notes),
       Object.isFrozen(api.notes.create),
       Object.isFrozen(internal.notes.count),
-      Object.isFrozen(permissions.files.operations),
+      Object.isFrozen(bindings.files.operations),
       Reflect.set(api.notes.create, "name", "notes.remove"),
     ]).toStrictEqual([true, true, true, true, true, false]);
   });
@@ -313,8 +313,8 @@ describe("generated modules", () => {
     expect(referencesText).not.toContain("notes.count");
   });
 
-  test("expose the pages' permissions with their literal operations and origins, and only those", () => {
-    expect(permissions).toStrictEqual({
+  test("expose the pages' bindings with their literal operations and origins, and only those", () => {
+    expect(bindings).toStrictEqual({
       files: {
         kind: "files",
         alias: "files",
@@ -333,9 +333,9 @@ describe("generated modules", () => {
     const files = await generateModules(
       {
         ...manifest,
-        permissions: Object.fromEntries(
-          Object.entries(manifest.permissions).filter(
-            ([, declared]) => declared["~permission"] !== "workflows"
+        bindings: Object.fromEntries(
+          Object.entries(manifest.bindings).filter(
+            ([, declared]) => declared["~binding"] !== "workflows"
           )
         ),
       },
@@ -406,8 +406,8 @@ const generatedWith = async (
   return await generateModules(
     {
       ...manifest,
-      permissions: {
-        ...manifest.permissions,
+      bindings: {
+        ...manifest.bindings,
         summarizeNote: { ...summarizeNote, ...declared.summarizeNote },
         archiveNotes: { ...archiveNotes, ...declared.archiveNotes },
       },
@@ -804,12 +804,12 @@ describe("workflow references", () => {
   });
 
   test("are the same bytes whatever order the bindings, the events and the listen tasks come in", async () => {
-    const bindings: WorkflowBindingExtras[] = [
+    const bound: WorkflowBindingExtras[] = [
       { alias: "archiveNotes", workflowId: "workflow-2" },
       { alias: "summarizeNote", workflowId },
     ];
     const reversed = changed((data) => {
-      const declared = ["permissions", "summarizeNote"];
+      const declared = ["bindings", "summarizeNote"];
       const events = at(data, [...declared, "events"]);
       setAt(
         data,
@@ -831,10 +831,10 @@ describe("workflow references", () => {
       generateModules(
         readAppManifest(reversed),
         notesFunctions,
-        bindings.toReversed()
+        bound.toReversed()
       )
     ).resolves.toStrictEqual(
-      await generateModules(notesManifest(), notesFunctions, bindings)
+      await generateModules(notesManifest(), notesFunctions, bound)
     );
   });
 
@@ -894,7 +894,7 @@ describe("workflow references", () => {
     ],
     ["an alias that isn't plain", [{ alias: "summarize-note", workflowId }]],
     ["an inherited key", [{ alias: "constructor", workflowId }]],
-    ["another kind's permission", [{ alias: "files", workflowId }]],
+    ["another kind's binding", [{ alias: "files", workflowId }]],
   ])("refuse a binding of %s", async (_what, bound) => {
     await expect(generatedWith(bound)).rejects.toThrow(TypeError);
   });
@@ -909,7 +909,7 @@ const entries = (count: number, entry: unknown) =>
 describe("a workflow's declaration", () => {
   // SAFETY: a deliberately ill-typed view, for declarations the types refuse.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const looseWorkflow = permission.workflow as (
+  const looseWorkflow = binding.workflow as (
     alias: string,
     config: unknown
   ) => unknown;
@@ -917,7 +917,7 @@ describe("a workflow's declaration", () => {
   const declaredDecision = { value: v.null(), context: v.null() };
 
   test("holds its events, listens and decisions as data, each listen's events in name order", () => {
-    const declared = permission.workflow("review", {
+    const declared = binding.workflow("review", {
       args: v.object({}),
       returns: v.null(),
       events: { edited: declaredEvent, approved: declaredEvent },
@@ -1107,7 +1107,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "events", "noteEdited", "type"],
+          ["bindings", "summarizeNote", "events", "noteEdited", "type"],
           "note\tedited"
         );
       },
@@ -1118,7 +1118,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "listens", "do/0/chooseStyle"],
+          ["bindings", "summarizeNote", "listens", "do/0/chooseStyle"],
           ["confirmed"]
         );
       },
@@ -1129,7 +1129,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "listens", "do/0/chooseStyle"],
+          ["bindings", "summarizeNote", "listens", "do/0/chooseStyle"],
           ["styleChosen", "styleChosen"]
         );
       },
@@ -1140,7 +1140,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "listens", "do/2/awaitEdit"],
+          ["bindings", "summarizeNote", "listens", "do/2/awaitEdit"],
           ["styleChosen", "noteEdited"]
         );
       },
@@ -1151,8 +1151,8 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "events", "note edited"],
-          at(data, ["permissions", "summarizeNote", "events", "noteEdited"])
+          ["bindings", "summarizeNote", "events", "note edited"],
+          at(data, ["bindings", "summarizeNote", "events", "noteEdited"])
         );
       },
       "isn't an event's or a decision's alias",
@@ -1162,13 +1162,13 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "events"],
+          ["bindings", "summarizeNote", "events"],
           entries(workflowReferenceLimits.events + 1, {
             type: "x",
             data: v.null().descriptor,
           })
         );
-        setAt(data, ["permissions", "summarizeNote", "listens"], {});
+        setAt(data, ["bindings", "summarizeNote", "listens"], {});
       },
       "at most 64 events",
     ],
@@ -1177,13 +1177,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          [
-            "permissions",
-            "summarizeNote",
-            "events",
-            "noteEdited",
-            "fingerprint",
-          ],
+          ["bindings", "summarizeNote", "events", "noteEdited", "fingerprint"],
           "f".repeat(64)
         );
       },
@@ -1195,7 +1189,7 @@ describe("a workflow's declaration", () => {
         setAt(
           data,
           [
-            "permissions",
+            "bindings",
             "summarizeNote",
             "decisions",
             "chooseLength",
@@ -1210,7 +1204,7 @@ describe("a workflow's declaration", () => {
       "a decision without its context",
       (data) => {
         removeAt(data, [
-          "permissions",
+          "bindings",
           "summarizeNote",
           "decisions",
           "chooseLength",
@@ -1224,14 +1218,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          [
-            "permissions",
-            "summarizeNote",
-            "events",
-            "noteEdited",
-            "data",
-            "kind",
-          ],
+          ["bindings", "summarizeNote", "events", "noteEdited", "data", "kind"],
           "script"
         );
       },
@@ -1242,7 +1229,7 @@ describe("a workflow's declaration", () => {
       (data) => {
         setAt(
           data,
-          ["permissions", "summarizeNote", "resourceId"],
+          ["bindings", "summarizeNote", "resourceId"],
           "app_0000000000000000000000notes"
         );
       },
@@ -1297,7 +1284,7 @@ const looseDefineApp = defineApp as (
 ) => ReturnType<typeof defineApp>;
 // SAFETY: as above.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-const loosePermission = permission as Record<
+const looseBinding = binding as Record<
   "files" | "links",
   (config: unknown) => unknown
 >;
@@ -1314,7 +1301,7 @@ const small = (
   modules: ServerModules = smallModules
 ) =>
   registerApp({
-    config: looseDefineApp({ name: "Small", ...changes }),
+    config: looseDefineApp(changes),
     schema,
     modules,
     migrations: [],
@@ -1374,7 +1361,7 @@ describe("the platform's path segments", () => {
   });
 });
 
-describe("browser permissions", () => {
+describe("browser bindings", () => {
   test.each([
     ["plain HTTP", ["http://help.example.com"]],
     ["a path", ["https://help.example.com/docs"]],
@@ -1384,12 +1371,12 @@ describe("browser permissions", () => {
     ["a trailing slash", ["https://help.example.com/"]],
     ["no origin at all", []],
   ])("links with %s are refused", (_case, origins) => {
-    expect(() => loosePermission.links({ origins })).toThrow(/origin/u);
+    expect(() => looseBinding.links({ origins })).toThrow(/origin/u);
   });
 
   test("links accept a host name and a port as an exact origin", () => {
     expect(
-      permission.links({ origins: ["https://help.example.com:8443"] }).origins
+      binding.links({ origins: ["https://help.example.com:8443"] }).origins
     ).toStrictEqual(["https://help.example.com:8443"]);
   });
 
@@ -1411,31 +1398,27 @@ describe("browser permissions", () => {
     ["a private-use name", "https://wiki.internal"],
     ["a name of one label", "https://intranet"],
   ])("links with %s are refused too", (_case, origin) => {
-    expect(() => loosePermission.links({ origins: [origin] })).toThrow(
-      /origin/u
-    );
+    expect(() => looseBinding.links({ origins: [origin] })).toThrow(/origin/u);
   });
 
   test("files list only the operations there are, each once", () => {
     expect(() =>
-      loosePermission.files({ operations: ["upload", "share"] })
+      looseBinding.files({ operations: ["upload", "share"] })
     ).toThrow(/can't have/u);
-    expect(() =>
-      loosePermission.files({ operations: ["read", "read"] })
-    ).toThrow(/twice/u);
+    expect(() => looseBinding.files({ operations: ["read", "read"] })).toThrow(
+      /twice/u
+    );
   });
 
-  test("share one namespace of aliases with the actions' permissions", () => {
-    const files = permission.files({ operations: ["read"] });
-    const connection = permission.connection("files", {
+  test("share one namespace of aliases with the actions' bindings", () => {
+    const files = binding.files({ operations: ["read"] });
+    const connection = binding.connector("files", {
       contract: "microsoft-365.users@1",
       actions: ["sendMail"],
     });
     expect(
-      refusal(() =>
-        small({ permissions: { files, connections: [connection] } })
-      )
-    ).toContain("Two of the App's permissions have alias `files`");
+      refusal(() => small({ bindings: { files, connectors: [connection] } }))
+    ).toContain("Two of the App's bindings have alias `files`");
   });
 });
 
@@ -1515,24 +1498,20 @@ describe("reading a manifest back", () => {
     [
       "a connection under the alias of the pages' links",
       (data: unknown) => {
-        setAt(data, ["permissions", "links"], {
-          "~permission": "connections",
+        setAt(data, ["bindings", "links"], {
+          "~binding": "connectors",
           alias: "links",
           contract: "microsoft-365.users@1",
           actions: ["sendMail"],
         });
       },
-      "is the alias of the App's `links` permission",
+      "is the alias of the App's `links` binding",
     ],
     [
-      "a permission filed under another alias",
+      "a binding filed under another alias",
       (data: unknown) => {
-        setAt(
-          data,
-          ["permissions", "manual"],
-          at(data, ["permissions", "links"])
-        );
-        removeAt(data, ["permissions", "links"]);
+        setAt(data, ["bindings", "manual"], at(data, ["bindings", "links"]));
+        removeAt(data, ["bindings", "links"]);
       },
       "filed under its alias",
     ],
@@ -1541,7 +1520,7 @@ describe("reading a manifest back", () => {
       (data: unknown) => {
         setAt(
           data,
-          ["permissions", "links", "origins"],
+          ["bindings", "links", "origins"],
           ["https://example.com/a"]
         );
       },
@@ -1576,11 +1555,11 @@ describe("reading a manifest back", () => {
       "A query's declaration has no `stream`",
     ],
     [
-      "a name too long",
+      "a name, which the App's record holds",
       (data: unknown) => {
-        setAt(data, ["name"], "x".repeat(101));
+        setAt(data, ["name"], "Notes");
       },
-      "1 to 100 characters",
+      "An App's manifest is",
     ],
     [
       "access a declaration couldn't give",

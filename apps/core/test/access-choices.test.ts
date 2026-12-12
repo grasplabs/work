@@ -69,7 +69,6 @@ const deals = (
 const filesWith = (access: Access): TestApp =>
   testApp(
     {
-      name: "Deals",
       tables: {
         deals: {
           fields: { title: "v.string()", assignee: "v.person().optional()" },

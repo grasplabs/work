@@ -177,7 +177,7 @@ ${Array.from({ length: appMaxFunctions }, (_, index) => `export const f${index} 
   });
 
   test("make the same generated modules whatever order the modules come in", () => {
-    const definition = emptyDefinition("Tasks");
+    const definition = emptyDefinition();
     expect(
       generatedServerSources(
         { "server/tasks.ts": tasks, "server/crm/deals.ts": tasks },

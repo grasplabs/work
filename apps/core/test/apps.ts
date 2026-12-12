@@ -85,7 +85,7 @@ export const commitDefined = async (
   app: string,
   source: TestSource
 ): Promise<{ version: number }> => {
-  const { id, name } = await editableApp(on, by, app);
+  const { id } = await editableApp(on, by, app);
   const parent = await latestVersion(on, id);
   const { files: changes, definition } = sourceParts(source);
   const latest = await draftDefinition(on, id, {
@@ -94,7 +94,7 @@ export const commitDefined = async (
   });
   const defined =
     definition === undefined
-      ? (latest?.definition ?? emptyDefinition(name))
+      ? (latest?.definition ?? emptyDefinition())
       : readDefinition(definitionInput(definition));
   const files = await filesOf(on, appKind, id, { base: parent, changes: {} });
   applyChanges(files, changes, defined);

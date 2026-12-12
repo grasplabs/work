@@ -1,7 +1,7 @@
 /**
  * The demo company's Apps, each binding independent
  * workflows that run on the local stack as they would anywhere:
- * grasp-workflow/2 definitions, their calculations
+ * workflow/1 definitions, their calculations
  * in expressions, with `appTest` suites in the App, calling
  * nothing outside Grasp, so a run needs no connection. Inputs stand in
  * for what a connection would bring (an email, an invoice from the
@@ -561,7 +561,7 @@ Everything around employees, from hiring to leaving. Nothing runs here yet.
  * The prototype's processes (`lib/processes.ts`), each one App,
  * with the workflows of the prototype's that core can run: those that ask
  * someone to decide (mortgage handovers, complaint compensation, invoice
- * approval, enhanced due diligence) come back once grasp-workflow/2 has
+ * approval, enhanced due diligence) come back once workflow/1 has
  * its decision step.
  */
 export const apps: AppSeed[] = [

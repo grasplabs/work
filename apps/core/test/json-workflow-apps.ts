@@ -2,6 +2,7 @@ import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows, workflowReferenceOf } from "@grasp-os/runtime/host";
 import type { WorkflowEventContract } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { canonicalText } from "@grasp-os/shared/json";
 import type { Role } from "@grasp-os/shared/roles";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -80,23 +81,24 @@ export const greetingTasks = (hold?: string, title?: string): unknown[] => [
 ];
 
 /**
- * A grasp-workflow/2 definition running `steps`, args `{ who }` and
+ * A workflow/1 definition running `steps`, args `{ who }` and
  * result `{ status }` (`status`, a greeting unless said), with the
- * catalog `permissions` it declares (a model's, say).
+ * catalog `bindings` it declares (a model's, say): as canonical JSON,
+ * the text a draft and a version keep of it.
  */
 export const definitionOf = (
   steps: unknown[],
   {
-    permissions,
+    bindings,
     status = greeting,
-  }: { permissions?: Record<string, unknown>; status?: unknown } = {}
+  }: { bindings?: Record<string, unknown>; status?: unknown } = {}
 ): string =>
-  JSON.stringify({
+  canonicalText({
     $schema: workflowSchemaUrl,
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
-    ...(permissions === undefined ? {} : { permissions }),
+    ...(bindings === undefined ? {} : { bindings }),
     steps,
   });
 
@@ -277,7 +279,7 @@ export const jobWaitingOf = (
       passing("greet", label),
     ],
     {
-      permissions: {
+      bindings: {
         events: Object.fromEntries(
           ["jobEvents", ...more].map((alias) => [alias, { contract }])
         ),
@@ -368,7 +370,7 @@ export const decidingWorkflow = async (
   });
   const workflow = await publishedWorkflow(builder, () =>
     definitionOf(around(decisionTasks(recipient, timeout)), {
-      permissions: { decisions: { approval: { contract } } },
+      bindings: { decisions: { approval: { contract } } },
       status: answeredStatus,
     })
   );
@@ -441,22 +443,21 @@ export const requestsApp = (
 ): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        `permission.workflow(${JSON.stringify(alias)}, { args: v.object({ who: v.string().trim().min(1) }), returns: v.object({ status: v.string() }) })`,
+      bindings: [
+        `binding.workflow(${JSON.stringify(alias)}, { args: v.object({ who: v.string().trim().min(1) }), returns: v.object({ status: v.string() }) })`,
       ],
       ...(declares === undefined ? {} : { contracts: { [alias]: declares } }),
     },
     {
-      "server/requests.ts": `import { permissions } from "../grasp.config.ts";
+      "server/requests.ts": `import { bindings } from "../grasp.config.ts";
 
-export const { ${alias} } = permissions;
+export const { ${alias} } = bindings;
 `,
       // As the draft's lint takes it: a draft of it is proposed as it is.
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
@@ -801,7 +802,7 @@ export const askingWorkflow = async (
   });
   const workflow = await publishedWorkflow(builder, () =>
     definitionOf(tasks, {
-      permissions: { ai: { contract } },
+      bindings: { model: { contract } },
       status,
     })
   );

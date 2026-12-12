@@ -141,8 +141,8 @@ export const crmWorkflow = async (
       args: objectSchema({}),
       returns: objectSchema({ status: { kind: "string" } }),
       result: { status: "done" },
-      permissions: {
-        connections: Object.fromEntries(
+      bindings: {
+        connectors: Object.fromEntries(
           aliases.map((alias) => [alias, { contract: key }])
         ),
       },

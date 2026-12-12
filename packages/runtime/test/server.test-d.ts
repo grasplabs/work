@@ -9,7 +9,7 @@ import { expectTypeOf } from "vite-plus/test";
 import { defineSchema } from "../src/app/define-schema.ts";
 import { defineTable } from "../src/app/define-table.ts";
 import type { Callable } from "../src/app/function-references.ts";
-import { AppError, defineApp, permission } from "../src/app/index.ts";
+import { AppError, defineApp, binding } from "../src/app/index.ts";
 import { serverModule } from "../src/app/server.ts";
 import type {
   ActionCtx,
@@ -51,29 +51,28 @@ const schema = defineSchema({
 const { query, mutation, action, internalQuery, doc } = serverModule(schema);
 
 // An App's permissions: every function may use them, as its kind allows.
-const mail = permission.connection("mail", {
+const mail = binding.connector("mail", {
   contract: "microsoft-365.users@1",
   actions: ["sendMail"],
 });
-const brain = permission.brain({ operations: ["recall"] });
-const ai = permission.ai({ maxOutputTokens: 500 });
-const followUp = permission.workflow("followUp", {
+const brain = binding.brain({ operations: ["recall"] });
+const ai = binding.model({ maxOutputTokens: 500 });
+const followUp = binding.workflow("followUp", {
   args: v.object({
     noteId: v.id("notes"),
     reason: v.string().default("new"),
   }),
   returns: v.null(),
 });
-const optional = permission.workflow("optional", {
+const optional = binding.workflow("optional", {
   args: v.string().default("ready"),
   returns: v.null(),
 });
 const granted = serverModule(
   schema,
   defineApp({
-    name: "Notes",
-    permissions: {
-      connections: [mail],
+    bindings: {
+      connectors: [mail],
       brain,
       ai,
       workflows: [followUp, optional, summarizeNote],
@@ -424,7 +423,7 @@ action({
 defineApp({
   name: "Notes",
   // @ts-expect-error -- an engine workflow isn't an App's permission
-  permissions: { workflows: [engineWorkflow] },
+  bindings: { workflows: [engineWorkflow] },
 });
 
 granted.mutation({

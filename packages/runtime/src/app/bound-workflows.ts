@@ -2,10 +2,7 @@ import { canonicalText } from "@grasp-os/shared/json";
 
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AppManifest } from "./app-types.ts";
-import {
-  declaredPermission,
-  declaredPermissions,
-} from "./manifest-permissions.ts";
+import { declaredBinding, declaredBindings } from "./manifest-bindings.ts";
 
 /** One event a workflow declares: the type it admits and its data. */
 export interface BoundWorkflowEvent {
@@ -26,7 +23,7 @@ export interface BoundWorkflowDecision {
 /**
  * A workflow the App declares, as its reference is generated and the host
  * resolves what a page or a mutation names of it: the App's alias for it
- * and the contract the App declares (`permission.workflow`): its args and
+ * and the contract the App declares (`binding.workflow`): its args and
  * returns, its events by alias, its listen tasks, by path, with the
  * aliases of the events each listens for, and its decisions by alias.
  */
@@ -107,14 +104,12 @@ export const contractGaps = (
  * throws: a reference is made only for a declaration.
  */
 export const declaredWorkflows = (
-  manifest: Pick<AppManifest, "permissions">,
+  manifest: Pick<AppManifest, "bindings">,
   bound: readonly WorkflowBindingExtras[]
 ): BoundWorkflow[] => {
   const bindings = new Map<string, string>();
   for (const resolved of bound) {
-    if (
-      declaredPermission(manifest, resolved.alias, "workflows") === undefined
-    ) {
+    if (declaredBinding(manifest, resolved.alias, "workflows") === undefined) {
       throw new TypeError(
         `${JSON.stringify(resolved.alias)} isn't a workflow the App declares.`
       );
@@ -126,7 +121,7 @@ export const declaredWorkflows = (
     }
     bindings.set(resolved.alias, resolved.workflowId);
   }
-  return declaredPermissions(manifest, "workflows").map((declared) => {
+  return declaredBindings(manifest, "workflows").map((declared) => {
     const workflow: BoundWorkflow = {
       alias: declared.alias,
       args: declared.args,

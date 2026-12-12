@@ -1,6 +1,6 @@
 /**
  * The pieces the seed's workflows are made of, as core publishes them:
- * independent grasp-workflow/2 documents, which each App binds under an
+ * independent workflow/1 documents, which each App binds under an
  * alias. A definition is written
  * here as data and sent as JSON text.
  */

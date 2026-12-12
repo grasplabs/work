@@ -15,7 +15,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { definitionRefusal, operationDetail } from "../src/app-definition.ts";
+import { operationDetail } from "../src/app-definition.ts";
 import { reviewDraft } from "../src/app-review.ts";
 import { appKind, findApp } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -36,7 +36,6 @@ import {
   racingDb,
 } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { makeLive } from "./live-version.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // An App's code is versioned as a whole: its builders write its draft and
@@ -111,15 +110,12 @@ const subjectOf = (app: string) => ({ kind: "app", id: app }) as const;
 /**
  * Gives an App without versions a first one holding `files` exactly,
  * unchecked: committed before a check existed or a limit was lowered.
- * With `definition` null, one that holds none.
  */
 const storedUnchecked = async (
   app: string,
   author: string,
   files: Readonly<Record<string, string>>,
-  definition: string | null = definitionText(
-    definitionOf({ name: "Invoice desk" })
-  )
+  definition: string = definitionText(definitionOf({}))
 ): Promise<void> => {
   const json = canonicalJson(files);
   const tree = await sha256Hex(json);
@@ -131,7 +127,7 @@ const storedUnchecked = async (
       app,
       tree,
       definition,
-      definition === null ? null : await sha256Hex(definition),
+      await sha256Hex(definition),
       Object.keys(files).length,
       author
     )
@@ -144,12 +140,11 @@ const storedUnchecked = async (
  */
 
 /** The App's definition, and the config and schema generated from it. */
-const defined = testApp({ name: "Invoice desk" });
+const defined = testApp({});
 
 /** The test App's definition with one table, `table`, of a title. */
 const withTable = (table: string) =>
   definitionOf({
-    name: "Invoice desk",
     tables: { [table]: { fields: { title: "v.string()" } } },
   });
 
@@ -301,7 +296,6 @@ export const Route = createFileRoute("/")({ component: Page });
     const app = await newApp(api.apps);
     const subject = subjectOf(app.id);
     const notes = definitionOf({
-      name: "Invoice desk",
       tables: { notes: { fields: { title: "v.string()" } } },
     });
     await publishApp(api, app.id, first);
@@ -341,7 +335,6 @@ export const Route = createFileRoute("/")({ component: Page });
     const { api, userId } = await appsApi("admin");
     const app = await newApp(api.apps);
     const two = definitionOf({
-      name: "Invoice desk",
       tables: {
         notes: { fields: { title: "v.string()", body: "v.string()" } },
       },
@@ -434,32 +427,7 @@ export const Route = createFileRoute("/")({ component: Page });
     });
   });
 
-  it("refuses to build on or run a version that holds no definition, saying so", async () => {
-    const { api, userId, versions } = await appsApi("builder");
-    const app = await newApp(api.apps);
-    await storedUnchecked(app.id, userId, first.files, null);
-    let refusal: unknown;
-    try {
-      await drafted(api, app.id, { "AGENTS.md": "# Again\n" });
-    } catch (error) {
-      refusal = error;
-    }
-    const seal = await outcome(makeLive(env, await api.whoami(), app.id, 1));
-    const listed = await versions.list(subjectOf(app.id));
-    expect({
-      write: appErrors.codeOf(refusal),
-      issues: definitionRefusal(refusal),
-      seal,
-      versions: listed.map(({ version }) => version),
-    }).toStrictEqual({
-      write: "app.definition_invalid",
-      issues: "The App's version holds no definition.",
-      seal: "app.definition_invalid",
-      versions: [1],
-    });
-  });
-
-  it("refuses corrupt stored definitions as outdated with a matching hash, invalid without one, and internal on hash mismatch", async () => {
+  it("refuses corrupt stored definitions as outdated with a matching hash, and internal on hash mismatch", async () => {
     const { api, userId } = await appsApi("builder");
     const app = await newApp(api.apps);
     await storedUnchecked(app.id, userId, first.files, "{not-json");
@@ -472,59 +440,47 @@ export const Route = createFileRoute("/")({ component: Page });
 
     const { tree } = outdatedRow;
     await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 2, ?, ?, NULL, 1, ?, 0)"
-    )
-      .bind(app.id, tree, "{not-json", userId)
-      .run();
-    const invalidRow = await findVersion(env, app.id, 2);
-    if (invalidRow === undefined) {
-      throw new Error("Expected version 2 row");
-    }
-    const invalid = await outcome(readStored(invalidRow));
-
-    await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 3, ?, ?, ?, 1, ?, 0)"
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 2, ?, ?, ?, 1, ?, 0)"
     )
       .bind(app.id, tree, "{not-json", "0".repeat(64), userId)
       .run();
-    const tampered = await outcome(appKind.versionDefinition(env, app.id, 3));
+    const tampered = await outcome(appKind.versionDefinition(env, app.id, 2));
 
-    expect({ outdated, kindOutdated, invalid, tampered }).toStrictEqual({
+    expect({ outdated, kindOutdated, tampered }).toStrictEqual({
       outdated: "version.outdated",
       kindOutdated: null,
-      invalid: "app.definition_invalid",
       tampered: "Error: A stored definition doesn't match its hash",
     });
   });
 
-  it("records only known permission kinds or aliases in addPermission audit detail, never raw code or unknown kinds", () => {
+  it("records only known binding kinds or aliases in addBinding audit detail, never raw code or unknown kinds", () => {
     expect({
       connection: operationDetail({
-        op: "addPermission",
-        permission: 'permission.connection("mail", { secret: "x" })',
+        op: "addBinding",
+        binding: 'binding.connector("mail", { secret: "x" })',
       }),
       ai: operationDetail({
-        op: "addPermission",
-        permission: "permission.ai({ maxOutputTokens: 100 })",
+        op: "addBinding",
+        binding: "binding.model({ maxOutputTokens: 100 })",
       }),
       people: operationDetail({
-        op: "addPermission",
-        permission: "  people  ",
+        op: "addBinding",
+        binding: "  people  ",
       }),
       unknownKind: operationDetail({
-        op: "addPermission",
-        permission: `permission.${"a".repeat(300)}()`,
+        op: "addBinding",
+        binding: `binding.${"a".repeat(300)}()`,
       }),
       rawCode: operationDetail({
-        op: "addPermission",
-        permission: "(() => secret)()",
+        op: "addBinding",
+        binding: "(() => secret)()",
       }),
     }).toStrictEqual({
-      connection: { op: "addPermission", table: null, alias: "mail" },
-      ai: { op: "addPermission", table: null, alias: "ai" },
-      people: { op: "addPermission", table: null, alias: "people" },
-      unknownKind: { op: "addPermission", table: null, alias: null },
-      rawCode: { op: "addPermission", table: null, alias: null },
+      connection: { op: "addBinding", table: null, alias: "mail" },
+      ai: { op: "addBinding", table: null, alias: "ai" },
+      people: { op: "addBinding", table: null, alias: "people" },
+      unknownKind: { op: "addBinding", table: null, alias: null },
+      rawCode: { op: "addBinding", table: null, alias: null },
     });
   });
 

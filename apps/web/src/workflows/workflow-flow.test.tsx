@@ -60,7 +60,7 @@ const draftOf = (
   passes = true
 ): WorkflowDraft => {
   const source = JSON.stringify({
-    $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
+    $schema: "https://joingrasp.app/schemas/workflow.v1.json",
     steps: ids.map((id) => ({ id, type: "wait", for: "1 minute" })),
   });
   const diagram: WorkflowDiagram = { tasks: ids.map(task) };
@@ -300,6 +300,56 @@ describe("a workflow's Flow", () => {
         "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
       ),
     }).toStrictEqual({ drawn: ["Greet"], said: true });
+  });
+
+  it("says a draft an older Grasp made starts from the live version or an empty one, though it passes", async () => {
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={{ ...draftOf(0, ["greet"]), outdated: "live" }}
+        trigger={null}
+      />
+    );
+    const live = {
+      drawn: drawn(),
+      said: document.body.textContent.includes(
+        "This draft was made by an older version of Grasp, so it now starts from the live version."
+      ),
+      failing: document.body.textContent.includes("The draft doesn't pass yet"),
+    };
+    await act$(() => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          <WorkflowFlow
+            catalog={new Map()}
+            draft={{ ...draftOf(0, []), outdated: "starter" }}
+            trigger={null}
+          />
+        </I18nProvider>
+      );
+    });
+
+    expect({
+      live,
+      starter: document.body.textContent.includes(
+        "This draft was made by an older version of Grasp, so it now starts from an empty workflow."
+      ),
+    }).toStrictEqual({
+      live: { drawn: ["Greet"], said: true, failing: false },
+      starter: true,
+    });
+  });
+
+  it("says nothing of an older Grasp for a draft without the field", async () => {
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draftOf(2, ["greet"])}
+        trigger={null}
+      />
+    );
+
+    expect(document.body.textContent).not.toContain("older version of Grasp");
   });
 
   it("draws someone who uses it the live version, and opens a step to read, with no fields", async () => {

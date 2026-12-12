@@ -33,7 +33,6 @@ const idp = mockIdp();
 /** A notes App of spec 8's layout whose `create` writes what it creates. */
 const drafted: TestApp = testApp(
   {
-    name: "Invoice desk",
     tables: {
       notes: {
         fields: { title: "v.string().min(1).max(200)" },
@@ -63,7 +62,6 @@ export const create = mutation({
  */
 const releasedDesk: TestApp = testApp(
   {
-    name: "Invoice desk",
     tables: {
       invoices: {
         fields: { number: "v.string().min(1).max(20)" },

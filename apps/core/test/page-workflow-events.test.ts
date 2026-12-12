@@ -65,23 +65,22 @@ const files = (
 ): TestApp =>
   testApp(
     {
-      name: "Invoices",
       tables: {
         invoices: {
           fields: { amount: "v.number()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("review", {\n  args: v.object({ jobId: v.string() }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("review", {\n  args: v.object({ jobId: v.string() }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
       contracts: { review: declares },
       ...(bound === undefined ? {} : { bound: { review: bound } }),
     },
     {
-      "server/invoices.ts": `import { permissions } from "../grasp.config.ts";
+      "server/invoices.ts": `import { bindings } from "../grasp.config.ts";
 
-export const review = permissions.review;
+export const review = bindings.review;
 `,
       // Only where the App declares the event it names.
       ...(Object.hasOwn(declares.events, "jobEvents")
@@ -144,7 +143,7 @@ const definitionOf = (contract: string, events = "jobEvents"): string =>
           'job.timedOut ? "" : job.event.source + " " + job.event.data.jobId',
       },
     },
-    permissions: { events: { [events]: { contract } } },
+    bindings: { events: { [events]: { contract } } },
     steps: [
       {
         id: "job",

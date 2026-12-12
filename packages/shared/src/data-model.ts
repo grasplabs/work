@@ -101,8 +101,8 @@ export interface DataModelTable {
 /** An App's data model, from its definition. */
 export interface DataModel {
   tables: DataModelTable[];
-  /** What it reaches outside itself, each by its alias and kind. */
-  permissions: { alias: string; kind: string }[];
+  /** What it reaches outside itself, each binding by its alias and kind. */
+  bindings: { alias: string; kind: string }[];
 }
 
 /** Where a field is, by names. */

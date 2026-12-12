@@ -225,9 +225,8 @@ const entityEvents = async (onBehalfOf: string, count: number) =>
 const entitiesApp = () =>
   testApp(
     {
-      name: "Accounts",
-      permissions: [
-        'permission.brain({ operations: ["entities.get", "entities.find"] })',
+      bindings: [
+        'binding.brain({ operations: ["entities.get", "entities.find"] })',
       ],
     },
     {
@@ -480,7 +479,7 @@ const entitiesWorkflow = async (
         // All it was handed, names included, passed on whole.
         handed: { $expr: "JSON.stringify([card, found])" },
       },
-      permissions: { brain: { docs: { contract: key } } },
+      bindings: { brain: { docs: { contract: key } } },
       steps: [
         {
           id: "card",
@@ -1118,7 +1117,7 @@ describe("entities, as a workflow reads them", setUpTime, () => {
           args: { kind: "object", fields: {} },
           returns: { kind: "object", fields: { name: { kind: "string" } } },
           result: { name: { $expr: result } },
-          permissions: { brain: { docs: { contract: key } } },
+          bindings: { brain: { docs: { contract: key } } },
           steps: [{ id: "read", type: "call", brain: "docs", action, args }],
         }),
       });
@@ -1491,7 +1490,7 @@ describe(
 /**
  * A workflow of `by`'s that reads entity `args.entity`'s card, waits a
  * moment, then runs `after` (steps reading the card as `card`), with
- * `permissions` beside its Brain's, and its state `state` if any: bound
+ * `bindings` beside its Brain's, and its state `state` if any: bound
  * by `admin` to a grant of its own to read the Brain.
  */
 const readThenWorkflow = async (
@@ -1499,7 +1498,7 @@ const readThenWorkflow = async (
   admin: Member,
   {
     after,
-    permissions = {},
+    bindings = {},
     state,
     first = {
       id: "card",
@@ -1510,7 +1509,7 @@ const readThenWorkflow = async (
     },
   }: {
     after: unknown[];
-    permissions?: Record<string, unknown>;
+    bindings?: Record<string, unknown>;
     state?: Record<string, unknown>;
     first?: unknown;
   }
@@ -1528,7 +1527,7 @@ const readThenWorkflow = async (
         kind: "object",
         fields: { entity: { kind: "string" }, name: { kind: "string" } },
       },
-      permissions: { ...permissions, brain: { docs: { contract: key } } },
+      bindings: { ...bindings, brain: { docs: { contract: key } } },
       ...(state === undefined ? {} : { state }),
       steps: [first, { id: "hold", type: "wait", for: "5 seconds" }, ...after],
     })
@@ -1659,7 +1658,7 @@ describe(
         kind: "files",
       });
       const workflow = await readThenWorkflow(ada.acting, admin.acting, {
-        permissions: { files: { runFiles: { contract: filesKey } } },
+        bindings: { files: { runFiles: { contract: filesKey } } },
         after: [
           {
             id: "written",
@@ -1780,7 +1779,7 @@ describe(
         kind: "model",
       });
       const workflow = await readThenWorkflow(ada, admin, {
-        permissions: { ai: { contract: modelKey } },
+        bindings: { model: { contract: modelKey } },
         after: [
           {
             id: "ask",
@@ -1828,7 +1827,7 @@ describe(
       const anna = await annasCard();
       const key = await mailContract(admin);
       const workflow = await readThenWorkflow(ada, admin, {
-        permissions: { connections: { mail: { contract: key } } },
+        bindings: { connectors: { mail: { contract: key } } },
         after: [
           {
             id: "send",
@@ -1919,7 +1918,7 @@ const askingAboutCard = async (by: Member, admin: Member, reviewer: Member) => {
         kind: "object",
         fields: { entity: { kind: "string" }, name: { kind: "string" } },
       },
-      permissions: {
+      bindings: {
         brain: { docs: { contract: brain } },
         decisions: { review: { contract } },
       },

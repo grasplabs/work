@@ -121,12 +121,11 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
       }),
       (definition) => ({
         ...definition,
-        permissions: definitionOf({
-          name: "Notes",
-          permissions: [
-            'permission.links({ origins: ["https://help.example.com"] })',
+        bindings: definitionOf({
+          bindings: [
+            'binding.links({ origins: ["https://help.example.com"] })',
           ],
-        }).permissions,
+        }).bindings,
       })
     );
     await commitDefined(env, owner, id, next);
@@ -225,19 +224,16 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
     const fixture = await appWith(notesFiles());
     const { owner, app } = fixture;
     const files = await filesOf(app, 1);
-    // The definition's links permission, which `permissions.links` in the
+    // The definition's links binding, which `bindings.links` in the
     // api names, stored with the first version's copy (and config).
     const changed = definitionOf({
-      name: "Notes",
-      permissions: [
-        'permission.links({ origins: ["https://help.example.com"] })',
-      ],
+      bindings: ['binding.links({ origins: ["https://help.example.com"] })'],
     });
     const first = await findVersion(env, app, 1);
     const stored = readDefinition(JSON.parse(first.definition ?? "null"));
     const text = definitionText({
       ...stored,
-      permissions: changed.permissions,
+      bindings: changed.bindings,
     });
     const json = canonicalJson(files);
     const tree = await sha256Hex(json);

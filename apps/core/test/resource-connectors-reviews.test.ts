@@ -60,9 +60,9 @@ const gmailFiles = () =>
     {
       "server/mail.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const mail = permissions.mail;
+export const mail = bindings.mail;
 
 export const inbox = action({
   args: {},

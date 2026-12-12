@@ -5,33 +5,35 @@ import { ValueDefinitionError } from "../common/value-descriptor.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import { v } from "../common/values.ts";
+import { aliasedKinds } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
+import {
+  BindingDefinitionError,
+  isBinding,
+  isBrowserBinding,
+  isWorkflowBinding,
+} from "./binding-checks.ts";
+import { readBindingDeclaration } from "./binding-read.ts";
+import { bindingAliases, peopleDeclaration } from "./binding-types.ts";
+import type { AppBinding } from "./binding-types.ts";
+import { binding } from "./binding.ts";
 import type { WorkflowEventContract } from "./bound-workflows.ts";
 import { definitionManifest, readDefinition } from "./definition-app.ts";
 import {
   evaluateExpression,
   ExpressionError,
 } from "./definition-expression.ts";
-import { isFunctionPath, permissionDataSchema } from "./definition-json.ts";
-import { peoplePermission } from "./definition-types.ts";
+import { isFunctionPath } from "./definition-json.ts";
 import type {
   AppDefinition,
   DefinedAnswer,
+  DefinedBindings,
   DefinedField,
   DefinedFunction,
-  DefinedPermission,
   DefinedRule,
   DefinedTable,
 } from "./definition-types.ts";
 import { referencesRenamed } from "./descriptor-references.ts";
-import {
-  isBrowserPermission,
-  isPermission,
-  isWorkflowPermission,
-  PermissionDefinitionError,
-} from "./permission-checks.ts";
-import { readPermissionDeclaration } from "./permission-read.ts";
-import { permission } from "./permission.ts";
 import type { AccessMode, RowRole } from "./table-access.ts";
 
 // The operations that change an App's definition (definition-types.ts): what
@@ -39,7 +41,7 @@ import type { AccessMode, RowRole } from "./table-access.ts";
 // definition after it, checked whole (`definitionManifest`), or throws
 // `AppDefinitionError` (or a builder's own error) saying what is wrong,
 // and changes nothing. Types are given as code would write them
-// (`v.string().max(200)`) and permissions as `permission.*(…)`, read by
+// (`v.string().max(200)`) and bindings as `binding.*(…)`, read by
 // `evaluateExpression` over the SDK's own builders.
 //
 // Tables and fields get IDs as they are added, and keep them: renaming
@@ -123,9 +125,9 @@ export type DefinitionOperation =
       readonly search?: boolean;
     }
   | {
-      readonly op: "addPermission";
-      /** A `permission.*(…)` expression, or `people`. */
-      readonly permission: string;
+      readonly op: "addBinding";
+      /** A `binding.*(…)` expression, or `people`. */
+      readonly binding: string;
     }
   | { readonly op: "removeTable"; readonly table: string }
   | {
@@ -140,10 +142,10 @@ export type DefinitionOperation =
       readonly name?: string;
       readonly search?: boolean;
     }
-  | { readonly op: "removePermission"; readonly alias: string }
+  | { readonly op: "removeBinding"; readonly alias: string }
   | {
       /**
-       * Sets the events, listen tasks and decisions workflow permission
+       * Sets the events, listen tasks and decisions workflow binding
        * `alias` declares: what the live version of the workflow the
        * builder binds has, as the host resolved it
        * (app-workflow-bindings.ts in core); and records that workflow,
@@ -155,10 +157,10 @@ export type DefinitionOperation =
       readonly bound?: { readonly workflowId: string };
     }
   | {
-      /** Renames function `function` (by its path now), keeping its ID. */
+      /** Moves the function at path `from` to path `to`, keeping its ID. */
       readonly op: "renameFunction";
-      readonly function: string;
-      readonly name: string;
+      readonly from: string;
+      readonly to: string;
     }
   | {
       readonly op: "moveField";
@@ -190,65 +192,48 @@ const fieldId = (table: DefinedTable, name: string): string =>
     ? name
     : fieldNamed(table, name).id;
 
-/** The functions `definition` gives IDs. */
-const functionsOf = (definition: AppDefinition): readonly DefinedFunction[] =>
-  definition.functions ?? [];
-
-/** The function `definition` gives an ID at path `name`. */
-const functionNamed = (
-  definition: AppDefinition,
-  name: string
-): DefinedFunction =>
-  functionsOf(definition).find((held) => held.name === name) ??
+/** The function `definition` gives an ID at path `path`. */
+const functionAt = (definition: AppDefinition, path: string): DefinedFunction =>
+  definition.functions.find((held) => held.path === path) ??
   refuse(
-    `The App gives no function \`${name}\` an ID. Those it gives one: ${
-      functionsOf(definition)
-        .map((held) => `\`${held.name}\``)
-        .join(", ") || "none yet"
+    `The App gives no function \`${path}\` an ID. Those it gives one: ${
+      definition.functions.map((held) => `\`${held.path}\``).join(", ") ||
+      "none yet"
     }.`
   );
 
-/** Refuses `name` unless it is a function's path that `definition` doesn't hold yet. */
-const requireFreeFunctionName = (
+/** Refuses `path` unless it is a function's path that `definition` doesn't hold yet. */
+const requireFreeFunctionPath = (
   definition: AppDefinition,
-  name: string
+  path: string
 ): void => {
-  if (!isFunctionPath(name)) {
+  if (!isFunctionPath(path)) {
     refuse(
-      `\`${name}\` isn't a function's path: its module's path under server/ and its export's name, joined by dots (\`server/tasks.ts\`'s \`create\` is \`tasks.create\`).`
+      `\`${path}\` isn't a function's path: its module's path under server/ and its export's name, joined by dots (\`server/tasks.ts\`'s \`create\` is \`tasks.create\`).`
     );
   }
-  if (functionsOf(definition).some((held) => held.name === name)) {
-    refuse(`The App gives a function \`${name}\` an ID already.`);
+  if (definition.functions.some((held) => held.path === path)) {
+    refuse(`The App gives a function \`${path}\` an ID already.`);
   }
-};
-
-/** `definition` with `functions` in place of its functions. */
-const withFunctions = (
-  definition: AppDefinition,
-  functions: readonly DefinedFunction[]
-): AppDefinition => {
-  const { functions: _held, ...rest } = definition;
-  return functions.length === 0 ? rest : { ...rest, functions };
 };
 
 /**
- * `definition` with function `operation.function` (by its path now)
- * renamed `operation.name`, keeping its ID: code alone can't tell a
- * rename from a function removed and another added, so a rename is said.
+ * `definition` with the function at path `operation.from` moved to
+ * `operation.to`, keeping its ID: code alone can't tell a rename from a
+ * function removed and another added, so a rename is said.
  */
 const withFunctionRenamed = (
   definition: AppDefinition,
   operation: Extract<DefinitionOperation, { op: "renameFunction" }>
 ): AppDefinition => {
-  const named = functionNamed(definition, operation.function);
-  requireFreeFunctionName(definition, operation.name);
-  return withFunctions(
-    definition,
-    functionsOf(definition).map((fn) =>
-      fn.id === named.id ? { ...fn, name: operation.name } : fn
-    )
-  );
+  const moved = functionAt(definition, operation.from);
+  requireFreeFunctionPath(definition, operation.to);
+  return {
+    ...definition,
+    functions: definition.functions
+      .map((fn) => (fn.id === moved.id ? { ...fn, path: operation.to } : fn))
+      .toSorted((a, b) => (a.path < b.path ? -1 : 1)),
+  };
 };
 
 /**
@@ -272,28 +257,28 @@ export const withExportedFunctions = (
   // Only what the code exports: an ID the definition gives a path it
   // doesn't stands for nothing, and is free to come back where it was.
   const given = new Map(
-    functionsOf(definition)
-      .filter(({ name }) => paths.has(name))
-      .map(({ id, name }) => [name, id])
+    definition.functions
+      .filter(({ path }) => paths.has(path))
+      .map(({ id, path }) => [path, id])
   );
   const held = new Set(given.values());
   const earlier = previous.map(
-    (before) => new Map(functionsOf(before).map(({ id, name }) => [name, id]))
+    (before) => new Map(before.functions.map(({ id, path }) => [path, id]))
   );
-  const carriedFor = (name: string): string | undefined =>
+  const carriedFor = (path: string): string | undefined =>
     earlier
-      .map((ids) => ids.get(name))
+      .map((ids) => ids.get(path))
       .find((id) => id !== undefined && !held.has(id));
-  const functions = [...paths].toSorted().map((name) => {
-    const id = given.get(name) ?? carriedFor(name) ?? newId();
+  const functions = [...paths].toSorted().map((path) => {
+    const id = given.get(path) ?? carriedFor(path) ?? newId();
     held.add(id);
-    return { id, name };
+    return { id, path };
   });
-  return withFunctions(definition, functions);
+  return { ...definition, functions };
 };
 
 /** The descriptor a `v` expression declares. */
-export const typeFrom = (source: string): ValueDescriptor =>
+const typeFrom = (source: string): ValueDescriptor =>
   structuredClone(descriptorOf(evaluateExpression(source, { v })));
 
 /** `definition` with `table` in place of the table with its ID. */
@@ -360,25 +345,18 @@ const accessFrom = (table: DefinedTable, access: AccessInput) => {
   };
 };
 
-/** The permission a `permission.*(…)` expression, or `people`, declares, as data. */
-const permissionFrom = (
-  source: string
-): { alias: string; data: DefinedPermission } => {
-  if (source.trim() === peoplePermission) {
-    return {
-      alias: peoplePermission,
-      data: { "~permission": peoplePermission, alias: peoplePermission },
-    };
+/** The binding a `binding.*(…)` expression, or `people`, declares. */
+const bindingFrom = (source: string): AppBinding => {
+  if (source.trim() === peopleDeclaration.alias) {
+    return peopleDeclaration;
   }
-  const declared = evaluateExpression(source, { permission, v });
+  const declared = evaluateExpression(source, { binding, v });
   if (
-    !isPermission(declared) &&
-    !isBrowserPermission(declared) &&
-    !isWorkflowPermission(declared)
+    !isBinding(declared) &&
+    !isBrowserBinding(declared) &&
+    !isWorkflowBinding(declared)
   ) {
-    return refuse(
-      "A permission is a `permission.*(…)` declaration, or `people`."
-    );
+    return refuse("A binding is a `binding.*(…)` declaration, or `people`.");
   }
   // A workflow's events, listen tasks and decisions are what the version
   // bound has, written from it (`setWorkflowContract`), never by a tool by
@@ -388,7 +366,7 @@ const permissionFrom = (
   // holds every event an App sends to a type the bound version lets a
   // page send, and every answer to its decision.
   if (
-    isWorkflowPermission(declared) &&
+    isWorkflowBinding(declared) &&
     (Object.keys(declared.events).length > 0 ||
       Object.keys(declared.listens).length > 0 ||
       Object.keys(declared.decisions).length > 0)
@@ -397,10 +375,40 @@ const permissionFrom = (
       "A workflow's events, listen tasks and decisions come from the live version of the workflow you bind: add the workflow with its args and returns, then declare them with `bindWorkflow`."
     );
   }
-  // A declaration is JSON data, which `readPermissionDeclaration` reads back.
+  return declared;
+};
+
+/** The kind and alias of each binding `bindings` holds. */
+const aliasesOf = (bindings: DefinedBindings): [string, string][] =>
+  Object.entries(bindings).flatMap(([kind, held]): [string, string][] => {
+    if (held === undefined) {
+      return [];
+    }
+    return aliasedKinds.has(kind)
+      ? Object.keys(held).map((alias) => [kind, alias])
+      : [[kind, String(Reflect.get(bindingAliases, kind))]];
+  });
+
+/**
+ * `bindings` holding `declared` under its kind (and, for a kind held by
+ * alias, its alias), in place of what was there: its config, without its
+ * kind and alias, and with `extra` (a bound workflow's ID).
+ */
+const bindingsWith = (
+  bindings: DefinedBindings,
+  declared: AppBinding,
+  extra: Readonly<Record<string, unknown>> = {}
+): DefinedBindings => {
+  const { "~binding": kind, alias, ...config } = declared;
+  const held: unknown = Reflect.get(bindings, kind);
+  const placed = { ...config, ...extra };
+  // A declaration's config is what its kind holds (definition-types.ts,
+  // `DefinedBindings`); `applyOperation` checks the definition whole.
   return {
-    alias: declared.alias,
-    data: permissionDataSchema.parse(structuredClone(declared)),
+    ...bindings,
+    [kind]: aliasedKinds.has(kind)
+      ? { ...(typeof held === "object" ? held : {}), [alias]: placed }
+      : placed,
   };
 };
 
@@ -526,46 +534,32 @@ const withoutIndex = (
   });
 };
 
-/**
- * `definition` binding `bound` under `alias`, in place of what it bound
- * there; nothing there, without `bound`. In alias order, so the same
- * bindings make the same text.
- */
-const withWorkflowBinding = (
-  definition: AppDefinition,
-  alias: string,
-  bound?: { readonly workflowId: string }
-): AppDefinition => {
-  const { workflowBindings = [], ...rest } = definition;
-  const kept = workflowBindings.filter((held) => held.alias !== alias);
-  const next =
-    bound === undefined
-      ? kept
-      : [...kept, { alias, workflowId: bound.workflowId }].toSorted((a, b) =>
-          a.alias < b.alias ? -1 : 1
-        );
-  return next.length === 0 ? rest : { ...rest, workflowBindings: next };
-};
-
-/** `definition` without the permission whose alias is `alias`. */
-const withoutPermission = (
+/** `definition` without the binding whose alias is `alias`. */
+const withoutBinding = (
   definition: AppDefinition,
   alias: string
 ): AppDefinition => {
-  if (!definition.permissions.some((held) => held.alias === alias)) {
+  const held = aliasesOf(definition.bindings);
+  const [kind] = held.find(([, each]) => each === alias) ?? [];
+  if (kind === undefined) {
     return refuse(
-      `The App has no permission \`${alias}\`. Its permissions: ${definition.permissions.map((held) => `\`${typeof held.alias === "string" ? held.alias : ""}\``).join(", ") || "none yet"}.`
+      `The App has no binding \`${alias}\`. Its bindings: ${held.map(([, each]) => `\`${each}\``).join(", ") || "none yet"}.`
     );
   }
-  return withWorkflowBinding(
-    {
-      ...definition,
-      permissions: definition.permissions.filter(
-        (held) => held.alias !== alias
-      ),
-    },
-    alias
-  );
+  const { [kind]: removed, ...rest }: Readonly<Record<string, unknown>> =
+    definition.bindings;
+  const others =
+    aliasedKinds.has(kind) && typeof removed === "object" && removed !== null
+      ? Object.fromEntries(
+          Object.entries(removed).filter(([each]) => each !== alias)
+        )
+      : {};
+  // SAFETY: the bindings it had, but that one; a kind held by alias that
+  // holds none is left out, as the definition writes it.
+  const bindings = (
+    Object.keys(others).length === 0 ? rest : { ...rest, [kind]: others }
+  ) as DefinedBindings;
+  return { ...definition, bindings };
 };
 
 /** `definition` without what a removal names. */
@@ -573,30 +567,23 @@ const removed = (
   definition: AppDefinition,
   operation: Extract<
     DefinitionOperation,
-    { op: "removeTable" | "removeField" | "removeIndex" | "removePermission" }
+    { op: "removeTable" | "removeField" | "removeIndex" | "removeBinding" }
   >
 ): AppDefinition => {
-  switch (operation.op) {
-    case "removeTable": {
-      return withoutTable(definition, operation.table);
-    }
-    case "removeField": {
-      return withoutField(
-        definition,
-        tableNamed(definition, operation.table),
-        operation.field
-      );
-    }
-    case "removeIndex": {
-      return withoutIndex(definition, operation);
-    }
-    case "removePermission": {
-      return withoutPermission(definition, operation.alias);
-    }
-    default: {
-      return refuse("That isn't a removal from a definition.");
-    }
+  if (operation.op === "removeTable") {
+    return withoutTable(definition, operation.table);
   }
+  if (operation.op === "removeField") {
+    return withoutField(
+      definition,
+      tableNamed(definition, operation.table),
+      operation.field
+    );
+  }
+  if (operation.op === "removeIndex") {
+    return withoutIndex(definition, operation);
+  }
+  return withoutBinding(definition, operation.alias);
 };
 
 /**
@@ -723,35 +710,38 @@ const withTableRenamed = (
 };
 
 /**
- * `definition` with workflow permission `alias` declaring `contract`'s
+ * `definition` with workflow binding `alias` declaring `contract`'s
  * events, listen tasks and decisions, its args and returns as they are,
- * checked as a declaration in code is.
+ * checked as a declaration in code is, and binding `bound` there; nothing
+ * bound there, without `bound`.
  */
 const withWorkflowContract = (
   definition: AppDefinition,
-  alias: string,
-  contract: WorkflowEventContract
+  operation: Extract<DefinitionOperation, { op: "setWorkflowContract" }>
 ): AppDefinition => {
-  const index = definition.permissions.findIndex(
-    (held) => held.alias === alias && held["~permission"] === "workflows"
-  );
-  const held = definition.permissions[index];
+  const { alias, contract, bound } = operation;
+  const workflows = definition.bindings.workflows ?? {};
+  const held = Object.hasOwn(workflows, alias) ? workflows[alias] : undefined;
   if (held === undefined) {
     return refuse(
-      `The App declares no workflow \`${alias}\`: add it with \`addPermission\` first.`
+      `The App declares no workflow \`${alias}\`: add it with \`addBinding\` first.`
     );
   }
-  const declared = readPermissionDeclaration({
-    ...held,
+  const declared = readBindingDeclaration({
+    "~binding": "workflows",
+    alias,
+    args: held.args,
+    returns: held.returns,
     events: contract.events,
     listens: contract.listens,
     decisions: contract.decisions,
   });
   return {
     ...definition,
-    permissions: definition.permissions.with(
-      index,
-      permissionDataSchema.parse(structuredClone(declared))
+    bindings: bindingsWith(
+      definition.bindings,
+      declared,
+      bound === undefined ? {} : { workflow: bound.workflowId }
     ),
   };
 };
@@ -839,31 +829,27 @@ const applied = (
     case "addIndex": {
       return withIndex(definition, operation);
     }
-    case "addPermission": {
-      const declared = permissionFrom(operation.permission);
+    case "addBinding": {
+      const declared = bindingFrom(operation.binding);
       if (
-        definition.permissions.some((held) => held.alias === declared.alias)
+        aliasesOf(definition.bindings).some(
+          ([, alias]) => alias === declared.alias
+        )
       ) {
-        return refuse(
-          `The App has a permission \`${declared.alias}\` already.`
-        );
+        return refuse(`The App has a binding \`${declared.alias}\` already.`);
       }
       return {
         ...definition,
-        permissions: [...definition.permissions, declared.data],
+        bindings: bindingsWith(definition.bindings, declared),
       };
     }
     case "setWorkflowContract": {
-      return withWorkflowBinding(
-        withWorkflowContract(definition, operation.alias, operation.contract),
-        operation.alias,
-        operation.bound
-      );
+      return withWorkflowContract(definition, operation);
     }
     case "removeTable":
     case "removeField":
     case "removeIndex":
-    case "removePermission": {
+    case "removeBinding": {
       return removed(definition, operation);
     }
     case "renameFunction": {
@@ -894,7 +880,7 @@ export const applyOperation = (
 const definitionErrors = [
   AppDefinitionError,
   ExpressionError,
-  PermissionDefinitionError,
+  BindingDefinitionError,
   SchemaDefinitionError,
   ValueDefinitionError,
 ];

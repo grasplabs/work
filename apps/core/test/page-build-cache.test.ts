@@ -489,11 +489,11 @@ describe("the inspection cache", { timeout: 120_000 }, () => {
     const { manifest, key } = await keptInspection(files.files, "production");
     const kept = await env.FILES.get(key);
     const text = (await kept?.text()) ?? "";
-    // A manifest that reads, naming the App otherwise: forged over the
-    // entry, its MAC kept, as anyone who can write R2 could.
+    // A manifest that reads, with no functions: forged over the entry,
+    // its MAC kept, as anyone who can write R2 could.
     await env.FILES.put(
       key,
-      JSON.stringify({ ...JSON.parse(text), name: "Forged" }),
+      JSON.stringify({ ...JSON.parse(text), functions: {} }),
       { customMetadata: kept?.customMetadata }
     );
 
@@ -508,11 +508,11 @@ describe("the inspection cache", { timeout: 120_000 }, () => {
     expect({
       // The sidebar shows only what core kept, so nothing now.
       sidebar,
-      name: inspectedAgain.name,
+      functions: inspectedAgain.functions,
       restored,
     }).toStrictEqual({
       sidebar: undefined,
-      name: manifest.name,
+      functions: manifest.functions,
       restored: inspectedAgain,
     });
   });

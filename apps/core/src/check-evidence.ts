@@ -52,7 +52,6 @@ export type CheckedRelease = Pick<
   | "definitionHash"
   | "contractHash"
   | "schemaHash"
-  | "target"
   | "compilerVersion"
   | "sdkVersion"
   | "uiVersion"
@@ -93,7 +92,6 @@ const evidenceOf = async (
       schemaHash: release.schemaHash,
     },
     profile: {
-      target: release.target,
       compilerVersion: release.compilerVersion,
       sdkVersion: release.sdkVersion,
       uiVersion: release.uiVersion,

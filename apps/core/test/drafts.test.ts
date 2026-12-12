@@ -110,7 +110,6 @@ export const Route = createFileRoute("/")({ component: Desk });
 const deskFiles = (marker: string): TestApp =>
   testApp(
     {
-      name: "Desk",
       tables: {
         notes: {
           fields: { title: "v.string().min(1).max(200)" },
@@ -207,7 +206,6 @@ const builderOf = async (owner: Person, app: AppId): Promise<Person> => {
 const withField = (field: string): TestApp =>
   testApp(
     {
-      name: "Desk",
       tables: {
         notes: {
           fields: {

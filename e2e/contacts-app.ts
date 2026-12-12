@@ -9,7 +9,6 @@ import type { TestApp } from "../apps/core/test/app-definitions.ts";
  */
 export const contactsApp: TestApp = testApp(
   {
-    name: "Contacts",
     tables: {
       contacts: {
         fields: { name: "v.string().max(200)" },

@@ -1690,8 +1690,8 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
             args: { kind: "object", fields: { question: { kind: "string" } } },
             returns: { kind: "object", fields: { note: { kind: "string" } } },
             result: { note: { $expr: "made" } },
-            // No permission to read the Brain: it reads by default.
-            permissions: {
+            // No binding to read the Brain: it reads by default.
+            bindings: {
               apps: {
                 notes: {
                   app: notes.app,

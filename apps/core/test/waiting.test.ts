@@ -321,7 +321,7 @@ describe("what waits", slow, () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Orders', '', ?, ?)"
       ).bind(app, builder.userId, Date.now()),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+        "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
       ).bind(app, builder.userId, Date.now()),
     ]);
     await standInLive(app);

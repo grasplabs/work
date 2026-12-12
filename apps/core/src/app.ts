@@ -9,10 +9,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { liveReadLimitsOf, pageLimits } from "@grasp-os/shared/pages";
 import type { AppErrorLog } from "@grasp-os/shared/pages";
-import {
-  statisticErrors,
-  statisticReadLimitsOf,
-} from "@grasp-os/shared/statistics";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -53,12 +49,6 @@ const invocationHoldsKey = (userId: string, streaming: boolean): string =>
  * no App code does.
  */
 export class App extends CoreObject {
-  /** The platform's statistics the App read in the current minute. */
-  #statisticsMinute = { minute: 0, read: 0 };
-
-  /** The minute a read refused past its bounds was last audited. */
-  #limitedAuditMinute = -1;
-
   // What the App's pages may ask and report, counted here because every
   // connection of every person to this App ends at this one object: a
   // count the page or one connection kept is skipped by opening another.
@@ -403,42 +393,5 @@ export class App extends CoreObject {
    */
   workflowDecisionsChanged(): number {
     return tellAppFollowers(this.ctx, { decisionsChanged: true }, null);
-  }
-
-  /**
-   * Counts one read of the platform's statistics by a sealed function
-   * (resource-grasp.ts) against the App's minute, all the App's calls
-   * together. `statistics.rate_limited` past it. Each call's own bound is
-   * core's (the invocation's counts).
-   */
-  claimStatisticMinute(): void {
-    const minute = Math.floor(Date.now() / 60_000);
-    if (this.#statisticsMinute.minute !== minute) {
-      this.#statisticsMinute = { minute, read: 0 };
-    }
-    const { perCall, perMinute } = statisticReadLimitsOf(
-      this.env.STATISTICS_READ_LIMITS
-    );
-    if (this.#statisticsMinute.read >= perMinute) {
-      throw statisticErrors.create("statistics.rate_limited", {
-        perCall,
-        perMinute,
-      });
-    }
-    this.#statisticsMinute.read += 1;
-  }
-
-  /**
-   * Whether a sealed function's platform read refused past its bounds is
-   * the App's first in this minute, the one audited, so a loop can't
-   * flood the audit log.
-   */
-  limitedReadAuditDue(): boolean {
-    const minute = Math.floor(Date.now() / 60_000);
-    if (this.#limitedAuditMinute === minute) {
-      return false;
-    }
-    this.#limitedAuditMinute = minute;
-    return true;
   }
 }

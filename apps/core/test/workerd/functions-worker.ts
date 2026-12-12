@@ -49,7 +49,7 @@ const throws = stub();
 
 const { manifest } = inspectApp(
   registerApp({
-    config: defineApp({ name: "Jobs" }),
+    config: defineApp({}),
     schema,
     modules: {
       jobs: {

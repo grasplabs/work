@@ -1,0 +1,946 @@
+{
+  "$id": "https://joingrasp.app/schemas/app.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://joingrasp.app/schemas/app.v1.json"
+    },
+    "bindings": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "object",
+          "properties": {
+            "maxOutputTokens": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "maxOutputTokens"
+          ],
+          "additionalProperties": false
+        },
+        "connectors": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "contract",
+              "actions"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "brain": {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "recall",
+                  "skills.select",
+                  "skills.read",
+                  "entities.get",
+                  "entities.find",
+                  "remember",
+                  "forget"
+                ]
+              }
+            }
+          },
+          "required": [
+            "operations"
+          ],
+          "additionalProperties": false
+        },
+        "workflows": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "returns": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "events": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "listens": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "decisions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/__schema0"
+                    },
+                    "context": {
+                      "$ref": "#/$defs/__schema0"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "context"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "workflow": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "args",
+              "returns",
+              "events",
+              "listens",
+              "decisions"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "people": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "files": {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "upload",
+                  "read",
+                  "attach",
+                  "delete"
+                ]
+              }
+            }
+          },
+          "required": [
+            "operations"
+          ],
+          "additionalProperties": false
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "origins": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "origins"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "_createdAt",
+                          "_updatedAt"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "fields"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "searchIndex": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+            }
+          },
+          "sensitive": {
+            "type": "boolean",
+            "const": true
+          },
+          "access": {
+            "type": "object",
+            "properties": {
+              "read": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "appMembers",
+                  "appBuilders",
+                  "none"
+                ]
+              },
+              "write": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "appMembers",
+                  "appBuilders",
+                  "none"
+                ]
+              },
+              "rows": {
+                "type": "object",
+                "properties": {
+                  "read": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "owner"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "person",
+                                "team"
+                              ]
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "role"
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "builder",
+                                "user"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "role"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "write": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "owner"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "person",
+                                "team"
+                              ]
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "role"
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "builder",
+                                "user"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "role"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "read",
+              "write"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fields",
+          "indexes",
+          "access"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+          },
+          "field": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+          },
+          "value": {
+            "$ref": "#/$defs/__schema2"
+          }
+        },
+        "required": [
+          "table",
+          "field",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "functions": {
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "bindings",
+    "tables",
+    "answers",
+    "functions"
+  ],
+  "additionalProperties": false,
+  "title": "Grasp App definition",
+  "description": "An App's definition, app/1: its bindings, tables, answers and functions. This schema says the shape, for editors and agents; Grasp's own check of a definition stays the authority, and refuses what breaks a rule not written here (function paths, clashing paths, sensitive defaults, prefix collisions).",
+  "$defs": {
+    "__schema0": {
+      "description": "A value's schema, as `v` declares it: `{ \"kind\": \"string\", \"max\": 200 }` is `v.string().max(200)`. Add `\"nullable\": true`, `\"optional\": true` or `\"default\": <value>` as `.nullable()`, `.optional()` and `.default(value)`; leave out whatever is false.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "string"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "trim": {
+              "type": "boolean",
+              "const": true
+            },
+            "email": {
+              "type": "boolean",
+              "const": true
+            },
+            "datetime": {
+              "type": "boolean",
+              "const": true
+            },
+            "date": {
+              "type": "boolean",
+              "const": true
+            },
+            "url": {
+              "type": "boolean",
+              "const": true
+            },
+            "segment": {
+              "type": "boolean",
+              "const": true
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "number"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "integer": {
+              "type": "boolean",
+              "const": true
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "boolean",
+                "null",
+                "json",
+                "duration",
+                "file",
+                "model",
+                "money",
+                "person",
+                "schedule",
+                "template",
+                "timestamp"
+              ]
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "literal"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "value": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "enum"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "values": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "id"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "tableName": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            },
+            "onDelete": {
+              "type": "string",
+              "const": "cascade"
+            }
+          },
+          "required": [
+            "kind",
+            "tableName"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "object"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "fields": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/__schema0"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "array"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "item": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "union"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "members": {
+              "minItems": 1,
+              "maxItems": 64,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema0"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "members"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "value": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "__schema1": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema1"
+          }
+        }
+      ]
+    },
+    "__schema2": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema2"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema2"
+          }
+        }
+      ]
+    }
+  }
+}

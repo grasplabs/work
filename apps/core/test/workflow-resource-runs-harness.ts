@@ -56,7 +56,7 @@ export const builder = async (role: Role = "builder"): Promise<Acting> => {
 export const statusOutput = { status: { kind: "string" } };
 
 /**
- * A grasp-workflow/2 definition running `steps` on input `{ who }`, its
+ * A workflow/1 definition running `steps` on input `{ who }`, its
  * output `value` of `output`'s fields: `{ status: "done" }` unless said.
  */
 export const definitionOf = (
@@ -144,17 +144,12 @@ export const forgedModule = async (id: string, code: string): Promise<void> => {
     canonicalJson({
       generator: build.generator,
       compilerVersion: build.compilerVersion,
-      artifacts: build.artifacts
-        // As workflow-builds.ts names it: not the definition or source map.
-        .filter(
-          ({ path }) =>
-            path !== "source/workflow.json" && path !== "source-map.json"
-        )
-        .map(({ path, sha256: hash, bytes: size }) => ({
-          path,
-          sha256: hash,
-          bytes: size,
-        })),
+      // As workflow-builds.ts names it (`identityOf`).
+      artifacts: build.artifacts.map(({ path, sha256: hash, bytes: size }) => ({
+        path,
+        sha256: hash,
+        bytes: size,
+      })),
     })
   );
   const text = canonicalJson(z.json().parse(manifest));
@@ -164,8 +159,8 @@ export const forgedModule = async (id: string, code: string): Promise<void> => {
       "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
     ).bind(text, await sha256Hex(text), id),
     env.DB.prepare(
-      // As migration 0345 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+      // As migration 0346 left it: only a version's label changes.
+      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
     ),
   ]);
 };

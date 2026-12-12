@@ -1,4 +1,4 @@
-import type { AnyPermission } from "@grasp-os/runtime/app";
+import type { AnyBinding } from "@grasp-os/runtime/app";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { HeldBinding } from "@grasp-os/shared/capability";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
@@ -173,49 +173,31 @@ export interface BindingCaller {
    * before that commit.
    */
   readonly admit?: () => Promise<unknown>;
-  /**
-   * What the invocation has used of the bounds an adapter holds it to per
-   * invocation, by the adapter's own names (resource-grasp.ts): one
-   * map for the whole invocation, whichever of its requests resolved its
-   * binding (`resourceBindingsFor` makes it).
-   */
-  readonly counts?: Map<string, number>;
 }
 
 /** The permission each kind of binding target serves. */
-interface PermissionOfTarget {
-  readonly model: "ai";
-  readonly connector: "connections";
+interface DeclarationKindOf {
+  readonly model: "model";
+  readonly connector: "connectors";
   readonly brain: "brain";
-  readonly grasp: "grasp";
 }
 
 /** The declaration a target of `Kind` serves, as its adapter is given it. */
 export type DeclarationOf<Kind extends BindingTarget["kind"]> = Extract<
-  AnyPermission,
-  { "~permission": PermissionOfTarget[Kind] }
+  AnyBinding,
+  { "~binding": DeclarationKindOf[Kind] }
 >;
 
 /**
- * The kind of target `declaration` binds to: AI to a model, a connection
- * to a connection permission, the Brain to the platform's brain
- * permission, and the platform's own functions (`grasp`) to its
- * statistics permission.
+ * The kind of target `declaration` binds to: a model to a model, a
+ * connector to a connection permission, and the Brain to the platform's
+ * brain permission.
  */
 export const targetKindOf = (
-  declaration: AnyPermission
+  declaration: AnyBinding
 ): BindingTarget["kind"] => {
-  const kind = declaration["~permission"];
-  if (kind === "ai") {
-    return "model";
-  }
-  if (kind === "connections") {
-    return "connector";
-  }
-  if (kind === "brain") {
-    return "brain";
-  }
-  return "grasp";
+  const kind = declaration["~binding"];
+  return kind === "connectors" ? "connector" : kind;
 };
 
 /** A binding target of one kind. */

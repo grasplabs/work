@@ -17,7 +17,7 @@ import {
   orderedChannel,
   png,
   rawChannel,
-  permissions,
+  bindings,
   storedObjects,
   sweepIn,
   upload,
@@ -244,14 +244,14 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const { client, page } = await openedApp();
     const first = await upload(page.channel, blobOf(png(), "image/png"));
     const second = await upload(page.channel, blobOf(png(32), "image/png"));
-    await client.files.delete(permissions.files, { id: first });
+    await client.files.delete(bindings.files, { id: first });
     const keyed = { idempotencyKey: "tidy-up" };
     // Deleted already: the deletion under the key answers as it did.
-    await client.files.delete(permissions.files, { id: first }, keyed);
+    await client.files.delete(bindings.files, { id: first }, keyed);
     await expect(
       Promise.all([
-        codeOf(client.files.delete(permissions.files, { id: second }, keyed)),
-        client.files.delete(permissions.files, { id: first }, keyed),
+        codeOf(client.files.delete(bindings.files, { id: second }, keyed)),
+        client.files.delete(bindings.files, { id: first }, keyed),
       ])
     ).resolves.toStrictEqual(["submission.key_conflict", undefined]);
   });
@@ -456,7 +456,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const { client, release, page } = await openedApp();
     const file = await begunFile(await rawChannel(page).begin(declaration()));
     await expect(
-      codeOf(client.files.delete(permissions.files, { id: file }))
+      codeOf(client.files.delete(bindings.files, { id: file }))
     ).resolves.toBe("file.not_found");
     await expect(fileStates(release)).resolves.toStrictEqual(["uploading:"]);
   });
@@ -471,14 +471,14 @@ describe("an App's files", { timeout: 120_000 }, () => {
       file: { id: held },
     });
     const keyed = { idempotencyKey: "clean-up" };
-    await client.files.delete(permissions.files, { id: loose }, keyed);
+    await client.files.delete(bindings.files, { id: loose }, keyed);
     // The same key again answers the same deletion.
-    await client.files.delete(permissions.files, { id: loose }, keyed);
+    await client.files.delete(bindings.files, { id: loose }, keyed);
     const other = await client.mutation(api.create, { title: "Late" });
     await expect(
       Promise.all([
-        codeOf(client.files.delete(permissions.files, { id: held })),
-        codeOf(client.files.delete(permissions.files, { id: held }, keyed)),
+        codeOf(client.files.delete(bindings.files, { id: held })),
+        codeOf(client.files.delete(bindings.files, { id: held }, keyed)),
         codeOf(page.channel.describe("files", loose)),
         codeOf(
           client.mutation(api.attachFile, {

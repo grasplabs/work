@@ -108,14 +108,24 @@ const sealedOf = async (app: string, version: number) => {
 const pinnedEarlier = async (app: AppId, version: number): Promise<string> => {
   const { definition } = await findVersion(env, app, version);
   const stored = z
-    .looseObject({ workflowBindings: z.array(z.looseObject({})) })
-    .parse(JSON.parse(definition ?? "{}"));
+    .looseObject({
+      bindings: z.looseObject({
+        workflows: z.record(
+          z.string(),
+          z.looseObject({ workflow: z.string() })
+        ),
+      }),
+    })
+    .parse(JSON.parse(definition));
   const text = JSON.stringify({
     ...stored,
-    workflowBindings: stored.workflowBindings.map((binding) => ({
-      ...binding,
-      version: 1,
-    })),
+    workflowBindings: Object.entries(stored.bindings.workflows).map(
+      ([alias, binding]) => ({
+        alias,
+        workflowId: binding.workflow,
+        version: 1,
+      })
+    ),
   });
   const hash = await sha256Hex(text);
   // Written once and never changed (migration 0228's trigger): as storage

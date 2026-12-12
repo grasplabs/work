@@ -15,7 +15,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
-import { buildOf, requireSeal } from "./workflow-manifests.ts";
+import {
+  buildOf,
+  requireManifestFormat,
+  requireSeal,
+} from "./workflow-manifests.ts";
 import type { SealedBuild } from "./workflow-manifests.ts";
 
 // Reading a version, an App's or a workflow's: one reader per kind, each
@@ -24,7 +28,9 @@ import type { SealedBuild } from "./workflow-manifests.ts";
 // 1. Find its row (`app.version_not_found`, `workflow.version_not_found`).
 // 2. Check what it stores against the hashes it was stored with: its
 //    definition, and its build's manifest. A mismatch is corruption, an
-//    internal error, never read on.
+//    internal error, never read on. A workflow's manifest says its format
+//    first (`requireManifestFormat`), so a version an earlier Grasp stored
+//    is outdated before its definition is hashed by this Grasp's rule.
 // 3. Check its seal: a build sealed before seals is outdated.
 // 4. Parse it: its definition, and its build's marker.
 //
@@ -67,21 +73,16 @@ export const storedDefinition = async (
  * read and checked whole: the one reader of a stored definition. Checked
  * against the hash the row holds, where it holds one (a version's): a
  * mismatch is corruption, an internal error. `app.definition_invalid`
- * for one that holds none, or that doesn't read where the row holds no
- * hash (a draft's, a blueprint's), with the problem; `version.outdated`
- * for one that doesn't read where the row's hash matched: Grasp stored it
- * so, and reads it no more.
+ * for one that doesn't read where the row holds no hash (a draft's, a
+ * blueprint's), with the problem; `version.outdated` for one that
+ * doesn't read where the row's hash matched: Grasp stored it so, and
+ * reads it no more.
  */
 export const readStored = async (stored: {
-  readonly definition: string | null;
-  readonly definitionHash?: string | null;
+  readonly definition: string;
+  readonly definitionHash?: string;
 }): Promise<StoredDefinition> => {
   const { definition: text, definitionHash } = stored;
-  if (text === null || definitionHash === null) {
-    throw appErrors.create("app.definition_invalid", {
-      issues: ["The App's version holds no definition."],
-    });
-  }
   const hash = await sha256Hex(text);
   if (definitionHash !== undefined && hash !== definitionHash) {
     throw new Error("A stored definition doesn't match its hash");
@@ -144,9 +145,16 @@ export const readAppVersion = async (
   return { row, definition: await readStored(row) };
 };
 
-/** The hash a workflow's definition is published under: of its canonical JSON. */
-export const definitionHashOf = async (definition: unknown): Promise<string> =>
-  await sha256Hex(canonicalJson(z.json().parse(definition)));
+/**
+ * A workflow's definition as a version stores it: its canonical JSON, one
+ * text for equal definitions, and that text's SHA-256, as an App's is.
+ */
+export const workflowDefinitionText = async (
+  document: unknown
+): Promise<{ text: string; hash: string }> => {
+  const text = canonicalJson(z.json().parse(document));
+  return { text, hash: await sha256Hex(text) };
+};
 
 /** A workflow version's row. */
 export type WorkflowVersionRow = typeof workflowResourceVersions.$inferSelect;
@@ -181,26 +189,49 @@ const corrupt = (
 /** What of a workflow's version its definition is read from. */
 type DefinitionRow = Pick<
   WorkflowVersionRow,
-  "workflowResourceId" | "version" | "definition" | "definitionHash"
+  | "workflowResourceId"
+  | "version"
+  | "definition"
+  | "definitionHash"
+  | "manifest"
+  | "manifestHash"
 >;
 
 /**
- * `row`'s definition as JSON, once checked against its hash
+ * `row`'s manifest as JSON, once checked against its hash
+ * (`workflow.version_corrupt` otherwise) and of this Grasp's format
+ * (`version.outdated` otherwise).
+ */
+const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
+  if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
+    throw corrupt(row, "manifest");
+  }
+  let read: unknown;
+  try {
+    read = JSON.parse(row.manifest);
+  } catch {
+    // A manifest that hashes as stored but isn't JSON.
+    throw corrupt(row, "build");
+  }
+  requireManifestFormat(read);
+  return read;
+};
+
+/**
+ * `row`'s definition as JSON, once its manifest is of this Grasp's format
+ * (`currentManifest`) and its stored text checked against its hash
  * (`workflow.version_corrupt` otherwise).
  */
 const hashedDefinition = async (row: DefinitionRow): Promise<unknown> => {
-  let parsed: unknown;
-  let hash: string | undefined;
-  try {
-    parsed = JSON.parse(row.definition);
-    hash = await definitionHashOf(parsed);
-  } catch {
-    hash = undefined;
-  }
-  if (hash !== row.definitionHash) {
+  await currentManifest(row);
+  if ((await sha256Hex(row.definition)) !== row.definitionHash) {
     throw corrupt(row, "definition");
   }
-  return parsed;
+  try {
+    return JSON.parse(row.definition);
+  } catch {
+    throw outdated();
+  }
 };
 
 /**
@@ -226,21 +257,9 @@ export const readWorkflowRow = async (
   row: WorkflowVersionRow
 ): Promise<WorkflowVersionRead> => {
   const parsed = await hashedDefinition(row);
-  if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
-    throw corrupt(row, "manifest");
-  }
   requireSeal(row.sealId);
   const checked = checkedDefinition(parsed);
-  let build: SealedBuild;
-  try {
-    build = buildOf(row.manifest);
-  } catch (error) {
-    if (isOutdated(error)) {
-      throw error;
-    }
-    // A manifest that hashes as stored but isn't JSON.
-    throw corrupt(row, "build");
-  }
+  const build = buildOf(row.manifest);
   return { row, definition: row.definition, checked, build };
 };
 
@@ -283,11 +302,10 @@ export const readWorkflowVersion = async (
 };
 
 /**
- * The definition of version `version` of workflow `id`, exactly as
- * published, read as `readWorkflowVersion` reads it but for its build,
- * whose manifest it never fetches: what its builders read, and what a
- * draft builds on, whatever release sealed its build. `version.outdated`
- * for a definition an earlier Grasp stored.
+ * The definition of version `version` of workflow `id`, as published,
+ * read as `readWorkflowVersion` reads it but for its build, whose
+ * artifacts it never fetches: what its builders read, and what a draft
+ * builds on. `version.outdated` for a version an earlier Grasp stored.
  */
 export const readWorkflowDefinition = async (
   env: Env,
@@ -300,6 +318,8 @@ export const readWorkflowDefinition = async (
       version: workflowResourceVersions.version,
       definition: workflowResourceVersions.definition,
       definitionHash: workflowResourceVersions.definitionHash,
+      manifest: workflowResourceVersions.manifest,
+      manifestHash: workflowResourceVersions.manifestHash,
     })
     .from(workflowResourceVersions)
     .where(versionWhere(id, version))

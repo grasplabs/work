@@ -84,7 +84,6 @@ const signedInGuest = async (): Promise<Person> => {
  */
 const deskFiles = testApp(
   {
-    name: "Desk",
     tables: {
       notes: {
         fields: { text: "v.string()" },
@@ -122,7 +121,7 @@ const deskFiles = testApp(
         },
       },
     },
-    permissions: ["people"],
+    bindings: ["people"],
   },
   {
     "server/desk.ts": `import { v } from "@grasp-os/sdk";

@@ -69,7 +69,6 @@ export const Route = createFileRoute("/cards/$cardId")({ component: Card });
  */
 const boardPages = testApp(
   {
-    name: "Boards",
     tables: { marks: { fields: { at: "v.number()" } } },
   },
   {

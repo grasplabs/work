@@ -33,10 +33,10 @@ import type {
 } from "./workflow-steps.ts";
 
 /**
- * Workflow SDK: what the code core generates from a grasp-workflow/2
+ * Workflow SDK: what the code core generates from a workflow/1
  * document (@grasp-os/workflow-schema's generate.ts) runs on, and the only
  * API that code sees. It reads as an App's code does: a workflow declares
- * its args, what it returns, its parameters and its permissions, and its
+ * its args, what it returns, its parameters and its bindings, and its
  * handler calls what it may reach through `ctx`, each call journaling
  * itself under its step:
  *
@@ -44,7 +44,7 @@ import type {
  * export default defineWorkflow({
  *   args: v.object({ customer: v.string() }),
  *   returns: v.object({ id: v.string() }),
- *   permissions: { connections: { billing: { "invoices.create": "invoices.create" } } },
+ *   bindings: { connectors: { billing: { "invoices.create": "invoices.create" } } },
  *   handler: async (ctx, args) => {
  *     const invoice = await ctx.connections.billing.invoices.create(
  *       { customer: args.customer },
@@ -69,7 +69,7 @@ import type {
  *   isolate's frozen intrinsics the third.
  * - Members exposing undeclared names. `ctx.connections`, `ctx.apps`,
  *   `ctx.decisions`, `ctx.events` and `ctx.ai` are built only from
- *   `permissions`, as frozen objects with no prototype (`membersOf`),
+ *   `bindings`, as frozen objects with no prototype (`membersOf`),
  *   never a `Proxy`: an alias, action or function nobody declared,
  *   `constructor` and `__proto__` included, is `undefined`, and calling
  *   it is a `TypeError` before anything is journaled. An App's function
@@ -89,7 +89,7 @@ import type {
  *   diverged reaches nothing the build doesn't seal.
  * - A call the build didn't seal. The members are the code's convenience:
  *   the host decides every call by the build's sealed table (the step a
- *   call names, its permission, its action, every literal of its
+ *   call names, its binding, its action, every literal of its
  *   arguments), whatever member made it, and refuses anything else.
  */
 
@@ -100,7 +100,7 @@ export { v } from "../common/values.ts";
 export { AppError } from "../common/app-error.ts";
 export { WorkflowError } from "./workflow-error.ts";
 export { sensitiveParam } from "./workflow-params.ts";
-// What only the code generated from a grasp-workflow/2 document calls
+// What only the code generated from a workflow/1 document calls
 // (workflow-generated.ts), which the SDK re-exports for it.
 export { caughtError, itemsOf, own, parse } from "./workflow-generated.ts";
 export type { Json } from "@grasp-os/shared/json";
@@ -136,9 +136,9 @@ export type {
 
 /**
  * What a workflow may reach, as its handler calls it: its model
- * (`ai: true`), each connection's actions by alias, its decisions' and
- * event permissions' aliases (an event permission with the types it
- * waits for).
+ * (`model: true`, as `ctx.ai`), each connector's actions by alias
+ * (`ctx.connections`), its decisions' and event bindings' aliases (an
+ * event binding with the types it waits for).
  *
  * A connection's actions are each its member path (`send`, or a dotted
  * one, `invoices.create`) and the operation its call names, as the host's
@@ -146,23 +146,23 @@ export type {
  * its contract names it (`send`), so a workflow's member reads the same,
  * and the host still gets the operation its build seals.
  */
-export interface WorkflowPermissions {
-  readonly ai?: true;
+export interface WorkflowBindings {
+  readonly model?: true;
   /**
-   * Each App's functions it calls, by the App permission's alias: each
+   * Each App's functions it calls, by the App binding's alias: each
    * function's path (`notes.create`) and the stable ID its App's
    * definition gives it, which the call sends; the host resolves the ID
    * in the App's current version, so a rename reaches the same function.
    */
   readonly apps?: Readonly<Record<string, Readonly<Record<string, string>>>>;
-  readonly connections?: Readonly<
+  readonly connectors?: Readonly<
     Record<string, Readonly<Record<string, string>>>
   >;
   readonly decisions?: readonly string[];
   readonly events?: Readonly<Record<string, readonly string[]>>;
-  /** Each files permission, by alias: the actions its steps take. */
+  /** Each files binding, by alias: the actions its steps take. */
   readonly files?: Readonly<Record<string, readonly (keyof FilesActions)[]>>;
-  /** Each brain permission, by alias: the actions its steps take. */
+  /** Each brain binding, by alias: the actions its steps take. */
   readonly brain?: Readonly<Record<string, readonly (keyof BrainActions)[]>>;
 }
 
@@ -194,7 +194,7 @@ export type ConnectionMembers<Actions extends string> = UnionToIntersection<
   Actions extends unknown ? PathMembers<Actions, ConnectionCallMember> : never
 >;
 
-/** What a decision permission's member does. */
+/** What a decision binding's member does. */
 export interface DecisionMembers {
   readonly ask: (
     request: DecisionRequest,
@@ -202,7 +202,7 @@ export interface DecisionMembers {
   ) => Promise<Decision>;
 }
 
-/** What an event permission's member does, for its types. */
+/** What an event binding's member does, for its types. */
 export interface EventMembers<Type extends string> {
   readonly waitFor: (
     request: EventWaitRequest<Type>,
@@ -222,9 +222,9 @@ type ListedOf<List> = List extends readonly (infer Item extends string)[]
   ? Item
   : never;
 
-/** What a workflow's handler reaches, as its permissions declare it. */
+/** What a workflow's handler reaches, as its bindings declare it. */
 export interface WorkflowCtx<
-  Permissions extends WorkflowPermissions,
+  Declared extends WorkflowBindings,
   P extends Params,
 > {
   /**
@@ -242,48 +242,46 @@ export interface WorkflowCtx<
   readonly state: Readonly<Record<string, Read>>;
   /**
    * Where outsiders send this run's events, by the alias of an event
-   * permission whose contract takes them from outside: for replies to the
+   * binding whose contract takes them from outside: for replies to the
    * run's mail, its reply address: the organization's inbox with `+` and
    * a token of its own (`acme+r-<token>@joingrasp.email`).
    */
   readonly inbox: Readonly<Record<string, string>>;
   readonly connections: {
     readonly [
-      Alias in keyof NonNullable<Permissions["connections"]>
+      Alias in keyof NonNullable<Declared["connectors"]>
     ]: ConnectionMembers<
-      Extract<keyof NonNullable<Permissions["connections"]>[Alias], string>
+      Extract<keyof NonNullable<Declared["connectors"]>[Alias], string>
     >;
   };
   readonly apps: {
-    readonly [
-      Alias in keyof NonNullable<Permissions["apps"]>
-    ]: ConnectionMembers<
-      Extract<keyof NonNullable<Permissions["apps"]>[Alias], string>
+    readonly [Alias in keyof NonNullable<Declared["apps"]>]: ConnectionMembers<
+      Extract<keyof NonNullable<Declared["apps"]>[Alias], string>
     >;
   };
   readonly decisions: Readonly<
-    Record<ListedOf<Permissions["decisions"]>, DecisionMembers>
+    Record<ListedOf<Declared["decisions"]>, DecisionMembers>
   >;
   readonly events: {
-    readonly [Alias in keyof NonNullable<Permissions["events"]>]: EventMembers<
-      ListedOf<NonNullable<Permissions["events"]>[Alias]>
+    readonly [Alias in keyof NonNullable<Declared["events"]>]: EventMembers<
+      ListedOf<NonNullable<Declared["events"]>[Alias]>
     >;
   };
   readonly files: {
-    readonly [Alias in keyof NonNullable<Permissions["files"]>]: Pick<
+    readonly [Alias in keyof NonNullable<Declared["files"]>]: Pick<
       FilesActions,
-      ListedOf<NonNullable<Permissions["files"]>[Alias]>
+      ListedOf<NonNullable<Declared["files"]>[Alias]>
     >;
   };
   readonly brain: {
-    readonly [Alias in keyof NonNullable<Permissions["brain"]>]: BrainMembers<
+    readonly [Alias in keyof NonNullable<Declared["brain"]>]: BrainMembers<
       Extract<
-        ListedOf<NonNullable<Permissions["brain"]>[Alias]>,
+        ListedOf<NonNullable<Declared["brain"]>[Alias]>,
         keyof BrainActions
       >
     >;
   };
-  readonly ai: Permissions["ai"] extends true ? AiMembers : undefined;
+  readonly ai: Declared["model"] extends true ? AiMembers : undefined;
   /** Durably pauses the run for `duration`. */
   readonly sleep: (duration: Duration, options: StepOptions) => Promise<void>;
   /** Durably pauses the run until `until`, in ms since the epoch. */
@@ -295,7 +293,7 @@ export interface WorkflowConfig<
   Args extends AnySchema,
   Returns extends AnySchema,
   P extends Params,
-  Permissions extends WorkflowPermissions,
+  Declared extends WorkflowBindings,
 > {
   /** What starts a run, as `v` declares it. */
   readonly args?: Args;
@@ -305,9 +303,9 @@ export interface WorkflowConfig<
   readonly params?: P;
   /** The keys the workflow keeps between its runs, each its schema. */
   readonly state?: Readonly<Record<string, AnySchema>>;
-  readonly permissions?: Permissions;
+  readonly bindings?: Declared;
   readonly handler: (
-    ctx: WorkflowCtx<Permissions, P>,
+    ctx: WorkflowCtx<Declared, P>,
     args: Infer<Args>
   ) => Promise<unknown>;
 }
@@ -346,7 +344,7 @@ const resultStep = "workflow:output";
  * so a bad one fails when it loads.
  */
 export const defineWorkflow = <
-  const Permissions extends WorkflowPermissions = Record<never, never>,
+  const Declared extends WorkflowBindings = Record<never, never>,
   const P extends Params = Record<never, never>,
   Args extends AnySchema = ValueSchema<
     Record<never, never>,
@@ -354,7 +352,7 @@ export const defineWorkflow = <
   >,
   Returns extends AnySchema = AnySchema,
 >(
-  config: WorkflowConfig<Args, Returns, P, Permissions>
+  config: WorkflowConfig<Args, Returns, P, Declared>
 ): WorkflowDefinition => {
   const params: Params = config.params ?? {};
   validateParams(params);
@@ -397,16 +395,16 @@ export const defineWorkflow = <
       async () => await Promise.resolve(resolveParams(params, engine.params))
     );
     const { ctx, recordResult } = journaledCtx(engine, {
-      permissions: config.permissions ?? {},
+      bindings: config.bindings ?? {},
       state: config.state ?? {},
       params: values,
     });
     const result = await config.handler(
-      // SAFETY: the journal builds exactly the members `permissions`
+      // SAFETY: the journal builds exactly the members `bindings`
       // declares, as `WorkflowCtx` types them, and the parameters as
       // `resolveParams` checked them.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      ctx as WorkflowCtx<Permissions, P>,
+      ctx as WorkflowCtx<Declared, P>,
       frozenCopy(args)
     );
     if (config.returns === undefined) {

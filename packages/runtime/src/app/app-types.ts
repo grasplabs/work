@@ -1,16 +1,15 @@
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
-import type { Grant } from "./ctx-workflows.ts";
-import type { Migration, MigrationManifest } from "./migration.ts";
 import type {
-  AiPermission,
-  AppPermission,
-  BrainPermission,
-  ConnectionPermission,
-  FilesPermission,
-  GraspPermission,
-  LinksPermission,
-  WorkflowPermission,
-} from "./permission-types.ts";
+  ModelBinding,
+  AppBinding,
+  BrainBinding,
+  ConnectorBinding,
+  FilesBinding,
+  LinksBinding,
+  WorkflowBinding,
+} from "./binding-types.ts";
+import type { Binding } from "./ctx-workflows.ts";
+import type { Migration, MigrationManifest } from "./migration.ts";
 import type { SchemaAnswer } from "./schema-answer.ts";
 import type { SchemaManifest } from "./schema-manifest.ts";
 import type { SchemaDefinition } from "./schema-types.ts";
@@ -29,20 +28,16 @@ export type ServerModules = Readonly<
 >;
 
 /** What an App's config (`grasp.config.ts`) declares. */
-export interface AppConfig<
-  Permissions extends AppPermissions = AppPermissions,
-> {
-  /** What people call the App, 1 to 100 characters. */
-  readonly name: string;
+export interface AppConfig<Declared extends AppBindings = AppBindings> {
   /**
    * Everything it can reach outside itself, by kind; none unless listed.
-   * An admin approves its AI, connections, Brain and workflows (a binding,
-   * and for a workflow a grant to start or send) before they serve
-   * anything. `people`, `files` and `links` serve as declared, as do the
-   * Brain's reads of what everyone may read, which it needn't declare.
-   * Every function of the App may use them, as its kind allows.
+   * An admin approves its model, connectors, Brain and workflows (and for
+   * a workflow a permission to start or send) before they serve anything.
+   * `people`, `files` and `links` serve as declared, as do the Brain's
+   * reads of what everyone may read, which it needn't declare. Every
+   * function of the App may use them, as its kind allows.
    */
-  readonly permissions?: Permissions;
+  readonly bindings?: Declared;
   /**
    * Its answers for the records that lack a field a change of its schema
    * requires (schema-answer.ts): for one field each, the value they take
@@ -55,23 +50,21 @@ export interface AppConfig<
 }
 
 /**
- * An App's permissions, by kind (permission.ts): what its actions reach
- * through `ctx`, the workflows its actions and mutations start, what its
- * pages may do with files and link to, and whether it reads the
- * organization's people.
+ * An App's bindings, by kind (binding.ts): what its actions reach through
+ * `ctx`, the workflows its actions and mutations start, what its pages
+ * may do with files and link to, and whether it reads the organization's
+ * people.
  */
-export interface AppPermissions {
+export interface AppBindings {
   /** Answers from the workspace's model (`ctx.ai`). */
-  readonly ai?: AiPermission;
-  /** Connections' actions, each under its alias (`ctx.connections.<alias>`). */
-  readonly connections?: readonly ConnectionPermission[];
+  readonly model?: ModelBinding;
+  /** Connectors' actions, each under its alias (`ctx.connections.<alias>`). */
+  readonly connectors?: readonly ConnectorBinding[];
   /** Recall from the Brain (`ctx.brain`). */
-  readonly brain?: BrainPermission;
+  readonly brain?: BrainBinding;
   /** The workflows it starts, each under its alias (`ctx.workflows.<alias>`). */
   // oxlint-disable-next-line typescript/no-explicit-any -- any workflow's args and returns
-  readonly workflows?: readonly WorkflowPermission<string, any, any>[];
-  /** The platform's own read-only functions (`ctx.grasp`). */
-  readonly grasp?: GraspPermission;
+  readonly workflows?: readonly WorkflowBinding<string, any, any>[];
   /**
    * Whether it reads the organization's people (`ctx.people`,
    * `usePeople`): names, emails and teams of every member. Shown to whoever
@@ -80,39 +73,36 @@ export interface AppPermissions {
    */
   readonly people?: boolean;
   /** What its pages may do with files. */
-  readonly files?: FilesPermission;
+  readonly files?: FilesBinding;
   /** The exact HTTPS origins its pages may link to; no network access. */
-  readonly links?: LinksPermission;
+  readonly links?: LinksBinding;
 }
 
 /** A list's entries, or the value itself when it isn't one. */
 type Entries<Value> = Value extends readonly (infer Entry)[] ? Entry : Value;
 
 /**
- * What `Permissions` grant the App's functions (`Grant`), as one union:
+ * What `Declared` gives the App's functions (`Binding`), as one union:
  * each declaration its keys hold, but the pages' and `people`.
  */
-export type GrantsOf<Permissions extends AppPermissions> = Extract<
+export type BindingsOf<Declared extends AppBindings> = Extract<
   {
-    readonly [Key in keyof Permissions]-?: Entries<
-      NonNullable<Permissions[Key]>
-    >;
-  }[keyof Permissions],
-  Grant
+    readonly [Key in keyof Declared]-?: Entries<NonNullable<Declared[Key]>>;
+  }[keyof Declared],
+  Binding
 >;
 
 /**
- * An App by its name: its config, as `defineApp` answers it, and the App
- * registered whole, as `registerApp` does. Each is what `registerApp` and
+ * An App: its config, as `defineApp` answers it, and the App registered
+ * whole, as `registerApp` does. Each is what `registerApp` and
  * `inspectApp` take, and nothing else is.
  */
-export interface App<Grants extends Grant = Grant> {
-  readonly name: string;
+export interface App<Bindings extends Binding = Binding> {
   /**
-   * What its permissions grant its functions, for types only: never set.
+   * What its bindings give its functions, for types only: never set.
    * The generated `server/_generated/server` reads it (`serverModule`).
    */
-  readonly "~grants"?: Grants;
+  readonly "~bindings"?: Bindings;
 }
 
 /** The parts of an App the host's entry hands `registerApp`. */
@@ -140,18 +130,17 @@ export interface FunctionManifest {
 
 /** A registered App, as data. */
 export interface AppManifest {
-  readonly name: string;
   /** Its schema's canonical manifest, with its tables' access. */
   readonly schema: SchemaManifest;
   /** Every function, public and internal, by path. */
   readonly functions: Readonly<Record<string, FunctionManifest>>;
   /**
-   * Every permission it declares, by alias, each with its kind
-   * (`~permission`): what its actions reach, the workflows it starts,
-   * what its pages use (files, links), and `people` when it reads the
-   * organization's people. What the host checks every use against.
+   * Every binding it declares, by alias, each with its kind (`~binding`):
+   * what its actions reach, the workflows it starts, what its pages use
+   * (files, links), and `people` when it reads the organization's people.
+   * What the host checks every use against.
    */
-  readonly permissions: Readonly<Record<string, AppPermission>>;
+  readonly bindings: Readonly<Record<string, AppBinding>>;
   /** Its migrations, by name, in the order declared. */
   readonly migrations: Readonly<Record<string, MigrationManifest>>;
   /** Its answers for a schema change, when it declares any. */

@@ -1,7 +1,10 @@
+import { appSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { appMaxFunctions } from "@grasp-os/shared/function-limits";
 import { describe, expect, test } from "vite-plus/test";
 
 import { AppDefinitionError } from "../src/app/app-definition-error.ts";
+import { isWorkflowBinding } from "../src/app/binding-checks.ts";
+import { binding } from "../src/app/binding.ts";
 import {
   definitionManifest,
   readDefinition,
@@ -15,14 +18,15 @@ import {
 import type { DefinitionOperation } from "../src/app/definition-operations.ts";
 import {
   definitionSources,
-  schemaSource,
   validatorSource,
 } from "../src/app/definition-source.ts";
-import { emptyDefinition } from "../src/app/definition-types.ts";
+import {
+  emptyDefinition,
+  generatedFiles,
+} from "../src/app/definition-types.ts";
 import type { AppDefinition } from "../src/app/definition-types.ts";
-import { isWorkflowPermission } from "../src/app/permission-checks.ts";
-import { permission } from "../src/app/permission.ts";
 import { expressionMaxDepth } from "../src/common/oxc-parse.ts";
+import { schemaLimits } from "../src/common/schema-limits.ts";
 import { descriptorOf } from "../src/common/sealed-descriptors.ts";
 import { v } from "../src/common/values.ts";
 
@@ -52,10 +56,18 @@ const stored = (definition: AppDefinition): Record<string, unknown> =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   JSON.parse(definitionText(definition)) as Record<string, unknown>;
 
+/** The schema module generated from `definition`. */
+const schemaSource = (definition: AppDefinition): string =>
+  definitionSources(definition)[generatedFiles.schema] ?? "";
+
+/** The config generated from `definition`. */
+const configSource = (definition: AppDefinition): string =>
+  definitionSources(definition)[generatedFiles.config] ?? "";
+
 /** `operations` applied in order to an empty App's definition. */
 const defined = (...operations: DefinitionOperation[]): AppDefinition => {
   const newId = counter();
-  let definition = emptyDefinition("Tasks");
+  let definition = emptyDefinition();
   for (const operation of operations) {
     definition = applyOperation(definition, operation, newId);
   }
@@ -100,8 +112,9 @@ const tasks = (): AppDefinition =>
     { op: "addIndex", table: "tasks", name: "by_title", fields: ["title"] }
   );
 
-const withPeople = (people: object) =>
-  readDefinition({ ...stored(tasks()), permissions: [people] });
+/** `tasks()`'s stored definition with `people` as its people binding. */
+const withPeople = (people: unknown) =>
+  readDefinition({ ...stored(tasks()), bindings: { people } });
 
 describe("operations", () => {
   test("give every table and field an ID that a rename keeps", () => {
@@ -269,13 +282,13 @@ describe("operations", () => {
       ],
       [
         {
-          op: "addPermission",
-          permission: "permission.ai({ maxOutputTokens: 0 })",
+          op: "addBinding",
+          binding: "binding.model({ maxOutputTokens: 0 })",
         },
         /maxOutputTokens/u,
       ],
       [
-        { op: "addPermission", permission: "fetch('https://example.com')" },
+        { op: "addBinding", binding: "fetch('https://example.com')" },
         /builder's methods/u,
       ],
       // What would reach past the builders: a prototype's, a computed
@@ -327,15 +340,15 @@ describe("operations", () => {
       ],
       [
         {
-          op: "addPermission",
-          permission: 'permission.hasOwnProperty("ai")',
+          op: "addBinding",
+          binding: 'binding.hasOwnProperty("model")',
         },
         /./u,
       ],
       [
         {
-          op: "addPermission",
-          permission: 'permission.ai({ "__proto__": { maxOutputTokens: 5 } })',
+          op: "addBinding",
+          binding: 'binding.model({ "__proto__": { maxOutputTokens: 5 } })',
         },
         /./u,
       ],
@@ -369,17 +382,17 @@ describe("operations", () => {
       // written with it by hand.
       [
         {
-          op: "addPermission",
-          permission:
-            'permission.workflow("triage", { args: v.object({}), returns: v.null(), events: { edited: { type: "tasks.task.edited", data: v.null() } } })',
+          op: "addBinding",
+          binding:
+            'binding.workflow("triage", { args: v.object({}), returns: v.null(), events: { edited: { type: "tasks.task.edited", data: v.null() } } })',
         },
         /come from the live version of the workflow you bind/u,
       ],
       [
         {
-          op: "addPermission",
-          permission:
-            'permission.workflow("triage", { args: v.object({}), returns: v.null(), decisions: { sign: { value: v.boolean(), context: v.null() } } })',
+          op: "addBinding",
+          binding:
+            'binding.workflow("triage", { args: v.object({}), returns: v.null(), decisions: { sign: { value: v.boolean(), context: v.null() } } })',
         },
         /come from the live version of the workflow you bind/u,
       ],
@@ -482,7 +495,7 @@ describe("operations", () => {
     expect(renamed.answers).toStrictEqual(answered.answers);
   });
 
-  test("remove a field, an index, a table and a permission, with their answers", () => {
+  test("remove a field, an index, a table and a binding, with their answers", () => {
     const answered = applyOperation(
       applyOperation(tasks(), {
         op: "addField",
@@ -491,7 +504,7 @@ describe("operations", () => {
         type: 'v.enum(["low", "high"])',
         answer: "low",
       }),
-      { op: "addPermission", permission: "people" }
+      { op: "addBinding", binding: "people" }
     );
     const fieldless = applyOperation(answered, {
       op: "removeField",
@@ -519,10 +532,10 @@ describe("operations", () => {
           field: "title",
         })
       ),
-      permissions: applyOperation(indexless, {
-        op: "removePermission",
+      bindings: applyOperation(indexless, {
+        op: "removeBinding",
         alias: "people",
-      }).permissions,
+      }).bindings,
       tables: tableless.tables,
       tableAnswers: tableless.answers,
     }).toStrictEqual({
@@ -530,21 +543,33 @@ describe("operations", () => {
       answers: [],
       indexes: [],
       untitled: ["done", "owner"],
-      permissions: [],
+      bindings: {},
       tables: [],
       tableAnswers: [],
     });
   });
 
-  test("regenerate the config of an App that reads people, however its definition holds the permission", () => {
-    const configs = [
-      // As `addPermission` writes it, and as a definition may hold it.
-      withPeople({ "~permission": "people", alias: "people" }),
-      withPeople({ "~permission": "people" }),
-    ].map((definition) => definitionSources(definition)["grasp.config.ts"]);
-    expect(
-      configs.map((config) => config?.includes("people: true"))
-    ).toStrictEqual([true, true]);
+  test("hold an App that reads people one way, `people: {}`, and refuse the shapes it had before", () => {
+    const people = applyOperation(tasks(), {
+      op: "addBinding",
+      binding: "people",
+    });
+    expect({
+      stored: stored(people).bindings,
+      read: withPeople({}).bindings,
+      config: configSource(people).includes("people: true"),
+    }).toStrictEqual({
+      stored: { people: {} },
+      read: { people: {} },
+      config: true,
+    });
+    for (const old of [
+      { "~binding": "people", alias: "people" },
+      { "~binding": "people" },
+      true,
+    ]) {
+      expect(() => withPeople(old)).toThrow(AppDefinitionError);
+    }
   });
 
   test("refuse a removal that would leave something pointing at nothing", () => {
@@ -601,7 +626,7 @@ describe("operations", () => {
         { op: "removeIndex", table: "tasks", name: "nope" },
         /no index/u,
       ],
-      [linked, { op: "removePermission", alias: "nope" }, /no permission/u],
+      [linked, { op: "removeBinding", alias: "nope" }, /no binding/u],
       [
         unsearched,
         { op: "removeIndex", table: "tasks", search: true },
@@ -679,12 +704,12 @@ describe("operations", () => {
 });
 
 /**
- * What the `permission.workflow(...)` call in `definition`'s
+ * What the `binding.workflow(...)` call in `definition`'s
  * grasp.config.ts declares, evaluated as the builders evaluate code.
  */
 const configured = (definition: AppDefinition) => {
   const config = definitionSources(definition)["grasp.config.ts"] ?? "";
-  const start = config.indexOf("permission.workflow(");
+  const start = config.indexOf("binding.workflow(");
   let depth = 0;
   let end = start;
   for (let index = start; index < config.length; index += 1) {
@@ -696,10 +721,10 @@ const configured = (definition: AppDefinition) => {
     }
   }
   const declared = evaluateExpression(config.slice(start, end), {
-    permission,
+    binding,
     v,
   });
-  return isWorkflowPermission(declared)
+  return isWorkflowBinding(declared)
     ? {
         alias: declared.alias,
         events: declared.events,
@@ -712,11 +737,11 @@ const configured = (definition: AppDefinition) => {
 const triage = () =>
   defined(
     {
-      op: "addPermission",
-      permission:
-        'permission.workflow("triage", { args: v.object({ title: v.string() }), returns: v.null() })',
+      op: "addBinding",
+      binding:
+        'binding.workflow("triage", { args: v.object({ title: v.string() }), returns: v.null() })',
     },
-    { op: "addPermission", permission: "people" }
+    { op: "addBinding", binding: "people" }
   );
 
 describe("a workflow's contract", () => {
@@ -739,8 +764,8 @@ describe("a workflow's contract", () => {
       contract,
     });
     const readBack = readDefinition(JSON.parse(definitionText(definition)));
-    const declared = definitionManifest(readBack).permissions.triage;
-    // As `permission.workflow` declares it: each listen's events in name order.
+    const declared = definitionManifest(readBack).bindings.triage;
+    // As `binding.workflow` declares it: each listen's events in name order.
     const expected = {
       events: contract.events,
       listens: { "do/1/wait": ["approved", "edited"] },
@@ -752,7 +777,7 @@ describe("a workflow's contract", () => {
         JSON.stringify(definitionSources(readBack)) ===
         JSON.stringify(definitionSources(definition)),
       declared:
-        declared?.["~permission"] === "workflows"
+        declared?.["~binding"] === "workflows"
           ? {
               events: declared.events,
               listens: declared.listens,
@@ -782,7 +807,7 @@ describe("a workflow's contract", () => {
 
   test.each<[string, string, Record<string, unknown>, RegExp]>([
     [
-      "another kind's permission",
+      "another kind's binding",
       "people",
       contract,
       /declares no workflow `people`/u,
@@ -850,6 +875,198 @@ describe("a workflow's contract", () => {
   });
 });
 
+describe("bindings", () => {
+  /** Each kind's declaration, as a tool writes it, by its alias. */
+  const declarations = {
+    ai: "binding.model({ maxOutputTokens: 100 })",
+    crm: 'binding.connector("crm", { contract: "microsoft-365.users@1", actions: ["sendMail"] })',
+    brain: 'binding.brain({ operations: ["recall"] })',
+    triage:
+      'binding.workflow("triage", { args: v.object({ title: v.string() }), returns: v.null() })',
+    people: "people",
+    files: 'binding.files({ operations: ["upload"] })',
+    links: 'binding.links({ origins: ["https://help.example.com"] })',
+  };
+
+  test("are held by kind, then alias, and go through add, read, generate and remove", () => {
+    const definition = defined(
+      ...Object.values(declarations).map((declared): DefinitionOperation => ({
+        op: "addBinding",
+        binding: declared,
+      }))
+    );
+    const config = configSource(definition);
+    let removed = definition;
+    for (const alias of Object.keys(declarations)) {
+      removed = applyOperation(removed, { op: "removeBinding", alias });
+    }
+    const triaged = definition.bindings.workflows?.triage;
+    expect({
+      stored: stored(definition).bindings,
+      readBack: readDefinition(stored(definition)),
+      // Only the keys it was written with.
+      workflow: triaged === undefined ? [] : Object.keys(triaged).toSorted(),
+      kinds: Object.fromEntries(
+        Object.entries(definitionManifest(definition).bindings).map(
+          ([alias, declared]) => [alias, declared["~binding"]]
+        )
+      ),
+      generated: [
+        "binding.model(",
+        'binding.connector("crm"',
+        "binding.brain(",
+        'binding.workflow("triage"',
+        "people: true",
+        "binding.files(",
+        "binding.links(",
+      ].filter((call) => !config.includes(call)),
+      removed: removed.bindings,
+    }).toStrictEqual({
+      stored: {
+        brain: { operations: ["recall"] },
+        connectors: {
+          crm: { actions: ["sendMail"], contract: "microsoft-365.users@1" },
+        },
+        files: { operations: ["upload"] },
+        links: { origins: ["https://help.example.com"] },
+        model: { maxOutputTokens: 100 },
+        people: {},
+        workflows: {
+          triage: {
+            args: {
+              fields: { title: { kind: "string" } },
+              kind: "object",
+            },
+            decisions: {},
+            events: {},
+            listens: {},
+            returns: { kind: "null" },
+          },
+        },
+      },
+      readBack: definition,
+      kinds: {
+        ai: "model",
+        crm: "connectors",
+        brain: "brain",
+        triage: "workflows",
+        people: "people",
+        files: "files",
+        links: "links",
+      },
+      generated: [],
+      removed: {},
+      workflow: ["args", "decisions", "events", "listens", "returns"],
+    });
+    expect(() =>
+      applyOperation(definition, {
+        op: "addBinding",
+        binding:
+          'binding.connector("triage", { contract: "microsoft-365.users@1", actions: ["sendMail"] })',
+      })
+    ).toThrow(/a binding `triage` already/u);
+  });
+
+  test("hold the workflow bound under an alias in its binding, and never in generated code", () => {
+    const contract = { events: {}, listens: {}, decisions: {} };
+    const bound = (definition: AppDefinition, workflowId?: string) =>
+      applyOperation(definition, {
+        op: "setWorkflowContract",
+        alias: "triage",
+        contract,
+        ...(workflowId === undefined ? {} : { bound: { workflowId } }),
+      });
+    const once = bound(triage(), "wf_first");
+    const again = bound(once, "wf_second");
+    const unbound = bound(again);
+    expect({
+      once: once.bindings.workflows?.triage?.workflow,
+      again: again.bindings.workflows?.triage?.workflow,
+      unbound: Object.hasOwn(
+        unbound.bindings.workflows?.triage ?? {},
+        "workflow"
+      ),
+      readBack: readDefinition(stored(again)),
+      generated: Object.values(definitionSources(again)).some((source) =>
+        source.includes("wf_second")
+      ),
+      removed: applyOperation(again, { op: "removeBinding", alias: "triage" })
+        .bindings,
+    }).toStrictEqual({
+      once: "wf_first",
+      again: "wf_second",
+      unbound: false,
+      readBack: again,
+      generated: false,
+      removed: { people: {} },
+    });
+  });
+});
+
+describe("lists", () => {
+  test("are each written empty when they hold nothing, and read back as one text", () => {
+    const empty = emptyDefinition();
+    const text = definitionText(empty);
+    expect(JSON.parse(text)).toStrictEqual({
+      $schema: appSchemaUrl,
+      answers: [],
+      bindings: {},
+      functions: [],
+      tables: [],
+    });
+    expect(definitionText(readDefinition(JSON.parse(text)))).toBe(text);
+    for (const list of ["tables", "answers", "functions"]) {
+      const { [list]: _list, ...without } = stored(empty);
+      expect(() => readDefinition(without)).toThrow(AppDefinitionError);
+    }
+  });
+
+  test(`hold a search index to at most ${schemaLimits.fieldsPerSearchIndex} text fields, in an operation and in a stored definition`, () => {
+    const fields = Object.fromEntries(
+      Array.from(
+        { length: schemaLimits.fieldsPerSearchIndex + 1 },
+        (_, index) => [`f${index}`, "v.string()"]
+      )
+    );
+    const table = defined({
+      op: "addTable",
+      name: "notes",
+      fields,
+      access: { read: "appMembers", write: "appMembers" },
+    });
+    const names = Object.keys(fields);
+    const searched = applyOperation(table, {
+      op: "addIndex",
+      table: "notes",
+      fields: names.slice(0, schemaLimits.fieldsPerSearchIndex),
+      search: true,
+    });
+    expect(searched.tables[0]?.searchIndex).toHaveLength(
+      schemaLimits.fieldsPerSearchIndex
+    );
+    expect(() =>
+      applyOperation(table, {
+        op: "addIndex",
+        table: "notes",
+        fields: names,
+        search: true,
+      })
+    ).toThrow(/<=8[\s\S]*searchIndex/u);
+    const text = definitionText(searched);
+    const ids = searched.tables[0]?.fields.map(({ id }) => id) ?? [];
+    expect(() =>
+      readDefinition(
+        JSON.parse(
+          text.replace(
+            `"searchIndex":${JSON.stringify(ids.slice(0, schemaLimits.fieldsPerSearchIndex))}`,
+            `"searchIndex":${JSON.stringify(ids)}`
+          )
+        )
+      )
+    ).toThrow(AppDefinitionError);
+  });
+});
+
 describe("generated code", () => {
   test("declares the type each field was given, exactly", () => {
     const types = [
@@ -911,24 +1128,59 @@ describe("reading", () => {
         access: { read: "appMembers", write: "appMembers" },
       },
       {
-        op: "addPermission",
-        permission:
-          'permission.workflow("triage", { args: v.object({ title: v.string(), body: v.string() }), returns: v.null() })',
+        op: "addBinding",
+        binding:
+          'binding.workflow("triage", { args: v.object({ title: v.string(), body: v.string() }), returns: v.null() })',
       }
     );
     // Every key reversed, an object type's fields too: another type.
     const shuffled = readDefinition(reversed(stored(definition)));
     const text = definitionText(definition);
+    const triaged = definition.bindings.workflows?.triage;
+    if (triaged === undefined) {
+      throw new Error("No workflow `triage`");
+    }
+    const { args, returns, events, listens, decisions } = triaged;
     expect({
-      permissions: definitionText({
+      // The workflow's own keys in another order: the same binding.
+      bindings: definitionText({
         ...definition,
-        permissions: definition.permissions.map((held) =>
-          Object.fromEntries(Object.entries(held).toReversed())
-        ),
+        bindings: {
+          workflows: {
+            triage: { returns, listens, events, decisions, args },
+          },
+        },
       }),
       fields: text.indexOf('"street"') < text.indexOf('"city"'),
       reorderedType: definitionText(shuffled) === text,
-    }).toStrictEqual({ permissions: text, fields: true, reorderedType: false });
+    }).toStrictEqual({ bindings: text, fields: true, reorderedType: false });
+  });
+
+  test("gives an answer shaped like an object type one text whatever its keys' order: only a type's own fields keep theirs", () => {
+    const answer = {
+      kind: "object",
+      fields: { street: "Main", city: "Utrecht" },
+    };
+    const definition = applyOperation(tasks(), {
+      op: "addField",
+      table: "tasks",
+      name: "shape",
+      type: "v.object({ kind: v.string(), fields: v.record(v.string()) })",
+      answer,
+    });
+    const reordered = {
+      ...definition,
+      answers: definition.answers.map((held) => ({
+        ...held,
+        value: { fields: { city: "Utrecht", street: "Main" }, kind: "object" },
+      })),
+    };
+    const text = definitionText(definition);
+    expect({
+      same: definitionText(reordered) === text,
+      sorted:
+        text.indexOf('"city":"Utrecht"') < text.indexOf('"street":"Main"'),
+    }).toStrictEqual({ same: true, sorted: true });
   });
 
   test("generates the same code from a definition as from its stored text read back, an object default's keys whatever their order", () => {
@@ -949,7 +1201,7 @@ describe("reading", () => {
 
   test("refuses a definition over its size before reading any of it", () => {
     expect(() =>
-      readDefinition({ ...stored(tasks()), name: "x".repeat(1024 * 1024) })
+      readDefinition({ ...stored(tasks()), pad: "x".repeat(1024 * 1024) })
     ).toThrow(/at most/u);
   });
 
@@ -963,7 +1215,28 @@ describe("reading", () => {
           text.replace('"kind":"boolean"', '"kind":"boolean","nullable":false')
         )
       )
-    ).toThrow(/`tasks\.done`/u);
+    ).toThrow(/tables\[0\]\.fields\[1\]\.type/u);
+  });
+
+  test("refuses a definition of an older format: no `$schema` or another, a name, `permissions`, or the removed `grasp` binding", () => {
+    const current = stored(tasks());
+    const { $schema: _schema, ...unmarked } = current;
+    const older = [
+      unmarked,
+      { ...current, $schema: "https://joingrasp.app/schemas/app.v0.json" },
+      { ...current, name: "Tasks" },
+      { ...unmarked, name: "Tasks", permissions: [] },
+      { ...current, bindings: { grasp: {} } },
+      {
+        ...current,
+        bindings: {},
+        permissions: [{ "~binding": "grasp", alias: "grasp" }],
+      },
+    ];
+    expect(current.$schema).toBe(appSchemaUrl);
+    for (const input of older) {
+      expect(() => readDefinition(input)).toThrow(AppDefinitionError);
+    }
   });
 
   test("refuses a definition that isn't one", () => {
@@ -975,12 +1248,16 @@ describe("reading", () => {
       JSON.parse(text.replace('"fields":["id2"]', '"fields":["id9"]')),
       {
         ...stored(tasks()),
-        permissions: [
-          { "~permission": "ai", alias: "ai", maxOutputTokens: -1 },
-        ],
+        bindings: { model: { maxOutputTokens: -1 } },
       },
-      // An alias is a name in code: never a word JavaScript keeps.
+      // An alias is a name in code: never a word JavaScript keeps, and
+      // always of the alias pattern.
       JSON.parse(definitionText(triage()).replaceAll('"triage"', '"class"')),
+      JSON.parse(definitionText(triage()).replaceAll('"triage"', '"tri-age"')),
+      // An index names its table's fields by ID, or a managed field.
+      JSON.parse(text.replace('"fields":["id2"]', '"fields":["_id"]')),
+      // A kind held by alias holds one at least.
+      { ...stored(tasks()), bindings: { connectors: {} } },
     ];
     for (const input of refused) {
       expect(() => readDefinition(input)).toThrow(/./u);
@@ -1004,7 +1281,7 @@ describe("functions", () => {
   const exporting = (
     exported: string[],
     {
-      definition = emptyDefinition("Tasks"),
+      definition = emptyDefinition(),
       previous = [],
     }: { definition?: AppDefinition; previous?: AppDefinition[] } = {}
   ) => withExportedFunctions(definition, previous, exported, newId);
@@ -1026,21 +1303,21 @@ describe("functions", () => {
       twice: twice.functions,
     }).toStrictEqual({
       first: [
-        { id: "id1", name: "tasks.create" },
-        { id: "id2", name: "tasks.list" },
+        { id: "id1", path: "tasks.create" },
+        { id: "id2", path: "tasks.list" },
       ],
       twice: [
-        { id: "id1", name: "tasks.create" },
-        { id: "id2", name: "tasks.list" },
+        { id: "id1", path: "tasks.create" },
+        { id: "id2", path: "tasks.list" },
       ],
       next: [
-        { id: "id1", name: "tasks.create" },
-        { id: "id3", name: "tasks.done" },
+        { id: "id1", path: "tasks.create" },
+        { id: "id3", path: "tasks.done" },
       ],
     });
     // No code is generated from them: the IDs stay in the definition.
     expect(definitionSources(next)).toStrictEqual(
-      definitionSources(emptyDefinition("Tasks"))
+      definitionSources(emptyDefinition())
     );
   });
 
@@ -1049,8 +1326,8 @@ describe("functions", () => {
     const first = exporting(["tasks.create"]);
     const renamed = applyOperation(first, {
       op: "renameFunction",
-      function: "tasks.create",
-      name: "tasks.add",
+      from: "tasks.create",
+      to: "tasks.add",
     });
 
     const next = exporting(["tasks.add", "tasks.create"], {
@@ -1058,11 +1335,14 @@ describe("functions", () => {
       previous: [first],
     });
 
-    expect(next.functions?.find(({ name }) => name === "tasks.add")?.id).toBe(
+    expect(stored(renamed).functions).toStrictEqual([
+      { id: "id1", path: "tasks.add" },
+    ]);
+    expect(next.functions.find(({ path }) => path === "tasks.add")?.id).toBe(
       "id1"
     );
     expect(
-      next.functions?.find(({ name }) => name === "tasks.create")?.id
+      next.functions.find(({ path }) => path === "tasks.create")?.id
     ).not.toBe("id1");
   });
 
@@ -1073,16 +1353,16 @@ describe("functions", () => {
 
     const back = exporting(["tasks.create"], { previous: [dropped, live] });
 
-    expect(back.functions).toStrictEqual([{ id: "id1", name: "tasks.create" }]);
+    expect(back.functions).toStrictEqual([{ id: "id1", path: "tasks.create" }]);
   });
 
-  test("keep the text of a definition that gives no function an ID", () => {
+  test("keep the text of a definition that gives no function an ID, its list written empty", () => {
     newId = counter();
     const none = exporting([]);
     const one = exporting(["a.b"]);
 
-    expect(definitionText(none)).toBe(definitionText(emptyDefinition("Tasks")));
-    expect(stored(none)).not.toHaveProperty("functions");
+    expect(definitionText(none)).toBe(definitionText(emptyDefinition()));
+    expect(stored(none).functions).toStrictEqual([]);
     expect(readDefinition(stored(one))).toStrictEqual(one);
   });
 
@@ -1091,47 +1371,44 @@ describe("functions", () => {
     const before = exporting(["tasks.create", "tasks.list"]);
     const refusals: [DefinitionOperation, RegExp][] = [
       [
-        { op: "renameFunction", function: "tasks.create", name: "tasks.list" },
+        { op: "renameFunction", from: "tasks.create", to: "tasks.list" },
         /already/u,
       ],
-      [
-        { op: "renameFunction", function: "tasks.create", name: "create" },
-        /path/u,
-      ],
+      [{ op: "renameFunction", from: "tasks.create", to: "create" }, /path/u],
       [
         {
           op: "renameFunction",
-          function: "tasks.create",
-          name: "__proto__.create",
+          from: "tasks.create",
+          to: "__proto__.create",
         },
         /path/u,
       ],
       [
         {
           op: "renameFunction",
-          function: "tasks.create",
-          name: "tasks.__proto__",
+          from: "tasks.create",
+          to: "tasks.__proto__",
         },
         /path/u,
       ],
       [
-        { op: "renameFunction", function: "tasks.create", name: "people.list" },
+        { op: "renameFunction", from: "tasks.create", to: "people.list" },
         /path/u,
       ],
       [
-        { op: "renameFunction", function: "tasks.create", name: "tasks.then" },
+        { op: "renameFunction", from: "tasks.create", to: "tasks.then" },
         /path/u,
       ],
       [
         {
           op: "renameFunction",
-          function: "tasks.create",
-          name: "tasks.list.all",
+          from: "tasks.create",
+          to: "tasks.list.all",
         },
         /clashes/u,
       ],
       [
-        { op: "renameFunction", function: "tasks.gone", name: "tasks.all" },
+        { op: "renameFunction", from: "tasks.gone", to: "tasks.all" },
         /no function `tasks\.gone`/u,
       ],
     ];
@@ -1156,7 +1433,7 @@ describe("functions", () => {
     expect(sameId).not.toBe(text);
     expect(() => readDefinition(JSON.parse(sameId))).toThrow(/ID `id1`/u);
     expect(() => readDefinition(JSON.parse(samePath))).toThrow(
-      /named `tasks\.create`/u
+      /path `tasks\.create`/u
     );
     for (const path of refusedPaths) {
       expect(() =>

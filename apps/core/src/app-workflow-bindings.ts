@@ -1,9 +1,9 @@
+import type { AppDefinition } from "@grasp-os/runtime/definition";
+import { contractGaps, declaredBinding } from "@grasp-os/runtime/host";
 import type {
-  AppDefinition,
-  DefinedWorkflowBinding,
-} from "@grasp-os/runtime/definition";
-import { contractGaps, declaredPermission } from "@grasp-os/runtime/host";
-import type { WorkflowEventContract } from "@grasp-os/runtime/host";
+  WorkflowBindingExtras,
+  WorkflowEventContract,
+} from "@grasp-os/runtime/host";
 import type { App } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -29,7 +29,7 @@ import type { Release } from "./app-releases.ts";
 import { appFor } from "./apps.ts";
 import { outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { versionEventContract } from "./bound-workflows.ts";
+import { boundWorkflowsOf, versionEventContract } from "./bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { appHost } from "./durable-objects.ts";
@@ -45,7 +45,8 @@ import type { StartFiles } from "./workflows/start-files.ts";
 // owns the workflow nor gains its grants. A binding is part of the App's
 // version: a builder binds a workflow in the App's draft (`bindWorkflow`,
 // agent-builds.ts), which declares what the App relies on of it and
-// records the workflow in the draft's definition (`workflowBindings`),
+// records the workflow in its binding in the draft's definition
+// (`bindings.workflows.<alias>.workflow`),
 // and publishing the draft binds it, in the batch that makes the version
 // current (apps.ts, `activateVersion`); a version that binds nothing
 // under an alias leaves nothing bound there. Threat model, and how each
@@ -64,7 +65,7 @@ import type { StartFiles } from "./workflows/start-files.ts";
 //   left the workflow, or the company, since.
 // - A new version breaking the App: the App declares the events it
 //   sends, the listen tasks waiting on them and the decisions it answers
-//   (`permission.workflow`), and its references name them. Each binding
+//   (`binding.workflow`), and its references name them. Each binding
 //   keeps what the App's live version declares of its workflow
 //   (`contract`), set as each App version is made current. A workflow
 //   version goes live only if it gives everything each binding keeps
@@ -203,7 +204,7 @@ const declaredContract = (
   release: Pick<Release, "app">,
   alias: string
 ): string | null => {
-  const declared = declaredPermission(release.app, alias, "workflows");
+  const declared = declaredBinding(release.app, alias, "workflows");
   if (declared === undefined) {
     return null;
   }
@@ -358,14 +359,16 @@ const requireMayBind = async (
 const ownWorkflowBindings = (
   definition: AppDefinition,
   parent: AppDefinition | null
-): DefinedWorkflowBinding[] =>
-  (definition.workflowBindings ?? []).filter(
+): WorkflowBindingExtras[] => {
+  const held = parent === null ? [] : boundWorkflowsOf(parent);
+  return boundWorkflowsOf(definition).filter(
     (bound) =>
-      !(parent?.workflowBindings ?? []).some(
+      !held.some(
         ({ alias, workflowId }) =>
           alias === bound.alias && workflowId === bound.workflowId
       )
   );
+};
 
 /**
  * That `by`, committing `definition` over `parent`, may bind each
@@ -486,7 +489,7 @@ export const versionBindingChanges = async (
   }
   const uses: string[] = [];
   for (const { alias, workflowId, version, name } of bound) {
-    const declared = declaredPermission(release.app, alias, "workflows");
+    const declared = declaredBinding(release.app, alias, "workflows");
     if (declared !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
       const provided = await versionEventContract(env, workflowId, version);

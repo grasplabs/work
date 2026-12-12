@@ -1,4 +1,4 @@
-import { declaredPermission } from "@grasp-os/runtime/host";
+import { declaredBinding } from "@grasp-os/runtime/host";
 import { appErrors } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -648,7 +648,7 @@ describe("a workflow bound from a draft", { timeout: 120_000 }, () => {
     );
     // What the release of the draft's version declares, as its host reads it.
     const proposed = await loadRelease(env, appIdSchema.parse(app), version);
-    const sealed = declaredPermission(proposed.app, "review", "workflows");
+    const sealed = declaredBinding(proposed.app, "review", "workflows");
     const events = await allEvents();
     const audited = events
       .filter(
@@ -675,7 +675,7 @@ describe("a workflow bound from a draft", { timeout: 120_000 }, () => {
       undeclared: {
         ok: false,
         problem:
-          "The App declares no workflow `ghost`: add it with `addPermission` first.",
+          "The App declares no workflow `ghost`: add it with `addBinding` first.",
       },
       noRole: "workflow.resource_unavailable",
       forged: "app.invalid",

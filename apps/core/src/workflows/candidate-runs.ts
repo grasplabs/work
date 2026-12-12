@@ -20,10 +20,7 @@ import type {
   WorkflowRunStatus,
 } from "@grasp-os/shared/workflow-resources";
 import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
-import {
-  brainDefaultAlias,
-  definitionFormat,
-} from "@grasp-os/workflow-schema/format";
+import { brainDefaultAlias } from "@grasp-os/workflow-schema/format";
 import {
   and,
   eq,
@@ -401,7 +398,6 @@ export const startCandidateRun = async (
     draftRevision: revision,
     namespace: workflowNamespace,
     name: workflow.name,
-    profile: definitionFormat,
     definitionHash: built.definitionHash,
     contract: built.contract,
     // What each binding was checked against, by catalog contract: every

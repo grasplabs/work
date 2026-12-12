@@ -1,9 +1,16 @@
-import { appMaxFunctions } from "@grasp-os/shared/function-limits";
-import { isPlainObject } from "@grasp-os/shared/json";
+import { appSchemaUrl } from "@grasp-os/shared/definition-formats";
+import {
+  appMaxFunctions,
+  resourceAliasPattern,
+} from "@grasp-os/shared/function-limits";
+import { identifierMaxLength } from "@grasp-os/shared/identifier";
+import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
 import { z } from "zod";
 
 import { isOverBytes, refuser } from "../common/declaration.ts";
+import { schemaLimits } from "../common/schema-limits.ts";
 import { ValueDefinitionError } from "../common/value-descriptor.ts";
 import type {
   FrozenJson,
@@ -11,28 +18,47 @@ import type {
 } from "../common/value-descriptor.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { canRegisterAt } from "./app-functions.ts";
-import type { AppDefinition, DefinedPermission } from "./definition-types.ts";
-import { compactDescriptor, descriptorFromCompact } from "./value-compact.ts";
+import { brainOperations, filesOperations } from "./binding-checks.ts";
+import type {
+  AppDefinition,
+  DefinedBindings,
+  DefinedWorkflow,
+} from "./definition-types.ts";
+import {
+  compactDescriptor,
+  compactDescriptorZod,
+  descriptorFromCompact,
+} from "./value-compact.ts";
+import type { CompactDescriptor } from "./value-compact.ts";
 
-// An App's definition as JSON: the structure its text holds, every
-// descriptor in its compact form (value-compact.ts), and its one text,
-// which Grasp stores, hashes and compares.
+// An App's definition as JSON, `app/1`: the structure its text holds,
+// every descriptor in its compact form (value-compact.ts), and its one
+// text, which Grasp stores, hashes and compares. `definitionSchema` is
+// also what its published JSON Schema is written from
+// (scripts/definition-schemas.ts): the shape, for editors and agents.
+// The rules the builders check as a definition is declared as code
+// (definition-app.ts) aren't in it.
 
 /** The most bytes of a definition's text. */
 const definitionMaxBytes = 1024 * 1024;
 
-/** An ID: what a definition names a table or field by, forever. */
+/** An ID: what a definition names a table, field or function by, forever. */
 const idSchema = z.string().regex(stableIdPattern);
 
+/** A binding's alias, as its references name it in code. */
+const aliasSchema = z.string().regex(resourceAliasPattern);
+
 /**
- * Whether `name` is a server function's path as the SDK registers one
+ * Whether `path` is a server function's path as the SDK registers one
  * (app-functions.ts, `canRegisterAt`): its module's path under `server/`
  * and its export's name, joined by dots, within a path's bounds, at none
- * of the platform's own segments. A seal checks the rest: that the code
- * exports it.
+ * of the platform's own segments and holding no name a reference answers
+ * itself. A seal checks the rest: that the code exports it.
  */
-export const isFunctionPath = (name: string): boolean =>
-  canRegisterAt(name.split("."));
+export const isFunctionPath = (path: string): boolean => {
+  const segments = path.split(".");
+  return segments.length >= 2 && canRegisterAt(segments);
+};
 
 const ruleSchema = z.union([
   z.strictObject({ kind: z.literal("owner") }),
@@ -46,131 +72,120 @@ const ruleSchema = z.union([
 const fieldSchema = z.strictObject({
   id: idSchema,
   name: z.string(),
-  type: z.unknown(),
+  type: compactDescriptorZod,
 });
+
+/** A field an index orders by: one of its table's, or a managed one. */
+const indexFieldSchema = z.union([
+  idSchema,
+  z.enum(["_createdAt", "_updatedAt"]),
+]);
 
 const modeSchema = z.enum(["owner", "appMembers", "appBuilders", "none"]);
 
 const json: z.ZodType<FrozenJson> = z.json();
 
-/** A permission's data, as a declaration is: JSON, by key. */
-export const permissionDataSchema = z.record(z.string(), json);
+/** Bindings of one kind, by alias: at least one, or none of the kind. */
+const byAlias = <Item extends z.ZodType>(item: Item) =>
+  z
+    .record(aliasSchema, item)
+    .refine((held) => Object.keys(held).length > 0, {
+      message: "A kind held by alias holds at least one; leave it out instead.",
+    })
+    .optional();
 
-const definitionSchema = z.strictObject({
-  name: z.string(),
-  permissions: z.array(permissionDataSchema),
-  tables: z.array(
+/** A workflow binding: its contract, and the workflow bound under it. */
+const workflowSchema = z.strictObject({
+  args: compactDescriptorZod,
+  returns: compactDescriptorZod,
+  events: z.record(
+    z.string(),
+    z.strictObject({ type: z.string(), data: compactDescriptorZod })
+  ),
+  listens: z.record(z.string(), z.array(z.string())),
+  decisions: z.record(
+    z.string(),
     z.strictObject({
-      id: idSchema,
-      name: z.string(),
-      fields: z.array(fieldSchema),
-      indexes: z.array(
-        z.strictObject({ name: z.string(), fields: z.array(z.string()) })
-      ),
-      searchIndex: z.array(idSchema).optional(),
-      sensitive: z.literal(true).optional(),
-      access: z.strictObject({
-        read: modeSchema,
-        write: modeSchema,
-        rows: z
-          .strictObject({
-            read: z.array(ruleSchema).optional(),
-            write: z.array(ruleSchema).optional(),
-          })
-          .optional(),
-      }),
+      value: compactDescriptorZod,
+      context: compactDescriptorZod,
     })
   ),
-  answers: z.array(
-    z.strictObject({ table: idSchema, field: idSchema, value: json })
-  ),
-  functions: z
-    .array(
-      z.strictObject({
-        id: idSchema,
-        name: z.string().refine(isFunctionPath, {
-          message:
-            "A function's path: its module's path and its export's name, joined by dots",
-        }),
-      })
-    )
-    .max(appMaxFunctions)
-    .optional(),
-  workflowBindings: z
-    .array(
-      z.strictObject({
-        alias: z.string(),
-        workflowId: z.string().min(1).max(128),
-      })
-    )
-    .optional(),
+  /** The workflow bound under its alias (`bindWorkflow`), by ID. */
+  workflow: z.string().min(1).max(identifierMaxLength).optional(),
 });
 
-const refuse: (message: string) => never = refuser(AppDefinitionError);
+/** An App's bindings, by kind (definition-types.ts, `DefinedBindings`). */
+const bindingsSchema = z.strictObject({
+  model: z.strictObject({ maxOutputTokens: z.number() }).optional(),
+  connectors: byAlias(
+    z.strictObject({ contract: z.string(), actions: z.array(z.string()) })
+  ),
+  brain: z
+    .strictObject({ operations: z.array(z.enum(brainOperations)) })
+    .optional(),
+  workflows: byAlias(workflowSchema),
+  people: z.strictObject({}).optional(),
+  files: z
+    .strictObject({ operations: z.array(z.enum(filesOperations)) })
+    .optional(),
+  links: z.strictObject({ origins: z.array(z.string()) }).optional(),
+});
 
-/**
- * `data`, a permission's, with each descriptor it holds mapped by `map`:
- * a workflow's `args` and `returns`, its events' `data` and its
- * decisions' `value` and `context`, and the platform's functions' `args`
- * and `returns`. The only kinds whose data holds descriptors.
- */
-const permissionTypes = (
-  data: DefinedPermission,
-  map: (descriptor: unknown) => unknown
-): DefinedPermission => {
-  const mapped = (value: FrozenJson | undefined): FrozenJson =>
-    // SAFETY: a descriptor either way, which is JSON.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    map(value) as FrozenJson;
-  const kind = data["~permission"];
-  if (kind === "workflows") {
-    const each = (
-      record: FrozenJson | undefined,
-      fields: readonly string[]
-    ): FrozenJson =>
-      isPlainObject(record)
-        ? Object.fromEntries(
-            Object.entries(record).map(([name, entry]) => [
-              name,
-              isPlainObject(entry)
-                ? {
-                    ...entry,
-                    ...Object.fromEntries(
-                      fields.map((field) => [field, mapped(entry[field])])
-                    ),
-                  }
-                : entry,
-            ])
-          )
-        : (record ?? {});
-    return {
-      ...data,
-      args: mapped(data.args),
-      returns: mapped(data.returns),
-      events: each(data.events, ["data"]),
-      decisions: each(data.decisions, ["value", "context"]),
-    };
-  }
-  const { functions } = data;
-  if (kind !== "grasp" || !isPlainObject(functions)) {
-    return data;
-  }
-  return {
-    ...data,
-    functions: Object.fromEntries(
-      Object.entries(functions).map(([name, declared]) => [
-        name,
-        isPlainObject(declared)
-          ? {
-              ...declared,
-              args: mapped(declared.args),
-              returns: mapped(declared.returns),
-            }
-          : declared,
-      ])
+/** An App's definition, `app/1`, as its text holds it. */
+export const definitionSchema = z
+  .strictObject({
+    $schema: z.literal(appSchemaUrl),
+    bindings: bindingsSchema,
+    tables: z.array(
+      z.strictObject({
+        id: idSchema,
+        name: z.string(),
+        fields: z.array(fieldSchema),
+        indexes: z.array(
+          z.strictObject({
+            name: z.string(),
+            fields: z.array(indexFieldSchema),
+          })
+        ),
+        searchIndex: z
+          .array(idSchema)
+          .max(schemaLimits.fieldsPerSearchIndex)
+          .optional(),
+        sensitive: z.literal(true).optional(),
+        access: z.strictObject({
+          read: modeSchema,
+          write: modeSchema,
+          rows: z
+            .strictObject({
+              read: z.array(ruleSchema).optional(),
+              write: z.array(ruleSchema).optional(),
+            })
+            .optional(),
+        }),
+      })
     ),
-  };
-};
+    answers: z.array(
+      z.strictObject({ table: idSchema, field: idSchema, value: json })
+    ),
+    functions: z
+      .array(
+        z.strictObject({
+          id: idSchema,
+          path: z.string().refine(isFunctionPath, {
+            message:
+              "A function's path: its module's path and its export's name, joined by dots",
+          }),
+        })
+      )
+      .max(appMaxFunctions),
+  })
+  .meta({
+    title: "Grasp App definition",
+    description:
+      "An App's definition, app/1: its bindings, tables, answers and functions. This schema says the shape, for editors and agents; Grasp's own check of a definition stays the authority, and refuses what breaks a rule not written here (function paths, clashing paths, sensitive defaults, prefix collisions).",
+  });
+
+const refuse: (message: string) => never = refuser(AppDefinitionError);
 
 /** `read`'s answer, a refusal naming `where` when its descriptor isn't one. */
 const readType = <Read>(where: string, read: () => Read): Read => {
@@ -188,83 +203,52 @@ const readType = <Read>(where: string, read: () => Read): Read => {
 const fromCompact = (where: string, compact: unknown): ValueDescriptor =>
   readType(where, () => descriptorFromCompact(compact));
 
-/** Orders keys as canonical JSON does: by UTF-16 code unit. */
-const byKey = ([a]: [string, unknown], [b]: [string, unknown]): number =>
-  a < b ? -1 : 1;
-
-/**
- * `value` with every object's keys sorted, as canonical JSON has them,
- * but an object type's `fields` (`{ kind: "object", fields }`), which
- * keep the order their code declares them in: that order is the type's.
- */
-const ordered = (value: unknown, declared = false): unknown => {
-  if (Array.isArray(value)) {
-    return value.map((item) => ordered(item));
-  }
-  if (typeof value !== "object" || value === null) {
-    return value;
-  }
-  const entries = Object.entries(value);
-  const objectType = Reflect.get(value, "kind") === "object";
-  return Object.fromEntries(
-    (declared ? entries : entries.toSorted(byKey)).map(([key, item]) => [
-      key,
-      ordered(item, objectType && key === "fields"),
-    ])
+/** `record`'s entries, each mapped by `map`. */
+const mapped = <From, To>(
+  record: Readonly<Record<string, From>>,
+  map: (entry: From, key: string) => To
+): Record<string, To> =>
+  Object.fromEntries(
+    Object.entries(record).map(([key, entry]) => [key, map(entry, key)])
   );
-};
 
-/**
- * `definition` as its text holds it: every descriptor in its compact
- * form, and no `functions` or `workflowBindings` while it has none, so
- * an App without them has one text, and one hash.
- */
-const compactForm = ({
-  functions,
-  workflowBindings,
-  ...definition
-}: AppDefinition): unknown => ({
-  ...definition,
-  ...(functions === undefined || functions.length === 0 ? {} : { functions }),
-  ...(workflowBindings === undefined || workflowBindings.length === 0
-    ? {}
-    : { workflowBindings }),
-  permissions: definition.permissions.map((data) =>
-    permissionTypes(data, (descriptor) =>
-      // SAFETY: a permission's descriptors, as `permission.*` made them.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      compactDescriptor(descriptor as ValueDescriptor)
-    )
-  ),
-  tables: definition.tables.map((table) => ({
-    ...table,
-    fields: table.fields.map((field) => ({
-      ...field,
-      type: compactDescriptor(field.type),
-    })),
-  })),
-});
+/** The workflow bindings `workflows` holds, each descriptor read as `where` says. */
+const workflowsRead = (
+  workflows: Readonly<Record<string, z.output<typeof workflowSchema>>>
+): Record<string, DefinedWorkflow> =>
+  mapped(workflows, (workflow, alias) => {
+    const read = (what: string, compact: unknown) =>
+      fromCompact(`Workflow \`${alias}\`'s ${what}`, compact);
+    return {
+      ...workflow,
+      args: read("args", workflow.args),
+      returns: read("returns", workflow.returns),
+      events: mapped(workflow.events, (event, name) => ({
+        ...event,
+        data: read(`event \`${name}\``, event.data),
+      })),
+      decisions: mapped(workflow.decisions, (decision, name) => ({
+        value: read(`decision \`${name}\``, decision.value),
+        context: read(`decision \`${name}\``, decision.context),
+      })),
+    };
+  });
 
 /**
  * The definition `data`, its structure checked, holds: each descriptor
  * read from its compact form, a refusal naming the one that isn't one.
  */
 const fullForm = (data: z.output<typeof definitionSchema>): AppDefinition => {
-  const { tables, permissions, functions, workflowBindings, ...rest } = data;
+  const { bindings, tables, ...rest } = data;
+  const { workflows, ...held } = bindings;
   return {
     ...rest,
-    ...(functions === undefined || functions.length === 0 ? {} : { functions }),
-    ...(workflowBindings === undefined || workflowBindings.length === 0
-      ? {}
-      : { workflowBindings }),
-    permissions: permissions.map((permission) =>
-      permissionTypes(permission, (compact) =>
-        fromCompact(
-          `A \`${JSON.stringify(permission["~permission"])}\` permission`,
-          compact
-        )
-      )
-    ),
+    bindings: {
+      ...held,
+      ...(workflows === undefined
+        ? {}
+        : { workflows: workflowsRead(workflows) }),
+    },
     tables: tables.map((table) => ({
       ...table,
       fields: table.fields.map((field) => ({
@@ -275,25 +259,139 @@ const fullForm = (data: z.output<typeof definitionSchema>): AppDefinition => {
   };
 };
 
-/**
- * A definition's text, as Grasp stores, hashes and compares it: its JSON,
- * every descriptor in its compact form (value-compact.ts), in one form,
- * so equal definitions have equal text however the keys of its records
- * and values came in. Its keys are sorted as canonical JSON's are, but an
- * object type's fields (`ordered`): sorting those would reorder the code
- * it generates.
- */
-export const definitionText = (definition: AppDefinition): string =>
-  JSON.stringify(ordered(compactForm(definition)));
+/** Orders keys as canonical JSON does: by UTF-16 code unit. */
+const byKey = ([a]: [string, unknown], [b]: [string, unknown]): number =>
+  a < b ? -1 : 1;
 
 /**
- * `definition` in its one form, its text read back (`definitionText`):
- * what code is generated and declared from, so equal definitions
- * generate the same code however the keys of their values came in (an
- * object default's, say).
+ * Text written already, placed as it is: a descriptor's
+ * (`descriptorText`), whose object type's fields keep their order.
  */
-export const canonicalDefinition = (definition: AppDefinition): AppDefinition =>
-  fullForm(definitionSchema.parse(JSON.parse(definitionText(definition))));
+class Written {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+/**
+ * `compact`'s text: canonical JSON, but an object type's `fields`, which
+ * keep the order their code declares them in, since that order is the
+ * type's (and the code generated from it). Known by their place in a
+ * descriptor, never by a value's shape: a default or a literal shaped
+ * like `{ kind: "object", fields }` is sorted as any value is.
+ */
+const descriptorText = (compact: CompactDescriptor): string => {
+  const nested = (key: string, member: unknown): string => {
+    if (
+      key === "fields" &&
+      compact.kind === "object" &&
+      isPlainObject(member)
+    ) {
+      return `{${Object.entries(member)
+        .map(
+          ([name, field]) =>
+            // SAFETY: an object type's fields are descriptors.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            `${JSON.stringify(name)}:${descriptorText(field as CompactDescriptor)}`
+        )
+        .join(",")}}`;
+    }
+    if (
+      (key === "item" && compact.kind === "array") ||
+      (key === "value" && compact.kind === "record")
+    ) {
+      // SAFETY: an array's item and a record's value are descriptors.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      return descriptorText(member as CompactDescriptor);
+    }
+    if (
+      key === "members" &&
+      compact.kind === "union" &&
+      Array.isArray(member)
+    ) {
+      // SAFETY: a union's members are descriptors.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      return `[${(member as CompactDescriptor[]).map(descriptorText).join(",")}]`;
+    }
+    // SAFETY: anything else a compact descriptor holds is JSON.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    return canonicalJson(member as Json);
+  };
+  return `{${Object.entries(compact)
+    .filter(([, member]) => member !== undefined)
+    .toSorted(byKey)
+    .map(([key, member]) => `${JSON.stringify(key)}:${nested(key, member)}`)
+    .join(",")}}`;
+};
+
+/** `descriptor` in its compact form, as its text holds it. */
+const written = (descriptor: ValueDescriptor): Written =>
+  new Written(descriptorText(compactDescriptor(descriptor)));
+
+/** `value` as canonical JSON, with what is `Written` placed as it is. */
+const textOf = (value: unknown): string => {
+  if (value instanceof Written) {
+    return value.text;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => textOf(item)).join(",")}]`;
+  }
+  if (isPlainObject(value)) {
+    return `{${Object.entries(value)
+      .filter(([, member]) => member !== undefined)
+      .toSorted(byKey)
+      .map(([key, member]) => `${JSON.stringify(key)}:${textOf(member)}`)
+      .join(",")}}`;
+  }
+  // SAFETY: a definition holds JSON values only.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return canonicalJson(value as Json);
+};
+
+/** `bindings` as the text holds them: each descriptor written. */
+const bindingsWritten = ({ workflows, ...held }: DefinedBindings): unknown => ({
+  ...held,
+  ...(workflows === undefined
+    ? {}
+    : {
+        workflows: mapped(workflows, (workflow) => ({
+          ...workflow,
+          args: written(workflow.args),
+          returns: written(workflow.returns),
+          events: mapped(workflow.events, (event) => ({
+            ...event,
+            data: written(event.data),
+          })),
+          decisions: mapped(workflow.decisions, (decision) => ({
+            value: written(decision.value),
+            context: written(decision.context),
+          })),
+        })),
+      }),
+});
+
+/**
+ * A definition's text, as Grasp stores, hashes and compares it: canonical
+ * JSON (RFC 8785), every descriptor in its compact form
+ * (value-compact.ts), so equal definitions have equal text however the
+ * keys of its records and values came in. Only an object type's fields
+ * keep the order their code declares them in (`descriptorText`): sorting
+ * those would reorder the code it generates.
+ */
+export const definitionText = (definition: AppDefinition): string =>
+  textOf({
+    ...definition,
+    bindings: bindingsWritten(definition.bindings),
+    tables: definition.tables.map((table) => ({
+      ...table,
+      fields: table.fields.map((field) => ({
+        ...field,
+        type: written(field.type),
+      })),
+    })),
+  });
 
 /** `data`'s JSON, or undefined for data JSON can't hold. */
 const jsonOf = (data: unknown): string | undefined => {
@@ -326,3 +424,12 @@ export const parseDefinition = (data: unknown): AppDefinition => {
   }
   return fullForm(parsed.data);
 };
+
+/**
+ * `definition` in its one form, its text read back (`definitionText`):
+ * what code is generated and declared from, so equal definitions
+ * generate the same code however the keys of their values came in (an
+ * object default's, say).
+ */
+export const canonicalDefinition = (definition: AppDefinition): AppDefinition =>
+  parseDefinition(JSON.parse(definitionText(definition)));

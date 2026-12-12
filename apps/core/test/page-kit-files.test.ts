@@ -63,7 +63,7 @@ import { signedInApi } from "./sign-in.ts";
 const idp = mockIdp();
 
 const files = testApp(
-  { name: "Kit files", tables: {} },
+  { tables: {} },
   {
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@grasp-os/app-kit/components/button";

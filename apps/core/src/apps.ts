@@ -709,19 +709,19 @@ const requireNoFunctionTaken = (
   exported: readonly string[]
 ): void => {
   const held = new Map(
-    (previous?.functions ?? []).map(({ id, name }) => [name, id])
+    (previous?.functions ?? []).map(({ id, path }) => [path, id])
   );
-  const taken = (definition.functions ?? []).filter(
-    ({ id, name }) =>
-      exported.includes(name) &&
-      held.get(name) !== undefined &&
-      held.get(name) !== id
+  const taken = definition.functions.filter(
+    ({ id, path }) =>
+      exported.includes(path) &&
+      held.get(path) !== undefined &&
+      held.get(path) !== id
   );
   if (taken.length > 0) {
     throw appErrors.create("app.definition_invalid", {
       issues: taken.map(
-        ({ name }) =>
-          `\`${name}\` is another function's, with an ID of its own: rename a function to a new path, and that one away first in a version of its own.`
+        ({ path }) =>
+          `\`${path}\` is another function's, with an ID of its own: rename a function to a new path, and that one away first in a version of its own.`
       ),
     });
   }
@@ -746,8 +746,7 @@ const exportedFunctionsOf = async (
 ): Promise<AppDefinition> => {
   const exported = await exportedPaths(env, app, files);
   if (exported === undefined) {
-    const { functions = previous[0]?.functions ?? [] } = definition;
-    const named = functions.map(({ name }) => name);
+    const named = definition.functions.map(({ path }) => path);
     requireNoFunctionTaken(definition, previous[0], named);
     return withExportedFunctions(definition, previous, named);
   }
@@ -1188,7 +1187,7 @@ export const draftVersion = async (
     env,
     app.id,
     new Map(files),
-    definition ?? emptyDefinition(app.name),
+    definition ?? emptyDefinition(),
     await carriedDefinitions(env, app.id, latest)
   );
 };
@@ -1207,11 +1206,11 @@ export const commitDraft = async (
   app: unknown,
   { parent, version, files, definition, again }: DraftCommit
 ): Promise<AppVersion> => {
-  const { id: appId, name } = await editableApp(env, by, app);
+  const { id: appId } = await editableApp(env, by, app);
   const latest =
     parent === null ? undefined : await findVersion(env, appId, parent);
   const carried = await carriedDefinitions(env, appId, latest);
-  const committed = definition ?? emptyDefinition(name);
+  const committed = definition ?? emptyDefinition();
   // Imported here, not at the top: bindings reach back into this module.
   const { requireRecordableBindings } =
     await import("./app-workflow-bindings.ts");

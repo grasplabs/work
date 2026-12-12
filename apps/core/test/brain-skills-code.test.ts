@@ -132,15 +132,14 @@ const brainGrant = (
 const skillsApp = () =>
   testApp(
     {
-      name: "How to",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: [
-        'permission.brain({ operations: ["skills.select", "skills.read"] })',
+      bindings: [
+        'binding.brain({ operations: ["skills.select", "skills.read"] })',
       ],
     },
     {
@@ -275,7 +274,7 @@ const skillsWorkflow = async (
       args: { kind: "object", fields: { task: { kind: "string" } } },
       returns: skillDescriptor,
       result: { $expr: "howTo" },
-      permissions: {
+      bindings: {
         brain: { docs: { contract: key } },
         ...(holdFor === undefined
           ? {}

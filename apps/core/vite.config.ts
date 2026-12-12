@@ -114,7 +114,6 @@ export const pageTests = [
   "test/run-history.test.ts",
   "test/run-object.test.ts",
   "test/rpc-targets.test.ts",
-  "test/statistics.test.ts",
   "test/app-function-calls.test.ts",
   "test/workflow-schema-builds.test.ts",
   "test/type-check-parity.test.ts",
@@ -323,8 +322,6 @@ export const coreProject = (
             TEAMS_BOT_ID: teamsBot.id,
             // The client's Slack app, so its door is open too.
             SLACK_SIGNING_SECRET: slackApp.signingSecret,
-            // Few enough statistics points to reach each bound in a test.
-            STATISTICS_READ_LIMITS: "20/60",
             // A live-read budget a test spends in dozens of reads
             // (src/app.ts, test/page-client-load.test.ts).
             LIVE_READ_LIMITS: "50/300",

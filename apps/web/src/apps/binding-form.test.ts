@@ -52,13 +52,9 @@ describe("a resource's bind form", () => {
     };
     expect({
       model: targetOf(model, "c/d"),
-      grasp: targetOf(
-        { kind: "grasp", permissions: [], truncated: false },
-        "p-statistics"
-      ),
       // Picked while it was offered; a refreshed review no longer offers it.
       brain: targetOf(choicesOf(brain(["recall"], ["p-new"])), "p-brain"),
-    }).toStrictEqual({ model: undefined, grasp: undefined, brain: undefined });
+    }).toStrictEqual({ model: undefined, brain: undefined });
   });
 
   it("starts afresh when the declaration, the version or the offers change", () => {

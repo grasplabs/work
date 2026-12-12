@@ -1,13 +1,13 @@
 import {
-  declaredPermissions,
+  declaredBindings,
   generatedPaths,
   ownFiles,
 } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { packageSchemaUrl } from "@grasp-os/shared/definition-formats";
 import {
-  definitionPackageFormatVersion,
   definitionPackageMaxBytes,
   definitionPackageMaxWorkflows,
   definitionPackageSchema,
@@ -19,7 +19,6 @@ import type {
 import { canonicalText } from "@grasp-os/shared/json";
 import { holdsKnownCredential } from "@grasp-os/shared/redact";
 import { workflowNamespace } from "@grasp-os/shared/workflow-resources";
-import { z } from "zod";
 
 import { loadRelease } from "./app-releases.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
@@ -54,7 +53,7 @@ import { exportedWorkflowVersion, liveWorkflow } from "./workflow-resources.ts";
 //   events, listens and decisions travel with the App's declaration,
 //   which is the App's own source (`grasp.config.ts`) its builders read.
 //   The definition names the workflows the App's drafts bound
-//   (`workflowBindings`) by ID, as the App's builders read
+//   (`bindings.workflows.<alias>.workflow`) by ID, as the App's builders read
 //   them already: an ID grants nothing, and a destination binds its own.
 //   Kept, so the definition still hashes to `definitionHash`.
 // - An export goes unrecorded: it is in the audit log before anything is
@@ -181,7 +180,6 @@ class PackagedVersions {
         manifestHash: found.manifestHash,
         definitionHash: found.definitionHash,
         buildHash: found.buildHash,
-        profile: found.profile,
       },
       files,
       bindings: Object.fromEntries(
@@ -248,15 +246,15 @@ export const exportAppDefinition = async (
   const bindings: DefinitionPackage["app"]["bindings"] = {};
   // What an admin binds or grants: neither the workflows, which the
   // package carries below, nor the people, which need no binding.
-  for (const resource of Object.values(release.app.permissions)) {
-    const kind = resource["~permission"];
+  for (const declared of Object.values(release.app.bindings)) {
+    const kind = declared["~binding"];
     if (kind !== "workflows" && kind !== "people") {
-      bindings[resource.alias] = kind;
+      bindings[declared.alias] = kind;
     }
   }
   const versions = new PackagedVersions(env, by, budget);
   const workflows: DefinitionPackage["app"]["workflows"] = {};
-  for (const { alias } of declaredPermissions(release.app, "workflows")) {
+  for (const { alias } of declaredBindings(release.app, "workflows")) {
     const bound = release.workflows.find(
       (workflow) => workflow.alias === alias
     )?.workflowId;
@@ -269,8 +267,9 @@ export const exportAppDefinition = async (
     }
   }
   const { store } = release;
+  const parsedDefinition: unknown = JSON.parse(definition.text);
   const definitionPackage = definitionPackageSchema.parse({
-    formatVersion: definitionPackageFormatVersion,
+    $schema: packageSchemaUrl,
     app: {
       version,
       provenance: {
@@ -279,14 +278,15 @@ export const exportAppDefinition = async (
         definitionHash: manifest.definitionHash,
         contractHash: manifest.contractHash,
         schemaHash: manifest.schemaHash,
-        dependencyLockHash: manifest.dependencyLockHash,
         sdkVersion: manifest.sdkVersion,
         uiVersion: manifest.uiVersion,
         compilerVersion: manifest.compilerVersion,
         generated,
       },
       files: own,
-      definition: z.json().parse(JSON.parse(definition.text)),
+      // The definition as stored, its text the one its hash names;
+      // `definitionPackageSchema.parse` validates it once.
+      definition: parsedDefinition,
       manifest: registration,
       store:
         store === null
@@ -294,7 +294,6 @@ export const exportAppDefinition = async (
           : {
               alias: store.alias,
               schemaVersion: store.schemaVersion,
-              schemaHash: store.schemaHash,
               functionManifestHash: store.functionManifestHash,
             },
       bindings,
@@ -302,7 +301,7 @@ export const exportAppDefinition = async (
     },
     workflows: versions.packaged,
     unresolved: versions.unresolved,
-  } satisfies DefinitionPackage);
+  });
   await appendAuditEvent(env, {
     actor: actorOf(by),
     action: "app.definition.exported",

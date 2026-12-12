@@ -30,4 +30,4 @@ export const api: {
 
 export const workflows: Readonly<Record<never, never>> = frozen({});
 
-export const permissions: Readonly<Record<never, never>> = frozen({});
+export const bindings: Readonly<Record<never, never>> = frozen({});

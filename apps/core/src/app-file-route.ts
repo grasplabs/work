@@ -1,5 +1,5 @@
 import type { FilesOperation } from "@grasp-os/runtime/app";
-import { declaredPermission, schemaHash } from "@grasp-os/runtime/host";
+import { declaredBinding, schemaHash } from "@grasp-os/runtime/host";
 import {
   appFilesPath,
   downloadNameOf,
@@ -61,7 +61,7 @@ import { routeMember } from "./staff-audit.ts";
 // Core's file channel (spec 10.7.5): how a running App's page moves the
 // bytes of its App's files, which never travel in a JSON call, at its
 // App's own address (app-hosts.ts). `<appFilesPath>/<alias>/…`, `<alias>`
-// the files resource the App declares:
+// the files binding the App declares:
 //
 // - `POST   uploads`                       starts an upload (name, type, size, hash)
 // - `GET    uploads/<file>`                where it is, to resume it
@@ -94,8 +94,8 @@ import { routeMember } from "./staff-audit.ts";
 //   still gets the App's data, and ends after `fileLimits.downloadMs`, so a revocation, a
 //   lost role, a detachment or a deletion fences the bytes still to come.
 // - A page does what its App didn't declare: each request needs its
-//   resource's operation (`upload`, `read` or `delete`) in the sealed
-//   release's `permission.files` declaration, never in what the request says.
+//   binding's operation (`upload`, `read` or `delete`) in the sealed
+//   release's `binding.files` declaration, never in what the request says.
 // - A flood: each request but a chunk counts against the person's
 //   requests of the App's pages (`AppHost.admitRequest`); each chunk
 //   against a chunk budget of its own (`AppHost.admitChunk`), charged before it is
@@ -120,7 +120,7 @@ import { routeMember } from "./staff-audit.ts";
 //   (pages-rpc.ts `saveFile`), which checks the person may read the file
 //   now, from the build the page opened (`requireSaveable`), and signs a
 //   link to it for 30 s (app-hosts.ts `saveAddressOf`), bound to the
-//   App's published host, the person, the build, the resource and the
+//   App's published host, the person, the build, the binding and the
 //   file. The page's own hidden frame follows it; core answers it only
 //   to a frame's navigation from another origin, with the address's
 //   cookie of a session of that same person signed in now, with the file
@@ -139,7 +139,7 @@ type FileRequest =
 
 /** Where a request is, as the path names it. */
 interface FileRoute {
-  readonly resource: string;
+  readonly alias: string;
   readonly request: FileRequest;
 }
 
@@ -213,7 +213,7 @@ const fileRouteOf = (url: URL, method: string): FileRoute | undefined => {
   if (!url.pathname.startsWith(`${appFilesPath}/`)) {
     return undefined;
   }
-  const [resource = "", kind, file, part, index, ...more] = url.pathname
+  const [alias = "", kind, file, part, index, ...more] = url.pathname
     .slice(appFilesPath.length + 1)
     .split("/");
   let request: FileRequest | undefined;
@@ -228,14 +228,14 @@ const fileRouteOf = (url: URL, method: string): FileRoute | undefined => {
     request = fileRequestOf(method, file, part);
   }
   const named =
-    segment.test(resource) &&
+    segment.test(alias) &&
     (request === undefined ||
       !("file" in request) ||
       segment.test(request.file));
-  return request !== undefined && named ? { resource, request } : undefined;
+  return request !== undefined && named ? { alias, request } : undefined;
 };
 
-/** The operation a request needs its resource to declare. */
+/** The operation a request needs its binding to declare. */
 const operationOf = (request: FileRequest): FilesOperation => {
   if (
     request.kind === "describe" ||
@@ -387,14 +387,14 @@ const contentTypeOf = (type: FileType): string =>
 
 /**
  * The release of the App's current version, for a person with a role in
- * it, not revoked, declaring `resource` as files with `operation`; and
+ * it, not revoked, declaring `alias` as files with `operation`; and
  * its store. Refused otherwise, as each check says.
  */
 const filesAccess = async (
   env: Env,
   person: Identity,
   app: AppId,
-  resource: string,
+  alias: string,
   operation: FilesOperation
 ) => {
   const found = await usableApp(env, person, app);
@@ -407,7 +407,7 @@ const filesAccess = async (
     found.currentVersion
   );
   await requireInForce(env, found.id, found.currentVersion);
-  const declared = declaredPermission(release.app, resource, "files");
+  const declared = declaredBinding(release.app, alias, "files");
   if (declared === undefined || !declared.operations.includes(operation)) {
     throw fileErrors.create("file.operation_denied");
   }
@@ -459,7 +459,7 @@ const readerOf = (
 
 /**
  * Refuses, as a download of it would be, unless `person` may read file
- * `file` of App `app`'s files resource `resource` now: what Grasp's page
+ * `file` of App `app`'s files binding `resource`, its alias, now: what Grasp's page
  * asks before it saves one (pages-rpc.ts `saveFile`). Names held to what
  * core names them by, so neither carries a path into the link.
  */
@@ -469,7 +469,7 @@ export const requireSaveable = async (
   app: AppId,
   named: { resource: unknown; file: unknown }
 ): Promise<{ resource: string; file: string }> => {
-  const resource = fileErrors.parse(
+  const alias = fileErrors.parse(
     "file.invalid",
     fileResourceSchema,
     named.resource
@@ -479,7 +479,7 @@ export const requireSaveable = async (
     env,
     person,
     app,
-    resource,
+    alias,
     "read"
   );
   const reader = readerOf(
@@ -490,8 +490,8 @@ export const requireSaveable = async (
     release,
     version
   );
-  await stub.fileContent(storeId, await reader(), resource, file);
-  return { resource, file };
+  await stub.fileContent(storeId, await reader(), alias, file);
+  return { resource: alias, file };
 };
 
 /**
@@ -504,7 +504,7 @@ export const savedFileOf = (
 ): { resource: string; file: string } | undefined => {
   const route = fileRouteOf(url, method);
   return route?.request.kind === "save"
-    ? { resource: route.resource, file: route.request.file }
+    ? { resource: route.alias, file: route.request.file }
     : undefined;
 };
 
@@ -521,7 +521,7 @@ interface Channel {
   readonly principal: string;
   /** Whether who reads is one of Grasp's staff, as the audit log names them. */
   readonly staff: boolean;
-  readonly resource: string;
+  readonly alias: string;
   /** Runs `work` while the frame's build gets the App's data, before and after. */
   readonly within: <Answer>(work: () => Promise<Answer>) => Promise<Answer>;
   /**
@@ -569,7 +569,7 @@ const recordedKey = async (
  * without being stored again.
  */
 const receiveChunk = async (
-  { env, request, storeId, stub, principal, resource }: Channel,
+  { env, request, storeId, stub, principal, alias }: Channel,
   file: string,
   index: number
 ): Promise<Response> => {
@@ -595,7 +595,7 @@ const receiveChunk = async (
   const key = await stub.admitChunk(
     storeId,
     principal,
-    resource,
+    alias,
     file,
     index,
     declared,
@@ -661,10 +661,10 @@ const receiveChunk = async (
 
 /** Checks an upload whose chunks all arrived, and publishes it if it passes. */
 const finishUpload = async (
-  { env, storeId, stub, principal, staff, resource }: Channel,
+  { env, storeId, stub, principal, staff, alias }: Channel,
   file: string
 ): Promise<UploadState> => {
-  const upload = await stub.publishable(storeId, principal, resource, file);
+  const upload = await stub.publishable(storeId, principal, alias, file);
   if (isUploadState(upload)) {
     return upload;
   }
@@ -685,7 +685,7 @@ const finishUpload = async (
   return await stub.publish(
     storeId,
     { userId: principal, staff },
-    resource,
+    alias,
     file,
     verified,
     upload.claim
@@ -738,13 +738,13 @@ const auditDownload = async (
  * the download is within its time (`fileLimits.downloadMs`).
  */
 const contentResponse = async (
-  { env, storeId, stub, resource, within, reader, staff }: Channel,
+  { env, storeId, stub, alias, within, reader, staff }: Channel,
   file: string,
   preview = false
 ): Promise<Response> => {
   const reading = await reader();
   const content = await within(
-    async () => await stub.fileContent(storeId, reading, resource, file)
+    async () => await stub.fileContent(storeId, reading, alias, file)
   );
   // A preview is a previewable image the page shows in the frame, audited
   // as one: anything else is read only as a download.
@@ -778,7 +778,7 @@ const contentResponse = async (
           const now = await stub.fileContent(
             storeId,
             await reader(),
-            resource,
+            alias,
             file
           );
           const key = now.chunks[next - 1]?.key;
@@ -792,7 +792,7 @@ const contentResponse = async (
           const after = await stub.fileContent(
             storeId,
             await reader(),
-            resource,
+            alias,
             file
           );
           return after.chunks[next - 1]?.key === chunk.key ? read : null;
@@ -822,14 +822,14 @@ const channelResponse = async (
   channel: Channel,
   asked: FileRequest
 ): Promise<Response> => {
-  const { request, storeId, stub, principal, staff, resource, within, reader } =
+  const { request, storeId, stub, principal, staff, alias, within, reader } =
     channel;
   switch (asked.kind) {
     case "begin": {
       const body = await jsonBody(request);
       return Response.json(
         await within(
-          async () => await stub.beginUpload(storeId, principal, resource, body)
+          async () => await stub.beginUpload(storeId, principal, alias, body)
         )
       );
     }
@@ -837,7 +837,7 @@ const channelResponse = async (
       return Response.json(
         await within(
           async () =>
-            await stub.uploadStatus(storeId, principal, resource, asked.file)
+            await stub.uploadStatus(storeId, principal, alias, asked.file)
         )
       );
     }
@@ -845,7 +845,7 @@ const channelResponse = async (
       return Response.json(
         await within(
           async () =>
-            await stub.cancelUpload(storeId, principal, resource, asked.file)
+            await stub.cancelUpload(storeId, principal, alias, asked.file)
         )
       );
     }
@@ -862,7 +862,7 @@ const channelResponse = async (
     case "describe": {
       const { id, name, mimeType, size } = await within(
         async () =>
-          await stub.fileContent(storeId, await reader(), resource, asked.file)
+          await stub.fileContent(storeId, await reader(), alias, asked.file)
       );
       return Response.json({ id, name, mimeType, size });
     }
@@ -885,7 +885,7 @@ const channelResponse = async (
         await stub.deleteFile(
           storeId,
           { userId: principal, staff },
-          resource,
+          alias,
           asked.file,
           idempotencyKey
         );
@@ -922,13 +922,13 @@ export const appFileResponse = async (
       requestId
     );
   }
-  const { request: asked, resource } = route;
+  const { request: asked, alias } = route;
   try {
     // A staff member's ask is in the client's audit log, refused or
     // not (staff-audit.ts).
     const person = await routeMember(env, caller.person, "app.files", {
       app: caller.app,
-      resource,
+      resource: alias,
     });
     if (person === undefined) {
       throw authErrors.create("auth.unauthenticated");
@@ -950,8 +950,7 @@ export const appFileResponse = async (
     ): Promise<Answer> =>
       await withDelivery(env, person, app, build, "file", work);
     const { release, version, storeId, stub } = await within(
-      async () =>
-        await filesAccess(env, person, app, resource, operationOf(asked))
+      async () => await filesAccess(env, person, app, alias, operationOf(asked))
     );
     return await channelResponse(
       {
@@ -961,7 +960,7 @@ export const appFileResponse = async (
         stub,
         principal: person.userId,
         staff: person.staff,
-        resource,
+        alias,
         within,
         reader: readerOf(env, caller.read, person, app, release, version),
         saving,

@@ -548,7 +548,7 @@ describe(
             returns: objectSchema({ status: { kind: "string" } }),
             result: { status: from },
             state: { writer: { kind: "string" } },
-            permissions: {
+            bindings: {
               events: { replies: { contract: events } },
               brain: { docs: { contract: brain } },
             },

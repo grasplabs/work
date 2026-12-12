@@ -43,9 +43,9 @@ export const everyStep = () => ({
     // Sensitive, as every parameter not marked otherwise.
     token: { label: "Token", type: { kind: "string" } },
   },
-  permissions: {
-    ai: { contract: "summary" },
-    connections: { mail: { contract: "composio.mail@1" } },
+  bindings: {
+    model: { contract: "summary" },
+    connectors: { mail: { contract: "composio.mail@1" } },
   },
   // What it keeps between runs: what `keeping` and its kin write.
   state: {
@@ -143,14 +143,14 @@ export const everyStep = () => ({
 export const everyCall = () => ({
   $schema: workflowSchemaUrl,
   args: { kind: "object", fields: { who: { kind: "string" } } },
-  permissions: {
+  bindings: {
     apps: {
       notes: {
         app: "app-notes",
         functions: { "fn-create": "notes.create" },
       },
     },
-    connections: { mail: { contract: "composio.mail@1" } },
+    connectors: { mail: { contract: "composio.mail@1" } },
   },
   steps: [
     {
@@ -199,7 +199,7 @@ export const everyOperator = () => ({
       unknown: { kind: "boolean", optional: true },
     },
   },
-  permissions: { connections: { mail: { contract: "composio.mail@1" } } },
+  bindings: { connectors: { mail: { contract: "composio.mail@1" } } },
   steps: [
     {
       id: "later",
@@ -245,15 +245,15 @@ export const everyOperator = () => ({
 });
 
 /**
- * `everyStep` with a decision permission, `approvers`, and `steps` after
+ * `everyStep` with a decision binding, `approvers`, and `steps` after
  * its own: the first of them is at `/steps/5`.
  */
 export const withDecisions = (...steps: unknown[]) => {
   const document = everyStep();
   return {
     ...document,
-    permissions: {
-      ...document.permissions,
+    bindings: {
+      ...document.bindings,
       decisions: { approvers: { contract: "grasp.approvals@1" } },
     },
     steps: [...document.steps, ...steps],
@@ -279,8 +279,8 @@ export const withEventWaits = (...steps: unknown[]) => {
   const document = everyStep();
   return {
     ...document,
-    permissions: {
-      ...document.permissions,
+    bindings: {
+      ...document.bindings,
       events: { replies: { contract: "grasp.replies@1" } },
     },
     steps: [...document.steps, ...steps],
@@ -379,7 +379,7 @@ export const withLoops = (...steps: unknown[]) => ({
 });
 
 /**
- * `everyStep` with a files permission (`runFiles`) and a brain one
+ * `everyStep` with a files binding (`runFiles`) and a brain one
  * (`handbook`), and `steps` after its own: the first of them at
  * `/steps/5`.
  */
@@ -387,8 +387,8 @@ export const withFiles = (...steps: unknown[]) => {
   const document = everyStep();
   return {
     ...document,
-    permissions: {
-      ...document.permissions,
+    bindings: {
+      ...document.bindings,
       files: { runFiles: { contract: "files" } },
       brain: { handbook: { contract: "handbook" } },
     },

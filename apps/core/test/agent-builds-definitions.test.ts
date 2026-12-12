@@ -222,7 +222,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         changes: [
           invoices,
           due,
-          { op: "addPermission", permission: "people" },
+          { op: "addBinding", binding: "people" },
           {
             op: "addField",
             table: "payments",
@@ -293,7 +293,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       audited: [
         [
           4,
-          "addTable,addField,addPermission,addField",
+          "addTable,addField,addBinding,addField",
           "invoices,invoices,,payments",
           ",,people,",
           false,
@@ -417,10 +417,10 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       codeStep(`const [app] = (await tools.appsList()).filter(({ name }) => name === "Notes");
         ${defineInOrder}
         const steps = [
-          await define({ op: "addPermission", permission: "people" }),
+          await define({ op: "addBinding", binding: "people" }),
           await define({ op: "removeIndex", table: "notes", name: "by_updated" }),
           await define({ op: "removeField", table: "notes", field: "body" }),
-          await define({ op: "removePermission", alias: "people" }),
+          await define({ op: "removeBinding", alias: "people" }),
           await define({ op: "removeTable", table: "notes" }),
         ].map((answered) => (answered.ok ? "ok" : answered.problem));
         const schema = (await tools.buildFiles({ app: app.id })).files["server/schema.ts"];
@@ -443,7 +443,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const held = await draftDefinitionOf(app);
     expect({
       ...z.object({}).loose().parse(returned(result?.text)),
-      definition: [held.tables.length, held.permissions.length],
+      definition: [held.tables.length, Object.keys(held.bindings).length],
       audited: defined.map(({ detail }) => [
         detail.op,
         detail.table,
@@ -454,10 +454,10 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       definition: [0, 0],
       schema: false,
       audited: [
-        ["addPermission", null, "people"],
+        ["addBinding", null, "people"],
         ["removeIndex", "notes", null],
         ["removeField", "notes", null],
-        ["removePermission", null, "people"],
+        ["removeBinding", null, "people"],
         ["removeTable", "notes", null],
       ],
     });

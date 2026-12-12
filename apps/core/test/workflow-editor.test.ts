@@ -1,3 +1,4 @@
+import { canonicalText } from "@grasp-os/shared/json";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { DiagramScope } from "@grasp-os/shared/workflow-diagrams";
@@ -5,6 +6,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
 import { draftWatch } from "../src/durable-objects.ts";
@@ -23,6 +25,7 @@ import {
   createWorkflowResource,
   definitionProblems,
   deleteWorkflowResource,
+  starterDefinition,
   workflowVersions,
 } from "../src/workflow-resources.ts";
 import { allEvents } from "./audit-events.ts";
@@ -32,7 +35,9 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
   checkerDown,
   idleStep,
+  olderDefinition,
   publishDefinition,
+  storedBefore,
 } from "./workflow-publishing.ts";
 
 // A workflow's draft as its editor writes it (workflow-editor.ts, on
@@ -70,12 +75,15 @@ const objectSchema = (fields: Record<string, unknown>) => ({
   fields,
 });
 
-/** A definition that passes, ending in `status`, with `steps` (one that does nothing by default). */
+/**
+ * A definition that passes, ending in `status`, with `steps` (one that does
+ * nothing by default), as canonical JSON: the text a draft keeps of it.
+ */
 const definitionOf = ({
   status = "done",
   steps = [idleStep],
 }: { status?: string; steps?: unknown[] } = {}): string =>
-  JSON.stringify({
+  canonicalText({
     $schema: workflowSchemaUrl,
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
@@ -181,6 +189,55 @@ describe("a workflow's draft", () => {
       problems: [],
     });
     expect(draft.changed).toStrictEqual([]);
+  });
+
+  it("keeps a definition as its canonical JSON: the same one in another key order and layout is the same text, and no change over it", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const definition = definitionOf();
+    // Its members the other way round, laid out with `indent`.
+    const reordered = (indent: string) =>
+      `${JSON.stringify(
+        Object.fromEntries(
+          Object.entries(
+            z.record(z.string(), z.unknown()).parse(JSON.parse(definition))
+          ).toReversed()
+        ),
+        null,
+        indent
+      )}\n`;
+    // Saved, then published.
+    await publishDefinition(env, ada, workflow.id, reordered("  "));
+    const live = await workflowDraft(env, ada, workflow.id);
+    const second = await editWorkflowDraft(env, ada, workflow.id, {
+      revision: live.revision,
+      source: reordered("\t"),
+    });
+    const draft = await draftOfObject(
+      await workflowDrafted(env, ada, workflow.id)
+    );
+    expect({
+      live: live.source,
+      second: second.source,
+      changed: draft.changed,
+    }).toStrictEqual({
+      live: definition,
+      second: definition,
+      changed: [],
+    });
+  });
+
+  it("keeps a draft that isn't JSON as written, its problems and all", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const source = `${definitionOf().slice(0, -1)},\n  "steps": [`;
+    await editWorkflowDraft(env, ada, workflow.id, { revision: 0, source });
+    const read = await workflowDraft(env, ada, workflow.id);
+    expect({
+      source: read.source,
+      problems: read.problems.length > 0,
+      diagram: read.diagram,
+    }).toStrictEqual({ source, problems: true, diagram: null });
   });
 
   it("keeps the first of two edits of the same revision, and refuses the second", async () => {
@@ -377,7 +434,7 @@ describe("a workflow's draft", () => {
         }),
         returns: objectSchema({ status: { kind: "string" } }),
         result: { status: { $expr: status } },
-        permissions: { ai: { contract: model } },
+        bindings: { model: { contract: model } },
         // What it keeps between runs, read as `state`, typed by its schema.
         state: { count: { kind: "number" }, line: { kind: "string" } },
         steps: [
@@ -460,7 +517,7 @@ describe("a workflow's draft", () => {
         { kind: "string" },
       ])
     );
-    const source = JSON.stringify({
+    const source = canonicalText({
       ...JSON.parse(definitionOf()),
       args: { kind: "object", fields: properties },
     });
@@ -544,7 +601,7 @@ describe("a workflow's draft", () => {
     const workflow = await workflowOf(ada);
     // A parameter whose name every character of which a JSON Pointer
     // escapes as two: its problem alone is larger than the text.
-    const source = JSON.stringify({
+    const source = canonicalText({
       ...JSON.parse(definitionOf()),
       params: {
         ["/".repeat(750_000)]: { label: "Name", type: { kind: "string" } },
@@ -806,9 +863,9 @@ describe("a draft whose check can't run", () => {
   it("saves an edit whose Apps can't be read now, as given and not checked yet, and checks it at the next read", async () => {
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
-    const source = JSON.stringify({
+    const source = canonicalText({
       ...JSON.parse(definitionOf()),
-      permissions: {
+      bindings: {
         apps: {
           notes: {
             app: crypto.randomUUID(),
@@ -902,6 +959,69 @@ describe("a draft whose check can't run", () => {
       failing: [2, ["expression.type"]],
       read: [2, true],
     });
+  });
+});
+
+/**
+ * A builder's workflow with `live` published, and a draft an older Grasp
+ * wrote over it: at `revision`.
+ */
+const olderDraft = async (live: string) => {
+  const ada = await signedInApi(idp, "builder");
+  const by = await memberOf(env, ada.userId);
+  if (by === undefined) {
+    throw new Error("Expected Ada to be a member");
+  }
+  const { id } = await ada.api.workflowResources.create(`older-${unique()}`);
+  const version = await publishDefinition(env, by, id, live);
+  const { revision } = await ada.api.workflowResources.draft(id);
+  await ada.api.workflowResources.edit(id, {
+    revision,
+    source: olderDefinition,
+  });
+  return { ada, id, version, revision: revision + 1 };
+};
+
+// A draft an older Grasp wrote: JSON naming another format's `$schema`.
+// It reads as its live version's definition, or as the starter when that
+// is outdated too, saying which; a test run of its revision runs that
+// same definition. Nothing is written until the draft is. The agent's
+// read is agent-workflow-build.test.ts's.
+describe("a draft an older Grasp wrote", () => {
+  it("reads as its live version's definition, saying so, and a test run of its revision runs that", async () => {
+    const live = definitionOf({ status: "live" });
+    const { ada, id, version, revision } = await olderDraft(live);
+    const read = await ada.api.workflowResources.draft(id);
+    const { runId } = await ada.api.workflowResources.startCandidateRun(id, {
+      revision,
+      args: { who: "Ada" },
+      fixtures: {},
+    });
+    const ran = await env.DB.prepare(
+      "SELECT manifest FROM workflow_candidate_runs WHERE id = ?"
+    )
+      .bind(runId)
+      .first<{ manifest: string }>();
+    expect({
+      read: [read.revision, read.source, read.problems, read.outdated],
+      ran: z
+        .object({ definitionHash: z.string() })
+        .parse(JSON.parse(ran?.manifest ?? "{}")).definitionHash,
+    }).toStrictEqual({
+      read: [revision, live, [], "live"],
+      ran: version.definitionHash,
+    });
+  });
+
+  it("reads as the starter when its live version is outdated too, saying so", async () => {
+    const { ada, id, revision } = await olderDraft(definitionOf());
+    await storedBefore(id);
+    const read = await ada.api.workflowResources.draft(id);
+    expect([read.revision, read.source, read.outdated]).toStrictEqual([
+      revision,
+      starterDefinition,
+      "starter",
+    ]);
   });
 });
 

@@ -139,18 +139,17 @@ export default appTest(schema, {
 The workflows an App's tests start are declared as for any start (see [Workflows](/guides/workflows)): here the App binds a `review` workflow whose task `assess` asks the model bound as `ai`, and which then waits a day before it reminds anyone.
 
 ```ts grasp.config.ts
-import { defineApp, permission, v } from "@grasp-os/sdk";
+import { binding, defineApp, v } from "@grasp-os/sdk";
 
-export const permissions = {
-  review: permission.workflow("review", {
+export const bindings = {
+  review: binding.workflow("review", {
     args: v.object({ task: v.id("tasks") }),
     returns: v.object({ approved: v.boolean() }),
   }),
 };
 
 export default defineApp({
-  name: "Tasks",
-  permissions: { workflows: [permissions.review] },
+  bindings: { workflows: [bindings.review] },
 });
 ```
 

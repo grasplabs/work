@@ -77,15 +77,15 @@ const person = async (role: Role): Promise<Identity> => {
  * ends as (an expression), `args.who` by default.
  */
 interface Definition {
-  readonly permissions?: Record<string, unknown>;
+  readonly bindings?: Record<string, unknown>;
   readonly params?: Record<string, unknown>;
   readonly steps?: readonly unknown[];
   readonly status?: string;
 }
 
-/** `definition` as a grasp-workflow/2 document. */
+/** `definition` as a workflow/1 document. */
 const definitionOf = ({
-  permissions = {},
+  bindings = {},
   params = {},
   steps = [idleStep],
   status = "args.who",
@@ -96,7 +96,7 @@ const definitionOf = ({
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: { $expr: status } },
     params,
-    permissions,
+    bindings,
     steps,
   });
 
@@ -297,7 +297,7 @@ describe("test runs of a workflow's draft", () => {
       {
         kind: "connector",
         definition: {
-          permissions: { connections: { mail: { contract: keys.connector } } },
+          bindings: { connectors: { mail: { contract: keys.connector } } },
           steps: [send()],
           status: "send.messageId",
         },
@@ -308,7 +308,7 @@ describe("test runs of a workflow's draft", () => {
       {
         kind: "model",
         definition: {
-          permissions: { ai: { contract: keys.model } },
+          bindings: { model: { contract: keys.model } },
           steps: [greet],
           status: "greet.line",
         },
@@ -363,7 +363,7 @@ describe("test runs of a workflow's draft", () => {
     const { workflow, revision } = await drafted(
       ada,
       {
-        permissions: { connections: { mail: { contract: key } } },
+        bindings: { connectors: { mail: { contract: key } } },
         params: {
           greeting: {
             label: "Greeting",
@@ -453,7 +453,7 @@ describe("test runs of a workflow's draft", () => {
     const ada = await person("builder");
     const key = await contract(admin, "connector");
     const { workflow, revision } = await drafted(ada, {
-      permissions: { connections: { mail: { contract: key } } },
+      bindings: { connectors: { mail: { contract: key } } },
       steps: [send()],
       status: "send.messageId",
     });
@@ -606,7 +606,7 @@ describe("test runs of a workflow's draft", () => {
     const ada = await person("builder");
     const key = await contract(admin, "model");
     const { workflow, revision } = await drafted(ada, {
-      permissions: { ai: { contract: key } },
+      bindings: { model: { contract: key } },
       steps: [greet],
       status: "greet.line",
     });
@@ -1177,8 +1177,8 @@ describe("a draft's test run keeping and attaching run files", () => {
     const filing = await filingContract(admin);
     const files = await contract(admin, "files");
     const { workflow, revision } = await drafted(ada, {
-      permissions: {
-        connections: {
+      bindings: {
+        connectors: {
           reader: { contract: filing },
           mailer: { contract: filing },
         },

@@ -279,23 +279,23 @@ const everyDirectCall = (
     name: "by_name",
     fields: ["name"],
   }),
-  toolStep("addPermission", { app, permission: "people" }),
-  toolStep("addPermission", {
+  toolStep("addBinding", { app, binding: "people" }),
+  toolStep("addBinding", {
     app,
-    permission:
-      'permission.workflow("flow", { args: v.object({ who: v.string() }), returns: v.object({ status: v.string() }) })',
+    binding:
+      'binding.workflow("flow", { args: v.object({ who: v.string() }), returns: v.object({ status: v.string() }) })',
   }),
   toolStep("bindWorkflow", { app, alias: "flow", workflow: flow }),
   toolStep("moveField", { app, table: "palettes", field: "hue", to: 0 }),
   toolStep("renameFunction", {
     app,
-    function: "notes.titles",
-    name: "notes.allTitles",
+    from: "notes.titles",
+    to: "notes.allTitles",
   }),
   toolStep("removeIndex", { app, table: "palettes", name: "by_name" }),
   toolStep("removeField", { app, table: "palettes", field: "hue" }),
   toolStep("removeTable", { app, table: "palettes" }),
-  toolStep("removePermission", { app, alias: "people" }),
+  toolStep("removeBinding", { app, alias: "people" }),
   toolStep("changeDefinition", {
     app,
     changes: [{ op: "addTable", name: "marks" }],
@@ -343,8 +343,8 @@ describe("what the agent's capabilities answer", setUpTime, () => {
     await requestGranted(idp, builder, {
       subject: { type: "app", appId: ledger },
       object: { type: "platform" },
-      actions: ["statistics"],
-      binding: "STATS",
+      actions: ["brain"],
+      binding: "BRAIN",
     });
     await builder.api.apps.blueprints.mark(ledger, ledgerVersion);
     const shared = await appConnection([], mailWithSearch, {

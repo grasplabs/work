@@ -189,7 +189,7 @@ const keepingWorkflow = async (
           hold: { kind: "boolean" },
         },
       },
-      permissions: { brain: { docs: { contract: key } } },
+      bindings: { brain: { docs: { contract: key } } },
       state: { kept: { kind: "string" } },
       // What it found kept as it started, returned whole.
       returns: { kind: "object", fields: { found: { kind: "string" } } },
@@ -544,7 +544,7 @@ const keyedWorkflow = async (
         kind: "object",
         fields: { ask: { kind: "string" }, which: { kind: "string" } },
       },
-      permissions: { brain: { docs: { contract } } },
+      bindings: { brain: { docs: { contract } } },
       state: Object.fromEntries(keys.map((key) => [key, { kind: "string" }])),
       steps: [
         recalling.first,

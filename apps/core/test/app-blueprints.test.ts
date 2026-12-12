@@ -41,7 +41,6 @@ const personApi = async (role: Role): Promise<Person> =>
  */
 const notesCode = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: { text: "v.string().min(1).max(200)" },
@@ -134,11 +133,11 @@ const mailboxOf = async (owner: Person): Promise<string> => {
   return id;
 };
 
-/** A permission for `app` to read the platform's statistics, declarable. */
-const statisticsOf = (app: string): PermissionRequest => ({
+/** A permission for `app` to recall from the platform's Brain, declarable. */
+const brainOf = (app: string): PermissionRequest => ({
   subject: { type: "app", appId: app },
   object: { type: "platform" },
-  actions: ["statistics"],
+  actions: ["brain"],
   binding: "HANDBOOK",
 });
 
@@ -160,7 +159,7 @@ describe("blueprints", { timeout: 60_000 }, () => {
     ]);
     // Granted, and asked for: what the platform offers is declared, the
     // rest not.
-    await requestGranted(idp, owner, statisticsOf(source));
+    await requestGranted(idp, owner, brainOf(source));
     await requestGranted(idp, owner, {
       ...outlook(source, "MAIL"),
       object: { type: "connection", connectionId: mail.id },
@@ -200,7 +199,7 @@ describe("blueprints", { timeout: 60_000 }, () => {
       appId: created.app.id,
     });
 
-    const { subject: _subject, ...declared } = statisticsOf(source);
+    const { subject: _subject, ...declared } = brainOf(source);
     expect({
       declared: listed.find(({ app }) => app === source)?.permissions,
       asked: created.permissions.map(
@@ -297,7 +296,7 @@ describe("blueprints", { timeout: 60_000 }, () => {
       personApi("builder"),
     ]);
     const source = await notesApp(owner);
-    await owner.api.permissions.request(statisticsOf(source));
+    await owner.api.permissions.request(brainOf(source));
     await calledAs(
       await owner.api.whoami(),
       source,

@@ -185,7 +185,6 @@ export const failing = action({
 
 const appCode = testApp(
   {
-    name: "Notes",
     tables: {
       steps: {
         fields: { step: "v.string().min(1).max(100)" },
@@ -1305,7 +1304,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
     const { id: permission } = await builder.api.permissions.request({
       subject: { type: "app", appId: app },
       object: { type: "platform" },
-      actions: ["statistics"],
+      actions: ["brain"],
       binding: "LEDGER",
     });
     await admin.api.permissions.grant(permission, { version: 1 });
@@ -1344,7 +1343,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
     const request = {
       subject: { type: "app" as const, appId: app },
       object: { type: "platform" as const },
-      actions: ["statistics"],
+      actions: ["brain"],
       binding: "LEDGER",
     };
     await classifyAs(admin, app, "ordinary");
@@ -1438,7 +1437,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       ({ id: permission } = await builder.api.permissions.request({
         subject: { type: "app", appId: granted },
         object: { type: "platform" },
-        actions: ["statistics"],
+        actions: ["brain"],
         binding: "LEDGER",
       }));
       await admin.api.permissions.grant(permission, { version: 1 });
@@ -1548,7 +1547,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       permission = await requestGranted(idp, builder, {
         subject: { type: "app", appId: granted },
         object: { type: "platform" },
-        actions: ["statistics"],
+        actions: ["brain"],
         binding: "LEDGER",
       });
     });

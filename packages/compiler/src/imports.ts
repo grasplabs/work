@@ -695,7 +695,7 @@ export const sdkImports = [
 
 /**
  * The modules the code the host generates from a JSON workflow
- * (grasp-workflow/2, @grasp-os/workflow-schema) imports: the workflow SDK,
+ * (workflow/1, @grasp-os/workflow-schema) imports: the workflow SDK,
  * the helpers only generated code calls included, and nothing else, not
  * even the testing module beside it.
  */

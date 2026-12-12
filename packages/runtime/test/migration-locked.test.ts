@@ -18,7 +18,7 @@ describe("the runner", () => {
   test("refuses a batch whose randomness module code locked in place, running none of it", () => {
     let ran = 0;
     const app = registerApp({
-      config: defineApp({ name: "Notes" }),
+      config: defineApp({}),
       schema: defineSchema({
         notes: defineTable(fields).access({ read: "owner", write: "owner" }),
       }),

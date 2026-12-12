@@ -95,7 +95,7 @@ const notesTable = (): DataModel["tables"][number] => ({
 const notesModel = (): DataModel => ({
   tables: [notesTable()],
 
-  permissions: [],
+  bindings: [],
 });
 
 /** Core's answer for an operation: the model and plan after it, or a problem. */
@@ -455,7 +455,7 @@ describe("an App's data model, changed in its workspace", () => {
   });
 
   it("creates a table, and adds a field of each kind in line, each sent as the definition's own operation", async () => {
-    const empty: DataModel = { tables: [], permissions: [] };
+    const empty: DataModel = { tables: [], bindings: [] };
     const sent = await shown(empty, (operation, model) => {
       if (operation.op === "addTable") {
         return {

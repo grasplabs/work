@@ -85,7 +85,7 @@ const approvalOf = (contract: string, { from, timeout }: Asking): string =>
       by: { $expr: `${answered}.timedOut ? "" : ${answered}.by` },
       value: { $expr: `${answered}.timedOut ? null : ${answered}.payload` },
     },
-    permissions: { decisions: { approval: { contract } } },
+    bindings: { decisions: { approval: { contract } } },
     steps: [
       {
         id: "review",

@@ -24,7 +24,7 @@ import {
   unavailable,
 } from "./workflow-schema-runs.ts";
 
-// grasp-workflow/2's tries, catches and retries as their generated code
+// workflow/1's tries, catches and retries as their generated code
 // runs on the run host, one inside another: the innermost catch that
 // takes a failure has it, before any retry further out; a catch that
 // doesn't take it throws it on to the next; and an object's value left
@@ -120,7 +120,7 @@ const ranSteps = (tries: Tries) => {
   };
 };
 
-describe("a grasp-workflow/2 workflow's nested tries on the run host", () => {
+describe("a workflow/1 workflow's nested tries on the run host", () => {
   let failing: Sealed;
 
   beforeAll(async () => {

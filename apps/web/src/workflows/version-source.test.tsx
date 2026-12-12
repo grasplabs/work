@@ -42,7 +42,6 @@ const published = (version: number): WorkflowResourceVersion => ({
   version,
   contractVersion: `1.${version}.0`,
   label: `26.11.${version}`,
-  profile: "grasp-workflow/2",
   definitionHash: "definition",
   contractHash: "contract",
   manifestHash: "manifest",

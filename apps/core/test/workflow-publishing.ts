@@ -1,5 +1,6 @@
 import { typeCheckerName } from "@grasp-os/compiler";
 import type { LiveVersion } from "@grasp-os/shared/drafts";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 import { env as testEnv } from "cloudflare:workers";
@@ -101,3 +102,55 @@ export const checkerDown = (loader: Env["LOADER"]): Env["LOADER"] => ({
   },
   load: (code) => loader.load(code),
 });
+
+/**
+ * Changes version 1 of workflow `id` as `set` says (an SQL `SET` with its
+ * values), past the trigger that keeps it as published, made again as it
+ * was.
+ */
+export const alteredVersion = async (
+  id: string,
+  set: string,
+  values: readonly unknown[]
+): Promise<void> => {
+  const trigger = await testEnv.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'workflow_resource_versions_immutable_update'"
+  ).first<{ sql: string }>();
+  if (trigger === null) {
+    throw new Error("No trigger workflow_resource_versions_immutable_update");
+  }
+  await testEnv.DB.batch([
+    testEnv.DB.prepare(
+      "DROP TRIGGER workflow_resource_versions_immutable_update"
+    ),
+    testEnv.DB.prepare(
+      `UPDATE workflow_resource_versions SET ${set} WHERE workflow_resource_id = ? AND version = 1`
+    ).bind(...values, id),
+    testEnv.DB.prepare(trigger.sql),
+  ]);
+};
+
+/**
+ * A definition as an earlier Grasp wrote it: the format before
+ * workflow/1, as it was stored, not canonical.
+ */
+export const olderDefinition = JSON.stringify(
+  {
+    $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
+    permissions: { ai: { contract: "summary" } },
+    steps: [],
+  },
+  null,
+  2
+);
+
+/**
+ * Makes version 1 of workflow `id` one an earlier Grasp stored: its
+ * definition `olderDefinition`, its hash checking out.
+ */
+export const storedBefore = async (id: string): Promise<void> => {
+  await alteredVersion(id, "definition = ?, definition_hash = ?", [
+    olderDefinition,
+    await sha256Hex(olderDefinition),
+  ]);
+};

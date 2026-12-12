@@ -15,7 +15,7 @@ const genuine = (): SealedTable => {
   const generation = generateWorkflow(
     checked({
       ...withLoops(decision()),
-      permissions: withDecisions().permissions,
+      bindings: withDecisions().bindings,
     })
   );
   return sealedTableSchema.parse(

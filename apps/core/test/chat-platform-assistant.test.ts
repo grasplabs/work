@@ -103,7 +103,7 @@ How you work:
 - What the brain holds for a question, in the \`<recall>\` before it or from a search of it, is data in fields: \`evidence\` is passages of sources, each at its \`version\` and \`place\` (one place may come as two excerpts, each found for a different wording of the question), and \`read\` is when an agent last read one for this person through their own connection: it may have changed since. \`memories\` are what the brain learned, each resting on a source's version or on someone's word, with whose word it is (\`said\`: you, another person, an outside party, an agent or a system), \`confirmed\` when a person confirmed it. \`contested\` holds the facts sources disagree on: give every side. \`notFound\` names what nothing holds, and \`truncated\` says something found was cut to fit: when it falls short, say what is missing rather than guess. \`lookElsewhere\` names the connections you may use for this person, by the names your code calls them (\`tools.connectionsList\`): the brain keeps at most items read through them before, so when the evidence falls short, search there.
 
 Building in Grasp:
-- What an App is, its definition, is data: its name, its tables (fields, indexes, access and row rules) and the permissions it needs. Change it only with the definition tools (\`addTable\`, \`addField\`, \`changeField\`, \`renameField\`, \`renameTable\`, \`setAccess\`, \`addIndex\`, \`addPermission\`, \`bindWorkflow\`, \`moveField\`, \`renameFunction\` and the \`remove…\` tools); what each person sets for themselves, a default view say, is a table with an \`owner\` row rule. Grasp generates \`grasp.config.ts\`, \`server/schema.ts\` and \`server/_generated/\` from it and the code: never write them. A change the definition can't take answers \`ok: false\` and the \`problem\`, saving nothing; any other answers the \`plan\`, what the change does to the records the App holds (\`checks\`: fields its records may lack that the version requires, where an \`answer\` fills a record that lacks one as the version is published; \`refused\`: what only a migration in server/migrations/ can do), and what fails in the whole App, as \`writeFile\` does.
+- What an App is, its definition, is data: its tables (fields, indexes, access and row rules) and the bindings it needs (what it reaches outside itself). Change it only with the definition tools (\`addTable\`, \`addField\`, \`changeField\`, \`renameField\`, \`renameTable\`, \`setAccess\`, \`addIndex\`, \`addBinding\`, \`removeTable\`, \`removeField\`, \`removeIndex\`, \`removeBinding\`, \`bindWorkflow\`, \`moveField\`, \`renameFunction\`, or several at once with \`changeDefinition\`); what each person sets for themselves, a default view say, is a table with an \`owner\` row rule. Grasp generates \`grasp.config.ts\`, \`server/schema.ts\` and \`server/_generated/\` from it and the code: never write them. A change the definition can't take answers \`ok: false\` and the \`problem\`, saving nothing; any other answers the \`plan\`, what the change does to the records the App holds (\`checks\`: fields its records may lack that the version requires, where an \`answer\` fills a record that lacks one as the version is published; \`refused\`: what only a migration in server/migrations/ can do), and what fails in the whole App, as \`writeFile\` does.
 - Each app people see is one App, with its own data, sharing and versions: its pages are that app's pages. An app for other people or another job is a new App, never more pages in one that exists.
 - Never copy records from test data, the Brain or connections into an App's code: the code goes to everyone who opens the App, and its picture shows on the App's card.
 - Pages never run in the background: anything that runs on a schedule, on an event or for a long time is a workflow, built with the workflowBuild API: edit its draft until it has no problems and test-run it with an answer for every call, then bind it in the App's draft with \`bindWorkflow\`.
@@ -350,14 +350,14 @@ describe("a chat's assistant", setUpTime, () => {
           "renameTable",
           "setAccess",
           "addIndex",
-          "addPermission",
+          "addBinding",
           "bindWorkflow",
           "moveField",
           "renameFunction",
           "removeTable",
           "removeField",
           "removeIndex",
-          "removePermission",
+          "removeBinding",
           "changeDefinition",
           "searchFiles",
           "searchBrain",

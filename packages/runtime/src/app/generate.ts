@@ -31,7 +31,7 @@ import {
 //   copy: a draft's check and a seal generate it again from the manifest
 //   inspection read (core's draft-references.ts, app-releases.ts).
 //   - `server.ts` (`@server/_generated/server`): the server constructors
-//     and `doc`, specialized to the App's schema and permissions. Its code
+//     and `doc`, specialized to the App's schema and bindings. Its code
 //     is the same for every App (`serverModule(schema, config)`); the
 //     specialization is in its types, which come from `server/schema.ts`
 //     and `grasp.config.ts`.
@@ -41,8 +41,8 @@ import {
 //   - `internal.ts` (`@server/_generated/internal`): the `internal` tree,
 //     for the App's own server code only.
 //   - `api.ts` (`@server/_generated/api`): the public `api`, `workflows`
-//     and the permissions its pages use (`permissions.files`,
-//     `permissions.links`). What a browser gets: data, with no handler,
+//     and the bindings its pages use (`bindings.files`,
+//     `bindings.links`). What a browser gets: data, with no handler,
 //     schema or server code in it.
 //
 //   `api` and `internal` hold each function's name alone (`{ name }`),
@@ -62,7 +62,7 @@ import {
 //   alias of a builder, a wrapper) has no reference, and a seal refuses
 //   it (core's app-releases.ts). `workflows` holds each workflow's
 //   names, typed as the App's definition declares it
-//   (`permission.workflow` in `grasp.config.ts`): printed from the
+//   (`binding.workflow` in `grasp.config.ts`): printed from the
 //   declaration, since a run's, history's and inbox's types are built
 //   from its schemas (workflow-functions.ts), which a type-level copy
 //   would repeat.
@@ -83,13 +83,13 @@ import {
 /**
  * `server/_generated/`, by path (`generatedPaths`): from the functions
  * the App's server modules declare (`functions`, read from their syntax)
- * and what its manifest declares (`declared`): its permissions (its
+ * and what its manifest declares (`declared`): its bindings (its
  * workflows, files and links) and its functions' descriptors, which
  * type their references; nothing else.
  */
 export const generateServerModules = (
   functions: ServerFunctions,
-  declared: Pick<AppManifest, "permissions" | "functions">
+  declared: Pick<AppManifest, "bindings" | "functions">
 ): Record<string, string> => ({
   [generatedPaths.server]: serverModuleSource,
   [generatedPaths.dataModel]: dataModelSource,

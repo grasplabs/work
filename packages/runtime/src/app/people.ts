@@ -13,7 +13,7 @@ import type { FunctionReference } from "./function-references.ts";
 // decision that matters is the server's.
 //
 // The directory is read-only and bounded, and only an App that declares it
-// (`app({ permissions: { people: true } })`) reads it: a member finds people by ID, by name
+// (`defineApp({ bindings: { people: true } })`) reads it: a member finds people by ID, by name
 // or email, or by team, at most `peopleLimits.pageMax` a read, and each
 // person comes with their name, email and teams, nothing else. A guest
 // (someone outside the company an App was shared with) is told who they
@@ -177,7 +177,7 @@ export interface PageOptions {
 
 /**
  * The organization's people, read-only, for the members of an App that
- * declares it (`app({ permissions: { people: true } })`; `permission.denied` otherwise),
+ * declares it (`defineApp({ bindings: { people: true } })`; `permission.denied` otherwise),
  * never for a guest (`permission.denied`). Each read answers at most
  * 100.
  */

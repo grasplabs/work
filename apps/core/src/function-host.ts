@@ -1,16 +1,16 @@
 import { AppError } from "@grasp-os/runtime/app";
 import type {
-  AnyPermission,
+  AnyBinding,
   JsonValue,
-  PermissionKind,
+  ActionBindingKind,
   ValueSchema,
 } from "@grasp-os/runtime/app";
 import {
-  actionPermission,
+  actionBinding,
   appErrorDetailsOf,
-  declaredPermission,
-  declaredPermissions,
-  defaultPermission,
+  declaredBinding,
+  declaredBindings,
+  defaultBinding,
   descriptorFromText,
   schemaFromDescriptor,
   schemaHash,
@@ -148,7 +148,7 @@ import type { WorkflowEventSends } from "./workflow-event-sends.ts";
 //   sealed in its manifest, are the one list, as in Convex, where every
 //   function of an app may use what the app may. A resource request names
 //   an alias the App declares as a permission an action reaches
-//   (`actionPermission`), a start or sent event a workflow it declares,
+//   (`actionBinding`), a start or sent event a workflow it declares,
 //   a nested call a function it registers, internal ones included
 //   (`permission.not_allowed`, `function.not_found` otherwise), each then
 //   bound and granted by an admin. No function narrows what the App holds:
@@ -573,7 +573,7 @@ const sealedName = (
 
 /** Whether the App declares a workflow under `alias`. */
 const declaresWorkflow = (run: Run, alias: unknown): boolean =>
-  declaredPermission(run.app.manifest, alias, "workflows") !== undefined;
+  declaredBinding(run.app.manifest, alias, "workflows") !== undefined;
 
 /**
  * The use App code asked for under `alias`, refused as one the function's
@@ -583,7 +583,7 @@ const declaresWorkflow = (run: Run, alias: unknown): boolean =>
  */
 const undeclaredUse = (run: Run, alias: unknown): RefusedUse["use"] => ({
   kind: declaresWorkflow(run, alias) ? "workflow" : "permission",
-  name: sealedName(run.app.manifest.permissions, alias),
+  name: sealedName(run.app.manifest.bindings, alias),
 });
 
 /**
@@ -716,8 +716,6 @@ interface Compiled {
   readonly tables: ReadonlyMap<string, CheckedTable>;
   /** Each declared workflow's args, by alias (`workflowStart`). */
   readonly workflowArgs: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
-  /** Each declared platform function's return, by path (`returnsDeclared`). */
-  readonly graspReturns: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
 }
 
 const compiledApps = new WeakMap<AppManifest, Compiled>();
@@ -788,18 +786,10 @@ const compiledOf = (manifest: AppManifest): Compiled => {
     streams,
     tables,
     workflowArgs: new Map(
-      declaredPermissions(manifest, "workflows").map((declaration) => [
+      declaredBindings(manifest, "workflows").map((declaration) => [
         declaration.alias,
         schemaOfDescriptor(declaration.args),
       ])
-    ),
-    graspReturns: new Map(
-      declaredPermissions(manifest, "grasp").flatMap((declaration) =>
-        Object.entries(declaration.functions).map(([path, shape]) => [
-          path,
-          schemaOfDescriptor(shape.returns),
-        ])
-      )
     ),
   };
   compiledApps.set(manifest, compiled);
@@ -1800,7 +1790,7 @@ export interface ResourceContext {
  * hands App code a key, token or unrestricted fetch.
  */
 export interface BoundResource {
-  readonly kind: PermissionKind;
+  readonly kind: ActionBindingKind;
   /** The contract a connection's binding serves; null otherwise. */
   readonly contract: string | null;
   readonly call: (
@@ -1815,10 +1805,10 @@ export interface BoundResource {
  * grants: the bound resource, or undefined when there is no approved
  * binding. A declaration alone grants nothing. `byDefault`: the Brain's
  * reads an App that declares no `brain` permission reaches with no
- * binding (`defaultPermission`, GRA-2218), never anything it declares.
+ * binding (`defaultBinding`, GRA-2218), never anything it declares.
  */
 export type ResourceBindings = (
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   byDefault: boolean
 ) => Promise<BoundResource | undefined>;
 
@@ -1861,7 +1851,7 @@ const isNamedCall = (
  * get the same answer to the same request.
  */
 const allowsBrain = (
-  declaration: Extract<AnyPermission, { "~permission": "brain" }>,
+  declaration: Extract<AnyBinding, { "~binding": "brain" }>,
   method: unknown,
   args: readonly Json[]
 ): boolean =>
@@ -1896,28 +1886,22 @@ const isAiRequest = (args: readonly Json[]): boolean => {
 /**
  * The request `method` with `args` makes of `declaration`, if the
  * declaration allows it: a connection one of its declared actions with an
- * object of arguments, the Brain one of its declared operations, AI a
- * prompt, the platform (`grasp`) one of its declared functions.
- * `permission.not_allowed` otherwise.
+ * object of arguments, the Brain one of its declared operations, the
+ * model a prompt. `permission.not_allowed` otherwise.
  */
 const allowedRequest = (
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   method: unknown,
   args: readonly Json[]
 ): void => {
   let allowed: boolean;
-  if (declaration["~permission"] === "connections") {
+  if (declaration["~binding"] === "connectors") {
     const { actions } = declaration;
     allowed = isNamedCall(method, args, (name) => actions.includes(name));
-  } else if (declaration["~permission"] === "brain") {
+  } else if (declaration["~binding"] === "brain") {
     allowed = allowsBrain(declaration, method, args);
-  } else if (declaration["~permission"] === "ai") {
-    allowed = method === "generate" && isAiRequest(args);
   } else {
-    const { functions } = declaration;
-    allowed = isNamedCall(method, args, (path) =>
-      Object.hasOwn(functions, path)
-    );
+    allowed = method === "generate" && isAiRequest(args);
   }
   if (!allowed) {
     throw notAllowed();
@@ -1938,22 +1922,6 @@ const isNormalized = (
   );
 };
 
-/**
- * Whether `result` is the return the declared operation or function `args`
- * names declares (`returns`, prebuilt), already normalized, as the store's
- * or the platform's own contract answered it (`allowedRequest` found the
- * path).
- */
-const returnsDeclared = (
-  returns: ReadonlyMap<string, ValueSchema<unknown, unknown>>,
-  args: readonly Json[],
-  result: Json
-): boolean => {
-  const [path] = args;
-  const schema = typeof path === "string" ? returns.get(path) : undefined;
-  return schema !== undefined && isNormalized(schema, result);
-};
-
 /** What each of the Brain's operations answers code. */
 const brainResults: Readonly<Record<string, z.ZodType>> = {
   recall: brainPackSchema,
@@ -1966,33 +1934,29 @@ const brainResults: Readonly<Record<string, z.ZodType>> = {
 };
 
 /**
- * What a permission answered, if its contract allows it: AI's text, or the
- * value the request asked for; the Brain's hits or document; the
- * platform's function's return, as it declares it. A
+ * What a binding answered, if its contract allows it: the model's text,
+ * or the value the request asked for; the Brain's hits or document. A
  * connection's answer is checked as JSON here; its action's own descriptor
  * comes with generated connector contracts.
  */
 const checkedResourceResult = (
-  compiled: Compiled,
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   method: string,
   args: readonly Json[],
   result: Json
 ): Json => {
   let valid: boolean;
-  if (declaration["~permission"] === "ai") {
+  if (declaration["~binding"] === "model") {
     // The output App code asked for, read for this request.
     const [, output] = args;
     valid =
       output === undefined
         ? typeof result === "string"
         : isNormalized(schemaOfDescriptor(output), result);
-  } else if (declaration["~permission"] === "brain") {
+  } else if (declaration["~binding"] === "brain") {
     valid =
       Object.hasOwn(brainResults, method) &&
       brainResults[method]?.safeParse(result).success === true;
-  } else if (declaration["~permission"] === "grasp") {
-    valid = returnsDeclared(compiled.graspReturns, args, result);
   } else {
     valid = true;
   }
@@ -2194,15 +2158,13 @@ const resourceCall = async (
   // it: never a workflow, a pages' permission or `people`; or, declaring
   // none under the Brain's alias, the Brain's reads (GRA-2218).
   const declared =
-    fn.kind === "action"
-      ? actionPermission(run.app.manifest, alias)
-      : undefined;
+    fn.kind === "action" ? actionBinding(run.app.manifest, alias) : undefined;
   const byDefault =
     fn.kind === "action" && declared === undefined
-      ? defaultPermission(run.app.manifest.permissions, alias)
+      ? defaultBinding(run.app.manifest.bindings, alias)
       : undefined;
   const declaration = declared ?? byDefault;
-  const resourceName = sealedName(run.app.manifest.permissions, alias);
+  const resourceName = sealedName(run.app.manifest.bindings, alias);
   if (declaration === undefined) {
     throw refusingUse(functionErrors.create("permission.not_allowed"), {
       use: undeclaredUse(run, alias),
@@ -2244,10 +2206,10 @@ const resourceCall = async (
       await run.invocation.resources?.(declaration, byDefault !== undefined)
   );
   const contract =
-    declaration["~permission"] === "connections" ? declaration.contract : null;
+    declaration["~binding"] === "connectors" ? declaration.contract : null;
   if (
     bound === undefined ||
-    bound.kind !== declaration["~permission"] ||
+    bound.kind !== declaration["~binding"] ||
     bound.contract !== contract
   ) {
     throw functionErrors.create("permission.unavailable");
@@ -2268,7 +2230,7 @@ const resourceCall = async (
   if (result === undefined || bytesOf(result) > resourceResultMaxBytes) {
     throw functionErrors.create("contract.invalid_permission_result");
   }
-  return checkedResourceResult(run.compiled, declaration, method, args, result);
+  return checkedResourceResult(declaration, method, args, result);
 };
 
 /**
@@ -2289,11 +2251,11 @@ const workflowStart = (
   const declaration =
     fn.kind === "query"
       ? undefined
-      : declaredPermission(run.app.manifest, alias, "workflows");
+      : declaredBinding(run.app.manifest, alias, "workflows");
   const args = jsonOf(request.args);
   const workflowName =
     declaration === undefined
-      ? sealedName(run.app.manifest.permissions, alias)
+      ? sealedName(run.app.manifest.bindings, alias)
       : declaration.alias;
   if (declaration === undefined) {
     throw refusingUse(functionErrors.create("permission.not_allowed"), {
@@ -2499,9 +2461,9 @@ const workflowEventSend = (
   const args = jsonOf(request.args);
   const declared =
     fn.kind === "mutation"
-      ? declaredPermission(run.app.manifest, request.alias, "workflows")
+      ? declaredBinding(run.app.manifest, request.alias, "workflows")
       : undefined;
-  const workflowName = sealedName(run.app.manifest.permissions, request.alias);
+  const workflowName = sealedName(run.app.manifest.bindings, request.alias);
   if (declared === undefined) {
     // Named by what the alias is in the App: a connection's is no workflow.
     throw refusingUse(functionErrors.create("permission.not_allowed"), {
@@ -3542,7 +3504,7 @@ const resourcesDeclaring = (
   manifest: AppManifest,
   use: "attach" | "read"
 ): string[] =>
-  declaredPermissions(manifest, "files").flatMap((resource) =>
+  declaredBindings(manifest, "files").flatMap((resource) =>
     resource.operations.includes(use) ? [resource.alias] : []
   );
 

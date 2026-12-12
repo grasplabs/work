@@ -162,7 +162,7 @@ const objectNames = {
   connection: msg`A connection`,
   workflow: msg`A workflow`,
   app: msg`Another App`,
-  platform: msg`Grasp itself`,
+  platform: msg`The Brain`,
 } as const satisfies Record<Permission["object"]["type"], unknown>;
 
 /** What a permission lets the App do, in a line: what, as which name, which actions. */

@@ -14,7 +14,7 @@ import {
   valueTypes,
 } from "./codegen-render.ts";
 import { workflowsExport } from "./codegen-workflows.ts";
-import { declaredPermissions } from "./manifest-permissions.ts";
+import { declaredBindings } from "./manifest-bindings.ts";
 import { pageFunctionsOf, pageWorkflowsOf } from "./page-functions.ts";
 import type { Declared } from "./server-modules.ts";
 import { workflowFunctions } from "./workflow-functions.ts";
@@ -142,7 +142,7 @@ export const pageFunctionsText = (
 /** `@server/_generated/api`: the public api and everything else a browser may hold. */
 export const referencesText = (
   functions: ServerFunctions,
-  app: Pick<AppManifest, "permissions" | "functions">,
+  app: Pick<AppManifest, "bindings" | "functions">,
   workflows: readonly BoundWorkflow[]
 ): string => {
   const parts: string[] = [
@@ -151,26 +151,24 @@ export const referencesText = (
   ];
 
   const referenced = [
-    ...declaredPermissions(app, "files"),
-    ...declaredPermissions(app, "links"),
+    ...declaredBindings(app, "files"),
+    ...declaredBindings(app, "links"),
   ].toSorted((a, b) => (a.alias < b.alias ? -1 : 1));
   const referencedTypes = referenced.map((declared) => {
     const literals = (
-      declared["~permission"] === "files"
-        ? declared.operations
-        : declared.origins
+      declared["~binding"] === "files" ? declared.operations : declared.origins
     )
       .map((item) => JSON.stringify(item))
       .join(", ");
     const type =
-      declared["~permission"] === "files"
+      declared["~binding"] === "files"
         ? `FilesReference<${JSON.stringify(declared.alias)}, readonly [${literals}]>`
         : `LinksReference<${JSON.stringify(declared.alias)}, readonly [${literals}]>`;
     return `  readonly ${key(declared.alias)}: ${type};`;
   });
   const referencedValues = referenced.map((declared) => {
     const data =
-      declared["~permission"] === "files"
+      declared["~binding"] === "files"
         ? {
             kind: "files",
             alias: declared.alias,
@@ -181,8 +179,8 @@ export const referencesText = (
   });
   parts.push(
     referenced.length === 0
-      ? "export const permissions: Readonly<Record<never, never>> = frozen({});\n"
-      : `export const permissions: {\n${referencedTypes.join("\n")}\n} = frozen({\n${referencedValues.join("\n")}\n});\n`
+      ? "export const bindings: Readonly<Record<never, never>> = frozen({});\n"
+      : `export const bindings: {\n${referencedTypes.join("\n")}\n} = frozen({\n${referencedValues.join("\n")}\n});\n`
   );
 
   const body = parts.join("\n");

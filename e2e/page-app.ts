@@ -233,7 +233,6 @@ export const Route = createFileRoute("/")({ component: Notes });
 export const pageAppFiles = (attacker: string): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { note: "v.string().min(1).max(200)" },

@@ -75,7 +75,7 @@ const idp = mockIdp();
 guardNetwork();
 
 const files = testApp(
-  { name: "Own address", tables: {} },
+  { tables: {} },
   {
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 

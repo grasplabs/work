@@ -69,10 +69,14 @@ export const checkedSearchFields = (
   state: TableState,
   keys: unknown
 ): readonly string[] => {
-  if (!Array.isArray(keys) || keys.length === 0) {
+  if (
+    !Array.isArray(keys) ||
+    keys.length === 0 ||
+    keys.length > schemaLimits.fieldsPerSearchIndex
+  ) {
     return refuse(
       "schema.invalid_index",
-      "A search index covers one or more text fields."
+      `A search index covers 1 to ${schemaLimits.fieldsPerSearchIndex} text fields.`
     );
   }
   const fields: string[] = [];

@@ -25,7 +25,7 @@ import type {
   TableNames,
 } from "./notes/.grasp/dataModel.ts";
 import type { workflows } from "./notes/server/_generated/api.ts";
-import { api, permissions } from "./notes/server/_generated/api.ts";
+import { api, bindings } from "./notes/server/_generated/api.ts";
 import type { Doc as ServerDoc } from "./notes/server/_generated/dataModel.ts";
 import { internal } from "./notes/server/_generated/internal.ts";
 import type {
@@ -194,15 +194,15 @@ void query(internal.notes.count, {});
 // The api has no internal function.
 expectTypeOf(api.notes).not.toHaveProperty("count");
 
-// The literal permissions.
-expectTypeOf(permissions.files.operations).toEqualTypeOf<
+// The literal bindings.
+expectTypeOf(bindings.files.operations).toEqualTypeOf<
   readonly ["upload", "read", "attach"]
 >();
-expectTypeOf(permissions.links.origins).toEqualTypeOf<
+expectTypeOf(bindings.links.origins).toEqualTypeOf<
   readonly ["https://help.example.com"]
 >();
-// A permission the App doesn't declare.
-expectTypeOf(permissions).not.toHaveProperty("mail");
+// A binding the App doesn't declare.
+expectTypeOf(bindings).not.toHaveProperty("mail");
 
 // The workflows the App binds, and nothing else (workflow-references.test-d.ts).
 expectTypeOf<keyof typeof workflows>().toEqualTypeOf<

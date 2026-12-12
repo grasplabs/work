@@ -285,9 +285,8 @@ const notesTables = {
 /** The Notes App with `tables` in place of its own: a schema of its own. */
 const notesWith = (tables: AppSpec["tables"]) =>
   testApp({
-    name: "Notes",
     tables,
-    permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+    bindings: ["binding.model({ maxOutputTokens: 100 })"],
   });
 
 /** The Notes App's tables, with `count` tables more. */
@@ -332,7 +331,7 @@ const renamedTitle = (): TestApp => {
 /** The Notes App without a table, its code reading none. */
 const withoutTables = (): TestApp =>
   testApp(
-    { name: "Notes", permissions: ["permission.ai({ maxOutputTokens: 100 })"] },
+    { bindings: ["binding.model({ maxOutputTokens: 100 })"] },
     {
       "server/notes.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";

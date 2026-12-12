@@ -56,13 +56,15 @@ export const ownFiles = <Content>(
 /**
  * The format of `contracts.json`: 7 since it seals the workflow each
  * workflow binding names, no longer a version it pinned, the App's
- * declaration being the workflow's contract. It names no release. A
+ * declaration being the workflow's contract; 8 since it names bindings
+ * by `~binding`, the model's kind `model` and connectors' `connectors`.
+ * It names no release. A
  * release whose contracts are of another format doesn't load: the
  * release format (`releaseFormatVersion`) changes with this one, so its
  * manifest is refused as of another format (`version.outdated`)
  * before its contracts are read, and a new version replaces it.
  */
-export const contractsFormatVersion = 7;
+export const contractsFormatVersion = 8;
 
 /**
  * The fingerprint of `fn`'s exact contract: the SHA-256, in hex, of

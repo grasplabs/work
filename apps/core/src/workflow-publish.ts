@@ -239,13 +239,10 @@ const activate = async (
  */
 export const workflowSteps: PublishSteps = {
   check: async (env, by, id, { draft }) => {
-    const problems = await definitionProblems(
-      env,
-      by,
-      await workflowDraftDefinition(env, id, draft),
-      id,
-      { requireSteps: true }
-    );
+    const { source } = await workflowDraftDefinition(env, id, draft);
+    const problems = await definitionProblems(env, by, source, id, {
+      requireSteps: true,
+    });
     return {
       passed: problems.length === 0,
       problems: problems.map(({ pointer, message }) => ({
@@ -257,11 +254,12 @@ export const workflowSteps: PublishSteps = {
   },
   build: async (env, by, id, { draft }) => {
     const workflow = await requireWorkflowRole(env, by, id, "builder");
+    const { source } = await workflowDraftDefinition(env, id, draft);
     const built = await buildWorkflowVersion(
       env,
       by,
       workflow,
-      await workflowDraftDefinition(env, id, draft),
+      source,
       // Before it is stored: a version no App bound to the workflow could
       // follow would never go live, and a version is never deleted.
       async ({ bindings, listens }) => {

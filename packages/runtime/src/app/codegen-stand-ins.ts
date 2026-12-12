@@ -66,7 +66,7 @@ export const symbolicModules = (): Record<string, string> => {
 `;
   return {
     [generatedPaths.internal]: `${standInImport}${prelude}${standInTree}\nexport const internal = ${symbolicTree} as unknown as StandIn;\n`,
-    [generatedPaths.api]: `${standInImport}${prelude}${standInTree}\nexport const api = ${symbolicTree} as unknown as StandIn;\nexport const workflows: any = Object.freeze({});\nexport const permissions: any = Object.freeze({});\n`,
+    [generatedPaths.api]: `${standInImport}${prelude}${standInTree}\nexport const api = ${symbolicTree} as unknown as StandIn;\nexport const workflows: any = Object.freeze({});\nexport const bindings: any = Object.freeze({});\n`,
     // No function to describe: a page built on stand-ins makes no form of
     // one, and is never passed.
     [generatedPaths.functions]: `${banner}export const ${pageFunctionsExport} = {};\n`,

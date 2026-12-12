@@ -17,8 +17,8 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   pageOf,
 }) => {
   const { admin, builder } = peopleIn("activity");
+  // Two Apps ask to read the Brain: each row names one request.
   const appName = `Board pack ${crypto.randomUUID()}`;
-  // Another App asks to read the Brain: each row names one request.
   const brainApp = `Board notes ${crypto.randomUUID()}`;
   const { core, api } = apiOf(builder);
   let approved: string;
@@ -30,8 +30,8 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     ({ id: approved } = await api.permissions.request({
       subject: { type: "app", appId },
       object: { type: "platform" },
-      actions: ["statistics"],
-      binding: "BOARD_PACK",
+      actions: ["brain"],
+      binding: "BRAIN",
     }));
     const { id: brainAppId } = await api.apps.create({
       name: brainApp,
@@ -52,14 +52,14 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   const reading = await toItem(
     page,
     new RegExp(`^${appName}$`, "u"),
-    new RegExp(`^Grant ${appName}: statistics on Platform statistics\\.`, "u")
+    new RegExp(`^Grant ${appName}: brain on Company Brain, read only\\.`, "u")
   );
   await reading.getByRole("button", { name: "Details" }).click();
   await expect(reading).toContainText("Version to review: None live");
   await reading.getByRole("button", { name: "Grant it" }).click();
   await expect(
     saidOf(page).filter({
-      hasText: `Approved: Grant ${appName}: statistics on Platform statistics.`,
+      hasText: `Approved: Grant ${appName}: brain on Company Brain, read only.`,
     })
   ).toHaveCount(1);
   await expect(reading).toHaveCount(0);

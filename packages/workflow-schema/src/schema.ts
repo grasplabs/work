@@ -42,10 +42,10 @@ import {
 } from "./format.ts";
 import type { BrainAction, FilesAction, Value } from "./format.ts";
 
-// grasp-workflow/2's shape, as Zod schemas: what a document is checked
+// workflow/1's shape, as Zod schemas: what a document is checked
 // against (check.ts) before anything else, and what its types are
 // inferred from (format.ts). What a schema can't say (IDs unique,
-// references to steps that ran, a permission of the step's kind) check.ts
+// references to steps that ran, a binding of the step's kind) check.ts
 // adds after it.
 //
 // Each rule says where it is declared what refusing it means: its
@@ -137,10 +137,9 @@ const keyed = <Key extends z.ZodType<string>, Item extends z.ZodType>(
   value: Item
 ) =>
   z
-    .unknown()
-    .superRefine((input, context) => {
+    .transform((input: unknown, context) => {
       if (!isPlainObject(input) || !Object.hasOwn(input, "__proto__")) {
-        return;
+        return input;
       }
       const checkedKey = key.safeParse("__proto__", { reportInput: true });
       const checked = checkedKey.success
@@ -148,9 +147,11 @@ const keyed = <Key extends z.ZodType<string>, Item extends z.ZodType>(
             reportInput: true,
           })
         : checkedKey;
-      for (const issue of checked.error?.issues ?? []) {
+      const issues = checked.error?.issues ?? [];
+      for (const issue of issues) {
         context.addIssue({ ...issue, path: ["__proto__", ...issue.path] });
       }
+      return issues.length > 0 ? z.NEVER : input;
     })
     .pipe(z.record(key, value));
 
@@ -175,12 +176,12 @@ const errorCode = text({ max: appErrorCodeMaxLength }).refine(
 /** A label, renamed freely. */
 const title = text({ min: 1, max: formatLimits.titleLength });
 
-/** A permission's alias, as a step names it. */
+/** A binding's alias, as a step names it. */
 const alias = z.string().refine(
   matching(resourceAliasPattern.source),
   refusing({
     code: "workflow.invalid_alias",
-    message: "Not a permission's alias.",
+    message: "Not a binding's alias.",
     remedy: "Start with a letter, then letters, digits and `_` only.",
   })
 );
@@ -214,7 +215,7 @@ const duration = z.string().refine(
 );
 
 /**
- * A type a run's inbox takes; whether the permission's contract admits it
+ * A type a run's inbox takes; whether the binding's contract admits it
  * is publication's to check.
  */
 const eventType = text({ max: sealedBuildLimits.eventTypeLength }).refine(
@@ -223,7 +224,7 @@ const eventType = text({ max: sealedBuildLimits.eventTypeLength }).refine(
     code: "workflow.invalid_event_type",
     message: "Not an event type.",
     remedy:
-      "Name a type the permission's contract admits, on one line, with no space before or after it, e.g. `invoice.approved`.",
+      "Name a type the binding's contract admits, on one line, with no space before or after it, e.g. `invoice.approved`.",
   })
 );
 
@@ -257,25 +258,31 @@ const value: z.ZodType<Value> = z.lazy(() =>
     // Check key count and `$expr` on the unstripped input before `keyed`
     // (`z.record`) drops any own `__proto__` key.
     z
-      .unknown()
-      .superRefine((input, context) => {
+      .transform((input: unknown, context) => {
         if (!isPlainObject(input)) {
-          return;
+          return input;
         }
+        let failed = false;
         if (Object.keys(input).length > sealedBuildLimits.templateItems) {
+          failed = true;
           context.addIssue({
             code: "custom",
             ...entriesAtMost(sealedBuildLimits.templateItems),
           });
         }
         if (Object.hasOwn(input, "$expr")) {
-          for (const issue of expression.safeParse(input, { reportInput: true })
-            .error?.issues ?? []) {
+          const issues =
+            expression.safeParse(input, { reportInput: true }).error?.issues ??
+            [];
+          for (const issue of issues) {
+            failed = true;
             context.addIssue({ ...issue });
           }
         }
+        return failed ? z.NEVER : input;
       })
-      .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value)),
+      .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value))
+      .nonoptional(),
   ])
 );
 
@@ -292,8 +299,8 @@ const descriptor = compactDescriptorZod;
 // Walk the unstripped input before `z.json()` (`z.record`) strips any own
 // `__proto__` key that could hide an `$expr` object beneath it.
 const details = z
-  .unknown()
-  .superRefine((input, context) => {
+  .transform((input: unknown, context) => {
+    let failed = false;
     const pending: { readonly held: unknown; readonly path: PropertyKey[] }[] =
       [{ held: input, path: [] }];
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
@@ -302,6 +309,7 @@ const details = z
         continue;
       }
       if (!Array.isArray(held) && Object.hasOwn(held, "$expr")) {
+        failed = true;
         context.addIssue({
           code: "custom",
           path: [...path, "$expr"],
@@ -318,6 +326,7 @@ const details = z
         pending.push({ held: item, path: [...path, key] });
       }
     }
+    return failed ? z.NEVER : input;
   })
   .pipe(z.json());
 
@@ -388,7 +397,7 @@ type CallTarget = (typeof callTargets)[number];
  * What a call may call, each by the keys it has and those it may add, and
  * the actions it takes where they are a fixed list: a connection's action
  * (which alone keeps a file `into` or attaches files `from` a files
- * permission), an action on the run's files, an action on the Brain, or
+ * binding), an action on the run's files, an action on the Brain, or
  * an App's function.
  */
 const callMembers: readonly {
@@ -439,9 +448,9 @@ type CallOf<Has extends CallTarget, May extends CallTarget = never> = Omit<
 /**
  * A call of a connection's action, `ctx.connections.<connection>.<action>`.
  * A read whose contract answers a file (`answersFile`) may keep that file
- * as the run's own, in files permission `into`; a write whose contract
+ * as the run's own, in files binding `into`; a write whose contract
  * takes files (`takesFiles`) may attach run files, named by ID in its
- * `attachments`, from files permission `from`.
+ * `attachments`, from files binding `from`.
  */
 export type ConnectionCallStep = CallOf<
   "connection" | "action",
@@ -452,8 +461,8 @@ export type ConnectionCallStep = CallOf<
  * A call of a workflow's typed member: a connection's action
  * (`ctx.connections`), the run's own files (`ctx.files`), the Brain
  * (`ctx.brain`), or a query or mutation of an App (`ctx.apps.<app>.<path>`,
- * `function` its stable ID, which the App's permission lists). One step
- * type for every member call: the key that names its permission says
+ * `function` its stable ID, which the App's binding lists). One step
+ * type for every member call: the key that names its binding says
  * which kind it is, as `ctx.<kind>.<alias>` does.
  */
 export type CallStep =
@@ -548,7 +557,7 @@ const decideStep = stepBase.extend({
       })
     ),
   ]),
-  /** What they decide on, as the permission's contract takes it. */
+  /** What they decide on, as the binding's contract takes it. */
   input: value,
   /** How long it waits for an answer: until the run's own deadline if not given. */
   timeout: duration.optional(),
@@ -727,7 +736,7 @@ const tryStep = stepBase.extend({
   catch: tryCatch,
 });
 
-/** The step kinds of grasp-workflow/2: one list of steps' paths each. */
+/** The step kinds of workflow/1: one list of steps' paths each. */
 const stepTypes: readonly string[] = Object.keys(stepListPaths);
 
 /** A step's `type`: one of the format's, before it is read as that kind. */
@@ -742,15 +751,19 @@ const stepType = z.string().refine(
 
 // Validates `type` in place without rebuilding the object (`z.looseObject`
 // strips own `__proto__` keys before `step`'s `z.strictObject` can reject them).
-const knownType = z.unknown().superRefine((input, context) => {
+// Using `z.transform` lets `z.toJSONSchema(..., { io: "input" })` emit `step`'s
+// real discriminated-union shape instead of `{}`.
+const knownType = z.transform((input: unknown, context) => {
   if (!isPlainObject(input)) {
     context.addIssue({ code: "invalid_type", expected: "object", input });
-    return;
+    return z.NEVER;
   }
-  const checked = stepType.safeParse(input.type, { reportInput: true });
-  for (const issue of checked.error?.issues ?? []) {
+  const issues =
+    stepType.safeParse(input.type, { reportInput: true }).error?.issues ?? [];
+  for (const issue of issues) {
     context.addIssue({ ...issue, path: ["type", ...issue.path] });
   }
+  return issues.length > 0 ? z.NEVER : input;
 });
 
 const step = z.discriminatedUnion("type", [
@@ -767,8 +780,8 @@ const step = z.discriminatedUnion("type", [
 
 const steps = z.array(knownType.pipe(step)).max(formatLimits.steps);
 
-/** A permission: a contract of the host's catalog, and its label. */
-const permission = z.strictObject({
+/** A binding: a contract of the host's catalog, and its label. */
+const binding = z.strictObject({
   contract: text({ min: 1, max: 256 }).refine(
     (contract) => !contract.startsWith("local:"),
     refusing({
@@ -786,7 +799,7 @@ const permission = z.strictObject({
  * An App whose functions the workflow calls: by the App's ID, each
  * function by its stable ID with its path as a hint.
  */
-const appPermission = z.strictObject({
+const appBinding = z.strictObject({
   app: text({ min: 1, max: identifierMaxLength }),
   functions: keyed(
     functionId,
@@ -811,11 +824,11 @@ const appPermission = z.strictObject({
   title: title.optional(),
 });
 
-/** Permissions of one kind, by alias. */
+/** Bindings of one kind, by alias. */
 const byAlias = <Item extends z.ZodType>(held: Item) =>
   keyed(alias, held)
     .refine(
-      (permissions) => Object.keys(permissions).length <= formatLimits.bindings,
+      (bindings) => Object.keys(bindings).length <= formatLimits.bindings,
       entriesAtMost(formatLimits.bindings)
     )
     .optional();
@@ -844,19 +857,22 @@ const param = z
     }
   );
 
-/** A workflow in grasp-workflow/2. */
+/** A workflow in workflow/1. */
 export const workflowSchema = z
   .strictObject({
     /** Exactly this format's URL: a document of another is never read as one. */
-    $schema: z.string().refine(
-      (marker): marker is typeof workflowSchemaUrl =>
-        marker === workflowSchemaUrl,
-      refusing({
-        code: "workflow.version",
-        message: "Not a grasp-workflow/2 document.",
-        remedy: `Set \`$schema\` to "${workflowSchemaUrl}".`,
-      })
-    ),
+    $schema: z
+      .string()
+      .refine(
+        (marker): marker is typeof workflowSchemaUrl =>
+          marker === workflowSchemaUrl,
+        refusing({
+          code: "workflow.version",
+          message: "Not a workflow/1 document.",
+          remedy: `Set \`$schema\` to "${workflowSchemaUrl}".`,
+        })
+      )
+      .meta({ const: workflowSchemaUrl }),
     /** What starts a run: an object of no fields when not given. */
     args: descriptor.optional(),
     /** What a run ends with: null when not given. */
@@ -880,16 +896,16 @@ export const workflowSchema = z
         entriesAtMost(formatLimits.params)
       )
       .optional(),
-    /** What a workflow may reach, each kind by alias (`permissionKinds`). */
-    permissions: z
+    /** What a workflow may reach, each kind by alias (`bindingKinds`). */
+    bindings: z
       .strictObject({
-        ai: permission.optional(),
-        apps: byAlias(appPermission),
-        connections: byAlias(permission),
-        decisions: byAlias(permission),
-        events: byAlias(permission),
-        files: byAlias(permission),
-        brain: byAlias(permission),
+        model: binding.optional(),
+        apps: byAlias(appBinding),
+        connectors: byAlias(binding),
+        decisions: byAlias(binding),
+        events: byAlias(binding),
+        files: byAlias(binding),
+        brain: byAlias(binding),
       })
       .optional(),
     /**
@@ -921,6 +937,11 @@ export const workflowSchema = z
         }),
       });
     }
+  })
+  .meta({
+    title: "Grasp workflow definition",
+    description:
+      "A workflow's definition, workflow/1: its args, returns, parameters, bindings, state and steps. This schema says the shape, for editors and agents; Grasp's own check of a workflow stays the authority, and refuses what breaks a rule not written here (references to steps and bindings, expressions, sensitive defaults, names that collide).",
   });
 
 // The format's types, inferred from its schemas: what a document that
@@ -946,13 +967,13 @@ export type Expression = z.infer<typeof expression>;
 export type StateWrites = z.infer<typeof stateWrites>;
 
 /**
- * Asks the workflow's model (`permissions.ai`) for an answer of
+ * Asks the workflow's model (`bindings.model`) for an answer of
  * `returns`' shape: `ctx.ai.generate`.
  */
 export type GenerateStep = z.infer<typeof generateStep>;
 
 /**
- * Asks people to decide, through decision permission `decision`, and
+ * Asks people to decide, through decision binding `decision`, and
  * waits for the answer: `ctx.decisions.<decision>.ask`. Its result is
  * `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }`
  * when nobody answered within `timeout`. A timeout never means approval.
@@ -976,7 +997,7 @@ export type ForEachStep = z.infer<typeof forEachStep>;
 export type EventFieldMatch = z.infer<typeof eventFieldMatch>;
 
 /**
- * Waits for an event sent to the run through event permission `events`,
+ * Waits for an event sent to the run through event binding `events`,
  * of `eventType` or any of a list of types, each one its contract admits:
  * `ctx.events.<events>.waitFor`. With `match`, only one of the events an
  * event source sends (a webhook) or a connection reports whose data has,
@@ -1029,8 +1050,8 @@ export type Step = z.infer<typeof step>;
  */
 export type Param = z.infer<typeof param>;
 
-/** A permission: the contract an admin approves, and its label. */
-export type Permission = z.infer<typeof permission>;
+/** A binding: the contract an admin approves, and its label. */
+export type Binding = z.infer<typeof binding>;
 
 /**
  * An App whose functions the workflow calls (GRA-1663): the App by its
@@ -1044,10 +1065,10 @@ export type Permission = z.infer<typeof permission>;
  * what lets a run call it, decided as each call is made, never a catalog
  * binding.
  */
-export type AppPermission = z.infer<typeof appPermission>;
+export type AppBinding = z.infer<typeof appBinding>;
 
-/** What a workflow may reach, each kind by alias (`PermissionKind`). */
-export type Permissions = NonNullable<WorkflowDocument["permissions"]>;
+/** What a workflow may reach, each kind by alias (`BindingKind`). */
+export type Bindings = NonNullable<WorkflowDocument["bindings"]>;
 
-/** A workflow in grasp-workflow/2. */
+/** A workflow in workflow/1. */
 export type WorkflowDocument = z.infer<typeof workflowSchema>;

@@ -241,7 +241,7 @@ const echoOf =
         id: { $expr: "args.id" },
         stamp: { $expr: "args.stamp" },
       },
-      permissions: { connections: { mail: { contract: key } } },
+      bindings: { connectors: { mail: { contract: key } } },
       steps: [
         {
           id: "send",

@@ -51,17 +51,17 @@ const objectSchema = (fields: Record<string, unknown>) => ({
 const greetingStatus = { $expr: '"Hello, " + args.who' };
 
 /**
- * A grasp-workflow/2 workflow of `steps`, its args `who` and its result
+ * A workflow/1 workflow of `steps`, its args `who` and its result
  * `status` (a greeting unless said), with `permissions` and `params`.
  */
 const definitionOf = (
   steps: unknown[],
   {
-    permissions = {},
+    bindings = {},
     params = {},
     status = greetingStatus,
   }: {
-    permissions?: Record<string, unknown>;
+    bindings?: Record<string, unknown>;
     params?: Record<string, unknown>;
     status?: unknown;
   } = {}
@@ -72,7 +72,7 @@ const definitionOf = (
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
     params,
-    permissions,
+    bindings,
     steps,
   });
 
@@ -90,22 +90,21 @@ const hold = (duration: string) => ({
 const filesWith = (tests: Record<string, string> = {}): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
     },
     {
       "server/requests.ts": `import { v } from "@grasp-os/sdk";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
+export const followUp = bindings.followUp;
 `,
 
       ...tests,
@@ -439,7 +438,7 @@ describe("an App's workflow tests", { timeout: 180_000 }, () => {
             },
           ],
           {
-            permissions: { ai: { contract: key } },
+            bindings: { model: { contract: key } },
             status: { $expr: "greet.line" },
           }
         )
@@ -827,7 +826,7 @@ export default appTest(schema, {
             },
           ],
           {
-            permissions: { connections: { mail: { contract: key } } },
+            bindings: { connectors: { mail: { contract: key } } },
             params: {
               word: {
                 label: "Word",
@@ -903,7 +902,7 @@ export default appTest(schema, {
             },
           ],
           {
-            permissions: { connections: { mail: { contract: key } } },
+            bindings: { connectors: { mail: { contract: key } } },
             status: "sent",
           }
         )

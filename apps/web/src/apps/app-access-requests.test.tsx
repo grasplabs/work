@@ -313,7 +313,6 @@ describe("Asking for access for an App, for its builders", () => {
           "brain",
         ]),
         waitingFor("company", { type: "platform" }, ["brain"]),
-        waitingFor("statistics", { type: "platform" }, ["statistics"]),
         waitingFor(
           "invoices",
           { type: "workflow", workflowId: "workflow-1" },
@@ -327,7 +326,6 @@ describe("Asking for access for an App, for its builders", () => {
     expect(listed().map(([what]) => what)).toStrictEqual([
       "The company's Brain and HR",
       "The company's Brain",
-      "The platform's statistics",
       "Workflow Invoice approval",
     ]);
   });

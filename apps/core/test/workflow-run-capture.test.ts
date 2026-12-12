@@ -148,7 +148,7 @@ const searching = async (
     },
   });
   const { workflow, executable } = await published(by, {
-    permissions: { connections: { mail: { contract: key } } },
+    bindings: { connectors: { mail: { contract: key } } },
     params:
       token === undefined
         ? {}

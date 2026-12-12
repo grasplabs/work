@@ -7,8 +7,7 @@ import { appIdSchema, permissionIdSchema } from "./ids.ts";
 // each permission an App of spec 8's layout declares for its actions. A
 // declaration in App code is a requirement and grants nothing; an admin's
 // binding, together with the live grant it names, is what lets an action
-// reach a model (`ai`), a connection, the Brain, another
-// App or the platform's own functions (`grasp`).
+// reach a model, a connection, the Brain or another App.
 //
 // A binding is the host's record, never part of a sealed manifest: it is
 // approved after a release is sealed and can be revoked at any time. It pins
@@ -29,17 +28,13 @@ const modelNameSchema = z
 /**
  * What a binding binds an alias to, by the permission's kind:
  *
- * - `model` (`ai`): one model the deployment allows, called through the
- *   model gateway (its rules and accounting apply on every call);
- * - `connector` (`connections`): one of the App's connection permissions,
+ * - `model` (`model`): one model the deployment allows, called through
+ *   the model gateway (its rules and accounting apply on every call);
+ * - `connector` (`connectors`): one of the App's connection permissions,
  *   checked on every call, through connect;
  * - `brain` (`brain`): one of the App's `{ type: "platform" }`
  *   permissions to read the Brain (`brain`), checked on every call, which
- *   recalls only what everyone in the company may read;
- * - `grasp` (`grasp`): the platform's own read-only
- *   functions, under one of the App's `{ type: "platform" }` permissions
- *   to read the platform's statistics (`statistics`), checked on every
- *   call.
+ *   recalls only what everyone in the company may read.
  */
 export const bindingTargetSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("model"), model: modelNameSchema }),
@@ -49,10 +44,6 @@ export const bindingTargetSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("brain"),
-    permissionId: permissionIdSchema,
-  }),
-  z.strictObject({
-    kind: z.literal("grasp"),
     permissionId: permissionIdSchema,
   }),
 ]);
@@ -129,21 +120,13 @@ export interface ConnectorChoice {
 }
 
 /**
- * One of the App's `{ type: "platform" }` permissions, as the platform's
- * functions' (`grasp`) or a brain permission's choice: to read the
- * platform's statistics, or to read the Brain.
- */
-export interface PlatformChoice {
-  permissionId: string;
-}
-
-/**
  * One of the App's permissions to read the Brain, as a brain permission's
  * choice, with the teams it reads beyond what everyone in the company may
  * read, by ID: none for the company alone. Binding one that names teams
  * closes the App to everyone outside them.
  */
-export interface BrainChoice extends PlatformChoice {
+export interface BrainChoice {
+  permissionId: string;
   teams: string[];
 }
 
@@ -153,9 +136,7 @@ export interface BrainChoice extends PlatformChoice {
  * - `model`: the models the deployment allows;
  * - `connector`: the App's own active connection permissions that serve
  *   the declared contract and allow the tool of every declared action;
- * - `brain`: the App's own active permissions to read the Brain;
- * - `grasp`: the App's own active permissions to read the platform's
- *   statistics.
+ * - `brain`: the App's own active permissions to read the Brain.
  *
  * Approving checks the choice again: one that stopped serving since is
  * refused (`permission.target_invalid`). `truncated` says some were left
@@ -166,7 +147,6 @@ export type BindingChoices = { truncated: boolean } & (
   | { kind: "model"; models: string[] }
   | { kind: "connector"; permissions: ConnectorChoice[] }
   | { kind: "brain"; permissions: BrainChoice[] }
-  | { kind: "grasp"; permissions: PlatformChoice[] }
 );
 
 /**

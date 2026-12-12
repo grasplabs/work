@@ -55,14 +55,13 @@ const idp = mockIdp();
 const peopleFiles = (people = true): TestApp =>
   testApp(
     {
-      name: "Directory",
       tables: {
         notes: {
           fields: { text: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: people ? ["people"] : [],
+      bindings: people ? ["people"] : [],
     },
     {
       "server/dir.ts": `import { v } from "@grasp-os/sdk";

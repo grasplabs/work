@@ -1,20 +1,20 @@
 import { deepFreeze, isPlainObject } from "@grasp-os/shared/json";
 
 import { refuser } from "../common/declaration.ts";
+import { bindingsOf } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { exportedFunctions, registeredFunctions } from "./app-functions.ts";
 import { migrationsOf } from "./app-migrations.ts";
-import { permissionsOf } from "./app-permissions.ts";
 import type {
   App,
   AppConfig,
   AppInspection,
   AppParts,
-  AppPermissions,
-  GrantsOf,
+  AppBindings,
+  BindingsOf,
   FunctionManifest,
 } from "./app-types.ts";
-import type { AppPermission } from "./permission-types.ts";
+import type { AppBinding } from "./binding-types.ts";
 import { readSchemaAnswers } from "./schema-answer.ts";
 import { schemaManifest } from "./schema-manifest.ts";
 
@@ -22,8 +22,8 @@ import { schemaManifest } from "./schema-manifest.ts";
 // is a file of its own, and the host's entry (`.grasp/app.ts`) hands them
 // all to `registerApp`:
 //
-// - its config, `grasp.config.ts`: `defineApp({ name, permissions,
-//   answers })`, generated from the App's definition;
+// - its config, `grasp.config.ts`: `defineApp({ bindings, answers })`,
+//   generated from the App's definition;
 // - its schema, `server/schema.ts`, each table with its access
 //   (`.access`), generated from the definition too;
 // - its server functions: as in Convex, each an export of a module under
@@ -36,8 +36,8 @@ import { schemaManifest } from "./schema-manifest.ts";
 //
 // Registering grants nothing: every requirement here becomes usable only
 // once the host authorizes it, and the host intersects it with the
-// caller, the App's grants and current revocations on every read, commit
-// and call. The App's `permissions` are its one list, as in Convex, where
+// caller, the App's bindings and current revocations on every read,
+// commit and call. The App's `bindings` are its one list, as in Convex, where
 // every function of an app may use what the app may: any of its
 // functions may use any of them, as its kind allows (server.ts), and what
 // it reads and writes is decided by its tables' access and row rules for
@@ -53,8 +53,8 @@ import { schemaManifest } from "./schema-manifest.ts";
 //   `action`) or internal (`internalQuery`, …), and no function is
 //   exported at two paths;
 // - every function was declared for the App's schema;
-// - `permissions` lists each kind under its own key, each declaration of
-//   that kind, under an alias no other of the App's permissions has;
+// - `bindings` lists each kind under its own key, each declaration of
+//   that kind, under an alias no other of the App's bindings has;
 // - the top-level path segments `workflows` and `people` are the
 //   platform's, so no function registers under them;
 // - migrations (migration.ts) are `defineMigration` declarations,
@@ -62,7 +62,7 @@ import { schemaManifest } from "./schema-manifest.ts";
 //   `output` declares exactly that table's fields.
 //
 // What the host runs from is `inspectApp` of what `registerApp` answered:
-// the registration as data (descriptors, paths, the App's permissions by
+// the registration as data (descriptors, paths, the App's bindings by
 // alias), and the handlers by path, which only the runner calls.
 
 const refuse: (message: string) => never = refuser(AppDefinitionError);
@@ -78,21 +78,13 @@ const inspections = new WeakMap<object, AppInspection>();
  * `registerApp`: never the config again, which may have changed since.
  */
 interface CheckedConfig {
-  readonly name: string;
   readonly answers: unknown;
-  readonly permissions: ReadonlyMap<string, AppPermission>;
+  readonly bindings: ReadonlyMap<string, AppBinding>;
 }
 
-const configKeys: ReadonlySet<string> = new Set([
-  "name",
-  "permissions",
-  "answers",
-]);
+const configKeys: ReadonlySet<string> = new Set(["bindings", "answers"]);
 
-/**
- * What `config` holds, each read once, checked: refused with keys it
- * can't have, or without a name.
- */
+/** What `config` holds, each read once, checked: refused with keys it can't have. */
 const checkedConfig = (config: unknown): CheckedConfig => {
   if (!isPlainObject(config)) {
     return refuse("An App's config is an object.");
@@ -102,29 +94,24 @@ const checkedConfig = (config: unknown): CheckedConfig => {
       refuse(`An App's config has no \`${key}\`.`);
     }
   }
-  const { name, permissions, answers } = config;
-  if (typeof name !== "string" || name.length === 0 || name.length > 100) {
-    return refuse("An App's `name` is 1 to 100 characters.");
-  }
-  return { name, answers, permissions: permissionsOf(permissions) };
+  const { bindings, answers } = config;
+  return { answers, bindings: bindingsOf(bindings) };
 };
 
 /**
- * An App's config (`grasp.config.ts`), checked: its name and its
- * permissions. Throws `AppDefinitionError` for one
- * that isn't coherent; what needs its schema (`answers`) is checked as it
- * registers (`registerApp`). What it answers carries its permissions'
- * types, which type its functions' contexts (`serverModule`).
+ * An App's config (`grasp.config.ts`), checked: its bindings. Throws
+ * `AppDefinitionError` for one that isn't coherent; what needs its schema
+ * (`answers`) is checked as it registers (`registerApp`). What it answers
+ * carries its bindings' types, which type its functions' contexts
+ * (`serverModule`).
  */
 export const defineApp = <
-  const Permissions extends AppPermissions = Record<never, never>,
+  const Declared extends AppBindings = Record<never, never>,
 >(
-  config: AppConfig<Permissions>
-): App<GrantsOf<Permissions>> => {
+  config: AppConfig<Declared>
+): App<BindingsOf<Declared>> => {
   const checked = checkedConfig(config);
-  const made: App<GrantsOf<Permissions>> = Object.freeze({
-    name: checked.name,
-  });
+  const made: App<BindingsOf<Declared>> = Object.freeze({});
   configs.set(made, checked);
   return made;
 };
@@ -149,7 +136,7 @@ export const registerApp = (parts: AppParts): App => {
       "grasp.config.ts's default export isn't a config `defineApp` made."
     );
   }
-  const { name, answers: declaredAnswers, permissions } = checked;
+  const { answers: declaredAnswers, bindings } = checked;
   // Throws for a schema `defineSchema` didn't make.
   const manifest = schemaManifest(parts.schema);
   const { manifests: migrations, byName: migrationsByName } = migrationsOf(
@@ -177,13 +164,12 @@ export const registerApp = (parts: AppParts): App => {
     });
   }
 
-  const made: App = Object.freeze({ name });
+  const made: App = Object.freeze({});
   inspections.set(made, {
     manifest: deepFreeze({
-      name,
       schema: manifest,
       functions,
-      permissions: Object.fromEntries(permissions),
+      bindings: Object.fromEntries(bindings),
       migrations,
       ...(answers.length > 0 ? { answers } : {}),
     }),

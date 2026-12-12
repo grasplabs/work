@@ -14,7 +14,6 @@ import type { AppSpec, TestApp } from "./app-definitions.ts";
 
 /** The Notes App's definition: its notes, which each person keeps their own. */
 export const notesSpec = {
-  name: "Notes",
   tables: {
     notes: {
       fields: {

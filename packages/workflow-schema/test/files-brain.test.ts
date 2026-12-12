@@ -7,10 +7,10 @@ import { checked, fileSteps, withFiles } from "./fixtures.ts";
 
 // Calls on the run's own files, on the Brain, and a connection
 // call keeping a file or attaching run files, from their threat model
-// (generate.ts, core's sealed-run.ts): each reaches only the permission
+// (generate.ts, core's sealed-run.ts): each reaches only the binding
 // and the action the document names, both sealed; a file's ID is the
 // only thing an expression gives, and the host looks it up by the run's
-// own; `into` and `from` name files permissions alone, sealed, and the
+// own; `into` and `from` name files bindings alone, sealed, and the
 // code names the same.
 
 /** A node of a parsed module, as this file reads it. */
@@ -99,7 +99,7 @@ const literalOf = (node: unknown): unknown => {
 
 /**
  * Each `ctx` member call of `source`, by the step its options name: the
- * member it calls, and the files permissions it names (`into`, `from`).
+ * member it calls, and the files bindings it names (`into`, `from`).
  */
 const callsOf = (source: string): Record<string, Record<string, unknown>> =>
   Object.fromEntries(
@@ -133,14 +133,14 @@ const callsOf = (source: string): Record<string, Record<string, unknown>> =>
     })
   );
 
-/** What `source`'s `defineWorkflow` declares as its permissions. */
-const permissionsOf = (source: string): unknown =>
+/** What `source`'s `defineWorkflow` declares as its bindings. */
+const bindingsOf = (source: string): unknown =>
   literalOf(
     nodesOf(source).find(
       (node) =>
         node.type === "Property" &&
         isNode(node.key) &&
-        node.key.name === "permissions"
+        node.key.name === "bindings"
     )?.value
   );
 
@@ -225,7 +225,7 @@ describe("calls on the run's files and the Brain", () => {
     });
   });
 
-  it("refuses a permission of another kind or none, `into` and `from` included", () => {
+  it("refuses a binding of another kind or none, `into` and `from` included", () => {
     expect(
       codesOf({
         filesOnBrain: withFiles({ ...listed, files: "handbook" }),
@@ -236,16 +236,16 @@ describe("calls on the run's files and the Brain", () => {
         fromNowhere: withFiles({ ...attachment, from: "nobody" }),
       })
     ).toStrictEqual({
-      filesOnBrain: { "/steps/5/files": "workflow.permission_kind" },
-      brainOnFiles: { "/steps/5/brain": "workflow.permission_kind" },
-      filesNowhere: { "/steps/5/files": "workflow.unknown_permission" },
-      intoConnection: { "/steps/5/into": "workflow.permission_kind" },
-      intoBrain: { "/steps/5/into": "workflow.permission_kind" },
-      fromNowhere: { "/steps/5/from": "workflow.unknown_permission" },
+      filesOnBrain: { "/steps/5/files": "workflow.binding_kind" },
+      brainOnFiles: { "/steps/5/brain": "workflow.binding_kind" },
+      filesNowhere: { "/steps/5/files": "workflow.unknown_binding" },
+      intoConnection: { "/steps/5/into": "workflow.binding_kind" },
+      intoBrain: { "/steps/5/into": "workflow.binding_kind" },
+      fromNowhere: { "/steps/5/from": "workflow.unknown_binding" },
     });
   });
 
-  it("reads the Brain by its own alias with nothing declared under it, and refuses it once anything is, an App's permission too", () => {
+  it("reads the Brain by its own alias with nothing declared under it, and refuses it once anything is, an App's binding too", () => {
     const byDefault = { ...recalled, brain: "brain" };
     const withApp = withFiles(byDefault);
     expect(
@@ -253,8 +253,8 @@ describe("calls on the run's files and the Brain", () => {
         declaringNothing: withFiles(byDefault),
         appUnderIt: {
           ...withApp,
-          permissions: {
-            ...withApp.permissions,
+          bindings: {
+            ...withApp.bindings,
             apps: {
               brain: { app: "app-notes", functions: { fn_1: "notes.list" } },
             },
@@ -262,16 +262,16 @@ describe("calls on the run's files and the Brain", () => {
         },
         filesUnderIt: {
           ...withApp,
-          permissions: {
-            ...withApp.permissions,
+          bindings: {
+            ...withApp.bindings,
             files: { brain: { contract: "files" } },
           },
         },
       })
     ).toStrictEqual({
       declaringNothing: "ok",
-      appUnderIt: { "/steps/5/brain": "workflow.permission_kind" },
-      filesUnderIt: { "/steps/5/brain": "workflow.permission_kind" },
+      appUnderIt: { "/steps/5/brain": "workflow.binding_kind" },
+      filesUnderIt: { "/steps/5/brain": "workflow.binding_kind" },
     });
   });
 
@@ -316,10 +316,10 @@ describe("calls on the run's files and the Brain", () => {
 });
 
 const declared = (...steps: unknown[]) =>
-  permissionsOf(generateWorkflow(checked(withFiles(...steps))).source);
+  bindingsOf(generateWorkflow(checked(withFiles(...steps))).source);
 
 describe("generating calls on the run's files and the Brain", () => {
-  it("calls each step's member with its step, and a connection's files permissions as sealed", () => {
+  it("calls each step's member with its step, and a connection's files bindings as sealed", () => {
     expect(callsOf(generated().source)).toMatchObject({
       listed: { member: "ctx.files.runFiles.list" },
       notes: { member: "ctx.files.runFiles.read" },
@@ -349,7 +349,7 @@ describe("generating calls on the run's files and the Brain", () => {
     });
   });
 
-  it("seals each files and Brain call's permission and action, its arguments a template, and a connection's files permissions only where the step names them", () => {
+  it("seals each files and Brain call's binding and action, its arguments a template, and a connection's files bindings only where the step names them", () => {
     const { task } = generated();
     const filesOf = (id: string) => {
       const sealed = task(id);

@@ -89,7 +89,6 @@ const kindLabels: Readonly<
   model: msg`AI`,
   connector: msg`Connector`,
   brain: msg`Brain`,
-  grasp: msg`The platform's statistics`,
 };
 
 const stateLabels: Readonly<Record<BindingState, MessageDescriptor>> = {
@@ -161,7 +160,7 @@ const useBoundTo = (teams: ReadonlyMap<string, string>) => {
       // the review, builders too, who get no choices to name them from.
       return brainGrantName(label.teams, teams);
     }
-    // The platform's statistics, or a Brain permission no longer found.
+    // A Brain permission no longer found.
     return t`Permission ${permission}`;
   };
 };
@@ -222,7 +221,6 @@ const NothingToChoose = ({
     model: t`This deployment allows no model.`,
     connector: t`None of the App's permissions on a connection serves ${contract} with every action it declares. Grant one first.`,
     brain: t`The App has no permission to read the Brain. Grant one first.`,
-    grasp: t`The App has no permission to read the platform's statistics. Grant one first.`,
   };
   return (
     <Text size="sm" color="muted">
@@ -230,16 +228,6 @@ const NothingToChoose = ({
     </Text>
   );
 };
-
-/** The permissions a choice of the platform's statistics offers, as a select's items. */
-const permissionItems = (
-  permissions: readonly { permissionId: string }[],
-  name: (permission: string) => string
-) =>
-  permissions.map(({ permissionId }) => ({
-    value: permissionId,
-    label: name(permissionId),
-  }));
 
 /** An admin's choice of what serves `resource`, and the approval of it. */
 const BindForm = ({
@@ -285,7 +273,6 @@ const BindForm = ({
         })
     );
   };
-  const named = (permission: string) => t`Permission ${permission}`;
   return (
     <Form
       aria-label={t`Bind ${alias}`}
@@ -320,14 +307,6 @@ const BindForm = ({
             }
           )}
           label={t`Connection`}
-          onChange={setPicked}
-          value={picked}
-        />
-      ) : null}
-      {choices.kind === "grasp" ? (
-        <Choice
-          items={permissionItems(choices.permissions, named)}
-          label={t`Permission for the platform's statistics`}
           onChange={setPicked}
           value={picked}
         />

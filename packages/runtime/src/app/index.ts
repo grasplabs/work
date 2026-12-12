@@ -1,5 +1,5 @@
 // `@grasp-os/runtime/app`, the SDK's root (`@grasp-os/sdk`) re-exports it: values and schemas (values.ts),
-// and how an App registers itself, the permissions it needs and the error
+// and how an App registers itself, the bindings it needs and the error
 // it fails with on purpose. Server code and schemas import these; the
 // server constructors come from the generated `server/_generated/server`
 // module.
@@ -23,7 +23,7 @@ export type {
 } from "./table-access.ts";
 export type * from "../common/value-types.ts";
 export { defineApp } from "./app.ts";
-export type { App, AppConfig, AppPermissions } from "./app-types.ts";
+export type { App, AppConfig, AppBindings } from "./app-types.ts";
 
 export { AppError } from "../common/app-error.ts";
 export { currencyDecimals } from "../common/value-catalog.ts";
@@ -33,14 +33,13 @@ export type {
   MigrationContext,
   MigrationDefinition,
 } from "./migration.ts";
-export { permission } from "./permission.ts";
+export { binding } from "./binding.ts";
 export type {
   ComposioCall,
   ComposioContract,
   ConnectorAction,
   ConnectorContract,
 } from "./connector-contracts.ts";
-export type { GraspFunctions } from "./grasp-functions.ts";
 export type {
   BrainFound,
   BrainPack,
@@ -58,22 +57,21 @@ export type {
   AiClient,
   BrainClient,
   ConnectionClient,
-} from "./permission-clients.ts";
+} from "./binding-clients.ts";
 export type {
-  AiPermission,
-  AnyPermission,
-  AppPermission,
+  ModelBinding,
+  AnyBinding,
+  AppBinding,
   BrainOperation,
-  BrainPermission,
-  BrowserPermission,
-  ConnectionPermission,
-  FilesPermission,
-  GraspPermission,
-  LinksPermission,
-  PermissionKind,
+  BrainBinding,
+  BrowserBinding,
+  ConnectorBinding,
+  FilesBinding,
+  LinksBinding,
+  ActionBindingKind,
   WorkflowConfig,
-  WorkflowPermission,
-} from "./permission-types.ts";
+  WorkflowBinding,
+} from "./binding-types.ts";
 // References: what the generated `@server/_generated/api` modules hold.
 export type {
   FilesOperation,

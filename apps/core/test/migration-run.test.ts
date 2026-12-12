@@ -98,7 +98,6 @@ const schemaOf = (
 ): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: Object.fromEntries(
         tablesOf(names).map((table) => [
           table,
@@ -760,7 +759,6 @@ const salariesSchema = (
 ): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: Object.fromEntries(
         names.map((name) => [
           tableOf(name),

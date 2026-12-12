@@ -213,11 +213,6 @@ interface __BaseEnv_Env {
    */
   DEFINITION_EXPORT_MAX_BYTES?: string;
   /**
-   * Tests only: lower bounds on an App's statistics reads, `perCall/
-   * perMinute` (src/app.ts, `claimStatisticMinute`).
-   */
-  STATISTICS_READ_LIMITS?: string;
-  /**
    * Tests only: a lower live-read budget of a person's pages,
    * `burst/perMinute` (`liveReadLimitsOf`, src/app.ts); never higher.
    */

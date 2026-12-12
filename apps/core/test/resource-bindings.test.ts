@@ -273,7 +273,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     expect({
       undeclared: await refusal({ alias: "mailer" }),
       otherKind: await refusal({
-        target: { kind: "grasp", permissionId: crypto.randomUUID() },
+        target: { kind: "brain", permissionId: crypto.randomUUID() },
       }),
       notAllowed: await refusal({
         target: { kind: "model", model: "openai/gpt-5.4" },

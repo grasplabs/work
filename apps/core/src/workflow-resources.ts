@@ -38,20 +38,20 @@ import type {
   SteeredWrite,
   WorkflowVersionBinding,
   WorkflowVersionSource,
+  WorkflowDraftOutdated,
 } from "@grasp-os/shared/workflow-resources";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import type { CheckedWorkflow, Problem } from "@grasp-os/workflow-schema/check";
 import { expressionTypeRequest } from "@grasp-os/workflow-schema/expression-scope";
 import {
   bindingsOf as documentBindings,
-  definitionFormat,
   eachStep,
   formatLimits,
   isSensitive,
   workflowSchemaUrl,
 } from "@grasp-os/workflow-schema/format";
 import type {
-  Binding,
+  CatalogBinding,
   ConnectionCallStep,
   Step,
   WaitForEventStep,
@@ -102,7 +102,7 @@ import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
-  definitionHashOf,
+  workflowDefinitionText,
   isOutdated,
   readWorkflowDefinition,
   readWorkflowRow,
@@ -138,7 +138,7 @@ import { drawnFor } from "./workflows/step-apps.ts";
 // - Authority from source text. The resource a version is published to is
 //   the one the call names by its host-minted ID, which the caller must
 //   build; its owner is whoever created it, never anything the definition
-//   says: a grasp-workflow/2 document names no workflow, and its semantic
+//   says: a workflow/1 document names no workflow, and its semantic
 //   version is the one publication gives it (`buildVersion`).
 // - "latest" and ranges. A binding to another workflow names an exact
 //   `namespace/name/semver` contract; anything else isn't in the catalog,
@@ -817,7 +817,7 @@ const parsedJson = (text: string): unknown => {
 /**
  * The host catalog keys a checked document's bindings name, each once: all
  * of them, since the check holds a document to `formatLimits.bindings`
- * permissions in all (`workflow.too_many_permissions`).
+ * bindings in all (`workflow.too_many_bindings`).
  */
 const namedKeys = (checked: CheckedWorkflow): string[] => {
   const keys = new Set<string>();
@@ -918,10 +918,10 @@ export const firstFreeVersion = async (
   return `${highest + 1n}.0.0`;
 };
 
-/** Where each kind of binding's permission stands under `permissions`. */
-const permissionKeys: Readonly<Record<Binding["kind"], string>> = {
-  model: "ai",
-  connector: "connections",
+/** Where each catalog kind's binding stands under `bindings`. */
+const bindingKeys: Readonly<Record<CatalogBinding["kind"], string>> = {
+  model: "model",
+  connector: "connectors",
   decision: "decisions",
   event: "events",
   files: "files",
@@ -929,13 +929,13 @@ const permissionKeys: Readonly<Record<Binding["kind"], string>> = {
 };
 
 /**
- * Where permission `alias`, bound as `binding`, stands in the document:
- * `/permissions/ai`, or `/permissions/<kind>/<alias>`.
+ * Where binding `alias`, bound as `binding`, stands in the document:
+ * `/bindings/model`, or `/bindings/<kind>/<alias>`.
  */
-const permissionPointer = (binding: Binding, alias: string): string =>
+const bindingPointer = (binding: CatalogBinding, alias: string): string =>
   binding.kind === "model"
-    ? "/permissions/ai"
-    : `/permissions/${permissionKeys[binding.kind]}/${alias}`;
+    ? "/bindings/model"
+    : `/bindings/${bindingKeys[binding.kind]}/${alias}`;
 
 /**
  * The types event wait `step` (at `pointer`) waits for that its binding's
@@ -945,7 +945,7 @@ const permissionPointer = (binding: Binding, alias: string): string =>
 const eventTypeProblems = (
   step: WaitForEventStep,
   pointer: string,
-  bindings: Readonly<Record<string, Binding>>,
+  bindings: Readonly<Record<string, CatalogBinding>>,
   catalog: ReadonlyMap<string, ResolvedCatalogContract>
 ): WorkflowDefinitionProblem[] => {
   const contract = catalog.get(bindings[step.events]?.contract ?? "");
@@ -961,8 +961,7 @@ const eventTypeProblems = (
       return [
         {
           code: "event.unknown_type",
-          message:
-            "The event permission's contract admits no event of this type.",
+          message: "The event binding's contract admits no event of this type.",
           pointer: at,
           remedy: "Wait for a type its contract's events name.",
         },
@@ -1052,7 +1051,7 @@ const bindingProblems = (
   const problems: WorkflowDefinitionProblem[] = [];
   const bindings = documentBindings(checked.document);
   for (const [alias, binding] of Object.entries(bindings)) {
-    const pointer = `${permissionPointer(binding, alias)}/contract`;
+    const pointer = `${bindingPointer(binding, alias)}/contract`;
     const contract = catalog.get(binding.contract);
     if (contract === undefined || contract.kind !== binding.kind) {
       problems.push({
@@ -1099,7 +1098,7 @@ const bindingProblems = (
 };
 
 /**
- * Each function `checked`'s App permissions list that its App's current
+ * Each function `checked`'s App bindings list that its App's current
  * version doesn't give as a query or mutation (`permitted`, by alias):
  * one never given, removed since, an action, or of an App that is gone.
  * A workflow names a function by its ID alone, so nothing it publishes
@@ -1110,7 +1109,7 @@ const appFunctionProblems = (
   checked: CheckedWorkflow,
   permitted: ReadonlyMap<string, ReadonlyMap<string, FunctionManifest>>
 ): WorkflowDefinitionProblem[] =>
-  Object.entries(checked.document.permissions?.apps ?? {}).flatMap(
+  Object.entries(checked.document.bindings?.apps ?? {}).flatMap(
     ([alias, { functions }]) =>
       Object.keys(functions).flatMap((id) =>
         permitted.get(alias)?.has(id) === true
@@ -1119,7 +1118,7 @@ const appFunctionProblems = (
               {
                 code: "workflow.app_function_unavailable",
                 message: `\`${alias}\`'s App gives no query or mutation with this ID now.`,
-                pointer: `/permissions/apps/${alias}/functions/${id}`,
+                pointer: `/bindings/apps/${alias}/functions/${id}`,
                 remedy:
                   "Name a function the App's current version gives an ID to, or remove the call.",
               },
@@ -1243,7 +1242,7 @@ interface Inspection {
 
 /**
  * `definition` checked for publication by `by`: it is at most a
- * definition's bytes (`formatLimits.bytes`), grasp-workflow/2
+ * definition's bytes (`formatLimits.bytes`), workflow/1
  * (`checkWorkflow`), and its bindings resolve against the host's catalog
  * (`bindingProblems`); with `requireSteps`, last, it has a step. Returns
  * it with what each binding resolved to, or its problems.
@@ -1333,7 +1332,7 @@ const inspectDefinition = async (
   bindings.sort((a, b) => (a.alias < b.alias ? -1 : 1));
   const permitted =
     read ??
-    (await permittedFunctionsOf(env, by, checked.document.permissions?.apps));
+    (await permittedFunctionsOf(env, by, checked.document.bindings?.apps));
   const unoffered = appFunctionProblems(checked, permitted);
   if (unoffered.length > 0) {
     return { ok: false, problems: unoffered };
@@ -1613,7 +1612,6 @@ const versionOf = async (
     version: row.version,
     contractVersion: row.contractVersion,
     label: row.label,
-    profile: row.profileVersion,
     definitionHash: row.definitionHash,
     contractHash: row.contractHash,
     manifestHash: row.manifestHash,
@@ -1775,9 +1773,7 @@ const buildVersion = async (
     resourceVersion: version,
     namespace: workflowNamespace,
     name: workflow.name,
-    // The sealed manifest format's key for the contract version.
-    definitionVersion: contractVersion,
-    profile: definitionFormat,
+    contractVersion,
     definitionHash,
     contractHash,
     bindings: bindings.map((binding) => ({ ...binding })),
@@ -1791,8 +1787,8 @@ const buildVersion = async (
       {
         code: "manifest.too_large",
         message: "What the version pins is larger than a version may hold.",
-        pointer: "/permissions",
-        remedy: "Declare fewer permissions.",
+        pointer: "/bindings",
+        remedy: "Declare fewer bindings.",
       },
     ]);
   }
@@ -1823,7 +1819,6 @@ const buildVersion = async (
         contractVersion,
         definition,
         definitionHash,
-        profileVersion: definitionFormat,
         contract: contractText,
         contractHash,
         manifest,
@@ -1877,7 +1872,6 @@ const buildVersion = async (
     version,
     contractVersion,
     label: null,
-    profile: definitionFormat,
     definitionHash,
     contractHash,
     manifestHash,
@@ -1915,15 +1909,16 @@ export const buildWorkflowVersion = async (
     { requireSteps: true }
   );
   await admit({ bindings, listens: contractOf(checked).listens });
-  // Of its canonical JSON: whitespace and key order make no other version.
-  const definitionHash = await definitionHashOf(checked.document);
-  const compiled = await compileWorkflow(env, checked, definition, workflow.id);
+  // Stored as its canonical JSON: whitespace and key order make no other
+  // version, and the stored text is the hashed text.
+  const stored = await workflowDefinitionText(checked.document);
+  const compiled = await compileWorkflow(env, checked, workflow.id);
   try {
     return await buildVersion(env, by, {
       workflow,
       checked,
-      definition,
-      definitionHash,
+      definition: stored.text,
+      definitionHash: stored.hash,
       bindings,
       compiled,
     });
@@ -1978,20 +1973,50 @@ export const baseDefinitionOf = async (
 };
 
 /**
+ * Whether a draft's text was written by an older Grasp: JSON naming
+ * another `$schema` than this format's (D3). Text that isn't JSON, or
+ * names none, is a draft still being written, checked as it is.
+ */
+const writtenBefore = (text: string): boolean => {
+  const parsed = parsedJson(text);
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "$schema" in parsed &&
+    typeof parsed.$schema === "string" &&
+    parsed.$schema !== workflowSchemaUrl
+  );
+};
+
+/**
  * The definition of workflow `id`'s draft (`draft`), as its editor and its
  * builders' agents read it, a test run runs it, and its check and publish
  * take it: its own (draft-store.ts, `definition`), else its base
  * version's (`baseDefinitionOf`), else the starter, which passes with no
- * steps.
+ * steps. A draft an older Grasp wrote (`writtenBefore`) reads as its base
+ * version's, or as the starter when that is outdated too, saying so
+ * (`outdated`); nothing is written until the draft is.
  */
 export const workflowDraftDefinition = async (
   env: Env,
   id: string,
   { base, definition }: Pick<DraftState, "base" | "definition">
-): Promise<string> =>
-  definition ??
-  (base === null ? null : await baseDefinitionOf(env, id, base)) ??
-  starterDefinition;
+): Promise<{ source: string; outdated?: WorkflowDraftOutdated }> => {
+  if (definition !== null && !writtenBefore(definition)) {
+    return { source: definition };
+  }
+  const based = base === null ? null : await baseDefinitionOf(env, id, base);
+  if (based !== null) {
+    return definition === null
+      ? { source: based }
+      : { source: based, outdated: "live" };
+  }
+  // Outdated: the draft an older Grasp wrote, or the base version it
+  // stored.
+  return definition === null && base === null
+    ? { source: starterDefinition }
+    : { source: starterDefinition, outdated: "starter" };
+};
 
 /**
  * What a test run of a workflow's draft runs (workflows/candidate-runs.ts),
@@ -2013,12 +2038,13 @@ export const candidateBuildOf = async (
     workflow.id,
     { parsed }
   );
-  const compiled = await compileWorkflow(env, checked, definition, workflow.id);
+  const compiled = await compileWorkflow(env, checked, workflow.id);
+  const { hash } = await workflowDefinitionText(checked.document);
   return {
     checked,
     bindings,
     compiled,
-    definitionHash: await definitionHashOf(checked.document),
+    definitionHash: hash,
     contract: contractOf(checked),
   };
 };
@@ -2220,7 +2246,6 @@ export type ExportedWorkflowVersion =
       readonly status: "found";
       readonly name: string;
       readonly contractVersion: string;
-      readonly profile: string;
       readonly manifestHash: string;
       readonly definitionHash: string;
       readonly buildHash: string;
@@ -2276,7 +2301,6 @@ export const exportedWorkflowVersion = async (
     status: "found",
     name: workflow.name,
     contractVersion: row.contractVersion,
-    profile: row.profileVersion,
     manifestHash: row.manifestHash,
     definitionHash: row.definitionHash,
     buildHash: loaded.hash,

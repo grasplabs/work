@@ -779,7 +779,6 @@
   "@grasp-os/core:pages test/saved-builds.test.ts": 21.4,
   "@grasp-os/core:pages test/sealed-workflow-starts-history.test.ts": 41.4,
   "@grasp-os/core:pages test/sealed-workflow-starts.test.ts": 38.3,
-  "@grasp-os/core:pages test/statistics.test.ts": 47.6,
   "@grasp-os/core:pages test/type-check-parity.test.ts": 34.2,
   "@grasp-os/core:pages test/workflow-ai-steps.test.ts": 27.9,
   "@grasp-os/core:pages test/workflow-app-calls.test.ts": 58.3,

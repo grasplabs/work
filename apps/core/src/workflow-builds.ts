@@ -34,6 +34,7 @@ import {
   releaseSeal,
   storeArtifacts,
 } from "./sealed-artifacts.ts";
+import { readsAtOnce } from "./server-packages.ts";
 import { buildOf, requireSeal } from "./workflow-manifests.ts";
 import type { SealedBuild } from "./workflow-manifests.ts";
 
@@ -88,17 +89,11 @@ import type { SealedBuild } from "./workflow-manifests.ts";
 //   only a load that verified every byte keeps its build (`verified`); a
 //   failure keeps nothing (`loadWorkflowBuild`).
 
-/** Where the definition, exactly as published, is among the artifacts. */
-const definitionArtifact = "source/workflow.json";
 /** The tasks the generated module is held to. */
 const tasksArtifact = "tasks.json";
-/** Where each task's statement is in the generated module. */
-const sourceMapArtifact = "source-map.json";
 /** Where the compiled module and the SDK modules are among the artifacts. */
 const moduleDir = "modules/";
 const sdkDir = "sdk/";
-/** What is kept for export only (the definition), outside the identity. */
-const sourceDir = "source/";
 
 /**
  * The generated module's flat name, as the compiler names it and core's
@@ -125,11 +120,11 @@ export const compiledTasksOf = (
 };
 
 /**
- * The executable identity of a build: its generator, compiler and
- * every artifact it runs (the generated and compiled code, the expression
- * table, the SDK), not the definition's text or the source map, whose
- * labels and layout change nothing that runs. So two definitions that
- * lower to the same program have the same identity.
+ * The executable identity of a build: its generator, compiler and every
+ * artifact it runs (the generated and compiled code, the expression
+ * table, the SDK). The definition is no artifact: its version's row holds
+ * it, once. So two definitions that lower to the same program have the
+ * same identity.
  */
 const identityOf = async (build: {
   generator: string;
@@ -140,12 +135,11 @@ const identityOf = async (build: {
     canonicalJson({
       generator: build.generator,
       compilerVersion: build.compilerVersion,
-      artifacts: build.artifacts
-        .filter(
-          ({ path }) =>
-            !path.startsWith(sourceDir) && path !== sourceMapArtifact
-        )
-        .map(({ path, sha256, bytes }) => ({ path, sha256, bytes })),
+      artifacts: build.artifacts.map(({ path, sha256, bytes }) => ({
+        path,
+        sha256,
+        bytes,
+      })),
     })
   );
 
@@ -159,8 +153,7 @@ export interface CompiledBuild {
 }
 
 /**
- * Compiles `checked` (published as `definition`, its exact text) into a
- * build of workflow `whose`: generated (@grasp-os/workflow-schema's
+ * Compiles `checked` into a build of workflow `whose`: generated (@grasp-os/workflow-schema's
  * generate.ts), built in the compiler's isolate and hashed, nothing stored
  * yet. Every checked document generates: the format has nothing the
  * generator doesn't lower. Generated code that doesn't build is the
@@ -170,7 +163,6 @@ export interface CompiledBuild {
 export const compileWorkflow = async (
   env: Env,
   checked: CheckedWorkflow,
-  definition: string,
   /** Whose build it is: the workflow resource's ID. */
   whose: string
 ): Promise<CompiledBuild> => {
@@ -228,7 +220,6 @@ export const compileWorkflow = async (
   }
   const sdk = await workflowSdkModules(env.ASSETS);
   const texts = new Map<string, string>([
-    [definitionArtifact, definition],
     [generatedWorkflowEntry, generated.source],
     [
       tasksArtifact,
@@ -242,18 +233,6 @@ export const compileWorkflow = async (
           })
         )
       ),
-    ],
-    [
-      sourceMapArtifact,
-      canonicalJson({
-        generated: generatedWorkflowEntry,
-        tasks: generated.spans.map(({ taskId, pointer, from, to }) => ({
-          id: taskId,
-          pointer,
-          from,
-          to,
-        })),
-      }),
     ],
   ]);
   for (const [name, code] of Object.entries(built.modules)) {
@@ -479,25 +458,51 @@ const verifiedBuild = async (
     env,
     build.artifacts.map(({ sha256 }) => sha256)
   );
+  // `readsAtOnce` readers, each taking the next artifact not yet taken,
+  // as a package load reads its files: a failure stops the rest.
+  const texts = new Map<string, string>();
+  let next = 0;
+  let failed = false;
+  const reader = async (): Promise<void> => {
+    for (
+      let entry = build.artifacts[next];
+      entry !== undefined && !failed;
+      entry = build.artifacts[next]
+    ) {
+      next += 1;
+      let text: string | undefined;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one artifact after another for each reader
+        text = await artifactText(env, generations, entry);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+      if (text === undefined) {
+        failed = true;
+        throw corrupt(id, version, entry.path);
+      }
+      texts.set(entry.path, text);
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(readsAtOnce, build.artifacts.length) },
+      reader
+    )
+  );
   const modules: Record<string, string> = {};
   const sdk: Record<string, string> = {};
   let tasksText: string | undefined;
   let source: string | undefined;
-  for (const entry of build.artifacts) {
-    // One after the other: a build has a few dozen, and a failure stops
-    // the rest.
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    const text = await artifactText(env, generations, entry);
-    if (text === undefined) {
-      throw corrupt(id, version, entry.path);
-    }
-    if (entry.path.startsWith(moduleDir)) {
-      modules[entry.path.slice(moduleDir.length)] = text;
-    } else if (entry.path.startsWith(sdkDir)) {
-      sdk[entry.path.slice(sdkDir.length)] = text;
-    } else if (entry.path === tasksArtifact) {
+  for (const [path, text] of texts) {
+    if (path.startsWith(moduleDir)) {
+      modules[path.slice(moduleDir.length)] = text;
+    } else if (path.startsWith(sdkDir)) {
+      sdk[path.slice(sdkDir.length)] = text;
+    } else if (path === tasksArtifact) {
       tasksText = text;
-    } else if (entry.path === generatedWorkflowEntry) {
+    } else if (path === generatedWorkflowEntry) {
       source = text;
     }
   }

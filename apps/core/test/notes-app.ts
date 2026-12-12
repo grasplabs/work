@@ -22,7 +22,6 @@ import type { signedInApi } from "./sign-in.ts";
 
 export const notesFiles = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: { title: "v.string().min(1).max(200)" },
@@ -131,10 +130,8 @@ export const functionIdOf = async (
   )
     .bind(app)
     .first<{ definition: string }>();
-  const { functions = [] } = readDefinition(
-    JSON.parse(row?.definition ?? "null")
-  );
-  const found = functions.find((fn) => fn.name === path);
+  const { functions } = readDefinition(JSON.parse(row?.definition ?? "null"));
+  const found = functions.find((fn) => fn.path === path);
   if (found === undefined) {
     throw new Error(`No function ${path}`);
   }

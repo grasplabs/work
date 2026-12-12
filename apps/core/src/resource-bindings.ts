@@ -1,5 +1,5 @@
-import type { AnyPermission } from "@grasp-os/runtime/app";
-import { actionPermission, actionPermissions } from "@grasp-os/runtime/host";
+import type { AnyBinding } from "@grasp-os/runtime/app";
+import { actionBinding, actionBindings } from "@grasp-os/runtime/host";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
@@ -64,15 +64,14 @@ import type {
   ContractReader,
 } from "./resource-connector.ts";
 import { declarationHash } from "./resource-declarations.ts";
-import { graspAdapter } from "./resource-grasp.ts";
 import { modelAdapter, modelAnswers } from "./resource-model.ts";
 import { platformGrantsOf } from "./resource-platform.ts";
 import type { PlatformAction } from "./resource-platform.ts";
 
 // Approved resource bindings (spec 12, 16.1, 32.3): what lets an action of
-// an App of spec 8's layout reach what its permissions declare: a model
-// (`ctx.ai`), a connection (`ctx.connections.<alias>`), the Brain
-// (`ctx.brain`) and the platform's own functions (`ctx.grasp`). Threat
+// an App of spec 8's layout reach what its bindings declare: a model
+// (`ctx.ai`), a connection (`ctx.connections.<alias>`) and the Brain
+// (`ctx.brain`). Threat
 // model, and how each is closed:
 //
 // - A declaration self-grants: a declaration is App code's requirement and
@@ -122,7 +121,6 @@ const adapters: {
   model: modelAdapter,
   brain: brainAdapter,
   connector: connectorAdapter,
-  grasp: graspAdapter,
 };
 
 /**
@@ -132,7 +130,7 @@ const adapters: {
 const bindWith = async (
   env: Env,
   app: AppId,
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   target: BindingTarget,
   asks?: ContractAsks
 ): Promise<ServedBinding | undefined | typeof unchecked> => {
@@ -151,7 +149,7 @@ const bindWith = async (
 const boundBy = async (
   env: Env,
   app: AppId,
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   target: BindingTarget
 ): Promise<ServedBinding | undefined> => {
   const served = await bindWith(env, app, declaration, target);
@@ -301,7 +299,7 @@ export const approveResourceBinding = async (
     throw appErrors.create("app.conflict");
   }
   const release = await loadRelease(env, found.id, reviewed.version);
-  const declaration = actionPermission(release.app, alias);
+  const declaration = actionBinding(release.app, alias);
   if (declaration === undefined || targetKindOf(declaration) !== target.kind) {
     throw resourceBindingErrors.create("permission.undeclared");
   }
@@ -311,7 +309,7 @@ export const approveResourceBinding = async (
   }
   // A model the deployment allows, which can serve the declaration only
   // when it can give the answers it asks for.
-  if (declaration["~permission"] === "ai" && target.kind === "model") {
+  if (declaration["~binding"] === "model" && target.kind === "model") {
     requireModelAnswers(declaration, target.model);
   }
   const previous = await activeRow(env, found.id, alias);
@@ -538,7 +536,7 @@ type Resolution =
 const resolved = async (
   env: Env,
   app: AppId,
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   row: Row,
   asks?: ContractAsks
 ): Promise<Resolution> => {
@@ -575,15 +573,6 @@ const choicesMax = 100;
  * and what is left past this is left out, marked truncated.
  */
 const reviewContractAsksMax = 50;
-
-/**
- * What each kind bound to one of the App's `{ type: "platform" }`
- * permissions needs that permission to allow.
- */
-const platformActionOf = {
-  grasp: "statistics",
-  brain: "brain",
-} as const satisfies Record<string, PlatformAction>;
 
 /**
  * The App's own active permissions on objects of `objectType`, newest
@@ -626,7 +615,7 @@ interface ReviewGrants {
   /**
    * The App's own active `{ type: "platform" }` permissions of `action`,
    * newest first, at most `choicesMax`: read once for each action, when
-   * the platform's functions (`grasp`) or a brain permission asks.
+   * a brain binding asks.
    */
   readonly platform: (action: PlatformAction) => Promise<{
     granted: Awaited<ReturnType<typeof platformGrantsOf>>;
@@ -669,11 +658,10 @@ const reviewGrants = async (
  */
 const choicesFor = async (
   env: Env,
-  declaration: AnyPermission,
+  declaration: AnyBinding,
   grants: ReviewGrants
 ): Promise<BindingChoices> => {
-  const kind = targetKindOf(declaration);
-  if (declaration["~permission"] === "ai") {
+  if (declaration["~binding"] === "model") {
     const { models: allowed } = await modelSettings(env);
     return {
       kind: "model",
@@ -684,7 +672,7 @@ const choicesFor = async (
       truncated: false,
     };
   }
-  if (declaration["~permission"] === "connections") {
+  if (declaration["~binding"] === "connectors") {
     const { rows, truncated } = grants.connections;
     const serving = await Promise.all(
       rows.map(
@@ -705,20 +693,10 @@ const choicesFor = async (
         truncated || serving.some(([, serves]) => serves === undefined),
     };
   }
-  // The rest are bound to one of the App's platform permissions: a Brain
-  // grant's with the teams it reads, which decide who may use the App.
-  if (kind === "brain") {
-    const { granted, truncated } = await grants.platform(
-      platformActionOf.brain
-    );
-    return { kind, permissions: granted, truncated };
-  }
-  const { granted, truncated } = await grants.platform(platformActionOf.grasp);
-  return {
-    kind: "grasp",
-    permissions: granted.map(({ permissionId }) => ({ permissionId })),
-    truncated,
-  };
+  // The rest are bound to one of the App's platform permissions to read
+  // the Brain, with the teams it reads, which decide who may use the App.
+  const { granted, truncated } = await grants.platform("brain");
+  return { kind: "brain", permissions: granted, truncated };
 };
 
 /**
@@ -795,32 +773,21 @@ const targetLabels = async (
   };
 };
 
-/**
- * The Brain's declared operations, or the platform's functions, by path;
- * none for other kinds.
- */
-const operationsOf = (declaration: AnyPermission): string[] => {
-  if (declaration["~permission"] === "brain") {
-    return [...declaration.operations];
-  }
-  return declaration["~permission"] === "grasp"
-    ? Object.keys(declaration.functions).toSorted()
-    : [];
-};
+/** The Brain's declared operations; none for other kinds. */
+const operationsOf = (declaration: AnyBinding): string[] =>
+  declaration["~binding"] === "brain" ? [...declaration.operations] : [];
 
 /** What a review says of `declaration`, apart from how it is bound. */
-const declaredOf = (declaration: AnyPermission) => ({
+const declaredOf = (declaration: AnyBinding) => ({
   alias: declaration.alias,
   kind: targetKindOf(declaration),
   contract:
-    declaration["~permission"] === "connections" ? declaration.contract : null,
+    declaration["~binding"] === "connectors" ? declaration.contract : null,
   actions:
-    declaration["~permission"] === "connections"
-      ? [...declaration.actions]
-      : [],
+    declaration["~binding"] === "connectors" ? [...declaration.actions] : [],
   operations: operationsOf(declaration),
   maxOutputTokens:
-    declaration["~permission"] === "ai" ? declaration.maxOutputTokens : null,
+    declaration["~binding"] === "model" ? declaration.maxOutputTokens : null,
 });
 
 /**
@@ -854,8 +821,8 @@ export const reviewResourceBindings = async (
   const release =
     version === null ? undefined : await loadRelease(env, found.id, version);
   const declared = (
-    release === undefined ? [] : actionPermissions(release.app)
-  ).map((declaration): [string, AnyPermission] => [
+    release === undefined ? [] : actionBindings(release.app)
+  ).map((declaration): [string, AnyBinding] => [
     declaration.alias,
     declaration,
   ]);
@@ -915,13 +882,9 @@ export const resourceBindingsFor = (
   env: Env,
   given: BindingCaller
 ): ResourceBindings => {
-  // One count of what the invocation used, across all its requests.
-  const caller: BindingCaller = {
-    ...given,
-    counts: given.counts ?? new Map<string, number>(),
-  };
+  const caller = given;
   return async (
-    declaration: AnyPermission,
+    declaration: AnyBinding,
     byDefault: boolean
   ): Promise<BoundResource | undefined> => {
     // The Brain's reads of an App that declares none: no binding to find.
@@ -950,11 +913,9 @@ export const resourceBindingsFor = (
     }
     const { served } = resolution;
     return {
-      kind: declaration["~permission"],
+      kind: declaration["~binding"],
       contract:
-        declaration["~permission"] === "connections"
-          ? declaration.contract
-          : null,
+        declaration["~binding"] === "connectors" ? declaration.contract : null,
       call: async (method, args, context) =>
         await served.call(
           caller,
@@ -1014,7 +975,7 @@ export const requireHeldBinding = async (
   }
   const release = await loadRelease(env, found.id, found.currentVersion);
   // As a live request needs: the current release declares it.
-  const declaration = actionPermission(release.app, row.alias);
+  const declaration = actionBinding(release.app, row.alias);
   if (declaration === undefined) {
     throw notServed();
   }

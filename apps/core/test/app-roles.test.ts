@@ -36,7 +36,7 @@ const personApi = async (role: Role): Promise<Person> =>
   await signedInApi(idp, role);
 
 const files = testApp(
-  { name: "Desk", tables: {} },
+  { tables: {} },
   {
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 const Page = () => <p>Desk</p>;

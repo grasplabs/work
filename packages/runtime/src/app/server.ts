@@ -1,7 +1,7 @@
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer, ObjectSchema, ValueShape } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
-import type { Grant } from "./ctx-workflows.ts";
+import type { Binding } from "./ctx-workflows.ts";
 import { defineFunction, refuse } from "./define-function.ts";
 import type {
   ActionDefinition,
@@ -26,7 +26,7 @@ import type {
   Visibility,
 } from "./server-function.ts";
 
-export type { Grant, RunHandle, Workflows } from "./ctx-workflows.ts";
+export type { Binding, RunHandle, Workflows } from "./ctx-workflows.ts";
 export type { DatabaseReader } from "./database-reader.ts";
 export type { DatabaseWriter } from "./database-writer.ts";
 export { QueryDefinitionError } from "./query-error.ts";
@@ -71,7 +71,7 @@ export type {
 // schemas, which it holds as descriptors, never trusting App code to.
 //
 // What a handler can do is what its context has: what its kind allows of
-// the App's permissions (grasp.config.ts), the App's one list, as in
+// the App's bindings (grasp.config.ts), the App's one list, as in
 // Convex, where every function of an app may use what the app may. The
 // three kinds differ on purpose:
 // - a query reads (`ctx.db` reads only), and has nothing to write with or
@@ -86,8 +86,8 @@ export type {
 //   it commits, likewise (`ctx.notifyPeople`);
 // - an action has no `db` at all: it composes the App's functions
 //   (`runQuery`, `runMutation`, `runAction`), each its own invocation,
-//   reaches outside the App only through the App's permissions (`ctx.ai`,
-//   `ctx.connections`, `ctx.brain`, `ctx.grasp`), starts the App's
+//   reaches outside the App only through the App's bindings (`ctx.ai`,
+//   `ctx.connections`, `ctx.brain`), starts the App's
 //   workflows (`ctx.workflows`), and tells people through the
 //   platform's notifications (`ctx.notifyPeople`).
 // What a function reads and writes is its tables' access and row rules
@@ -124,7 +124,7 @@ type ManagedShape<TableName extends string> = ReturnType<
  */
 interface ActionConstructor<
   Vis extends Visibility,
-  Grants extends Grant = never,
+  Bindings extends Binding = never,
 > {
   <
     const Shape extends ValueShape,
@@ -132,13 +132,19 @@ interface ActionConstructor<
     Returns extends AnySchema | undefined = undefined,
     Result extends ResultFor<Returns> = ResultFor<Returns>,
   >(
-    declaration: StreamActionDefinition<Shape, Returns, Result, Grants, Stream>
+    declaration: StreamActionDefinition<
+      Shape,
+      Returns,
+      Result,
+      Bindings,
+      Stream
+    >
   ): ServerFunction<
     "action",
     Vis,
     Shape,
     Declared<Returns, Result>,
-    StreamActionCtx<Grants, Infer<Stream>>,
+    StreamActionCtx<Bindings, Infer<Stream>>,
     Stream
   >;
   <
@@ -146,13 +152,13 @@ interface ActionConstructor<
     Returns extends AnySchema | undefined = undefined,
     Result extends ResultFor<Returns> = ResultFor<Returns>,
   >(
-    declaration: ActionDefinition<Shape, Returns, Result, Grants>
+    declaration: ActionDefinition<Shape, Returns, Result, Bindings>
   ): ServerFunction<
     "action",
     Vis,
     Shape,
     Declared<Returns, Result>,
-    ActionCtx<Grants>
+    ActionCtx<Bindings>
   >;
 }
 
@@ -175,32 +181,35 @@ type QueryConstructor<Tables extends AnyTables, Vis extends Visibility> = <
 type MutationConstructor<
   Tables extends AnyTables,
   Vis extends Visibility,
-  Grants extends Grant = never,
+  Bindings extends Binding = never,
 > = <
   const Shape extends ValueShape,
   Returns extends AnySchema | undefined = undefined,
   Result extends ResultFor<Returns> = ResultFor<Returns>,
 >(
-  declaration: MutationDefinition<Tables, Shape, Returns, Result, Grants>
+  declaration: MutationDefinition<Tables, Shape, Returns, Result, Bindings>
 ) => ServerFunction<
   "mutation",
   Vis,
   Shape,
   Declared<Returns, Result>,
-  MutationCtx<Tables, Grants>
+  MutationCtx<Tables, Bindings>
 >;
 
 /**
  * The server constructors and `doc`, specialized to one schema and to
- * what the App's permissions grant (`Grants`).
+ * what the App's bindings give its functions (`Bindings`).
  */
-interface ServerModule<Tables extends AnyTables, Grants extends Grant = never> {
+interface ServerModule<
+  Tables extends AnyTables,
+  Bindings extends Binding = never,
+> {
   readonly query: QueryConstructor<Tables, "public">;
   readonly internalQuery: QueryConstructor<Tables, "internal">;
-  readonly mutation: MutationConstructor<Tables, "public", Grants>;
-  readonly internalMutation: MutationConstructor<Tables, "internal", Grants>;
-  readonly action: ActionConstructor<"public", Grants>;
-  readonly internalAction: ActionConstructor<"internal", Grants>;
+  readonly mutation: MutationConstructor<Tables, "public", Bindings>;
+  readonly internalMutation: MutationConstructor<Tables, "internal", Bindings>;
+  readonly action: ActionConstructor<"public", Bindings>;
+  readonly internalAction: ActionConstructor<"internal", Bindings>;
   /**
    * The schema of a whole record of `table` under this schema: its
    * managed fields and its declared fields, for a function's `returns`.
@@ -212,19 +221,19 @@ interface ServerModule<Tables extends AnyTables, Grants extends Grant = never> {
 
 /**
  * The server constructors for `schema`, typed by what `config` grants
- * (`defineApp`'s answer, which carries its permissions' types): what the
+ * (`defineApp`'s answer, which carries its bindings' types): what the
  * generated `server/_generated/server` module exports for an App or a
  * store, never imported by App code directly. The config shapes types
- * only: the host checks every use against the App's sealed permissions.
+ * only: the host checks every use against the App's sealed bindings.
  * Throws for anything but a schema `defineSchema` made.
  */
 export const serverModule = <
   Tables extends AnyTables,
-  Grants extends Grant = never,
+  Bindings extends Binding = never,
 >(
   schema: SchemaDefinition<Tables>,
-  _config?: { readonly "~grants"?: Grants }
-): ServerModule<Tables, Grants> => {
+  _config?: { readonly "~bindings"?: Bindings }
+): ServerModule<Tables, Bindings> => {
   // Throws for anything `defineSchema` didn't make.
   const tables = tablesOf(schema);
   const constructor =
@@ -252,5 +261,5 @@ export const serverModule = <
   // frozen definition; `doc` answers the object schema of the table's
   // managed and declared fields.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return Object.freeze(module) as ServerModule<Tables, Grants>;
+  return Object.freeze(module) as ServerModule<Tables, Bindings>;
 };

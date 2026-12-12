@@ -344,7 +344,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
 /** Server code importing `server`, a package of npm's: its arithmetic. */
 const packagedFiles = (server: string) =>
   testApp(
-    { name: "Sums" },
+    {},
     {
       "server/sums.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";

@@ -155,7 +155,7 @@ const inboxWorkflow = async () => {
       args: objectSchema({}),
       returns: objectSchema({}),
       result: {},
-      permissions: {
+      bindings: {
         events: {
           replies: { contract: emailReplyContract },
           jobs: { contract: jobs },

@@ -212,7 +212,7 @@ export const workflows: {
   },
 });
 
-export const permissions: {
+export const bindings: {
   readonly files: FilesReference<"files", readonly ["upload", "read", "attach"]>;
   readonly links: LinksReference<"links", readonly ["https://help.example.com"]>;
 } = frozen({

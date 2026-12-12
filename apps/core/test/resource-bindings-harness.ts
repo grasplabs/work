@@ -48,16 +48,15 @@ export const notesTable = {
 export const modelFiles = (maxOutputTokens = 300): TestApp =>
   testApp(
     {
-      name: "Assistant",
       tables: notesTable,
-      permissions: [`permission.ai({ maxOutputTokens: ${maxOutputTokens} })`],
+      bindings: [`binding.model({ maxOutputTokens: ${maxOutputTokens} })`],
     },
     {
       "server/assist.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const ai = permissions.ai;
+export const ai = bindings.ai;
 
 export const label = action({
   args: { text: v.string().min(1) },
@@ -346,25 +345,24 @@ export const deskFiles = ({
 } = {}): TestApp =>
   testApp(
     {
-      name: "Desk",
       tables: notesTable,
-      permissions: [
+      bindings: [
         ...(withWriter
-          ? [`permission.ai({ maxOutputTokens: ${maxOutputTokens} })`]
+          ? [`binding.model({ maxOutputTokens: ${maxOutputTokens} })`]
           : []),
-        ...(withBrain ? ['permission.brain({ operations: ["recall"] })'] : []),
+        ...(withBrain ? ['binding.brain({ operations: ["recall"] })'] : []),
       ],
     },
     {
       "server/desk.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-${withWriter || withBrain ? 'import { permissions } from "../grasp.config.ts";' : ""}
+${withWriter || withBrain ? 'import { bindings } from "../grasp.config.ts";' : ""}
 
-${withWriter ? "export const ai = permissions.ai;" : ""}
+${withWriter ? "export const ai = bindings.ai;" : ""}
 
 ${
   withBrain
-    ? `export const brain = permissions.brain;
+    ? `export const brain = bindings.brain;
 
 export const find = action({
   args: { text: v.string().min(1) },

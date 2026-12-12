@@ -56,7 +56,7 @@ const pathProblem = (
     segments.length > functionPathMaxSegments ||
     path.length > functionPathMaxLength
   ) {
-    return `${where} doesn't make a function path of up to ${functionPathMaxSegments} identifiers (letters, digits and _, not starting with a digit), each folder and file name included${named ? `: \`${path}\`` : ""}.`;
+    return `${where} doesn't make a function path of up to ${functionPathMaxSegments} identifiers (letters, digits and _, not starting with a digit or \`_\`), each folder and file name included${named ? `: \`${path}\`` : ""}.`;
   }
   const answered = segments.find((segment) => referenceKeys.has(segment));
   if (answered !== undefined) {

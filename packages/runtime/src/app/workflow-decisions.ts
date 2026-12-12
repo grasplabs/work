@@ -9,7 +9,7 @@ declare const outputType: unique symbol;
  * run time; the types of the value a response carries (as a person
  * passes it, and as it normalizes) and of the context a person reviews
  * live in phantom members, from the App's own declaration
- * (`permission.workflow`). It answers, gets and grants nothing:
+ * (`binding.workflow`). It answers, gets and grants nothing:
  * `useForm` takes it for an answer's form, its schema from the page's
  * build, and the host checks every response against the decision, the
  * run and the person.

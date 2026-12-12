@@ -1,6 +1,8 @@
 import { generatedWorkflowEntry } from "@grasp-os/compiler";
 import { definitionText, readDefinition } from "@grasp-os/runtime/definition";
 import { ownFiles, readAppManifest } from "@grasp-os/runtime/host";
+import { packageSchemaUrl } from "@grasp-os/shared/definition-formats";
+import { definitionPackageSchema } from "@grasp-os/shared/definition-packages";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalText } from "@grasp-os/shared/json";
 import { workflowNamespace } from "@grasp-os/shared/workflow-resources";
@@ -32,24 +34,23 @@ const workflowShape = `v.object({ who: v.string() })`;
 const files = (): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        "permission.ai({ maxOutputTokens: 100 })",
-        `permission.workflow("followUp", {
+      bindings: [
+        "binding.model({ maxOutputTokens: 100 })",
+        `binding.workflow("followUp", {
   args: ${workflowShape},
   returns: v.object({ status: v.string() }),
 })`,
-        `permission.workflow("remind", {
+        `binding.workflow("remind", {
   args: ${workflowShape},
   returns: v.object({ status: v.string() }),
 })`,
-        `permission.workflow("later", {
+        `binding.workflow("later", {
   args: ${workflowShape},
   returns: v.object({ status: v.string() }),
 })`,
@@ -58,12 +59,12 @@ const files = (): TestApp =>
     {
       "server/requests.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
-export const remind = permissions.remind;
-export const later = permissions.later;
-export const writer = permissions.ai;
+export const followUp = bindings.followUp;
+export const remind = bindings.remind;
+export const later = bindings.later;
+export const writer = bindings.ai;
 
 export const kickOff = action({
   args: { who: v.string() },
@@ -105,6 +106,14 @@ const refusedSchema = z.object({ code: z.string(), details: z.unknown() });
 
 /** The sorted keys of `value`. */
 const keys = (value: object): string[] => Object.keys(value).toSorted();
+
+/** Where `changed` breaks a package's schema: none for a package. */
+const issues = (changed: unknown): string[] => {
+  const parsed = definitionPackageSchema.safeParse(changed);
+  return parsed.success
+    ? []
+    : parsed.error.issues.map(({ path }) => path.join("/"));
+};
 
 describe("exporting an App's definition", { timeout: 120_000 }, () => {
   it("packages the sealed release and each version it binds once, as generated code with only what its allow-list names", async () => {
@@ -150,7 +159,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       workflowProvenance: keys(entry.provenance),
       workflowFiles: keys(entry.files),
     }).toStrictEqual({
-      root: ["app", "formatVersion", "unresolved", "workflows"],
+      root: ["$schema", "app", "unresolved", "workflows"],
       app: [
         "bindings",
         "definition",
@@ -165,7 +174,6 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
         "compilerVersion",
         "contractHash",
         "definitionHash",
-        "dependencyLockHash",
         "generated",
         "manifestHash",
         "schemaHash",
@@ -182,14 +190,9 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
         "server/_generated/internal.ts",
         "server/_generated/server.ts",
       ],
-      store: ["alias", "functionManifestHash", "schemaHash", "schemaVersion"],
+      store: ["alias", "functionManifestHash", "schemaVersion"],
       workflow: ["bindings", "files", "provenance"],
-      workflowProvenance: [
-        "buildHash",
-        "definitionHash",
-        "manifestHash",
-        "profile",
-      ],
+      workflowProvenance: ["buildHash", "definitionHash", "manifestHash"],
       // The code alone: the definition stays with the version.
       workflowFiles: [generatedWorkflowEntry],
     });
@@ -197,6 +200,8 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     // SDK reads back as it was sealed.
     // The definition, apart from the files, which hashes as sealed.
     expect({
+      schema: exported.$schema,
+      parsed: definitionPackageSchema.safeParse(exported).success,
       files: keys(exported.app.files),
       manifest: canonicalText(readAppManifest(exported.app.manifest)),
       definitionHash: await sha256Hex(
@@ -204,6 +209,8 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       ),
       provenance: exported.app.provenance.definitionHash,
     }).toStrictEqual({
+      schema: packageSchemaUrl,
+      parsed: true,
       files: keys(ownFiles(files().files)),
       manifest: canonicalText(release.app),
       definitionHash: release.manifest.definitionHash,
@@ -223,7 +230,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       version: 1,
       manifestHash: release.manifestHash,
-      bindings: { ai: "ai" },
+      bindings: { ai: "model" },
       workflows: { followUp: key, later: null, remind: key },
       packaged: [key],
       unresolved: [{ alias: "later", reason: "unbound" }],
@@ -269,6 +276,64 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
         detail: { version: 1, workflows: 1, unresolved: 1 },
       },
     ]);
+  });
+
+  it("is a package whose App's workflows, its workflows and its unresolved say one thing, as its schema refuses otherwise", async () => {
+    const owner = await person("builder");
+    const workflow = await published(owner, {});
+    const fixture = await appWith(
+      boundIn(files(), { followUp: workflow.id, remind: workflow.id }),
+      "Requests",
+      owner
+    );
+    await seal(fixture);
+    await makeLive(env, owner, fixture.app, 1);
+    const exported = await exportAppDefinition(env, owner, fixture.app);
+    const key = `${workflowNamespace}/${workflow.name}/1.0.0`;
+    expect({
+      exported: issues(exported),
+      // A key the package holds no version of.
+      missing: issues({ ...exported, workflows: {} }),
+      // A version no alias names.
+      extra: issues({
+        ...exported,
+        app: {
+          ...exported.app,
+          workflows: {
+            ...exported.app.workflows,
+            followUp: null,
+            remind: null,
+          },
+        },
+        unresolved: [
+          ...exported.unresolved,
+          { alias: "followUp", reason: "unbound" },
+          { alias: "remind", reason: "unbound" },
+        ],
+      }),
+      // An alias that names none, and isn't listed as unresolved.
+      unlisted: issues({ ...exported, unresolved: [] }),
+      // The same unresolved alias listed twice.
+      duplicateUnresolved: issues({
+        ...exported,
+        unresolved: [
+          ...exported.unresolved,
+          { alias: "later", reason: "missing" },
+        ],
+      }),
+      // A key that isn't a workflow version's.
+      key: issues({
+        ...exported,
+        workflows: { "not a key": exported.workflows[key] },
+      }).includes("workflows/not a key"),
+    }).toStrictEqual({
+      exported: [],
+      missing: ["app/workflows/followUp", "app/workflows/remind"],
+      extra: [`workflows/${key}`],
+      unlisted: ["app/workflows/later"],
+      duplicateUnresolved: ["unresolved/1/alias"],
+      key: true,
+    });
   });
 
   it("lists a workflow its exporter doesn't build, without its code", async () => {

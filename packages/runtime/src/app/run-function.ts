@@ -5,13 +5,13 @@ import type { ReadRequest, WriteRequest } from "@grasp-os/shared/store-reads";
 import { AppError } from "../common/app-error.ts";
 import type { JsonValue } from "../common/value-descriptor.ts";
 import { inspectApp } from "./app.ts";
+import type { AppBinding } from "./binding-types.ts";
 import { databaseReader } from "./database-reader.ts";
 import { databaseWriter } from "./database-writer.ts";
 import type { FunctionChannel } from "./function-channel.ts";
 import { referenceName } from "./function-references.ts";
 import { peopleDirectory } from "./people.ts";
-import type { AppPermission } from "./permission-types.ts";
-import { permissionsOf } from "./run-permission-clients.ts";
+import { bindingClientsOf } from "./run-binding-clients.ts";
 import type { FunctionKind } from "./server-function.ts";
 import { eventReferenceName } from "./workflow-events.ts";
 import type { EventName } from "./workflow-events.ts";
@@ -119,12 +119,12 @@ const sendEventOf =
  * function it runs, never by this call.
  */
 const workflowsOf = (
-  permissions: readonly AppPermission[],
+  bindings: readonly AppBinding[],
   channel: FunctionChannel
 ): Readonly<Record<string, unknown>> => {
   const workflows: Record<string, unknown> = {};
-  for (const declared of permissions) {
-    if (declared["~permission"] === "workflows") {
+  for (const declared of bindings) {
+    if (declared["~binding"] === "workflows") {
       workflows[declared.alias] = Object.freeze({
         start: async (args?: unknown): Promise<unknown> =>
           await channel.permission(
@@ -172,7 +172,7 @@ export const runFunction = async (
     paths.set(registeredFn, registeredPath);
   }
   const { schema } = inspection;
-  const permissions = Object.values(inspection.manifest.permissions);
+  const bindings = Object.values(inspection.manifest.bindings);
   const read = async (request: ReadRequest) => await channel.read(request);
   const caller =
     (kind: FunctionKind) => async (reference: unknown, callArgs: unknown) => {
@@ -202,7 +202,7 @@ export const runFunction = async (
       runQuery: caller("query"),
       // Staged with the commit: the host tells a mutation's starts and
       // sends from an action's by the function it runs.
-      workflows: workflowsOf(permissions, channel),
+      workflows: workflowsOf(bindings, channel),
       notifyPeople: async (
         to: unknown,
         notification: unknown
@@ -217,8 +217,8 @@ export const runFunction = async (
       runQuery: caller("query"),
       runMutation: caller("mutation"),
       runAction: caller("action"),
-      ...permissionsOf(permissions, channel),
-      workflows: workflowsOf(permissions, channel),
+      ...bindingClientsOf(bindings, channel),
+      workflows: workflowsOf(bindings, channel),
       // Only a streaming action has `emit`; the host refuses any other's
       // use of the channel's `emit` all the same (`function.no_stream`).
       ...(fn.stream === null

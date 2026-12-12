@@ -150,7 +150,7 @@ const eventWorkflow = async () => {
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectSchema({ jobId: { kind: "string" } }),
-      permissions: {
+      bindings: {
         events: { jobEvents: { contract }, otherEvents: { contract } },
       },
       steps: [

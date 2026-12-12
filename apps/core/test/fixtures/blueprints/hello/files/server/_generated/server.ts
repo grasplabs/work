@@ -16,8 +16,8 @@ export type { Doc, Id, TableNames } from "./dataModel.ts";
 
 const server = serverModule(schema, config);
 
-/** What the App's permissions grant its functions. */
-type Grants = NonNullable<(typeof config)["~grants"]>;
+/** What the App's bindings give its functions. */
+type Bindings = NonNullable<(typeof config)["~bindings"]>;
 
 export const query = server.query;
 export const internalQuery = server.internalQuery;
@@ -28,5 +28,5 @@ export const internalAction = server.internalAction;
 export const doc = server.doc;
 
 export type QueryCtx = SdkQueryCtx<DataModel>;
-export type MutationCtx = SdkMutationCtx<DataModel, Grants>;
-export type ActionCtx = SdkActionCtx<Grants>;
+export type MutationCtx = SdkMutationCtx<DataModel, Bindings>;
+export type ActionCtx = SdkActionCtx<Bindings>;

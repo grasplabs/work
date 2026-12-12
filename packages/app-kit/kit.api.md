@@ -2688,14 +2688,14 @@ interface ComposioCall {
 
 type ContractAction<Contract, Action> = Contract extends keyof ConnectorCatalog ? Action extends keyof ConnectorCatalog[Contract] ? ConnectorCatalog[Contract][Action] : never : Contract extends ComposioContract ? ComposioCall : never;
 
-type PermissionKind = "ai" | "connections" | "brain" | "grasp";
+type ActionBindingKind = "model" | "connectors" | "brain";
 
-interface AiConfig {
+interface ModelConfig {
 
   readonly maxOutputTokens: number;
 }
 
-interface ConnectionConfig<Contract extends ConnectorContract, Actions extends readonly ConnectorAction<Contract>[]> {
+interface ConnectorConfig<Contract extends ConnectorContract, Actions extends readonly ConnectorAction<Contract>[]> {
 
   readonly contract: Contract;
 
@@ -2707,48 +2707,37 @@ type BrainOperation = "recall" | "skills.select" | "skills.read" | "entities.get
 interface BrainConfig<Operations extends readonly BrainOperation[]> {
   readonly operations: Operations;
 }
-
-interface GraspFunctionShape {
-  readonly kind: "query";
-
-  readonly args: ValueDescriptor;
-  readonly returns: ValueDescriptor;
-}
 interface DeclarationBase<Kind extends string, Alias extends string> {
-  readonly "~permission": Kind;
+  readonly "~binding": Kind;
   readonly alias: Alias;
 }
 
-interface AiPermission extends DeclarationBase<"ai", "ai"> {
+interface ModelBinding extends DeclarationBase<"model", "ai"> {
   readonly maxOutputTokens: number;
 }
 
-interface ConnectionPermission<Alias extends string = string, Contract extends string = string, Actions extends readonly string[] = readonly string[]> extends DeclarationBase<"connections", Alias> {
+interface ConnectorBinding<Alias extends string = string, Contract extends string = string, Actions extends readonly string[] = readonly string[]> extends DeclarationBase<"connectors", Alias> {
   readonly contract: Contract;
   readonly actions: Actions;
 }
 
-interface BrainPermission<Operations extends readonly BrainOperation[] = readonly BrainOperation[]> extends DeclarationBase<"brain", "brain"> {
+interface BrainBinding<Operations extends readonly BrainOperation[] = readonly BrainOperation[]> extends DeclarationBase<"brain", "brain"> {
   readonly operations: Operations;
 }
 
-interface GraspPermission extends DeclarationBase<"grasp", "grasp"> {
-  readonly functions: Readonly<Record<string, GraspFunctionShape>>;
-}
-
-interface FilesPermission<Operations extends readonly FilesOperation[] = readonly FilesOperation[]> extends DeclarationBase<"files", "files"> {
+interface FilesBinding<Operations extends readonly FilesOperation[] = readonly FilesOperation[]> extends DeclarationBase<"files", "files"> {
   readonly operations: Operations;
 }
 
-interface LinksPermission<Origins extends readonly string[] = readonly string[]> extends DeclarationBase<"links", "links"> {
+interface LinksBinding<Origins extends readonly string[] = readonly string[]> extends DeclarationBase<"links", "links"> {
   readonly origins: Origins;
 }
 
-type BrowserPermission = FilesPermission | LinksPermission;
+type BrowserBinding = FilesBinding | LinksBinding;
 
-type PeoplePermission = DeclarationBase<"people", "people">;
+type PeopleBinding = DeclarationBase<"people", "people">;
 
-interface WorkflowPermission<Alias extends string = string, Args = unknown, Returns = unknown> extends DeclarationBase<"workflows", Alias> {
+interface WorkflowBinding<Alias extends string = string, Args = unknown, Returns = unknown> extends DeclarationBase<"workflows", Alias> {
 
   readonly args: ValueDescriptor;
 
@@ -2792,13 +2781,13 @@ interface WorkflowConfig<Args extends AnySchema, Returns extends AnySchema> {
   readonly decisions?: Readonly<Record<string, WorkflowDecisionConfig>>;
 }
 
-type AnyPermission = AiPermission | ConnectionPermission | BrainPermission | GraspPermission;
+type AnyBinding = ModelBinding | ConnectorBinding | BrainBinding;
 
-type AppPermission = AnyPermission | BrowserPermission | WorkflowPermission | PeoplePermission;
+type AppBinding = AnyBinding | BrowserBinding | WorkflowBinding | PeopleBinding;
 
-type Grant = AnyPermission | AnyWorkflow;
+type Binding = AnyBinding | AnyWorkflow;
 
-type AnyWorkflow = WorkflowPermission<string, any>;
+type AnyWorkflow = WorkflowBinding<string, any>;
 
 interface MigrationContext {
 
@@ -2874,45 +2863,40 @@ interface SchemaAnswer {
   readonly value: FrozenJson;
 }
 
-interface AppConfig<Permissions extends AppPermissions = AppPermissions> {
+interface AppConfig<Declared extends AppBindings = AppBindings> {
 
-  readonly name: string;
-
-  readonly permissions?: Permissions;
+  readonly bindings?: Declared;
 
   readonly answers?: readonly SchemaAnswer[];
 }
 
-interface AppPermissions {
+interface AppBindings {
 
-  readonly ai?: AiPermission;
+  readonly model?: ModelBinding;
 
-  readonly connections?: readonly ConnectionPermission[];
+  readonly connectors?: readonly ConnectorBinding[];
 
-  readonly brain?: BrainPermission;
+  readonly brain?: BrainBinding;
 
-  readonly workflows?: readonly WorkflowPermission<string, any, any>[];
-
-  readonly grasp?: GraspPermission;
+  readonly workflows?: readonly WorkflowBinding<string, any, any>[];
 
   readonly people?: boolean;
 
-  readonly files?: FilesPermission;
+  readonly files?: FilesBinding;
 
-  readonly links?: LinksPermission;
+  readonly links?: LinksBinding;
 }
 
 type Entries<Value> = Value extends readonly (infer Entry)[] ? Entry : Value;
 
-type GrantsOf<Permissions extends AppPermissions> = Extract<{ readonly [Key in keyof Permissions]-?: Entries<NonNullable<Permissions[Key]>>; }[keyof Permissions], Grant>;
+type BindingsOf<Declared extends AppBindings> = Extract<{ readonly [Key in keyof Declared]-?: Entries<NonNullable<Declared[Key]>>; }[keyof Declared], Binding>;
 
-interface App<Grants extends Grant = Grant> {
-  readonly name: string;
+interface App<Bindings extends Binding = Binding> {
 
-  readonly "~grants"?: Grants;
+  readonly "~bindings"?: Bindings;
 }
 
-export declare const defineApp: <const Permissions extends AppPermissions = Record<never, never>>(config: AppConfig<Permissions>) => App<GrantsOf<Permissions>>;
+export declare const defineApp: <const Declared extends AppBindings = Record<never, never>>(config: AppConfig<Declared>) => App<BindingsOf<Declared>>;
 
 export declare class AppError extends Error {
   readonly code: string;
@@ -2920,92 +2904,24 @@ export declare class AppError extends Error {
   constructor(code: string, message: string, details?: JsonValue);
 }
 
-export declare const permission: Readonly<{
+export declare const binding: Readonly<{
 
-  ai: (config: AiConfig) => AiPermission;
+  model: (config: ModelConfig) => ModelBinding;
 
-  connection: <const Alias extends string, const Contract extends ConnectorContract, const Actions extends readonly [ConnectorAction<Contract>, ...ConnectorAction<Contract>[]]>(alias: Alias, config: ConnectionConfig<Contract, Actions>) => ConnectionPermission<Alias, Contract, Actions>;
+  connector: <const Alias extends string, const Contract extends ConnectorContract, const Actions extends readonly [ConnectorAction<Contract>, ...ConnectorAction<Contract>[]]>(alias: Alias, config: ConnectorConfig<Contract, Actions>) => ConnectorBinding<Alias, Contract, Actions>;
 
-  brain: <const Operations extends readonly [BrainOperation, ...BrainOperation[]]>(config: BrainConfig<Operations>) => BrainPermission<Operations>;
+  brain: <const Operations extends readonly [BrainOperation, ...BrainOperation[]]>(config: BrainConfig<Operations>) => BrainBinding<Operations>;
 
-  workflow: <const Alias extends string, Args extends AnySchema, Returns extends AnySchema>(alias: Alias, config: WorkflowConfig<Args, Returns>) => WorkflowPermission<Alias, InferInput<Args>, Infer<Returns>>;
-
-  grasp: () => GraspPermission;
+  workflow: <const Alias extends string, Args extends AnySchema, Returns extends AnySchema>(alias: Alias, config: WorkflowConfig<Args, Returns>) => WorkflowBinding<Alias, InferInput<Args>, Infer<Returns>>;
 
   files: <const Operations extends readonly [FilesOperation, ...FilesOperation[]]>(config: {
     readonly operations: Operations;
-  }) => FilesPermission<Operations>;
+  }) => FilesBinding<Operations>;
 
   links: <const Origins extends readonly [string, ...string[]]>(config: {
     readonly origins: Origins;
-  }) => LinksPermission<Origins>;
+  }) => LinksBinding<Origins>;
 }>;
-
-declare const graspFunctions: Readonly<{
-  readonly "statistics.read": {
-    readonly kind: "query";
-    readonly args: {
-      readonly measure: SimpleSchema<"platform.improvement_signals" | "platform.workflow_runs", "platform.improvement_signals" | "platform.workflow_runs">;
-      readonly days: NumberSchema<number, number>;
-      readonly where: SimpleSchema<Record<string, string> | undefined, Record<string, string>>;
-      readonly apps: ArraySchema<string[] | undefined, string[] | undefined>;
-      readonly offset: NumberSchema<number | undefined, number>;
-      readonly until: StringSchema<string | undefined, string | undefined>;
-      readonly groupBy: ArraySchema<("app" | "kind" | "workflow")[] | undefined, ("app" | "kind" | "workflow")[]>;
-    };
-    readonly returns: ObjectSchema<{
-      readonly measure: StringSchema<string, string>;
-      readonly from: StringSchema<string, string>;
-      readonly to: StringSchema<string, string>;
-      readonly groups: ArraySchema<{
-        dimensions: Record<string, string | null>;
-        count: number;
-        sum: number;
-        min: number;
-        max: number;
-      }[], {
-        dimensions: Record<string, string | null>;
-        count: number;
-        sum: number;
-        min: number;
-        max: number;
-      }[]>;
-      readonly truncated: SimpleSchema<boolean, boolean>;
-      readonly unavailable: ArraySchema<string[] | undefined, string[] | undefined>;
-      readonly computation: StringSchema<string | null | undefined, string | null | undefined>;
-    }, {
-      measure: string;
-      from: string;
-      to: string;
-      groups: {
-        dimensions: Record<string, string | null>;
-        count: number;
-        sum: number;
-        min: number;
-        max: number;
-      }[];
-      truncated: boolean;
-      unavailable?: string[] | undefined;
-      computation?: string | null | undefined;
-    }, {
-      measure: string;
-      from: string;
-      to: string;
-      groups: {
-        dimensions: Record<string, string | null>;
-        count: number;
-        sum: number;
-        min: number;
-        max: number;
-      }[];
-      truncated: boolean;
-      unavailable?: string[] | undefined;
-      computation?: string | null | undefined;
-    }>;
-  };
-}>;
-
-type GraspFunctions = typeof graspFunctions;
 
 interface BrainRecall {
 
@@ -3167,7 +3083,7 @@ interface BrainCalls {
 }
 
 type BrainClient<Operations extends readonly BrainOperation[]> = BrainMembersOf<BrainCalls, Operations[number]>;
-export type { AccessMode, AiClient, AiPermission, AnyFunctionReference, AnyPermission, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppConfig, AppErrorPayload, AppPermission, AppPermissions, ArraySchema, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainPermission, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserPermission, ComposioCall, ComposioContract, ConnectionClient, ConnectionPermission, ConnectorAction, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesOperation, FilesPermission, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, GraspFunctions, GraspPermission, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksPermission, LinksReference, Migration, MigrationContext, MigrationDefinition, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, PermissionKind, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowPermission, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
+export type { AccessMode, ActionBindingKind, AiClient, AnyBinding, AnyFunctionReference, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppBinding, AppBindings, AppConfig, AppErrorPayload, ArraySchema, BrainBinding, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserBinding, ComposioCall, ComposioContract, ConnectionClient, ConnectorAction, ConnectorBinding, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesBinding, FilesOperation, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksBinding, LinksReference, Migration, MigrationContext, MigrationDefinition, ModelBinding, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowBinding, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
 ```
 
 ## `@grasp-os/sdk/react` (`@grasp-os/sdk/src/react.d.ts`)

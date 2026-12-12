@@ -18,15 +18,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { emptyDefinition } from "@grasp-os/runtime/definition";
 import { inspectApp, symbolicModules } from "@grasp-os/runtime/host";
-import { definitionPackageFormatVersion } from "@grasp-os/shared/definition-packages";
+import { packageSchemaUrl } from "@grasp-os/shared/definition-formats";
 import type { DefinitionPackage } from "@grasp-os/shared/definition-packages";
 import { canonicalText } from "@grasp-os/shared/json";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
-import {
-  definitionFormat,
-  workflowSchemaUrl,
-} from "@grasp-os/workflow-schema/format";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { generateWorkflow } from "@grasp-os/workflow-schema/generate";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -79,7 +77,7 @@ export const notesFiles = (): Record<string, string> => ({
 
 /**
  * The TypeScript a greeting workflow's version generates, from its
- * grasp-workflow/2 definition, as publication does.
+ * workflow/1 definition, as publication does.
  */
 export const greetingSource = (() => {
   const checked = checkWorkflow({
@@ -104,7 +102,7 @@ export const greeting = (): Record<string, string> => ({
 export const definitionOf = (
   files: Record<string, string> = notesFiles()
 ): DefinitionPackage => ({
-  formatVersion: definitionPackageFormatVersion,
+  $schema: packageSchemaUrl,
   app: {
     version: 3,
     provenance: {
@@ -113,14 +111,13 @@ export const definitionOf = (
       definitionHash: hash("f"),
       contractHash: hash("c"),
       schemaHash: hash("d"),
-      dependencyLockHash: hash("e"),
       sdkVersion: "sdk-1",
       uiVersion: "ui-1",
       compilerVersion: "compiler-1",
       generated: {},
     },
     files,
-    definition: { name: "Notes", permissions: [], tables: [], answers: [] },
+    definition: z.json().parse(emptyDefinition()),
     manifest: canonicalText(inspectApp(notes).manifest),
     store: null,
     bindings: {},
@@ -135,7 +132,6 @@ export const definitionOf = (
         manifestHash: hash("1"),
         definitionHash: hash("2"),
         buildHash: hash("4"),
-        profile: definitionFormat,
       },
       files: greeting(),
       bindings: {},
@@ -475,12 +471,11 @@ export const blueprintFiles = (): Record<string, string> =>
   filesIn(path.join(testBlueprintsDir, "hello", "files"));
 
 /**
- * A definition package of an App of `files` that binds no workflow but
- * packages the greeting's version, as core exports one: its files, and
- * the manifest its seal reads first, inspected as core inspects it
- * (app-inspection.ts): its server entry (`serverEntrySource`) over its
- * code, the host's modules and the stand-in references it lends
- * (`symbolicModules`).
+ * A definition package of an App of `files` that binds no workflow, as
+ * core exports one: its files, and the manifest its seal reads first,
+ * inspected as core inspects it (app-inspection.ts): its server entry
+ * (`serverEntrySource`) over its code, the host's modules and the
+ * stand-in references it lends (`symbolicModules`).
  */
 export const appDefinition = async (
   files: Record<string, string>
@@ -522,12 +517,15 @@ export const appDefinition = async (
     pathToFileURL(path.join(dir, serverEntryPath)).href
   );
   const registered = z.object({ default: z.unknown() }).parse(loaded).default;
+  const base = definitionOf(files);
   return {
-    ...definitionOf(files),
+    ...base,
     app: {
-      ...definitionOf(files).app,
+      ...base.app,
       manifest: canonicalText(inspectApp(registered).manifest),
       workflows: {},
     },
+    workflows: {},
+    unresolved: [],
   };
 };

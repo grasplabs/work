@@ -6,10 +6,10 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { createApp } from "../src/apps.ts";
 import {
-  definitionHashOf,
   readAppVersion,
   readWorkflowDefinition,
   readWorkflowVersion,
@@ -19,7 +19,11 @@ import { definitionOf } from "./app-definitions.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import {
+  alteredVersion,
+  publishDefinition,
+  storedBefore,
+} from "./workflow-publishing.ts";
 
 // Reading a version (versions.ts), an App's and a workflow's, from its
 // threat model: what doesn't match the hash it was stored with is
@@ -61,31 +65,6 @@ const storedAppVersion = async (
     .run();
 };
 
-/**
- * Changes version 1 of workflow `id` as `set` says (an SQL `SET` with its
- * values), past the trigger that keeps it as published, made again as it
- * was.
- */
-const tampered = async (
-  id: string,
-  set: string,
-  values: readonly unknown[]
-): Promise<void> => {
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'workflow_resource_versions_immutable_update'"
-  ).first<{ sql: string }>();
-  if (trigger === null) {
-    throw new Error("No trigger workflow_resource_versions_immutable_update");
-  }
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
-    env.DB.prepare(
-      `UPDATE workflow_resource_versions SET ${set} WHERE workflow_resource_id = ? AND version = 1`
-    ).bind(...values, id),
-    env.DB.prepare(trigger.sql),
-  ]);
-};
-
 /** Version 1 of workflow `id`'s manifest as stored. */
 const manifestOf = async (id: string): Promise<string> => {
   const row = await env.DB.prepare(
@@ -101,9 +80,16 @@ describe("reading a version", { timeout: 60_000 }, () => {
     const owner = await person("builder");
     const made = await createApp(env, owner, { name: `Desk ${unique()}` });
     const app = appIdSchema.parse(made.id);
-    const valid = definitionText(definitionOf({ name: "Desk" }));
-    // Its hash checks out, but this release reads no such definition.
-    const earlier = JSON.stringify({ name: "Desk", tables: 3 });
+    const valid = definitionText(definitionOf({}));
+    // Its hash checks out, but this release reads no such definition: the
+    // shape before app/1, named, with its permissions and no `$schema`.
+    const earlier = JSON.stringify({
+      name: "Desk",
+      permissions: [],
+      tables: [],
+      answers: [],
+      functions: [],
+    });
     await storedAppVersion(app, 1, owner.userId, valid, await sha256Hex(valid));
     await storedAppVersion(app, 2, owner.userId, valid, "0".repeat(64));
     await storedAppVersion(
@@ -138,25 +124,28 @@ describe("reading a version", { timeout: 60_000 }, () => {
       await publishDefinition(env, owner, id, greetingOf(undefined, "v1"));
       return id;
     };
-    const [read, definition, manifest, earlier, built] = await Promise.all(
-      Array.from({ length: 5 }, published)
-    );
+    const [read, definition, manifest, earlier, built, format] =
+      await Promise.all(Array.from({ length: 6 }, published));
     if (
       read === undefined ||
       definition === undefined ||
       manifest === undefined ||
       earlier === undefined ||
-      built === undefined
+      built === undefined ||
+      format === undefined
     ) {
       throw new Error("Not published");
     }
-    await tampered(definition, "definition_hash = ?", ["0".repeat(64)]);
-    await tampered(manifest, "manifest_hash = ?", ["0".repeat(64)]);
+    await alteredVersion(definition, "definition_hash = ?", ["0".repeat(64)]);
+    await alteredVersion(manifest, "manifest_hash = ?", ["0".repeat(64)]);
     // Its hash checks out, but this release reads no such definition.
-    const old = { steps: "all of them" };
-    await tampered(earlier, "definition = ?, definition_hash = ?", [
-      JSON.stringify(old),
-      await definitionHashOf(old),
+    await storedBefore(earlier);
+    // A manifest of the format before this one (3), its hash checking out.
+    const fourth = await manifestOf(format);
+    const third = fourth.replace(/"formatVersion":4/u, '"formatVersion":3');
+    await alteredVersion(format, "manifest = ?, manifest_hash = ?", [
+      third,
+      await sha256Hex(third),
     ]);
     // Sealed by a generator this release no longer runs.
     const stored = await manifestOf(built);
@@ -164,19 +153,32 @@ describe("reading a version", { timeout: 60_000 }, () => {
       /"generator":"[^"]+"/u,
       '"generator":"grasp-workflow-ts/0"'
     );
-    await tampered(built, "manifest = ?, manifest_hash = ?", [
+    await alteredVersion(built, "manifest = ?, manifest_hash = ?", [
       sealed,
       await sha256Hex(sealed),
     ]);
     const ended = async (id: string) =>
       await endOf(async () => await readWorkflowVersion(env, id, 1));
 
+    const current = z
+      .record(z.string(), z.unknown())
+      .parse(JSON.parse(await manifestOf(read)));
     expect({
+      // This format's manifest: its contract's version by that name, and
+      // no profile, the definition's `$schema` saying its format.
+      sealed: {
+        formatVersion: current.formatVersion,
+        contractVersion: typeof current.contractVersion,
+        named: ["profile", "definitionVersion"].filter((key) =>
+          Object.hasOwn(current, key)
+        ),
+      },
       read: await ended(read),
       definition: await ended(definition),
       manifest: await ended(manifest),
       earlier: await ended(earlier),
       built: await ended(built),
+      format: await ended(format),
       missing: await endOf(async () => await readWorkflowVersion(env, read, 2)),
       // Its definition alone, whatever release sealed its build.
       definitionOfBuilt: await endOf(
@@ -186,11 +188,13 @@ describe("reading a version", { timeout: 60_000 }, () => {
         async () => await readWorkflowDefinition(env, earlier, 1)
       ),
     }).toStrictEqual({
+      sealed: { formatVersion: 4, contractVersion: "string", named: [] },
       read: "read",
       definition: "workflow.version_corrupt",
       manifest: "workflow.version_corrupt",
       earlier: "version.outdated",
       built: "version.outdated",
+      format: "version.outdated",
       missing: "workflow.version_not_found",
       definitionOfBuilt: "read",
       definitionOfEarlier: "version.outdated",

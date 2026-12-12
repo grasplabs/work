@@ -25,6 +25,7 @@
     "check:ui": "node scripts/ui-sync.ts check",
     "check:kit-changelog": "node scripts/check-kit-changelog.ts",
     "check:app-kit": "node scripts/app-kit-sync.ts check",
+    "check:definition-schemas": "node scripts/definition-schemas.ts --check",
     "app-kit:update": "node scripts/app-kit-sync.ts update",
     "ui:update": "node scripts/ui-sync.ts update",
     "ui:propose": "node scripts/ui-sync.ts propose",
@@ -50,6 +51,7 @@
     "parity": "node scripts/parity/run.ts"
   },
   "devDependencies": {
+    "@cfworker/json-schema": "catalog:",
     "@commitlint/cli": "catalog:",
     "@commitlint/config-conventional": "catalog:",
     "@earendil-works/chord": "catalog:",

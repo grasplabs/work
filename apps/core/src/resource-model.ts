@@ -21,6 +21,7 @@ import type {
   ResourceAdapter,
   TargetOf,
 } from "./resource-adapter.ts";
+import { modelContractId } from "./resource-declarations.ts";
 
 // An App's `ai` permission (spec 12, 32.3): one answer per request, from
 // the model its binding names, through the model gateway, never straight
@@ -36,7 +37,7 @@ import type {
 
 /** What every model binding serves: a prompt in, text or the declared value out. */
 const modelContract = {
-  contractId: "grasp.model@1",
+  contractId: modelContractId,
   request: {
     prompt: "string, 1 to 100000 code units",
     instructions: "string, at most 20000 code units, optional",

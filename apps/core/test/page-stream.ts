@@ -32,7 +32,6 @@ import type { AppFrame } from "./page-frames.ts";
 
 export const files: TestApp = testApp(
   {
-    name: "Writer",
     tables: {
       notes: {
         fields: { title: "v.string().min(1).max(500)" },

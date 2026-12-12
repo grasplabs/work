@@ -32,12 +32,12 @@ const Desk = () => <main>Desk</main>;
 export const Route = createFileRoute("/")({ component: Desk });
 `;
 
-/** A permission for `app` to read the platform's statistics. */
-const statisticsFor = (app: AppId): PermissionRequest => ({
+/** A permission for `app` to recall from the platform's Brain. */
+const brainFor = (app: AppId): PermissionRequest => ({
   subject: { type: "app", appId: app },
   object: { type: "platform" },
-  actions: ["statistics"],
-  binding: "STATS",
+  actions: ["brain"],
+  binding: "BRAIN",
 });
 
 /** A permission for `app` to list a shared mailbox under `binding`. */
@@ -50,14 +50,14 @@ const mailFor = (app: AppId, binding: string): PermissionRequest => ({
 
 /**
  * An App `builder` published, which `admin` granted the platform's
- * statistics to read.
+ * Brain to recall from.
  */
 const builtBy = async (builder: Person, admin: Person): Promise<AppId> => {
   const { id } = await builder.api.apps.create({ name: `Map ${unique()}` });
   const app = appIdSchema.parse(id);
   await publishApp(builder.api, id, { "src/routes/index.tsx": deskPage });
   const { id: permission } = await builder.api.permissions.request(
-    statisticsFor(app)
+    brainFor(app)
   );
   await grantReviewed(admin.api, permission);
   return app;

@@ -1,4 +1,4 @@
-import { declaredPermissions, schemaHash } from "@grasp-os/runtime/host";
+import { declaredBindings, schemaHash } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
@@ -60,9 +60,8 @@ export const appStartFiles = (
   return {
     read: async (fileId) => {
       const { app: declared, store } = await releaseOf();
-      const readable = declaredPermissions(declared, "files").flatMap(
-        (resource) =>
-          resource.operations.includes("read") ? [resource.alias] : []
+      const readable = declaredBindings(declared, "files").flatMap((resource) =>
+        resource.operations.includes("read") ? [resource.alias] : []
       );
       if (store === null || readable.length === 0) {
         throw fileErrors.create("file.not_found");

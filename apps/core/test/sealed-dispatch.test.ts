@@ -63,7 +63,7 @@ const objectSchema = (fields: Record<string, unknown>) => ({
  */
 const definitionOf = (
   steps: unknown[],
-  permissions: Record<string, unknown>,
+  bindings: Record<string, unknown>,
   status: unknown
 ): string =>
   JSON.stringify({
@@ -71,7 +71,7 @@ const definitionOf = (
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
-    permissions,
+    bindings,
     steps,
   });
 
@@ -331,7 +331,7 @@ const drafted = async (by: Identity, steps: unknown[], status: unknown) => {
     source: definitionOf(
       steps,
       {
-        ai: { contract: model },
+        model: { contract: model },
         decisions: { approval: { contract: approval } },
       },
       status
@@ -379,23 +379,22 @@ const candidatePinOf = async (workflow: string, runId: string) => {
 const requestsFiles = (): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
     },
     {
       "server/requests.ts": `import { v } from "@grasp-os/sdk";
 import { mutation, query } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
+export const followUp = bindings.followUp;
 
 export const add = mutation({
   args: { who: v.string() },
@@ -441,8 +440,8 @@ const requestsApp = async (
     definitionOf(
       steps,
       {
-        ai: { contract: keys.model },
-        connections: { mail: { contract: keys.mail } },
+        model: { contract: keys.model },
+        connectors: { mail: { contract: keys.mail } },
         decisions: { approval: { contract: keys.approval } },
       },
       status

@@ -56,8 +56,8 @@ import { auditableCode } from "./workflows/host.ts";
 // as they take, and then finishes in one batch: it marks itself finished
 // and deletes every computation started before the finished one before it,
 // with their signals. It keeps that previous one, whose signals a reader
-// may still be reading (a board snapshot pages through the computation
-// finished by its time, statistics.ts). Readers take the finished
+// may still be reading (a snapshot pages through the computation
+// finished by its time). Readers take the finished
 // computation started last, in the same batch as its signals, so they see
 // one computation whole or the one before it. A computation that outlived its lease and was finished past has
 // lost its row: its next write of signals fails on the foreign key, and

@@ -53,7 +53,7 @@ const definitionOf = (contract: string) =>
     }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: { $expr: '"Hello, " + args.who' } },
-    permissions: { decisions: { approval: { contract } } },
+    bindings: { decisions: { approval: { contract } } },
     steps: [
       {
         id: "ask",
@@ -75,15 +75,14 @@ const definitionOf = (contract: string) =>
 const appFiles = (admin: string, colleague: string): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1), reviewer: v.string() }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1), reviewer: v.string() }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
       // Its decision, as the version bound asks it.
       contracts: {
@@ -100,9 +99,9 @@ const appFiles = (admin: string, colleague: string): TestApp =>
       },
     },
     {
-      "server/requests.ts": `import { permissions } from "../grasp.config.ts";
+      "server/requests.ts": `import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
+export const followUp = bindings.followUp;
 `,
 
       "src/components/review.tsx": `import type { WorkflowDecisionInboxItem } from "@grasp-os/sdk";

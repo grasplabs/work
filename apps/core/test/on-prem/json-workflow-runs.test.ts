@@ -110,7 +110,7 @@ describe("a JSON workflow's run on-prem", () => {
           },
         ],
         {
-          permissions: { events: { jobEvents: { contract } } },
+          bindings: { events: { jobEvents: { contract } } },
           status: { $expr: 'job.timedOut ? "" : job.event.data.note' },
         }
       )

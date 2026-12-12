@@ -1,10 +1,10 @@
-import { defineApp, permission, v } from "@grasp-os/sdk";
+import { defineApp, binding, v } from "@grasp-os/sdk";
 
-export const files = permission.files({
+export const files = binding.files({
   operations: ["upload", "read", "attach"],
 });
 
-export const links = permission.links({
+export const links = binding.links({
   origins: ["https://help.example.com"],
 });
 
@@ -12,7 +12,7 @@ export const links = permission.links({
  * Summarizes a note: takes its ID, gives its summary. It listens for two
  * events in two tasks and asks two decisions of different values.
  */
-export const summarizeNote = permission.workflow("summarizeNote", {
+export const summarizeNote = binding.workflow("summarizeNote", {
   args: v.object({
     noteId: v.id("notes"),
     style: v.enum(["short", "long"]).default("short"),
@@ -51,7 +51,7 @@ export const summarizeNote = permission.workflow("summarizeNote", {
  * Archives the notes: takes nothing, gives nothing. It listens for a
  * confirmation and asks one decision with no value.
  */
-export const archiveNotes = permission.workflow("archiveNotes", {
+export const archiveNotes = binding.workflow("archiveNotes", {
   args: v.object({}),
   returns: v.null(),
   events: {
@@ -70,8 +70,7 @@ export const archiveNotes = permission.workflow("archiveNotes", {
 });
 
 export default defineApp({
-  name: "Notes",
-  permissions: {
+  bindings: {
     files,
     links,
     workflows: [summarizeNote, archiveNotes],

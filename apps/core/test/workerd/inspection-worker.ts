@@ -132,7 +132,7 @@ const transforms: Record<string, string> = {
 const notesManifest = (() => {
   const fields = { title: v.string(), category: v.string() };
   const registered = registerApp({
-    config: defineApp({ name: "Notes" }),
+    config: defineApp({}),
     schema: defineSchema({
       notes: defineTable(fields).access({ read: "owner", write: "owner" }),
     }),

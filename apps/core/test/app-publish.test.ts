@@ -29,7 +29,7 @@ import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
 /** An App of spec 8's layout answering `greeting`. */
 const helloFiles = (greeting = "hello"): TestApp =>
   testApp(
-    { name: "Hello", tables: {} },
+    { tables: {} },
     {
       "server/hello.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";

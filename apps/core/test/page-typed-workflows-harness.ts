@@ -304,7 +304,7 @@ export const askingOf = (contract: string, recipient: string): string =>
       },
       passing("greet"),
     ],
-    { permissions: { decisions: { approval: { contract } } } }
+    { bindings: { decisions: { approval: { contract } } } }
   );
 
 /** What a failed run's snapshot says of `error`: its code and words. */

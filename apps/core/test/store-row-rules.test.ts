@@ -426,7 +426,7 @@ const functions = {
 };
 
 const ruledApp = registerApp({
-  config: defineApp({ name: "Requests" }),
+  config: defineApp({}),
   schema,
   modules: { requests: functions },
   migrations: [],
@@ -1142,7 +1142,6 @@ describe("an App's data page", () => {
   const idp = mockIdp();
   const files: TestApp = testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { title: "v.string()", team: "v.string()" },
@@ -1922,7 +1921,6 @@ describe("a draft's changes", () => {
   it("show each table's row rules as the draft declares them", async () => {
     const fixture = await appWith(
       testApp({
-        name: "Requests",
         tables: {
           requests: {
             fields: {

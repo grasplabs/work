@@ -30,6 +30,7 @@ interface LooseTable {
   readonly fields: Readonly<Record<string, unknown>>;
   readonly indexes: readonly IndexDefinition[];
   readonly index: (name: unknown, keys: unknown) => LooseTable;
+  readonly searchIndex: (keys: unknown) => LooseTable;
 }
 
 // SAFETY: none, on purpose: the declarations check at run time what their
@@ -210,6 +211,23 @@ describe("indexes", () => {
     expect(codeOf(() => table.index("all", names))).toBe(
       "schema.invalid_index"
     );
+  });
+
+  test(`a search index covers at most ${schemaLimits.fieldsPerSearchIndex} text fields`, () => {
+    const many = Object.fromEntries(
+      Array.from({ length: schemaLimits.fieldsPerSearchIndex + 1 }, (_, n) => [
+        `f${n}`,
+        v.string(),
+      ])
+    );
+    const names = Object.keys(many);
+    const table = tableOf(many);
+    expect(
+      codeOf(() =>
+        table.searchIndex(names.slice(0, schemaLimits.fieldsPerSearchIndex))
+      )
+    ).toBe("accepted");
+    expect(codeOf(() => table.searchIndex(names))).toBe("schema.invalid_index");
   });
 
   test("two indexes can't order by the same fields, or share a name in any case", () => {

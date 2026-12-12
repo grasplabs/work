@@ -27,7 +27,6 @@ describe("the seed's board pages", { timeout: 300_000 }, () => {
       }
       const app = testApp(
         {
-          name,
           tables: {
             [board.table]: {
               fields: table.fields ?? {},

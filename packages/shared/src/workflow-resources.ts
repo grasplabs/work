@@ -28,7 +28,7 @@ import type { RunAiProviderWait } from "./workflows.ts";
 // versions, never part of an App. An App, an agent, a trigger or the
 // system may later start one; none of them owns it, and grouping it with
 // an App in the product gives nothing. Each version is one validated
-// definition (grasp-workflow/2), published once and never changed.
+// definition (workflow/1), published once and never changed.
 
 /**
  * The namespace of every workflow in a deployment's registry. The host
@@ -36,15 +36,18 @@ import type { RunAiProviderWait } from "./workflows.ts";
  */
 export const workflowNamespace = "workspace";
 
+/** What a workflow resource's name matches (`workflowNameSchema`). */
+export const workflowNamePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
 /**
- * A workflow resource's name: lowercase kebab-case, as the profile allows
- * a definition's `document.name`. Fixed when the resource is created and
- * never given to another resource, deleted ones included.
+ * A workflow resource's name: lowercase kebab-case. Fixed when the
+ * resource is created and never given to another resource, deleted ones
+ * included.
  */
 export const workflowNameSchema = z
   .string()
   .regex(
-    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u,
+    workflowNamePattern,
     "Lowercase letters, digits and dashes, starting and ending with a letter or digit"
   );
 
@@ -949,7 +952,6 @@ export interface WorkflowResourceVersion {
    * and kept; null for one never live.
    */
   label: string | null;
-  profile: string;
   definitionHash: string;
   contractHash: string;
   manifestHash: string;
@@ -994,7 +996,7 @@ export interface WorkflowVersionSource {
 const stepPointerSchema = z.string().startsWith("/").max(4096);
 
 /**
- * A step's fields besides its `id`, as grasp-workflow/2 has them: `type`,
+ * A step's fields besides its `id`, as workflow/1 has them: `type`,
  * `title` and the rest. Checked with the draft, as any edit.
  */
 const stepFieldsSchema = z.record(z.string(), z.json());
@@ -1183,10 +1185,17 @@ export interface WorkflowItemTest {
 }
 
 /**
+ * What a draft written by an older Grasp reads as, since its text is of
+ * a format this one no longer reads: the live version's definition, or,
+ * with none this Grasp reads, the starting one.
+ */
+export type WorkflowDraftOutdated = "live" | "starter";
+
+/**
  * A workflow's draft as its editor shows it (the definition of its
  * draft, @grasp-os/shared/drafts): its text at `revision` (0 while nobody
  * has written it: the live version's definition, or a starting one with
- * no steps), what the profile says of it, and its diagram, drawn from
+ * no steps), what the check says of it, and its diagram, drawn from
  * that very text while it has no problems.
  */
 export interface WorkflowDraft {
@@ -1195,6 +1204,11 @@ export interface WorkflowDraft {
   problems: WorkflowDefinitionProblem[];
   /** Null while the text has problems: there is nothing sound to draw. */
   diagram: WorkflowDiagram | null;
+  /**
+   * Set when the draft was written by an older Grasp: what its text
+   * starts from instead (`WorkflowDraftOutdated`). Absent otherwise.
+   */
+  outdated?: WorkflowDraftOutdated;
 }
 
 /**

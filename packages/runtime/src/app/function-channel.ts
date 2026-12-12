@@ -23,7 +23,7 @@ export interface FunctionChannel {
     args: unknown
   ) => Promise<unknown>;
   /**
-   * One call of one of the App's permissions: an action's only, but a
+   * One call of one of the App's bindings: an action's only, but a
    * mutation's staged start (`start`) or sent event (`sendEvent`) of one
    * of the App's workflows, and either's send to people (`peopleAlias`).
    */

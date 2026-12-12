@@ -5,12 +5,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { shownTeamsOf } from "./brain-grant-teams.ts";
 import { permissions } from "./db/core/schema.ts";
 
-// The App's `{ type: "platform" }` permissions, as a `grasp` or brain
-// binding names one (resource-grasp.ts, resource-brain.ts): one action
-// each, which an admin granted the App itself, never a chat's.
+// The App's `{ type: "platform" }` permissions, as a brain binding names
+// one (resource-brain.ts): one action each, which an admin granted the
+// App itself, never a chat's.
 
 /** What the platform offers an App that a binding may name. */
-export type PlatformAction = "statistics" | "brain";
+export type PlatformAction = "brain";
 
 /** App `app`'s own active permissions of `action`, as one condition. */
 const ownActive = (app: AppId, action: PlatformAction) =>
