@@ -16,7 +16,7 @@ import { eraseDraft, eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { requestPermission } from "../src/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
-import { published } from "./apps.ts";
+import { published, settlingStop } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -262,27 +262,6 @@ const interleaved = (
       return passOn(target, key);
     },
   });
-};
-
-/**
- * A stop claimed for an independent run App `app` started, that hasn't
- * ended it yet: what an archive's `stopRunsStartedBy` leaves settling.
- */
-const settlingStop = (app: string): D1PreparedStatement[] => {
-  const workflow = crypto.randomUUID();
-  const run = crypto.randomUUID();
-  const now = Date.now();
-  return [
-    env.DB.prepare(
-      "INSERT INTO workflow_resources (id, name, owner_id, created_at) VALUES (?, ?, 'someone', ?)"
-    ).bind(workflow, `w-${workflow}`, now),
-    env.DB.prepare(
-      "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'app', ?, ?, ?, 1, 'm', 'someone', 1, 'i', ?)"
-    ).bind(run, app, run, workflow, now),
-    env.DB.prepare(
-      "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at, stop_requested_at) VALUES (?, ?, 1, 'm', 'b', 'someone', 'running', ?, ?)"
-    ).bind(run, workflow, now, now),
-  ];
 };
 
 describe("removing an App", slow, () => {

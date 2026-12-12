@@ -10,19 +10,18 @@ import {
   sealRelease,
 } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
+import { removeApp } from "../src/app-removal.ts";
+import { setArchived } from "../src/app-status.ts";
 import { isPublished } from "../src/apps.ts";
 import { admitCall } from "../src/call-admission.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { Runner } from "../src/function-host.ts";
 import {
-  leaseRelease,
-  pinRelease,
   placeHold,
   releaseHold,
   revokeRelease,
   sealGraceMs,
   sweepReleases,
-  unpinRelease,
 } from "../src/release-retention.ts";
 import { hostedRelease } from "../src/release-runner.ts";
 import {
@@ -180,28 +179,7 @@ describe("retention", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keeps a version an open page leases, for as long as it renews", async () => {
-    const start = new Date();
-    const { app, first } = await twoVersions(start);
-    const removeNewer = await newerReleases(app);
-    const key = { app, version: 1 };
-    const past = after(start, sealGraceMs + day);
-    const minute = 60_000;
-    await leaseRelease(env, key, "frame-1", past);
-    // Leased and renewed: kept.
-    await sweepsAt(past, after(past, 10 * minute));
-    await leaseRelease(env, key, "frame-1", after(past, 12 * minute));
-    await sweepsAt(after(past, 20 * minute));
-    await expect(loadedHash(app, 1)).resolves.toBe(first.manifestHash);
-    // Not renewed again: once the lease lapsed, it goes.
-    await sweepsAt(after(past, 30 * minute));
-    await removeNewer();
-    await expect(
-      failure(async () => await loadRelease(env, app, 1))
-    ).resolves.toBe("version.not_sealed");
-  });
-
-  it("keeps a version an admin's legal hold holds until it is released, both audited", async () => {
+  it("keeps a version an admin holds, outside the App's latest and past its seal's day, until the hold is released, both audited", async () => {
     const start = new Date();
     const { app, first } = await twoVersions(start);
     const admin = await person("admin");
@@ -234,7 +212,7 @@ describe("retention", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("lets only an admin hold a release, and never with an expiry", async () => {
+  it("lets only an admin hold a release", async () => {
     const start = new Date();
     const { app } = await twoVersions(start);
     const builder = await person("builder");
@@ -243,53 +221,54 @@ describe("retention", { timeout: 120_000 }, () => {
         await placeHold(env, builder, { app, version: 1 }, "mine", "Mine");
       })
     ).resolves.toBe("role.forbidden");
-    // SAFETY: a deliberately ill-typed call, for a hold the types refuse.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const loosePin = pinRelease as (...args: unknown[]) => Promise<void>;
-    await expect(
-      loosePin(env, { app, version: 1 }, { kind: "hold", id: "x" }, new Date())
-    ).rejects.toThrow(/placeHold/u);
     const admin = await person("admin");
     await placeHold(env, admin, { app, version: 1 }, "legal-1", "Litigation");
-    // SAFETY: as above, for unpinning a hold.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const looseUnpin = unpinRelease as (...args: unknown[]) => Promise<void>;
-    await expect(
-      looseUnpin(env, { app, version: 1 }, { kind: "hold", id: "legal-1" })
-    ).rejects.toThrow(/releaseHold/u);
     const holds = await env.DB.prepare(
-      "SELECT holder_id FROM sdk_release_pins WHERE app_id = ? AND holder_kind = 'hold'"
+      "SELECT holder_id FROM sdk_release_pins WHERE app_id = ?"
     )
       .bind(app)
       .all();
     expect(holds.results).toStrictEqual([{ holder_id: "legal-1" }]);
   });
 
-  it("deletes a lapsed lease at the next sweep", async () => {
-    const start = new Date();
-    const { app } = await twoVersions(start);
-    await leaseRelease(env, { app, version: 1 }, "frame-1", start);
-    await sweepsAt(after(start, 20 * 60_000));
-    const pins = await env.DB.prepare(
-      "SELECT holder_id FROM sdk_release_pins WHERE app_id = ?"
+  it("reaps a removed App's releases at once, however new, with their own bytes, but keeps one an admin holds", async () => {
+    const fixture = await appWith(files("removed one"));
+    const { owner, app } = fixture;
+    const first = await seal(fixture);
+    await makeLive(env, owner, app, 1);
+    await commitDefined(env, owner, app, files("removed two"));
+    const second = await seal(fixture, 2);
+    await commitDefined(env, owner, app, files("removed three"));
+    const third = await seal(fixture, 3);
+    await placeHold(
+      env,
+      await person("admin"),
+      { app, version: 2 },
+      "legal-1",
+      "Litigation"
+    );
+    await setArchived(env, owner, app, true);
+    await removeApp(env, owner, app);
+    // Among the App's latest and sealed within the day, all three: only
+    // the hold keeps one of a removed App's.
+    await sweepsAt(new Date());
+    const left = await env.DB.prepare(
+      "SELECT version FROM sdk_release_manifests WHERE app_id = ?"
     )
       .bind(app)
       .all();
-    expect(pins.results).toStrictEqual([]);
-  });
-
-  it("pins only what was sealed", async () => {
-    const fixture = await appWith(files("one"));
-    await expect(
-      failure(async () => {
-        await pinRelease(
-          env,
-          { app: fixture.app, version: 1 },
-          { kind: "run", id: "run-1" },
-          null
-        );
-      })
-    ).resolves.toBe("version.not_sealed");
+    const ownModule = "modules/app~server~notes.js";
+    expect({
+      left: left.results,
+      first: await stored(first, ownModule),
+      second: await stored(second, ownModule),
+      third: await stored(third, ownModule),
+    }).toStrictEqual({
+      left: [{ version: 2 }],
+      first: false,
+      second: true,
+      third: false,
+    });
   });
 });
 
