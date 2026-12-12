@@ -30,4 +30,7 @@ export const integrationNames = (
 export const connectionName = (
   integration: string,
   account: string | null
-): string => (account === null ? integration : `${integration} · ${account}`);
+): string =>
+  account === null || account.trim() === ""
+    ? integration
+    : `${integration} · ${account}`;

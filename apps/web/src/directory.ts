@@ -13,7 +13,7 @@ import { formatDateTime } from "./format.ts";
 /** People's and teams' names, and the Apps, by ID. */
 export interface Directory {
   people: ReadonlyMap<string, string>;
-  /** Teams' names, for an admin (only admins list them). */
+  /** Teams' names, for builders and admins (`organization.teams`). */
   teams: ReadonlyMap<string, string>;
   apps: ReadonlyMap<string, App>;
   /** Agents' names, where the page read them (the audit trail, for admins). */
@@ -52,7 +52,7 @@ export const readPeople = async (
 export const readTeams = async (
   session: Session
 ): Promise<ReadonlyMap<string, string>> => {
-  const teams = await listedOrNone(session.members.teams());
+  const teams = await listedOrNone(session.organization.teams());
   return new Map(teams.map(({ id, name }) => [id, name]));
 };
 

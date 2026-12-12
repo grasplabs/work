@@ -69,10 +69,10 @@ const fakeCore = ({
   const asked: PermissionRequest[] = [];
   const requested: unknown[] = [...waiting];
   const session = {
-    members: {
+    organization: {
       teams: async () => {
         await Promise.resolve();
-        return [{ id: "team-hr", name: "HR", members: [] }];
+        return [{ id: "team-hr", name: "HR" }];
       },
     },
     permissions: {

@@ -803,14 +803,14 @@ const readDeclared = async (session: Session, app: string) => {
   return { integrations, catalog };
 };
 
-/** The App's declared resources and their bindings, and the connections and teams an admin names them by. */
+/** The App's declared resources and their bindings, the teams to name them by, and an admin's connections. */
 const readResources =
   (decides: boolean) =>
   async (session: Session, app: string): Promise<ResourcesPage> => {
     const [review, connections, teams] = await Promise.all([
       session.resourceBindings.review(app),
       decides ? session.connections.list() : [],
-      decides ? readTeams(session) : new Map<string, string>(),
+      readTeams(session),
     ]);
     return { review, connections, teams };
   };

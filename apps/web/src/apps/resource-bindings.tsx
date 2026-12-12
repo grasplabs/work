@@ -71,14 +71,14 @@ import { brainGrantName } from "./brain-grant-name.ts";
 // organization's admins, never builders) and checks every choice again;
 // the page only offers the controls to those core gives choices to.
 
-/** An App's resources, with the connections and teams an admin may name. */
+/** An App's resources, with the teams and an admin's connections to name them by. */
 export interface ResourcesPage {
   review: ResourceBindingsReview;
   /** The connections the viewer can see, to name connection permissions. */
   connections: ListedConnection[];
   /**
-   * Teams' names by ID, to name a Brain permission's teams: an admin's
-   * (only admins list them); a team not here is named by its ID.
+   * Teams' names by ID, to name a Brain permission's teams (`organization.teams`);
+   * a team not here is named by its ID.
    */
   teams: ReadonlyMap<string, string>;
 }
