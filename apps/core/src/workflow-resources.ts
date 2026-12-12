@@ -1932,7 +1932,7 @@ export const baseDefinitionOf = async (
   version: number
 ): Promise<string | null> => {
   try {
-    return await readWorkflowDefinition(env, id, version);
+    return await readWorkflowDefinition(env, id, version, "draft");
   } catch (error) {
     if (isOutdated(error)) {
       return null;

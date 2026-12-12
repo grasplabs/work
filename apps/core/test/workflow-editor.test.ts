@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -35,6 +36,7 @@ import { mockIdp } from "./idp.ts";
 import { person as identityOf } from "./sealed-run-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
+  alteredVersion,
   checkerDown,
   idleStep,
   olderDefinition,
@@ -139,6 +141,37 @@ const drawn = (
   }));
 
 describe("a workflow's draft", () => {
+  it("keeps a published mistyped result for repair but never restores unsafe fields", async () => {
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
+    const { version } = await publishDefinition(env, ada, id, definitionOf());
+    const replaceResult = async (result: unknown) => {
+      const source = canonicalText({ ...JSON.parse(definitionOf()), result });
+      await alteredVersion(id, "definition = ?, definition_hash = ?", [
+        source,
+        await sha256Hex(source),
+      ]);
+      return source;
+    };
+    const source = await replaceResult({ status: 1 });
+    const draft = await workflowDraft(env, ada, id);
+    expect(draft).toMatchObject({
+      source,
+      problems: [{ code: "workflow.result_type", pointer: "/result" }],
+    });
+    await expect(outcome(readWorkflowVersion(env, id, version))).resolves.toBe(
+      "version.outdated"
+    );
+    await expect(outcome(publishAt(ada, id, draft.revision))).resolves.toBe(
+      "workflow.definition_invalid"
+    );
+    await replaceResult({ status: 1, ["__proto__"]: null });
+    await expect(workflowDraft(env, ada, id)).resolves.toMatchObject({
+      source: starterDefinition,
+      outdated: "starter",
+    });
+  });
+
   it("starts from a definition that passes, published only once it has a step, as the next version", async () => {
     const ada = await person("builder");
     const workflow = await workflowOf(ada);

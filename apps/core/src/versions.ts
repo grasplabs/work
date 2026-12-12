@@ -11,7 +11,10 @@ import { deepFreeze } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
-import type { CheckedWorkflow } from "@grasp-os/workflow-schema/check";
+import type {
+  CheckedWorkflow,
+  CheckResult,
+} from "@grasp-os/workflow-schema/check";
 import { and, eq, getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -318,7 +321,7 @@ const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
 };
 
 /** The workflow definitions versions store, as checked (`keptByHash`). */
-const workflowDefinitions = keptByHash<CheckedWorkflow>();
+const workflowDefinitions = keptByHash<CheckResult>();
 
 /**
  * That `row`'s manifest is of this Grasp's format (`currentManifest`) and
@@ -335,10 +338,10 @@ const requireHashed = async (row: DefinitionRow): Promise<void> => {
 /**
  * `row`'s definition, its hash checked (`requireHashed`), parsed and
  * checked as this release reads one, once per isolate
- * (`workflowDefinitions`): `version.outdated` for one an earlier Grasp
- * stored.
+ * (`workflowDefinitions`). Keep the verdict so a draft can distinguish
+ * a mistyped result from a definition it must discard.
  */
-const checkedDefinition = (row: DefinitionRow): CheckedWorkflow =>
+const definitionCheck = (row: DefinitionRow): CheckResult =>
   workflowDefinitions(row.definitionHash, () => {
     let parsed: unknown;
     try {
@@ -346,11 +349,7 @@ const checkedDefinition = (row: DefinitionRow): CheckedWorkflow =>
     } catch {
       throw outdated();
     }
-    const checked = checkWorkflow(parsed);
-    if (!checked.ok) {
-      throw outdated();
-    }
-    return checked.workflow;
+    return checkWorkflow(parsed);
   });
 
 /**
@@ -416,9 +415,12 @@ export const readWorkflowRow = async <
 ): Promise<WorkflowVersionRead<Row>> => {
   await requireHashed(row);
   requireSeal(row.sealId);
-  const checked = checkedDefinition(row);
+  const result = definitionCheck(row);
+  if (!result.ok) {
+    throw outdated();
+  }
   const build = buildOf(row.manifest);
-  return { row, definition: row.definition, checked, build };
+  return { row, definition: row.definition, checked: result.workflow, build };
 };
 
 /** Refused: no such version of the workflow. */
@@ -468,7 +470,8 @@ export const readWorkflowVersion = async (
 export const readWorkflowDefinition = async (
   env: Env,
   id: string,
-  version: unknown
+  version: unknown,
+  purpose: "published" | "draft" = "published"
 ): Promise<string> => {
   const row = await drizzle(env.DB)
     .select({
@@ -486,6 +489,16 @@ export const readWorkflowDefinition = async (
     throw versionNotFound();
   }
   await requireHashed(row);
-  checkedDefinition(row);
-  return row.definition;
+  const result = definitionCheck(row);
+  // A builder can correct a literal that once passed. Only its text is
+  // editable: publishing and test runs check the draft from scratch.
+  if (
+    result.ok ||
+    (purpose === "draft" &&
+      result.problems.length === 1 &&
+      result.problems[0]?.code === "workflow.result_type")
+  ) {
+    return row.definition;
+  }
+  throw outdated();
 };

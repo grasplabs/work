@@ -159,11 +159,12 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   loop's items runs again only after its run before, each run once, its
 //   next run started only by its first step, every other step of it in
 //   the run running now (`#runRefusal`): so its runs go in increasing
-//   order, none repeated, and a run's steps stay bounded by its tasks and
-//   the run's own step ceiling (`workflow.too_many_steps`), which is what
-//   ends a long loop. Which items a loop goes over, and when it stops, is
-//   flow, as an `if` is. Each run of a task has names, effects' keys,
-//   deadlines and retries of its own.
+//   order, none repeated. The host bounds steps (`workflow.too_many_steps`).
+//   Loop control is flow in the isolate, as an `if` is. Generated code
+//   also bounds item visits across all loops (`workflow.loop_limit`),
+//   counting even a failed while guard or an item whose steps all skip.
+//   Each run of a task has names, effects' keys, deadlines and retries
+//   of its own.
 // - A call outside its task's step, or more than one. A call goes through
 //   the host of the attempt whose code makes it (attempt-host.ts), only
 //   while that attempt holds its lease and is the step running now, and

@@ -20300,6 +20300,10 @@ msgid "This run stopped because what it was waiting for didn't arrive in time."
 msgstr "Cette exécution s’est arrêtée car ce qu’elle attendait n’est pas arrivé à temps."
 
 #: src/error-words.ts
+msgid "This run visited too many items across its loops. Ask Grasp in the chat to split the work into smaller runs."
+msgstr "Cette exécution a parcouru trop d’éléments au total dans ses boucles. Demandez à Grasp dans le chat de répartir le travail sur des exécutions plus petites."
+
+#: src/error-words.ts
 msgid "This run was stopped by a Grasp update. Start the workflow again."
 msgstr "Cette exécution a été arrêtée par une mise à jour de Grasp. Relancez le workflow."
 
