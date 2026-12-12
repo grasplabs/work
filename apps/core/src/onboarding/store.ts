@@ -450,6 +450,11 @@ export interface OnboardingHooks {
   arrange: () => Promise<void>;
   /** How the opportunity deck is put together (`#makeDeck`). */
   makeDeck: DeckMaker;
+  /** How a close that outlasted the page is settled through the model gateway. */
+  settleConversation: (
+    who: string,
+    held: { hold: string; conversation: string }
+  ) => Promise<void>;
 }
 
 /** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
@@ -575,6 +580,11 @@ const conversationTook = {
  * (voice.ts, 10 s).
  */
 const openingSeconds = 60;
+
+// A close can land before the provider has a final duration. The alarm
+// keeps only when to ask again, by hold. The row owns the call and user.
+const closingPrefix = "voice_closing:";
+const checkCloseMs = 60_000;
 
 /**
  * How long a conversation ElevenLabs knows nothing of keeps its hold: the
@@ -1715,6 +1725,9 @@ export class Onboarding extends CoreObject {
    * Worker (onboarding/object.ts); without one, an ask stays owed.
    */
   readonly #makeDeck: DeckMaker | undefined;
+  readonly #settleConversation:
+    | OnboardingHooks["settleConversation"]
+    | undefined;
 
   constructor(
     ctx: DurableObjectState,
@@ -1730,6 +1743,7 @@ export class Onboarding extends CoreObject {
     this.#proposer = hooks?.proposer;
     this.#arrange = hooks?.arrange;
     this.#makeDeck = hooks?.makeDeck;
+    this.#settleConversation = hooks?.settleConversation;
     migrateOnWake(ctx, migrations);
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
@@ -3326,7 +3340,7 @@ export class Onboarding extends CoreObject {
       person: string;
       participatedAt: string;
       hold: string;
-      conversation: string | null;
+      conversation: string;
     }
   ): Promise<LinkAnswer<TurnContext>> {
     // An opening was already counted by transcriptionOnLink. Read the
@@ -5989,29 +6003,27 @@ export class Onboarding extends CoreObject {
 
   /**
    * The conversation `hold` opened at ElevenLabs: named by its ID there,
-   * which it is asked how long it ran by (none for a typed one ElevenLabs
-   * named none for), and counted in the onboarding's use at what it holds,
+   * which it is asked how long it ran by, and counted in the onboarding's
+   * use at what it holds,
    * in the same write, until it is settled. Once: a name it has stands.
    */
   conversationOpened(
     who: string,
     hold: string,
-    conversation: string | null,
+    conversation: string,
     now: string = new Date().toISOString()
   ): boolean {
     return this.ctx.storage.transactionSync(() => {
       // A repeated provider reply must not send another person into an
       // existing conversation, even when both opens arrived together.
-      if (conversation !== null) {
-        const [other] = this.#db
-          .select({ hold: voiceConversations.hold })
-          .from(voiceConversations)
-          .where(eq(voiceConversations.conversation, conversation))
-          .limit(1)
-          .all();
-        if (other !== undefined) {
-          return false;
-        }
+      const [other] = this.#db
+        .select({ hold: voiceConversations.hold })
+        .from(voiceConversations)
+        .where(eq(voiceConversations.conversation, conversation))
+        .limit(1)
+        .all();
+      if (other !== undefined) {
+        return false;
       }
       const [held] = this.#db
         .update(voiceConversations)
@@ -6118,6 +6130,79 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * The page may never return. Before asking the provider, arrange to
+   * settle this close again if the duration is not yet available. Neither
+   * a close nor its retry frees anything on the page's word alone.
+   */
+  async closingConversation(
+    who: string,
+    hold: string
+  ): Promise<{ hold: string; conversation: string }[]> {
+    const next = Date.now() + checkCloseMs;
+    const held = this.ctx.storage.transactionSync(() => {
+      const found = this.heldConversations(who, hold);
+      const key = closingPrefix + hold;
+      if (found.length > 0 && this.ctx.storage.kv.get(key) === undefined) {
+        this.ctx.storage.kv.put(key, next);
+      }
+      return found;
+    });
+    if (held.length > 0) {
+      await this.#alarmBy(next);
+    }
+    return held;
+  }
+
+  /** One provider read per alarm, oldest due first. A failed read waits
+   * its turn again. A parallel close settles the same hold only once. */
+  async settleNextClose(now: number = Date.now()): Promise<void> {
+    if (!this.#settleConversation) {
+      return;
+    }
+    const { call, next } = this.ctx.storage.transactionSync(() => {
+      const [first, second] = [
+        ...this.ctx.storage.kv.list<number>({ prefix: closingPrefix }),
+      ].toSorted(([, a], [, b]) => a - b);
+      if (first === undefined || first[1] > now) {
+        return { next: first?.[1] };
+      }
+      const [key] = first;
+      const hold = key.slice(closingPrefix.length);
+      const [held] = this.#db
+        .select()
+        .from(voiceConversations)
+        .where(eq(voiceConversations.hold, hold))
+        .all();
+      // Once the day's allowance has reset and the call cannot be live,
+      // the reservation has expired, as in reserveListening.
+      if (
+        held === undefined ||
+        held.conversation === null ||
+        (held.day < new Date(now).toISOString().slice(0, 10) &&
+          held.at < secondsBefore(now, liveSeconds))
+      ) {
+        this.ctx.storage.kv.delete(key);
+        return { next: second?.[1] };
+      }
+      const check = now + checkCloseMs;
+      this.ctx.storage.kv.put(key, check);
+      return {
+        next: Math.min(second?.[1] ?? check, check),
+        call: { who: held.who, hold, conversation: held.conversation },
+      };
+    });
+    if (next !== undefined) {
+      await this.#alarmBy(Math.max(now, next));
+    }
+    if (call !== undefined) {
+      await this.#settleConversation(call.who, {
+        hold: call.hold,
+        conversation: call.conversation,
+      });
+    }
+  }
+
+  /**
    * Who `person`'s link listens as, whatever its state, as a close is
    * taken on a pass core signed for them (voice.ts), counted as a call on
    * the link (`#withinLimit`): null when they have no link, `limited`
@@ -6169,6 +6254,7 @@ export class Onboarding extends CoreObject {
       if (held === undefined) {
         return false;
       }
+      this.ctx.storage.kv.delete(closingPrefix + hold);
       const back =
         held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
       if (back <= 0) {
@@ -8296,6 +8382,9 @@ export class Onboarding extends CoreObject {
       });
       await step("mail", async () => {
         await this.deliverMail();
+      });
+      await step("close_conversation", async () => {
+        await this.settleNextClose();
       });
       // The Brain's teams into regions after a save of the staff list
       // (GRA-1993): one model call, before the intake's many.

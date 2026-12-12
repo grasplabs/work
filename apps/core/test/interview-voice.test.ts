@@ -220,6 +220,9 @@ const conversationsAudited = async () => {
 const noConversationsHeld = async (): Promise<void> => {
   await runInDurableObject(onboardingStore(env), (_instance, state) => {
     state.storage.sql.exec("DELETE FROM voice_conversations");
+    for (const [key] of state.storage.kv.list({ prefix: "voice_closing:" })) {
+      state.storage.kv.delete(key);
+    }
   });
 };
 
@@ -462,6 +465,10 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     await plan(platformElevenLabsKey, [
       {
         status: 200,
+        body: { signed_url: address.split("&conversation_id")[0] },
+      },
+      {
+        status: 200,
         body: { signed_url: address, conversation_id: `conv_${unique()}` },
       },
       {
@@ -482,8 +489,10 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       await outcome(ask(link, typed)),
       await outcome(ask(link, typed)),
       await outcome(ask(link, typed)),
+      await outcome(ask(link, typed)),
     ];
     expect(results).toStrictEqual([
+      "interview.voice_not_started",
       "interview.voice_not_started",
       "interview.voice_not_started",
       "interview.voice_not_started",
@@ -637,9 +646,22 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     await plan(platformElevenLabsKey, [tokenFor(talk)]);
     const { pass } = await join(link);
     const usedOpen = await conversationsUsed();
-    // Opened and hung up at once.
-    await plan(platformElevenLabsKey, [conversationAt(talk, "done", 2)]);
+    // They declined at the start. The page never closes it again. The
+    // duration only becomes available on a later check by the alarm.
+    await plan(platformElevenLabsKey, [conversationAt(talk, "processing", 2)]);
     await close(link, pass);
+    const now = Date.now();
+    await plan(platformElevenLabsKey, [
+      { status: 503, body: {} },
+      conversationAt(talk, "done", 2),
+    ]);
+    await store.settleNextClose(now + 61_000);
+    const waiting = await store.voiceSaid(who);
+    await store.settleNextClose(now + 122_000);
+    await close(link, pass);
+    expect({ waiting, held: await store.heldConversations(who) }).toStrictEqual(
+      { waiting: longest, held: [] }
+    );
     expect({
       held: await store.voiceSaid(who),
       usedOpen: usedOpen - usedBefore,

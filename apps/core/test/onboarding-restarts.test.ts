@@ -145,7 +145,7 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
       },
       // How it ran, held half answered until the object restarted.
       {
-        hold: `{"agent_id":"${platformAi.agent.id}","conversation_id":"${talk}","status":"done",`,
+        hold: `{"agent_id":"${platformAi.agent.id}","conversation_id":"${talk}","status":"processing",`,
         resume: {
           release: talk,
           rest: '"metadata":{"call_duration_secs":120}}',
@@ -176,6 +176,21 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     await restart();
     await release(talk);
     const closed = await closing;
+    // The provider had no final duration when the page left. Even a
+    // second eviction must not require them to return to settle the hold.
+    await restart();
+    await plan(platformElevenLabsKey, [
+      {
+        status: 200,
+        body: {
+          conversation_id: talk,
+          agent_id: platformAi.agent.id,
+          status: "done",
+          metadata: { call_duration_secs: 120 },
+        },
+      },
+    ]);
+    await onboardingStore(env).settleNextClose(Date.now() + 61_000);
     const settled = await onboardingStore(env).voiceSaid(who);
     // Closed once more: nothing more comes back.
     await interviewOf(link).closeVoice(pass);

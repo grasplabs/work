@@ -53,10 +53,10 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   core kept as it opened: over, held by Grasp's agent, and how long it
 //   ran (`settle`), once. Nothing the page sends decides the amount, and
 //   its close alone gives nothing back: it is only when core asks, and
-//   again as the next one opens on the link. Each is charged at least a
-//   minute, however short it ran. A conversation ElevenLabs named no ID
-//   for is never given back; one it knows nothing of (a join that failed)
-//   is given back whole once it is too old to start.
+//   again from the alarm or as the next one opens on the link. Each is
+//   charged at least a minute, however short it ran. An opening needs a
+//   conversation ID to settle by. One ElevenLabs knows nothing of (a
+//   failed join) is given back whole once it is too old to start.
 // - Hold more than its share of the agent. A link has one conversation
 //   at a time (another window's is refused while it still runs at
 //   ElevenLabs), and a deployment `deploymentConversations` at once, of
@@ -219,13 +219,12 @@ const agentSignedUrlSchema = z.object({
 
 /**
  * A typed conversation's ID: as ElevenLabs answers it beside its signed
- * address, or as the address carries it. Null when it names none: that
- * conversation is charged in full, and never given back. Undefined if
- * the address and the reply disagree about the call or its agent.
+ * address, or as the address carries it. Refuse one that cannot be
+ * settled or disagrees about the call or its agent.
  */
 const signedConversationOf = (
   answered: z.output<typeof agentSignedUrlSchema>
-): string | null | undefined => {
+): string | undefined => {
   const params = new URL(answered.signed_url).searchParams;
   const ids = params.getAll("conversation_id");
   const named = answered.conversation_id ?? ids[0];
@@ -236,7 +235,7 @@ const signedConversationOf = (
   ) {
     return undefined;
   }
-  return named ?? null;
+  return named;
 };
 
 // ---- Open and close ----------------------------------------------------
@@ -295,7 +294,7 @@ const signedUrlAt = (
  * on typed at once. The link's room a day (two whole conversations) bounds
  * how many it can hold so.
  */
-const settle = async (
+export const settle = async (
   env: Env,
   who: string,
   held: readonly { hold: string; conversation: string }[]
@@ -416,7 +415,7 @@ export const openVoice = async (
   const body = await jsonOrNothing(answered);
   const route = platformRouteOf(agent.provider, usualHostsOf(env));
   let joinWith: { signedUrl: string } | { conversationToken: string };
-  let conversation: string | null;
+  let conversation: string;
   if (asked.textOnly) {
     const signed = agentSignedUrlSchema.safeParse(body);
     if (!signed.success) {
@@ -435,9 +434,6 @@ export const openVoice = async (
     }
     joinWith = { conversationToken: token.data.token };
     conversation = token.data.conversation_id;
-  }
-  if (conversation === null) {
-    log.warn("interview.voice_unnamed", { requestId });
   }
   // The token has not left core. Recheck the session and commit the
   // opening with the current interview's consent and briefing. If either
@@ -506,7 +502,7 @@ export const closeVoice = async (
     await settle(
       env,
       listener.who,
-      await store.heldConversations(listener.who, closing.hold)
+      await store.closingConversation(listener.who, closing.hold)
     );
   }
 };
