@@ -137,13 +137,11 @@ const step = 80;
 const PHONE = "@container page-header (width < 40rem)";
 
 const styles = stylex.create({
-  // The column: centred, with room between its parts.
+  // The column: the page's full width, so the connectors stand three or four to a line.
   column: {
     display: "grid",
     gap: space["7"],
     width: "100%",
-    maxWidth: "58rem",
-    marginInline: "auto",
     minWidth: 0,
   },
   // On a phone (the header under 40rem) the row is the column's width: the field takes what the

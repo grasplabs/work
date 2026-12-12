@@ -45,9 +45,9 @@ import { ProviderMark } from "./provider-mark.tsx";
 // quiet control. The row opens the connector's own page. At its end: for a connected one, ⋯, which
 // opens it in the panel over the list; for one this person can connect, +, which opens the connect
 // dialog; for one an admin connects, a lock that says so. A word beside the name asks for attention
-// only where something needs someone, in amber. Rows stand as many to a line as the page's width
-// holds at their least width, edgeless until the pointer lights one, their words on the section
-// title's start; a line's rows share its height, so the grid stays even. A kind shows its
+// only where something needs someone, in amber. Rows stand one to four to a line by the page's
+// width, edgeless until the pointer lights one, their words on the section title's start; a line's
+// rows share its height, so the grid stays even. A kind shows its
 // first rows, then one line that names what follows and opens the kind whole.
 
 /** How many rows a kind shows on the overview before its line that opens the rest. */
@@ -58,19 +58,23 @@ export type OpenApp = (key: string, row: HTMLElement | null) => void;
 
 const ring = `${sizes.ringWidth} solid ${colors.ring}`;
 
-// A row's least width: room for its mark, a name and two lines of what it is for, and its end. The
-// page's room (not the window: the sidebar and a docked chat take from it) holds one to four; past
-// four, the four grow rather than a fifth coming in.
-const ROW_MIN = "22rem";
-const ROW_GAP = space["6"];
-const ROW_TRACK = `minmax(min(100%, max(${ROW_MIN}, (100% - 3 * ${ROW_GAP}) / 4)), 1fr)`;
+// How many rows stand to a line, by the page's room (not the window: the sidebar and a docked chat
+// take from it): three on a laptop's or desktop's page, sidebar open or not; four only on a
+// widescreen's; two and one as it narrows.
+const columns = (count: number) => `repeat(${count}, minmax(0, 1fr))`;
 
 const styles = stylex.create({
+  room: { containerType: "inline-size", width: "100%", minWidth: 0 },
   // The rows' insides stand on the titles' start: the grid reaches past the column by their padding.
   grid: {
     display: "grid",
-    gridTemplateColumns: `repeat(auto-fill, ${ROW_TRACK})`,
-    columnGap: ROW_GAP,
+    gridTemplateColumns: {
+      default: columns(1),
+      "@container (44rem <= width < 60rem)": columns(2),
+      "@container (60rem <= width < 100rem)": columns(3),
+      "@container (width >= 100rem)": columns(4),
+    },
+    columnGap: space["6"],
     rowGap: space["1"],
     margin: 0,
     marginInline: `calc(-1 * ${space["3"]})`,
@@ -127,12 +131,10 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
   },
-  // Up to two lines, then an ellipsis.
   description: {
-    display: "-webkit-box",
     overflow: "hidden",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -525,7 +527,7 @@ export const ConnectorSection = ({
 };
 
 /**
- * Rows of connectors, as many to a line as there is room for, as one list named `label`. With `group`,
+ * Rows of connectors, one to four to a line by the room there is, as one list named `label`. With `group`,
  * the first `rowsShown`, then a line naming the next two and how many more, which opens the kind
  * whole.
  */
@@ -552,13 +554,15 @@ export const ConnectorRows = ({
   );
   return (
     <>
-      <ul aria-label={label} {...stylex.props(styles.grid)}>
-        {shown.map(({ key, row }) => (
-          <li key={key} {...stylex.props(styles.item)}>
-            {row}
-          </li>
-        ))}
-      </ul>
+      <div {...stylex.props(styles.room)}>
+        <ul aria-label={label} {...stylex.props(styles.grid)}>
+          {shown.map(({ key, row }) => (
+            <li key={key} {...stylex.props(styles.item)}>
+              {row}
+            </li>
+          ))}
+        </ul>
+      </div>
       {hidden.length === 0 || group === undefined ? null : (
         <Link
           from="/connectors/"
