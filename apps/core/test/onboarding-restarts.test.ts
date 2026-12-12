@@ -14,6 +14,7 @@ import { Onboarding } from "../src/onboarding/store.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
 import {
+  accountOf,
   answering,
   approveAgreed,
   interviewOf,
@@ -21,6 +22,7 @@ import {
   openedFor,
   participate,
   signedInAs,
+  testDayStartsAt,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -78,6 +80,12 @@ const restart = async (): Promise<void> => {
   })();
   await until(() => done.aborted);
 };
+
+const alarmAt = async () =>
+  await runInDurableObject(
+    onboardingStore(env),
+    async (_instance, state) => await state.storage.getAlarm()
+  );
 
 /** Saves the page's progress in the interview, from the version it holds. */
 const save = async (
@@ -192,7 +200,11 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
         },
       },
     ]);
-    await onboardingStore(env).settleNextClose(Date.now() + 61_000);
+    const retry = await alarmAt();
+    if (retry === null) {
+      throw new Error("No alarm after closing the conversation.");
+    }
+    await onboardingStore(env).settleNextClose(retry + 60_000);
     const settled = await onboardingStore(env).voiceSaid(who);
     // Closed once more: nothing more comes back.
     await interviewOf(link).closeVoice(pass);
@@ -205,10 +217,6 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     await plan(platformElevenLabsKey, [
       {
         status: 200,
-        body: { token: "conversation-token", conversation_id: lost },
-      },
-      {
-        status: 200,
         body: {
           conversation_id: lost,
           agent_id: platformAi.agent.id,
@@ -217,18 +225,43 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
         },
       },
     ]);
-    await open();
-    const afterJoin = Date.now();
+    // The previous close's alarm cannot stand in for the new call's.
+    await runInDurableObject(onboardingStore(env), async (_instance, state) => {
+      await state.storage.deleteAlarm();
+    });
+    // Open through the object with an explicit clock for the reservation
+    // and the provider reply. The gateway keeps its own clock for grants.
+    const now = new Date(testDayStartsAt).toISOString();
+    const account = await accountOf(link);
+    const store = onboardingStore(env);
+    const gate = await store.transcriptionOnLink(account, now);
+    if (!gate.ok) {
+      throw new Error(gate.code);
+    }
+    const seconds = platformAi.agent.maxConversationSeconds;
+    const hold = unique();
+    await store.reserveListening(who, { hold, seconds, budget: seconds }, now);
+    const named = await store.turnContext(account, now, {
+      person,
+      participatedAt: gate.value.participatedAt,
+      hold,
+      conversation: lost,
+    });
+    if (!named.ok) {
+      throw new Error(named.code);
+    }
     await restart();
     // Even the last possible join has ended after 40 minutes.
-    await onboardingStore(env).settleNextClose(afterJoin + 41 * 60_000);
+    const deadline = testDayStartsAt + 40 * 60_000;
+    await expect(alarmAt()).resolves.toBe(deadline);
+    await onboardingStore(env).settleNextClose(deadline);
     await restart();
-    await onboardingStore(env).settleNextClose(afterJoin + 42 * 60_000);
+    await onboardingStore(env).settleNextClose(deadline + 60_000);
     const reads = await carrying(`/v1/convai/conversations/${lost}`);
     expect({
-      seconds: await onboardingStore(env).voiceSaid(who),
+      seconds: await onboardingStore(env).voiceSaid(who, now),
       reads: reads.length,
-    }).toStrictEqual({ seconds: again + 180, reads: 1 });
+    }).toStrictEqual({ seconds: 180, reads: 1 });
 
     // A page that never heard back saves once more: refused, as stale.
     const twice = await save(link, 0, progressOf([asked, answer], [fact]));
