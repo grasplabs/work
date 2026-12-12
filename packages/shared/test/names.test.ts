@@ -67,6 +67,7 @@ describe("the platform's names", () => {
           "grasp-deployer",
           "grasp-router",
           "grasp-gateway",
+          "grasp-schemas",
         ],
         databases: ["grasp-admin-db", "grasp-deployer-db"],
         releases: "grasp-releases",
@@ -80,6 +81,7 @@ describe("the platform's names", () => {
           "grasp-deployer-staging",
           "grasp-router-staging",
           "grasp-gateway-staging",
+          "grasp-schemas-staging",
         ],
         databases: ["grasp-admin-db-staging", "grasp-deployer-db-staging"],
         releases: "grasp-releases-staging",
@@ -161,7 +163,7 @@ describe("the platform's names", () => {
     });
   });
 
-  it("put the admin on a route for its own host, the router on every host below the stage's domain and its Apps' domain, and the deployer and the gateway nowhere", () => {
+  it("put the admin on a route for its own host, the router on every host below the stage's domain and its Apps' domain, the schemas on /schemas/* of the stage's domain, and the deployer and the gateway nowhere", () => {
     expect(
       Object.fromEntries(
         stages.map((stage) => [
@@ -181,6 +183,7 @@ describe("the platform's names", () => {
           },
         ],
         [],
+        [{ pattern: "joingrasp.app/schemas/*", zone_name: "joingrasp.app" }],
       ],
       staging: [
         [
@@ -198,6 +201,12 @@ describe("the platform's names", () => {
           },
         ],
         [],
+        [
+          {
+            pattern: "staging.joingrasp.app/schemas/*",
+            zone_name: "joingrasp.app",
+          },
+        ],
       ],
     });
   });

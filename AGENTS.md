@@ -18,6 +18,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `apps/deployer` | The deployer: the deploy pipeline (release imports, provisioning, rollouts, alerts), a Worker with no address that only the admin reaches, through its binding |
 | `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
 | `apps/gateway` | The gateway, holding no secret of a client's: how its core reaches its own connect inside the namespace, sends its mail (`Mail`, with each organization's quota, which the deployer sets through `MailControl`) and builds its packages (`Builder`, a container per build, with npm tarballs from the package store) |
+| `apps/schemas` | The definition schemas (`app.v1.json`, `workflow.v1.json`, `package.v1.json`), served as static files at `<domain>/schemas/*`, the URLs their `$schema` names: an assets-only Worker with no code |
 | `packages/sdk` | `@grasp-os/sdk`: the server, page, workflow and connector SDK, the only API App code sees |
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |

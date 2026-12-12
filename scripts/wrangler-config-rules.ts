@@ -14,7 +14,7 @@
  * - binds, in every env, each rate limit the top level binds, with the
  *   same limit: an env inherits none, so one left out is no limit there;
  * - for a platform Worker (the admin, the deployer, the router, the
- *   gateway), names every Cloudflare resource and every Worker it
+ *   gateway, the schemas), names every Cloudflare resource and every Worker it
  *   binds, and declares the routes it answers on, as the shared names
  *   module (@grasp-os/shared/names) does, and traces the share of
  *   requests its stage gets (`traceSampleRate` of the shared
@@ -176,6 +176,7 @@ const platformConfigs: Readonly<Record<string, PlatformWorker>> = {
   [deployerConfig]: "deployer",
   "apps/router/wrangler.jsonc": "router",
   "apps/gateway/wrangler.jsonc": "gateway",
+  "apps/schemas/wrangler.jsonc": "schemas",
 };
 
 /**
@@ -213,8 +214,9 @@ const stageNameErrors = (
   };
   expect("name", field(config, "name"), platformWorkerName(worker, stage));
   // The stage it serves, for each Worker that reads it: every one but
-  // the admin, whose pages show the deployer's.
-  if (worker !== "admin") {
+  // the admin, whose pages show the deployer's, and the schemas, which
+  // serve static files and run no code.
+  if (worker !== "admin" && worker !== "schemas") {
     expect("vars.STAGE", field(field(config, "vars"), "STAGE"), stage);
   }
   // Where it answers: without routes a deploy uploads it and serves it

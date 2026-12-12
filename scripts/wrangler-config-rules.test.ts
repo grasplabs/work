@@ -350,6 +350,32 @@ const naming = (production: string, staging: string) =>
     },
   });
 
+const schemasFile = "apps/schemas/wrangler.jsonc";
+/** A schemas config in both stages, with `staging` merged over staging's. */
+const schemas = (staging: object = {}) =>
+  JSON.stringify({
+    name: "grasp-schemas",
+    workers_dev: false,
+    assets: { directory: "./public" },
+    observability: tracing(0.1),
+    routes: [
+      { pattern: "joingrasp.app/schemas/*", zone_name: "joingrasp.app" },
+    ],
+    env: {
+      staging: {
+        name: "grasp-schemas-staging",
+        observability: tracing(1),
+        routes: [
+          {
+            pattern: "staging.joingrasp.app/schemas/*",
+            zone_name: "joingrasp.app",
+          },
+        ],
+        ...staging,
+      },
+    },
+  });
+
 describe("platform names", () => {
   it("accept a platform config named as @grasp-os/shared/names does, in both stages", () => {
     expect({
@@ -456,6 +482,36 @@ describe("platform names", () => {
       gatewayUnrouted: [],
       gatewayRouted: [
         `${gatewayFile}: routes is *.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not none.`,
+      ],
+    });
+  });
+
+  it("accept the schemas, with no STAGE, on /schemas/* of its stage's own domain, and refuse them on another stage's or anywhere wider", () => {
+    expect({
+      accepted: platformNameErrors(schemasFile, schemas()),
+      productions: platformNameErrors(
+        schemasFile,
+        schemas({
+          routes: [
+            { pattern: "joingrasp.app/schemas/*", zone_name: "joingrasp.app" },
+          ],
+        })
+      ),
+      wider: platformNameErrors(
+        schemasFile,
+        schemas({
+          routes: [
+            { pattern: "staging.joingrasp.app/*", zone_name: "joingrasp.app" },
+          ],
+        })
+      ),
+    }).toStrictEqual({
+      accepted: [],
+      productions: [
+        `${schemasFile} (env staging): routes is joingrasp.app/schemas/* zone joingrasp.app, not staging.joingrasp.app/schemas/* zone joingrasp.app.`,
+      ],
+      wider: [
+        `${schemasFile} (env staging): routes is staging.joingrasp.app/* zone joingrasp.app, not staging.joingrasp.app/schemas/* zone joingrasp.app.`,
       ],
     });
   });
@@ -832,7 +888,7 @@ describe("the deployer's callers", () => {
       services: [{ binding: "BOUND", service: "grasp-deployer-staging" }],
     });
     expect(platformNameErrors(routerFile, crossed)).toStrictEqual([
-      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway.`,
+      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway, grasp-schemas.`,
     ]);
   });
 });

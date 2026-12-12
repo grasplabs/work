@@ -1150,8 +1150,9 @@ jobs:
   # deploy writes it (scripts/cf-deploy.ts, which stops when the build's
   # config isn't the one it should be: a changed Vite plugin shows here)
   # with stand-ins for what the deploy looks up, and cf's dry run of each;
-  # wrangler's of the router and production's gateway, without building
-  # the package builder's image, which builder-image builds and runs. In
+  # wrangler's of the router, the schemas in each stage, and production's
+  # gateway, without building the package builder's image, which
+  # builder-image builds and runs. In
   # the merge queue, part of the required `check` (above).
   platform-dry-run:
     name: platform-dry-run
@@ -1195,6 +1196,7 @@ jobs:
             done
           done
           (cd apps/router && wrangler deploy --dry-run --env staging)
+          (cd apps/schemas && wrangler deploy --dry-run && wrangler deploy --dry-run --env staging)
           (cd apps/gateway && wrangler deploy --dry-run --containers-rollout none)
 
   # Core's tests' global-setup builds on main, where every run can read

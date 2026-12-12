@@ -1,0 +1,49 @@
+// Deployed with deploy-platform to Grasp's account, once per stage: staging's
+// on every push to main, production's only by hand.
+// Serves the definition schemas (public/schemas/*.v1.json, committed and
+// held current by CI) at the URLs their `$schema` names, and nothing
+// else: static files alone, no code, no binding, no secret.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "grasp-schemas",
+  "compatibility_date": "2026-09-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Only /schemas/* of the stage's own domain (@grasp-os/shared/names,
+  // `platformRoutes`, which check:wrangler-configs holds this to): a file
+  // at public/schemas/<name> answers at <domain>/schemas/<name>.
+  "routes": [
+    { "pattern": "joingrasp.app/schemas/*", "zone_name": "joingrasp.app" },
+  ],
+  "assets": { "directory": "./public" },
+  // No platform line per invocation, and query strings stay out of logs
+  // and traces, as for every Worker here (check:wrangler-configs).
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "invocation_logs": false },
+    // Its stage's share of requests traced (@grasp-os/shared/trace-sampling):
+    // production's here, staging's in `env.staging`, whose observability
+    // replaces this whole, as Wrangler merges it.
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
+  },
+  // Staging (`wrangler deploy --env staging`, deploy-platform with stage
+  // staging): its name from @grasp-os/shared/names, on staging's domain.
+  "env": {
+    "staging": {
+      "name": "grasp-schemas-staging",
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "invocation_logs": false },
+        "traces": { "enabled": true, "head_sampling_rate": 1 },
+      },
+      "routes": [
+        {
+          "pattern": "staging.joingrasp.app/schemas/*",
+          "zone_name": "joingrasp.app",
+        },
+      ],
+    },
+  },
+}
