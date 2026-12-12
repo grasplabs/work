@@ -78,14 +78,14 @@ const AppControls = ({
       <Button
         aria-label={t`Reload`}
         onClick={onReload}
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
       >
         <Icon icon={RefreshCwIcon} />
       </Button>
       <Button
         aria-label={t`Open full page`}
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
         asChild
       >
@@ -102,7 +102,7 @@ const AppControls = ({
 const AppSettingsLink = ({ app }: { app: string }) => {
   const { t } = useLingui();
   return (
-    <Button aria-label={t`Settings`} size="icon-sm" variant="ghost" asChild>
+    <Button aria-label={t`Settings`} size="icon-xs" variant="ghost" asChild>
       <Link aria-label={t`Settings`} params={{ app }} to="/apps/$app/settings">
         <Icon icon={SettingsIcon} />
       </Link>

@@ -121,7 +121,11 @@ export const NoteActions = ({
       >
         {t({ message: "Share", context: "a Brain page's link" })}
       </Button>
-      <DropdownMenuMore aria-label={t`More for this page`} items={actions} />
+      <DropdownMenuMore
+        aria-label={t`More for this page`}
+        items={actions}
+        size="icon-xs"
+      />
       {forget.element}
     </>
   );
