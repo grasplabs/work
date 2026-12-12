@@ -4,6 +4,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
+import { definitionToolNames } from "@grasp-os/shared/chat";
 import { z } from "zod";
 
 import { fileKey } from "./agent-builds.ts";
@@ -155,19 +156,24 @@ const knownDetailsSchema = z.object({
   files: z.record(z.string(), z.string()),
 });
 
-/** The tools that leave the agent knowing a file as it is. */
+/**
+ * The tools that leave the agent knowing a file as it is: the file tools,
+ * and the definition tools, of the files the definition generates.
+ */
 const knowingTools: ReadonlySet<string> = new Set([
   "readFile",
   "writeFile",
   "editFile",
+  ...definitionToolNames,
 ]);
 
 /**
  * The files the chat's agent read or wrote in `history`, by key, each with
- * the SHA-256 of its content as it last knew it: each call of `readFile`,
- * `writeFile` or `editFile` that succeeded. `editFile` edits only these,
- * and `writeFile` replaces one only while the draft still holds it as the
- * agent knew it, so neither changes a file the agent hasn't seen.
+ * the SHA-256 of its content as it last knew it: each call of a
+ * `knowingTools` tool that succeeded. `editFile` edits only these, and
+ * `writeFile` and the definition tools change one only while the draft
+ * still holds it as the agent knew it, so none changes a file the agent
+ * hasn't seen.
  */
 export const filesKnownIn = (
   history: readonly Message[]

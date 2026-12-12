@@ -1,4 +1,5 @@
 import { appErrors } from "@grasp-os/shared/apps";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -7,6 +8,7 @@ import { z } from "zod";
 import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
 import {
+  defineInOrder,
   draftDefinitionOf,
   idp,
   restyled,
@@ -87,23 +89,24 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // answer its definition kept for a category it no longer has.
     const { builder, chat } = await setUp([
       codeStep(`const [app] = (await tools.appsList()).filter(({ name }) => name === "Notes");
+        ${defineInOrder}
         const steps = {};
         // A field the released version has: renamed by its ID, its values
         // following it as the version is published, and back.
-        const away = await tools.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "title", name: "heading" }] });
-        const back = await tools.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "heading", name: "title" }] });
+        const away = await define({ op: "renameField", table: "notes", field: "title", name: "heading" });
+        const back = await define({ op: "renameField", table: "notes", field: "heading", name: "title" });
         steps.released = away.ok && back.ok && away.plan.refused.length === 0;
         // A field the note lacks: checked against it, answered or not.
-        const unanswered = await tools.changeDefinition({ app: app.id, changes: [{ op: "addField", table: "notes", name: "category", type: "v.string()" }] });
+        const unanswered = await define({ op: "addField", table: "notes", name: "category", type: "v.string()" });
         steps.unanswered = unanswered.ok && unanswered.plan.checks;
-        const answered = await tools.changeDefinition({ app: app.id, changes: [{ op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" }] });
+        const answered = await define({ op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" });
         steps.answered = answered.ok && answered.plan.checks;
         // An answer belongs to the version it is committed with: the
         // draft starts with none of the released version's, and keeps its
         // own through a rename of its field, which this draft added.
-        const renamed = await tools.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "category", name: "topic" }] });
+        const renamed = await define({ op: "renameField", table: "notes", field: "category", name: "topic" });
         steps.renamed = renamed.ok && renamed.plan.checks;
-        const sensitive = await tools.changeDefinition({ app: app.id, changes: [{ op: "setAccess", table: "notes", access: { read: "owner", write: "owner" }, sensitive: true }] });
+        const sensitive = await define({ op: "setAccess", table: "notes", access: { read: "owner", write: "owner" }, sensitive: true });
         steps.sensitive = sensitive.ok && sensitive.plan.sensitiveTables;
         return steps;`),
       says("Defined."),
@@ -287,20 +290,112 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("changes the definition from code only over the revision it read, each change answering the revision the next goes over", async () => {
+    const { chat, existing } = await setUp((app) => [
+      codeStep(`const app = ${JSON.stringify(app)};
+        const { revision } = await tools.buildFiles({ app });
+        const defined = await tools.buildDefine({ app, changes: [{ op: "addTable", name: "invoices", fields: { amount: "v.number()" } }], revision });
+        const written = await tools.buildWrite({ app, changes: { "notes.md": "Notes\\n" }, revision: defined.revision });
+        const stale = await tools.buildDefine({ app, changes: [{ op: "addField", table: "invoices", name: "due", type: "v.timestamp().optional()" }], revision: defined.revision }).then(() => "ok", (error) => error.message);
+        return { chained: written.revision === defined.revision + 1, stale };`),
+      says("Defined."),
+    ]);
+
+    await chat.ask("Track the invoices");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const steps = z
+      .object({ chained: z.boolean(), stale: z.string() })
+      .parse(returned(result?.text));
+    const { tables } = await draftDefinitionOf(existing);
+    expect({
+      chained: steps.chained,
+      stale: steps.stale.includes(draftErrors.create("draft.conflict").message),
+      tables: tables.map(({ name, fields }) => [
+        name,
+        fields.map((field) => field.name),
+      ]),
+    }).toStrictEqual({
+      chained: true,
+      stale: true,
+      tables: [["invoices", ["amount"]]],
+    });
+  });
+
+  it("changes the definition only as it last knew the files the definition generates, never over a builder's change since, and again once it read them", async () => {
+    const due = {
+      table: "invoices",
+      name: "due",
+      type: "v.timestamp().optional()",
+    };
+    const { builder, existing, chat } = await setUp((app) => [
+      toolStep("addField", {
+        app,
+        table: "invoices",
+        name: "paid",
+        type: "v.boolean().optional()",
+      }),
+      says("Added."),
+      toolStep("addField", { app, ...due }),
+      toolStep("readFile", { app, path: "grasp.config.ts" }),
+      toolStep("readFile", { app, path: "server/schema.ts" }),
+      toolStep("addField", { app, ...due }),
+      says("Added."),
+    ]);
+    const subject = { kind: "app", id: existing } as const;
+    const builderDefines = async (operation: Record<string, unknown>) => {
+      const { revision } = await builder.api.drafts.get(subject);
+      await builder.api.apps.define(existing, revision, operation);
+    };
+    await builderDefines({
+      op: "addTable",
+      name: "invoices",
+      fields: { amount: "v.number()" },
+    });
+    await chat.ask("Track whether invoices are paid");
+    // The builder changes the definition after the agent last saw it.
+    await builderDefines({
+      op: "addField",
+      table: "invoices",
+      name: "notes",
+      type: "v.string().optional()",
+    });
+
+    await chat.ask("Give them a due date");
+
+    const results = await toolResults(chat.stub, chat.chat.id);
+    const [paid, refused] = results;
+    const added = results.at(-1);
+    const { tables } = await draftDefinitionOf(existing);
+    expect({
+      paid: [paid?.tool, paid?.isError],
+      refused: [refused?.tool, refused?.isError],
+      says: refused?.text.includes("changed in the draft since you last read"),
+      added: [added?.tool, added?.isError],
+      tables: tables.map(({ name, fields }) => [
+        name,
+        fields.map((field) => field.name),
+      ]),
+    }).toStrictEqual({
+      paid: ["addField", false],
+      refused: ["addField", true],
+      says: true,
+      added: ["addField", false],
+      tables: [["invoices", ["amount", "paid", "notes", "due"]]],
+    });
+  });
+
   it("removes what the definition holds with the definition tools, recording each by its table or alias", async () => {
     const { builder, chat } = await setUp([
       codeStep(`const [app] = (await tools.appsList()).filter(({ name }) => name === "Notes");
-        const define = async (operation) => {
-          const answered = await tools.changeDefinition({ app: app.id, changes: [operation].flat() });
-          return answered.ok ? "ok" : answered.problem;
-        };
+        ${defineInOrder}
         const steps = [
           await define({ op: "addPermission", permission: "people" }),
           await define({ op: "removeIndex", table: "notes", name: "by_updated" }),
           await define({ op: "removeField", table: "notes", field: "body" }),
           await define({ op: "removePermission", alias: "people" }),
           await define({ op: "removeTable", table: "notes" }),
-        ];
+        ].map((answered) => (answered.ok ? "ok" : answered.problem));
         const schema = (await tools.buildFiles({ app: app.id })).files["server/schema.ts"];
         return { steps, schema: schema.includes("notes") };`),
       says("Removed."),
@@ -372,8 +467,9 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("plans a definition change from the version people use, with the answer a version restored as the draft brought", async () => {
     const { builder, chat } = await setUp([
       codeStep(`const [app] = (await tools.appsList()).filter(({ name }) => name === "Notes");
-        const indexed = await tools.changeDefinition({ app: app.id, changes: [{ op: "addIndex", table: "notes", name: "by_title", fields: ["title"] }] });
-        const answered = await tools.changeDefinition({ app: app.id, changes: [{ op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" }] });
+        ${defineInOrder}
+        const indexed = await define({ op: "addIndex", table: "notes", name: "by_title", fields: ["title"] });
+        const answered = await define({ op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" });
         return { indexed: indexed.ok && indexed.plan.checks, answered: answered.ok && answered.plan.checks };`),
       says("Indexed."),
     ]);
@@ -417,7 +513,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("renames a field a version that ran had, after an older one without it was restored and published, by its stable ID", async () => {
     const { builder, chat } = await setUp([
       codeStep(`const [app] = (await tools.appsList()).filter(({ name }) => name === "Notes");
-        return await tools.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "nickname", name: "displayName" }] });`),
+        ${defineInOrder}
+        return await define({ op: "renameField", table: "notes", field: "nickname", name: "displayName" });`),
       says("Renamed."),
     ]);
     const { id: app } = await builder.api.apps.create({ name: "Notes" });
@@ -452,8 +549,9 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("keeps a draft's answer for a field whose type the version people use doesn't have yet, whatever that version answered", async () => {
     const { builder, chat } = await setUp([
       codeStep(`const [app] = (await tools.appsList()).filter(({ name }) => name === "Notes");
-        const changed = await tools.changeDefinition({ app: app.id, changes: [{ op: "changeField", table: "notes", field: "category", type: 'v.string().default("general")', answer: "general" }] });
-        const indexed = await tools.changeDefinition({ app: app.id, changes: [{ op: "addIndex", table: "notes", name: "by_title", fields: ["title"] }] });
+        ${defineInOrder}
+        const changed = await define({ op: "changeField", table: "notes", field: "category", type: 'v.string().default("general")', answer: "general" });
+        const indexed = await define({ op: "addIndex", table: "notes", name: "by_title", fields: ["title"] });
         return { changed: changed.ok, checks: indexed.ok && indexed.plan.checks };`),
       says("Changed."),
     ]);

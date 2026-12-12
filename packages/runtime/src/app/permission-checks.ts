@@ -3,6 +3,7 @@ import { resourceAliasPattern } from "@grasp-os/shared/function-limits";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { deepFreeze, isPlainObject } from "@grasp-os/shared/json";
 
+import { isIdentifier } from "../common/code-print.ts";
 import { refuser } from "../common/declaration.ts";
 import { memberName } from "../common/member-names.ts";
 import type { FilesOperation } from "./file-link-references.ts";
@@ -113,12 +114,23 @@ const checkedOrigin = (origin: unknown): string => {
   return origin;
 };
 
-export const checkedAlias = (alias: unknown): string =>
-  typeof alias === "string" && resourceAliasPattern.test(alias)
-    ? alias
-    : refuse(
-        "A permission's alias is a letter, then letters, digits or underscores, at most 64."
-      );
+/**
+ * A permission's alias: a name its references take in code, so never a
+ * word JavaScript keeps.
+ */
+export const checkedAlias = (alias: unknown): string => {
+  if (typeof alias !== "string" || !resourceAliasPattern.test(alias)) {
+    return refuse(
+      "A permission's alias is a letter, then letters, digits or underscores, at most 64."
+    );
+  }
+  if (!isIdentifier(alias)) {
+    return refuse(
+      `\`${alias}\` can't be a permission's alias: it is a word JavaScript keeps.`
+    );
+  }
+  return alias;
+};
 
 export const checkedConfig = (
   config: unknown,

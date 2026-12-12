@@ -37,7 +37,8 @@ const referenceKeys: ReadonlySet<string> = new Set(["name", "then"]);
 
 /**
  * Why `segments` can't be a function's path, `where` naming the module or
- * export: past the bounds of a path, holding a segment that isn't an
+ * export: a module's path and an export's name no more (fewer than two
+ * segments), past the bounds of a path, holding a segment that isn't an
  * identifier or that a reference answers itself, or starting at a segment
  * the platform keeps; undefined when it can be one.
  */
@@ -51,6 +52,7 @@ const pathProblem = (
   );
   if (
     !named ||
+    segments.length < 2 ||
     segments.length > functionPathMaxSegments ||
     path.length > functionPathMaxLength
   ) {
@@ -70,6 +72,23 @@ const pathProblem = (
 /** Whether a function can register at `segments` (`pathProblem`). */
 export const canRegisterAt = (segments: readonly string[]): boolean =>
   pathProblem(segments, "") === undefined;
+
+/**
+ * Refuses `paths` where one is also a folder of another's: a function's
+ * path is a reference's place in `api`, never also a folder of others'
+ * (`server/notes.ts`'s `get` beside `server/notes/get.ts`).
+ */
+export const refuseClashingPaths = (paths: Iterable<string>): void => {
+  const sorted = [...paths].toSorted();
+  for (const [index, path] of sorted.entries()) {
+    const next = sorted[index + 1];
+    if (next?.startsWith(`${path}.`) === true) {
+      refuse(
+        `\`${path}\` clashes with another registered path, \`${next}\`: rename the module or the export.`
+      );
+    }
+  }
+};
 
 /** `segments` as a function's path, refused where it can't be one (`pathProblem`). */
 const checkPath = (segments: readonly string[], where: string): string => {
@@ -113,18 +132,7 @@ export const exportedFunctions = (modules: unknown): Map<string, unknown> => {
       }
     }
   }
-  // A function's path is a reference's place in `api`: never also a
-  // folder of others' (`server/notes.ts`'s `get` beside
-  // `server/notes/get.ts`).
-  const sorted = [...found.keys()].toSorted();
-  for (const [index, path] of sorted.entries()) {
-    const next = sorted[index + 1];
-    if (next?.startsWith(`${path}.`) === true) {
-      refuse(
-        `\`${path}\` clashes with another registered path, \`${next}\`: rename the module or the export.`
-      );
-    }
-  }
+  refuseClashingPaths(found.keys());
   return found;
 };
 

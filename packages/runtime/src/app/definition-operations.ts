@@ -1,9 +1,9 @@
-import { isIdentifier } from "../common/code-print.ts";
 import { refuser } from "../common/declaration.ts";
 import { SchemaDefinitionError } from "../common/schema-error.ts";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
 import { ValueDefinitionError } from "../common/value-descriptor.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
+import { schemaOf } from "../common/value-schema.ts";
 import { v } from "../common/values.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import type { WorkflowEventContract } from "./bound-workflows.ts";
@@ -267,19 +267,24 @@ export const withExportedFunctions = (
   exported: readonly string[],
   newId: () => string = () => crypto.randomUUID()
 ): AppDefinition => {
+  // Each path once, however often it was listed.
+  const paths = new Set(exported);
   // Only what the code exports: an ID the definition gives a path it
   // doesn't stands for nothing, and is free to come back where it was.
   const given = new Map(
     functionsOf(definition)
-      .filter(({ name }) => exported.includes(name))
+      .filter(({ name }) => paths.has(name))
       .map(({ id, name }) => [name, id])
   );
   const held = new Set(given.values());
+  const earlier = previous.map(
+    (before) => new Map(functionsOf(before).map(({ id, name }) => [name, id]))
+  );
   const carriedFor = (name: string): string | undefined =>
-    previous
-      .map((before) => functionsOf(before).find((fn) => fn.name === name)?.id)
+    earlier
+      .map((ids) => ids.get(name))
       .find((id) => id !== undefined && !held.has(id));
-  const functions = [...exported].toSorted().map((name) => {
+  const functions = [...paths].toSorted().map((name) => {
     const id = given.get(name) ?? carriedFor(name) ?? newId();
     held.add(id);
     return { id, name };
@@ -317,6 +322,19 @@ const withAnswer = (
         ),
         { table: table.id, field: field.id, value },
       ];
+
+/**
+ * Whether `value` still answers a field of type `type`: only while the
+ * field is required, as records lacking an optional field or one with a
+ * default need none, and while the type accepts it.
+ */
+const stillAnswers = (type: ValueDescriptor, value: unknown): boolean => {
+  if (type.presence !== "required") {
+    return false;
+  }
+  const checked = schemaOf(type)["~standard"].validate(value);
+  return !(checked instanceof Promise) && checked.issues === undefined;
+};
 
 /** An access input, its rules' fields by ID. */
 const accessFrom = (table: DefinedTable, access: AccessInput) => {
@@ -360,11 +378,6 @@ const permissionFrom = (
   ) {
     return refuse(
       "A permission is a `permission.*(…)` declaration, or `people`."
-    );
-  }
-  if (!isIdentifier(declared.alias)) {
-    return refuse(
-      `\`${declared.alias}\` can't be a permission's alias: it is a word JavaScript keeps.`
     );
   }
   // A workflow's events, listen tasks and decisions are what the version
@@ -491,6 +504,11 @@ const withoutIndex = (
 ): AppDefinition => {
   const table = tableNamed(definition, operation.table);
   if (operation.search === true) {
+    if (operation.name !== undefined) {
+      return refuse(
+        "A search index has no name: a table has one. Leave `name` out."
+      );
+    }
     if (table.searchIndex === undefined) {
       return refuse(`\`${table.name}\` has no search index.`);
     }
@@ -667,7 +685,8 @@ const withAccess = (
  * `definition` with table `from` named `name`: its ID kept, so its
  * records follow it on the store, and every field referring to it
  * (`v.id`) naming it anew. A name another table has, in any case, is
- * refused: the store tells tables apart regardless of case.
+ * refused: the store tells tables apart regardless of case. Its own name
+ * in another case renames it; as it is, it changes nothing.
  */
 const withTableRenamed = (
   definition: AppDefinition,
@@ -675,9 +694,13 @@ const withTableRenamed = (
   name: string
 ): AppDefinition => {
   const table = tableNamed(definition, from);
+  if (name === table.name) {
+    return definition;
+  }
   if (
     definition.tables.some(
-      (held) => held.name.toLowerCase() === name.toLowerCase()
+      (held) =>
+        held.id !== table.id && held.name.toLowerCase() === name.toLowerCase()
     )
   ) {
     return refuse(
@@ -774,7 +797,17 @@ const applied = (
             held.id === field.id ? changed : held
           ),
         }),
-        answers: withAnswer(definition.answers, table, field, operation.answer),
+        // An answer given takes the place of any before; with none, one
+        // the new type no longer needs or takes is dropped.
+        answers:
+          operation.answer === undefined
+            ? definition.answers.filter(
+                (answer) =>
+                  answer.table !== table.id ||
+                  answer.field !== field.id ||
+                  stillAnswers(changed.type, answer.value)
+              )
+            : withAnswer(definition.answers, table, field, operation.answer),
       };
     }
     case "renameField": {

@@ -191,9 +191,13 @@ export const notesDefinition = [
  * What a run's code calls to give `app`'s draft the Notes definition, as
  * the chat's agent does with its definition tools.
  */
-export const defineNotes = `for (const operation of ${JSON.stringify(notesDefinition)}) {
-  const defined = await tools.changeDefinition({ app: app.id, changes: [operation].flat() });
-  if (!defined.ok) throw new Error(defined.problem);
+export const defineNotes = `{
+  let { revision } = await tools.buildFiles({ app: app.id });
+  for (const operation of ${JSON.stringify(notesDefinition)}) {
+    const defined = await tools.buildDefine({ app: app.id, changes: [operation].flat(), revision });
+    if (!defined.ok) throw new Error(defined.problem);
+    ({ revision } = defined);
+  }
 }`;
 
 /**

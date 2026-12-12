@@ -1,8 +1,4 @@
-import {
-  functionPathMaxLength,
-  functionPathMaxSegments,
-  functionSegmentPattern,
-} from "@grasp-os/shared/function-limits";
+import { appMaxFunctions } from "@grasp-os/shared/function-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
 import { z } from "zod";
@@ -14,6 +10,7 @@ import type {
   ValueDescriptor,
 } from "../common/value-descriptor.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
+import { canRegisterAt } from "./app-functions.ts";
 import type { AppDefinition, DefinedPermission } from "./definition-types.ts";
 import { compactDescriptor, descriptorFromCompact } from "./value-compact.ts";
 
@@ -28,22 +25,14 @@ const definitionMaxBytes = 1024 * 1024;
 const idSchema = z.string().regex(stableIdPattern);
 
 /**
- * Whether `name` is a server function's path as the SDK makes one
- * (app-functions.ts, `checkPath`): its module's path under `server/` and
- * its export's name, each an identifier of letters, digits and `_` not
- * starting with either of the last two, so `__proto__` is never a
- * segment of one, joined by dots, at most as many and as long as a path
- * may be. A seal checks the rest: that the code exports it.
+ * Whether `name` is a server function's path as the SDK registers one
+ * (app-functions.ts, `canRegisterAt`): its module's path under `server/`
+ * and its export's name, joined by dots, within a path's bounds, at none
+ * of the platform's own segments. A seal checks the rest: that the code
+ * exports it.
  */
-export const isFunctionPath = (name: string): boolean => {
-  const segments = name.split(".");
-  return (
-    segments.length >= 2 &&
-    segments.length <= functionPathMaxSegments &&
-    name.length <= functionPathMaxLength &&
-    segments.every((segment) => functionSegmentPattern.test(segment))
-  );
-};
+export const isFunctionPath = (name: string): boolean =>
+  canRegisterAt(name.split("."));
 
 const ruleSchema = z.union([
   z.strictObject({ kind: z.literal("owner") }),
@@ -105,6 +94,7 @@ const definitionSchema = z.strictObject({
         }),
       })
     )
+    .max(appMaxFunctions)
     .optional(),
   workflowBindings: z
     .array(

@@ -33,6 +33,7 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import { storedProcessOf } from "@grasp-os/shared/business-processes";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { messageOf } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, BlueprintId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -576,8 +577,11 @@ const outdatedDefinitionSchema = z.looseObject({
  * The definition a version's row, a chat's draft or a blueprint holds,
  * read and checked whole: the one reader of a stored definition. Checked
  * against the hash the row holds, where it holds one (a version's, see
- * the header). `app.definition_invalid` for one that holds none,
- * `app.definition_outdated` for one of a format Grasp no longer reads.
+ * the header). `app.definition_invalid` for one that holds none, or that
+ * doesn't read where the row holds no hash (a draft's, a blueprint's),
+ * with the problem; `app.definition_outdated` for one of a format Grasp
+ * no longer reads, as is any that doesn't read where the row's hash
+ * matched: Grasp stored it so, and reads it no more.
  */
 export const readStored = async (stored: {
   readonly definition: string | null;
@@ -593,11 +597,19 @@ export const readStored = async (stored: {
   if (definitionHash !== undefined && hash !== definitionHash) {
     throw new Error("A stored definition doesn't match its hash");
   }
-  const data: unknown = JSON.parse(text);
-  if (outdatedDefinitionSchema.safeParse(data).success) {
-    throw appErrors.create("app.definition_outdated");
+  try {
+    const data: unknown = JSON.parse(text);
+    if (!outdatedDefinitionSchema.safeParse(data).success) {
+      return { definition: readDefinition(data), text, hash };
+    }
+  } catch (error) {
+    if (definitionHash === undefined) {
+      throw appErrors.create("app.definition_invalid", {
+        issues: [messageOf(error)],
+      });
+    }
   }
-  return { definition: readDefinition(data), text, hash };
+  throw appErrors.create("app.definition_outdated");
 };
 
 /**
@@ -1171,6 +1183,19 @@ export const draftDefinition = async (
   }
   return await definitionToBuildOn(env, app, base);
 };
+
+/**
+ * `held`, the definition of `draft` (`draftDefinition`), as the draft
+ * gives it to review, to change and to publish: one it holds of its base
+ * starts with none of its base's answers, as an answer belongs to the
+ * version it is committed with (the store's plan of the move from the
+ * version people use asks again for any it still needs).
+ */
+export const draftOwnDefinition = (
+  draft: Pick<DraftState, "definition">,
+  held: AppDefinition
+): AppDefinition =>
+  draft.definition === null ? { ...held, answers: [] } : held;
 
 /** What a publish commits of a draft: its files and definition, over its base. */
 export interface DraftCommit {
@@ -1785,15 +1810,9 @@ export const appKind: DraftKind = {
     ),
   // None for a version a draft builds no definition on (`builtOn`).
   versionDefinition: async (env, app, version) => {
-    const { definition } = await findVersion(
-      env,
-      appIdSchema.parse(app),
-      version
-    );
-    return definition !== null &&
-      outdatedDefinitionSchema.safeParse(JSON.parse(definition)).success
-      ? null
-      : definition;
+    const row = await findVersion(env, appIdSchema.parse(app), version);
+    const built = await builtOn(row);
+    return built?.text ?? null;
   },
   versions: {
     list: async (env, by, app, before) =>

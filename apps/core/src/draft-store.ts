@@ -515,7 +515,9 @@ export class DraftStore {
    * Writes `change` over the revision it read, as the writer's
    * checkpoint: a chat's agent's amends its turn's while that is the
    * newest and nothing else moved the draft since. A path written as its
-   * base has it is no change. `draft.conflict` once another change landed.
+   * base has it is no change. `draft.conflict` once another change landed,
+   * or the base it was compared against or its head moved meanwhile (a
+   * draft never written follows the version live, its revision kept).
    */
   async write(
     live: Live,
@@ -524,9 +526,10 @@ export class DraftStore {
   ): Promise<DraftMeta> {
     await this.#follow(live);
     this.#outbox.refuseWhenFull();
-    const tree = await this.#tree(this.#meta().base);
+    const read = this.#rowAt(live);
+    const head = this.#head(read);
+    const tree = await this.#tree(read.base);
     const changeHash = await hashRequest("write", change, writer);
-    const head = this.#head(this.#row());
     const files = new Map(head === undefined ? [] : mapOf(head.files));
     const contents = new Map<string, string>();
     for (const [path, content] of Object.entries(change.changes)) {
@@ -560,6 +563,9 @@ export class DraftStore {
       if (this.#landedOver(row, change, changeHash) !== undefined) {
         return;
       }
+      if (row.base !== read.base || row.head !== read.head) {
+        throw conflict();
+      }
       const now = this.#head(row);
       const amends =
         now !== undefined &&
@@ -575,7 +581,7 @@ export class DraftStore {
         live,
         number,
         revision,
-        base: this.#meta().base,
+        base: read.base,
         staged: { files, definition, contents },
         by: writer,
         restoredFrom: null,

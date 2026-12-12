@@ -659,6 +659,29 @@ export const personDefinitionOperationsSchema = z.union([
   z.strictObject({ op: z.literal("setDefinition"), definition: z.json() }),
 ]);
 
+/** A definition written whole, by its op alone: never read again to label it. */
+const setDefinitionOp = z.object({ op: z.literal("setDefinition") });
+
+/**
+ * A permission declared as `permission.<kind>(…)`, and its alias where
+ * the declaration starts with it quoted.
+ */
+const declaredPermission =
+  /^\s*permission\.(?<kind>[A-Za-z]+)\s*\(\s*(?:["'`](?<alias>[\w-]{1,64})["'`])?/u;
+
+/**
+ * What an audit names of the permission an `addPermission` declares: its
+ * quoted alias, else its kind (`people` for reading people); never any
+ * of its code.
+ */
+const permissionNamed = (permission: string): string | null => {
+  if (permission.trim() === "people") {
+    return "people";
+  }
+  const groups = declaredPermission.exec(permission)?.groups;
+  return groups?.alias ?? groups?.kind ?? null;
+};
+
 /**
  * An audit's detail of one operation: its op, table and alias, and for a
  * workflow bound from the draft, the workflow it named.
@@ -666,9 +689,8 @@ export const personDefinitionOperationsSchema = z.union([
 const singleDetail = (operation: unknown): Record<string, string | null> => {
   const parsed = definitionOperationSchema.safeParse(operation);
   if (!parsed.success) {
-    const whole = personDefinitionOperationsSchema.safeParse(operation);
     return {
-      op: whole.success && !Array.isArray(whole.data) ? whole.data.op : null,
+      op: setDefinitionOp.safeParse(operation).success ? "setDefinition" : null,
     };
   }
   const { data } = parsed;
@@ -680,9 +702,7 @@ const singleDetail = (operation: unknown): Record<string, string | null> => {
   }
   let alias: string | null = null;
   if (data.op === "addPermission") {
-    alias =
-      /["'`](?<alias>[\w-]+)["'`]/u.exec(data.permission)?.groups?.alias ??
-      data.permission.slice(0, 64);
+    alias = permissionNamed(data.permission);
   } else if (data.op === "removePermission" || data.op === "bindWorkflow") {
     alias = data.alias.slice(0, 64);
   }
