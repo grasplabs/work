@@ -209,7 +209,7 @@ const limitReached = (limit: LineageLimit, limits: QuotaLimits) =>
  * in that lineage, which `triggeredAccountClaimed` claims.
  */
 export const triggeredAccountOf = (root: string, workflow: string): SQL =>
-  sql`(SELECT ${runLineageAccounts.accountRunId} FROM ${runLineageAccounts} WHERE ${runLineageAccounts.rootRunId} = ${root} AND ${runLineageAccounts.appId} = ${workflow} AND ${runLineageAccounts.kind} = 'triggered')`;
+  sql`(SELECT ${runLineageAccounts.accountRunId} FROM ${runLineageAccounts} WHERE ${runLineageAccounts.rootRunId} = ${root} AND ${runLineageAccounts.workflowId} = ${workflow})`;
 
 /**
  * The statements that claim an account in the lineage of `root` for the
@@ -256,8 +256,7 @@ export const triggeredAccountClaimed = (
       accounts,
       {
         rootRunId: root,
-        appId: workflow,
-        kind: "triggered",
+        workflowId: workflow,
         accountRunId: run,
         createdAt: new Date(createdAt),
       },
@@ -277,7 +276,7 @@ export const triggeredAccountClaimed = (
           })
           .from(accounts)
           .where(
-            sql`${accounts.rootRunId} = ${root} AND ${accounts.appId} = ${workflow} AND ${accounts.kind} = 'triggered' AND ${accounts.accountRunId} = ${run} AND EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${run})`
+            sql`${accounts.rootRunId} = ${root} AND ${accounts.workflowId} = ${workflow} AND ${accounts.accountRunId} = ${run} AND EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${run})`
           )
       )
       .onConflictDoNothing(),

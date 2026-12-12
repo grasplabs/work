@@ -19,6 +19,7 @@ import {
   runInboxes,
   runLineageAttempts,
   runLineages,
+  workflowAiWaits,
   workflowDecisions,
   workflowResourceRuns,
   workflowState,
@@ -125,10 +126,10 @@ export const removedText = `The details of this run were removed: they are kept 
  * which can hold a keyed step's data, and kept for ever, the receipts of
  * ended runs would grow the table without bound, so none outlives its
  * run's details. One still holding (a last attempt that never returned:
- * its run has ended) is settled first, as an admission would, charging
- * its lineage up to its deadline (now, at the latest), so the lineage's
- * row, which stays, neither keeps holding it nor loses what it used.
- * Then every receipt of the runs goes.
+ * its run has ended) is settled in its lineage first, as an admission
+ * would, charged up to its deadline (now, at the latest), so the
+ * lineage's row, which stays, neither keeps holding it nor loses what it
+ * used. Then every receipt of the runs goes.
  */
 const attemptsPruned = (
   db: DrizzleD1Database,
@@ -154,7 +155,6 @@ const attemptsPruned = (
           db.select({ root: held.rootRunId }).from(held).where(lapsed)
         )
       ),
-    db.update(held).set({ usedMs: used, settledAt: now }).where(lapsed),
     db.delete(held).where(inArray(held.runId, runs)),
   ] as const;
 };
@@ -411,6 +411,9 @@ const startDetailsRemoved = async (
     // And its inboxes (run-inboxes.ts): a reply from now on is to an
     // address nobody has.
     db.delete(runInboxes).where(inArray(runInboxes.runId, due)),
+    // And what it waited for on its AI provider key (ai-waits.ts): a run
+    // that ended while it waited is woken by no key replacement.
+    db.delete(workflowAiWaits).where(inArray(workflowAiWaits.runId, due)),
     // And the receipts of what its steps kept between the workflow's runs
     // (workflow-state.ts): they only keep a replay from writing twice, and
     // no step of a run this long ended replays. What it wrote stays.

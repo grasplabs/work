@@ -1722,7 +1722,7 @@ const stopResourceRun = async (
   // alarm, seconds on, with no repair to wait for. A run rolling back
   // isn't cut short (spec 10.7.3): nothing is marked or terminated, so
   // nothing is audited as terminated.
-  const marked = await markResourceRunStopped(env, row.id, actor);
+  const marked = await markResourceRunStopped(env, row.id);
   if (marked === "rolling_back") {
     return "rolling_back";
   }

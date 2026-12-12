@@ -2082,26 +2082,19 @@ export const runLineageAccounts = sqliteTable(
       .notNull()
       .references(() => runLineages.rootRunId),
     /** The independent workflow whose runs it is charged. */
-    appId: text("app_id").notNull(),
-    /**
-     * `triggered`, for an independent workflow's runs its triggers started
-     * in the lineage. `joined` and `rejoined` were App runs' accounts.
-     */
-    kind: text({ enum: ["joined", "rejoined", "triggered"] }).notNull(),
+    workflowId: text("workflow_id").notNull(),
     accountRunId: text("account_run_id").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (table) => [
-    primaryKey({ columns: [table.rootRunId, table.appId, table.kind] }),
-  ]
+  (table) => [primaryKey({ columns: [table.rootRunId, table.workflowId] })]
 );
 
 /**
  * The children each run lineage admitted by a trigger's key
  * (src/workflows/quotas.ts, `admitInLineage`): a delivery of the same message
  * admitted again, at once or later, is the same child, in the same place,
- * and takes no other slot of its lineage. Removed with its run's details
- * (src/workflows/retention.ts).
+ * and takes no other slot of its lineage. Kept with its lineage, as
+ * retention keeps the lineage's row; a trigger's key names no person.
  */
 export const runLineageChildren = sqliteTable("run_lineage_children", {
   triggerKey: text("trigger_key").primaryKey(),

@@ -1,4 +1,3 @@
-import type { AuditActor } from "@grasp-os/shared/audit";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { WorkflowResourceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
@@ -363,8 +362,8 @@ export const runObjectOf = (
 const runStub = (env: Env, id: string): RunStub => runObjectOf(env, id);
 
 /**
- * Marks an independent workflow's run `id` stopped in its object by
- * `actor` (run-object.ts, `markStopped`), the first step of its stop: no
+ * Marks an independent workflow's run `id` stopped in its object
+ * (run-object.ts, `markStopped`), the first step of its stop: no
  * attempt of it holds
  * from then on, and the object terminates it itself should the stop's
  * request not. Answers whether it was marked, or why not. Throws when the
@@ -372,10 +371,9 @@ const runStub = (env: Env, id: string): RunStub => runObjectOf(env, id);
  */
 export const markResourceRunStopped = async (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
-  id: string,
-  actor: AuditActor
+  id: string
 ): Promise<"marked" | "rolling_back" | "ended" | "missing"> =>
-  await runObjectOf(env, id).markStopped(id, actor, Date.now());
+  await runObjectOf(env, id).markStopped();
 
 /**
  * Tells the pages that follow run `id` that it changed (run-followers.ts),
