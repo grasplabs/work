@@ -6,7 +6,7 @@
 # clients. A release staging accepted reaches production's deployer only
 # through the Promote release workflow. Both stages share Grasp's one
 # Cloudflare account. A push to main also deploys staging's router,
-# gateway, deployer and admin (deploy-platform, below);
+# gateway, schemas, deployer and admin (deploy-platform, below);
 # production's are deployed only by hand with the Deploy platform
 # workflow. Jobs with secrets never run for pull requests from forks. CI
 # deploys no client: the deployers roll releases out.
@@ -1150,8 +1150,9 @@ jobs:
   # deploy writes it (scripts/cf-deploy.ts, which stops when the build's
   # config isn't the one it should be: a changed Vite plugin shows here)
   # with stand-ins for what the deploy looks up, and cf's dry run of each;
-  # wrangler's of the router and production's gateway, without building
-  # the package builder's image, which builder-image builds and runs. In
+  # wrangler's of the router, the schemas in each stage, and production's
+  # gateway, without building the package builder's image, which
+  # builder-image builds and runs. In
   # the merge queue, part of the required `check` (above).
   platform-dry-run:
     name: platform-dry-run
@@ -1195,6 +1196,7 @@ jobs:
             done
           done
           (cd apps/router && wrangler deploy --dry-run --env staging)
+          (cd apps/schemas && wrangler deploy --dry-run && wrangler deploy --dry-run --env staging)
           (cd apps/gateway && wrangler deploy --dry-run --containers-rollout none)
 
   # Core's tests' global-setup builds on main, where every run can read
@@ -1219,7 +1221,7 @@ jobs:
           save: true
 
   # Every push to main deploys staging's platform (the router, gateway,
-  # deployer and admin) with the Deploy platform workflow, the
+  # schemas, deployer and admin) with the Deploy platform workflow, the
   # same steps a run by hand takes, in staging's GitHub and 1Password
   # environments. Beside release, not after it: it uses nothing of the
   # build, and each takes about 2 minutes (November 2026). Before

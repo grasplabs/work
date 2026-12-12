@@ -13,7 +13,7 @@
  *                                                (CI runs it as
  *                                                `vp run check:definition-schemas`)
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { definitionSchema } from "@grasp-os/runtime/definition";
@@ -88,10 +88,52 @@ export const definitionSchemas = (): Record<string, string> => {
   );
 };
 
+/**
+ * Inventory errors under `publicDir` (`apps/schemas/public`): `_headers` must
+ * exist as a regular file, `publicDir` may contain only `_headers` and
+ * `schemas`, and `publicDir/schemas` may contain only `expectedNames`.
+ */
+export const publicInventoryErrors = (
+  publicDir: string,
+  expectedNames: readonly string[]
+): string[] => {
+  const errors: string[] = [];
+  const headersPath = path.join(publicDir, "_headers");
+  let headersIsFile = false;
+  try {
+    headersIsFile = statSync(headersPath).isFile();
+  } catch {
+    // Missing: reported below.
+  }
+  if (!headersIsFile) {
+    errors.push("Missing required file apps/schemas/public/_headers.");
+  }
+  const expectedPublic = new Set(["_headers", "schemas"]);
+  const extraPublic = readdirSync(publicDir)
+    .filter((entry) => !expectedPublic.has(entry))
+    .toSorted();
+  if (extraPublic.length > 0) {
+    errors.push(
+      `Unexpected entries in apps/schemas/public/: ${extraPublic.join(", ")}.`
+    );
+  }
+  const expectedFiles = new Set(expectedNames);
+  const extraSchemas = readdirSync(path.join(publicDir, "schemas"))
+    .filter((entry) => !expectedFiles.has(entry))
+    .toSorted();
+  if (extraSchemas.length > 0) {
+    errors.push(
+      `Unexpected files in apps/schemas/public/schemas/: ${extraSchemas.join(", ")}.`
+    );
+  }
+  return errors;
+};
+
 const main = (): void => {
   const check = process.argv.includes("--check");
+  const expected = definitionSchemas();
   const stale: string[] = [];
-  for (const [name, text] of Object.entries(definitionSchemas())) {
+  for (const [name, text] of Object.entries(expected)) {
     const file = path.join(schemasDir, name);
     if (!check) {
       writeFileSync(file, text);
@@ -105,6 +147,15 @@ const main = (): void => {
     }
     if (committed !== text) {
       stale.push(name);
+    }
+  }
+  if (check) {
+    for (const error of publicInventoryErrors(
+      path.dirname(schemasDir),
+      Object.keys(expected)
+    )) {
+      process.exitCode = 1;
+      console.error(error);
     }
   }
   if (stale.length > 0) {

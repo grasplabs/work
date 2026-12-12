@@ -2,8 +2,8 @@
  * The share of requests whose trace Cloudflare records, by stage: the one
  * place for every Worker Grasp runs. The admin sets it on each client's
  * core and connect as it uploads them (apps/deployer/src/deploy/upload.ts),
- * and the admin's, the router's and the gateway's wrangler.jsonc
- * carry it for each stage, held to this by `check:wrangler-configs`
+ * and the admin's, the router's, the gateway's and the schemas'
+ * wrangler.jsonc carry it for each stage, held to this by `check:wrangler-configs`
  * (scripts/wrangler-config-rules.ts).
  *
  * Since 1 Dec 2026 Cloudflare bills what Workers Logs and Workers Traces
