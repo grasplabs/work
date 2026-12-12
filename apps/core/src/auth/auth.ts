@@ -1259,12 +1259,15 @@ const ssoStartPath = "/sign-in/sso";
 
 /**
  * What a sign-in's start may add to the IdP's authorization request: the
- * IdP's account picker (`accountPickerPrompt`) alone, or nothing.
+ * IdP's account picker (`accountPickerPrompt`) alone, or nothing, and
+ * never scopes of its own, which the plugin would ask for in place of the
+ * configured ones. The rest of the body is the plugin's to check.
  */
 const startAddsSchema = z.object({
   additionalParams: z
     .strictObject({ prompt: z.literal(accountPickerPrompt) })
     .optional(),
+  scopes: z.never().optional(),
 });
 
 /**
@@ -1278,6 +1281,10 @@ const startAddsSchema = z.object({
  *   copies them onto the IdP's address as they come, and the browser
  *   writes them. Only `prompt=select_account` passes, as that one key
  *   with that one value: no other prompt, no other parameter.
+ * - The request's `scopes`, which the plugin asks the IdP for in place
+ *   of the configured `openid email profile`: refused whenever sent. A
+ *   login hint (`loginHint`) still passes, as the plugin sends it: it
+ *   only fills in the IdP's address field.
  * - A silent sign-in forced from a page or link (`prompt=none`): refused
  *   here, and by the sign-in broker for a Grasp-hosted deployment
  *   (apps/router sign-in-broker.ts). A link can't start a sign-in at all:
@@ -1295,7 +1302,7 @@ const refuseUnlessPickerAlone = (body: unknown): void => {
   if (!startAddsSchema.safeParse(body).success) {
     throw new APIError("BAD_REQUEST", {
       message:
-        "A sign-in may ask the identity provider for its account picker alone.",
+        "A sign-in may ask the identity provider for its account picker alone, and for no scopes of its own.",
     });
   }
 };

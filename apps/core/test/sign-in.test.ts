@@ -563,9 +563,10 @@ describe("signing in again after a refused sign-in", () => {
       { prompt: "select_account", domain_hint: "acme.test" },
     ],
     ["another parameter alone", { domain_hint: "acme.test" }],
+    ["scopes of its own", undefined, ["openid", "email", "offline_access"]],
   ])(
     "starts no sign-in that asks the IdP for %s",
-    async (_case, additionalParams) => {
+    async (_case, additionalParams, scopes?: string[]) => {
       const response = await routed("/api/auth/sign-in/sso", {
         method: "POST",
         headers: { origin: clientOrigin, "content-type": "application/json" },
@@ -573,6 +574,7 @@ describe("signing in again after a refused sign-in", () => {
           providerId: "microsoft",
           callbackURL: "/",
           additionalParams,
+          scopes,
         }),
       });
       const body = z
