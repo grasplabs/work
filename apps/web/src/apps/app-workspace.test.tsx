@@ -53,6 +53,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -66,6 +67,7 @@ import {
   forgetActiveChats,
   setActiveChat,
 } from "../chat/active-chat.ts";
+import { closeChat, openChat, resetChatLayout } from "../chat/chat-layout.ts";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
@@ -1101,7 +1103,13 @@ const moreMenus = async (): Promise<string[][]> => {
 };
 
 describe(AppWorkspace, () => {
+  // The person left the chat open, as its saved layout keeps it.
+  beforeEach(() => {
+    openChat();
+  });
+
   afterEach(() => {
+    resetChatLayout();
     vi.unstubAllGlobals();
     act(() => {
       root?.unmount();
@@ -2044,12 +2052,12 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("opens Grasp's chat beside it about the App, and lets the person close and reopen it", async () => {
+  it("keeps Grasp's chat closed as the person left it, and opens it beside the App about it when asked, and closes it again", async () => {
+    closeChat();
     await opened(fakeApps().apps, builder, "chat-kept-open");
     await settled();
-    const shown = askable();
-    const close = closeButton() !== undefined;
-    // Its shortcut closes the docked panel, and pressed again opens it back.
+    const onArrival = closeButton() !== undefined;
+    // Its shortcut opens the docked panel, and pressed again closes it.
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true })
@@ -2057,7 +2065,8 @@ describe(AppWorkspace, () => {
       await Promise.resolve();
     });
     await settled();
-    const afterClose = closeButton() !== undefined;
+    const shown = askable();
+    const close = closeButton() !== undefined;
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true })
@@ -2067,15 +2076,15 @@ describe(AppWorkspace, () => {
     await settled();
 
     expect({
+      onArrival,
       shown,
       close,
-      afterClose,
-      afterReopen: closeButton() !== undefined,
+      afterClose: closeButton() !== undefined,
     }).toStrictEqual({
+      onArrival: false,
       shown: true,
       close: true,
       afterClose: false,
-      afterReopen: true,
     });
   });
 
