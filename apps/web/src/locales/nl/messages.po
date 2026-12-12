@@ -354,6 +354,10 @@ msgstr "{count, plural, one {# cel gekozen: {from} tot {to}, rijen {top} tot {bo
 msgid "{count, plural, one {# change to its data} other {# changes to its data}}"
 msgstr "{count, plural, one {# wijziging in de gegevens} other {# wijzigingen in de gegevens}}"
 
+#: src/chat/chat-window.tsx
+msgid "{count, plural, one {# chat found} other {# chats found}}"
+msgstr "{count, plural, one {# chat gevonden} other {# chats gevonden}}"
+
 #: src/connections/app/words.ts
 msgid "{count, plural, one {# connected} other {# connected}}"
 msgstr "{count, plural, one {# gekoppeld} other {# gekoppeld}}"

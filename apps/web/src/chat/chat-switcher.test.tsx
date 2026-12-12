@@ -21,6 +21,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { setActiveChat } from "./active-chat.ts";
 import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 
 // The ⌘K window against core's chats as the page reaches them over RPC,
@@ -326,6 +327,17 @@ const line = () =>
 const search = () =>
   dialog()?.querySelector('[role="combobox"]')?.getAttribute("aria-label");
 
+/** The row the arrows and the pointer are on, which Enter opens. */
+const highlighted = () =>
+  dialog()?.querySelector<HTMLElement>("[data-highlighted]")?.dataset
+    .commandValue;
+
+/** What the page's live regions have said: UI SDK's pair, which Damsko's `announce` speaks through. */
+const said = (): string[] =>
+  [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) =>
+    region.textContent.trim()
+  );
+
 /** What stands at the end of chat `id`'s row. */
 const endOf = (id: string) => {
   const row = dialog()?.querySelector(`[data-command-value="${id}"]`);
@@ -341,6 +353,7 @@ describe("the chats window", () => {
     act(() => {
       root?.unmount();
     });
+    setActiveChat(undefined);
     root = undefined;
     document.body.replaceChildren();
   });
@@ -359,9 +372,13 @@ describe("the chats window", () => {
       "Trip to Lyon",
     ]);
 
-    // By title at once, before core has looked through what was said.
+    // By title at once, before core has looked through what was said,
+    // the words typed marked in it.
     await type("lease");
-    expect(rows()).toStrictEqual(["Lease of the office"]);
+    expect({
+      rows: rows(),
+      marked: dialog()?.querySelector("mark")?.textContent,
+    }).toStrictEqual({ rows: ["Lease of the office"], marked: "Lease" });
     await vi.waitFor(() => {
       expect(asked).toStrictEqual(["lease"]);
     });
@@ -381,6 +398,61 @@ describe("the chats window", () => {
       "Lease of the office",
     ]);
     expect(dialog()?.querySelector("mark")?.textContent).toBe("lease");
+  });
+
+  it("moves its highlight with the arrows, from New chat down the chats and back, and closes on Escape", async () => {
+    await shown();
+    await openWindow({ key: "k", ctrlKey: true });
+    await vi.waitFor(() => {
+      expect(highlighted()).toBe("new");
+    });
+
+    await press({ key: "ArrowDown" });
+    await press({ key: "ArrowDown" });
+    expect(highlighted()).toBe("lease");
+    await press({ key: "ArrowUp" });
+    expect(highlighted()).toBe("board");
+
+    await press({ key: "Escape" });
+    await vi.waitFor(() => {
+      expect(dialog()).toBeNull();
+    });
+  });
+
+  it("marks the chat open on the page as the current one, and no other", async () => {
+    setActiveChat("lease");
+    await shown();
+    await openWindow({ key: "k", ctrlKey: true });
+
+    expect(
+      [
+        ...(dialog()?.querySelectorAll<HTMLElement>('[aria-current="true"]') ??
+          []),
+      ].map((row) => row.dataset.commandValue)
+    ).toStrictEqual(["lease"]);
+  });
+
+  it("says plainly when no chat has the words, on the page and to a screen reader, and how many it found when some do", async () => {
+    await shown({
+      found: async (query) =>
+        await Promise.resolve(
+          query === "lyon" ? [{ chat: travel, said: null }] : []
+        ),
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+
+    await type("zebra");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([]);
+      expect(dialog()?.textContent).toContain("No chat has that.");
+      expect(said()).toContain("No chat has that.");
+    });
+
+    await type("lyon");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Trip to Lyon"]);
+      expect(said()).toContain("1 chat found");
+    });
   });
 
   it("ends a chat's row with the Working mark while it works, Waiting for you while it waits on its person's OK, and when it was used otherwise; the Working mark first, should a list say both", async () => {

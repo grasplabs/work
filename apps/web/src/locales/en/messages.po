@@ -354,6 +354,10 @@ msgstr "{count, plural, one {# cell chosen: {from} to {to}, rows {top} to {botto
 msgid "{count, plural, one {# change to its data} other {# changes to its data}}"
 msgstr "{count, plural, one {# change to its data} other {# changes to its data}}"
 
+#: src/chat/chat-window.tsx
+msgid "{count, plural, one {# chat found} other {# chats found}}"
+msgstr "{count, plural, one {# chat found} other {# chats found}}"
+
 #: src/connections/app/words.ts
 msgid "{count, plural, one {# connected} other {# connected}}"
 msgstr "{count, plural, one {# connected} other {# connected}}"
