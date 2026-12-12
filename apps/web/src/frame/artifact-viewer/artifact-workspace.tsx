@@ -122,6 +122,24 @@ const styles = stylex.create({
   },
   // The bar, and the ribbon docked flush under it.
   head: { display: "flex", flexDirection: "column", minWidth: 0 },
+  // Why the file opens as it does, in one quiet line under the bar.
+  notice: {
+    margin: 0,
+    boxSizing: "border-box",
+    paddingBlock: space["2"],
+    paddingInline: sizes.appShellPageInline,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+    backgroundColor: colors.card,
+    borderBlockEndWidth: sizes.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: {
+      default: colors.border,
+      [media.forcedColors]: "CanvasText",
+    },
+  },
   // The sidebar's button, as the App shell's bar shows it: on a narrow
   // window, or while the sidebar is folded away.
   trigger: {
@@ -461,6 +479,12 @@ export interface ArtifactWorkspaceProps {
   actions?: ReactNode;
   /** Docked flush under the bar: the document's ribbon while it is written in place. */
   ribbon?: ReactNode;
+  /**
+   * Why the file opens as it does, in one plain line under the bar: read
+   * only (kept in sync from elsewhere, a kind Grasp can't write), or only
+   * its text kept.
+   */
+  notice?: ReactNode;
   /** Export ▾ (export-menu.tsx). */
   exportMenu?: ReactNode;
   /** Share (share-popover.tsx). */
@@ -998,6 +1022,7 @@ export const ArtifactWorkspace = ({
   viewer = false,
   actions,
   ribbon,
+  notice,
   exportMenu,
   share,
   inspector,
@@ -1187,6 +1212,11 @@ export const ArtifactWorkspace = ({
           </div>
         </div>
         {ribbon}
+        {notice === undefined ? null : (
+          <p role="note" {...stylex.props(styles.notice)}>
+            {notice}
+          </p>
+        )}
       </div>
       <div {...stylex.props(styles.body)}>
         {hasOutline && outlineOpen ? (

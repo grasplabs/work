@@ -111,6 +111,9 @@ const texts: Record<string, string> = {
   "u-pdf@1": "Contract\nThe lease runs five years.",
   "u-pic@1": "A chart of the year's revenue",
   "u-word@1": "company-policy.docx\nLeave\nEveryone takes 25 days.",
+  // Uploads core kept only the text of: a deck, and a Word file.
+  "u-deck@1": "Q3 review.pptx\n\nSlide 1 · Results\n- Revenue rose 12%.",
+  "u-memo@1": "Leave memo.docx\nLeave\nEveryone takes 25 days.",
 };
 
 /** The files core keeps as they came, by `<id>@<version>`. */
@@ -489,9 +492,9 @@ const shown = async ({
         throw refusedBy(uploadRefusal);
       }
       // A Word file the person uploaded is theirs to write too.
-      if (uploadId === "u-word") {
+      if (uploadId === "u-word" || uploadId === "u-memo") {
         return {
-          source: { producer: "upload" as const, id: "u-word" },
+          source: { producer: "upload" as const, id: uploadId },
           readers: { kind: "me" as const },
           mayAddVersion: true,
           deletes: "erase" as const,
@@ -1556,11 +1559,15 @@ describe(SourcesPage, () => {
     const ribbon =
       document.querySelector(`${WORKSPACE} [data-slot="sheet-ribbon"]`) !==
       null;
+    const note = document.querySelector(
+      `${WORKSPACE} [role="note"]`
+    )?.textContent;
     await press("Raw");
 
     expect({
       views,
       ribbon,
+      note,
       raw: labelled("Code of Budget.xlsx")?.textContent.includes("Desk,120"),
       gridGone:
         document.querySelector(`${WORKSPACE} [data-slot="sheet-grid"]`) ===
@@ -1568,8 +1575,53 @@ describe(SourcesPage, () => {
     }).toStrictEqual({
       views: ["Table", "Raw"],
       ribbon: false,
+      note: "Only its text was kept, so this spreadsheet opens read only, without its formulas or formatting.",
       raw: true,
       gridGone: true,
+    });
+  });
+
+  it("opens a deck core kept only the text of as a document to read, saying why, with no slides laid out of it", async () => {
+    await shown({
+      alsoListed: [
+        listed({ producer: "upload", id: "u-deck" }, "Q3 review.pptx"),
+      ],
+    });
+    await press("Q3 review.pptx");
+    await drawn('[role="note"]');
+
+    expect({
+      note: document.querySelector(`${WORKSPACE} [role="note"]`)?.textContent,
+      text: panel().includes("Revenue rose 12%."),
+      views: labelled("View") === null,
+      editable:
+        document.querySelector(`${WORKSPACE} [contenteditable="true"]`) !==
+        null,
+    }).toStrictEqual({
+      note: "Only its text was kept, so it opens as a document you can read.",
+      text: true,
+      views: true,
+      editable: false,
+    });
+  });
+
+  it("writes a Word file core kept only the text of in place, saved as its next version as a Word file", async () => {
+    const { calls } = await shown({
+      alsoListed: [
+        listed({ producer: "upload", id: "u-memo" }, "Leave memo.docx"),
+      ],
+    });
+    await press("Leave memo.docx");
+    await drawn('[contenteditable="true"]');
+    await typeTitle("Leave policy");
+    await click(workspaceButton("Save"));
+
+    expect({
+      note: document.querySelector(`${WORKSPACE} [role="note"]`),
+      saved: calls.filter((call) => call.startsWith("uploadVersion")),
+    }).toStrictEqual({
+      note: null,
+      saved: ["uploadVersion u-memo Leave policy.docx"],
     });
   });
 

@@ -1302,6 +1302,51 @@ const writableAt = (
 ): boolean =>
   upload?.mayAddVersion === true && shown !== undefined && shown === newest;
 
+/**
+ * Why the person can't save a source shown, in one line: one kept in sync
+ * from a connected system (`system`, its name, when known), an older
+ * version of an upload, or an upload they may not add a version to.
+ * Nothing for one they may save, or any other source.
+ */
+const lockedOf = ({
+  connected,
+  system,
+  upload,
+  older,
+}: {
+  connected: boolean;
+  system: string | undefined;
+  upload: BrainUpload | undefined;
+  older: boolean;
+}): ReactNode => {
+  if (connected) {
+    return system === undefined ? (
+      <Trans>
+        This is kept in sync from another app, so it can&apos;t be edited here.
+      </Trans>
+    ) : (
+      <Trans>
+        This is kept in sync from {system}, so it can&apos;t be edited here.
+      </Trans>
+    );
+  }
+  if (upload === undefined) {
+    return undefined;
+  }
+  if (older) {
+    return (
+      <Trans>
+        This is an older version. Open the newest version to edit it.
+      </Trans>
+    );
+  }
+  return upload.mayAddVersion ? undefined : (
+    <Trans>
+      You can read this file, but you can&apos;t save a new version of it.
+    </Trans>
+  );
+};
+
 /** A source's name: as its row says it, else the first line of the version read, else what wrote it. */
 const sourceTitleOf = ({
   listed,
@@ -1659,6 +1704,12 @@ const SourcePanel = ({
   });
   const { scope, access } = useSourceAccess(uploads.upload, listed, teams);
   const writable = writableAt(uploads.upload, shown, newest);
+  const locked = lockedOf({
+    connected: connectionId !== undefined,
+    system,
+    upload: uploads.upload,
+    older: shown !== newest,
+  });
   const save = async (heading: string, body: string): Promise<boolean> => {
     const saved = answered(
       await changeIn(
@@ -1727,6 +1778,7 @@ const SourcePanel = ({
         )
       }
       format={format}
+      locked={locked}
       learned={
         read === undefined ? undefined : (
           <LearnedSection
@@ -1751,6 +1803,7 @@ const SourcePanel = ({
       tab={{ id: `source:${keyOf(source)}`, kind: "source" }}
       title={title}
       unavailable={aboutOf(versions)}
+      upload={source.producer === "upload"}
       versions={listedVersions}
     />
   );

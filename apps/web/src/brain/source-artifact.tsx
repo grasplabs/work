@@ -32,6 +32,7 @@ import { useAskInChat } from "../chat/global-chat.tsx";
 import { formatDate } from "../format.ts";
 import { ArtifactWorkspace } from "../frame/artifact-viewer/artifact-workspace.tsx";
 import type { ArtifactMode } from "../frame/artifact-viewer/artifact-workspace.tsx";
+import { parseTable } from "../frame/artifact-viewer/csv.ts";
 import { ExportMenu } from "../frame/artifact-viewer/export-menu.tsx";
 import { headingsOf } from "../frame/artifact-viewer/format.ts";
 import {
@@ -186,6 +187,34 @@ const layoutOf = (format: SourceFormat): SourceLayout => {
     return "table";
   }
   return format.anatomy === "slide" ? "slides" : "prose";
+};
+
+/**
+ * How a source is laid out as shown: as `layoutOf` lays out its format,
+ * but an upload core kept only the text of (`textOnly`) reads as a
+ * document unless that text is still a table, for the workbook's grid:
+ * text kept of a deck is no deck any more.
+ */
+const shownLayoutOf = ({
+  format,
+  textOnly,
+  said,
+  asDocument,
+}: {
+  format: SourceFormat;
+  textOnly: boolean;
+  said: SourceSaid;
+  /** What the Brain read from a file, or a Word file written in place: a document. */
+  asDocument: boolean;
+}): SourceLayout => {
+  const layout = asDocument ? "prose" : layoutOf(format);
+  if (!textOnly || layout === "plain" || layout === "prose") {
+    return layout;
+  }
+  return layout === "table" &&
+    (said.state !== "text" || parseTable(said.text) !== undefined)
+    ? "table"
+    : "prose";
 };
 
 /** What kind of file each format is, in a few words: none for one Grasp itself wrote. */
@@ -1025,12 +1054,15 @@ const writingOf = ({
 const useSourceView = ({
   format,
   originalFile,
+  upload,
   unavailable,
   said,
   title,
 }: {
   format: SourceFormat;
   originalFile: BrainOriginalFile | undefined;
+  /** Whether it is an upload, a file someone added. */
+  upload: boolean;
   unavailable: ReactNode;
   said: SourceSaid;
   title: string;
@@ -1054,8 +1086,14 @@ const useSourceView = ({
     asWord,
   });
   const viewing = drawnFile !== undefined;
-  // What the Brain read from a file, and a Word file written in place, are read as a document.
-  const layout = brainRead || asWord ? "prose" : layoutOf(format);
+  // An upload core kept only the text of.
+  const textOnly = upload && originalFile === undefined;
+  const layout = shownLayoutOf({
+    format,
+    textOnly,
+    said,
+    asDocument: brainRead || asWord,
+  });
   const isDocument = !viewing && (layout === "prose" || layout === "plain");
   const raw = isDocument ? rawText : mode === "raw";
   const shownSaid = saidShown(asWord, word, said);
@@ -1068,8 +1106,12 @@ const useSourceView = ({
     text,
     title,
   });
-  // A Word file's text, where core kept no file, is written in place too, saved as Markdown.
+  // A Word file's text, where core kept no file, is written in place too,
+  // its first save a Word file from then on.
   const wordText = originalFile === undefined && format.id === "word";
+  const wordFile = word !== undefined && word.state !== "failed";
+  // A document of text or Word, which Grasp writes as such.
+  const textOrWord = isText(originalFile, format) || wordFile || wordText;
   return {
     mode,
     handleModeChange: setMode,
@@ -1089,8 +1131,12 @@ const useSourceView = ({
     text,
     read,
     asWord,
+    wordText,
+    textOnly,
     // A Word file core keeps, either way it may be shown.
-    wordFile: word !== undefined && word.state !== "failed",
+    wordFile,
+    // Whether Grasp can write a file of its kind at all, whoever may.
+    editableKind: textOrWord || kind === "sheet",
     outline: viewing ? [] : outlineOf(layout, raw, text),
     ...writingOf({
       read,
@@ -1140,19 +1186,20 @@ const titleShown = (
 
 /**
  * Saves a Word file written in place as its next version, a Word file
- * again (`wordFileOf`), through `saveFile`; none where it can't be saved.
+ * again (`wordFileOf`, named for `fileName` when the document has no
+ * title), through `saveFile`; none where it can't be saved.
  */
 const useWordSave = (
   on: boolean,
-  originalFile: BrainOriginalFile | undefined,
+  fileName: string,
   saveFile: ((file: File) => Promise<boolean>) | undefined
 ): ((heading: string, body: string) => Promise<boolean>) | undefined => {
   const { t } = useLingui();
-  if (!on || originalFile === undefined || saveFile === undefined) {
+  if (!on || saveFile === undefined) {
     return undefined;
   }
   return async (heading, body) => {
-    const file = await wordFileOf(heading, body, originalFile.fileName);
+    const file = await wordFileOf(heading, body, fileName);
     if (file === undefined) {
       toast.error(
         t`Grasp couldn't write this Word file. Try again in a moment.`
@@ -1161,6 +1208,50 @@ const useWordSave = (
     }
     return await saveFile(file);
   };
+};
+
+/**
+ * Why a source shown opens as it does, in one line under the bar: an
+ * upload core kept only the text of, read as a document or, a table
+ * still, in the grid; an upload of a
+ * kind Grasp doesn't write; else why the person can't save it (`locked`).
+ * Nothing for one they may write, or anything not shown.
+ */
+const noticeOf = ({
+  shown,
+  textOnly,
+  editableKind,
+  spreadsheet,
+  grid,
+  upload,
+  locked,
+  words,
+}: {
+  shown: boolean;
+  textOnly: boolean;
+  editableKind: boolean;
+  spreadsheet: boolean;
+  /** Whether its text is laid out in the workbook's grid. */
+  grid: boolean;
+  upload: boolean;
+  locked: ReactNode;
+  words: {
+    textOnly: string;
+    textOnlySheet: string;
+    textOnlyGrid: string;
+    readOnlyKind: string;
+  };
+}): ReactNode => {
+  if (!shown) {
+    return undefined;
+  }
+  if (textOnly && !editableKind) {
+    if (grid) {
+      return words.textOnlyGrid;
+    }
+    return spreadsheet ? words.textOnlySheet : words.textOnly;
+  }
+  return upload && !editableKind ? words.readOnlyKind : locked;
 };
 
 /** What a source's inspector shows, as `SourceArtifact` takes it. */
@@ -1197,6 +1288,8 @@ export const SourceArtifact = ({
   save,
   saveFile,
   originalFile,
+  upload = false,
+  locked,
   access,
   tab,
   newMenu,
@@ -1228,6 +1321,10 @@ export const SourceArtifact = ({
   saveFile?: (file: File) => Promise<boolean>;
   /** The file the version shown came from, as it came, when core keeps it. */
   originalFile?: BrainOriginalFile | undefined;
+  /** Whether it is an upload, a file someone added: one Grasp says it can't edit, or kept only the text of. */
+  upload?: boolean;
+  /** Why the person can't save it, in one line: kept in sync from elsewhere, an older version, not theirs to change. */
+  locked?: ReactNode;
   /** Who it answers for, for Share. */
   access?: SourceAccess | undefined;
   /** Its tab among the files open. */
@@ -1244,14 +1341,36 @@ export const SourceArtifact = ({
   const view = useSourceView({
     format,
     originalFile,
+    upload,
     unavailable,
     said,
     title,
   });
   const modes = useModes(view.viewing ? "prose" : view.layout);
-  // A Word file written in place is saved as a Word file; any other document as Markdown.
-  const saveWord = useWordSave(view.asWord, originalFile, saveFile);
-  const saveDocument = view.asWord ? saveWord : save;
+  // A Word file written in place is saved as a Word file, and so is a Word
+  // file's text where core kept no file; any other document as Markdown.
+  const asWordFile = view.asWord || view.wordText;
+  const saveWord = useWordSave(
+    asWordFile,
+    originalFile?.fileName ?? title,
+    saveFile
+  );
+  const saveDocument = asWordFile ? saveWord : save;
+  const notice = noticeOf({
+    shown: unavailable === undefined && view.said.state === "text",
+    textOnly: view.textOnly,
+    editableKind: view.editableKind,
+    spreadsheet: format.anatomy === "table",
+    grid: view.layout === "table",
+    upload,
+    locked,
+    words: {
+      textOnly: t`Only its text was kept, so it opens as a document you can read.`,
+      textOnlySheet: t`Only its text was kept, so this spreadsheet opens as a document you can read.`,
+      textOnlyGrid: t`Only its text was kept, so this spreadsheet opens read only, without its formulas or formatting.`,
+      readOnlyKind: t`Grasp can show this kind of file, but not edit it.`,
+    },
+  });
   const doc = useDocumentDraft({
     read: view.read,
     fallbackTitle: title,
@@ -1328,6 +1447,7 @@ export const SourceArtifact = ({
       mode={view.mode}
       modes={modes}
       newMenu={newMenu}
+      notice={notice}
       onClose={onClose}
       onModeChange={view.handleModeChange}
       outline={view.outline}
