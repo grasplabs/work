@@ -752,6 +752,53 @@ describe("storage that fails around a rolling back", () => {
     );
     expect(status).toMatchObject({ rollback: { status: "complete" } });
   });
+
+  it("pulls a pending rollback ahead of the old watchdog when a failed terminate is retried", async () => {
+    const id = newId();
+    const charge = hold(id, "charge");
+    await workflow("compensated").create({ id });
+    await charge.held;
+    const run = await instance(id);
+    await runInDurableObject(runObject("compensated", id), (_, state) => {
+      const { storage } = state;
+      const set: unknown = Reflect.get(storage, "setAlarm");
+      if (typeof set !== "function") {
+        throw new TypeError("storage has no setAlarm");
+      }
+      Reflect.set(storage, "setAlarm", async (time: number) => {
+        if (time - Date.now() < defaultLeaseMs / 2) {
+          throw new Error("injected storage failure");
+        }
+        await Reflect.apply(set, storage, [time]);
+      });
+    });
+
+    await expect(run.terminate({ rollback: true })).rejects.toThrow(
+      "injected storage failure"
+    );
+    const watchdog = (await alarmOf("compensated", id)) ?? Number.NaN;
+    await runInDurableObject(runObject("compensated", id), (_, state) => {
+      Reflect.deleteProperty(state.storage, "setAlarm");
+    });
+
+    // Retrying terminate sees `rolling_back`, repairs the alarm ahead of the
+    // forward watchdog, and supersedes the held forward activation so rollback
+    // runs at once without releasing `charge` or waiting for the watchdog.
+    await expect(run.terminate({ rollback: true })).rejects.toThrow(
+      "instance.cannot_terminate"
+    );
+    const status = await over(id);
+    charge.release();
+
+    expect(watchdog).toBeGreaterThan(Date.now() + defaultLeaseMs / 2);
+    expect(status).toMatchObject({
+      status: "terminated",
+      rollback: { status: "complete" },
+    });
+    expect(
+      labels(id).filter((label) => label.startsWith("undo-"))
+    ).toStrictEqual(["undo-charge", "undo-reserve"]);
+  });
 });
 
 describe("a host with shorter handlers", () => {

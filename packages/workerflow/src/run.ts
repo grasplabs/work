@@ -597,7 +597,10 @@ const ownWake = (run: RunRow, now: number): number => {
   if (hasEnded(run) && run.purge_at !== null) {
     return run.purge_at;
   }
-  if (run.status === "waiting" && run.wake_at !== null) {
+  if (
+    (run.status === "waiting" || run.status === "rollingBack") &&
+    run.wake_at !== null
+  ) {
     return run.wake_at;
   }
   return now;
@@ -1595,17 +1598,23 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       return;
     }
     // An alarm that is only the tombstones' expiry, or the outbox's due
-    // time, may not be the run's own. It is set again from what the run
-    // waits for: a waiting run's wake (the earlier obligation still wins,
-    // through the shared alarm, and nothing replays), anything else now.
+    // time, may not be the run's own. For a pending rollback whose alarm
+    // write failed, the forward activation's watchdog may still sit past
+    // `wake_at`, so pull it forward to `due` when no compensating lease is
+    // held. Earlier shared obligations still win through `#store.setAlarm`.
+    const due = ownWake(run, this.#now());
     const alarm = await this.#store.getAlarm();
     if (
       alarm === null ||
+      (run.status === "rollingBack" &&
+        run.wake_at !== null &&
+        run.lease_until === null &&
+        alarm > due) ||
       alarm === this.#tombstoneExpiry() ||
       alarm === notifyDue(this.ctx.storage.sql) ||
       alarm === this.#extraObligation()
     ) {
-      await this.#store.setAlarm(ownWake(run, this.#now()));
+      await this.#store.setAlarm(due);
     }
   }
 
@@ -2586,14 +2595,13 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     if (outcome === "ended" || outcome === "rolling_back") {
       // A terminate sent again, after one whose rollback or purge alarm
       // failed to be set once its transition was written (the caller heard
-      // an error), repairs that alarm and ends any activation still out.
+      // an error), repairs that alarm and ends any forward activation still
+      // out.
       const run = this.#run();
       if (run !== undefined) {
         await this.#ensureWake(run);
       }
-      if (outcome === "rolling_back") {
-        this.#running?.supersede();
-      }
+      this.#running?.supersede();
     }
     return outcome;
   }
