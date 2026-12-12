@@ -92,6 +92,24 @@ import { takesFile } from "./workflows/start-files.ts";
 const boundContractSchema = z.object({ args: z.json() });
 
 /**
+ * Whether a stored workflow contract declares a file in its args. Returns
+ * `false` when the JSON is malformed, doesn't match the contract shape, or
+ * its `args` value isn't a readable descriptor: one broken workflow never
+ * blanks the rest of the review.
+ */
+const contractTakesFile = (contract: string): boolean => {
+  const parsed = boundContractSchema.safeParse(jsonOf(contract));
+  if (!parsed.success) {
+    return false;
+  }
+  try {
+    return takesFile(descriptorFromText(JSON.stringify(parsed.data.args)));
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Whether the live version of any workflow the draft of an App binds once
  * live takes a file in its args, as that version's contract says: what
  * its release seals (`sealed`, bound-workflows.ts). A workflow deleted,
@@ -120,19 +138,9 @@ const boundTakesFile = async (
       )
     )
     .where(inList(workflowResourceVersions.workflowResourceId, workflows));
-  for (const row of rows) {
-    const parsed =
-      row.contract === null
-        ? undefined
-        : boundContractSchema.safeParse(jsonOf(row.contract));
-    if (
-      parsed?.success === true &&
-      takesFile(descriptorFromText(JSON.stringify(parsed.data.args)))
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return rows.some(
+    (row) => row.contract !== null && contractTakesFile(row.contract)
+  );
 };
 
 /**

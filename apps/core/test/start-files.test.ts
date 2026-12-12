@@ -893,16 +893,35 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
     const trigger = await env.DB.prepare(
       "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'workflow_resource_versions_immutable_update'"
     ).first<{ sql: string }>();
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET contract = '{' WHERE workflow_resource_id = ?"
-      ).bind(fixture.workflow),
-      env.DB.prepare(trigger?.sql ?? ""),
-    ]);
-    const unreadable = await reviewOf(fixture, version);
+    const setContract = async (contract: string) => {
+      await env.DB.batch([
+        env.DB.prepare(
+          "DROP TRIGGER workflow_resource_versions_immutable_update"
+        ),
+        env.DB.prepare(
+          "UPDATE workflow_resource_versions SET contract = ? WHERE workflow_resource_id = ?"
+        ).bind(contract, fixture.workflow),
+        env.DB.prepare(trigger?.sql ?? ""),
+      ]);
+    };
+    const original = await env.DB.prepare(
+      "SELECT contract FROM workflow_resource_versions WHERE workflow_resource_id = ?"
+    )
+      .bind(fixture.workflow)
+      .first<{ contract: string }>();
+    await setContract("{");
+    const badJson = await reviewOf(fixture, version);
+    // Valid JSON matching `{ args }`, but `args` isn't a descriptor.
+    await setContract(JSON.stringify({ args: null }));
+    const badDescriptor = await reviewOf(fixture, version);
+    // Restored contract on a soft-deleted workflow: ignored as deleted.
+    await setContract(original?.contract ?? "{}");
+    await env.DB.prepare(
+      "UPDATE workflow_resources SET deleted_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), fixture.workflow)
+      .run();
+    const deleted = await reviewOf(fixture, version);
 
     const shown = ({
       migrations,
@@ -913,9 +932,16 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
       rowRules: rowRules?.map(({ table }) => table) ?? null,
       handsFilesToWorkflows,
     });
+    const fallback = {
+      migrations: [],
+      rowRules: ["notes"],
+      handsFilesToWorkflows: false,
+    };
     expect({
       readable: shown(readable),
-      unreadable: shown(unreadable),
+      badJson: shown(badJson),
+      badDescriptor: shown(badDescriptor),
+      deleted: shown(deleted),
     }).toStrictEqual({
       readable: {
         migrations: [],
@@ -923,11 +949,9 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
         handsFilesToWorkflows: true,
       },
       // Only what that workflow would have said is left out.
-      unreadable: {
-        migrations: [],
-        rowRules: ["notes"],
-        handsFilesToWorkflows: false,
-      },
+      badJson: fallback,
+      badDescriptor: fallback,
+      deleted: fallback,
     });
   });
 
