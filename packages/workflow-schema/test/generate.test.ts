@@ -594,6 +594,50 @@ describe("generating a workflow", () => {
     expect(taskAtLine(spans, 1)).toBeUndefined();
   });
 
+  it("keeps U+2028 and U+2029 of a message out of the code, so each later step is on the line TypeScript counts for it", () => {
+    const document = everyStep();
+    const { source, spans } = generated({
+      ...document,
+      steps: [
+        {
+          id: "warn",
+          type: "raise",
+          if: { $expr: 'args.who === ""' },
+          error: {
+            code: "greeting.nameless",
+            message: "No\u2028name\u2029given.",
+          },
+        },
+        ...document.steps,
+      ],
+    });
+    // TypeScript and V8 end a line at each of these, as at "\n".
+    const lineOf = (text: string): number =>
+      source.slice(0, source.indexOf(text)).split(/\r\n?|[\n\u2028\u2029]/u)
+        .length;
+    const later = {
+      linger: '{ step: "linger"',
+      send: '{ step: "send"',
+      greet: '{ step: "greet"',
+      pause: '{ step: "pause"',
+      stop: '"greeting.stopped"',
+      fetch: '{ step: "fetch"',
+      notice: '{ step: "notice"',
+    };
+    expect({
+      raw: /[\u2028\u2029]/u.test(source),
+      steps: Object.fromEntries(
+        Object.entries(later).map(([id, text]) => [
+          id,
+          taskAtLine(spans, lineOf(text))?.taskId,
+        ])
+      ),
+    }).toStrictEqual({
+      raw: false,
+      steps: Object.fromEntries(Object.keys(later).map((id) => [id, id])),
+    });
+  });
+
   it("generates the same module from the same document, whatever its titles say", () => {
     const document = withLoops(decision());
     const { permissions } = withDecisions();

@@ -693,19 +693,6 @@ export const rewriteImports = (
 };
 
 /**
- * Code built here that runs outside the pages: a JSON workflow's
- * generated module. It imports its own files and a few of the platform's
- * modules, by the flat name each is loaded under.
- */
-export interface CodeKind {
-  /** What the code is, for messages, such as "Workflow". */
-  name: string;
-  folder: string;
-  /** The modules it may import besides its own files, and their flat names. */
-  imports: ReadonlyMap<string, string>;
-}
-
-/**
  * The runtime's modules core's own entry modules import in the isolates
  * it runs: the workflow runtime a sealed run's host drives
  * (`@grasp-os/runtime/workflow`, sealed-isolate.ts) and the test runner
@@ -732,102 +719,23 @@ export const sdkImports = [
  */
 export const generatedWorkflowSdkImports = ["@grasp-os/sdk/workflow"] as const;
 
-/** Generated workflow code imports only `generatedWorkflowSdkImports`. */
-export const generatedWorkflowCode: CodeKind = {
-  name: "Generated workflow",
-  folder: ".grasp/",
-  imports: new Map(
-    generatedWorkflowSdkImports.map((specifier) => [
-      specifier,
-      kitModuleName(specifier),
-    ])
-  ),
-};
-
-const javascriptExtension = /\.js$/u;
-
 /**
- * The file a relative import names: as `resolveRelative` finds it, or
- * written with `.js` for the `.ts` file, as TypeScript's own ES module
- * output wants it.
+ * Points the imports of the compiled module the host generated from a JSON
+ * workflow at the flat name of each of `generatedWorkflowSdkImports`, as
+ * `rewriteAppCodeImports` does for App code, throwing on any other, which
+ * its compile refused already (worker.ts `compileGeneratedWorkflow`).
  */
-const resolveCodeFile = (
-  importer: string,
-  specifier: string,
-  files: ReadonlySet<string>
-): string | undefined =>
-  resolveRelative(importer, specifier, files) ??
-  (specifier.endsWith(".js")
-    ? resolveRelative(
-        importer,
-        specifier.replace(javascriptExtension, ".ts"),
-        files
-      )
-    : undefined);
-
-/** Why an import in `kind` code isn't allowed, or undefined when it is. */
-export const codeImportError = (
-  kind: CodeKind,
-  {
-    specifier,
-    typeOnly,
-    ambient,
-  }: Pick<ImportSite, "specifier" | "typeOnly" | "ambient">,
-  file: string,
-  files: ReadonlySet<string>,
-  /** What its types may name by path: every file the build was given. */
-  typeFiles: ReadonlySet<string> = files
-): string | undefined => {
-  // Generated workflow code is the host's own: an ambient module there
-  // reaches nothing.
-  if (ambient) {
-    return undefined;
-  }
-  if (typeOnly) {
-    if (specifier !== undefined && kind.imports.has(specifier)) {
-      return undefined;
-    }
-    return (
-      typeImportError(file, specifier, false) ??
-      typeFileError(file, specifier, typeFiles)
-    );
-  }
-  if (specifier === undefined) {
-    return "import() must name a module in quotes.";
-  }
-  if (isRelative(specifier)) {
-    return resolveCodeFile(file, specifier, files) === undefined
-      ? `"${specifier}" is not a file of the App's ${kind.name.toLowerCase()} (${kind.folder}).`
-      : undefined;
-  }
-  return kind.imports.has(specifier)
-    ? undefined
-    : `"${specifier}" can't be imported here. ${kind.name} code can import its own files in ${kind.folder} and ${[...kind.imports.keys()].join(", ")}.`;
-};
-
-/**
- * Points a compiled module's imports (`code`, `file`'s) at the flat names
- * of the App's files and the platform's modules. Like `rewriteImports`,
- * it reads compiled code, so it also sees imports the source check can't,
- * and throws on anything `kind` can't import.
- */
-export const rewriteCodeImports = (
-  code: string,
-  kind: CodeKind,
-  file: string,
-  files: ReadonlySet<string>
-): string =>
+export const rewriteGeneratedWorkflowImports = (code: string): string =>
   pointImports(code, ({ specifier }) => {
-    const error = codeImportError(kind, { specifier }, file, files);
-    if (error !== undefined || specifier === undefined) {
-      throw new Error(error);
+    const imported = generatedWorkflowSdkImports.find(
+      (allowed) => allowed === specifier
+    );
+    if (imported === undefined) {
+      throw new TypeError(
+        `A generated workflow imports only ${generatedWorkflowSdkImports.join(", ")}.`
+      );
     }
-    const target = isRelative(specifier)
-      ? resolveCodeFile(file, specifier, files)
-      : undefined;
-    return target === undefined
-      ? (kind.imports.get(specifier) ?? specifier)
-      : appModuleName(target);
+    return kitModuleName(imported);
   });
 
 /**

@@ -27,6 +27,7 @@ import {
   buildGeneratedWorkflow,
   checkWorkflowExpressions,
 } from "../src/pages.ts";
+import { workflowTextOf } from "../src/workflow-resources.ts";
 
 // grasp-workflow/2's generated code, held to the compiler's own type
 // check against the SDK's real declarations, as the host's generated
@@ -160,6 +161,18 @@ const fixtures = {
 const waitingFor = (type: string) =>
   withEventWaits(eventWait({ eventType: type }));
 
+/** What a build of the generated module `code` finds, by rule and message. */
+const buildProblems = async (code: string): Promise<string[]> => {
+  const build = await buildGeneratedWorkflow(
+    env,
+    { [generatedWorkflowEntry]: code },
+    "workflow-schema-builds"
+  );
+  return build.ok
+    ? []
+    : build.diagnostics.map(({ rule, message }) => `${rule} ${message}`);
+};
+
 describe("grasp-workflow/2's generated code", () => {
   it("type-checks against the SDK, for every fixture", async () => {
     const diagnostics = Object.fromEntries(
@@ -187,6 +200,23 @@ describe("grasp-workflow/2's generated code", () => {
     expect(diagnostics).toStrictEqual(
       Object.fromEntries(Object.keys(fixtures).map((name) => [name, []]))
     );
+  });
+
+  it("type-checks as it runs, in an isolate with no DOM: a read of document fails, the starter's module passes", async () => {
+    const { source } = generateWorkflow(
+      checked(JSON.parse(workflowTextOf({})))
+    );
+    expect({
+      starter: await buildProblems(source),
+      document: await buildProblems(
+        `${source}\nexport const title = document.title;\n`
+      ),
+    }).toStrictEqual({
+      starter: [],
+      document: [
+        "TS2584 Cannot find name 'document'. Do you need to change your target library? Try changing the 'lib' compiler option to include 'dom'.",
+      ],
+    });
   });
 
   it("seals a table the host reads back, for every fixture", () => {

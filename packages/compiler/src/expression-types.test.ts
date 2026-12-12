@@ -19,7 +19,12 @@ import type {
   ExpressionScopeTypes,
   TypedExpression,
 } from "./expression-types.ts";
-import { kitTypesOf, typeCheck, typeCheckRequest } from "./type-check.ts";
+import {
+  kitTypesOf,
+  serverTarget,
+  typeCheck,
+  typeCheckRequest,
+} from "./type-check.ts";
 
 // The check is pure (in memory) on both sides of the checker's isolate,
 // so tested on its own: the request it builds, run by tsrs as the
@@ -67,6 +72,43 @@ const placesOf = (
   );
 
 describe("type-checking a workflow's expressions", () => {
+  it("checks each expression under every guard around it that passes the subset, however many expressions share them", () => {
+    const guards = [
+      "extract !== undefined",
+      "sendMail !== undefined",
+      // Not in the subset: its own expression reports it, and nothing
+      // stands under it.
+      "args.lines.push(1)",
+      // In the subset, but no field: its own expression reports it.
+      "args.missing",
+    ];
+    const { expressions } = typed(
+      {
+        ...scope,
+        steps: {
+          extract:
+            "{ statements: { id: string; total: number }[] } | undefined",
+          sendMail: "{ sent: boolean } | undefined",
+        },
+      },
+      {
+        both: {
+          source: "extract.statements.length > 0 && sendMail.sent",
+          guards,
+        },
+        again: { source: "sendMail.sent", guards },
+        dropped: { source: "sendMail.sent", guards: ["args.lines.push(1)"] },
+        wrong: { source: "extract.statements.length + args.missing", guards },
+      }
+    );
+    expect(placesOf(expressions)).toStrictEqual({
+      both: [],
+      again: [],
+      dropped: [{ code: "TS18048", line: 1, column: 1 }],
+      wrong: [{ code: "TS2339", line: 1, column: 34 }],
+    });
+  });
+
   it("passes what reads the values that are there", () => {
     expect(
       check({
@@ -461,10 +503,15 @@ describe(
       const { diagnostics } = typeCheck(
         tsrs,
         kit,
-        typeCheckRequest({
-          "same.ts": `${sameHeader}${lines.join("\n")}\n`,
-          "values.ts": `${sdkValueTypes}export type { Id, FileValue, MoneyValue, ScheduleValue, JsonValue };\n`,
-        })
+        typeCheckRequest(
+          {
+            "same.ts": `${sameHeader}${lines.join("\n")}\n`,
+            "values.ts": `${sdkValueTypes}export type { Id, FileValue, MoneyValue, ScheduleValue, JsonValue };\n`,
+          },
+          // As the expressions are checked: no DOM, and the SDK's modules
+          // the header imports.
+          serverTarget({}, new Set(["@grasp-os/sdk", "@grasp-os/sdk/workflow"]))
+        )
       );
       return diagnostics.map(
         ({ file, line, message }) =>

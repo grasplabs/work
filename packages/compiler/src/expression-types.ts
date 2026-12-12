@@ -160,7 +160,7 @@ const walk = (
 };
 
 /**
- * A source as the program it is parsed in (`formOf`): in parentheses, so
+ * A source as the program it is parsed in (`formsOf`): in parentheses, so
  * a leading `{` is an object, with a line break before the closing one,
  * so a line comment at its end ends there. Its offsets are one past the
  * source's.
@@ -216,54 +216,13 @@ interface Insertion {
   readonly text: string;
   /** The span it opens or closes: outer before inner. */
   readonly span: number;
+  /** Whether it is the wrapped form's alone: a read's `$value(…)`. */
+  readonly wraps?: true;
   readonly read?: Omit<Read, "argument">;
 }
 
-/**
- * `source` as `e<i>` (`wrapped` false) or `m<i>` holds it: comparisons in
- * parentheses, comments blanked (so no `// @ts-ignore` reaches the
- * check), and, wrapped, every read in `$value(…)`.
- */
-const formOf = (source: string, wrapped: boolean): Form => {
-  // One expression, as `checkExpression` took it: the program's one
-  // statement, and its comments.
-  const { program, comments } = parseProgram(asProgram(source), "js");
-  const insertions: Insertion[] = [];
-  walk(program, (node, parent, key) => {
-    if (isComparison(node)) {
-      const span = endOf(node) - startOf(node);
-      insertions.push(
-        { at: startOf(node), text: "(", span },
-        { at: endOf(node), text: ")", span: -span }
-      );
-    }
-    const { property } = node;
-    if (wrapped && isRead(node, parent, key) && isNode(property)) {
-      const name = nameOf(node, property, source);
-      const span = endOf(node) - startOf(node);
-      insertions.push(
-        {
-          at: startOf(node),
-          text: "$value(",
-          span,
-          read: { name, property: startOf(property) },
-        },
-        { at: endOf(node), text: ")", span: -span }
-      );
-    }
-  });
-  // At one offset, closings before openings, inner closings first and
-  // outer openings first.
-  insertions.sort(
-    (a, b) =>
-      a.at - b.at || Math.sign(a.span) - Math.sign(b.span) || b.span - a.span
-  );
-  let blanked = source;
-  for (const comment of comments) {
-    const start = startOf(comment);
-    const end = endOf(comment);
-    blanked = `${blanked.slice(0, start)}${blanked.slice(start, end).replaceAll(notLineBreak, " ")}${blanked.slice(end)}`;
-  }
+/** `blanked` with `insertions` (sorted) made: the form's code, what was added and where reads are. */
+const formWith = (blanked: string, insertions: readonly Insertion[]): Form => {
   let code = "";
   let from = 0;
   const added: number[] = [];
@@ -280,6 +239,62 @@ const formOf = (source: string, wrapped: boolean): Form => {
     from = at;
   }
   return { code: code + blanked.slice(from), added, reads };
+};
+
+/**
+ * `source` as `e<i>` (`plain`) and `m<i>` (`wrapped`) hold it, from one
+ * parse: comparisons in parentheses, comments blanked (so no
+ * `// @ts-ignore` reaches the check), and, wrapped, every read in
+ * `$value(…)`.
+ */
+const formsOf = (source: string): { plain: Form; wrapped: Form } => {
+  // One expression, as `checkExpression` took it: the program's one
+  // statement, and its comments.
+  const { program, comments } = parseProgram(asProgram(source), "js");
+  const insertions: Insertion[] = [];
+  walk(program, (node, parent, key) => {
+    if (isComparison(node)) {
+      const span = endOf(node) - startOf(node);
+      insertions.push(
+        { at: startOf(node), text: "(", span },
+        { at: endOf(node), text: ")", span: -span }
+      );
+    }
+    const { property } = node;
+    if (isRead(node, parent, key) && isNode(property)) {
+      const name = nameOf(node, property, source);
+      const span = endOf(node) - startOf(node);
+      insertions.push(
+        {
+          at: startOf(node),
+          text: "$value(",
+          span,
+          wraps: true,
+          read: { name, property: startOf(property) },
+        },
+        { at: endOf(node), text: ")", span: -span, wraps: true }
+      );
+    }
+  });
+  // At one offset, closings before openings, inner closings first and
+  // outer openings first.
+  insertions.sort(
+    (a, b) =>
+      a.at - b.at || Math.sign(a.span) - Math.sign(b.span) || b.span - a.span
+  );
+  let blanked = source;
+  for (const comment of comments) {
+    const start = startOf(comment);
+    const end = endOf(comment);
+    blanked = `${blanked.slice(0, start)}${blanked.slice(start, end).replaceAll(notLineBreak, " ")}${blanked.slice(end)}`;
+  }
+  return {
+    plain: formWith(
+      blanked,
+      insertions.filter(({ wraps }) => wraps === undefined)
+    ),
+    wrapped: formWith(blanked, insertions),
+  };
 };
 
 /** An offset in `text` as a 1-based line and column. */
@@ -378,23 +393,33 @@ type $Scope = (${scopeParameters}) => unknown;
   const placed: Placed[] = [];
   /** Where the guards are in the module: their diagnostics are their own expressions'. */
   const guarded: [number, number][] = [];
-  /** `guards` as the condition the expression stands under, at the module's end. */
-  const underGuards = (guards: readonly string[] | undefined): void => {
-    const held = (guards ?? []).filter(
-      (guard) => checkExpression(guard, { roots }).ok
-    );
+  /**
+   * Each distinct guard's plain form, or undefined when it fails the
+   * subset, as its own expression reports: checked and parsed once.
+   */
+  const guardForms = new Map<string, string | undefined>();
+  /** The plain forms of `guards` that pass the subset: what an expression stands under. */
+  const heldOf = (guards: readonly string[] = []): string[] =>
+    guards.flatMap((guard) => {
+      if (!guardForms.has(guard)) {
+        guardForms.set(
+          guard,
+          checkExpression(guard, { roots }).ok
+            ? formsOf(guard).plain.code
+            : undefined
+        );
+      }
+      const form = guardForms.get(guard);
+      return form === undefined ? [] : [form];
+    });
+  /** `held` as the condition the expression stands under, at the module's end. */
+  const underGuards = (held: readonly string[]): void => {
     if (held.length === 0) {
       return;
     }
     const from = code.length;
-    code += `(\n${held.map((guard) => `(\n${formOf(guard, false).code}\n)`).join(" &&\n")}\n) ?\n`;
+    code += `(\n${held.map((guard) => `(\n${guard}\n)`).join(" &&\n")}\n) ?\n`;
     guarded.push([from, code.length]);
-  };
-  /** Closes what `underGuards` opened. */
-  const closeGuards = (guards: readonly string[] | undefined): void => {
-    if ((guards ?? []).some((guard) => checkExpression(guard, { roots }).ok)) {
-      code += " : undefined";
-    }
   };
   for (const [index, [name, { source, guards }]] of Object.entries(
     expressions
@@ -405,21 +430,19 @@ type $Scope = (${scopeParameters}) => unknown;
       continue;
     }
     found[name] = [];
-    const plain = formOf(source, false);
-    const wrapped = formOf(source, true);
+    const { plain, wrapped } = formsOf(source);
+    const held = heldOf(guards);
+    // Closes what `underGuards` opened.
+    const close = held.length > 0 ? " : undefined" : "";
     code += `export const e${index}: $Scope = (${parameters}) =>\n(\n`;
-    underGuards(guards);
+    underGuards(held);
     code += "(\n";
     const plainAt = code.length;
-    code += `${plain.code}\n)`;
-    closeGuards(guards);
-    code += `\n);\nexport const m${index}: $Scope = (${parameters}) =>\n(\n`;
-    underGuards(guards);
+    code += `${plain.code}\n)${close}\n);\nexport const m${index}: $Scope = (${parameters}) =>\n(\n`;
+    underGuards(held);
     code += "(\n";
     const wrappedAt = code.length;
-    code += `${wrapped.code}\n)`;
-    closeGuards(guards);
-    code += "\n);\n";
+    code += `${wrapped.code}\n)${close}\n);\n`;
     placed.push({
       name,
       source,
