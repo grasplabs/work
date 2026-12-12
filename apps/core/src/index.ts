@@ -30,6 +30,10 @@ export class Clock extends lazyObject(
   async () => await import("./clock.ts"),
   "Clock"
 ) {}
+export class WorkflowClock extends lazyObject(
+  async () => await import("./workflow-clock.ts"),
+  "WorkflowClock"
+) {}
 export class AuditLog extends lazyObject(
   async () => await import("./audit-log.ts"),
   "AuditLog"

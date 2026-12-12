@@ -11,10 +11,11 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter } from "../src/clock-start.ts";
-import { clockTasks, workflowClocks } from "../src/clock.ts";
+import { clockTasks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
+import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
 
@@ -113,14 +114,16 @@ const at = (ms: number): void => {
  * When the clock's alarm is armed for; null when it isn't. Of `of`: the
  * clock a request and mail arm (CLOCK) for the tests of its arming.
  */
-const alarmAt = async (of = stub()): Promise<number | null> =>
+const alarmAt = async (
+  of: DurableObjectStub = stub()
+): Promise<number | null> =>
   await runInDurableObject(
     of,
     async (_, state) => await state.storage.getAlarm()
   );
 
 /** Clears the clock's alarm, as anything that lost it would. */
-const clearAlarm = async (of = stub()): Promise<void> => {
+const clearAlarm = async (of: DurableObjectStub = stub()): Promise<void> => {
   await runInDurableObject(of, async (_, state) => {
     await state.storage.deleteAlarm();
   });
@@ -489,69 +492,97 @@ describe("the client's clock", () => {
     reached = now + clockLeaseMs;
   });
 
-  it("hands off completed slots and live leases once, even after the queue is evicted", async () => {
+  it("reports an unarmed queue even when maintenance is armed", async () => {
+    at(freshTime());
+    const queue = vi
+      .spyOn(WorkflowClock.prototype, "ensureQueue")
+      .mockResolvedValueOnce({
+        armed: false,
+        tasks: ["workflows.schedule_triggers"],
+      });
+    try {
+      await expect(stub().ensureRegistered()).resolves.toMatchObject({
+        armed: false,
+      });
+      await expect(alarmAt()).resolves.not.toBeNull();
+    } finally {
+      queue.mockRestore();
+    }
+  });
+
+  it("cannot arm an unassigned workflow clock as a maintenance clock", async () => {
+    const queue = inJurisdiction(env, env.WORKFLOW_CLOCKS).getByName(
+      crypto.randomUUID()
+    );
+    await expect(queue.tasks()).resolves.toStrictEqual([]);
+    await expect(Promise.resolve(queue.ensure())).rejects.toThrow(
+      "Unassigned workflow clock"
+    );
+    await expect(alarmAt(queue)).resolves.toBeNull();
+  });
+
+  it("starts isolated queues with fresh schedules and keeps their assignments across eviction", async () => {
     const now = freshTime();
     at(now);
     const parent = inJurisdiction(env, env.CLOCK).getByName(
       crypto.randomUUID()
     );
     const queues = workflowClocks(env, parent.id);
-    const [completed, leased] = queues;
-    if (!completed || !leased) {
+    const [first, second] = queues;
+    if (!first || !second) {
       throw new Error("Missing workflow clocks");
     }
-    await runInDurableObject(parent, (_, state) => {
-      state.storage.sql.exec(
-        `INSERT INTO clock_schedule (name, due_at, runs, outcome, running_since)
-         VALUES (?, ?, 3, 'ok', NULL), (?, ?, 2, NULL, ?)`,
-        completed.name,
-        slotStart("minute", now),
-        leased.name,
-        now,
-        now
-      );
-    });
     try {
-      await parent.ensure();
-      await runDurableObjectAlarm(completed.stub);
-      await runDurableObjectAlarm(leased.stub);
-      await expect(alarmAt(completed.stub)).resolves.toBe(
-        nextSlot("minute", now)
-      );
-      await expect(alarmAt(leased.stub)).resolves.toBe(
-        now + clockLeaseMs + 1000
-      );
-      at(nextSlot("minute", now));
-      await runDurableObjectAlarm(completed.stub);
-      await vi.waitFor(async () => {
-        await expect(completed.stub.tasks()).resolves.toMatchObject([
-          { name: completed.name, runs: 4, runningSince: null },
-        ]);
-      });
-      await runInDurableObject(completed.stub, (_, state) => {
-        state.abort("evicted");
-      }).catch(() => "evicted");
-      await parent.ensure();
-      const recovered = workflowClocks(env, parent.id);
-      await Promise.all(
-        recovered.map(
-          async ({ stub: queue }) => await runDurableObjectAlarm(queue)
-        )
-      );
-      await vi.waitFor(async () => {
-        const tasks = await parent.tasks();
-        expect(
-          tasks.filter((task) => task.runningSince !== null)
-        ).toMatchObject([{ name: leased.name, runs: 2 }]);
-        expect(tasks.find((task) => task.name === completed.name)?.runs).toBe(
-          4
+      await runInDurableObject(parent, (_, state) => {
+        state.storage.sql.exec(
+          `INSERT INTO clock_schedule (name, due_at, runs, running_since)
+           VALUES (?, ?, 3, ?)`,
+          first.name,
+          slotStart("minute", now),
+          now
         );
       });
-      at(now + clockLeaseMs + 1000);
-      await runDurableObjectAlarm(leased.stub);
+      const registration = await parent.ensureRegistered();
+      expect(registration.armed).toBeTruthy();
+      expect(registration.tasks).toContain(first.name);
+      await expect(
+        Promise.resolve(first.stub.ensureQueue(second.name))
+      ).rejects.toThrow("Unknown workflow clock");
+      await Promise.all(
+        queues.map(async ({ stub: queue }) => {
+          await expect(alarmAt(queue)).resolves.toBe(now + 1000);
+          await runDurableObjectAlarm(queue);
+        })
+      );
       await vi.waitFor(async () => {
-        await expect(leased.stub.tasks()).resolves.toMatchObject([
-          { name: leased.name, runs: 3, runningSince: null },
+        await Promise.all(
+          queues.map(async ({ name, stub: queue }) => {
+            await expect(queue.tasks()).resolves.toMatchObject([
+              { name, runs: 1, runningSince: null },
+            ]);
+          })
+        );
+      });
+      await runDurableObjectAlarm(parent);
+      const former = await runInDurableObject(parent, (_, state) =>
+        state.storage.sql
+          .exec("SELECT name FROM clock_schedule WHERE name = ?", first.name)
+          .toArray()
+      );
+      expect(former).toStrictEqual([]);
+      await runInDurableObject(first.stub, (_, state) => {
+        state.abort("evicted");
+      }).catch(() => "evicted");
+      at(nextSlot("minute", now));
+      const [recovered] = workflowClocks(env, parent.id);
+      if (!recovered) {
+        throw new Error("Missing workflow clock");
+      }
+      await expect(alarmAt(recovered.stub)).resolves.toBe(Date.now());
+      await runDurableObjectAlarm(recovered.stub);
+      await vi.waitFor(async () => {
+        await expect(recovered.stub.tasks()).resolves.toMatchObject([
+          { name: first.name, runs: 2, runningSince: null },
         ]);
       });
     } finally {

@@ -178,10 +178,6 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   /** Every task, in the order each alarm starts the ones due. */
   protected abstract readonly clockTasks: readonly ClockTask<E>[];
 
-  /** Tasks scheduled here, excluding any moved to separate clocks. */
-  protected readonly localTasks = (): readonly ClockTask<E>[] =>
-    this.clockTasks;
-
   /** How the alarm's runs report a failure. */
   protected abstract report: ClockReport;
 
@@ -279,20 +275,6 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     return [...this.#states().values()];
   }
 
-  /** Copy a task's old schedule once. Repeated handoffs must never rewind a claim. */
-  protected seedTask(state: ClockTaskState): void {
-    this.ctx.storage.sql.exec(
-      `INSERT INTO clock_schedule (name, due_at, runs, outcome, failures, running_since)
-       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING`,
-      state.name,
-      state.dueAt,
-      state.runs,
-      state.outcome,
-      state.failures,
-      state.runningSince
-    );
-  }
-
   /**
    * Deletes the record of every task this clock no longer runs (a release
    * removed it), once per activation: nothing reads it, and its tasks
@@ -343,7 +325,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     this.#forgetUnknown();
     return this.ctx.storage.transactionSync(() => {
       const state = this.#states();
-      return this.localTasks().filter((task) => {
+      return this.clockTasks.filter((task) => {
         const known = state.get(task.name);
         const running = known?.runningSince ?? null;
         if (
@@ -401,7 +383,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    */
   #nextAlarm(now: number): number {
     const state = this.#states();
-    const due = this.localTasks().map((task) => {
+    const due = this.clockTasks.map((task) => {
       const known = state.get(task.name);
       if (known === undefined) {
         return now;

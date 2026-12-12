@@ -1,5 +1,6 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { clockStarter as starter } from "@grasp-os/workerflow/clock";
+import type { ClockReport } from "@grasp-os/workerflow/clock";
 
 import type { Clock } from "./clock.ts";
 import { inJurisdiction } from "./durable-objects.ts";
@@ -25,3 +26,8 @@ export const clockStarter = () => starter<Env>(clock, ensureFailed);
 
 /** This isolate's starter. */
 export const ensureClockOnce = clockStarter();
+
+/** How core logs a task that failed: its name and the error, nothing it worked on. */
+export const report: ClockReport = (event, task, error) => {
+  log.error(event, { task, ...errorFields(error) });
+};

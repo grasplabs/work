@@ -25,7 +25,6 @@ import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { Clock, workflowClocks } from "../src/clock.ts";
 import { personOf } from "../src/connections.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -40,6 +39,7 @@ import { retryErasures } from "../src/person-erasure.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
   createWorkflowResource,
@@ -3082,12 +3082,12 @@ const pumpMeasured = async (): Promise<{
 };
 
 /** Count one queue's alarm, reserving even the audit drains still in waitUntil. */
-const measuredAlarm = async (stub: DurableObjectStub<Clock>) => {
+const measuredAlarm = async (stub: DurableObjectStub<WorkflowClock>) => {
   const { db: counted, queries } = countingQueries();
   const { db, queries: drains } = countingOf(counted, isOutboxWrite);
   const actual = countingOf(db);
   await runInDurableObject(stub, async (_, state) => {
-    await new Clock(state, { ...env, DB: actual.db }).alarm();
+    await new WorkflowClock(state, { ...env, DB: actual.db }).alarm();
   });
   await vi.waitFor(async () => {
     await expect(stub.tasks()).resolves.toMatchObject([
@@ -3320,7 +3320,6 @@ describe("the workflow clock", () => {
         })
       );
     }
-    console.info("Workflow clock D1 calls per alarm", alarms);
     expect(
       alarms.filter(({ name }) => name === "workflows.schedule_triggers").length
     ).toBeGreaterThan(1);

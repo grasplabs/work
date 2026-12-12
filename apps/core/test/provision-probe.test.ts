@@ -264,6 +264,7 @@ describe("the console's provisioning probe", () => {
           AUDIT_LOG: true,
           BUILTINS: true,
           CLOCK: true,
+          WORKFLOW_CLOCKS: true,
           ONBOARDING: true,
           DATA_STORES: true,
           WORKFLOW_RUNS: true,

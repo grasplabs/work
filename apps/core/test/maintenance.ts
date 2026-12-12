@@ -2,7 +2,8 @@ import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
-import { clockTasks, report } from "../src/clock.ts";
+import { report } from "../src/clock-start.ts";
+import { clockTasks } from "../src/clock.ts";
 
 /**
  * Runs the clock's every-minute tasks once, as its alarm does, on an env

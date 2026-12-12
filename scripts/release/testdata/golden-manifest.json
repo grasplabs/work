@@ -204,6 +204,11 @@
           "type": "durable_object_namespace"
         },
         {
+          "class_name": "WorkflowClock",
+          "name": "WORKFLOW_CLOCKS",
+          "type": "durable_object_namespace"
+        },
+        {
           "class_name": "Onboarding",
           "name": "ONBOARDING",
           "type": "durable_object_namespace"
@@ -428,6 +433,12 @@
             "ConnectorDraft"
           ],
           "tag": "v17"
+        },
+        {
+          "new_sqlite_classes": [
+            "WorkflowClock"
+          ],
+          "tag": "v18"
         }
       ],
       "keepVars": true,
