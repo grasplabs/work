@@ -16,6 +16,8 @@ import { allEvents } from "./audit-events.ts";
 import { acmeCrmKey, hubspotLogo } from "./composio-api.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { logoDevDomain, logoDevPng } from "./logo-dev-fake.ts";
+import { addedConnector } from "./mail-connection.ts";
 import { acmeTenant, clientOrigin, otherTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -76,6 +78,31 @@ const askConnect = async (
 };
 
 const subject = () => `oid-${crypto.randomUUID()}`;
+
+/**
+ * Takes connectors `ids`, which a test added, out of connect's database
+ * again, so the catalog later tests read is as they expect.
+ */
+const removeConnectors = async (ids: readonly string[]): Promise<void> => {
+  await connectDb().batch(
+    ids.flatMap((id) => [
+      connectDb().prepare("DELETE FROM connectors WHERE id = ?").bind(id),
+      connectDb()
+        .prepare(
+          "DELETE FROM connector_versions WHERE connector = ? AND number IS NULL"
+        )
+        .bind(id),
+    ])
+  );
+};
+
+/** The status core answers `session`'s browser for connector `id`'s logo. */
+const logoStatusOf = async (id: string, session: string): Promise<number> => {
+  const response = await routed(`/api/catalog/logos/connector/${id}`, {
+    headers: { cookie: session },
+  });
+  return response.status;
+};
 
 describe("connecting an account", () => {
   it("goes from the person's browser through the provider and back, and the connection is active", async () => {
@@ -647,6 +674,71 @@ describe("the catalog", () => {
       })
     );
     expect(statuses).toStrictEqual([401, 404, 404, 404, 404]);
+  });
+
+  it("serves a URL-made connector's logo from logo.dev, by its server's domain, to someone signed in", async () => {
+    const id = await addedConnector(
+      "vendor-logos",
+      "Vendor",
+      `https://acme-mna.mcp.${logoDevDomain}/mcp`
+    );
+    const { session, connections } = await person();
+    const { entries } = await connections.catalog();
+    const logo = entries.find((entry) => entry.id === id)?.logo ?? "";
+    const signedOut = await routed(logo);
+    const response = await routed(logo, { headers: { cookie: session } });
+    const body = new Uint8Array(await response.arrayBuffer());
+    await removeConnectors([id]);
+    expect({
+      logo,
+      signedOut: signedOut.status,
+      status: response.status,
+      type: response.headers.get("content-type"),
+      sniffing: response.headers.get("x-content-type-options"),
+      caching: response.headers.get("cache-control"),
+      readBy: response.headers.get("cross-origin-resource-policy"),
+      body: btoa(String.fromCodePoint(...body)),
+    }).toStrictEqual({
+      logo: `/api/catalog/logos/connector/${id}`,
+      signedOut: 401,
+      status: 200,
+      type: "image/png",
+      sniffing: "nosniff",
+      caching: "private, max-age=86400",
+      readBy: "same-origin",
+      body: logoDevPng,
+    });
+    const policy = response.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("sandbox");
+  });
+
+  it("serves no logo of a connector hidden from someone, nor of one logo.dev has none for", async () => {
+    const hidden = await addedConnector(
+      "vendor-logos-hidden",
+      "Hidden vendor",
+      `https://mcp.${logoDevDomain}/hidden/mcp`
+    );
+    const unknown = await addedConnector(
+      "unknown-vendor",
+      "Unknown vendor",
+      "https://mcp.unknown-vendor.com/mcp"
+    );
+    const admin = await person("admin");
+    const member = await person();
+    await admin.connections.setOffered("connector", hidden, false);
+    const statuses = {
+      hiddenToMember: await logoStatusOf(hidden, member.session),
+      hiddenToAdmin: await logoStatusOf(hidden, admin.session),
+      noLogo: await logoStatusOf(unknown, member.session),
+    };
+    await admin.connections.setOffered("connector", hidden, true);
+    await removeConnectors([hidden, unknown]);
+    expect(statuses).toStrictEqual({
+      hiddenToMember: 404,
+      hiddenToAdmin: 200,
+      noLogo: 404,
+    });
   });
 });
 

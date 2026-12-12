@@ -29,6 +29,7 @@ import {
   linearToolErrorUrl,
   linearVersionsUrl,
 } from "./linear-service.ts";
+import { logoDevScript } from "./logo-dev-fake.ts";
 import {
   appServerKeyHeader,
   appServerOrigin,
@@ -455,6 +456,7 @@ export const connectProvidersScript = `
 ${mailServerScript}
 ${composioApiScript}
 ${composioLogoScript}
+${logoDevScript}
 const base64Url = (bytes) =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
@@ -930,6 +932,9 @@ const handler = {
     }
     if (url.hostname === "logos.composio.dev") {
       return composioLogo(url);
+    }
+    if (url.hostname === "api.logo.dev" || url.hostname === "img.logo.dev") {
+      return logoDev(request, url);
     }
     if (url.hostname === "backend.composio.dev" || url.hostname === "mail-control.test") {
       return await mailServer(request, url);

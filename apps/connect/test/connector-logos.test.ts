@@ -2,14 +2,17 @@ import type { McpManifest } from "@grasp-os/runtime/connector";
 import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import type { Catalog } from "@grasp-os/shared/connect";
 import { exports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoDomainOf } from "../src/logo-dev.ts";
 import { forgetCatalogLogos } from "../src/logos.ts";
 import { pngLogo } from "./composio-api.ts";
 import { connectWith } from "./connect.ts";
+import { linearMcpFake } from "./linear-mcp-fake.ts";
 import {
   addLinear,
+  admin,
+  dns,
   mcpInternet,
   sent,
   servers,
@@ -33,8 +36,14 @@ const withKey = () => connectWith({ LOGO_DEV_SECRET_KEY: logoDevKey });
 const api = "https://api.logo.dev";
 const images = "https://img.logo.dev";
 
-/** The domain logo.dev is asked for: the host of the server added. */
-const serverDomain = "mcp.linear-copy.example";
+/**
+ * A company's server like Linear's, at a host on a public domain whose
+ * subdomain names a tenant: what an admin adds by its URL here.
+ */
+const vendorServer = linearMcpFake("https://acme-mna.mcp.vendor-logos.com");
+
+/** The domain logo.dev is asked for: the server's registrable domain. */
+const serverDomain = "vendor-logos.com";
 
 /** A request one of logo.dev's fakes got: its address, key and redirect mode. */
 interface Asked {
@@ -78,8 +87,16 @@ const imagesAnswer = (answer: () => Response): void => {
 const png = () =>
   new Response(pngLogo, { headers: { "content-type": "image/png" } });
 
-/** A connector made from a URL: its ID. */
-const added = async (): Promise<string> => await addLinear();
+/** A connector made from a URL, at {@link vendorServer}: its ID. */
+const added = async (): Promise<string> => {
+  vendorServer.reset();
+  servers.set(
+    vendorServer.origin,
+    async (request) => await vendorServer.handle(request)
+  );
+  dns.set(new URL(vendorServer.origin).hostname, ["34.120.10.3"]);
+  return await addLinear(admin(), vendorServer.url, "Vendor");
+};
 
 /** The logo of the connector `id`, as connect with logo.dev's key has it. */
 const logoOf = async (id: string) =>
@@ -95,7 +112,15 @@ const logosOf = ({ entries }: Catalog) =>
 
 /** Requests that left connect for anywhere but the server added. */
 const sentElsewhere = () =>
-  sent.filter(({ url }) => !url.startsWith("https://mcp.linear-copy.example"));
+  sent.filter(({ url }) => !url.startsWith(vendorServer.origin));
+
+/** One minute, connect's cool-down after a lookup that didn't come. */
+const minute = 60_000;
+
+/** Moves connect's clock on by `ms`, as time passing does. */
+const later = (ms: number): void => {
+  vi.setSystemTime(Date.now() + ms);
+};
 
 describe("a connector's logo from logo.dev", () => {
   beforeEach(() => {
@@ -162,11 +187,29 @@ describe("a connector's logo from logo.dev", () => {
       expect(downloads).toStrictEqual([]);
     });
 
-    it("has none while logo.dev is still indexing it or doesn't answer, and is asked again next time", async () => {
+    it("has none where logo.dev takes no such domain, and isn't asked again for it", async () => {
+      const id = await added();
+      lookupAnswers(() =>
+        Response.json({ error: { code: "invalid_request" } }, { status: 400 })
+      );
+      await expect(logoOf(id)).resolves.toBeNull();
+      await expect(logoOf(id)).resolves.toBeNull();
+      expect(lookups).toHaveLength(1);
+    });
+
+    it("has none while logo.dev is indexing it, refuses the key or doesn't answer, and is asked again only after a cool-down", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
       const id = await added();
       const answers = [
         () =>
           Response.json({ data: { status: "not_indexed" } }, { status: 202 }),
+        () => Response.json({ msg: "Unauthorized" }, { status: 401 }),
+        () =>
+          Response.json(
+            { error: { code: "insufficient_credits" } },
+            { status: 402 }
+          ),
+        () => new Response("refused", { status: 403 }),
         () => new Response("busy", { status: 429 }),
         () => new Response("down", { status: 503 }),
       ];
@@ -174,10 +217,65 @@ describe("a connector's logo from logo.dev", () => {
         lookupAnswers(answer);
         // oxlint-disable-next-line no-await-in-loop -- each answer in turn
         await expect(logoOf(id)).resolves.toBeNull();
+        later(minute - 1);
+        // oxlint-disable-next-line no-await-in-loop -- each answer in turn
+        await expect(logoOf(id)).resolves.toBeNull();
+        later(1);
       }
+      // Each asked once, then not again until its minute had passed.
       expect(lookups).toHaveLength(answers.length);
       lookupAnswers(() => found());
       await expect(logoOf(id)).resolves.not.toBeNull();
+    });
+
+    it("cools down as long as logo.dev asks, within half a minute and five", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const id = await added();
+      const waits = [
+        [{ "retry-after": "30" }, 30_000],
+        [{ "ratelimit-reset": "120" }, 120_000],
+        [{ "retry-after": "3600" }, 5 * minute],
+        [{ "retry-after": "1" }, 30_000],
+        [{ "retry-after": "soon" }, minute],
+      ] as const;
+      const asked: number[] = [];
+      for (const [headers, wait] of waits) {
+        lookupAnswers(() => new Response("busy", { status: 429, headers }));
+        // oxlint-disable-next-line no-await-in-loop -- each answer in turn
+        await logoOf(id);
+        later(wait - 1);
+        // oxlint-disable-next-line no-await-in-loop -- each answer in turn
+        await logoOf(id);
+        asked.push(lookups.length);
+        later(1);
+      }
+      expect(asked).toStrictEqual([1, 2, 3, 4, 5]);
+    });
+
+    it("is looked up by one request at a time: another meanwhile has none, and makes no lookup of its own", async () => {
+      const id = await added();
+      const gate = { held: true };
+      lookupAnswers(() => found());
+      const answer = servers.get(api);
+      servers.set(api, async (request) => {
+        while (gate.held) {
+          // oxlint-disable-next-line no-await-in-loop -- until let go
+          await scheduler.wait(5);
+        }
+        return (await answer?.(request)) ?? new Response(null, { status: 500 });
+      });
+      const first = logoOf(id);
+      while (
+        lookups.length === 0 &&
+        sent.every(({ url }) => !url.startsWith(api))
+      ) {
+        // oxlint-disable-next-line no-await-in-loop -- until it is asked
+        await scheduler.wait(5);
+      }
+      await expect(logoOf(id)).resolves.toBeNull();
+      gate.held = false;
+      await expect(first).resolves.not.toBeNull();
+      expect(lookups).toHaveLength(1);
     });
 
     it("is downloaded only from logo.dev's image host over https", async () => {
@@ -186,6 +284,8 @@ describe("a connector's logo from logo.dev", () => {
         "https://attacker.example/assets/sealed-token",
         "http://img.logo.dev/assets/sealed-token",
         "https://someone@img.logo.dev/assets/sealed-token",
+        "https://img.logo.dev/other/sealed-token",
+        "https://img.logo.dev/assets/",
         "not an address",
       ];
       for (const url of elsewhere) {
@@ -276,23 +376,39 @@ const server = (url: string, network?: "company"): McpManifest => ({
 });
 
 describe("the domain a server's logo is looked up by", () => {
-  it("is its URL's host name, as the URL parser reads it", () => {
-    expect(logoDomainOf(server("https://mcp.Acme.com/mcp"))).toBe(
-      "mcp.acme.com"
-    );
-    expect(logoDomainOf(server("https://acme.com./mcp"))).toBe("acme.com");
+  it("is its host's registrable domain by the public suffix list's ICANN section, never a subdomain", () => {
+    expect(
+      [
+        "https://acme-mna.mcp.Vendor.com/mcp",
+        "https://mcp.acme.co.uk./mcp",
+        "https://acme.github.io/mcp",
+        "https://acme.com/mcp",
+      ].map((url) => logoDomainOf(server(url)))
+    ).toStrictEqual(["vendor.com", "acme.co.uk", "github.io", "acme.com"]);
   });
 
-  it("is none for a server inside the company's network, on plain http, at an IP address or a single-label name", () => {
-    for (const each of [
+  it("is none for a server inside the company's network, on plain http, at an address, a private, metadata or malformed name, or one under no public suffix", () => {
+    const none = [
       server("https://mcp.acme.com/mcp", "company"),
       server("http://mcp.acme.com/mcp"),
       server("https://10.0.0.8/mcp"),
       server("https://0x7f.1/mcp"),
       server("https://[::1]/mcp"),
+      server("https://[2606:4700::1]/mcp"),
       server("https://intranet/mcp"),
-    ]) {
-      expect(logoDomainOf(each)).toBeUndefined();
-    }
+      server("https://mcp.acme.local/mcp"),
+      server("https://mcp.corp.internal/mcp"),
+      server("https://app.localhost/mcp"),
+      server("https://files.lan/mcp"),
+      server("https://metadata.google.internal/mcp"),
+      server("https://10.0.0.1.nip.io/mcp"),
+      server("https://169-254-169-254.acme.com/mcp"),
+      server("https://a..acme.com/mcp"),
+      server("https://acme.com../mcp"),
+      server("https://mcp.acme.unknowntld/mcp"),
+      server("https://mcp.acme.example/mcp"),
+      server("https://co.uk/mcp"),
+    ].map(logoDomainOf);
+    expect(none.filter((domain) => domain !== undefined)).toStrictEqual([]);
   });
 });
