@@ -70,17 +70,23 @@ const styles = stylex.create({
 /** A way's picture, on the card's media: its stage, the words under it. */
 const Way = ({
   way,
+  template,
   title,
   description,
   children,
 }: {
   way: NewAgentWay;
+  /** The starting point picked before, which comes along to the way. */
+  template: string | undefined;
   title: string;
   description: string;
   children: ReactNode;
 }) => (
   <CardLink asChild>
-    <Link search={{ way }} to="/agents/new">
+    <Link
+      search={{ way, ...(template === undefined ? {} : { template }) }}
+      to="/agents/new"
+    >
       <CardMedia>
         <span {...stylex.props(styles.stage)}>{children}</span>
       </CardMedia>
@@ -102,7 +108,12 @@ const listener = { shape: "orb", palette: "evergreen" } as const;
  * for a chat. Two
  * paintings side by side, never the same one (AGENTS.md › Design).
  */
-export const NewAgentStart = () => {
+export const NewAgentStart = ({
+  template,
+}: {
+  /** A starting point picked before (`?template=`), kept for the way chosen. */
+  template?: string | undefined;
+}) => {
   const { t } = useLingui();
   return (
     // The question is the page's title, in the middle of the card; the
@@ -119,6 +130,7 @@ export const NewAgentStart = () => {
         <div {...stylex.props(styles.ways)}>
           <Way
             description={t`Write its name, its job and what it should know.`}
+            template={template}
             title={t`Set it up yourself`}
             way="manual"
           >
@@ -127,6 +139,7 @@ export const NewAgentStart = () => {
           </Way>
           <Way
             description={t`Grasp asks what it should do, one question at a time.`}
+            template={template}
             title={t`In a chat`}
             way="chat"
           >

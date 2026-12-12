@@ -13,7 +13,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -37,6 +36,7 @@ import { AgentCard, agentCardStyles } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
+import { AgentStart } from "./agent-start.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { lookOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
@@ -58,6 +58,10 @@ import type { AgentsTab } from "./tabs.tsx";
 // Organization, every agent of the company, the company's first among them, with the agents people
 // offered the company (agent-share.tsx) and people's own agents (own-agents-admin.tsx) under them.
 // The tab is in the address (`?tab=`). Anyone else has only their own, and so no tabs.
+//
+// With no agent to show, who may make one starts from one calm block in the page's middle
+// (agent-start.tsx): a picture of an agent taking form, New agent, and three starting points.
+// Anyone else is told plainly there are none, with nothing to do.
 
 /** What an admin's read adds to the agents: every agent, and what core keeps of each. */
 export interface ManagedAgents {
@@ -268,6 +272,7 @@ const AgentGrid = ({
  */
 const AgentTabs = ({
   mine,
+  makesOwn,
   agents,
   facts,
   company,
@@ -275,6 +280,8 @@ const AgentTabs = ({
   onTab,
 }: {
   mine: readonly Shown[];
+  /** Whether the person may make one of their own: then My agents starts them off when empty. */
+  makesOwn: boolean;
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
   company: ReactNode;
@@ -297,7 +304,8 @@ const AgentTabs = ({
         <AgentTabList />
       </div>
       <TabsContent value="mine">
-        {mine.length === 0 ? (
+        {mine.length === 0 && makesOwn ? <AgentStart scope="own" /> : null}
+        {mine.length === 0 && !makesOwn ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia illustration="nothing" />
@@ -306,9 +314,10 @@ const AgentTabs = ({
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
-        ) : (
+        ) : null}
+        {mine.length > 0 ? (
           <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
-        )}
+        ) : null}
       </TabsContent>
       <TabsContent value="organization">
         {/* Never empty: the company's first agent is always the organization's. */}
@@ -318,6 +327,30 @@ const AgentTabs = ({
         </div>
       </TabsContent>
     </Tabs>
+  );
+};
+
+/**
+ * The page with no agent to show: who may make one starts from the centred block, for the company
+ * where they see its agents (`company`), else of their own; anyone else is told there are none.
+ */
+const NoAgents = ({
+  starts,
+  company,
+}: {
+  starts: boolean;
+  company: boolean;
+}) => {
+  const { t } = useLingui();
+  return starts ? (
+    <AgentStart scope={company ? "company" : "own"} />
+  ) : (
+    <Empty size="lg">
+      <EmptyHeader>
+        <EmptyMedia icon={UserSparklesIcon} />
+        <EmptyTitle>{t`No agents yet`}</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
   );
 };
 
@@ -357,8 +390,11 @@ export const AgentsOverview = ({
     shown.managed === undefined
       ? { audience: t`Just for me`, details: [], failed: false }
       : factsOf(shown.managed);
+  const none = agents.length === 0 && mine.length === 0;
+  const maker = makes || makesOwn;
+  // One New agent a page: when empty, the centred start holds it.
   const newAgent =
-    makes || makesOwn ? (
+    maker && !none ? (
       <Button asChild size="sm">
         <Link to="/agents/new">
           <Icon icon={PlusIcon} />
@@ -366,13 +402,6 @@ export const AgentsOverview = ({
         </Link>
       </Button>
     ) : undefined;
-  let emptyLine: string | undefined;
-  if (managed !== undefined) {
-    emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
-  } else if (makesOwn) {
-    emptyLine = t`Make an agent of your own. Only you see it.`;
-  }
-  const none = agents.length === 0 && mine.length === 0;
   const company =
     offered === undefined ? null : (
       <OfferedAgents offered={offered.agents} people={offered.people} />
@@ -383,25 +412,14 @@ export const AgentsOverview = ({
         <AgentsOff />
         <PageHeader actions={newAgent} title={t`Agents`} />
         {none ? (
-          <Empty size="lg">
-            <EmptyHeader>
-              <EmptyMedia icon={UserSparklesIcon} />
-              <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
-              )}
-            </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
-          </Empty>
+          <NoAgents company={managed !== undefined} starts={maker} />
         ) : null}
         {!none && managed !== undefined ? (
           <AgentTabs
             agents={agents}
             company={company}
             facts={facts}
+            makesOwn={makesOwn}
             mine={mine}
             onTab={onTab}
             tab={tab}
