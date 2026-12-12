@@ -29,7 +29,6 @@ import { Route as ShellAppsIndexRouteImport } from './routes/_shell.apps.index'
 import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
 import { Route as ShellBrainIndexRouteImport } from './routes/_shell.brain.index'
 import { Route as ShellBrainNoteIdRouteImport } from './routes/_shell.brain.$noteId'
-import { Route as ShellBrainActivityRouteImport } from './routes/_shell.brain.activity'
 import { Route as ShellBrainInterviewsRouteImport } from './routes/_shell.brain.interviews'
 import { Route as ShellBrainMemoriesRouteImport } from './routes/_shell.brain.memories'
 import { Route as ShellBrainOpportunitiesRouteImport } from './routes/_shell.brain.opportunities'
@@ -159,11 +158,6 @@ const ShellBrainIndexRoute = ShellBrainIndexRouteImport.update({
 const ShellBrainNoteIdRoute = ShellBrainNoteIdRouteImport.update({
   id: '/$noteId',
   path: '/$noteId',
-  getParentRoute: () => ShellBrainRoute,
-} as any)
-const ShellBrainActivityRoute = ShellBrainActivityRouteImport.update({
-  id: '/activity',
-  path: '/activity',
   getParentRoute: () => ShellBrainRoute,
 } as any)
 const ShellBrainInterviewsRoute = ShellBrainInterviewsRouteImport.update({
@@ -344,7 +338,6 @@ export interface FileRoutesByFullPath {
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
-  '/brain/activity': typeof ShellBrainActivityRoute
   '/brain/interviews': typeof ShellBrainInterviewsRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
   '/brain/opportunities': typeof ShellBrainOpportunitiesRoute
@@ -395,7 +388,6 @@ export interface FileRoutesByTo {
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
-  '/brain/activity': typeof ShellBrainActivityRoute
   '/brain/interviews': typeof ShellBrainInterviewsRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
   '/brain/opportunities': typeof ShellBrainOpportunitiesRoute
@@ -450,7 +442,6 @@ export interface FileRoutesById {
   '/_shell/agents/new': typeof ShellAgentsNewRoute
   '/_shell/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/_shell/brain/$noteId': typeof ShellBrainNoteIdRoute
-  '/_shell/brain/activity': typeof ShellBrainActivityRoute
   '/_shell/brain/interviews': typeof ShellBrainInterviewsRoute
   '/_shell/brain/memories': typeof ShellBrainMemoriesRoute
   '/_shell/brain/opportunities': typeof ShellBrainOpportunitiesRoute
@@ -505,7 +496,6 @@ export interface FileRouteTypes {
     | '/agents/new'
     | '/apps/$app'
     | '/brain/$noteId'
-    | '/brain/activity'
     | '/brain/interviews'
     | '/brain/memories'
     | '/brain/opportunities'
@@ -556,7 +546,6 @@ export interface FileRouteTypes {
     | '/agents/new'
     | '/apps/$app'
     | '/brain/$noteId'
-    | '/brain/activity'
     | '/brain/interviews'
     | '/brain/memories'
     | '/brain/opportunities'
@@ -610,7 +599,6 @@ export interface FileRouteTypes {
     | '/_shell/agents/new'
     | '/_shell/apps/$app'
     | '/_shell/brain/$noteId'
-    | '/_shell/brain/activity'
     | '/_shell/brain/interviews'
     | '/_shell/brain/memories'
     | '/_shell/brain/opportunities'
@@ -799,13 +787,6 @@ declare module '@tanstack/react-router' {
       path: '/$noteId'
       fullPath: '/brain/$noteId'
       preLoaderRoute: typeof ShellBrainNoteIdRouteImport
-      parentRoute: typeof ShellBrainRoute
-    }
-    '/_shell/brain/activity': {
-      id: '/_shell/brain/activity'
-      path: '/activity'
-      fullPath: '/brain/activity'
-      preLoaderRoute: typeof ShellBrainActivityRouteImport
       parentRoute: typeof ShellBrainRoute
     }
     '/_shell/brain/interviews': {
@@ -1030,7 +1011,6 @@ declare module '@tanstack/react-router' {
 
 interface ShellBrainRouteChildren {
   ShellBrainNoteIdRoute: typeof ShellBrainNoteIdRoute
-  ShellBrainActivityRoute: typeof ShellBrainActivityRoute
   ShellBrainInterviewsRoute: typeof ShellBrainInterviewsRoute
   ShellBrainMemoriesRoute: typeof ShellBrainMemoriesRoute
   ShellBrainOpportunitiesRoute: typeof ShellBrainOpportunitiesRoute
@@ -1042,7 +1022,6 @@ interface ShellBrainRouteChildren {
 
 const ShellBrainRouteChildren: ShellBrainRouteChildren = {
   ShellBrainNoteIdRoute: ShellBrainNoteIdRoute,
-  ShellBrainActivityRoute: ShellBrainActivityRoute,
   ShellBrainInterviewsRoute: ShellBrainInterviewsRoute,
   ShellBrainMemoriesRoute: ShellBrainMemoriesRoute,
   ShellBrainOpportunitiesRoute: ShellBrainOpportunitiesRoute,

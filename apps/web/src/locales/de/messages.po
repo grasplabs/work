@@ -410,10 +410,6 @@ msgstr "{count, plural, one {# Ziel} other {# Ziele}}"
 msgid "{count, plural, one {# handover} other {# handovers}}"
 msgstr "{count, plural, one {# Übergabe} other {# Übergaben}}"
 
-#: src/brain/activity-page.tsx
-msgid "{count, plural, one {# interview in week {week}} other {# interviews in week {week}}}"
-msgstr "{count, plural, one {# Interview in Kalenderwoche {week}} other {# Interviews in Kalenderwoche {week}}}"
-
 #: src/chat/approval-parts.tsx
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# Eintrag} other {# Einträge}}"
@@ -1282,10 +1278,6 @@ msgctxt "a group of questions, under who can answer them"
 msgid "{owner} can answer"
 msgstr "{owner} kann antworten"
 
-#: src/brain/activity-page.tsx
-msgid "{owner}: “{answer}”"
-msgstr "{owner}: „{answer}“"
-
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} bestanden"
@@ -1297,10 +1289,6 @@ msgstr "{people, plural, one {{name} wurde zuletzt am {readAt} abgeglichen und f
 #: src/brain/brain.ts
 msgid "{people, plural, one {{sector}, # person.} other {{sector}, # people.}}"
 msgstr "{people, plural, one {{sector}, # Person.} other {{sector}, # Personen.}}"
-
-#: src/brain/activity-page.tsx
-msgid "{people, plural, one {{team}: # person} other {{team}: # people}}"
-msgstr "{people, plural, one {{team}: # Person} other {{team}: # Personen}}"
 
 #: src/brain/brain.ts
 #: src/onboarding/plan-story.tsx
@@ -2303,14 +2291,6 @@ msgstr "Aktionen für die noch nicht geteilte Version"
 msgid "Activity"
 msgstr "Aktivität"
 
-#: src/brain/activity-page.tsx
-#: src/brain/brain-pending.tsx
-#: src/brain/brain-section.tsx
-#: src/routes/_shell.brain.tsx
-msgctxt "the brain's log"
-msgid "Activity"
-msgstr "Aktivität"
-
 #: src/workflows/traces.tsx
 msgctxt "what a workflow did lately"
 msgid "Activity"
@@ -3202,10 +3182,6 @@ msgstr "Beantwortet am {date}."
 msgid "Answered: {question}"
 msgstr "Beantwortet: {question}"
 
-#: src/brain/activity-page.tsx
-msgid "Answered: {title}"
-msgstr "Beantwortet: {title}"
-
 #: src/frame/ui-words.tsx
 msgid "Answering"
 msgstr "Antwortet"
@@ -3566,11 +3542,6 @@ msgstr "So, wie Ihr Endpunkt es nennt, etwa llama-3.3-70b"
 msgid "Ask"
 msgstr "Fragen"
 
-#: src/brain/activity-page.tsx
-msgctxt "a question of the brain"
-msgid "Ask"
-msgstr "Fragen"
-
 #: src/brain/page-properties.tsx
 msgctxt "ask the person who can answer"
 msgid "Ask"
@@ -3782,18 +3753,10 @@ msgstr "Das Senden, Bearbeiten oder Löschen einer Chat-App-Nachricht als Bot de
 msgid "Asked you about {list}"
 msgstr "Hat Sie zu {list} gefragt"
 
-#: src/brain/activity-page.tsx
-msgid "Asked: {title}"
-msgstr "Gefragt: {title}"
-
 #: src/apps/app-access-requests.tsx
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Wird gefragt"
-
-#: src/brain/activity-page.tsx
-msgid "Asking failed: {reason}"
-msgstr "Die Frage konnte nicht gestellt werden: {reason}"
 
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
@@ -4937,10 +4900,6 @@ msgstr "Beendet am {close}"
 #: src/activity/audit-words.ts
 msgid "Closed Grasp to the company"
 msgstr "Grasp für das Unternehmen geschlossen"
-
-#: src/brain/activity-page.tsx
-msgid "Closed without an answer"
-msgstr "Ohne Antwort geschlossen"
 
 #: src/brain/interviews.tsx
 msgid "Closes {close}"
@@ -6821,10 +6780,6 @@ msgstr "Jeder Ort schränkt nur ein, wer ihn dort erreicht und ob er dort Dinge 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around."
 msgstr "Jeder Schritt ist eine Schaltfläche: Mit den Pfeiltasten gelangen Sie zum nächstgelegenen Schritt in dieser Richtung, mit Enter öffnen Sie ihn. Plus und Minus zoomen, 0 kehrt zur vollen Größe zurück. Ziehen Sie den Hintergrund oder scrollen Sie, um sich zu bewegen."
-
-#: src/brain/activity-page.tsx
-msgid "Earlier"
-msgstr "Früher"
 
 #: src/chat/chat-window.tsx
 msgctxt "older chats"
@@ -10429,10 +10384,6 @@ msgstr "Zuletzt von Ihnen geändert · {changedAt}"
 msgid "Last used"
 msgstr "Zuletzt verwendet"
 
-#: src/brain/activity-page.tsx
-msgid "Last week"
-msgstr "Letzte Woche"
-
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Lasting facts"
 msgstr "Bleibende Fakten"
@@ -13016,7 +12967,6 @@ msgctxt "note property"
 msgid "Noticed in"
 msgstr "Bemerkt in"
 
-#: src/brain/activity-page.tsx
 #: src/brain/brain.ts
 msgid "Noticed in {source}"
 msgstr "Bemerkt in {source}"
@@ -13496,7 +13446,6 @@ msgid "Only you see this"
 msgstr "Nur Sie sehen das"
 
 #: src/apps/apps-overview.tsx
-#: src/brain/activity-page.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/inbox/item-detail.tsx
@@ -13888,10 +13837,6 @@ msgstr "Seite: {name}"
 msgctxt "files of an App"
 msgid "Pages"
 msgstr "Seiten"
-
-#: src/brain/brain-activity.tsx
-msgid "Pages it changed"
-msgstr "Geänderte Seiten"
 
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
@@ -16487,10 +16432,6 @@ msgstr "Von der App mitgesendet"
 #: src/brain/interviews.tsx
 msgid "Sent by you"
 msgstr "Von Ihnen gesendet"
-
-#: src/brain/activity-page.tsx
-msgid "Sent to the {owner} on {day}"
-msgstr "Am {day} an {owner} gesendet"
 
 #: src/brain/brain.ts
 msgid "Served by"
@@ -20625,10 +20566,6 @@ msgstr "Das wurde aus dem Brain entfernt, deshalb kann es nicht erneut hinzugef�
 msgid "This webhook no longer exists."
 msgstr "Diesen Webhook gibt es nicht mehr."
 
-#: src/brain/activity-page.tsx
-msgid "This week"
-msgstr "Diese Woche"
-
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
 msgstr "Diese Arbeit ist nicht mehr im Brain."
@@ -21747,10 +21684,6 @@ msgstr "Wartet darauf, dass ein Admin seinen Webhook erlaubt"
 msgid "Waiting for an admin's approval"
 msgstr "Wartet auf die Freigabe eines Admins"
 
-#: src/brain/activity-page.tsx
-msgid "Waiting for an answer"
-msgstr "Wartet auf eine Antwort"
-
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
 msgstr "Wartet auf mehr Stimmen"
@@ -21800,10 +21733,6 @@ msgstr "Wartet auf eine Antwort"
 #: src/workflows/today-lanes.tsx
 msgid "waits on someone"
 msgstr "wartet auf jemanden"
-
-#: src/brain/activity-page.tsx
-msgid "Waits on the {owner}, nobody asked yet"
-msgstr "Wartet auf {owner}, noch niemand gefragt"
 
 #: src/workflows/today-lanes.tsx
 msgid "waits on you"
@@ -22294,10 +22223,6 @@ msgstr "Was die App damit tun darf"
 msgid "What the Brain keeps that only they may read"
 msgstr "Was das Brain aufbewahrt und nur sie lesen dürfen"
 
-#: src/brain/brain-activity.tsx
-msgid "What the brain kept"
-msgstr "Was das Gehirn behalten hat"
-
 #: src/connections/connection-audience.tsx
 msgid "What the Brain kept from {label} is being erased. You can choose who may use it again once that is done."
 msgstr "Was das Brain aus {label} gespeichert hat, wird gerade gelöscht. Sie können wieder wählen, wer die Verbindung nutzen darf, sobald das abgeschlossen ist."
@@ -22429,10 +22354,6 @@ msgstr "das Gesagte"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "What was said"
 msgstr "Was gesagt wurde"
-
-#: src/brain/activity-page.tsx
-msgid "What was said is on the work it was about"
-msgstr "Was gesagt wurde, steht bei der Arbeit, um die es ging"
 
 #: src/inbox/outcome-details.tsx
 msgid "What was sent can't be shown right now. Try again in a moment."
