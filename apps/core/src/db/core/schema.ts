@@ -3533,7 +3533,8 @@ export const notifications = sqliteTable(
  * What a person set aside of what waits on them (waiting-rpc.ts): an item
  * of their feed, by its ID there, snoozed until a time or dismissed. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
- * or write. Dismissals stay until the person changes them.
+ * or write. Dismissals stay until the person reopens the notice or it
+ * is deleted. A fresh announcement of dropped events starts open (0348).
  */
 export const homeItemState = sqliteTable(
   "home_item_state",

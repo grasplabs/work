@@ -38,6 +38,7 @@ import {
   apps,
   brainGapStates,
   brainRecords,
+  homeItemState,
   notifications,
   triggerResources,
   workflowResources,
@@ -225,7 +226,8 @@ export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
  * only while they have no unread notice of it: one whose records fit and
  * don't by turns tells them once until they read it. A read notice is
  * dropped {@link keptReadMs} on, and the same episode then tells them
- * once more, on purpose (connector-source-notices.ts).
+ * once more, on purpose (connector-source-notices.ts). Only an actual
+ * insert clears a previous dismissal (migration 0348), never a replay.
  */
 export const eventsDropNoticed = (
   env: Pick<Env, "SIGN_IN">,
@@ -701,6 +703,29 @@ export const markNotificationsRead = async (
                 )
               )
           )
+        )
+      )
+    ),
+    // A dismissal lasts as long as its notice. Only look for orphans if
+    // the preceding statement actually dropped notices in this batch.
+    db.delete(homeItemState).where(
+      and(
+        sql`changes() > 0`,
+        eq(homeItemState.userId, person.userId),
+        eq(homeItemState.status, "dismissed"),
+        notExists(
+          db
+            .select({ id: notifications.id })
+            .from(notifications)
+            .where(
+              and(
+                eq(notifications.personId, person.userId),
+                eq(
+                  notifications.id,
+                  sql`substr(${homeItemState.itemId}, instr(${homeItemState.itemId}, ':') + 1)`
+                )
+              )
+            )
         )
       )
     ),

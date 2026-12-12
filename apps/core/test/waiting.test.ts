@@ -34,7 +34,8 @@ import {
 // reads (marks failures read); a verdict that isn't one is taken.
 // What a person sets aside of it (snoozed, dismissed): another person
 // reads or changes it; a dismissal settles what waits on a decision; a
-// snooze outlives its time, or a dismissed notice comes back by itself.
+// snooze outlives its time, a dismissal outlives its notice or its owner,
+// or a forged ID creates state for a notice the person never received.
 
 const idp = mockIdp();
 
@@ -567,8 +568,28 @@ describe("what waits", slow, () => {
     const notification = await appMessageFor(ann.userId);
     const itemId = `appMessage:${notification}`;
 
-    // Ben names Ann's notification: his own row, her notification unread.
-    await ben.api.waiting.dismiss({ itemId, kind: "appMessage" });
+    // A foreign, absent or wrongly named notice gets the same refusal.
+    await expect(
+      Promise.all([
+        outcome(ben.api.waiting.dismiss({ itemId, kind: "appMessage" })),
+        outcome(
+          ann.api.waiting.dismiss({
+            itemId: "appMessage:unknown",
+            kind: "appMessage",
+          })
+        ),
+        outcome(
+          ann.api.waiting.dismiss({
+            itemId: `droppedEvents:${notification}`,
+            kind: "droppedEvents",
+          })
+        ),
+      ])
+    ).resolves.toStrictEqual([
+      "waiting.invalid_item",
+      "waiting.invalid_item",
+      "waiting.invalid_item",
+    ]);
     const unreadAfterBen = !(await isRead(notification));
     const dismissed = await ann.api.waiting.dismiss({
       itemId,
@@ -607,22 +628,82 @@ describe("what waits", slow, () => {
     expect({
       ann: await keptFor(ann.userId),
       ben: await keptFor(ben.userId),
+    }).toStrictEqual({ ann: [], ben: [] });
+  });
+
+  it("drops the dismissal with a read notice and clears all Home choices on removal", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "builder");
+    const old = await appMessageFor(member.userId);
+    const current = await appMessageFor(member.userId);
+    const adminNotice = await appMessageFor(admin.userId);
+    const itemId = `appMessage:${current}`;
+    const reminder = "heldWrite:later";
+    await member.api.waiting.dismiss({
+      itemId: `appMessage:${old}`,
+      kind: "appMessage",
+    });
+    await member.api.waiting.dismiss({ itemId, kind: "appMessage" });
+    await member.api.waiting.snooze({
+      itemId: reminder,
+      snoozeUntil: fromNow(hourMs),
+    });
+    await admin.api.waiting.dismiss({
+      itemId: `appMessage:${adminNotice}`,
+      kind: "appMessage",
+    });
+    await env.DB.prepare("UPDATE notifications SET read_at = ? WHERE id = ?")
+      .bind(Date.now() - 31 * dayMs, old)
+      .run();
+    await member.api.notifications.markRead([], new Date().toISOString());
+    const feed = await member.api.waiting.list();
+    expect(
+      feed.items
+        .filter((item) => item.kind === "appMessage")
+        .map(({ id }) => id)
+    ).toStrictEqual([itemId]);
+    await expect(keptFor(member.userId)).resolves.toStrictEqual([
+      { itemId, status: "dismissed" },
+      { itemId: reminder, status: "snoozed" },
+    ]);
+    await expect(
+      outcome(
+        member.api.waiting.dismiss({
+          itemId: `appMessage:${old}`,
+          kind: "appMessage",
+        })
+      )
+    ).resolves.toBe("waiting.invalid_item");
+
+    await admin.api.members.remove(member.userId);
+    expect({
+      member: await keptFor(member.userId),
+      admin: await keptFor(admin.userId),
     }).toStrictEqual({
-      ann: [],
-      ben: [{ itemId, status: "dismissed" }],
+      member: [],
+      admin: [{ itemId: `appMessage:${adminNotice}`, status: "dismissed" }],
     });
   });
 
   it("dismisses notices alone: what waits on a decision is only snoozed", async () => {
     const person = await signedInApi(idp, "user");
     const notices = [
-      "stoppedSchedule",
-      "workflowChanged",
-      "packageNotice",
-      "stoppedEvents",
-      "droppedEvents",
-      "appMessage",
+      ["stoppedSchedule", "trigger_stopped"],
+      ["workflowChanged", "trigger_workflow_changed"],
+      ["packageNotice", "package_revoked"],
+      ["packageNotice", "package_advisory"],
+      ["stoppedEvents", "events_stopped"],
+      ["droppedEvents", "events_dropped"],
+      ["appMessage", "app_message"],
     ] as const;
+    const now = Date.now();
+    await env.DB.batch(
+      notices.map(([, type]) =>
+        env.DB.prepare(
+          "INSERT INTO notifications (id, person_id, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+        ).bind(`${person.userId}-${type}`, person.userId, type, now, now)
+      )
+    );
     const decisions = [
       "heldWrite",
       "heldStart",
@@ -636,10 +717,10 @@ describe("what waits", slow, () => {
     ] as const;
     const dismissed = await Promise.all(
       notices.map(
-        async (kind) =>
+        async ([kind, type]) =>
           await outcome(
             person.api.waiting.dismiss({
-              itemId: `${kind}:${crypto.randomUUID()}`,
+              itemId: `${kind}:${person.userId}-${type}`,
               kind,
             })
           )
@@ -676,7 +757,10 @@ describe("what waits", slow, () => {
     }).toStrictEqual({
       dismissed: notices.map(() => "ok"),
       refused: [...decisions, "mismatch"].map(() => "waiting.not_dismissible"),
-      kept: notices.toSorted().map((kind) => [kind, "dismissed"]),
+      kept: notices
+        .map(([kind]) => kind)
+        .toSorted()
+        .map((kind) => [kind, "dismissed"]),
     });
   });
 

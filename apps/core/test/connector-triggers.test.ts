@@ -647,18 +647,47 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const afterRepeat = await dropsToldTo(admin);
     await noticeSources(env, [poll(third)]);
     const afterRead = await dropsToldTo(admin);
-    // They read it, and the third goes on past the 30 days a read notice
-    // is kept: it is dropped as they read again, and the same episode
-    // then tells them once more, the polls after it no more.
+    // They dismiss the third notice. A replay while it is still kept
+    // must not undo their choice.
+    const listed = await listNotifications(env, admin);
+    const latest = listed.notifications.find(
+      (notice) => notice.type === "events_dropped" && !notice.read
+    );
+    if (latest === undefined) {
+      throw new Error("Missing third notice");
+    }
+    const itemId = `droppedEvents:${latest.id}`;
+    const dismissal = env.DB.prepare(
+      "INSERT INTO home_item_state (user_id, item_id, status, updated_at) VALUES (?, ?, 'dismissed', ?)"
+    ).bind(admin.userId, itemId, Date.now());
+    const dismissed = async () =>
+      await env.DB.prepare(
+        "SELECT status FROM home_item_state WHERE user_id = ? AND item_id = ?"
+      )
+        .bind(admin.userId, itemId)
+        .first<string>("status");
+    await dismissal.run();
     await readAll();
+    await noticeSources(env, [poll(third)]);
+    await expect(dismissed()).resolves.toBe("dismissed");
+
+    // Retention drops both. Even a leftover dismissal cannot hide the
+    // fresh announcement, though its source gives it the exact same ID.
     await env.DB.prepare(
       "UPDATE notifications SET read_at = read_at - ? WHERE person_id = ?"
     )
       .bind(31 * 24 * 60 * 60 * 1000, admin.userId)
       .run();
     await readAll();
+    await expect(dismissed()).resolves.toBeNull();
+    await dismissal.run();
     await noticeSources(env, [poll(third)]);
     await noticeSources(env, [poll(third)]);
+    const again = await listNotifications(env, admin);
+    expect({
+      notice: again.notifications[0]?.id,
+      dismissal: await dismissed(),
+    }).toStrictEqual({ notice: latest.id, dismissal: null });
     const told = {
       id: "",
       type: "events_dropped",

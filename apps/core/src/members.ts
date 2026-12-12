@@ -61,6 +61,7 @@ import {
   channelAccounts,
   directoryPeople,
   directoryReads,
+  homeItemState,
   invitations,
   members,
   notifications,
@@ -351,9 +352,9 @@ const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
  * so a batch that landed already records and revokes nothing again; the
  * database refuses it should it take the company's last admin (migration
  * 0322). Then their team memberships, pins, membership, sign-in code,
- * chat accounts, notifications and asks still waiting go, each only while
- * they are removed: what a removal made before a failure left goes when
- * it is tried again. Returns the revocations it kept.
+ * chat accounts, notifications, Home choices and pending asks go only
+ * while they are removed. A repeat removal finishes any cleanup left
+ * after a failure. Returns the revocations it kept.
  */
 const recordRemoval = async (
   env: Env,
@@ -432,6 +433,9 @@ const recordRemoval = async (
           db
             .delete(notifications)
             .where(and(eq(notifications.personId, userId), removed)),
+          db
+            .delete(homeItemState)
+            .where(and(eq(homeItemState.userId, userId), removed)),
           // The asks of theirs that wait: nobody decides a removed person's
           // ask.
           db

@@ -35,15 +35,18 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
+import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
 import type { ConnectionsRpc } from "./connections.ts";
-import { homeItemState } from "./db/core/schema.ts";
+import { homeItemState, notifications } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { waitingNotifications } from "./notifications.ts";
@@ -577,7 +580,7 @@ const withSources = async (
 };
 
 /** Only a snooze has a deadline. Reading a notice and dismissing it are
- * separate choices: a read notice stays dismissed until explicitly reopened. */
+ * separate choices. Dismissals are cleaned up with their notices. */
 const stale = (now: number) =>
   and(
     eq(homeItemState.status, "snoozed"),
@@ -695,13 +698,13 @@ const feedOf = async (
   const readAt = new Date().toISOString();
   const items: WaitingItem[] = [];
   const unread: WaitingFeed["unread"] = [];
-  let notifications: PartRead["notifications"];
+  let counts: PartRead["notifications"];
   for (const result of read) {
     if ("code" in result) {
       unread.push(result);
     } else {
       items.push(...result.items);
-      notifications ??= result.notifications;
+      counts ??= result.notifications;
     }
   }
   return {
@@ -709,7 +712,7 @@ const feedOf = async (
     items: ordered(await withSources(items, sources.connections), readAt),
     itemStates,
     unread,
-    unreadNotifications: notifications?.unreadNotifications ?? 0,
+    unreadNotifications: counts?.unreadNotifications ?? 0,
   };
 };
 
@@ -724,6 +727,23 @@ const itemIdOf = (input: unknown): string => {
     throw waitingErrors.create("waiting.invalid_item");
   }
   return parsed.data;
+};
+
+type NoticeKind = z.output<typeof dismissItemSchema>["kind"];
+
+/** A guessed prefix must not dismiss a different kind or mark a question read. */
+const noticeTypes = {
+  stoppedSchedule: ["trigger_stopped"],
+  workflowChanged: ["trigger_workflow_changed"],
+  packageNotice: ["package_revoked", "package_advisory"],
+  stoppedEvents: ["events_stopped"],
+  droppedEvents: ["events_dropped"],
+  appMessage: ["app_message"],
+} satisfies {
+  [K in NoticeKind]: Extract<
+    WaitingItem,
+    { kind: K }
+  >["notification"]["type"][];
 };
 
 /** What the person may do about what waits on them. */
@@ -786,13 +806,14 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
       }
       const { kind } = parsed.data;
       const now = Date.now();
-      await this.#set(userId, itemId, now, null);
+      const id = itemId.slice(kind.length + 1);
+      await this.#set(userId, itemId, now, { kind, id });
       // Every dismissible kind is a notification: read once dismissed, so
       // the count of unread ones agrees. Best effort, as it is dismissed
       // already: one gone since is read enough.
       try {
         await this.#sources.notifications.markRead(
-          [itemId.slice(kind.length + 1)],
+          [id],
           new Date(now).toISOString()
         );
       } catch (error) {
@@ -829,24 +850,48 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     userId: string,
     itemId: string,
     now: number,
-    until: number | null
+    choice: number | { kind: NoticeKind; id: string }
   ): Promise<void> {
     const db = drizzle(this.#env.DB);
     const state = {
-      status: until === null ? "dismissed" : "snoozed",
-      snoozeUntil: until === null ? null : new Date(until),
+      status: typeof choice === "number" ? "snoozed" : "dismissed",
+      snoozeUntil: typeof choice === "number" ? new Date(choice) : null,
       updatedAt: new Date(now),
     } as const;
-    await db.batch([
+    // A removal may have completed since the session check. A notification
+    // may also have gone away. Neither can leave a new row behind.
+    const allowed = and(
+      activeMember(this.#env, userId),
+      typeof choice === "number"
+        ? undefined
+        : exists(
+            db
+              .select({ id: notifications.id })
+              .from(notifications)
+              .where(
+                and(
+                  eq(notifications.personId, userId),
+                  eq(notifications.id, choice.id),
+                  inList(notifications.type, noticeTypes[choice.kind])
+                )
+              )
+          )
+    );
+    const [, written] = await db.batch([
       pruned(db, userId, now),
-      db
-        .insert(homeItemState)
-        .values({ userId, itemId, ...state })
-        .onConflictDoUpdate({
-          target: [homeItemState.userId, homeItemState.itemId],
-          set: state,
-        }),
+      insertWhere(
+        db,
+        homeItemState,
+        { userId, itemId, ...state },
+        allowed
+      ).onConflictDoUpdate({
+        target: [homeItemState.userId, homeItemState.itemId],
+        set: state,
+      }),
     ]);
+    if (written.meta.changes === 0) {
+      throw waitingErrors.create("waiting.invalid_item");
+    }
   }
 
   async settle(verdict: WaitingVerdict): Promise<WaitingSettled> {
