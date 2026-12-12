@@ -795,6 +795,7 @@ export class Activation {
   #callsOut = 0;
   /** Nested calls still driving their row in this activation. */
   readonly #runningChildren = new Map<string, Promise<true>>();
+  #clockAdvanced?: AbortController;
   /**
    * This activation's parked steps: steps whose next attempt comes later.
    * They count among the calls out; once they are all that is, the
@@ -2215,8 +2216,6 @@ export class Activation {
       done.resolve(true);
     }
   }
-
-  #clockAdvanced?: AbortController;
 
   /** Recheck absolute retry times after the host advances the run clock. */
   wakeNestedRetries(): void {

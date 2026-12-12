@@ -1461,10 +1461,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     attempt: number
   ): AttemptLease | undefined {
     const { sql } = this.ctx.storage;
-    if (!hasJournal(sql)) {
-      return undefined;
-    }
-    return readAttemptLease(sql, key, attempt);
+    return hasJournal(sql) ? readAttemptLease(sql, key, attempt) : undefined;
   }
 
   /**
