@@ -50,11 +50,12 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 const idp = mockIdp();
 
-const allowedAsk = {
-  allowed: sql`1`,
-  code: "workflow.call_denied",
-  receipt: { actor: { type: "system" }, action: "workflow.run.called" },
-} as const;
+const allowedAsk = async () =>
+  await Promise.resolve({
+    allowed: sql`1`,
+    code: "workflow.call_denied",
+    receipt: { actor: { type: "system" }, action: "workflow.run.called" },
+  } as const);
 
 /**
  * The Requests App, declaring `declares` of `followUp` besides its args
@@ -587,7 +588,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
         env,
         run,
         next.decision,
-        { ...allowedAsk, allowed: sql`0` },
+        async () => ({ ...(await allowedAsk()), allowed: sql`0` }),
         vi.fn<() => void>()
       )
     ).rejects.toMatchObject({ code: "workflow.call_denied" });

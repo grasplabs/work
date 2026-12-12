@@ -734,11 +734,11 @@ export const askDecision = async (
   env: Env,
   run: DecisionRun,
   decision: string,
-  authority: {
+  authorityOf: () => Promise<{
     allowed: SQL;
     code: "workflow.call_denied" | "brain.revoked";
     receipt: AuditEntry;
-  },
+  }>,
   requireLease: () => void
 ): Promise<void> => {
   const row = await runDecision(env, run, decision);
@@ -749,6 +749,8 @@ export const askDecision = async (
   ) {
     return;
   }
+  // A replay of a settled ask needs no evidence service to recover its outcome.
+  const authority = await authorityOf();
   const db = drizzle(env.DB);
   const eligible = eligibleMembers(row.deciders, row, row.starterExcluded);
   const people = await db

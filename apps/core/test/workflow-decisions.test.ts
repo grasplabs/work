@@ -286,6 +286,17 @@ const started = async (
   return runId;
 };
 
+/** The decision store still answers while the run's source evidence is unavailable. */
+const withoutEvidence = (): Env => {
+  const { db } = countingRequests(undefined, async (statement) => {
+    if (statement.includes('"run_chat_sources"')) {
+      throw new Error("Cannot read evidence");
+    }
+    await Promise.resolve();
+  });
+  return { ...env, DB: db };
+};
+
 /** Stop the host and replay the review's ask from its frozen binding. */
 const reviewReplay = async (
   workflowId: string,
@@ -1490,6 +1501,7 @@ describe("durability of a JSON workflow's decision", () => {
             approval.id
           ));
       await expect(replay(losingAskReply())).rejects.toThrow("Lost ask reply");
+      await expect(replay(withoutEvidence())).rejects.toMatchObject({ code });
       // Change which refusal the current authority check would give.
       await env.DB.prepare(
         code === "brain.revoked"
@@ -1563,14 +1575,14 @@ describe("durability of a JSON workflow's decision", () => {
       { type: "workflow", id: workflow.id },
       approval.id
     );
+    // Losing both permissions still gives the binding refusal, as at preparation.
+    await env.DB.prepare(pinUnreadableChat("?")).bind(runId).run();
     await expect(replay(losingAskReply())).rejects.toThrow("Lost ask reply");
     const receipts = ["prepared", "workflow.call_denied"];
     await expect(receiptsOf(runId)).resolves.toStrictEqual(receipts);
-    await env.DB.prepare(pinUnreadableChat("?")).bind(runId).run();
-    await expect(replay(env)).rejects.toMatchObject({
-      code: "workflow.call_denied",
-    });
     expect({
+      duringOutage: await outcome(replay(withoutEvidence())),
+      afterRecovery: await outcome(replay(env)),
       receipts: await receiptsOf(runId),
       asks: await asksOf(decision),
       read: await outcome(decisionFor(env, reviewer, decision)),
@@ -1581,6 +1593,8 @@ describe("durability of a JSON workflow's decision", () => {
         reviewer
       ),
     }).toStrictEqual({
+      duringOutage: "workflow.call_denied",
+      afterRecovery: "workflow.call_denied",
       receipts,
       asks: [],
       read: "decision.not_found",

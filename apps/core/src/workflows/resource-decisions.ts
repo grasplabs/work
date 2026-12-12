@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
+import { holds } from "../db/d1.ts";
 import {
   askDecision,
   decisionAsks,
@@ -366,19 +367,25 @@ export const askDeciders = async (
   decision: string,
   requireLease: () => void
 ): Promise<void> => {
-  const binding = decisionBinding(run, alias);
-  const readable = await runEvidenceHolds(env, run);
-  const code = readable ? "workflow.call_denied" : "brain.revoked";
-  // The batch records only a known refusal, never a stale attempt or a
-  // lost reply. Revoked evidence withdraws an earlier ask just as a lost grant does.
   await askDecision(
     env,
     decisionRunOf(run),
     decision,
-    {
-      allowed: readable ? callAuthoritySql(env, run, binding) : sql`0`,
-      code,
-      receipt: receiptOf(run, task, binding, code),
+    async () => {
+      const binding = decisionBinding(run, alias);
+      const allowed = callAuthoritySql(env, run, binding);
+      const readable = await runEvidenceHolds(env, run);
+      // If both checks refuse, report the binding first, as when preparing
+      // or taking the decision. Only the refusal path needs the extra read.
+      const code =
+        !readable && (await holds(env, allowed))
+          ? "brain.revoked"
+          : "workflow.call_denied";
+      return {
+        allowed: readable ? allowed : sql`0`,
+        code,
+        receipt: receiptOf(run, task, binding, code),
+      };
     },
     requireLease
   );
