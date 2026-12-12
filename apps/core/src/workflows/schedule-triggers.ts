@@ -114,6 +114,11 @@ const maxBackoffDoublings = 6;
 interface DueSchedule {
   triggerId: string;
   ownerId: string;
+  /**
+   * The person its starts act for (`principal_binding`): its receipts'
+   * principal.
+   */
+  principal: string;
   nextAt: Date;
   failedStarts: number;
   attempts: number;
@@ -159,7 +164,7 @@ const asRead = (schedule: DueSchedule) =>
  * one's failed, and a started occurrence is never counted as failing.
  */
 const unadmitted = (schedule: DueSchedule) =>
-  sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.invokerType} = 'trigger' AND ${workflowStartReceipts.invokerId} = ${schedule.triggerId} AND ${workflowStartReceipts.idempotencyKey} = ${startKeyOf(schedule)})`;
+  sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.invokerType} = 'trigger' AND ${workflowStartReceipts.invokerId} = ${schedule.triggerId} AND ${workflowStartReceipts.principalId} = ${schedule.principal} AND ${workflowStartReceipts.idempotencyKey} = ${startKeyOf(schedule)})`;
 
 /**
  * That `schedule`'s occurrence is still the one due, whatever its counts,
@@ -300,6 +305,7 @@ const admitted = async (env: Env, schedule: DueSchedule): Promise<boolean> => {
       and(
         eq(workflowStartReceipts.invokerType, "trigger"),
         eq(workflowStartReceipts.invokerId, schedule.triggerId),
+        eq(workflowStartReceipts.principalId, schedule.principal),
         eq(workflowStartReceipts.idempotencyKey, startKeyOf(schedule))
       )
     )
@@ -458,6 +464,7 @@ export const startDueScheduleTriggers = async (
     .select({
       triggerId: triggerSchedules.triggerId,
       ownerId: triggerResources.ownerId,
+      principal: triggerResources.principalBinding,
       nextAt: triggerSchedules.nextAt,
       failedStarts: triggerSchedules.failedStarts,
       attempts: triggerSchedules.attempts,

@@ -87,12 +87,11 @@ const seedRun = async (
 const lanesOf = (today: WorkflowsToday) =>
   today.lanes.map((lane) => ({
     lane: lane.id,
-    runs: lane.runs.map(({ id, went, waits, waitsOnOthers, from }) => ({
+    runs: lane.runs.map(({ id, went, waits, waitsOnOthers }) => ({
       id,
       went,
       waits,
       waitsOnOthers,
-      from,
     })),
   }));
 
@@ -175,7 +174,6 @@ describe("today's runs", () => {
               went: "alone",
               waits: null,
               waitsOnOthers: false,
-              from: null,
             },
             {
               id: askedOwner.id,
@@ -187,7 +185,6 @@ describe("today's runs", () => {
                 asks: "Approve the invoice?",
               },
               waitsOnOthers: false,
-              from: null,
             },
             {
               id: askedAdmins.id,
@@ -195,14 +192,12 @@ describe("today's runs", () => {
               // Whom it waits on, and since when, isn't the owner's to read.
               waits: null,
               waitsOnOthers: true,
-              from: null,
             },
             {
               id: answered.id,
               went: "people",
               waits: null,
               waitsOnOthers: false,
-              from: null,
             },
           ],
         },

@@ -3837,6 +3837,11 @@ export const triggerResources = sqliteTable(
     // A workflow's triggers: its page and the workflows list read them by
     // workflow, never every trigger.
     index("trigger_resources_workflow_idx").on(table.workflowResourceId),
+    // A person's live triggers: the cap on how many they create counts
+    // them (trigger-resources.ts), never every trigger.
+    index("trigger_resources_owner")
+      .on(table.ownerId)
+      .where(sql`${table.deletedAt} IS NULL`),
   ]
 );
 
@@ -4185,7 +4190,14 @@ export const connectorTriggerHolds = sqliteTable(
     settled: text({ enum: ["dropped", "refused"] }),
     settledAt: timestamp("settled_at"),
   },
-  (table) => [primaryKey({ columns: [table.triggerId, table.eventKey] })]
+  (table) => [
+    primaryKey({ columns: [table.triggerId, table.eventKey] }),
+    // The holds the sweep deletes, oldest first, by the same expression
+    // (connector-triggers.ts `sweepConnectorTriggerHolds`).
+    index("connector_trigger_holds_age").on(
+      sql`coalesce(${table.settledAt}, ${table.heldSince})`
+    ),
+  ]
 );
 
 /**

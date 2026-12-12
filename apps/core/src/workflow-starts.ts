@@ -63,7 +63,12 @@ import { buildOf } from "./workflow-builds.ts";
 import type { SealedBuild } from "./workflow-builds.ts";
 import { frozenParams } from "./workflow-params.ts";
 import { isPaused } from "./workflow-pause.ts";
-import { bindingsOf, requireWorkflowRole } from "./workflow-resources.ts";
+import {
+  bindingsOf,
+  checkedContract,
+  requireWorkflowRole,
+} from "./workflow-resources.ts";
+import type { VersionContract } from "./workflow-resources.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 import { readableStateOf } from "./workflow-state.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
@@ -575,9 +580,9 @@ export const appSendHoldsSql = (
 
 /**
  * The live workflow `id` at `version`, its policy generation and the
- * version's manifest and input descriptor. A workflow that isn't live is
- * `workflow.resource_unavailable`; a version it never published
- * `workflow.version_not_found`.
+ * version's manifest, contract and input descriptor. A workflow that
+ * isn't live is `workflow.resource_unavailable`; a version it never
+ * published `workflow.version_not_found`.
  */
 export const pinned = async (
   env: Env,
@@ -592,6 +597,8 @@ export const pinned = async (
   /** The version live now, if any. */
   currentVersion: number | null;
   manifestHash: string;
+  /** Its contract, checked (`checkedContract`). */
+  contract: VersionContract;
   inputDescriptor: string;
   /** The executable identity of its build. */
   buildHash: string;
@@ -604,6 +611,7 @@ export const pinned = async (
       currentVersion: workflowResources.currentVersion,
       manifestHash: workflowResourceVersions.manifestHash,
       contract: workflowResourceVersions.contract,
+      contractHash: workflowResourceVersions.contractHash,
       manifest: workflowResourceVersions.manifest,
     })
     .from(workflowResources)
@@ -628,10 +636,17 @@ export const pinned = async (
     row.version === null ||
     row.manifestHash === null ||
     row.contract === null ||
+    row.contractHash === null ||
     row.manifest === null
   ) {
     throw workflowResourceErrors.create("workflow.version_not_found");
   }
+  const contract = await checkedContract(id, row.version, {
+    contract: row.contract,
+    contractHash: row.contractHash,
+    manifest: row.manifest,
+    manifestHash: row.manifestHash,
+  });
   // Read from the manifest the admitting statement pins by its hash: the
   // run is admitted for the build that manifest seals.
   let build: SealedBuild;
@@ -650,7 +665,8 @@ export const pinned = async (
     configRevision: row.configRevision,
     currentVersion: row.currentVersion,
     manifestHash: row.manifestHash,
-    inputDescriptor: descriptorOfContract(row.contract),
+    contract,
+    inputDescriptor: JSON.stringify(contract.args),
     buildHash: build.hash,
   };
 };
@@ -744,7 +760,7 @@ const frozenBindings = async (
   id: string,
   version: number
 ): Promise<{ text: string; required: Required }> => {
-  const versions = await bindingsOf(env, id);
+  const versions = await bindingsOf(env, id, version);
   const declared = versions.get(version) ?? [];
   const frozen: Record<string, unknown>[] = [];
   const required: Required = { approvals: [], permissions: [] };
@@ -1399,6 +1415,7 @@ export const decideWorkflowStart = async (
     generation,
     configRevision,
     manifestHash,
+    contract,
     inputDescriptor,
     buildHash,
   } = found;
@@ -1465,7 +1482,7 @@ export const decideWorkflowStart = async (
   // Frozen now, from what was read above: the parameter values of the
   // revision in force, and what serves each binding.
   const params = await refusedAudited(
-    async () => await frozenParams(env, id, version, configRevision)
+    async () => await frozenParams(env, id, contract, configRevision)
   );
   const bindings = await refusedAudited(
     async () => await frozenBindings(env, id, version)

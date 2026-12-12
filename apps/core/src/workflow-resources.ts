@@ -1749,11 +1749,34 @@ export const bindingsOf = async (
 export type VersionContract = StoredContract;
 
 /**
- * The contract of version `version` of workflow `id`, read once its
- * manifest hashes to what was sealed and is of this host's format
- * (`workflow.format_unsupported` otherwise), and checked against its hash
- * (`workflow.version_corrupt` otherwise); undefined for a version it
- * never published.
+ * The contract of version `version` of workflow `id`, from its stored
+ * `row`: read once its manifest hashes to what was sealed and is of this
+ * host's format (`workflow.format_unsupported` otherwise), and checked
+ * against its hash (`workflow.version_corrupt` otherwise).
+ */
+export const checkedContract = async (
+  id: string,
+  version: number,
+  row: {
+    contract: string;
+    contractHash: string;
+    manifest: string;
+    manifestHash: string;
+  }
+): Promise<VersionContract> => {
+  if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
+    throw corrupt(id, version);
+  }
+  requireManifestFormat(parsedJson(row.manifest));
+  if ((await sha256Hex(row.contract)) !== row.contractHash) {
+    throw corrupt(id, version);
+  }
+  return storedContractSchema.parse(JSON.parse(row.contract));
+};
+
+/**
+ * The contract of version `version` of workflow `id`, checked
+ * (`checkedContract`); undefined for a version it never published.
  */
 export const versionContract = async (
   env: Env,
@@ -1775,17 +1798,9 @@ export const versionContract = async (
       )
     )
     .get();
-  if (row === undefined) {
-    return undefined;
-  }
-  if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
-    throw corrupt(id, version);
-  }
-  requireManifestFormat(parsedJson(row.manifest));
-  if ((await sha256Hex(row.contract)) !== row.contractHash) {
-    throw corrupt(id, version);
-  }
-  return storedContractSchema.parse(JSON.parse(row.contract));
+  return row === undefined
+    ? undefined
+    : await checkedContract(id, version, row);
 };
 
 /** The number of workflow `id`'s latest version; 0 while it has none. */
@@ -2064,6 +2079,9 @@ export const candidateBuildOf = async (
     contract: contractOf(checked),
   };
 };
+
+/** A test run's build of a workflow's draft (`candidateBuildOf`). */
+export type CandidateBuild = Awaited<ReturnType<typeof candidateBuildOf>>;
 
 /**
  * What keeps `definition` from being saved, or with `requireSteps` from

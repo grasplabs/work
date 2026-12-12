@@ -314,6 +314,7 @@ const takersOf = async (
   await drizzle(env.DB)
     .select({
       id: triggerResources.id,
+      principal: triggerResources.principalBinding,
       workflowId: triggerResources.workflowResourceId,
       inputMapping: triggerResources.inputMapping,
     })

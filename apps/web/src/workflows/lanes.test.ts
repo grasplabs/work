@@ -1,19 +1,11 @@
 import type { TodayRun, WorkflowsToday } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  handovers,
-  hoursOf,
-  journeyOf,
-  laneDay,
-  laterDay,
-  listedRuns,
-  placeOf,
-} from "./lanes.ts";
+import { hoursOf, laneDay, laterDay, listedRuns, placeOf } from "./lanes.ts";
 
 // Today's lanes, as the page draws them from what core served: a lane a
-// workflow, its runs in time with what each came to, an item followed
-// across lanes by its lineage, and the hours of the day marked.
+// workflow, its runs in time with what each came to, and the hours of the
+// day marked.
 
 const hour = 3_600_000;
 // Friday 16 October 2026, 15:00 in Amsterdam.
@@ -32,7 +24,6 @@ const run = (
   went: "alone",
   waits: null,
   waitsOnOthers: false,
-  from: null,
   ...more,
 });
 
@@ -161,30 +152,6 @@ describe(laneDay, () => {
       "w",
       ...later.slice(-12).map(({ id }) => id),
     ]);
-  });
-
-  it("follows one item across the lanes, and draws a line where it was passed on", () => {
-    const day = laneDay(
-      dayOf([
-        {
-          id: "a",
-          runs: [run("1", now - 3 * hour), run("3", now - hour)],
-        },
-        {
-          id: "b",
-          runs: [
-            run("2", now - 2 * hour, { from: "1" }),
-            // From a run the reader doesn't see: an item of its own.
-            run("4", now - 20 * 60_000, { from: "elsewhere" }),
-          ],
-        },
-      ])
-    );
-    expect(journeyOf(day, "1").map(({ id }) => id)).toStrictEqual(["1", "2"]);
-    expect(journeyOf(day, "4").map(({ id }) => id)).toStrictEqual(["4"]);
-    expect(
-      handovers(day).map(({ from: one, to }) => [one.id, to.id])
-    ).toStrictEqual([["1", "2"]]);
   });
 });
 
