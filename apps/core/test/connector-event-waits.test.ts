@@ -58,9 +58,10 @@ import {
   enterMatchWait,
   eventsPerMinute,
   handOffQueries,
+  handSourceEvent,
+  keepSourceEvent,
   keptPerSource,
   routedQueries,
-  routeSourceEvent,
   stampQueries,
   sweepEventWaits,
   waitsPerDelivery,
@@ -712,19 +713,22 @@ describe("waits on a connection's events", () => {
     await delivered(
       mail(mailing.connectionId, "conv-1", { resource: "invoices@acme.test" })
     );
-    const forged = await routeSourceEvent(
+    const forged = await handSourceEvent(
       env,
-      {
-        source: source.id,
-        same: await sha256Hex(unique()),
-        type: received,
-        data: {
-          conversationId: "conv-1",
-          subject: "Re: the order",
-          from: { address: "customer@outside.test" },
+      await keepSourceEvent(
+        env,
+        {
+          source: source.id,
+          same: await sha256Hex(unique()),
+          type: received,
+          data: {
+            conversationId: "conv-1",
+            subject: "Re: the order",
+            from: { address: "customer@outside.test" },
+          },
         },
-      },
-      sql`1`
+        sql`1`
+      )
     );
     const before = await inboxOf(runId);
     // The one that is its answer, last: the wait still takes it.

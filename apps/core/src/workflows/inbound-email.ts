@@ -49,6 +49,7 @@ import {
 import type { Authentication } from "./authentication-results.ts";
 import { inputOf as mappedInput, startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
+import { runEngine } from "./engine.ts";
 import { stagedAttachmentKey } from "./kept-email.ts";
 import type { ReadMail } from "./mail-reading.ts";
 import { stampedMessageRun } from "./mail-stamps.ts";
@@ -217,8 +218,8 @@ import type { StartFiles } from "./start-files.ts";
 // - The same reply delivered twice: its key is the message's
 //   (`messageKeyOf`), so it is one event, however its bytes differ.
 //   Each reply a run takes is audited with its run and binding
-//   (`workflow.email.reply.received`) once a day it is delivered, by its
-//   event, a delivery tried again included, bounded by the run's inbox
+//   (`workflow.email.reply.received`) once, by its event, however often
+//   and on whatever day it is delivered again, bounded by the run's inbox
 //   limits.
 // - An oversized reply: it bounces past `maxMessageBytes`, as any mail;
 //   its data is fitted to an event's (`fitted`), its attachments listed,
@@ -826,30 +827,28 @@ const receiveForTrigger = async (
 };
 
 /**
- * Audits `action` about a reply to `inbox`'s run, with `detail`, once a
- * day: the event's ID is derived from all it holds and the day, and its
- * time is that day, so the same event however often that day, which the
- * outbox and the log each keep once (as `auditDownload` in
- * app-file-route.ts).
+ * Audits `action` about a reply to `inbox`'s run, with `detail`, at `at`,
+ * once: the event's ID is derived from all it holds, so the same event
+ * however often, which the outbox and the log each keep once (as
+ * `auditDownload` in app-file-route.ts).
  */
 const auditReplyOnce = async (
   env: Env,
   inbox: RunInbox,
   action: string,
-  detail: Readonly<Record<string, string>>
+  detail: Readonly<Record<string, string>>,
+  at: Date
 ): Promise<void> => {
-  const day = new Date().toISOString().slice(0, 10);
   const held = {
     workflow: inbox.workflowId,
     binding: inbox.binding,
     ...detail,
-    day,
   };
   const event = auditEventSchema.parse({
     id: uuidFromHash(
       await sha256Hex(`${action}:${inbox.runId}:${canonicalJson(held)}`)
     ),
-    at: `${day}T00:00:00.000Z`,
+    at: at.toISOString(),
     source: "core",
     actor: { type: "system" },
     action,
@@ -904,26 +903,39 @@ const replyDropped = async (
     reason,
     message,
   });
-  await auditReplyOnce(env, inbox, "workflow.email.reply.dropped", {
-    reason,
-  });
+  // Its day is part of it, and its time that day: one a day.
+  const day = new Date().toISOString().slice(0, 10);
+  await auditReplyOnce(
+    env,
+    inbox,
+    "workflow.email.reply.dropped",
+    { reason, day },
+    new Date(`${day}T00:00:00.000Z`)
+  );
 };
 
 /**
- * Records that `inbox`'s run has the reply that is its event `eventId`:
- * once a day it is delivered, however often (the audit event's ID is
- * derived from the run's event's and the day, and it holds nothing else
- * that differs), so a delivery tried again after the run took it, its
- * audit lost, records it then. Its time is that day.
+ * Records that `inbox`'s run has the reply that is its event `eventId`,
+ * once however often it is delivered, on whatever day: the audit event's
+ * ID is derived from the run's event's, and its time is when the run's
+ * inbox accepted it, so a delivery tried again after the run took it,
+ * its audit lost, records it then, and otherwise the same event again.
+ * Its time is now only for a run whose inbox is gone already.
  */
 const replyReceived = async (
   env: Env,
   inbox: RunInbox,
   eventId: string
 ): Promise<void> => {
-  await auditReplyOnce(env, inbox, "workflow.email.reply.received", {
-    event: eventId,
-  });
+  // A reply's key is its event's ID (`admitRunEvent`).
+  const taken = await runEngine(env).eventOf(inbox.runId, eventId);
+  await auditReplyOnce(
+    env,
+    inbox,
+    "workflow.email.reply.received",
+    { event: eventId },
+    new Date(taken?.acceptedAt ?? Date.now())
+  );
 };
 
 /**

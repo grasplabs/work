@@ -770,13 +770,15 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     });
   });
 
-  it("takes a reply delivered again as the one event it is, whatever its bytes", async () => {
+  it("takes a reply delivered again as the one event it is, whatever its bytes or the day, audited once", async () => {
     const { runId, address } = await holdingRun(shared);
     const messageId = `${unique()}@acme.test`;
 
-    const before = today();
     const first = await deliver(address, replyMail({ messageId }));
     const again = await deliver(address, replyMail({ messageId }));
+    // Delivered again the next day, relayed on the way.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
     const relayed = await deliver(
       address,
       replyMail({
@@ -786,20 +788,33 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
           ...routingPass,
         ],
       })
-    );
-    const days = new Set([before, today()]);
+    ).finally(() => {
+      vi.useRealTimers();
+    });
     const events = await inboxEvents(runId);
     const received = await audited("workflow.email.reply.received", runId);
+    // Each delivery's audit the same event, which the log took as such.
+    const { results: refused } = await env.DB.prepare(
+      "SELECT id FROM audit_outbox_rejected"
+    ).all();
+    const anEvent: unknown = expect.any(String);
 
     expect({
       rejected: [first, again, relayed].map(({ rejected }) => rejected),
       events,
-      // Once a day it is delivered: once, unless the day turned.
-      received: received.length >= 1 && received.length <= days.size,
+      received,
+      refused,
     }).toStrictEqual({
       rejected: [undefined, undefined, undefined],
       events: [{ taken: false }],
-      received: true,
+      received: [
+        {
+          workflow: shared.workflow.id,
+          binding: "replies",
+          event: anEvent,
+        },
+      ],
+      refused: [],
     });
   });
 

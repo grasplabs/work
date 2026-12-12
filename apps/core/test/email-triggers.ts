@@ -162,8 +162,8 @@ export const deliver = async (
 };
 
 /**
- * Every kept message in R2 (workflows/kept-email.ts), as its key and when
- * it was stored. Kept mail only, not the whole bucket: other parts of core
+ * Every staged attachment in R2 (workflows/kept-email.ts), as its key and
+ * when it was stored. Staged attachments only, not the whole bucket: other parts of core
  * write there too, on their own schedule. The mail a test delivers arms
  * the clock (index.ts), which after each file's reset starts empty and
  * runs every task as soon as it is armed. Its sweeps then write their

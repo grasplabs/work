@@ -30,7 +30,7 @@ import {
 import { triggersOnSource } from "../trigger-resources.ts";
 import { startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
-import { routeSourceEvent } from "./event-waits.ts";
+import { handSourceEvent, keepSourceEvent } from "./event-waits.ts";
 import type { SourceEvent } from "./event-waits.ts";
 import {
   countRefusal,
@@ -71,7 +71,11 @@ import {
 //   (`eventSourceLimits.toleranceSeconds`); within them it is the same
 //   event. A delivery cut off mid-way (its body never complete, core
 //   restarted under it) started nothing it won't start again under the
-//   same ID: each start is admitted once, in one statement.
+//   same ID: each start is admitted once, in one statement. The same ID
+//   signed for another event is refused (409) while its first is kept for
+//   waits (a day, on a source a wait may take events from: event-waits.ts
+//   `keepSourceEvent`), checked in the statement that keeps it, before any
+//   trigger starts; else it is a new event of its type.
 // - The secret rotated, revoked or the source deleted mid-delivery. Each
 //   start's admission requires the source to be live with the secret
 //   generation the delivery was checked with, unrevoked (`also`, read in
@@ -119,9 +123,9 @@ import {
 //   revoked; its signing headers missing, malformed or stale; its
 //   signature wrong; its secret changed as it was admitted), 413 (too
 //   large), 400 (signed, but not an event), 409 (its `webhook-id` came
-//   before with another event) or 503 (told to try again). Neither kept
-//   nor counted: a request to a URL no live source has, and one that
-//   isn't a POST. Of a delivery that is only counted, no body, header,
+//   before with another event, still kept for waits) or 503 (told to try
+//   again). Neither kept nor counted: a request to a URL no live source
+//   has, and one that isn't a POST. Of a delivery that is only counted, no body, header,
 //   signature or sender's address is kept anywhere. Beyond that its data
 //   becomes the input of the runs it starts, kept and erased as any run's
 //   is, and the audit log names a delivery only by the hash of its
@@ -362,14 +366,15 @@ export const startSourceTriggers = async (
 const retryAfterSeconds = 60;
 
 /**
- * The answer to signed delivery `event` whose triggers came to `outcomes`
- * and waits to `routed`: told to sign again when the secret changed under
- * it (no trigger started, as each needed the same secret), to try again
- * later when any trigger may start later or a waiting run take it later,
- * accepted otherwise, and then kept for the source's admins to see, after
- * the answer (source-deliveries.ts). A trigger or a run refusing it
- * for good is audited, and the event still accepted: the sender's retry
- * wouldn't change that, and others may have taken it.
+ * The answer to signed delivery `event` whose triggers and waits came to
+ * `outcomes`: told to sign again when the secret changed under it (a
+ * trigger admitted before it changed may have started, and the retry
+ * signed anew is that same start), to try again later when any trigger
+ * may start later or a waiting run take it later, accepted otherwise,
+ * and then kept for the source's admins to see, after the answer
+ * (source-deliveries.ts). A trigger or a run refusing it for good is
+ * audited, and the event still accepted: the sender's retry wouldn't
+ * change that, and others may have taken it.
  */
 const answerOf = (
   to: Answering,
@@ -404,7 +409,8 @@ const answerOf = (
  * Answers a POST to a source's URL (see the header): 202 once the event
  * was taken (the same `webhook-id` again too), 401 unsigned or for no
  * live source there, alike, 413 or 400 for a body that isn't an event
- * within the limit, 503 to try again later.
+ * within the limit, 409 for a `webhook-id` kept with another event,
+ * starting nothing, 503 to try again later.
  */
 export const sourceEventResponse = async (
   request: Request,
@@ -457,14 +463,20 @@ export const sourceEventResponse = async (
   const same = await sha256Hex(`webhook:${source.id}:${signed.id}`);
   const taken: SourceEvent = { source: source.id, same, ...event };
   const also = stillSignedSql(source.id, source.generation);
+  // Kept for waits first: a `webhook-id` kept with another event is
+  // refused before any trigger starts.
+  const keeping = await keepSourceEvent(env, taken, also);
+  if (keeping === "conflict") {
+    return refusal(to, source.id, "conflict", 409, "webhook.delivery_conflict");
+  }
+  if (keeping === "stale") {
+    return answerOf(to, taken, ["stale"]);
+  }
   const outcomes = await startSourceTriggers(env, taken, also);
   if (outcomes.includes("stale")) {
     return answerOf(to, taken, outcomes);
   }
-  const routed = await routeSourceEvent(env, taken, also);
-  if (routed === "conflict") {
-    return refusal(to, source.id, "conflict", 409, "webhook.delivery_conflict");
-  }
+  const routed = await handSourceEvent(env, keeping);
   return answerOf(
     to,
     taken,

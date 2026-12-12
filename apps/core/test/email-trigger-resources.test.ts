@@ -26,6 +26,10 @@ import { z } from "zod";
 import worker from "../src/index.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
+import {
+  deleteExpiredEmail,
+  stagedAttachmentKey,
+} from "../src/workflows/kept-email.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
 import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
@@ -1168,6 +1172,19 @@ describe(
   }
 );
 
+/**
+ * An attachment staged at `at` (workflows/kept-email.ts) that its start
+ * never deleted: its key.
+ */
+const stagedAt = async (at: Date): Promise<string> => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(at);
+  const key = stagedAttachmentKey(crypto.randomUUID(), unique(), 0);
+  vi.useRealTimers();
+  await env.FILES.put(key, "%PDF-");
+  return key;
+};
+
 describe(
   "attachments of mail to independent workflows' email triggers",
   { timeout: 120_000 },
@@ -1238,6 +1255,23 @@ describe(
         ],
         left: [],
       });
+    });
+
+    it("left staged by a start that never deleted them, go once a day has passed since their day", async () => {
+      const now = new Date();
+      const twoDaysAgo = await stagedAt(
+        new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000)
+      );
+      const today = await stagedAt(now);
+
+      await deleteExpiredEmail(env, now);
+
+      const kept = await env.FILES.head(today);
+
+      expect({
+        twoDaysAgo: await env.FILES.head(twoDaysAgo),
+        today: kept?.key,
+      }).toStrictEqual({ twoDaysAgo: null, today });
     });
 
     it("are files only when a run file may be one, by its bytes and never its label: not an unknown type, a lying label, text that isn't UTF-8 or an inline one", async () => {
