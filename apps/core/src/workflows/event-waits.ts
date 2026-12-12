@@ -9,6 +9,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { EventIngressKind } from "@grasp-os/shared/workflow-resources";
 import type { ConnectorEvent } from "@grasp-os/shared/workflows";
+import { isMatchKey } from "@grasp-os/workflow-schema/format";
+import type { MatchKey } from "@grasp-os/workflow-schema/format";
 import { and, asc, eq, gt, lte, ne, not, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -40,8 +42,7 @@ import { insertWhere, value } from "../db/insert-where.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
-import { isMatchKey, matchHashOf } from "./event-matches.ts";
-import type { MatchKey } from "./event-matches.ts";
+import { matchHashOf } from "./event-matches.ts";
 import {
   connectionInUseSql,
   connectionPrefix,

@@ -72,11 +72,11 @@ export {
   schemaFromDescriptor,
 } from "../common/descriptor-text.ts";
 // A descriptor's compact form, as a workflow's JSON and an App's definition
-// hold it: its one reader and writer, and its JSON Schema for editors.
+// hold it: its one reader and writer, and its shape as a Zod schema.
 export {
   compactDescriptor,
   CompactDescriptorError,
-  compactDescriptorSchema,
+  compactDescriptorZod,
   descriptorFromCompact,
 } from "./value-compact.ts";
 export type { CompactDescriptor } from "./value-compact.ts";

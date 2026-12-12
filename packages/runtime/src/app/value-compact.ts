@@ -1,4 +1,5 @@
 import { canonicalText, isPlainObject } from "@grasp-os/shared/json";
+import { z } from "zod";
 
 import { seal } from "../common/descriptor-seal.ts";
 import {
@@ -10,6 +11,7 @@ import {
 import type {
   JsonValue,
   SemanticKind,
+  ValueDefinitionCode,
   ValueDescriptor,
 } from "../common/value-descriptor.ts";
 
@@ -27,8 +29,8 @@ import type {
 // into the full descriptor every check runs on, sealed exactly as `v`
 // seals one, and `compactDescriptor` writes a full descriptor back. Where
 // the text is kept (a file, a database row) is its holder's business.
-// `compactDescriptorSchema` is its JSON Schema, for editors and for the
-// JSON Schema of a format that holds it (grasp-workflow/2's `$schema`).
+// `compactDescriptorZod` is its shape as a Zod schema, for a format that
+// holds it (grasp-workflow/2).
 
 /** A descriptor's compact form (see the header). */
 export type CompactDescriptor = CompactModifiers & CompactKind;
@@ -450,99 +452,142 @@ const expand = (
 export const descriptorFromCompact = (input: unknown): ValueDescriptor =>
   expand(input, [], { nodes: 0 });
 
-// The JSON Schema (draft 2020-12) of the compact form, as `$defs` a schema
-// that holds descriptors takes in: `descriptor` refers to itself as
-// `#/$defs/descriptor`. It describes the form for editors; whether a
+// The compact form as a Zod schema, for a format that holds descriptors
+// (grasp-workflow/2): each kind with its own keys, of their types. Whether a
 // descriptor holds (its bounds, its default) is `descriptorFromCompact`'s
-// to decide.
+// to decide. A rule of its own refuses with the code
+// `descriptorFromCompact` throws for it, as its issue's `params.code`.
 
-const ref = { $ref: "#/$defs/descriptor" } as const;
-const flag = { const: true } as const;
-const count = { type: "integer", minimum: 0 } as const;
+/** Why the compact form's own rules refuse, as `params` of the issue. */
+const refusal = (message: string) => ({
+  message,
+  params: {
+    code: "definition.invalid_descriptor" satisfies ValueDefinitionCode,
+  },
+});
 
-/** What each kind adds, as JSON Schema properties. */
-const kindProperties: Readonly<Record<string, Record<string, unknown>>> = {
-  string: {
-    trim: flag,
-    email: flag,
-    datetime: flag,
-    date: flag,
-    url: flag,
-    segment: flag,
-    min: count,
-    max: count,
-  },
-  number: { integer: flag, min: { type: "number" }, max: { type: "number" } },
-  literal: { value: { type: ["null", "boolean", "number", "string"] } },
-  enum: {
-    values: {
-      type: "array",
-      minItems: 1,
-      uniqueItems: true,
-      items: {
-        type: "string",
-        minLength: 1,
-        maxLength: valueLimits.nameLength,
-      },
-    },
-  },
-  id: {
-    tableName: { type: "string", pattern: "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
-    onDelete: { const: "cascade" },
-  },
-  object: {
-    fields: {
-      type: "object",
-      propertyNames: { minLength: 1, maxLength: valueLimits.fieldNameLength },
-      additionalProperties: ref,
-    },
-  },
-  array: { item: ref, min: count, max: count },
-  union: {
-    members: {
-      type: "array",
-      minItems: 1,
-      maxItems: valueLimits.unionMembers,
-      items: ref,
-    },
-  },
-  record: { value: ref },
+const flag = z.literal(true).optional();
+const count = z.int().min(0).optional();
+
+/** What every kind may add: `v`'s `.nullable()`, `.optional()` and `.default()`. */
+const modifiers = {
+  nullable: flag,
+  optional: flag,
+  default: z.json().optional(),
 };
 
-/** The keys each kind must have. */
-const kindRequired: Readonly<Record<string, readonly string[]>> = {
-  literal: ["value"],
-  enum: ["values"],
-  id: ["tableName"],
-  object: ["fields"],
-  array: ["item"],
-  union: ["members"],
-  record: ["value"],
-};
+/** A kind of `v`'s, with what it adds to every kind's modifiers. */
+const compactKind = <
+  const Kind extends z.ZodType,
+  const Shape extends z.ZodRawShape,
+>(
+  kind: Kind,
+  shape: Shape
+) => z.strictObject({ kind, ...modifiers, ...shape });
 
-/** The compact form's JSON Schema, as `$defs` entries (see above). */
-export const compactDescriptorSchema = {
-  descriptor: {
+/** The compact form's Zod schema (see above). */
+export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
+  .lazy(() =>
+    z.discriminatedUnion("kind", [
+      compactKind(z.literal("string"), {
+        trim: flag,
+        email: flag,
+        datetime: flag,
+        date: flag,
+        url: flag,
+        segment: flag,
+        min: count,
+        max: count,
+      }),
+      compactKind(z.literal("number"), {
+        integer: flag,
+        min: z.number().optional(),
+        max: z.number().optional(),
+      }),
+      compactKind(
+        z.enum([
+          "boolean",
+          "null",
+          "json",
+          "duration",
+          "file",
+          "model",
+          "money",
+          "person",
+          "schedule",
+          "template",
+          "timestamp",
+        ] satisfies (SemanticKind | "boolean" | "null" | "json")[]),
+        {}
+      ),
+      compactKind(z.literal("literal"), {
+        value: z.union([z.null(), z.boolean(), z.number(), z.string()]),
+      }),
+      compactKind(z.literal("enum"), {
+        values: z
+          .array(z.string().min(1).max(valueLimits.nameLength))
+          .min(1)
+          .refine(
+            (values) => new Set(values).size === values.length,
+            refusal("An enum names each value once.")
+          ),
+      }),
+      compactKind(z.literal("id"), {
+        tableName: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
+        onDelete: z.literal("cascade").optional(),
+      }),
+      compactKind(z.literal("object"), {
+        // Reject unsafe keys before `z.record` strips any own `__proto__` key.
+        fields: z
+          .unknown()
+          .superRefine((input, context) => {
+            if (!isPlainObject(input)) {
+              return;
+            }
+            for (const key of unsafeKeys) {
+              if (Object.hasOwn(input, key)) {
+                context.addIssue({
+                  code: "custom",
+                  path: [key],
+                  message:
+                    "A field is never named `__proto__`, `constructor` or `prototype`.",
+                  params: {
+                    code: "definition.invalid_key" satisfies ValueDefinitionCode,
+                  },
+                });
+              }
+            }
+          })
+          .pipe(
+            z.record(
+              z.string().min(1).max(valueLimits.fieldNameLength),
+              compactDescriptorZod
+            )
+          ),
+      }),
+      compactKind(z.literal("array"), {
+        item: compactDescriptorZod,
+        min: count,
+        max: count,
+      }),
+      compactKind(z.literal("union"), {
+        members: z
+          .array(compactDescriptorZod)
+          .min(1)
+          .max(valueLimits.unionMembers),
+      }),
+      compactKind(z.literal("record"), { value: compactDescriptorZod }),
+    ])
+  )
+  .refine(
+    (descriptor) =>
+      !(
+        Object.hasOwn(descriptor, "optional") &&
+        Object.hasOwn(descriptor, "default")
+      ),
+    refusal("A value is `optional` or has a `default`, never both.")
+  )
+  .meta({
     description:
       'A value\'s schema, as `v` declares it: `{ "kind": "string", "max": 200 }` is `v.string().max(200)`. Add `"nullable": true`, `"optional": true` or `"default": <value>` as `.nullable()`, `.optional()` and `.default(value)`; leave out whatever is false.',
-    type: "object",
-    required: ["kind"],
-    properties: { kind: { enum: Object.keys(kindKeys) } },
-    not: { required: ["optional", "default"] },
-    allOf: Object.keys(kindKeys).map((kind) => ({
-      if: { properties: { kind: { const: kind } }, required: ["kind"] },
-      // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema's if/then
-      then: {
-        properties: {
-          kind: true,
-          nullable: flag,
-          optional: flag,
-          default: true,
-          ...kindProperties[kind],
-        },
-        required: kindRequired[kind] ?? [],
-        additionalProperties: false,
-      },
-    })),
-  },
-} as const;
+  });

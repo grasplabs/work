@@ -1482,12 +1482,17 @@ describe(
       }).toStrictEqual({ kept: [], audited: [1] });
     });
 
-    it("fails a wait whose match is no text, number or boolean, and refuses one its build didn't seal", async () => {
+    it("fails a wait whose match is no text, number or boolean, or longer than its bound as JSON, and refuses one its build didn't seal", async () => {
       const paying = await paymentWorkflow();
       const runId = await waitingRun(paying, "INV-1");
       const notScalar = await ranAs(
         runId,
         waiting("{ invoice: input.invoice }")
+      );
+      // 511 characters of text, 513 as JSON: past the 512 of its bound.
+      const tooLong = await ranAs(
+        await waitingRun(paying, "INV-3"),
+        waiting('"x".repeat(511)')
       );
       const otherRun = await waitingRun(paying, "INV-2");
       // The enter step records a value the sealed expression's slot takes,
@@ -1500,8 +1505,9 @@ describe(
         )
       );
 
-      expect({ notScalar, unsealed }).toStrictEqual({
+      expect({ notScalar, tooLong, unsealed }).toStrictEqual({
         notScalar: { ended: "workflow.call_invalid", tampered: [] },
+        tooLong: { ended: "workflow.call_invalid", tampered: [] },
         unsealed: { ended: "workflow.invalid", tampered: ["workflow.invalid"] },
       });
     });

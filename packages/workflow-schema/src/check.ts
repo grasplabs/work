@@ -1,5 +1,3 @@
-import { Validator } from "@cfworker/json-schema";
-import type { OutputUnit } from "@cfworker/json-schema";
 import type { ValueDescriptor, ValueSchema } from "@grasp-os/runtime/app";
 import { checkExpression } from "@grasp-os/runtime/check";
 import type {
@@ -13,23 +11,21 @@ import {
   descriptorFromCompact,
   schemaFromDescriptor,
 } from "@grasp-os/runtime/host";
-import { pointerTokens } from "@grasp-os/shared/json";
+import { isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { lazy } from "@grasp-os/shared/lazy";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { passedBound, plainDataBounds } from "@grasp-os/shared/value-bounds";
 import { durationMs } from "@grasp-os/shared/workflow-durations";
 import { maxCandidateFixtures } from "@grasp-os/shared/workflow-resources";
+import type { z } from "zod";
 
 import {
   aiAlias,
   aliasedPermissions,
   bindingsOf,
-  brainActions,
   brainDefaultAlias,
   eachStep,
   expressionRoots,
-  filesActions,
   formatLimits,
   inboxRoot,
   isSensitive,
@@ -38,7 +34,6 @@ import {
   pointerJoin,
   resultStepTypes,
   guardNamesOf,
-  stateStepTypes,
 } from "./format.ts";
 import type {
   Binding,
@@ -49,11 +44,13 @@ import type {
   Value,
   WorkflowDocument,
 } from "./format.ts";
-import { stepTypes, workflowSchema } from "./schema.ts";
+import { workflowSchema } from "./schema.ts";
+import type { Rule } from "./schema.ts";
 
 // Checking a workflow in grasp-workflow/2: first its depth, without
-// recursion, then against its JSON Schema with a standard validator
-// (@cfworker/json-schema), then for what no schema says, and nothing more:
+// recursion, then against its Zod schema (schema.ts), each refusal a
+// problem with the code and remedy its rule declares, then for what no
+// schema says, and nothing more:
 //
 // - step IDs unique in the workflow, each step's engine names its own;
 // - every expression checked where it stands (`@grasp-os/runtime/check`): it reads
@@ -202,9 +199,6 @@ export type CheckResult =
 /** Most problems reported: the rest are the same kind of news. */
 const maxProblems = 50;
 
-// Made on first use: it walks the whole schema.
-const validator = lazy(() => new Validator(workflowSchema, "2020-12", false));
-
 const join = (pointer: string, ...parts: (string | number)[]): string => {
   let joined = pointer;
   for (const part of parts) {
@@ -212,29 +206,6 @@ const join = (pointer: string, ...parts: (string | number)[]): string => {
   }
   return joined;
 };
-
-/** The validator's instance location (`#/steps/0`) as a JSON Pointer. */
-const pointerOf = (location: string): string =>
-  location.startsWith("#") ? location.slice(1) : location;
-
-/** The last token of `pointer`, unescaped (RFC 6901). */
-const lastOf = (pointer: string): string => pointerTokens(pointer).at(-1) ?? "";
-
-/** The pointer of what holds `pointer`. */
-const parentOf = (pointer: string): string =>
-  pointer.slice(0, pointer.lastIndexOf("/"));
-
-/**
- * An event wait's `events` or `eventType` (or one of its types), as a
- * step in any list of steps has it: never a property of that name
- * elsewhere, such as a call's args.
- */
-const eventFilterAt =
-  /^\/steps\/\d+(?:\/(?:then|else|try|do|catch\/do)\/\d+)*\/(?<part>events|eventType)(?:\/\d+)?$/u;
-
-/** Which part of an event wait's filter `pointer` is, if it is one. */
-const eventFilterPart = (pointer: string): string | undefined =>
-  eventFilterAt.exec(pointer)?.groups?.part;
 
 const isExpression = (value: unknown): value is { $expr: string } =>
   typeof value === "object" &&
@@ -244,324 +215,164 @@ const isExpression = (value: unknown): value is { $expr: string } =>
 
 const sensitivePattern = /^\s*params\.(?<name>[a-z][A-Za-z0-9]*)\s*$/u;
 
-// The validator's errors that only say a subschema had errors: the ones
-// that hold them say what is wrong.
-const branchKeywords = new Set([
-  "$ref",
-  "properties",
-  "items",
-  "allOf",
-  "anyOf",
-  "if",
-  "then",
-  "else",
-  "additionalProperties",
-  "propertyNames",
-]);
+/** A schema issue, as Zod reports one, with the value it is about. */
+type Issue = z.core.$ZodIssue;
 
-/** A schema error the validator reported, where it is. */
-type SchemaError = OutputUnit & {
-  readonly pointer: string;
-  /** Whether it is about a `call` step. */
-  readonly calls?: boolean;
-};
-
-/** The `type` of the value at `pointer` of `json`, if it has a string one. */
-const stepTypeAt = (json: unknown, pointer: string): string | undefined => {
-  let value = json;
-  for (const key of pointerTokens(pointer)) {
-    value =
-      typeof value === "object" && value !== null && Object.hasOwn(value, key)
-        ? Reflect.get(value, key)
-        : undefined;
-  }
-  return typeof value === "object" &&
-    value !== null &&
-    "type" in value &&
-    typeof value.type === "string"
-    ? value.type
-    : undefined;
-};
-
-/** An `anyOf` branch, as its errors' keyword locations start. */
-const anyOfBranch =
-  /^(?<branch>.*\/anyOf\/\d+)(?:\/\$ref)*\/(?:type|required|not)$/u;
+/** Whether `params`, a refusal's, is the rule it refused by (schema.ts). */
+const isRule = (params: unknown): params is Rule =>
+  typeof params === "object" &&
+  params !== null &&
+  "code" in params &&
+  "remedy" in params &&
+  typeof params.remedy === "string";
 
 /**
- * The errors of `errors` that say what is wrong. Of an `anyOf` (a value:
- * an expression, a scalar, a list or an object), only the branches of the
- * value's own kind: a branch whose type, required key or `not` the value
- * fails at the `anyOf`'s own place isn't the one meant. And a property
- * named unknown (`false`) only where nothing else is wrong with it or
- * with what holds it: the validator names so a property whose own schema
- * failed, and every member of an object a branch not meant refused.
+ * Why a descriptor was refused, by the code `descriptorFromCompact` (or the
+ * compact form's schema, `compactDescriptorZod`) refused it with.
  */
-const meantErrors = (errors: readonly OutputUnit[]): SchemaError[] => {
-  const leaves = errors
-    .filter(({ keyword }) => !branchKeywords.has(keyword))
-    .map((each) => ({ ...each, pointer: pointerOf(each.instanceLocation) }));
-  const unmeant = leaves.flatMap(({ keywordLocation, pointer }) => {
-    const branch = anyOfBranch.exec(keywordLocation)?.groups?.branch;
-    return branch === undefined ? [] : [{ branch, pointer }];
-  });
-  const meant = leaves.filter(
-    ({ keywordLocation, pointer }) =>
-      !unmeant.some(
-        (each) =>
-          keywordLocation.startsWith(`${each.branch}/`) &&
-          (pointer === each.pointer || pointer.startsWith(`${each.pointer}/`))
-      )
+const schemaProblemOf = (
+  code: unknown
+): { code: SchemaProblemCode; remedy: string } => {
+  if (
+    code === "definition.invalid_default" ||
+    code === "definition.default_with_optional"
+  ) {
+    return {
+      code: "schema.invalid_default",
+      remedy: "Give a default the schema itself accepts.",
+    };
+  }
+  if (code === "definition.too_large") {
+    return {
+      code: "schema.too_large",
+      remedy: "Nest it less deep, or declare less: split it up.",
+    };
+  }
+  return {
+    code: "schema.invalid",
+    remedy:
+      'Write it as `v` declares it, e.g. `{ "kind": "string", "max": 200 }` for `v.string().max(200)`.',
+  };
+};
+
+/** A Zod issue's path as a JSON Pointer. */
+const pointerOf = (path: readonly PropertyKey[]): string =>
+  join("", ...path.map(String));
+
+/** What a bound's remedy says, by what is bounded and which way. */
+const boundRemedy = ({ code, origin }: Issue & { origin?: string }): string => {
+  if (origin === "string") {
+    return code === "too_big"
+      ? "Shorten it to the length the message gives."
+      : "Give it some text.";
+  }
+  if (origin === "array") {
+    return code === "too_big"
+      ? "Keep it to the number of items the message gives."
+      : "Give at least the number of items the message gives.";
+  }
+  return "Give a number in the range the message gives.";
+};
+
+/**
+ * Whether `issues`, a union member's, refuse the value's own type at its
+ * place: the member is for values of another type, so not the one meant.
+ */
+const refusesType = (issues: readonly Issue[]): boolean =>
+  issues.some(
+    (issue) =>
+      issue.path.length === 0 &&
+      (issue.code === "invalid_type" ||
+        (issue.code === "invalid_union" && issue.errors.every(refusesType)))
   );
-  const kept = meant.length > 0 ? meant : leaves;
-  const said = kept.filter(({ keyword }) => keyword !== "false");
-  return kept.filter(
-    ({ keyword, pointer }) =>
-      keyword !== "false" ||
-      !(
-        kept.some((other) => other.pointer.startsWith(`${pointer}/`)) ||
-        said.some(
-          (other) =>
-            other.pointer === pointer || other.pointer === parentOf(pointer)
+
+/**
+ * The problems `issue`, under `at`, says: a rule's by its code and remedy
+ * (schema.ts, `Rule`), a descriptor's by its own code, and Zod's own by
+ * what they are. Of a union (a value: an expression, a scalar, a list or
+ * an object), those of the member of the value's own type.
+ */
+const problemsOf = (issue: Issue, at: readonly PropertyKey[]): Problem[] => {
+  const path = [...at, ...issue.path];
+  const said = (
+    code: ProblemCode,
+    remedy: string,
+    message = issue.message,
+    pointer = pointerOf(path)
+  ): Problem[] => [{ code, pointer, message, remedy }];
+  // What holds a value that isn't there names it as missing.
+  const missing = (): Problem[] => {
+    const key = String(path.at(-1));
+    return said(
+      "workflow.missing_property",
+      `Add \`${key}\`.`,
+      `\`${key}\` is missing.`,
+      pointerOf(path.slice(0, -1))
+    );
+  };
+  const wrongType = (): Problem[] =>
+    said("workflow.wrong_type", "Give a value of the type the message names.");
+  if (issue.code === "custom") {
+    if (isRule(issue.params)) {
+      return said(issue.params.code, issue.params.remedy);
+    }
+    const { code, remedy } = schemaProblemOf(issue.params?.code);
+    return said(code, remedy);
+  }
+  const isMissing =
+    issue.input === undefined && typeof path.at(-1) === "string";
+  if (issue.code === "invalid_type") {
+    return isMissing ? missing() : wrongType();
+  }
+  if (issue.code === "unrecognized_keys") {
+    return issue.keys.flatMap((key) =>
+      said(
+        "workflow.unknown_property",
+        "Remove it, or name it as the format does.",
+        `\`${key}\` isn't a property here.`,
+        pointerOf([...path, key])
+      )
+    );
+  }
+  if (issue.code === "too_big" || issue.code === "too_small") {
+    return said("workflow.out_of_bounds", boundRemedy(issue));
+  }
+  if (issue.code === "invalid_value") {
+    return said(
+      "workflow.not_allowed",
+      "Use one of the values the format allows here."
+    );
+  }
+  if (issue.code === "invalid_key") {
+    return issue.issues.flatMap((inner) => problemsOf(inner, path));
+  }
+  if (issue.code === "invalid_union" && issue.discriminator !== undefined) {
+    // A descriptor's `kind`, which tells its kinds apart: none, or none of
+    // them.
+    return isPlainObject(issue.input) &&
+      Object.hasOwn(issue.input, issue.discriminator)
+      ? said(
+          "workflow.not_allowed",
+          "Use one of the values the format allows here."
         )
-      )
-  );
-};
-
-const durationProperties = new Set(["for", "timeout", "delay"]);
-
-/** The properties of a step that name a permission by its alias. */
-const aliasProperties = new Set(["connection", "app", "decision"]);
-
-/** What a bound error's remedy says, by the keyword it failed. */
-const boundRemedies: Readonly<Record<string, string>> = {
-  maxLength: "Shorten it to the length the message gives.",
-  minLength: "Give it some text.",
-  maxItems: "Keep it to the number of items the message gives.",
-  minItems: "Give at least the number of items the message gives.",
-  maxProperties: "Keep it to the number of entries the message gives.",
-  minimum: "Give a number in the range the message gives.",
-  maximum: "Give a number in the range the message gives.",
-};
-
-/** A pattern or `not` error's problem, by what it is about. */
-const patternProblem = ({
-  keyword,
-  pointer,
-}: SchemaError): Omit<Problem, "pointer"> | undefined => {
-  const last = lastOf(pointer);
-  const parent = parentOf(pointer);
-  if (last === "id") {
-    return keyword === "not"
-      ? {
-          code: "workflow.reserved_id",
-          message:
-            "A step can't take this ID: it is a JavaScript reserved word, or a name the workflow's code reads already (`args`, `params`, `run`, `state`, `inbox`, `error`, `item`, `output`, `ctx`).",
-          remedy: "Choose another ID, e.g. `sendInvoice`.",
-        }
-      : {
-          code: "workflow.invalid_id",
-          message: "Not a step ID.",
-          remedy:
-            "Write an identifier of letters and digits, starting with a lower-case letter, e.g. `sendInvoice`.",
-        };
+      : missing();
   }
-  if (last === "contract") {
-    return {
-      code: "workflow.invalid_contract",
-      message: "Not a contract of the catalog.",
-      remedy:
-        "Name a contract of the catalog, e.g. `grasp/approval`; never `local:`.",
-    };
+  if (issue.code === "invalid_union") {
+    if (isMissing) {
+      return missing();
+    }
+    const meant = issue.errors.filter((member) => !refusesType(member));
+    return meant.length === 1
+      ? (meant[0] ?? []).flatMap((inner) => problemsOf(inner, path))
+      : wrongType();
   }
-  if (parent.endsWith("/state")) {
-    return {
-      code: "workflow.invalid_state_key",
-      message: "Not a key of the workflow's state.",
-      remedy:
-        "Start with a letter, then letters, digits and `_` only, e.g. `lastSeen`; never `constructor` or `prototype`.",
-    };
-  }
-  if (parent === "/params") {
-    return {
-      code: "workflow.invalid_name",
-      message: "Not a parameter's name.",
-      remedy:
-        "Start with a lower-case letter, then letters and digits only, e.g. `apiKey`.",
-    };
-  }
-  if (
-    last === "function" ||
-    /^\/permissions\/apps\/[^/]+\/functions(?:\/[^/]+)?$/u.test(pointer)
-  ) {
-    return {
-      code: "workflow.invalid_name",
-      message: "Not an App function's ID and path.",
-      remedy:
-        'Name the function by the ID its App\'s definition gives it, with its path as the App names it, e.g. `{ "fn_1": "notes.create" }`.',
-    };
-  }
-  const filterPart = eventFilterPart(pointer);
-  if (
-    parent.startsWith("/permissions/") ||
-    aliasProperties.has(last) ||
-    filterPart === "events"
-  ) {
-    return {
-      code: "workflow.invalid_alias",
-      message: "Not a permission's alias.",
-      remedy: "Start with a letter, then letters, digits and `_` only.",
-    };
-  }
-  if (last === "action") {
-    return {
-      code: "workflow.invalid_name",
-      message: "Not a connection's action.",
-      remedy:
-        "Name the action as its connection does: dotted names of letters, digits, `_` and `-`, e.g. `mail.send`.",
-    };
-  }
-  if (last === "code") {
-    return {
-      code: "workflow.invalid_name",
-      message: "Not an error code.",
-      remedy:
-        "Write two or more dotted lower-case segments, e.g. `invoice.rejected`.",
-    };
-  }
-  if (filterPart === "eventType") {
-    return {
-      code: "workflow.invalid_event_type",
-      message: "Not an event type.",
-      remedy:
-        "Name a type the permission's contract admits, on one line, with no space before or after it, e.g. `invoice.approved`.",
-    };
-  }
-  if (durationProperties.has(last)) {
-    return {
-      code: "workflow.invalid_duration",
-      message: "Not a duration.",
-      remedy:
-        "Write a whole count and a unit (second, minute, hour, day or week), e.g. `30 minutes`.",
-    };
-  }
-  return undefined;
-};
-
-/** A problem of the document's own properties: unknown, missing, its kind. */
-const propertyProblem = (
-  error: SchemaError
-): Omit<Problem, "pointer"> | undefined => {
-  const { keyword, pointer } = error;
-  const name = lastOf(pointer);
-  if (keyword === "false" && name === "state") {
-    return {
-      code: "workflow.state_not_allowed",
-      message: `Only a ${stateStepTypes.map((type) => `\`${type}\``).join(" or ")} step keeps state: no other records a result of its own to write it with.`,
-      remedy:
-        "Move `state` to the `call` or `generate` step whose result it keeps.",
-    };
-  }
-  if (keyword === "false") {
-    return {
-      code: "workflow.unknown_property",
-      message: `\`${name}\` isn't a property here.`,
-      remedy: "Remove it, or name it as the format does.",
-    };
-  }
-  if (keyword === "required") {
-    const missing = /"(?<key>[^"]*)"/u.exec(error.error)?.groups?.key ?? "";
-    return {
-      code: "workflow.missing_property",
-      message: `\`${missing}\` is missing.`,
-      remedy: `Add \`${missing}\`.`,
-    };
-  }
-  if (keyword === "const" && pointer === "/$schema") {
-    return {
-      code: "workflow.version",
-      message: "Not a grasp-workflow/2 document.",
-      remedy: `Set \`$schema\` to "${String(workflowSchema.$id)}".`,
-    };
-  }
-  if (keyword === "enum" && name === "type" && pointer.startsWith("/steps/")) {
-    return {
-      code: "workflow.unknown_step_type",
-      message: "Not a kind of step.",
-      remedy: `Use one of: ${stepTypes.join(", ")}.`,
-    };
-  }
-  if (keyword === "pattern" || keyword === "not") {
-    return patternProblem(error);
-  }
-  return undefined;
-};
-
-/** The problem a schema error is, with a code and a remedy. */
-const schemaProblem = (error: SchemaError): Problem => {
-  const { keyword, pointer } = error;
-  const as = (problem: Omit<Problem, "pointer">): Problem => ({
-    pointer,
-    ...problem,
-  });
-  const named = propertyProblem(error);
-  if (named !== undefined) {
-    return as(named);
-  }
-  if (keyword === "oneOf" && error.calls === true) {
-    return as({
-      code: "workflow.call_kind",
-      message:
-        "A call calls one member: a connection's action, an action on the run's files, an action on the Brain, or an App's function.",
-      remedy: `Give it \`connection\` and \`action\` (with \`into\` or \`from\` if it keeps or attaches files), \`files\` and one of read, write, list and delete, \`brain\` and one of ${brainActions.join(", ")}, or \`app\` and \`function\`.`,
-    });
-  }
-  if (keyword === "oneOf") {
-    return as({
-      code: "workflow.wait_kind",
-      message: "A wait waits for a time span or until a deadline.",
-      remedy:
-        "Give it one of `for` and `until`; to wait for an event, write a `waitForEvent` step.",
-    });
-  }
-  if (keyword === "uniqueItems" && eventFilterPart(pointer) === "eventType") {
-    return as({
-      code: "workflow.duplicate",
-      message: "It names the same type twice.",
-      remedy: "Name each type once.",
-    });
-  }
-  if (keyword === "type") {
-    return as({
-      code: "workflow.wrong_type",
-      message: error.error,
-      remedy: "Give a value of the type the message names.",
-    });
-  }
-  const bound = boundRemedies[keyword];
-  if (bound !== undefined) {
-    return as({
-      code: "workflow.out_of_bounds",
-      message: error.error,
-      remedy: bound,
-    });
-  }
-  if (keyword === "enum" || keyword === "const" || keyword === "not") {
-    return as({
-      code: "workflow.not_allowed",
-      message: error.error,
-      remedy: "Use one of the values the format allows here.",
-    });
-  }
-  return as({
-    code: "workflow.invalid",
-    message: error.error,
-    remedy: "Write it as the format's schema describes it.",
-  });
+  return said("workflow.invalid", "Write it as the format describes it.");
 };
 
 /**
  * What is wrong with `json`'s shape: too deep or too large to be applied
- * a schema to (the validator recurses), or what its schema refuses.
+ * a schema to (Zod recurses), or what its schema refuses, the first
+ * problem at each place.
  */
 const shapeProblems = (json: unknown): Problem[] => {
   const passed = passedBound([json], {
@@ -589,21 +400,13 @@ const shapeProblems = (json: unknown): Problem[] => {
       },
     ];
   }
-  const validated = validator().validate(json);
-  if (validated.valid) {
-    return [];
-  }
+  const parsed = workflowSchema.safeParse(json, { reportInput: true });
   const problems = new Map<string, Problem>();
-  for (const error of meantErrors(validated.errors)) {
-    if (!problems.has(error.pointer)) {
-      problems.set(
-        error.pointer,
-        schemaProblem({
-          ...error,
-          // Which step's `oneOf` it is, by the step's own type.
-          calls: stepTypeAt(json, error.pointer) === "call",
-        })
-      );
+  for (const problem of (parsed.error?.issues ?? []).flatMap((issue) =>
+    problemsOf(issue, [])
+  )) {
+    if (!problems.has(problem.pointer)) {
+      problems.set(problem.pointer, problem);
     }
   }
   return [...problems.values()];
@@ -977,32 +780,6 @@ const noArgs: Descriptor = { kind: "object", fields: {} };
 /** What a workflow that declares no `returns` ends with: null. */
 const noReturns: Descriptor = { kind: "null" };
 
-/** Why a descriptor was refused, as `descriptorFromCompact` said it. */
-const schemaProblemOf = (
-  error: CompactDescriptorError
-): { code: SchemaProblemCode; remedy: string } => {
-  if (
-    error.code === "definition.invalid_default" ||
-    error.code === "definition.default_with_optional"
-  ) {
-    return {
-      code: "schema.invalid_default",
-      remedy: "Give a default the schema itself accepts.",
-    };
-  }
-  if (error.code === "definition.too_large") {
-    return {
-      code: "schema.too_large",
-      remedy: "Nest it less deep, or declare less: split it up.",
-    };
-  }
-  return {
-    code: "schema.invalid",
-    remedy:
-      'Write it as `v` declares it, e.g. `{ "kind": "string", "max": 200 }` for `v.string().max(200)`.',
-  };
-};
-
 /** `descriptor` at `pointer` as the SDK's schema, or its problem reported. */
 const compiledSchema = (
   walk: Walk,
@@ -1017,7 +794,7 @@ const compiledSchema = (
     if (!(error instanceof CompactDescriptorError)) {
       throw error;
     }
-    const { code, remedy } = schemaProblemOf(error);
+    const { code, remedy } = schemaProblemOf(error.code);
     problem(walk, join(pointer, ...error.path), code, error.message, remedy);
     return undefined;
   }
@@ -1300,26 +1077,10 @@ const checkCall = (
         permissionFor(walk, files, ["files"], "files", join(pointer, key));
       }
     }
-  } else if ("files" in step || "brain" in step) {
-    const [kind, alias, actions]: readonly [
-      "files" | "brain",
-      string,
-      readonly string[],
-    ] =
-      "files" in step
-        ? ["files", step.files, filesActions]
-        : ["brain", step.brain, brainActions];
-    permissionFor(walk, alias, [kind], kind, join(pointer, kind));
-    // Only an action of the format's fixed list: a member of `ctx.<kind>`.
-    if (!actions.includes(step.action)) {
-      problem(
-        walk,
-        join(pointer, "action"),
-        "workflow.unknown_action",
-        `A ${kind} call's action is one of ${actions.join(", ")}.`,
-        `Name one of ${actions.join(", ")}.`
-      );
-    }
+  } else if ("files" in step) {
+    permissionFor(walk, step.files, ["files"], "files", join(pointer, "files"));
+  } else if ("brain" in step) {
+    permissionFor(walk, step.brain, ["brain"], "brain", join(pointer, "brain"));
   } else if ("app" in step) {
     checkAppCall(walk, step, pointer);
   }
@@ -1679,8 +1440,9 @@ export const checkWorkflow = (json: unknown): CheckResult => {
   if (shape.length > 0) {
     return { ok: false, problems: shape.slice(0, maxProblems) };
   }
-  // SAFETY: the format's JSON Schema, which describes WorkflowDocument,
-  // accepted it whole.
+  // SAFETY: the format's schema, which WorkflowDocument is inferred from,
+  // accepted it whole, and transforms nothing. The document is kept as
+  // written rather than as the schema's copy, which orders its keys anew.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const document = json as WorkflowDocument;
   const params = document.params ?? {};
