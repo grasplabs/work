@@ -30,6 +30,7 @@ import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   cascadeJobMaxRecords,
+  schemaAnswersMax,
   stableIdPattern,
   storeMaxTables,
 } from "@grasp-os/shared/store-limits";
@@ -51,7 +52,6 @@ import {
   stagedWritesSchema,
   storeIntentSchema,
   schemaAnswerSchema,
-  schemaAnswersMax,
   storedFieldsSchema,
   tableNameSchema,
   writerRolesSchema,

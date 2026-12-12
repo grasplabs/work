@@ -7,6 +7,7 @@ export {
   definedDeclarations,
   definitionManifest,
   readDefinition,
+  tryReadDefinition,
 } from "./definition-app.ts";
 export {
   canonicalDefinition,
@@ -30,7 +31,6 @@ export type {
 export {
   applyOperation,
   tryOperation,
-  tryReadDefinition,
   withExportedFunctions,
 } from "./definition-operations.ts";
 export type { DefinitionOperation } from "./definition-operations.ts";

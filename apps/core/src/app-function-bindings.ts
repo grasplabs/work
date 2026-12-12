@@ -122,6 +122,17 @@ const servedOf = (
   return served;
 };
 
+/**
+ * The public functions `release` serves by stable ID (`servedOf`), its
+ * IDs its version's (apps.ts `releaseFunctionsOf`): what a workflow may
+ * bind and call of it.
+ */
+export const publicReleaseFunctions = async (
+  env: Env,
+  release: Pick<Release, "manifest" | "app">
+): Promise<ReadonlyMap<string, FunctionManifest>> =>
+  servedOf(release, await releaseFunctionsOf(env, release));
+
 /** What a version serves by ID, and the ID it gives each path. */
 interface Served {
   readonly byId: ReadonlyMap<string, FunctionManifest>;
@@ -261,7 +272,7 @@ export const requireAppFunction = async (
     throw functionIssue("The App has no current version, so no functions yet.");
   }
   const release = await loadRelease(env, app, currentVersion);
-  const served = servedOf(release, await releaseFunctionsOf(env, release));
+  const served = await publicReleaseFunctions(env, release);
   const fn = served.get(id);
   if (fn === undefined) {
     throw functionIssue("The App's current version gives no function this ID.");

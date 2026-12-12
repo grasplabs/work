@@ -4,7 +4,7 @@ import type { SharedRun } from "@grasp-os/shared/shared-runs";
 // Work shared by the requests of one isolate (@grasp-os/shared/shared-runs),
 // on plain workerd (scripts/workerd-shared-runs.test.ts): a check whose
 // answer is kept once it ends, as a build's or a type check's is kept in
-// the cache (pages.ts `sharedThroughCache`), its work a call to
+// the cache (builds.ts `sharedThroughCache`), its work a call to
 // `SANDBOX_HOST`, as a check on the sandbox host is. A page asks for it
 // over a WebSocket of its own (`/page`), as over its connection to core;
 // anyone else with a plain request (`/check`).

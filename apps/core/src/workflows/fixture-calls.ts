@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appTestRuns } from "../db/core/schema.ts";
-import { bindingsOf } from "../workflow-resources.ts";
+import { versionBindingsOf } from "../workflow-resources.ts";
 import { taskIdSchema } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
 import { requireModelRequest, requireShape } from "./resource-calls.ts";
@@ -83,7 +83,7 @@ const requireModelBinding = async (
   run: FixtureDecisionRun,
   alias: string
 ): Promise<void> => {
-  const versions = await bindingsOf(env, run.workflowId, [run.version]);
+  const versions = await versionBindingsOf(env, run.workflowId, [run.version]);
   const declared = versions.get(run.version) ?? [];
   const binding = declared.find((each) => each.alias === alias);
   if (binding?.kind !== "model") {

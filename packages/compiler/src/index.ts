@@ -43,7 +43,7 @@ export type {
   ExpressionTypeCheck,
   TypedExpression,
 } from "./expression-types.ts";
-export type { IndexRead } from "./index-uses.ts";
+export type { IndexRead } from "./server-reads.ts";
 export type {
   AppCodeBuild,
   CompileTarget,

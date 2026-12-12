@@ -13,7 +13,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 // copied; a release seals them into its artifacts (app-releases.ts), by
 // stream, storage to storage, so a release never rests on what is kept
 // here, and its published frame loads them from those. The clock sweeps
-// what no build put for `packageFilesKeepMs` (pages.ts `sweepBuilds`).
+// what no build put for `packageFilesKeepMs` (builds.ts `sweepBuilds`).
 
 /** Where the package builder's files are kept. */
 export const packageFilesPrefix = "package-files/";
@@ -60,7 +60,7 @@ export const packageManifestMaxAgeMs = packageFilesKeepMs / 2;
  */
 export class PackageFileGoneError extends Error {
   readonly sha256: string;
-  /** The keys of the manifests that name it, as the builds that read it read them (pages.ts `WithManifest`). */
+  /** The keys of the manifests that name it, as the builds that read it read them (builds.ts `WithManifest`). */
   readonly manifests: readonly (string | null)[];
   constructor(sha256: string, manifests: readonly (string | null)[] = []) {
     super(`Package file ${sha256} is gone, or not its bytes.`);

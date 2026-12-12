@@ -72,7 +72,7 @@ export const rpcParamNames: ParamNames = {
     "create": ["app"],
     "dataModel": ["app"],
     "define": ["app","revision","operation","preview"],
-    "definition": ["app"],
+    "exportPackage": ["app"],
     "get": ["app"],
     "list": [],
     "openLink": ["link"],

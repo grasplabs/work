@@ -16,12 +16,12 @@ import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 
 import { cacheKeyOf, inOrder, readCache, throughCache } from "./build-cache.ts";
+import { inspectAppCode, buildAppCode } from "./builds.ts";
+import type { BuildOptions, BuildProfile } from "./builds.ts";
 import { callModule, callModules } from "./call-modules.ts";
 import { hostModules } from "./host-modules.ts";
 import { currentApproval, forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
-import { buildAppCode, checkAppCode } from "./pages.ts";
-import type { BuildOptions, BuildProfile } from "./pages.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv } from "./sandboxed.ts";
 import {
@@ -194,7 +194,7 @@ export interface BuiltCode {
   functions: readonly string[];
   packages: readonly ServerPackage[];
   packageGraph: string | null;
-  /** The key of the manifest of its packages, as its build read it (pages.ts `WithManifest`): null for none. */
+  /** The key of the manifest of its packages, as its build read it (builds.ts `WithManifest`): null for none. */
   packagesManifest: string | null;
 }
 
@@ -209,7 +209,7 @@ export const builtCode = async (
   app: string,
   options: BuildOptions = {}
 ): Promise<BuiltCode> => {
-  const build = await buildAppCode(env, { ...files }, app, options);
+  const build = await inspectAppCode(env, { ...files }, app, options);
   if (!build.ok) {
     throw versionErrors.create(
       "version.build_failed",
@@ -228,7 +228,7 @@ export const builtCode = async (
 
 /**
  * The App's code in `files`, with the host's real generated modules,
- * built and type-checked against the SDK's server side (`checkAppCode`),
+ * built and type-checked against the SDK's server side (`buildAppCode`),
  * as modules by flat name; `version.build_failed` with diagnostics if it
  * doesn't build or check. What a release is sealed from.
  */
@@ -241,7 +241,7 @@ export const checkedCode = async (
 ): Promise<Omit<BuiltCode, "maps" | "functions">> => {
   // A release's seal: checked with the App's package types, or not at
   // all. A draft's preview's may go without them for now.
-  const build = await checkAppCode(env, { ...files }, app, {
+  const build = await buildAppCode(env, { ...files }, app, {
     profile,
     ...(profile === "production" ? { typesRequired: true as const } : {}),
   });

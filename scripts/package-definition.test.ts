@@ -8,6 +8,8 @@ import {
 import path from "node:path";
 
 import { packageSchemaUrl } from "@grasp-os/shared/definition-formats";
+import { graspLockSchema } from "@grasp-os/shared/packages";
+import type { GraspLock } from "@grasp-os/shared/packages";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -42,8 +44,15 @@ import {
   projectCheck,
   run,
 } from "./package-definition-fixtures.ts";
-import { PackagingError, readCatalog } from "./package-definition-lib.ts";
-import { projectLockfile } from "./package-definition-lockfile.ts";
+import {
+  licenceText,
+  PackagingError,
+  readWorkspace,
+} from "./package-definition-lib.ts";
+import {
+  LockfileError,
+  projectLockfile,
+} from "./package-definition-lockfile.ts";
 
 // Packaging a definition package into a standalone project
 // (package-definition-lib.ts). The package is the SDK's Notes fixture, an
@@ -460,9 +469,9 @@ export default defineMigration({
         path.join(out, "THIRD-PARTY-NOTICES.md"),
         "utf-8"
       );
-      const zod = readCatalog(
+      const zod = readWorkspace(
         readFileSync(path.join(ROOT, "pnpm-workspace.yaml"), "utf-8")
-      ).get("zod");
+      ).catalog.get("zod");
       const refused = await Promise.all(
         [
           lockOf({ "@grasp-os/sdk": "9.9.9" }, [
@@ -645,12 +654,24 @@ export default defineMigration({
         notAPackage: await refusalOf(
           packaged({ $schema: packageSchemaUrl }, scratch().out)
         ),
+        // Refused by name, never the parser's own error.
+        lockNotJson: await refusalOf(
+          packaged(withLock("{ not json"), scratch().out)
+        ),
+        manifestNotJson: await refusalOf(
+          packaged(
+            definitionOf({ ...notesFiles(), "package.json": "{ not json" }),
+            scratch().out
+          )
+        ),
       }).toStrictEqual({
         nonEmpty: "refused",
         kept: "kept",
         key: "refused",
         unlocked: "refused",
         notAPackage: "refused",
+        lockNotJson: "refused",
+        manifestNotJson: "refused",
       });
     });
   }
@@ -693,7 +714,7 @@ describe("a packaged project's lockfile", () => {
                 peerDependencies: {},
               },
             },
-            locks: [],
+            appLock: undefined,
           })
         )
       );
@@ -704,6 +725,153 @@ describe("a packaged project's lockfile", () => {
     }).toStrictEqual({
       packages: ["h3@2.0.1-rc.20", "server@1.0.0"],
       server: { "h3-v2": "h3@2.0.1-rc.20" },
+    });
+  });
+
+  it("takes the App's lock pinning a checkout package with a peer, as the checkout met it, and refuses another peer", () => {
+    const integrity = `sha512-${"A".repeat(86)}==`;
+    // `chart-kit` has a required peer, `dom-kit`, which the checkout met
+    // at 1.0.0 and keeps apart from its own dependencies.
+    const checkoutLock = [
+      "lockfileVersion: '9.0'",
+      "packages:",
+      "  chart-kit@2.0.0:",
+      `    resolution: {integrity: ${integrity}}`,
+      "    peerDependencies:",
+      "      dom-kit: ^1.0.0",
+      "  dom-kit@1.0.0:",
+      `    resolution: {integrity: ${integrity}}`,
+      "  scale-kit@3.0.0:",
+      `    resolution: {integrity: ${integrity}}`,
+      "snapshots:",
+      "  chart-kit@2.0.0(dom-kit@1.0.0):",
+      "    dependencies:",
+      "      dom-kit: 1.0.0",
+      "      scale-kit: 3.0.0",
+      "  dom-kit@1.0.0: {}",
+      "  scale-kit@3.0.0: {}",
+      "",
+    ].join("\n");
+    /** The App's lock of `chart-kit`, its peer resolved at `peer`. */
+    const appLock = (peer: string) =>
+      graspLockSchema.parse(
+        JSON.parse(
+          lockOf({ "chart-kit": "2.0.0" }, [
+            {
+              ...locked("chart-kit", "2.0.0", "MIT", {
+                "dom-kit": peer,
+                "scale-kit": "3.0.0",
+              }),
+              integrity,
+            },
+            { ...locked("dom-kit", peer, "MIT"), integrity },
+            { ...locked("scale-kit", "3.0.0", "MIT"), integrity },
+          ])
+        )
+      );
+    const lockfileWith = (lock: GraspLock) =>
+      projectLockfile({
+        checkoutLock,
+        importers: {
+          ".": {
+            dependencies: { "chart-kit": "2.0.0" },
+            devDependencies: {},
+            peerDependencies: {},
+          },
+          "vendor/@grasp-os/app-kit": {
+            dependencies: { "dom-kit": "1.0.0" },
+            devDependencies: {},
+            peerDependencies: {},
+          },
+        },
+        appLock: lock,
+      });
+
+    const written = z
+      .object({
+        snapshots: z.record(
+          z.string(),
+          z.object({ dependencies: z.record(z.string(), z.string()) }).partial()
+        ),
+      })
+      .parse(parse(lockfileWith(appLock("1.0.0"))));
+
+    expect({
+      chartKit: written.snapshots["chart-kit@2.0.0"]?.dependencies,
+      otherPeer: (() => {
+        try {
+          lockfileWith(appLock("1.1.0"));
+          return "ok";
+        } catch (error) {
+          return error instanceof LockfileError ? error.message : String(error);
+        }
+      })(),
+    }).toStrictEqual({
+      chartKit: { "dom-kit": "1.0.0", "scale-kit": "3.0.0" },
+      otherPeer:
+        "chart-kit@2.0.0 in the App's lock depends on other versions than the project installs it with.",
+    });
+  });
+});
+
+/** Each of `licences`, as the notices print it. */
+const printed = (licences: readonly (string | null)[]) =>
+  Object.fromEntries(licences.map((each) => [String(each), licenceText(each)]));
+
+describe("a licence as the notices print it", () => {
+  it("prints an SPDX expression as its grammar writes one, and any other text as unknown", () => {
+    expect({
+      spdx: printed([
+        "MIT",
+        "GPL-2.0+",
+        "(MIT OR Apache-2.0)",
+        "MIT AND (Apache-2.0 OR BSD-3-Clause)",
+        "Apache-2.0 WITH LLVM-exception",
+        "((MIT))",
+        "LicenseRef-Proprietary",
+        "DocumentRef-spdx-tool-1.2:LicenseRef-MIT-Style-2",
+      ]),
+      unknown: printed([
+        null,
+        "",
+        "MIT OR (Apache-2.0",
+        "MIT)",
+        "()",
+        "MIT OR",
+        "AND MIT",
+        "MIT Apache-2.0",
+        "MIT WITH",
+        "(MIT) WITH LLVM-exception",
+        "MIT | injected\n| row |",
+        `MIT OR ${"A".repeat(128)}`,
+      ]),
+    }).toStrictEqual({
+      spdx: {
+        MIT: "MIT",
+        "GPL-2.0+": "GPL-2.0+",
+        "(MIT OR Apache-2.0)": "(MIT OR Apache-2.0)",
+        "MIT AND (Apache-2.0 OR BSD-3-Clause)":
+          "MIT AND (Apache-2.0 OR BSD-3-Clause)",
+        "Apache-2.0 WITH LLVM-exception": "Apache-2.0 WITH LLVM-exception",
+        "((MIT))": "((MIT))",
+        "LicenseRef-Proprietary": "LicenseRef-Proprietary",
+        "DocumentRef-spdx-tool-1.2:LicenseRef-MIT-Style-2":
+          "DocumentRef-spdx-tool-1.2:LicenseRef-MIT-Style-2",
+      },
+      unknown: {
+        null: "unknown",
+        "": "unknown",
+        "MIT OR (Apache-2.0": "unknown",
+        "MIT)": "unknown",
+        "()": "unknown",
+        "MIT OR": "unknown",
+        "AND MIT": "unknown",
+        "MIT Apache-2.0": "unknown",
+        "MIT WITH": "unknown",
+        "(MIT) WITH LLVM-exception": "unknown",
+        "MIT | injected\n| row |": "unknown",
+        [`MIT OR ${"A".repeat(128)}`]: "unknown",
+      },
     });
   });
 });

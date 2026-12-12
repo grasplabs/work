@@ -39,10 +39,10 @@ const appOf = (step: Step, known: StepApps): DiagramApp | null => {
   return "app" in step ? (known.apps.get(step.app) ?? null) : null;
 };
 
-/** What a step does, as its literal fields say it. */
 /** The document's App permissions, by alias, as a step's detail reads them. */
 type AppsOf = Bindings["apps"];
 
+/** What a step does, as its literal fields say it. */
 const detailOf = (step: Step, apps: AppsOf): string | null => {
   switch (step.type) {
     case "call": {

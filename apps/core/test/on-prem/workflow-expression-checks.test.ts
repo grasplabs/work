@@ -6,7 +6,7 @@ import {
   eventWait,
   withEventWaits,
 } from "../../../../packages/workflow-schema/test/fixtures.ts";
-import { checkWorkflowExpressions } from "../../src/pages.ts";
+import { checkWorkflowExpressions } from "../../src/builds.ts";
 import { onPrem } from "./builds-harness.ts";
 
 // A workflow's expressions, type-checked on the sandbox host this project

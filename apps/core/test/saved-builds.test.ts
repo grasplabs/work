@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealRelease } from "../src/app-releases.ts";
-import { buildPages, versionPages } from "../src/pages.ts";
+import { buildPages, versionPages } from "../src/builds.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";

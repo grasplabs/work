@@ -31,7 +31,7 @@ import {
 } from "../src/binding-approvals.ts";
 import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
 import { orgReads, requireTargetServes } from "../src/binding-targets.ts";
-import { boundEventsOf } from "../src/bound-workflow-events.ts";
+import { boundEventsOf } from "../src/bound-workflows.ts";
 import { classifyOutput } from "../src/data-policy-rpc.ts";
 import { policyOf } from "../src/data-policy.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";

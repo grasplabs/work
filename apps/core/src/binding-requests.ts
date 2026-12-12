@@ -156,7 +156,7 @@ const pageOf = async (
   const { table, live } = liveSubjects[type];
   const declared = sdkResourceBindings;
   // The contract key the version declared, which `target_id` names too
-  // (`bindingsOf`).
+  // (workflow-resources.ts, `versionBindingsOf`).
   const contractOf = sql`coalesce(${declared.contractId}, ${declared.targetId})`;
   // Joined in this order (`CROSS JOIN`) whatever SQLite knows of the
   // tables: a database never analysed would otherwise start from every

@@ -370,7 +370,7 @@ const checkedDefinition = (row: DefinitionRow): CheckedWorkflow =>
  * its parameters' descriptors, labels and sensitivity, and its listen
  * tasks, by task ID, each with the event binding it listens through and
  * the types its filters name: what an App binding it may be held at, and
- * sent (bound-workflow-events.ts).
+ * sent (bound-workflows.ts).
  */
 const storedContractSchema = z.strictObject({
   args: z.json(),
@@ -397,8 +397,7 @@ const workflowContracts = keptByHash<StoredContract>();
  * The contract `row`, a workflow's version, stores, checked against its
  * hash (`workflow.version_corrupt` otherwise) and parsed once per isolate
  * (`workflowContracts`): what a start, a form and an App binding the
- * workflow read of it (workflow-resources.ts `versionContract`,
- * bound-workflows.ts).
+ * workflow read of it (workflow-resources.ts `versionContract`).
  */
 export const readContract = async (
   row: Pick<

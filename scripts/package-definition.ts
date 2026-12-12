@@ -1,5 +1,5 @@
 /**
- * Packages a definition package, as core's `apps.definition` exports it,
+ * Packages a definition package, as core's `apps.exportPackage` exports it,
  * into a standalone project to build outside Grasp
  * (package-definition-lib.ts).
  *
@@ -25,7 +25,7 @@ if (args.package === undefined || args.out === undefined) {
 }
 
 const written = await packageProject({
-  definition: JSON.parse(readFileSync(path.resolve(args.package), "utf-8")),
+  package: JSON.parse(readFileSync(path.resolve(args.package), "utf-8")),
   out: path.resolve(args.out),
   repo: ROOT,
   commit: execFileSync("git", ["rev-parse", "HEAD"], {

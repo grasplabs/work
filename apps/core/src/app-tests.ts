@@ -16,7 +16,10 @@ import {
 } from "@grasp-os/runtime/testing";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
+import {
+  functionRequestMaxBytes,
+  resourceAliasPattern,
+} from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import {
@@ -173,7 +176,6 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 //   functions its tests call run as children of the suite's session
 //   (`parentSession`), in its process's reserve, ending with it.
 
-/** An App's files at one version, by path. */
 /**
  * The sandbox's verdicts that are the suite's own doing: anything else it
  * says (its owner at its share, its call over) is the platform's, to try
@@ -235,6 +237,7 @@ const startFailure = (error: unknown): string | undefined => {
   return cause?.slice(0, maxLoadFailure);
 };
 
+/** An App's files at one version, by path. */
 type AppFiles = Readonly<Record<string, string>>;
 
 /** How an App's tests run: as App code, with more CPU than one call. */
@@ -394,7 +397,7 @@ const outcomeSchema = z.union([
       results: z
         .array(
           z.object({
-            name: z.string().max(200),
+            name: z.string().max(maxAppTestName),
             failures: z.array(z.string()).max(maxFailures),
           })
         )
@@ -411,7 +414,7 @@ const maxModelAnswers = 256 * 1024;
 const maxIdentitiesPerTest = 20;
 
 /** A binding's alias, as a workflow declares it. */
-const aliasSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+const aliasSchema = z.string().regex(resourceAliasPattern);
 
 /**
  * How a test's identity is named: as a workflow's decision names its
@@ -2039,7 +2042,6 @@ const suiteFailures = async (
   env: Env,
   sandboxHost: Fetcher | undefined,
   release: Release,
-  files: AppFiles,
   ids: SchemaIds,
   path: string,
   {
@@ -2301,7 +2303,6 @@ export const appTestFailures = async (
           env,
           sandboxHost,
           release,
-          files,
           ids,
           path,
           { modules, packages: loaded },

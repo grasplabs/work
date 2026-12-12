@@ -135,7 +135,7 @@ export { auditOutbox } from "../object-outbox.ts";
 
 /**
  * What the toolchain made of one module (the compiler's increments.ts),
- * one file's lint or one part of the pages' type check (pages.ts
+ * one file's lint or one part of the pages' type check (builds.ts
  * `checkKeyOf`), as JSON, under the key worked out for it:
  * exactly the set the latest gate used, replaced at each gate, each
  * under the toolchain that made it (app-gate.ts `storedKey`).

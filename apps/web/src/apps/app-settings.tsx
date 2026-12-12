@@ -64,7 +64,7 @@ import { decidesRequests } from "../inbox/waiting.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AppAccessRequests } from "./app-access-requests.tsx";
-import { ExportDefinition } from "./app-definition.tsx";
+import { ExportDefinition } from "./app-export.tsx";
 import { AppIntegrations } from "./app-integrations.tsx";
 import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";

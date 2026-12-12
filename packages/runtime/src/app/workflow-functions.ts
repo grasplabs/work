@@ -3,8 +3,7 @@ import { errorCategories } from "@grasp-os/shared/error-categories";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
 import { ValueDefinitionError } from "../common/value-descriptor.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
-import { readDescriptor } from "../common/value-read.ts";
-import { schemaOf } from "../common/value-schema.ts";
+import { readValueSchema } from "../common/value-read.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import {
   paginationOptionsValidator,
@@ -185,10 +184,6 @@ const decisionWait = (key: string): AnySchema =>
     canRespond: v.boolean(),
   });
 
-/** `descriptor`, a host-resolved one, as a checked schema. */
-const schemaFrom = (descriptor: ValueDescriptor): AnySchema =>
-  schemaOf(readDescriptor(descriptor, 1, { nodes: 0 }));
-
 /** `items`, which has at least one. */
 const nonEmpty = <Item>(items: readonly Item[]): [Item, ...Item[]] => {
   const [first, ...rest] = items;
@@ -282,7 +277,7 @@ const runFields = {
  */
 const optionalFrom = (descriptor: ValueDescriptor): AnySchema => {
   const { defaultValue: _dropped, ...rest } = descriptor;
-  return schemaFrom({ ...rest, presence: "optional" });
+  return readValueSchema({ ...rest, presence: "optional" });
 };
 
 /**
@@ -365,7 +360,7 @@ const querySchemas = (
                 key: v.literal(key),
                 wait: decisionWait(key),
                 prompt: plainText,
-                context: schemaFrom(declared.context),
+                context: readValueSchema(declared.context),
                 canRespond: v.boolean(),
               });
             })
@@ -397,7 +392,7 @@ const mutationSchemas = (
   const control = { args: v.object({ runId: idText }), returns: receipt };
   const schemas: Partial<Record<WorkflowMutationName, Schemas>> = {
     start: {
-      args: v.object({ args: schemaFrom(workflow.args) }),
+      args: v.object({ args: readValueSchema(workflow.args) }),
       returns: runHandle,
     },
     pause: control,
@@ -416,7 +411,7 @@ const mutationSchemas = (
           return v.object({
             runId: idText,
             event: v.literal(alias),
-            data: schemaFrom(declared.data),
+            data: readValueSchema(declared.data),
           });
         })
       ),

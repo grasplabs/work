@@ -1,4 +1,6 @@
 import { canonicalText, isPlainObject } from "@grasp-os/shared/json";
+import { schemaAnswersMax } from "@grasp-os/shared/store-limits";
+import { valueDepth } from "@grasp-os/shared/value-depth";
 
 import { isOverBytes } from "../common/declaration.ts";
 import type { FrozenJson } from "../common/value-descriptor.ts";
@@ -17,18 +19,12 @@ export interface SchemaAnswer {
   readonly value: FrozenJson;
 }
 
-/** The most answers an App declares. */
-const appMaxSchemaAnswers = 64;
-
 /** The most bytes an App's answers take, as canonical JSON. */
 const schemaAnswersMaxBytes = 64 * 1024;
 
-/** How deep an answer's value nests, at most. */
-const answerValueDepth = 32;
-
 /** Whether `value` is JSON, as a record's field holds it. */
 const isJson = (value: unknown, depth = 0): value is FrozenJson => {
-  if (depth > answerValueDepth) {
+  if (depth > valueDepth) {
     return false;
   }
   if (
@@ -86,7 +82,7 @@ const answerProblem = (
 
 /**
  * An App's answers, checked against its `schema`: at most
- * `appMaxSchemaAnswers`, within `schemaAnswersMaxBytes`, each naming a
+ * `schemaAnswersMax`, within `schemaAnswersMaxBytes`, each naming a
  * field of the schema once. Answers a frozen copy; throws `refuse`'s
  * error at the first problem.
  */
@@ -98,9 +94,9 @@ export const readSchemaAnswers = (
   if (input === undefined) {
     return [];
   }
-  if (!Array.isArray(input) || input.length > appMaxSchemaAnswers) {
+  if (!Array.isArray(input) || input.length > schemaAnswersMax) {
     return refuse(
-      `An App's \`answers\` is a list of at most ${appMaxSchemaAnswers} answers.`
+      `An App's \`answers\` is a list of at most ${schemaAnswersMax} answers.`
     );
   }
   const listed: readonly unknown[] = input;

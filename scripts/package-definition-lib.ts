@@ -1,10 +1,10 @@
 /**
  * Turns a definition package (`@grasp-os/shared/definition-packages`, what
- * core's `apps.definition` exports) into a standalone project a developer
+ * core's `apps.exportPackage` exports) into a standalone project a developer
  * installs, type-checks, lints, formats and builds outside Grasp: the
  * App's source with the references generated from its sealed
  * registration, the code of the workflow versions it binds (never their
- * definitions), and the checkout's own SDK, UI kit, Brain and shared
+ * definitions), and the checkout's own shared, runtime, SDK and App kit
  * packages under `vendor/`, with their licence and the notices of every
  * direct dependency. Its `lint` and `format` hold the App's code to what
  * Grasp holds it to (`planTooling`): oxlint and oxfmt, the releases Grasp
@@ -38,12 +38,12 @@
  *   GRA-723): the App's approved packages from its own lock (GRA-737),
  *   the vendored packages' and the project's own, transitive ones
  *   included, from the checkout's lockfile; and its installs are frozen
- *   to it. Two locks that pin one package at different versions, or one
- *   package with other dependencies, are refused, since a project
- *   installs one of each. A lock that
- *   names a package the project pins itself (Grasp's scope, React, the
- *   type-checker), anywhere in its graph but its peers, is refused.
- *   Installing is the developer's step, after.
+ *   to it. The App's lock pinning a package the checkout pins too, as
+ *   another tarball or with other dependencies, is refused, since a
+ *   project installs one of each. A lock that names a package the
+ *   project pins itself (Grasp's scope, React, the type-checker),
+ *   anywhere in its graph but its peers, is refused. Installing is the
+ *   developer's step, after.
  * - Code from the package runs: none does. The references are generated
  *   from the registration as data (`generateModules`).
  * - Licences: the vendored packages ship with their AGPL-3.0 text, and the
@@ -52,9 +52,10 @@
  *   "unknown" otherwise.
  * - It checks outside Grasp but fails on it, or the other way round: each
  *   kind of code gets a tsconfig of the compiler's own options for it
- *   (`planTypeCheck`), the project pins the compiler's TypeScript, and its
- *   check (`typecheck`, and `build`) is the compiler's (standalone-check.ts),
- *   which refuses what the platform's build refuses before its check.
+ *   (`planTypeCheck`), the project pins the compiler's checker
+ *   (`@tsrs/wasm`), and its check (`typecheck`, and `build`) is the
+ *   compiler's (standalone-check.ts), which refuses what the platform's
+ *   build refuses before its check.
  */
 import {
   existsSync,
@@ -269,23 +270,37 @@ const catalogEntriesSchema = z.record(
   z.union([z.string(), z.number()]).transform(String)
 );
 
-const workspaceCatalogsSchema = z.object({
+const workspaceSchema = z.object({
   catalog: catalogEntriesSchema.optional(),
   catalogs: z.record(z.string(), catalogEntriesSchema).optional(),
+  minimumReleaseAge: z.int().min(0).optional(),
 });
 
-/**
- * The versions `pnpm-workspace.yaml`'s catalog pins, by name: its default
- * `catalog:`, or with `named`, that catalog under `catalogs:`.
- */
-export const readCatalog = (
-  text: string,
-  named?: string
-): Map<string, string> => {
-  const { catalog, catalogs } = workspaceCatalogsSchema.parse(parse(text));
-  return new Map(
-    Object.entries((named === undefined ? catalog : catalogs?.[named]) ?? {})
-  );
+/** What packaging reads of the checkout's `pnpm-workspace.yaml`. */
+interface Workspace {
+  /** The versions its default `catalog:` pins, by name. */
+  readonly catalog: ReadonlyMap<string, string>;
+  /** The versions its `oxc` catalog pins, by name: App code's tooling. */
+  readonly oxc: ReadonlyMap<string, string>;
+  /** How long it waits before it installs a new version, in minutes. */
+  readonly minimumReleaseAge: number;
+}
+
+/** The checkout's `pnpm-workspace.yaml`, `text`, read once. */
+export const readWorkspace = (text: string): Workspace => {
+  const read = workspaceSchema.safeParse(parse(text));
+  if (!read.success) {
+    return refuse("The checkout's pnpm-workspace.yaml isn't one this reads.");
+  }
+  const { catalog, catalogs, minimumReleaseAge } = read.data;
+  if (minimumReleaseAge === undefined) {
+    return refuse("The checkout sets no minimumReleaseAge.");
+  }
+  return {
+    catalog: new Map(Object.entries(catalog ?? {})),
+    oxc: new Map(Object.entries(catalogs?.oxc ?? {})),
+    minimumReleaseAge,
+  };
 };
 
 const exactVersionPattern =
@@ -381,7 +396,7 @@ interface Notice {
 /** What packaging takes: the package, and the checkout it vendors from. */
 export interface PackagingInput {
   /** The definition package, as parsed JSON. */
-  readonly definition: unknown;
+  readonly package: unknown;
   /** The directory to create the project in. */
   readonly out: string;
   /** This repository's checkout: its packages, catalog and licence. */
@@ -394,19 +409,19 @@ export interface PackagingInput {
 const formatSchema = z.object({ $schema: z.string() });
 
 /**
- * The package `definition`, of the format this checkout reads, or a
+ * The definition package `data`, of the format this checkout reads, or a
  * refusal. The format stays `package.v1.json` while Grasp is developed
  * (D4), so a package of another can't say whether it is older or newer:
  * it is refused by its `$schema`, with both ways to recover.
  */
-const readDefinition = (definition: unknown): DefinitionPackage => {
-  const format = formatSchema.safeParse(definition);
+const readPackage = (data: unknown): DefinitionPackage => {
+  const format = formatSchema.safeParse(data);
   if (format.success && format.data.$schema !== packageSchemaUrl) {
     return refuse(
       `The package's format is ${format.data.$schema}; this checkout reads ${packageSchemaUrl}. Export the App's definition again, or package it with the Grasp that exported it.`
     );
   }
-  const parsed = definitionPackageSchema.safeParse(definition);
+  const parsed = definitionPackageSchema.safeParse(data);
   if (!parsed.success) {
     return refuse("The file isn't a definition package this checkout reads.");
   }
@@ -486,17 +501,6 @@ const declaredDependenciesSchema = z.object({
   dependencies: z.record(z.string(), z.string()).optional(),
 });
 
-/** What a lock pins: its direct dependencies, and theirs. */
-interface LockPins {
-  readonly direct: Record<string, string>;
-  /**
-   * For each locked package, by `<name>@<version>`, the exact version of
-   * each of its dependencies and required peers, as the lock resolved
-   * them: two locks must agree on them.
-   */
-  readonly overrides: Record<string, Record<string, string>>;
-}
-
 /** Whether the project pins `name` itself, so no App lock may name it. */
 const ownedByProject = (name: string): boolean =>
   name.startsWith("@grasp-os/") ||
@@ -504,18 +508,50 @@ const ownedByProject = (name: string): boolean =>
     (each) => each === name
   );
 
+/** `text`, the App's file `file`, as JSON; refused when it isn't. */
+const appJson = (text: string, file: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // What the parser said quotes the text; the refusal doesn't.
+    return refuse(`The App's ${file} isn't JSON.`);
+  }
+};
+
 /**
- * What `lock`, `owner`'s, pins: its direct dependencies exactly as it
- * resolved them, and each locked package's dependencies, each
- * direct one in the notices. A lock that names one the project pins itself
- * (the vendored packages, React, the type-checker) is refused: it would
- * swap it for whatever the registry serves.
+ * The App's lock (`grasp.lock.json`), read once, each direct dependency
+ * in the notices; none for an App that declares no dependencies. A lock
+ * that names a package the project pins itself (the vendored packages,
+ * React, the type-checker) is refused: it would swap it for whatever the
+ * registry serves.
  */
-const lockPins = (
-  lock: GraspLock,
-  owner: string,
+const appLockOf = (
+  files: Readonly<Record<string, string>>,
   notices: Notice[]
-): LockPins => {
+): GraspLock | undefined => {
+  const lockText = files["grasp.lock.json"];
+  if (lockText === undefined) {
+    const declared =
+      files["package.json"] === undefined
+        ? undefined
+        : declaredDependenciesSchema.safeParse(
+            appJson(files["package.json"], "package.json")
+          );
+    if (declared?.success === false) {
+      return refuse("The App's package.json isn't one this checkout reads.");
+    }
+    if (Object.keys(declared?.data.dependencies ?? {}).length > 0) {
+      refuse("The App declares dependencies but carries no lock for them.");
+    }
+    return undefined;
+  }
+  const read = graspLockSchema.safeParse(appJson(lockText, "grasp.lock.json"));
+  if (!read.success) {
+    return refuse(
+      "The App's grasp.lock.json isn't a lock this checkout reads."
+    );
+  }
+  const lock = read.data;
   const locked = Object.values(lock.packages);
   // Nothing the project pins itself is the lock's to replace, anywhere in
   // the graph.
@@ -527,7 +563,7 @@ const lockPins = (
     Object.keys(lock.direct).some(ownedByProject) ||
     named.some(ownedByProject)
   ) {
-    refuse(`A package the project pins itself is named in ${owner}'s lock.`);
+    refuse("A package the project pins itself is named in the App's lock.");
   }
   for (const [name, version] of Object.entries(lock.direct)) {
     notices.push({
@@ -536,79 +572,10 @@ const lockPins = (
       licence:
         locked.find((entry) => entry.name === name && entry.version === version)
           ?.license ?? null,
-      from: `${owner}'s lock`,
+      from: "the App's lock",
     });
   }
-  const overrides: Record<string, Record<string, string>> = {};
-  for (const entry of locked) {
-    if (Object.keys(entry.dependencies).length > 0) {
-      overrides[`${entry.name}@${entry.version}`] = { ...entry.dependencies };
-    }
-  }
-  return { direct: { ...lock.direct }, overrides };
-};
-
-/** The App's own dependencies, as its lock pins them (`lockPins`). */
-const appDependencies = (
-  files: Readonly<Record<string, string>>,
-  notices: Notice[]
-): LockPins => {
-  const lockText = files["grasp.lock.json"];
-  if (lockText === undefined) {
-    const declared =
-      files["package.json"] === undefined
-        ? {}
-        : declaredDependenciesSchema.parse(JSON.parse(files["package.json"]))
-            .dependencies;
-    if (Object.keys(declared ?? {}).length > 0) {
-      refuse("The App declares dependencies but carries no lock for them.");
-    }
-    return { direct: {}, overrides: {} };
-  }
-  const lock = graspLockSchema.safeParse(JSON.parse(lockText));
-  if (!lock.success) {
-    return refuse(
-      "The App's grasp.lock.json isn't a lock this checkout reads."
-    );
-  }
-  return lockPins(lock.data, "the App", notices);
-};
-
-/** A locked package's pinned edges, by name, as one text to compare. */
-const edgesText = (edges: Readonly<Record<string, string>>): string =>
-  JSON.stringify(
-    Object.entries(edges).toSorted(([a], [b]) => (a < b ? -1 : 1))
-  );
-
-/**
- * One project's pins of every lock in `all`: a package pinned at two
- * versions, directly or in what one locked package depends on, is
- * refused, since the project installs one of it.
- */
-const mergedPins = (all: readonly { owner: string; pins: LockPins }[]) => {
-  const direct: Record<string, string> = {};
-  const directBy: Record<string, string> = {};
-  const overrides: Record<string, Record<string, string>> = {};
-  for (const { owner, pins } of all) {
-    for (const [name, version] of Object.entries(pins.direct)) {
-      const before = direct[name];
-      if (before !== undefined && before !== version) {
-        refuse(
-          `${name} is pinned at ${before} by ${directBy[name] ?? "another lock"} and at ${version} by ${owner}; a project installs one.`
-        );
-      }
-      direct[name] = version;
-      directBy[name] ??= owner;
-    }
-    for (const [locked, edges] of Object.entries(pins.overrides)) {
-      const before = overrides[locked];
-      if (before !== undefined && edgesText(before) !== edgesText(edges)) {
-        refuse(`${locked} depends on other versions in ${owner}'s lock.`);
-      }
-      overrides[locked] = edges;
-    }
-  }
-  return { direct, overrides };
+  return lock;
 };
 
 /** What a vendored package needs from the checkout. */
@@ -868,13 +835,82 @@ const planTooling = (project: Plan): void => {
   );
 };
 
-/** A licence as an SPDX expression may be written: anything else is unknown. */
-const spdxLike =
-  /^[A-Za-z0-9][A-Za-z0-9.+-]*(?: (?:AND|OR|WITH) \(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?)*$/u;
+/** An SPDX expression's tokens: brackets, and words between them. */
+const spdxToken = /\s*(?<token>[()]|[^\s()]+)\s*/uy;
 
-/** `licence` as the notices print it: SPDX-like, or "unknown". */
-const licenceText = (licence: string | null): string =>
-  licence !== null && licence.length <= 128 && spdxLike.test(licence)
+/** A licence: its ID, or "or later" (`+`), or a `LicenseRef-`. */
+const spdxLicence =
+  /^(?:(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.-]*\+?)$/u;
+
+/** An exception a `WITH` names. */
+const spdxException = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
+
+const spdxOperators = new Set(["AND", "OR", "WITH"]);
+
+/** `text`'s tokens (`spdxToken`), or undefined where one can't be read. */
+const spdxTokens = (text: string): string[] | undefined => {
+  const tokens: string[] = [];
+  spdxToken.lastIndex = 0;
+  while (spdxToken.lastIndex < text.length) {
+    const token = spdxToken.exec(text)?.groups?.token;
+    if (token === undefined) {
+      return undefined;
+    }
+    tokens.push(token);
+  }
+  return tokens;
+};
+
+/**
+ * Whether `text` is an SPDX licence expression, as its grammar (SPDX 2.3,
+ * annex D) writes one, operators in capitals:
+ *
+ *     expression = term *( ("AND" / "OR") term )
+ *     term       = "(" expression ")" / licence [ "WITH" exception ]
+ *
+ * Read token by token, what each may follow: a licence or `(` where a
+ * term starts, an exception after `WITH`, and `WITH` only after a
+ * licence; `AND`, `OR` or `)` after a whole term, a `)` only to close an
+ * open `(`, and every `(` closed at the end.
+ */
+export const isSpdxExpression = (text: string): boolean => {
+  const tokens = spdxTokens(text);
+  if (tokens === undefined) {
+    return false;
+  }
+  let expecting: "term" | "exception" | "after licence" | "after term" = "term";
+  let open = 0;
+  for (const token of tokens) {
+    if (expecting === "term") {
+      if (token === "(") {
+        open += 1;
+      } else if (!spdxOperators.has(token) && spdxLicence.test(token)) {
+        expecting = "after licence";
+      } else {
+        return false;
+      }
+    } else if (expecting === "exception") {
+      if (spdxOperators.has(token) || !spdxException.test(token)) {
+        return false;
+      }
+      expecting = "after term";
+    } else if (token === "WITH" && expecting === "after licence") {
+      expecting = "exception";
+    } else if (token === "AND" || token === "OR") {
+      expecting = "term";
+    } else if (token === ")" && open > 0) {
+      open -= 1;
+      expecting = "after term";
+    } else {
+      return false;
+    }
+  }
+  return expecting.startsWith("after") && open === 0;
+};
+
+/** `licence` as the notices print it: an SPDX expression, or "unknown". */
+export const licenceText = (licence: string | null): string =>
+  licence !== null && licence.length <= 128 && isSpdxExpression(licence)
     ? licence
     : "unknown";
 
@@ -926,16 +962,6 @@ const lockfileOf = (input: LockfileInput): string => {
 const onlyPnpm =
   "node -e \"process.exitCode = /^pnpm\\//.test(process.env.npm_config_user_agent ?? '') ? 0 : 1\"";
 
-const minimumReleaseAgePattern = /^minimumReleaseAge:\s*(?<minutes>\d+)\s*$/mu;
-
-/** How long the checkout waits before it installs a new version, in minutes. */
-const minimumReleaseAgeOf = (workspace: string): number => {
-  const minutes = minimumReleaseAgePattern.exec(workspace)?.groups?.minutes;
-  return minutes === undefined
-    ? refuse("The checkout sets no minimumReleaseAge.")
-    : Number(minutes);
-};
-
 /** The checkout's package manager, exactly, as its package.json pins it. */
 const packageManagerOf = (repo: string): string =>
   z
@@ -943,35 +969,21 @@ const packageManagerOf = (repo: string): string =>
     .parse(JSON.parse(readFileSync(path.join(repo, "package.json"), "utf-8")))
     .packageManager;
 
-/** The App's lock, as the lockfile reads it, when it carries one. */
-const appLock = (
-  files: Readonly<Record<string, string>>
-): { owner: string; lock: GraspLock }[] => {
-  const text = files["grasp.lock.json"];
-  // `appDependencies` read it already, and refused what it doesn't read.
-  return text === undefined
-    ? []
-    : [{ owner: "the App", lock: graspLockSchema.parse(JSON.parse(text)) }];
-};
-
 /** The project's files for `input`, planned and checked; nothing written. */
 export const planProject = async (
   input: PackagingInput
 ): Promise<Map<string, Contents>> => {
-  const definition = readDefinition(input.definition);
+  const definition = readPackage(input.package);
   const project = newPlan();
   await planApp(project, definition.app);
   planWorkflows(project, definition.workflows);
 
   const notices: Notice[] = [];
-  const pins = mergedPins([
-    { owner: "the App", pins: appDependencies(definition.app.files, notices) },
-  ]);
-  const catalogText = readFileSync(
-    path.join(input.repo, "pnpm-workspace.yaml"),
-    "utf-8"
+  const appLock = appLockOf(definition.app.files, notices);
+  const workspace = readWorkspace(
+    readFileSync(path.join(input.repo, "pnpm-workspace.yaml"), "utf-8")
   );
-  const catalog = readCatalog(catalogText);
+  const { catalog, oxc } = workspace;
   const vendoring: Vendoring = {
     repo: input.repo,
     catalog,
@@ -987,7 +999,6 @@ export const planProject = async (
     );
   }
   // oxlint and oxfmt from the catalog of their own, App code's.
-  const oxc = readCatalog(catalogText, "oxc");
   oxcReleases(oxc);
   const versionOf = (name: string): string =>
     pinned(oxc.has(name) ? oxc : catalog, name);
@@ -1010,7 +1021,7 @@ export const planProject = async (
           `link:vendor/@grasp-os/${name}`,
         ])
       ),
-      ...pins.direct,
+      ...appLock?.direct,
       ...pinnedAll(projectDependencies),
     },
     devDependencies: pinnedAll(projectDevDependencies),
@@ -1066,7 +1077,7 @@ export const planProject = async (
       // that differs, whatever a global config says.
       "autoInstallPeers: true",
       "excludeLinksFromLockfile: false",
-      `minimumReleaseAge: ${minimumReleaseAgeOf(catalogText)}`,
+      `minimumReleaseAge: ${workspace.minimumReleaseAge}`,
       "blockExoticSubdeps: true",
       "strictDepBuilds: true",
       "dangerouslyAllowAllBuilds: false",
@@ -1082,7 +1093,7 @@ export const planProject = async (
         "utf-8"
       ),
       importers,
-      locks: appLock(definition.app.files),
+      appLock,
     })
   );
   for (const [file, source] of Object.entries(checkFiles)) {

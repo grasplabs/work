@@ -1,15 +1,10 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 
-import { readDescriptor } from "../common/value-read.ts";
-import { schemaOf } from "../common/value-schema.ts";
+import { readValueSchema } from "../common/value-read.ts";
 import { refuse } from "./binding-checks.ts";
 import { peopleDeclaration, bindingAliases } from "./binding-types.ts";
 import type { AnyBinding, AppBinding } from "./binding-types.ts";
 import { binding } from "./binding.ts";
-
-/** `descriptor`, data a manifest holds, as the schema it describes. */
-const schemaFrom = (descriptor: unknown) =>
-  schemaOf(readDescriptor(descriptor, 1, { nodes: 0 }));
 
 /** `record`'s entries each mapped by `map`; anything else as it is. */
 const mappedEntries = (
@@ -84,19 +79,19 @@ export const readBindingDeclaration = (data: unknown): AppBinding => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const workflowConfig = {
       ...rest,
-      args: schemaFrom(args),
-      returns: schemaFrom(returns),
+      args: readValueSchema(args),
+      returns: readValueSchema(returns),
       events: mappedEntries(events, (event) =>
         isPlainObject(event)
-          ? { ...event, data: schemaFrom(event.data) }
+          ? { ...event, data: readValueSchema(event.data) }
           : event
       ),
       decisions: mappedEntries(decisions, (decision) =>
         isPlainObject(decision)
           ? {
               ...decision,
-              value: schemaFrom(decision.value),
-              context: schemaFrom(decision.context),
+              value: readValueSchema(decision.value),
+              context: readValueSchema(decision.context),
             }
           : decision
       ),

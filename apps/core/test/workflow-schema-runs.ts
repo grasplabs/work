@@ -5,7 +5,7 @@ import { generateWorkflow } from "@grasp-os/workflow-schema/generate";
 import { sealedTableSchema } from "@grasp-os/workflow-schema/sealed";
 import { env } from "cloudflare:workers";
 
-import { buildGeneratedWorkflow } from "../src/pages.ts";
+import { buildGeneratedWorkflow } from "../src/builds.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import type { Sealed } from "./sealed-run-harness.ts";
 

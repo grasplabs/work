@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { cachedFilesManifest, filesManifest } from "../src/app-inspection.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
-import { buildPages, versionPages } from "../src/pages.ts";
+import { buildPages, versionPages } from "../src/builds.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { notesFiles } from "./notes-client-app.ts";
@@ -67,7 +67,7 @@ const noBuilds: WorkerLoader = {
 /**
  * A Worker Loader that fails the test if anything is built, but starts the
  * bundler, in a fresh isolate of its own: what a release's pages are
- * bundled in once built (pages.ts `bundledPages`), never cached.
+ * bundled in once built (builds.ts `bundledPages`), never cached.
  */
 const bundlesOnly: WorkerLoader = {
   get: () => {

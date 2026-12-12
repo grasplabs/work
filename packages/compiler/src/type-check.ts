@@ -247,7 +247,7 @@ export interface TypeCheckRequest {
  * loosely, every entry of them as a module of no declared types, as they
  * have no types among the App's approved packages (`loose`), or as a
  * check with their types ran past its memory ceiling (`tooLarge`,
- * pages.ts `withLoosePackages`), and where
+ * core's builds.ts `withLoosePackages`), and where
  * each package's declaration files and package.json are in the stored blob: one after
  * another, as `files` lists them by `<name@version>/<path>` and size,
  * the blob's size and SHA-256 beside it. The blob itself is never in the

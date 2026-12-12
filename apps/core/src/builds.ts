@@ -116,7 +116,7 @@ const limitsOf = (kind: BuildKind): ((files: AppFiles) => Diagnostic[]) => {
   // An App's server code carries the host's generated modules, held to
   // their own allowance, so they never count against the App's limits;
   // so do its pages, which read them (and its server code) for types.
-  if (kind === "app" || kind === "app-check" || kind === "page") {
+  if (kind === "app-inspect" || kind === "app" || kind === "page") {
     return appCodeLimitErrors;
   }
   // A JSON workflow's generated module: one file, held to its own bound.
@@ -189,14 +189,15 @@ export interface BuildOptions {
 
 /**
  * What the compiler (`AppCompiler`) runs for each kind of build: its
- * method and the target. Only inspection (`app`, the server code with
- * stand-in generated modules) is `inspect`; a seal's checked server code
- * (`app-check`) is `build("app")`, with every gate.
+ * method and the target. Only inspection (`app-inspect`, the server code
+ * with stand-in generated modules) is `inspect`; the server code's build
+ * (`app`, what a seal holds a release to) is `build("app")`, with every
+ * gate.
  */
 const compilerCalls = {
   page: ["build", "pages"],
-  app: ["inspect", "app"],
-  "app-check": ["build", "app"],
+  "app-inspect": ["inspect", "app"],
+  app: ["build", "app"],
   "app-tests": ["build", "app-tests"],
   "generated-workflow": ["build", "generated-workflow"],
 } as const satisfies Record<
@@ -210,8 +211,8 @@ type BuildKind = keyof typeof compilerCalls;
 /** What each kind's stages are called on the line of the build under way (build-stages.ts). */
 const stageOf: Record<BuildKind, string> = {
   page: "pages",
-  app: "inspection",
-  "app-check": "server",
+  "app-inspect": "inspection",
+  app: "server",
   "app-tests": "tests",
   "generated-workflow": "workflow",
 };
@@ -1055,8 +1056,8 @@ export const buildPages = async (
   );
 
 /**
- * An App's server code with its tests: what `checkAppCode` reads, and
- * with `buildAppCode`'s (a part of it) all a seal compiles and inspects.
+ * An App's server code with its tests: what `buildAppCode` reads, and
+ * with `inspectAppCode`'s (a part of it) all a seal compiles and inspects.
  */
 export const appCodeAndTestFiles = (files: AppFiles): AppFiles => ({
   ...appTestFiles(files),
@@ -1070,7 +1071,7 @@ export const appCodeAndTestFiles = (files: AppFiles): AppFiles => ({
  * held to what its kind may import. Cached in R2 like the others: the
  * generated modules are among the files the key hashes.
  */
-export const buildAppCode = async (
+export const inspectAppCode = async (
   env: BuildEnv,
   appFiles: AppFiles,
   /** Whose build it is: the App's ID. */
@@ -1079,7 +1080,7 @@ export const buildAppCode = async (
 ): Promise<WithManifest<AppCodeBuild>> =>
   await cachedBuild<AppCodeBuild>(
     env,
-    "app",
+    "app-inspect",
     appFiles,
     // Its packages taken by what its tests import too, as its check's
     // and its seal's are (`appCodeAndTestFiles`): one manifest for all
@@ -1097,13 +1098,13 @@ export const buildAppCode = async (
   );
 
 /**
- * Builds an App's server code of spec 8's layout as `buildAppCode` does,
+ * Builds an App's server code of spec 8's layout as `inspectAppCode` does,
  * then type-checks it against the SDK's server side, with the host's
  * generated modules among its files and no DOM (the compiler's
- * `checkAppCode`): its modules, or why it fails, type errors included.
+ * `buildAppCode`): its modules, or why it fails, type errors included.
  * What a seal holds a release to. Cached in R2 like the others.
  */
-export const checkAppCode = async (
+export const buildAppCode = async (
   env: BuildEnv,
   appFiles: AppFiles,
   /** Whose build it is: the App's ID. */
@@ -1112,7 +1113,7 @@ export const checkAppCode = async (
 ): Promise<WithManifest<AppCodeBuild>> =>
   await cachedBuild<AppCodeBuild>(
     env,
-    "app-check",
+    "app",
     appFiles,
     await withPackages(
       env,
@@ -1143,7 +1144,7 @@ export const buildAppTests = async (
     env,
     "app-tests",
     appFiles,
-    // The packages its release was sealed with (`checkAppCode`): built
+    // The packages its release was sealed with (`buildAppCode`): built
     // from what the same files take, so each module the tests load by
     // name is the one the release holds under it, byte for byte, one
     // copy shared with the App's code as a bundle has, and read from the

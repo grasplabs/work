@@ -140,12 +140,7 @@ export const definitionOf = (spec: AppSpec): AppDefinition => {
       apply({ op: "addIndex", table: name, name: index, fields });
     }
     if (table.searchIndex !== undefined) {
-      apply({
-        op: "addIndex",
-        table: name,
-        fields: table.searchIndex,
-        search: true,
-      });
+      apply({ op: "addSearchIndex", table: name, fields: table.searchIndex });
     }
     apply({
       op: "setAccess",

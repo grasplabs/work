@@ -26,11 +26,11 @@ import {
 } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { versionPages } from "../src/builds.ts";
 import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { versionPages } from "../src/pages.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";

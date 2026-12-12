@@ -12,7 +12,7 @@ import type {
   ModelBinding,
   WorkflowBinding,
 } from "./binding-types.ts";
-import type { AccessMode, RowRole } from "./table-access.ts";
+import type { AccessMode, RowRule } from "./table-access.ts";
 
 // An App's definition: what it is, as data. Its format (`$schema`,
 // `app/1`), the bindings it needs, and its data model: tables, their
@@ -61,14 +61,11 @@ interface DefinedIndex {
   readonly fields: readonly string[];
 }
 
-/** A row rule, its field (for `person` and `team`) by ID. */
-export type DefinedRule =
-  | { readonly kind: "owner" }
-  | { readonly kind: "person" | "team"; readonly field: string }
-  | { readonly kind: "role"; readonly role: RowRole };
+/** A row rule (`RowRule`), its field (for `person` and `team`) by ID. */
+export type DefinedRule = RowRule;
 
 /** A table's access: its modes, and its row rules. */
-interface DefinedAccess {
+export interface DefinedAccess {
   readonly read: AccessMode;
   readonly write: AccessMode;
   readonly rows?: {

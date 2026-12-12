@@ -55,6 +55,7 @@ import {
   versionFiles,
 } from "./apps.ts";
 import type { Member } from "./auth/identity.ts";
+import { inspectAppCode, buildPages } from "./builds.ts";
 import {
   workflowResources,
   workflowResourceVersions,
@@ -64,7 +65,6 @@ import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
 import { fixturesFailedMessage } from "./migration-run.ts";
-import { buildAppCode, buildPages } from "./pages.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
 import { jsonOf } from "./request-body.ts";
 import { takesStartFiles } from "./workflows/start-files.ts";
@@ -553,9 +553,9 @@ const indexUses = async (
     const [code, pages] = await Promise.all([
       // With the symbolic references an inspection lends it, so its
       // relative imports of them resolve: the inspection's build, cached.
-      buildAppCode(env, symbolicCode(given), app),
+      inspectAppCode(env, symbolicCode(given), app),
       // Compiled for what each page calls, as for a frame alone, with no
-      // class checks or type check (pages.ts): a page that calls a
+      // class checks or type check (builds.ts): a page that calls a
       // function reads as calling it whether or not it builds.
       buildPages(env, given, app, { profile: "preview" }),
     ]);
@@ -597,7 +597,7 @@ export const draftDataModel = async (
  * `saveDraftChanges`): TypeScript fixed and formatted as the lint does
  * safely (`drafts.write`). Its definition changes only through
  * `defineDraft`: a write of a file generated from it is refused
- * (`app.generated_file`). Answers the App's ID.
+ * (`app.generated_file`). Answers the draft as saved.
  */
 export const writeAppDraft = async (
   env: Env,

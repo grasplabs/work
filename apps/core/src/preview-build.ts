@@ -2,6 +2,8 @@ import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { buildFailed as codeBuildFailed } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 
+import { versionPages } from "./builds.ts";
+import type { BuiltPage } from "./builds.ts";
 import { withReferencesText } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
 import { forgetManifests } from "./packages/build.ts";
@@ -14,8 +16,6 @@ import {
   previewPackageFiles,
   stageFrame,
 } from "./page-frame.ts";
-import { versionPages } from "./pages.ts";
-import type { BuiltPage } from "./pages.ts";
 
 // A preview's build (GRA-1665): its pages built against the references
 // their server code generates, and staged where its frame loads them

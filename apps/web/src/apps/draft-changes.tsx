@@ -48,12 +48,12 @@ const groupNames = {
 } as const satisfies Record<FileGroup, unknown>;
 
 /**
- * The group of the file at `path`, by where an App keeps it: its
- * definition and schema are its data model, the rest of its server code
- * its functions.
+ * The group of the file at `path`, by where an App keeps it: its schema,
+ * generated from its definition, is its data model, the rest of its
+ * server code its functions.
  */
 export const groupOf = (path: string): FileGroup => {
-  if (path === "definition.json" || path === "server/schema.ts") {
+  if (path === "server/schema.ts") {
     return "data";
   }
   if (path.startsWith("src/")) {

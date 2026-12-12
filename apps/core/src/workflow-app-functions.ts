@@ -4,8 +4,9 @@ import { canonicalText } from "@grasp-os/shared/json";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import type { Bindings } from "@grasp-os/workflow-schema/format";
 
+import { publicReleaseFunctions } from "./app-function-bindings.ts";
 import { loadRelease } from "./app-releases.ts";
-import { releaseFunctionsOf, usableApp } from "./apps.ts";
+import { usableApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 
 // What a workflow's App bindings (`bindings.apps`, GRA-1663) name,
@@ -42,16 +43,8 @@ const callableFunctionsOf = async (
       return new Map();
     }
     const release = await loadRelease(env, id, currentVersion);
-    const callable = new Map<string, FunctionManifest>();
-    for (const [fn, path] of await releaseFunctionsOf(env, release)) {
-      const declared = Object.hasOwn(release.app.functions, path)
-        ? release.app.functions[path]
-        : undefined;
-      if (declared?.visibility === "public" && declared.kind !== "action") {
-        callable.set(fn, declared);
-      }
-    }
-    return callable;
+    const served = await publicReleaseFunctions(env, release);
+    return new Map([...served].filter(([, fn]) => fn.kind !== "action"));
   } catch (error) {
     if (isExpectedError(error)) {
       return new Map();

@@ -14,11 +14,11 @@ import { log } from "@grasp-os/shared/log";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
+import { buildAppCode } from "./builds.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
 import { fixturesFailedMessage } from "./migration-run.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
-import { checkAppCode } from "./pages.ts";
 
 /** What a check says of a build that couldn't run; nothing of App code. */
 const couldNotRun =
@@ -221,7 +221,7 @@ const inspectionProblem = (
 
 /**
  * `files`' server code type-checked as its seal type-checks it
- * (`checkAppCode`, with every gate), against the references the seal
+ * (`buildAppCode`, with every gate), against the references the seal
  * generates: from what its registration answers, inspected in the sandbox
  * as a save inspects it for its pages (`filesManifest`). What the App
  * binds changes no type: only the seal's `contracts.json` records a
@@ -254,7 +254,7 @@ const checkedDraftCode = async (
   const inspected = await inspection();
   if ("failed" in inspected) {
     const { failed: error } = inspected;
-    const checked = await checkAppCode(
+    const checked = await buildAppCode(
       env,
       {
         ...code,
@@ -283,7 +283,7 @@ const checkedDraftCode = async (
   // never type-checked twice.
   const checked =
     inspected.checked ??
-    (await checkAppCode(
+    (await buildAppCode(
       env,
       { ...code, ...(await generateModules(manifest, functions)) },
       app,

@@ -303,13 +303,13 @@ export class WorkflowBuildApi extends RunApi {
    * it names the revision it read, as a step is found by where it sits
    * in that revision's text.
    */
-  async define(
+  async editStep(
     workflow: unknown,
     operation: unknown,
     over: unknown
   ): Promise<AgentWorkflowDraft> {
     const { draft } = await this.#build(
-      "define",
+      "editStep",
       async (by) => {
         const { revision } = workflowResourceErrors.parse(
           "workflow.resource_invalid",
@@ -666,7 +666,7 @@ export const workflowBuildApi: AgentApi = {
         }),
     }),
     defineCapability({
-      name: "workflowBuildDefine",
+      name: "workflowBuildEditStep",
       callers: ["code"],
       description:
         "Changes or inserts one step, over `revision` as `editWorkflow`. `change` replaces the fields of the step at `pointer` (`/steps/0`, `/steps/2/then/1`), keeping its `id`; `insert` puts a new step `id` at `index` of the list at `list` (`/steps`, `/steps/2/else`, `/steps/3/catch/do`). `step` is the step's fields besides `id`: `{ type, title?, ... }`.",
@@ -686,7 +686,7 @@ export const workflowBuildApi: AgentApi = {
       }),
       returns: draftAnswer,
       run: async ({ env, scope }, { workflow, revision, operation }) =>
-        await new WorkflowBuildApi(env, scope).define(workflow, operation, {
+        await new WorkflowBuildApi(env, scope).editStep(workflow, operation, {
           revision,
         }),
     }),

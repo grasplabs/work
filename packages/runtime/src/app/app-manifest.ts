@@ -3,7 +3,7 @@ import { appMaxFunctions } from "@grasp-os/shared/function-limits";
 import { canonicalText, isPlainObject } from "@grasp-os/shared/json";
 
 import { hasExactly, isOverBytes, refuser } from "../common/declaration.ts";
-import { readDescriptor } from "../common/value-read.ts";
+import { readDescriptor, readValueSchema } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import { aliasedKinds } from "./app-bindings.ts";
@@ -64,10 +64,6 @@ const inert = (): never => {
   throw new Error("A manifest read back runs nothing.");
 };
 
-/** The schema a descriptor of unknown origin describes. */
-const schemaFrom = (descriptor: unknown): AnySchema =>
-  schemaOf(readDescriptor(descriptor, 1, { nodes: 0 }));
-
 /** The `args` shape of an arguments descriptor: its fields, as schemas. */
 const shapeFrom = (
   descriptor: unknown,
@@ -115,12 +111,12 @@ const functionFrom = (path: string, input: unknown): ReadFunction => {
   };
   // Left out where the function declares none, as in code.
   if (input.returns !== null) {
-    declaration.returns = schemaFrom(input.returns);
+    declaration.returns = readValueSchema(input.returns);
   }
   // Only an action's declaration has `stream`: anything else is the
   // constructor's to refuse, as it would in code.
   if (stream !== null) {
-    declaration.stream = schemaFrom(stream);
+    declaration.stream = readValueSchema(stream);
   }
   // SAFETY: each was checked against its set just above.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -205,8 +201,10 @@ const migrationsFrom = (input: unknown): Migration[] =>
       table: declared.table,
       fromSchema: declared.fromSchema,
       toSchema: declared.toSchema,
-      ...(declared.input === null ? {} : { input: schemaFrom(declared.input) }),
-      output: schemaFrom(declared.output),
+      ...(declared.input === null
+        ? {}
+        : { input: readValueSchema(declared.input) }),
+      output: readValueSchema(declared.output),
       fixtures: fixturesFrom(declared.fixtures),
       handler: inert,
     } as Parameters<typeof defineMigration>[0]);

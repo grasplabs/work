@@ -361,22 +361,6 @@ describe("operations", () => {
         },
         /./u,
       ],
-      // A search index is the table's one, which has no name.
-      [
-        {
-          op: "addIndex",
-          table: "tasks",
-          name: "by_text",
-          fields: ["title"],
-          search: true,
-        },
-        /no name/u,
-      ],
-      [{ op: "addIndex", table: "tasks", fields: ["title"] }, /has a name/u],
-      [
-        { op: "removeIndex", table: "tasks", name: "by_title", search: true },
-        /no name/u,
-      ],
       // A workflow's events, listens and decisions come from the live
       // version of the workflow bound (`setWorkflowContract`), never
       // written with it by hand.
@@ -441,18 +425,16 @@ describe("operations", () => {
 
   test("keep a table's one search index, and a table sensitive once it is declared so", () => {
     const searched = applyOperation(tasks(), {
-      op: "addIndex",
+      op: "addSearchIndex",
       table: "tasks",
       fields: ["title"],
-      search: true,
     });
     expect(searched.tables[0]?.searchIndex).toStrictEqual(["id2"]);
     expect(() =>
       applyOperation(searched, {
-        op: "addIndex",
+        op: "addSearchIndex",
         table: "tasks",
         fields: ["title"],
-        search: true,
       })
     ).toThrow(/search index already/u);
     const sensitive = applyOperation(tasks(), {
@@ -576,10 +558,9 @@ describe("operations", () => {
     const linked = applyOperation(
       applyOperation(
         applyOperation(tasks(), {
-          op: "addIndex",
+          op: "addSearchIndex",
           table: "tasks",
           fields: ["title"],
-          search: true,
         }),
         {
           op: "setAccess",
@@ -598,9 +579,8 @@ describe("operations", () => {
       }
     );
     const unsearched = applyOperation(linked, {
-      op: "removeIndex",
+      op: "removeSearchIndex",
       table: "tasks",
-      search: true,
     });
     const refusals: [AppDefinition, DefinitionOperation, RegExp][] = [
       [
@@ -629,7 +609,7 @@ describe("operations", () => {
       [linked, { op: "removeBinding", alias: "nope" }, /no binding/u],
       [
         unsearched,
-        { op: "removeIndex", table: "tasks", search: true },
+        { op: "removeSearchIndex", table: "tasks" },
         /no search index/u,
       ],
     ];
@@ -1036,20 +1016,18 @@ describe("lists", () => {
     });
     const names = Object.keys(fields);
     const searched = applyOperation(table, {
-      op: "addIndex",
+      op: "addSearchIndex",
       table: "notes",
       fields: names.slice(0, schemaLimits.fieldsPerSearchIndex),
-      search: true,
     });
     expect(searched.tables[0]?.searchIndex).toHaveLength(
       schemaLimits.fieldsPerSearchIndex
     );
     expect(() =>
       applyOperation(table, {
-        op: "addIndex",
+        op: "addSearchIndex",
         table: "notes",
         fields: names,
-        search: true,
       })
     ).toThrow(/<=8[\s\S]*searchIndex/u);
     const text = definitionText(searched);

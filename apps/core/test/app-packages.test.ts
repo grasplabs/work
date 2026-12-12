@@ -19,6 +19,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { filesManifest } from "../src/app-inspection.ts";
 import { appKind, latestVersion } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
+import { inspectAppCode, buildPages } from "../src/builds.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -31,7 +32,6 @@ import { packageFileKey, packageFilesPrefix } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { buildAppCode, buildPages } from "../src/pages.ts";
 import { PreviewResults } from "../src/preview-results.ts";
 import { publish as publishDraft } from "../src/publish.ts";
 import { withFiles } from "./app-definitions.ts";
@@ -1931,14 +1931,14 @@ export const Route = createFileRoute("/")({
       dependencies: [],
       remove: [server],
     });
-    const before = await buildAppCode(env, files.files, fixture.app);
+    const before = await inspectAppCode(env, files.files, fixture.app);
     await decideDependency(env, fixture.owner, removal.id, {
       approved: true,
       graphHash: removal.graphHash,
     });
 
     const pages = await buildPages(env, files.files, fixture.app);
-    const code = await buildAppCode(env, files.files, fixture.app);
+    const code = await inspectAppCode(env, files.files, fixture.app);
 
     expect({
       removed: removal.removed,
@@ -1963,7 +1963,7 @@ export const Route = createFileRoute("/")({
     const fixture = await appWith(files, "Charts");
 
     const pages = await buildPages(env, files.files, fixture.app);
-    const code = await buildAppCode(env, files.files, fixture.app);
+    const code = await inspectAppCode(env, files.files, fixture.app);
 
     expect({
       pages: saidOf(pages).includes("tools.buildResolveDependencies"),
@@ -2051,7 +2051,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
 
     const built = await whileSourcesDown([page, server], async () => {
       const pages = await buildPages(env, files.files, fixture.app);
-      const code = await buildAppCode(env, files.files, fixture.app);
+      const code = await inspectAppCode(env, files.files, fixture.app);
       return { pages: pages.ok, code: code.ok };
     });
 
@@ -2105,7 +2105,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     await approved(fixture, [name]);
 
     const pages = await buildPages(env, files.files, fixture.app);
-    const code = await buildAppCode(env, files.files, fixture.app);
+    const code = await inspectAppCode(env, files.files, fixture.app);
     const says = "needs Node.js's fs module";
 
     // The builder's words, quoted: what the package's files said is in them.
@@ -2364,7 +2364,7 @@ export default appTest(schema, {
     const fixture = await appWith(files, "Charts");
     await withTypes(fixture, [page, server, date]);
 
-    const built = await buildAppCode(env, files.files, fixture.app);
+    const built = await inspectAppCode(env, files.files, fixture.app);
     const loaded = await Promise.all(
       Object.values(built.ok ? built.packages : {}).map(async ({ sha256 }) => {
         const file = await env.FILES.get(packageFileKey(sha256));
@@ -2403,7 +2403,7 @@ export default appTest(schema, {
     });
     const fixture = await appWith(files, "Charts");
     await withTypes(fixture, [page, server, date]);
-    const built = await buildAppCode(env, files.files, fixture.app);
+    const built = await inspectAppCode(env, files.files, fixture.app);
     // Lost where core keeps the builder's files, their manifest still
     // kept: the files of its server code's packages.
     const lost = built.ok ? Object.values(built.packages) : [];
@@ -2438,7 +2438,7 @@ export default appTest(schema, {
     const fixture = await appWith(files, "Charts");
     await withTypes(fixture, [page, server]);
     const before = await previewed(fixture);
-    const built = await buildAppCode(env, files.files, fixture.app);
+    const built = await inspectAppCode(env, files.files, fixture.app);
     const preview = appPreview(env, appIdSchema.parse(fixture.app));
     const asked = async (): Promise<number> => {
       const { entryBuilds } = await builderAsked({ entry: server });
@@ -2486,7 +2486,7 @@ export default appTest(schema, {
     const files = appFiles(page, server);
     const fixture = await appWith(files, "Charts");
     await withTypes(fixture, [page, server]);
-    const built = await buildAppCode(env, files.files, fixture.app);
+    const built = await inspectAppCode(env, files.files, fixture.app);
     // Swept before any call started its server code: the first call reads
     // them.
     await env.FILES.delete(

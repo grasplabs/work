@@ -12,9 +12,9 @@ import {
   draftDefinition,
   nextVersion,
 } from "../src/apps.ts";
+import { inspectAppCode } from "../src/builds.ts";
 import { deleteStore, openStore } from "../src/data-stores.ts";
 import { filesOf } from "../src/drafts.ts";
-import { buildAppCode } from "../src/pages.ts";
 import {
   changesOf,
   definitionOf,
@@ -439,7 +439,7 @@ export const reach = action({
       "server/../app.ts",
       "server//x.ts",
     ];
-    const built = await buildAppCode(
+    const built = await inspectAppCode(
       env,
       withFiles(
         notesFiles(),
@@ -471,7 +471,7 @@ export const reach = action({
       "server/migrations/.hidden.ts",
       "server/migrations/../app.ts",
     ];
-    const built = await buildAppCode(
+    const built = await inspectAppCode(
       env,
       withFiles(
         notesFiles(),
@@ -495,7 +495,7 @@ export const reach = action({
 
   it("builds each server file as a module of its own, dotted folders included", async () => {
     // A folder named like a file beside it: each still has its own module.
-    const built = await buildAppCode(
+    const built = await inspectAppCode(
       env,
       withFiles(notesFiles(), {
         "server/v1.0/extra.ts": "export const one = 1;\n",

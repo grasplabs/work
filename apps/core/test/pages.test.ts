@@ -11,16 +11,16 @@ import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  packageFileKey,
-  packageFilesKeepMs,
-  packageFilesPrefix,
-} from "../src/packages/files.ts";
-import {
   buildKeepMs,
   buildPages,
   requestKeyPart,
   sweepBuilds,
-} from "../src/pages.ts";
+} from "../src/builds.ts";
+import {
+  packageFileKey,
+  packageFilesKeepMs,
+  packageFilesPrefix,
+} from "../src/packages/files.ts";
 import { evaluate, reexported } from "./page-frames.ts";
 
 /** A sample App: two pages on the kit, sharing one of its own components. */
@@ -840,7 +840,7 @@ export declare const more: readonly string[];
     const built = await buildPages(env, files, "app-test");
     expect(built.ok).toBeTruthy();
 
-    // On plain workerd with no sandbox and no opt-in (src/pages.ts).
+    // On plain workerd with no sandbox and no opt-in (src/builds.ts).
     await expect(
       buildPages({ ...env, SANDBOX_IN_PROCESS: undefined }, files, "app-test")
     ).rejects.toThrow("No sandbox bounds App code here");

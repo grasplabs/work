@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { ExportDefinition } from "./app-definition.tsx";
+import { ExportDefinition } from "./app-export.tsx";
 
 // Exporting an App's definition from its page, against core's `apps` as
 // the page reaches it over RPC (the boundary from the web app), faked: it
@@ -41,23 +41,23 @@ const invoices: ViewedApp = {
 };
 
 /** What core packages of the App's current release, abridged. */
-const definition = {
+const exported = {
   formatVersion: 2,
   app: { version: 3, files: { "app.ts": "export default {};" } },
   workflows: [],
 };
 
-/** Core's `apps`: the App's definition, and each App it was asked for. */
+/** Core's `apps`: the App's package, and each App it was asked for. */
 const fakeApps = (refusal?: string) => {
   const asked: string[] = [];
   const apps = {
-    definition: async (app: string) => {
+    exportPackage: async (app: string) => {
       await Promise.resolve();
       asked.push(app);
       if (refusal !== undefined) {
         throw new Error(refusal);
       }
-      return definition;
+      return exported;
     },
   };
   return { session: { apps }, asked };
@@ -179,7 +179,7 @@ describe("Exporting an App's definition", () => {
       }),
     }).toStrictEqual({
       asked: ["app-1"],
-      saved: [{ name: "invoices-credit-notes-v3.json", package: definition }],
+      saved: [{ name: "invoices-credit-notes-v3.json", package: exported }],
     });
   });
 

@@ -549,6 +549,3 @@ export const schemaAnswerSchema = z.strictObject({
   field: z.string().min(1).max(64),
   value: z.json(),
 });
-
-/** The most answers one schema is applied with. */
-export const schemaAnswersMax = 64;

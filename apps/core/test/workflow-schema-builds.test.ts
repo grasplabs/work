@@ -26,7 +26,7 @@ import {
 import {
   buildGeneratedWorkflow,
   checkWorkflowExpressions,
-} from "../src/pages.ts";
+} from "../src/builds.ts";
 import { starterDefinition } from "../src/workflow-resources.ts";
 
 // workflow/1's generated code, held to the compiler's own type

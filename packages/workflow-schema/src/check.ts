@@ -230,7 +230,7 @@ const isRule = (params: unknown): params is Rule =>
  * Why a descriptor was refused, by the code `descriptorFromCompact` (or the
  * compact form's schema, `compactDescriptorZod`) refused it with.
  */
-const schemaProblemOf = (
+const descriptorProblemOf = (
   code: unknown
 ): { code: SchemaProblemCode; remedy: string } => {
   if (
@@ -316,7 +316,7 @@ const problemsOf = (issue: Issue, at: readonly PropertyKey[]): Problem[] => {
     if (isRule(issue.params)) {
       return said(issue.params.code, issue.params.remedy);
     }
-    const { code, remedy } = schemaProblemOf(issue.params?.code);
+    const { code, remedy } = descriptorProblemOf(issue.params?.code);
     return said(code, remedy);
   }
   const isMissing =
@@ -794,7 +794,7 @@ const compiledSchema = (
     if (!(error instanceof CompactDescriptorError)) {
       throw error;
     }
-    const { code, remedy } = schemaProblemOf(error.code);
+    const { code, remedy } = descriptorProblemOf(error.code);
     problem(walk, join(pointer, ...error.path), code, error.message, remedy);
     return undefined;
   }
@@ -1352,7 +1352,7 @@ const checkSteps = (
  * guard (`guardNamesOf`: its retry's, or whether it takes a failure
  * before a retry further out): the two would be one name in one scope.
  */
-const checkRetryNames = (walk: Walk): void => {
+const checkGuardNames = (walk: Walk): void => {
   const taken = new Set(guardNamesOf(walk.document.steps));
   for (const { step, pointer } of eachStep(walk.document.steps)) {
     if (taken.has(step.id)) {
@@ -1520,7 +1520,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
   }
   checkAliases(walk);
   checkAppMembers(walk);
-  checkRetryNames(walk);
+  checkGuardNames(walk);
   const args = checkSchema(walk, document.args ?? noArgs, "/args");
   for (const [key, schema] of Object.entries(document.state ?? {})) {
     const compiled = compiledSchema(walk, schema, join("/state", key));

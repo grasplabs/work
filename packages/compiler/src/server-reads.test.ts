@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
-import { apiCallsOf, exportedFunctionsOf, indexReadsOf } from "./index-uses.ts";
 import { startOxc } from "./oxc.ts";
+import {
+  apiCallsOf,
+  exportedFunctionsOf,
+  indexReadsOf,
+} from "./server-reads.ts";
 import { parsed } from "./syntax.ts";
 
 startOxc(await oxcWasmModule());

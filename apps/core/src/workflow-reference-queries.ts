@@ -4,6 +4,7 @@ import {
   workflowQueryNames,
 } from "@grasp-os/runtime/host";
 import type { WorkflowQueryName } from "@grasp-os/runtime/host";
+import { resourceAliasSource } from "@grasp-os/shared/function-limits";
 import {
   categoryOf,
   isRetryableCode,
@@ -120,8 +121,10 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 //   page reads its run by ID and at most `historyEntries`' bounded reads
 //   of its journal.
 
-const queryPath =
-  /^workflows\.(?<alias>[A-Za-z][A-Za-z0-9_]{0,63})\.queries\.(?<name>\w+)$/u;
+const queryPath = new RegExp(
+  `^workflows\\.(?<alias>${resourceAliasSource})\\.queries\\.(?<name>\\w+)$`,
+  "u"
+);
 
 const queryNames: ReadonlySet<string> = new Set(workflowQueryNames);
 

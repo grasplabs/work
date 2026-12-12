@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { connectorContractIdSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { resourceAliasPattern } from "./function-limits.ts";
 import { identifierSchema } from "./ids.ts";
 import type { CatalogBindingKind } from "./workflow-resources.ts";
 
@@ -20,7 +21,10 @@ import type { CatalogBindingKind } from "./workflow-resources.ts";
 // own.
 
 /** A binding alias, as the SDK checks it. */
-const aliasSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+const aliasSchema = z.string().regex(resourceAliasPattern);
+
+/** A model a binding is approved for, as the gateway names it: `<provider>/<model>`. */
+export const boundModelPattern = /^[a-z0-9-]+\/\S+$/u;
 
 /** What declares bindings an admin approves: an App or a workflow, by ID. */
 export const bindingSubjectSchema = z.strictObject({
@@ -55,11 +59,7 @@ const deciderSchema = z.string().regex(/^(?:person|team|role):[\w.-]{1,128}$/u);
 export const bindingTargetSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("model"),
-    model: z
-      .string()
-      .min(3)
-      .max(200)
-      .regex(/^[a-z0-9-]+\/\S+$/u),
+    model: z.string().min(3).max(200).regex(boundModelPattern),
   }),
   z.strictObject({
     kind: z.literal("connector"),

@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { appKind, draftDefinition } from "../src/apps.ts";
 import { readCache, writeCache } from "../src/build-cache.ts";
+import { appCodeAndTestFiles } from "../src/builds.ts";
 import { draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
 import type { DraftState } from "../src/draft-store.ts";
@@ -12,7 +13,6 @@ import { filesOf } from "../src/drafts.ts";
 import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { appCodeAndTestFiles } from "../src/pages.ts";
 import { testApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
 import {

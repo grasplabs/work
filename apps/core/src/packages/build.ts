@@ -658,7 +658,7 @@ export const appPackageModules = async (
 
 /**
  * Forgets the manifests kept under `keys`, each the very key a build read
- * it by (`appPackageModules`, pages.ts `WithManifest`): for a stage, a
+ * it by (`appPackageModules`, builds.ts `WithManifest`): for a stage, a
  * seal or a call that found a file one names gone (files.ts
  * `PackageFileGoneError`), so the next build asks the builder again,
  * which puts its files again. Logged, never thrown.

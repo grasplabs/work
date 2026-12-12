@@ -5566,7 +5566,7 @@ msgstr "No se pudo cambiar"
 msgid "Could not delete"
 msgstr "No se pudo eliminar"
 
-#: src/apps/app-definition.tsx
+#: src/apps/app-export.tsx
 msgid "Could not export"
 msgstr "No se pudo exportar"
 
@@ -7562,7 +7562,7 @@ msgstr "Exportar como CSV"
 msgid "Export CSV"
 msgstr "Exportar CSV"
 
-#: src/apps/app-definition.tsx
+#: src/apps/app-export.tsx
 msgid "Export definition"
 msgstr "Exportar definición"
 
@@ -7570,7 +7570,7 @@ msgstr "Exportar definición"
 msgid "Export what only you may read"
 msgstr "Exportar lo que solo tú puedes leer"
 
-#: src/apps/app-definition.tsx
+#: src/apps/app-export.tsx
 msgid "Exported"
 msgstr "Exportado"
 
@@ -7578,7 +7578,7 @@ msgstr "Exportado"
 msgid "Exported the audit trail"
 msgstr "Exportó el registro de auditoría"
 
-#: src/apps/app-definition.tsx
+#: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Exportando"
 

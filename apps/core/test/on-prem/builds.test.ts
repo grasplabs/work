@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/apps.ts";
+import { buildPages } from "../../src/builds.ts";
 import { appPreview } from "../../src/durable-objects.ts";
-import { buildPages } from "../../src/pages.ts";
 import { platformRunner } from "../../src/platform-sandbox.ts";
 import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
 import { setObjectEnv } from "../agent-chat.ts";

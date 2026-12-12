@@ -1,3 +1,4 @@
+import { resourceAliasSource } from "@grasp-os/shared/function-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
 
 import { namePattern } from "../common/declaration.ts";
@@ -101,8 +102,10 @@ export interface ReadWorkflow {
  */
 const readWorkflows = new WeakMap<PageWorkflow, ReadWorkflow>();
 
-const workflowNamePattern =
-  /^workflows\.(?<alias>[A-Za-z][A-Za-z0-9_]{0,63})$/u;
+const workflowNamePattern = new RegExp(
+  `^workflows\\.(?<alias>${resourceAliasSource})$`,
+  "u"
+);
 
 /** `name`'s workflow alias (`workflows.<alias>`), or undefined for none. */
 const workflowAliasOf = (name: unknown): string | undefined => {

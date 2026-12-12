@@ -10,8 +10,8 @@
  *   version: every package carries its integrity, which pnpm checks
  *   against what it fetches. The vendored kit's and the project's own
  *   packages take theirs from the checkout's lockfile, which installed
- *   them; the App's and its workflows' from their own locks, which the
- *   platform resolved and checked.
+ *   them; the App's from its own lock, which the platform resolved and
+ *   checked.
  * - A dependency of a dependency moves: the whole graph is pinned, the
  *   catalog packages' transitive dependencies included, as the checkout
  *   resolved them. Nothing is left for an install to resolve.
@@ -21,11 +21,12 @@
  *   packages linked by `link:`, which npm refuses, and its `preinstall`
  *   failing any install that isn't pnpm's (Yarn's or Bun's, which accept
  *   `link:` and would ignore the lockfile).
- * - An App's or workflow's lock swaps a package the kit installs: one
- *   named at a version the checkout or another lock also pins must carry
- *   the same integrity and the same edges, or packaging is refused (and
- *   a lock that names a package the project pins itself is refused
- *   before, package-definition-lib.ts).
+ * - The App's lock swaps a package the kit installs: one named at a
+ *   version the checkout also pins must carry the same integrity, the
+ *   same dependencies, and each required peer at a version the checkout
+ *   met it with, or packaging is refused (and a lock that names a
+ *   package the project pins itself is refused before,
+ *   package-definition-lib.ts).
  * - A package is locked by anything but its integrity (a tarball URL, a
  *   git or file resolution): refused, for every package the project
  *   installs.
@@ -106,11 +107,8 @@ export interface LockfileInput {
   readonly checkoutLock: string;
   /** Each project directory (`.`, `vendor/@grasp-os/sdk`) and its manifest. */
   readonly importers: Readonly<Record<string, Importer>>;
-  /** The App's and its workflows' locks, each with whose it is. */
-  readonly locks: readonly {
-    readonly owner: string;
-    readonly lock: GraspLock;
-  }[];
+  /** The App's lock, when it carries one. */
+  readonly appLock: GraspLock | undefined;
 }
 
 /** `name@version`, a package's key in the lockfile. */
@@ -179,34 +177,51 @@ const readCheckout = (
   return { meta, edges, peersMet };
 };
 
-/** Edges by name, as one text to compare. */
-const edgesText = (edges: ReadonlyMap<string, string>): string =>
-  JSON.stringify([...edges].toSorted(([a], [b]) => (a < b ? -1 : 1)));
+/** Whether `a` and `b` are the same edges, by name. */
+const sameEdges = (
+  a: ReadonlyMap<string, string>,
+  b: ReadonlyMap<string, string>
+): boolean =>
+  a.size === b.size &&
+  [...a].every(([name, version]) => b.get(name) === version);
 
 /**
- * Adds a lock's packages to `meta` and `edges`: its integrity and its
- * dependencies, required peers among them, as the lock resolved them.
- * One the checkout also pins must carry its integrity and edges.
+ * Adds the App's lock's packages to `meta` and `edges`: its integrity and
+ * its dependencies, required peers among them, as the lock resolved them.
+ * One the checkout also pins must carry its integrity and its own edges,
+ * and each peer among its dependencies at a version the checkout met it
+ * with (`peersMet`), since `readCheckout` keeps peers apart.
  */
 const addLock = (
-  { owner, lock }: LockfileInput["locks"][number],
-  { meta, edges }: ReturnType<typeof readCheckout>
+  lock: GraspLock,
+  { meta, edges, peersMet }: ReturnType<typeof readCheckout>
 ): void => {
   for (const entry of Object.values(lock.packages)) {
     const key = keyOf(entry.name, entry.version);
     const lockEdges = Object.entries(entry.dependencies);
     const known = meta.get(key);
     if (known !== undefined) {
-      // Already pinned, by the checkout or another lock: the same tarball,
-      // with the same edges, or the project would install a graph this
-      // lock didn't resolve.
+      // Already pinned by the checkout: the same tarball, with the same
+      // edges, or the project would install a graph this lock didn't
+      // resolve.
       if (known.resolution.integrity !== entry.integrity) {
-        refuse(`${key} in ${owner}'s lock isn't the tarball the kit installs.`);
+        refuse(`${key} in the App's lock isn't the tarball the kit installs.`);
       }
+      const peers = known.peerDependencies ?? {};
       const own = edges.get(key)?.dependencies ?? new Map<string, string>();
-      if (edgesText(new Map(lockEdges)) !== edgesText(own)) {
+      const met = peersMet.get(key);
+      const differs =
+        !sameEdges(
+          new Map(lockEdges.filter(([name]) => !Object.hasOwn(peers, name))),
+          own
+        ) ||
+        lockEdges.some(
+          ([name, version]) =>
+            Object.hasOwn(peers, name) && met?.get(name)?.has(version) !== true
+        );
+      if (differs) {
         refuse(
-          `${key} in ${owner}'s lock depends on other versions than the project installs it with.`
+          `${key} in the App's lock depends on other versions than the project installs it with.`
         );
       }
       continue;
@@ -255,14 +270,12 @@ const registryDependencies = (importer: Importer): [string, string][] =>
 export const projectLockfile = (input: LockfileInput): string => {
   const checkout = readCheckout(input.checkoutLock);
   const { meta, edges, peersMet } = checkout;
-  for (const lock of input.locks) {
-    addLock(lock, checkout);
+  if (input.appLock !== undefined) {
+    addLock(input.appLock, checkout);
   }
   const importers = Object.entries(input.importers);
-  // What the locks add to the root: never what meets the kit's peers.
-  const lockDirect = new Set(
-    input.locks.flatMap(({ lock }) => Object.keys(lock.direct))
-  );
+  // What the App's lock adds to the root: never what meets the kit's peers.
+  const lockDirect = new Set(Object.keys(input.appLock?.direct ?? {}));
   // The kit's own versions, which meet its packages' peers: the vendored
   // packages' and the project's own dependencies, never a lock's.
   const kitVersions = new Map<string, string>();
@@ -321,8 +334,9 @@ export const projectLockfile = (input: LockfileInput): string => {
    * with, within the kit's graph; the kit's own version of it agreeing.
    * An optional peer the checkout didn't meet, or met with a version the
    * kit doesn't install, stays unmet; a required one is refused. (The
-   * project installs the compiler's TypeScript, not the checkout's own,
-   * so an optional `typescript` peer the checkout met is left unmet.)
+   * project installs no TypeScript: its checker is the compiler's,
+   * `@tsrs/wasm`. So an optional `typescript` peer the checkout met is
+   * left unmet.)
    */
   const kitPeer = (
     of: string,

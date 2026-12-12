@@ -8,7 +8,7 @@ import type { FunctionKind, Visibility } from "./server-function.ts";
 // running the code: one reader for whoever reads them, the host as it
 // generates `server/_generated/` on every save (server-syntax.ts) and the
 // App compiler as it lists the functions a commit gives stable IDs
-// (its index-uses.ts). A function is declared as
+// (its server-reads.ts). A function is declared as
 // `export const name = query({ … })`, with one of the six builders of
 // `@server/_generated/server` called by name (`builders`), its call
 // perhaps wrapped in parentheses or a type (`satisfies`, `as`, `!`). One

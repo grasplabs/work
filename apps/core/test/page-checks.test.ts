@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { buildPages } from "../src/pages.ts";
+import { buildPages } from "../src/builds.ts";
 import { callStub } from "../src/sandboxed.ts";
 import { designCases, designFindings } from "./design-cases.ts";
 

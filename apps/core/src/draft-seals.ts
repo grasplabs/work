@@ -22,12 +22,12 @@ import {
   readCache,
   writeCache,
 } from "./build-cache.ts";
+import { appCodeAndTestFiles } from "./builds.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { appPackageModules } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
-import { appCodeAndTestFiles } from "./pages.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
 import { packageFilesReader } from "./server-packages.ts";
 import type { PackageReader } from "./server-packages.ts";
@@ -85,7 +85,7 @@ import type { PackageReader } from "./server-packages.ts";
 // - What a removed App leaves: its preview's discard deletes its seals
 //   (`DraftSeals.forget`), and only that object writes them, never once it
 //   discarded them: a read never rewrites one. The build cache's sweep
-//   deletes any seal 30 days after it was made (pages.ts `sweepBuilds`),
+//   deletes any seal 30 days after it was made (builds.ts `sweepBuilds`),
 //   and the next ask seals it again; but not one a build of the App's
 //   preview runs on (`holdSeal`), which lives as long as that build.
 
@@ -119,7 +119,7 @@ export interface DraftSeal {
   readonly app: AppId;
   /** The version it would become. */
   readonly version: number;
-  /** Its code and test files (pages.ts `appCodeAndTestFiles`), by path. */
+  /** Its code and test files (builds.ts `appCodeAndTestFiles`), by path. */
   readonly files: Readonly<Record<string, string>>;
   readonly definition: AppDefinition;
 }
