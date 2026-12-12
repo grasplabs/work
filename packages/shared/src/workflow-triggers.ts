@@ -1,9 +1,12 @@
 import { z } from "zod";
 
 import type { ConnectionEvent } from "./connect.ts";
-import { connectionIdSchema, identifierSchema } from "./ids.ts";
+import {
+  connectionIdSchema,
+  identifierSchema,
+  workflowResourceIdSchema,
+} from "./ids.ts";
 import { jsonPointerPattern } from "./json.ts";
-import type { Json } from "./json.ts";
 import type { PermissionRequest, PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -25,19 +28,6 @@ export const triggerKinds = [
 export type TriggerKind = (typeof triggerKinds)[number];
 
 /**
- * A new trigger: its kind, the workflow it starts, and its own
- * configuration, checked against the kind's schema below.
- */
-export const workflowTriggerCreateSchema = z.strictObject({
-  kind: z.enum(triggerKinds),
-  workflowId: z.string().min(1).max(128),
-  /** The trigger's own configuration: its schedule, event type, mapping. */
-  config: z.json(),
-});
-
-export type WorkflowTriggerCreate = z.input<typeof workflowTriggerCreateSchema>;
-
-/**
  * A schedule trigger's configuration (spec 15.1, 15.2): when it starts its
  * workflow, a five-field cron expression read in an IANA time zone; the
  * literal input each run starts with; and what it does about occurrences
@@ -52,6 +42,10 @@ export const scheduleTriggerConfigSchema = z.strictObject({
   input: z.json(),
   missedOccurrences: z.literal("coalesce"),
 });
+
+export type ScheduleTriggerConfig = z.output<
+  typeof scheduleTriggerConfigSchema
+>;
 
 /** Most input fields a connector trigger's mapping names. */
 const maxMappedFields = 50;
@@ -97,6 +91,10 @@ export const connectorTriggerConfigSchema = z.strictObject({
   input: inputMappingSchema,
 });
 
+export type ConnectorTriggerConfig = z.output<
+  typeof connectorTriggerConfigSchema
+>;
+
 /** An email trigger's name, its label: one line of at most 80 characters. */
 export const emailTriggerNameSchema = z
   .string()
@@ -124,6 +122,8 @@ export const emailTriggerConfigSchema = z.strictObject({
   name: emailTriggerNameSchema.optional(),
 });
 
+export type EmailTriggerConfig = z.output<typeof emailTriggerConfigSchema>;
+
 /**
  * A webhook trigger's configuration (GRA-1560): the event source whose
  * events start it, by its ID, and the event type it starts on. Each such
@@ -135,10 +135,57 @@ export const webhookTriggerConfigSchema = z.strictObject({
   type: workflowEventTypeSchema,
 });
 
+export type WebhookTriggerConfig = z.output<typeof webhookTriggerConfigSchema>;
+
+/**
+ * A new trigger: its kind, the workflow it starts, and its own
+ * configuration (its schedule, event type, mapping) in its kind's schema.
+ */
+export const workflowTriggerCreateSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("connector"),
+    workflowId: workflowResourceIdSchema,
+    config: connectorTriggerConfigSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("webhook"),
+    workflowId: workflowResourceIdSchema,
+    config: webhookTriggerConfigSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("schedule"),
+    workflowId: workflowResourceIdSchema,
+    config: scheduleTriggerConfigSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("email"),
+    workflowId: workflowResourceIdSchema,
+    config: emailTriggerConfigSchema,
+  }),
+]);
+
+export type WorkflowTriggerCreate = z.input<typeof workflowTriggerCreateSchema>;
+
+/** A new trigger as `workflowTriggerCreateSchema` checked it. */
+export type CheckedTriggerCreate = z.output<typeof workflowTriggerCreateSchema>;
+
+/**
+ * A trigger's kind, and its configuration as it was created, in its kind's
+ * schema (an email trigger's with its name, never its address, which is
+ * `WorkflowTrigger.address`); null for a trigger from before it was kept.
+ */
+export type TriggerConfig =
+  | { kind: "connector"; config: ConnectorTriggerConfig | null }
+  | { kind: "webhook"; config: WebhookTriggerConfig | null }
+  | { kind: "schedule"; config: ScheduleTriggerConfig | null }
+  | { kind: "email"; config: EmailTriggerConfig | null };
+
 /** A live trigger of a workflow, as `workflowResources.triggers` shows it. */
-export interface WorkflowTrigger {
+export type WorkflowTrigger = TriggerConfig & TriggerState;
+
+/** What a live trigger is, besides its kind and configuration. */
+interface TriggerState {
   id: string;
-  kind: TriggerKind;
   /** Who created it, and may enable it again. */
   owner: string;
   /** The workflow it starts, at the version live as each run starts. */
@@ -147,12 +194,6 @@ export interface WorkflowTrigger {
   principal: string;
   enabled: boolean;
   createdAt: string;
-  /**
-   * Its configuration as it was created, in its kind's schema (an email
-   * trigger's with its name, never its address, which is `address`); null for a
-   * trigger from before it was kept.
-   */
-  config: Json | null;
   /**
    * When a schedule trigger next starts a run; null for any other kind,
    * and for one whose schedule names no time to come or stopped after its
@@ -220,10 +261,8 @@ export interface WorkflowTrigger {
  * it can, without its connection's reported events, which only a read of
  * the workflow's own triggers asks connect for.
  */
-export type ListedTrigger = Pick<
-  WorkflowTrigger,
-  "kind" | "config" | "nextAt" | "source" | "stopped" | "start" | "events"
->;
+export type ListedTrigger = TriggerConfig &
+  Pick<TriggerState, "nextAt" | "source" | "stopped" | "start" | "events">;
 
 /**
  * The binding name a trigger's `start` on its workflow is asked for under,

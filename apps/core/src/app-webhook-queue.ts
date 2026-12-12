@@ -3,7 +3,6 @@ import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { jsonOf } from "@grasp-os/shared/functions";
 import { canonicalJson } from "@grasp-os/shared/json";
-import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { storeIntentSchema } from "@grasp-os/shared/stores";
 import type { SubmissionIntent } from "@grasp-os/shared/submissions";
@@ -152,7 +151,7 @@ const formSubmissionSchema = z.strictObject({
   function: z.string().min(1),
   startedAt: z.number().int().min(0),
   /** The form's values; null, and `valuesLeftOut`, past what a delivery takes. */
-  values: z.custom<Json>(),
+  values: z.json(),
   valuesLeftOut: z.boolean(),
 });
 export type FormSubmission = z.infer<typeof formSubmissionSchema>;
@@ -197,10 +196,12 @@ export const formSubmissionOf = ({
   startedAt: number;
 }): FormSubmission => {
   // What the call took, read as JSON: none that wouldn't read is left out.
-  const read = call.args === undefined ? null : jsonOf(call.args);
-  const values: Json = read ?? null;
+  const read = formSubmissionSchema.shape.values.safeParse(
+    call.args === undefined ? null : jsonOf(call.args)
+  );
+  const values = read.success ? read.data : null;
   const fits =
-    read !== undefined &&
+    read.success &&
     new TextEncoder().encode(JSON.stringify(values)).byteLength <=
       valuesMaxBytes;
   const { kind, name } = call.reference;

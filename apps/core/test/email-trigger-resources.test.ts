@@ -4,6 +4,7 @@ import {
   toBase64,
 } from "@grasp-os/shared/encoding";
 import { taggedAddress } from "@grasp-os/shared/inbound-mail";
+import { canonicalJson } from "@grasp-os/shared/json";
 import {
   mailFromHeader,
   mailIngressPath,
@@ -1167,6 +1168,54 @@ describe(
         long: "workflow.resource_invalid",
         address: "workflow.resource_invalid",
         longest: "ok",
+      });
+    });
+  }
+);
+
+/** The hash trigger `id` keeps of its configuration (`config_hash`). */
+const configHashOf = async (id: string) => {
+  const row = await env.DB.prepare(
+    "SELECT config_hash AS hash FROM trigger_resources WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ hash: string }>();
+  return row?.hash;
+};
+
+describe(
+  "configurations of independent workflows' email triggers",
+  { timeout: 120_000 },
+  () => {
+    it("are hashed as kept, so one sent with its mapping's defaults left out hashes as one sent with them, and one of another kind is refused", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const workflow = await publishedWorkflow(builder);
+      const create = async (config: unknown) =>
+        await builder.api.workflowResources.triggers.create({
+          kind: "email",
+          workflowId: workflow,
+          config,
+        });
+      const bare = await create({ input: {} });
+      const full = await create({ input: { fields: {}, defaults: {} } });
+      const kept = await sha256Hex(
+        canonicalJson({ input: { fields: {}, defaults: {} } })
+      );
+
+      expect({
+        bare: await configHashOf(bare.id),
+        full: await configHashOf(full.id),
+        otherKind: await outcome(
+          create({
+            schedule: { cron: "0 9 * * 1", timeZone: "Europe/Berlin" },
+            input: {},
+            missedOccurrences: "coalesce",
+          })
+        ),
+      }).toStrictEqual({
+        bare: kept,
+        full: kept,
+        otherKind: "workflow.resource_invalid",
       });
     });
   }

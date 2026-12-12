@@ -20,9 +20,10 @@ import {
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { fixtureParams } from "../workflow-params.ts";
 import { versionContract } from "../workflow-resources.ts";
-import { acceptedInput, pinned } from "../workflow-starts.ts";
+import { acceptedInput, liveVersionOf } from "../workflow-starts.ts";
 import { runEngine } from "./engine.ts";
 import type { PinnedResourceRun } from "./engine.ts";
+import { taskIdSchema } from "./fixture-decisions.ts";
 import type { RunStep } from "./host.ts";
 import { quotaLimits } from "./quotas.ts";
 import { runActivation } from "./resource-runs.ts";
@@ -178,7 +179,7 @@ export const startFixtureRun = async (
   const { resolved, args: declared } = await readStartCall(release, request);
   const workflow = workflowResourceIdSchema.parse(boundWorkflowOf(resolved));
   // The workflow's live version, as a page's start runs.
-  const found = await pinned(env, workflow);
+  const found = await liveVersionOf(env, workflow);
   const { version } = found;
   const input = acceptedInput(found.inputDescriptor, declared);
   const params = await fixtureParams(env, workflow, version, test.params);
@@ -562,9 +563,6 @@ export const fixtureRunWaits = async (
     await scheduler.wait(pollMs);
   }
 };
-
-/** A task's ID, as a workflow names it: what `completedCount` takes. */
-const taskIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,127}$/u);
 
 /**
  * How many times test run `runId`'s task `task` completed its step (the

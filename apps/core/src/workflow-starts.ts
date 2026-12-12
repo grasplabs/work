@@ -1,7 +1,4 @@
-import {
-  descriptorFromText,
-  schemaFromDescriptor,
-} from "@grasp-os/runtime/host";
+import { descriptorFromText } from "@grasp-os/runtime/host";
 import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -19,7 +16,6 @@ import type {
 } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
-import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
   coreStartKeyPrefix,
   maxLiveRunsPerPrincipal,
@@ -71,6 +67,7 @@ import {
 import type { VersionContract } from "./workflow-resources.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 import { readableStateOf } from "./workflow-state.ts";
+import { acceptedBy } from "./workflows/accepted-values.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import { triggeredAccountClaimed } from "./workflows/quotas.ts";
 import type { LineagePlace } from "./workflows/quotas.ts";
@@ -221,22 +218,15 @@ export interface TriggerCause {
 /**
  * What workflow `id` keeps between its runs that the person it starts for,
  * `principal`, may read (workflow-state.ts `readableStateOf`), read once
- * as a start that admits a run (`buildHash`) is decided and frozen with
- * it, for its run alone: a write landing after this is the next start's
- * to read. With how many keys it left out, as withheld. Null for a start
- * that admits no run.
+ * as a start is decided and frozen with it, for its run alone: a write
+ * landing after this is the next start's to read. With how many keys it
+ * left out, as withheld.
  */
 const frozenState = async (
   env: Env,
   id: string,
-  principal: string,
-  buildHash: string | null
-): Promise<
-  (StateSnapshot & { withheld: number; writers: string[] }) | null
-> => {
-  if (buildHash === null) {
-    return null;
-  }
+  principal: string
+): Promise<StateSnapshot & { withheld: number; writers: string[] }> => {
   const { values, withheld, writers } = await readableStateOf(
     env,
     id,
@@ -253,10 +243,8 @@ const frozenState = async (
  * unchecked in the run, so the start is refused, and the next freezes the
  * state anew (GRA-1996).
  */
-export const writersHeldSql = (
-  state: { writers: readonly string[] } | null
-): SQL =>
-  sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(state?.writers ?? [])}) AS writer
+export const writersHeldSql = (state: { writers: readonly string[] }): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(state.writers)}) AS writer
     WHERE writer.value NOT IN (SELECT ${keptRunEvidence.runId} FROM ${keptRunEvidence})
       AND EXISTS (SELECT 1 FROM ${workflowStartReceipts} AS done
         WHERE done.id = writer.value AND done.details_removed_at IS NOT NULL))`;
@@ -264,15 +252,15 @@ export const writersHeldSql = (
 /**
  * The statement recording `state`'s writers as the runs whose keys run
  * `runId` started from (`runStateWriters`), for the batch that admits it,
- * under `admitted`. None for no writers, or no state.
+ * under `admitted`. None for no writers.
  */
 export const writersAdmitted = (
   env: Env,
   runId: string,
-  state: { writers: readonly string[] } | null,
+  state: { writers: readonly string[] },
   admitted: SQL
 ): BatchItem<"sqlite">[] =>
-  state === null || state.writers.length === 0
+  state.writers.length === 0
     ? []
     : [
         drizzle(env.DB)
@@ -315,10 +303,9 @@ export interface StartAuthorization {
    * What the workflow kept between its runs as it was decided
    * (workflows/state-snapshots.ts), which its run reads in every
    * activation, with how many keys it left out as withheld, and the runs
-   * that set the keys it holds (GRA-1996); null for a start that admits
-   * no run.
+   * that set the keys it holds (GRA-1996).
    */
-  state: (StateSnapshot & { withheld: number; writers: string[] }) | null;
+  state: StateSnapshot & { withheld: number; writers: string[] };
   /** The executable identity of the version's build, which the start's run is admitted for. */
   buildHash: string;
   /** For the audit log: who started it. */
@@ -584,7 +571,7 @@ export const appSendHoldsSql = (
  * isn't live is `workflow.resource_unavailable`; a version it never
  * published `workflow.version_not_found`.
  */
-export const pinned = async (
+export const liveVersionOf = async (
   env: Env,
   id: string,
   /** The version; without one, the one live now. */
@@ -676,7 +663,7 @@ export const pinned = async (
  * again under its key: its manifest's hash, its input descriptor and the
  * workflow's policy generation, whatever format its build is of and
  * whether the workflow was deleted since. Only a new start needs its build
- * readable and its workflow live (`pinned`). `workflow.version_not_found`
+ * readable and its workflow live (`liveVersionOf`). `workflow.version_not_found`
  * if it never published it.
  */
 const startedVersion = async (
@@ -947,37 +934,21 @@ export const acceptedInput = (
   input: unknown,
   at = ""
 ): string => {
-  const schema = schemaFromDescriptor(descriptor);
-  const checked = schema["~standard"].validate(input);
-  if ("then" in checked) {
-    throw new Error("A workflow's input schema validated asynchronously");
+  const accepted = acceptedBy(descriptor, input);
+  if (accepted.ok) {
+    return accepted.text;
   }
-  if (checked.issues !== undefined) {
+  if ("issues" in accepted) {
     throw workflowResourceErrors.create("workflow.start_invalid", {
-      issues: issuesOf(
-        {
-          issues: checked.issues.map(({ path, message }) => ({
-            path: (path ?? []).map(String),
-            message,
-          })),
-        },
-        at
-      ),
+      issues: issuesOf(accepted, at),
     });
   }
-  const parsed = z.json().safeParse(checked.value);
-  if (!parsed.success) {
+  if (accepted.refused === "not_json") {
     throw workflowResourceErrors.create("workflow.start_invalid");
   }
-  const text = canonicalJson(parsed.data);
-  if (
-    new TextEncoder().encode(text).byteLength > platformLimits.functionArgsBytes
-  ) {
-    throw workflowResourceErrors.create("workflow.start_invalid", {
-      issues: [`${at === "" ? "args" : at}: Too large for a start.`],
-    });
-  }
-  return text;
+  throw workflowResourceErrors.create("workflow.start_invalid", {
+    issues: [`${at === "" ? "args" : at}: Too large for a start.`],
+  });
 };
 
 const startOf = (
@@ -1066,9 +1037,9 @@ const deniedAt = async (
   decided: { generation: number; configRevision: number }
 ): Promise<Error> => {
   const refused = denied();
-  let now: Awaited<ReturnType<typeof pinned>> | undefined;
+  let now: Awaited<ReturnType<typeof liveVersionOf>> | undefined;
   try {
-    now = await pinned(env, id, version);
+    now = await liveVersionOf(env, id, version);
   } catch (error) {
     // Gone or never published: no fresh decision would start it. Anything
     // else (D1 failing for a moment) isn't a decision, and is retried.
@@ -1203,18 +1174,18 @@ const pinsAdmitted = (
 };
 
 /**
- * The inboxes (run-inboxes.ts) of run `runId` a start admits, if it
- * `runs` one: for the event bindings it froze (`bindings`, as its receipt
- * keeps them) whose contract takes events from outside.
+ * The inboxes (run-inboxes.ts) of the run `runId` a start admits: for the
+ * event bindings it froze (`bindings`, as its receipt keeps them) whose
+ * contract takes events from outside.
  */
 const startInboxes = async (
   env: Env,
-  start: { runId: string; workflowId: string; bindings: string; runs: boolean }
+  start: { runId: string; workflowId: string; bindings: string }
 ): Promise<(admitted: SQL) => BatchItem<"sqlite">[]> =>
   await inboxesAdmitted(env, {
     runId: start.runId,
     workflowId: start.workflowId,
-    bindings: start.runs ? frozenBindingsOf(start.bindings).values() : [],
+    bindings: frozenBindingsOf(start.bindings).values(),
   });
 
 /** Where a start of `invoker` sits in a lineage, if not at a root of its own. */
@@ -1387,7 +1358,7 @@ export const decideWorkflowStart = async (
         async () =>
           await (existing.workflowResourceId === id
             ? startedVersion(env, id, existing.workflowResourceVersion)
-            : pinned(env, id))
+            : liveVersionOf(env, id))
       )
     );
     try {
@@ -1409,7 +1380,7 @@ export const decideWorkflowStart = async (
   // admitted before, retried under its key, answers what it admitted,
   // whatever was revoked since (its run, if it hasn't ended, stops at its
   // next call).
-  const found = await readFor(async () => await pinned(env, id));
+  const found = await readFor(async () => await liveVersionOf(env, id));
   const {
     version,
     generation,
@@ -1487,7 +1458,7 @@ export const decideWorkflowStart = async (
   const bindings = await refusedAudited(
     async () => await frozenBindings(env, id, version)
   );
-  const state = await frozenState(env, id, rule.principal, buildHash);
+  const state = await frozenState(env, id, rule.principal);
   // Read again as the admitting statement runs: the workflow live at the
   // same policy generation, parameter revision and live version, the same
   // manifest, everything its bindings need, the invoker's own rule, and
@@ -1531,7 +1502,6 @@ export const decideWorkflowStart = async (
     runId,
     workflowId: id,
     bindings: bindings.text,
-    runs: buildHash !== null,
   });
   // Its files, copied last, once everything else said yes: no run's until
   // it is admitted.
@@ -1582,26 +1552,14 @@ export const decideWorkflowStart = async (
 /**
  * That the person a start acts for has fewer than
  * `maxLiveRunsPerPrincipal` runs of the workflow that haven't ended, as
- * SQL, for a start that admits a run (its version is executable). Until
- * lineage quotas hold these runs (GRA-567), it bounds what one person's
- * starts make core spend at once.
+ * SQL. Until lineage quotas hold these runs (GRA-567), it bounds what one
+ * person's starts make core spend at once.
  */
 const underRunLimit = (authorization: StartAuthorization): SQL =>
   sql`((SELECT COUNT(*) FROM workflow_resource_runs AS live
         WHERE live.workflow_resource_id = ${authorization.workflowId}
           AND live.principal_id = ${authorization.principal}
           AND live.status IN ('starting', 'running', 'paused')) < ${maxLiveRunsPerPrincipal})`;
-
-/** The hash of the snapshot `authorization` froze, if any. */
-const stateHashOf = ({ state }: StartAuthorization): string | null =>
-  state?.hash ?? null;
-
-/** The statement storing the snapshot `authorization` froze, if any. */
-const snapshotFor = (
-  db: DrizzleD1Database,
-  { state }: StartAuthorization,
-  at: Date
-) => (state === null ? [] : [snapshotStored(db, state, at)]);
 
 /**
  * The statements that claim the account a run `authorization` admits is
@@ -1610,8 +1568,8 @@ const snapshotFor = (
  * account there, never the lineage's own allowances, which a busy
  * workflow's runs would otherwise use up for the run that caused them and
  * every other workflow triggered there (quotas.ts,
- * `triggeredAccountClaimed`). None for any other start, or one that admits no
- * run: `claim` goes before its run's row, `aged` after it.
+ * `triggeredAccountClaimed`). None for any other start: `claim` goes
+ * before its run's row, `aged` after it.
  */
 const triggeredAccountFor = (
   db: DrizzleD1Database,
@@ -1716,11 +1674,9 @@ export const admitWorkflowStart = async (
     bindingsHash,
     createdAt,
     detailsRemovedAt: null,
-    stateHash: stateHashOf(authorization),
+    stateHash: authorization.state.hash,
     stateWithheld:
-      authorization.state !== null && authorization.state.withheld > 0
-        ? authorization.state.withheld
-        : null,
+      authorization.state.withheld > 0 ? authorization.state.withheld : null,
   };
   const detail = {
     ...noted,
@@ -1739,7 +1695,7 @@ export const admitWorkflowStart = async (
     bindingsHash,
     // How many keys of what the workflow keeps its run reads as unset:
     // the run that set each read what the company may no longer read.
-    ...(authorization.state !== null && authorization.state.withheld > 0
+    ...(authorization.state.withheld > 0
       ? { stateWithheld: authorization.state.withheld }
       : {}),
   };
@@ -1761,7 +1717,7 @@ export const admitWorkflowStart = async (
         })
         .from(sql`(SELECT 1)`),
       // Its run's snapshot, before the receipt that names it.
-      ...snapshotFor(db, authorization, createdAt),
+      snapshotStored(db, authorization.state, createdAt),
       insertWhere(
         db,
         workflowStartReceipts,

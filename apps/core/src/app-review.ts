@@ -67,7 +67,7 @@ import { fixturesFailedMessage } from "./migration-run.ts";
 import { buildAppCode, buildPages } from "./pages.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
 import { jsonOf } from "./request-body.ts";
-import { takesFile } from "./workflows/start-files.ts";
+import { takesStartFiles } from "./workflows/start-files.ts";
 
 // What is App-only about an App's draft, for its builders (`apps.review`,
 // `apps.dataModel`, `apps.define`, apps-rpc.ts): what publishing it would
@@ -103,7 +103,9 @@ const contractTakesFile = (contract: string): boolean => {
     return false;
   }
   try {
-    return takesFile(descriptorFromText(JSON.stringify(parsed.data.args)));
+    return takesStartFiles(
+      descriptorFromText(JSON.stringify(parsed.data.args))
+    );
   } catch {
     return false;
   }
@@ -191,7 +193,7 @@ const handsFilesOf = async (
   }
   if (
     declaredPermissions(manifest, "workflows").some(({ args }) =>
-      takesFile(args)
+      takesStartFiles(args)
     )
   ) {
     return true;

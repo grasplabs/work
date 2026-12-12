@@ -37,7 +37,12 @@ import {
   stoppedConnections,
   workflowBindingApprovals,
 } from "../db/core/schema.ts";
-import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
+import {
+  holds,
+  inList,
+  queriesPerInvocationMax,
+  statementsWithin,
+} from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
@@ -651,14 +656,6 @@ interface Taken {
   /** A personal connection's owner; null for anything else's. */
   readonly owner: string | null;
 }
-
-/** Whether `condition` (SQL) holds now. */
-const holds = async (env: Env, condition: SQL): Promise<boolean> => {
-  const { held } = await drizzle(env.DB).get<{ held: number }>(
-    sql`SELECT ${condition} AS held`
-  );
-  return held === 1;
-};
 
 /**
  * That a kept event from `origin` may still be taken, as SQL: an event

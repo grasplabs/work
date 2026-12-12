@@ -4288,8 +4288,7 @@ export const workflowStartReceipts = sqliteTable(
      * What the workflow kept between its runs as the start was admitted,
      * read once and frozen: the hash of its snapshot
      * (`workflowStateSnapshots`), which every activation of its run reads
-     * (`$state`); null for a start that admits no run, and once retention
-     * removed its details.
+     * (`$state`); null once retention removed its details.
      */
     stateHash: text("state_hash"),
     /**
@@ -4383,7 +4382,6 @@ export const workflowResourceRuns = sqliteTable(
      * hasn't ended.
      */
     sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
-    /**
     /**
      * For a run a trigger started from a run's stamped mail
      * (workflows/connector-triggers.ts): its lineage's root and its depth

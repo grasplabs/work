@@ -88,7 +88,10 @@ import { Subscription } from "./subscription.ts";
 import { openTestTransaction } from "./test-transactions.ts";
 import type { TestTransaction } from "./test-transactions.ts";
 import { fixtureModelRequests } from "./workflows/fixture-calls.ts";
-import { answerFixtureDecision } from "./workflows/fixture-decisions.ts";
+import {
+  answerFixtureDecision,
+  taskIdSchema,
+} from "./workflows/fixture-decisions.ts";
 import {
   advanceFixtureClocks,
   discardFixtureRuns,
@@ -459,10 +462,7 @@ const startOptionsSchema = z.strictObject({
       message: `A run's model answers are at most ${maxModelAnswers / 1024} KiB of JSON.`,
     })
     .optional(),
-  restartAfterStep: z
-    .string()
-    .regex(/^[A-Za-z][A-Za-z0-9_-]{0,127}$/u)
-    .optional(),
+  restartAfterStep: taskIdSchema.optional(),
 });
 
 /** Who a test acts as, read from `t.withIdentity`'s request. */

@@ -154,7 +154,6 @@ const acceptedValue = (
 };
 
 /**
-/**
  * The parameter values a test run of a draft at one revision runs with
  * (workflows/candidate-runs.ts), frozen as a start freezes them, against
  * the checkpoint's own contract: each one `given` names, else its default.

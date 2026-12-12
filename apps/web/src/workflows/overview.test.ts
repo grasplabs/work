@@ -2,6 +2,7 @@ import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type {
   ListedTrigger,
+  TriggerConfig,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
@@ -104,16 +105,24 @@ describe(phaseOf, () => {
   });
 });
 
-/** An enabled email trigger whose start an admin allowed, changed by `change`. */
-const trigger = (change: Partial<WorkflowTrigger> = {}): WorkflowTrigger => ({
+/** An email trigger with no configuration kept. */
+const email: TriggerConfig = { kind: "email", config: null };
+
+/**
+ * An enabled trigger of `kind` (an email trigger) whose start an admin
+ * allowed, changed by `change`.
+ */
+const trigger = (
+  change: Partial<Omit<WorkflowTrigger, "kind" | "config">> = {},
+  kind: TriggerConfig = email
+): WorkflowTrigger => ({
   id: "trigger",
-  kind: "email",
+  ...kind,
   owner: "owner",
   workflowId: "id-intake",
   principal: "owner",
   enabled: true,
   createdAt: "2026-10-08T09:00:00.000Z",
-  config: null,
   nextAt: null,
   address: "intake@acme.test",
   source: null,
@@ -151,16 +160,21 @@ describe(workflowBlock, () => {
     expect(
       workflowBlock([
         trigger({ start: "revoked" }),
-        trigger({ kind: "schedule", start: "requested" }),
+        trigger({ start: "requested" }, { kind: "schedule", config: null }),
       ])
     ).toStrictEqual({ kind: "schedule", why: "waiting" });
   });
 });
 
-/** An enabled email trigger as a workflow's listing carries it, allowed, changed by `change`. */
-const enabled = (change: Partial<ListedTrigger>): ListedTrigger => ({
-  kind: "email",
-  config: null,
+/**
+ * An enabled trigger of `kind` (an email trigger) as a workflow's listing
+ * carries it, allowed, changed by `change`.
+ */
+const enabled = (
+  change: Partial<Omit<ListedTrigger, "kind" | "config">>,
+  kind: TriggerConfig = email
+): ListedTrigger => ({
+  ...kind,
   nextAt: null,
   source: null,
   stopped: false,
@@ -259,10 +273,10 @@ describe("the Workflows page's rows", () => {
             process: null,
             paused: false,
             triggers: [
-              enabled({
-                kind: "schedule",
-                nextAt: "2030-01-07T08:00:00.000Z",
-              }),
+              enabled(
+                { nextAt: "2030-01-07T08:00:00.000Z" },
+                { kind: "schedule", config: null }
+              ),
             ],
           },
           {
@@ -271,7 +285,16 @@ describe("the Workflows page's rows", () => {
             paused: false,
             triggers: [
               enabled({ start: "revoked" }),
-              enabled({ config: { name: "intake" }, start: "requested" }),
+              enabled(
+                { start: "requested" },
+                {
+                  kind: "email",
+                  config: {
+                    input: { fields: {}, defaults: {} },
+                    name: "intake",
+                  },
+                }
+              ),
             ],
           },
           { id: "id-Ledger", process: null, paused: false, triggers: [] },
