@@ -395,16 +395,16 @@ const retryRun = new RegExp(
 );
 
 /**
- * The task of each of `names`, engine steps of a run on the run host in
- * the order its journal reached them, as its build's table places it
- * (`steps`), by the key core names its own steps of it by (`waitKeyOf`):
- * `WaitContext.keyed`. A catch's retry's run again goes by a key of its
- * own (host.ts, `#waitBefore`), its task's, after its step.
+ * Scan the journal in order until every pending wait has its task.
+ * A retry has a key of its own and refers to its parent by the parent's
+ * key, so keep earlier matches even when the parent has no open wait.
  */
 export const tasksByKey = async (
   names: readonly string[],
-  steps: SealedSteps
+  steps: SealedSteps,
+  pendingKeys: ReadonlySet<string>
 ): Promise<ReadonlyMap<string, string>> => {
+  const remaining = new Set(pendingKeys);
   const keyed = new Map<string, string>();
   for (const name of names) {
     const retried = retryRun.exec(name)?.groups?.key;
@@ -414,21 +414,34 @@ export const tasksByKey = async (
         : keyed.get(retried);
     if (task !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- a digest each, of names alone
-      keyed.set(await waitKeyOf(name), task);
+      const key = await waitKeyOf(name);
+      keyed.set(key, task);
+      remaining.delete(key);
+      if (remaining.size === 0) {
+        break;
+      }
     }
   }
   return keyed;
 };
 
-/**
- * Of run `runId` on the run host, the task of each step its journal holds,
- * by its key (`tasksByKey`); none while the engine can't say (logged).
- */
+/** Only waits keyed by Core need the journal to identify their tasks. */
 const keyedTasks = async (
   env: Env,
   runId: string,
-  steps: SealedSteps
-): Promise<ReadonlyMap<string, string>> => {
+  steps: SealedSteps,
+  pending: readonly Pending[]
+): Promise<ReadonlyMap<string, string> | undefined> => {
+  const keys = new Set<string>();
+  for (const wait of pending) {
+    const key = coreWaitStep.exec(wait.name)?.groups?.key;
+    if (key !== undefined) {
+      keys.add(key);
+    }
+  }
+  if (keys.size === 0) {
+    return undefined;
+  }
   try {
     const page = await runObjectOf(env, runId).history({
       after: 0,
@@ -436,7 +449,7 @@ const keyedTasks = async (
       steps: [{ kind: null, prefix: null }],
     });
     const names = (page?.steps[0] ?? []).map(({ name }) => name);
-    return await tasksByKey(names, steps);
+    return await tasksByKey(names, steps, keys);
   } catch (error) {
     log.warn("workflow.waits_steps_unreadable", {
       runId,
@@ -477,9 +490,7 @@ export const runWaits = async (
     return [];
   }
   const tasks = await sealedTasks(env, run);
-  const keyed = pending.some((wait) => coreWaitStep.test(wait.name))
-    ? await keyedTasks(env, run.id, tasks)
-    : undefined;
+  const keyed = await keyedTasks(env, run.id, tasks, pending);
   return shownWaits(pending, {
     tasks,
     ...(keyed === undefined ? {} : { keyed }),

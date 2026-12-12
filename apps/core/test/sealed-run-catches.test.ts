@@ -5,6 +5,7 @@ import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
+import { countedStep } from "../src/workflows/host.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
 import { admittedFreely } from "./runs.ts";
@@ -375,6 +376,37 @@ try {
       forgedDeeper: refusedAs(
         "A call sends its operation and JSON arguments within a step's size and the depth its build allows."
       ),
+    });
+  });
+
+  it("keeps a retry's quota position through repeated busy holds", async () => {
+    const engine = retryingEngine();
+    const ordinals: (number | undefined)[] = [];
+    const ran = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(`
+let rounds = 0;
+return ${taskStep("fetch", '(() => { rounds += 1; if (rounds < 2) throw new Error("not yet"); return { output: rounds }; })()', retryWhen(true))};`),
+      {
+        engine: { ...engine, step: countedStep(engine.step, 4) },
+        admitAttempt:
+          () =>
+          async ({ ordinal }) => {
+            ordinals.push(ordinal);
+            if (ordinals.length === 2 || ordinals.length === 3) {
+              throw workflowErrors.create("workflow.queued", {
+                retryAfterSeconds: 1,
+                maxWaitMs: 60_000,
+              });
+            }
+            return await admittedFreely();
+          },
+      }
+    );
+    // The catch's decision and backoff take positions two and three.
+    expect({ ran, ordinals }).toStrictEqual({
+      ran: { ended: { output: 2 }, tampered: [] },
+      ordinals: [1, 4, 4, 4],
     });
   });
 
