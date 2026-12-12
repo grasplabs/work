@@ -98,7 +98,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
-import { losingDb } from "./racing-db.ts";
+import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
@@ -2512,6 +2512,49 @@ describe("what a start rechecks, and records", () => {
     ).resolves.toHaveLength(1);
   });
 
+  it("keeps one unreadable audit across a lost write reply and a retry after the drain", async () => {
+    const fx = await fixture();
+    await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+    await disarmed(fx.store);
+    // The store can still read the envelope even if the workflow data no longer parses.
+    const entry = await runInDurableObject(
+      objectOf(fx.store),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: string; createdAt: number }>(
+            "UPDATE sdk_change_outbox SET intent = ? RETURNING id, created_at AS createdAt",
+            JSON.stringify({ kind: "workflow.start", data: {} })
+          )
+          .one()
+    );
+    const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+    const now = Date.now();
+    await drainWith(
+      fx.store,
+      async (leased) => await dispatchStartIntent({ ...env, DB: db }, leased),
+      now
+    );
+    expect(lost()).toBe(1);
+    await drainWith(fx.store, killedDispatch, now + hour);
+    const before = await allEvents();
+    await drainWith(fx.store, dispatch, now + 2 * hour);
+    await expect(outboxOf(fx.store)).resolves.toMatchObject([
+      { attempts: 2, undeliverable: "outbox.unreadable" },
+    ]);
+    const relevant = (events: typeof before) =>
+      events.filter(
+        ({ action: name, target }) =>
+          name === "audit.gap" || target?.id === entry.id
+      );
+    expect(relevant(before)).toMatchObject([
+      {
+        action: "workflow.start_intent.unreadable",
+        at: new Date(entry.createdAt).toISOString(),
+      },
+    ]);
+    expect(relevant(await allEvents())).toStrictEqual(relevant(before));
+  });
+
   it("records an unreadable intent, and one whose last attempt fails, as it gives them up", async () => {
     const fx = await fixture(true);
     let reconcile = false;
@@ -2621,6 +2664,71 @@ describe("what a start rechecks, and records", () => {
       stopped: answer !== "delivered",
       receipts: await receiptsOf(fx.app),
     }).toStrictEqual({ stopped: true, receipts: [] });
+  });
+
+  it("leaves an invalid input refusal to the retry when the binding read outlives the hand-over", async () => {
+    const fx = await fixture();
+    const timedOut = new AbortController();
+    const entry = entryOf(fx, fx.bob);
+    entry.intent.data = appWorkflowStarts(env, appAuthority(fx, fx.bob)).intent(
+      "followUp",
+      { who: 42 }
+    );
+    const db = steppedDb([
+      [
+        /from "app_workflow_bindings"/iu,
+        async (run) => {
+          const row = await run();
+          timedOut.abort();
+          return row;
+        },
+      ],
+    ]);
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        { ...entry, signal: timedOut.signal }
+      )
+    ).rejects.toThrow("hand-over's time ran out");
+    await expect(
+      dispatchStartIntent(env, { ...entry, attempts: 1 })
+    ).resolves.toStrictEqual({ undeliverable: "workflow.start_invalid" });
+    await expect(
+      detailsOf("workflow.start.refused", fx.workflowId)
+    ).resolves.toMatchObject([{ reason: "workflow.start_invalid" }]);
+  });
+
+  it("stops before auditing a stale final decision when the admission batch outlives the hand-over", async () => {
+    const fx = await fixture();
+    const timedOut = new AbortController();
+    let revision = 0;
+    const db = racingDb(
+      async () => {
+        await setWorkflowParams(env, fx.ada, fx.workflowId, {
+          expectedRevision: revision,
+          values: { greeting: `Hi ${revision}` },
+        });
+        revision += 1;
+        if (revision === 3) {
+          timedOut.abort();
+        }
+      },
+      /insert into "workflow_start_receipts"/iu,
+      Number.POSITIVE_INFINITY
+    );
+    const entry = entryOf(fx, fx.bob);
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        { ...entry, signal: timedOut.signal }
+      )
+    ).rejects.toThrow("hand-over's time ran out");
+    await expect(
+      dispatchStartIntent(env, { ...entry, attempts: 1 })
+    ).resolves.toBe("delivered");
+    await expect(
+      detailsOf("workflow.start.refused", fx.workflowId)
+    ).resolves.toStrictEqual([]);
   });
 
   it("stops, starting nothing, once its hand-over's time runs out as the start is decided", async () => {

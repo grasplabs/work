@@ -14,6 +14,8 @@ import type {
 export interface OutboxEntry {
   /** The same each time it is handed over. */
   id: string;
+  /** Commit time in milliseconds, stable across hand-overs. */
+  createdAt?: number;
   intent: SubmissionIntent;
   /** How many hand-overs of it failed before. */
   attempts: number;

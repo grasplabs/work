@@ -62,10 +62,10 @@ import {
   answerableByNow,
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
-import { coreStartKey } from "./workflow-start-intents.ts";
 import {
   appSendHoldsSql,
   appStartHoldsSql,
+  coreStartKey,
   decidedAgain,
 } from "./workflow-starts.ts";
 import { aiWaitsOf } from "./workflows/ai-waits.ts";

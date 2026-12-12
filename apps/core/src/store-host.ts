@@ -4818,6 +4818,7 @@ export class StoreHost {
         kind: outbox.kind,
         intent: outbox.intent,
         attempts: outbox.attempts,
+        createdAt: outbox.createdAt,
         pendingRefusal: outbox.undeliverable,
       })
       .get();
@@ -4858,6 +4859,7 @@ export class StoreHost {
             {
               id,
               intent,
+              createdAt: leased.createdAt,
               attempts,
               maxAttempts,
               pendingRefusal: leased.pendingRefusal ?? undefined,

@@ -8,7 +8,6 @@ import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Authority } from "@grasp-os/shared/permissions";
 import {
-  coreStartKeyPrefix,
   workflowResourceErrors,
   workflowStartIntentSchema,
 } from "@grasp-os/shared/workflow-resources";
@@ -41,6 +40,7 @@ import {
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import { allowingPermissionSql, grantedPermissions } from "./permissions.ts";
 import {
+  coreStartKey,
   decidedAgain,
   isStaleRefusal,
   receiptQuery,
@@ -115,12 +115,6 @@ const handleOf = (start: WorkflowStart) => ({
   runId: start.runId,
   version: start.version,
 });
-
-/** The start key core derives, for an action's start, a commit's or a page's. */
-export const coreStartKey = (
-  kind: "action" | "after-commit" | "page",
-  key: string
-): string => `${coreStartKeyPrefix}${kind}:${key}`;
 
 /** What a start's audit events say of the agent behind it, if any. */
 const notedOf = (agent: CallingAgent | null): Record<string, string> =>
@@ -334,6 +328,44 @@ const permanentRefusal = (error: unknown): string | undefined => {
 
 const exhausted = "outbox.attempts_exhausted";
 
+/** Check the outbox first: a drain can move the event into the log between reads. */
+const auditRecorded = async (env: Env, id: string): Promise<boolean> => {
+  const pending = await drizzle(env.DB).get<{ kept: number }>(
+    sql`SELECT ${storedEvent(id)} AS kept`
+  );
+  return pending.kept === 1 || (await auditLog(env).hasEvent(id));
+};
+
+const auditUnreadable = async (env: Env, entry: OutboxEntry): Promise<void> => {
+  log.error("workflow.start_intent_unreadable", { entry: entry.id });
+  requireLive(entry.signal);
+  const action = "workflow.start_intent.unreadable";
+  const id = uuidFromHash(await sha256Hex(JSON.stringify([action, entry.id])));
+  if (await auditRecorded(env, id)) {
+    return;
+  }
+  const db = drizzle(env.DB);
+  const event = createAuditEvent(
+    {
+      actor: { type: "system" },
+      action,
+      target: { type: "outbox_entry", id: entry.id },
+      detail: { entry: entry.id },
+    },
+    "core"
+  );
+  // A concurrent drain can clear D1 after both attempts checked the log.
+  // Use the commit time so even those deliveries have identical content.
+  const at =
+    entry.createdAt === undefined
+      ? event.at
+      : new Date(entry.createdAt).toISOString();
+  requireLive(entry.signal);
+  await auditedBatch(env, db, [
+    outboxedEventWhere(db, { ...event, id, at }, not(storedEvent(id))),
+  ]);
+};
+
 /** Whether the start committed. Only a confirmed absence can be abandoned. */
 const reconcileStart = async (
   env: Env,
@@ -362,13 +394,8 @@ const reconcileStart = async (
     );
     // A previous audit write always leaves its outcome on the lease first.
     // Only a repair has to look for an event whose reply was lost.
-    if (entry.pendingRefusal !== undefined) {
-      const pending = await db.get<{ kept: number }>(
-        sql`SELECT ${storedEvent(id)} AS kept`
-      );
-      if (pending.kept === 1 || (await auditLog(env).hasEvent(id))) {
-        return false;
-      }
+    if (entry.pendingRefusal !== undefined && (await auditRecorded(env, id))) {
+      return false;
     }
     const event = createAuditEvent(disposition, "core");
     requireLive(entry.signal);
@@ -407,15 +434,7 @@ export const dispatchStartIntent = async (
       : undefined;
   const app = appIdSchema.safeParse(read?.data?.app);
   if (read?.success !== true || !app.success) {
-    log.error("workflow.start_intent_unreadable", { entry: entry.id });
-    requireLive(entry.signal);
-    await audited(
-      env,
-      { type: "system" },
-      "workflow.start_intent.unreadable",
-      { type: "outbox_entry", id: entry.id },
-      { entry: entry.id }
-    );
+    await auditUnreadable(env, entry);
     return undeliverable("outbox.unreadable");
   }
   entry.reconcileOnTimeout?.();

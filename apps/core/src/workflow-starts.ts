@@ -348,27 +348,38 @@ export type StartDecision =
 
 const denied = () => workflowResourceErrors.create("workflow.start_denied");
 
-/**
- * Audits a start of workflow `workflowId` refused for `reason`, by
- * `actor`: what was decided (`detail`), never the input itself.
- */
-const refusedStart = async (
-  env: Env,
-  actor: AuditActor,
-  workflowId: string,
-  detail: Record<string, AuditDetailValue>,
-  reason: string
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    outboxed(db, {
-      actor,
-      action: "workflow.start.refused",
-      target: { type: "workflow_resource", id: workflowId },
-      detail: { ...detail, receipt: null, reason },
-    }),
-  ]);
-};
+/** The start key core derives, for an action's start, a commit's or a page's. */
+export const coreStartKey = (
+  kind: "action" | "after-commit" | "page",
+  key: string
+): string => `${coreStartKeyPrefix}${kind}:${key}`;
+
+/** A timed-out dispatch must stop before any refusal write, too. */
+const refusalWriter =
+  (
+    env: Env,
+    actor: AuditActor,
+    workflowId: string,
+    key: string,
+    beforeAdmit?: () => void
+  ) =>
+  async (
+    detail: Record<string, AuditDetailValue>,
+    reason: string
+  ): Promise<void> => {
+    const db = drizzle(env.DB);
+    if (key.startsWith(coreStartKey("after-commit", ""))) {
+      beforeAdmit?.();
+    }
+    await auditedBatch(env, db, [
+      outboxed(db, {
+        actor,
+        action: "workflow.start.refused",
+        target: { type: "workflow_resource", id: workflowId },
+        detail: { ...detail, receipt: null, reason },
+      }),
+    ]);
+  };
 
 /**
  * The refusals of starts whose decision went stale before they were
@@ -1251,7 +1262,8 @@ export const decideWorkflowStart = async (
    * Whether no try decides it again after this one (`decidedAgain`): a
    * refusal of a decision gone stale is audited only then.
    */
-  lastDecision = true
+  lastDecision = true,
+  beforeAdmit?: () => void
 ): Promise<StartDecision> => {
   const {
     args: input,
@@ -1267,6 +1279,7 @@ export const decideWorkflowStart = async (
   }
   requireOwnKey(invoker, key);
   const rule = await ruleOf(env, invoker, id);
+  const refuse = refusalWriter(env, rule.actor, id, key, beforeAdmit);
   if (invoker.type !== "person") {
     // Code and triggers learn nothing of a workflow they may not start:
     // their own rule first, and then any refusal is `start_denied`.
@@ -1323,10 +1336,7 @@ export const decideWorkflowStart = async (
         sql`SELECT ${rule.holds} AS holds`
       );
       if (live.holds === 0) {
-        await refusedStart(
-          env,
-          rule.actor,
-          id,
+        await refuse(
           { ...base, inputHash: await refusedInputHash() },
           "workflow.start_denied"
         );
@@ -1339,10 +1349,7 @@ export const decideWorkflowStart = async (
       // (`decidedAgain`).
       if (expected !== undefined && expected !== on.version) {
         if (lastDecision) {
-          await refusedStart(
-            env,
-            rule.actor,
-            id,
+          await refuse(
             { ...base, inputHash: await refusedInputHash() },
             "workflow.version_not_live"
           );
@@ -1353,10 +1360,7 @@ export const decideWorkflowStart = async (
       // policy generation on, so a start decided before it is refused as it
       // is admitted.
       if (await isPaused(env, id)) {
-        await refusedStart(
-          env,
-          rule.actor,
-          id,
+        await refuse(
           { ...base, inputHash: await refusedInputHash() },
           "workflow.paused"
         );
@@ -1367,13 +1371,7 @@ export const decideWorkflowStart = async (
     try {
       text = acceptedInput(on.inputDescriptor, input);
     } catch (error) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash: null },
-        "workflow.start_invalid"
-      );
+      await refuse({ ...base, inputHash: null }, "workflow.start_invalid");
       throw error;
     }
     const inputHash = await sha256Hex(text);
@@ -1400,13 +1398,7 @@ export const decideWorkflowStart = async (
         start: sameStart(existing, { workflowId: id, ...rule }, inputHash),
       };
     } catch (error) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash },
-        "workflow.start_conflict"
-      );
+      await refuse({ ...base, inputHash }, "workflow.start_conflict");
       throw error;
     }
   }
@@ -1434,13 +1426,7 @@ export const decideWorkflowStart = async (
       return await step();
     } catch (error) {
       if (isExpectedError(error)) {
-        await refusedStart(
-          env,
-          rule.actor,
-          id,
-          { ...base, inputHash },
-          error.code
-        );
+        await refuse({ ...base, inputHash }, error.code);
       }
       throw error;
     }
@@ -1448,13 +1434,7 @@ export const decideWorkflowStart = async (
   // What the chat behind it had read, copied onto its run as it is
   // admitted (`chatPinsOf`).
   const pins = await chatPinsOf(env, invoker, async () => {
-    await refusedStart(
-      env,
-      rule.actor,
-      id,
-      { ...base, inputHash },
-      "workflow.start_denied"
-    );
+    await refuse({ ...base, inputHash }, "workflow.start_denied");
   });
   // Frozen now, from what was read above: the parameter values of the
   // revision in force, and what serves each binding.
@@ -1491,13 +1471,7 @@ export const decideWorkflowStart = async (
     // A stale one only on the last try (`decidedAgain`): one refused
     // start, one event.
     if (lastDecision || !isStaleRefusal(refused)) {
-      await refusedStart(
-        env,
-        rule.actor,
-        id,
-        { ...base, inputHash },
-        "workflow.start_denied"
-      );
+      await refuse({ ...base, inputHash }, "workflow.start_denied");
     }
     throw refused;
   }
@@ -1595,14 +1569,13 @@ const triggeredAccountFor = (
 };
 
 /**
- * The refusal of `authorization`'s start the admitting batch didn't admit,
+ * The refusal of a start the admitting batch didn't admit,
  * audited (`detail`): `workflow.run_limit` when it was `limited` by the
  * cap on live runs; otherwise authority that changed since, stale, so
  * audited only on the `lastDecision`: one refused start, one event.
  */
 const notAdmitted = async (
-  env: Env,
-  authorization: StartAuthorization,
+  refuse: ReturnType<typeof refusalWriter>,
   detail: Record<string, AuditDetailValue>,
   state: { under: number; pending: number } | undefined,
   lastDecision: boolean
@@ -1610,10 +1583,7 @@ const notAdmitted = async (
   // A concurrent settlement already recorded the outcome of this delivery.
   const limited = state?.pending !== 0 && state?.under === 0;
   if (state?.pending !== 0 && (limited || lastDecision)) {
-    await refusedStart(
-      env,
-      authorization.actor,
-      authorization.workflowId,
+    await refuse(
       detail,
       limited ? "workflow.run_limit" : "workflow.start_denied"
     );
@@ -1785,23 +1755,24 @@ export const admitWorkflowStart = async (
     authorization.principal,
     authorization.key
   );
+  const refuse = refusalWriter(
+    env,
+    authorization.actor,
+    authorization.workflowId,
+    authorization.key,
+    beforeAdmit
+  );
   if (admitted !== undefined) {
     try {
       return sameStart(admitted, authorization, authorization.inputHash);
     } catch (error) {
-      await refusedStart(
-        env,
-        authorization.actor,
-        authorization.workflowId,
-        detail,
-        "workflow.start_conflict"
-      );
+      await refuse(detail, "workflow.start_conflict");
       throw error;
     }
   }
   // Refused by the cap on live runs, or by authority that changed: said as
   // which, as the admitting batch found it.
-  throw await notAdmitted(env, authorization, detail, refusedFor, lastDecision);
+  throw await notAdmitted(refuse, detail, refusedFor, lastDecision);
 };
 
 /**
@@ -1839,7 +1810,8 @@ export const startWorkflow = async (
     id,
     request,
     files,
-    lastDecision
+    lastDecision,
+    beforeAdmit
   );
   let start: WorkflowStart;
   if ("start" in decision) {
