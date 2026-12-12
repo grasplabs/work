@@ -26,7 +26,10 @@ export const originOf = (env: Settings): string =>
 
 const readSecret = async (binding?: Secret): Promise<string | undefined> => {
   try {
-    return typeof binding === "string" ? binding : await binding?.get();
+    const value = (
+      typeof binding === "string" ? binding : await binding?.get()
+    )?.trim();
+    return value === "" ? undefined : value;
   } catch {
     return undefined;
   }

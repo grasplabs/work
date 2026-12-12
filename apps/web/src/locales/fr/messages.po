@@ -6194,7 +6194,7 @@ msgstr "Supprimer ceci supprimerait aussi plus de {linkedMax} enregistrements li
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
 msgid "Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days."
-msgstr "En supprimant ton entretien, tu retires ton consentement et tu effaces ton entretien et tes commentaires du laboratoire. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum."
+msgstr "En supprimant votre entretien, vous retirez votre consentement et vous effacez votre entretien et vos commentaires du laboratoire. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum."
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -6957,7 +6957,7 @@ msgstr "Effort"
 
 #: src/interview/research.tsx
 msgid "ElevenLabs processes your voice or text. Mistral reviews the transcript. The lab saves no audio. Providers may keep separate copies for up to 30 days after processing."
-msgstr "ElevenLabs traite ta voix ou ton texte. Mistral analyse la transcription. Le laboratoire ne conserve aucun enregistrement audio. Les prestataires peuvent conserver des copies distinctes jusqu’à 30 jours après le traitement."
+msgstr "ElevenLabs traite votre voix ou votre texte. Mistral analyse la transcription. Le laboratoire ne conserve aucun enregistrement audio. Les prestataires peuvent conserver des copies distinctes jusqu’à 30 jours après le traitement."
 
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
@@ -18137,7 +18137,7 @@ msgstr "Ça prend du temps ? Réessayer"
 
 #: src/interview/research.tsx
 msgid "Taking part is optional. Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or the Brain."
-msgstr "La participation est facultative. L’équipe de recherche de Grasp peut lire ta transcription, les faits et tes commentaires au fil de l’entretien. Rien n’est transmis à ton employeur ni au Brain."
+msgstr "La participation est facultative. L’équipe de recherche de Grasp peut lire votre transcription, les faits et vos commentaires au fil de l’entretien. Rien n’est transmis à votre employeur ni au Brain."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
@@ -23829,7 +23829,7 @@ msgstr "Vos instructions"
 
 #: src/interview/page.tsx
 msgid "Your interview has been deleted from the lab."
-msgstr "Ton entretien a été supprimé du laboratoire."
+msgstr "Votre entretien a été supprimé du laboratoire."
 
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
@@ -23857,7 +23857,7 @@ msgstr "Votre dernière conversation est encore en cours de fermeture. Réessaye
 
 #: src/interview/closed.tsx
 msgid "Your link expires and the lab deletes your interview on {date}."
-msgstr "Ton lien expire et le laboratoire supprime ton entretien le {date}."
+msgstr "Votre lien expire et le laboratoire supprime votre entretien le {date}."
 
 #: src/interview/transcript-looks.tsx
 msgid "Your message"

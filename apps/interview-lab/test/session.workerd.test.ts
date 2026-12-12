@@ -11,6 +11,8 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import type { StudyInterview } from "../src/record.ts";
+
 const origin = "https://interviews.test";
 const invite: LabInvite = {
   name: "Alex Smith",
@@ -36,6 +38,21 @@ const save: InterviewSave = {
     confirmed: 0,
     adding: false,
     addedAt: 0,
+  },
+};
+
+const line = { interview: {}, language: "en", text: "Hi", stream: true };
+const openVoice = {
+  action: "openVoice",
+  input: {
+    event: "start",
+    locale: "en",
+    facts: [],
+    phase: "open",
+    minutes: 0,
+    adding: false,
+    before: [],
+    textOnly: true,
   },
 };
 
@@ -359,9 +376,64 @@ describe("Interview lab sessions", () => {
     }
   });
 
+  it("suspends speech, joins and grading without spending quota when a version is reassigned", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const browser = await claim();
+      const store = env.LAB.getByName("research");
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      // Override only this instance's bindings. reset() discards it before the next test.
+      await runInDurableObject(store, (instance) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          LAB_AGENTS: JSON.stringify({
+            recordingEnabled: false,
+            providerRetentionDays: 30,
+            agents: { [invite.version]: "agent_replacement" },
+          }),
+          LAB_MISTRAL_KEY: "test",
+        });
+      });
+      const speech = await post(browser, "speech", line);
+      expect(speech.status).toBe(503);
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      await expect(
+        runInDurableObject(store, (_, state) => {
+          const record = state.storage.kv.get<StudyInterview>(browser.id);
+          return [record?.voiceStarts, record?.speechCharacters];
+        })
+      ).resolves.toStrictEqual([0, 0]);
+      await success(
+        await post(browser, "interview", {
+          action: "save",
+          input: {
+            ...save,
+            progress: { ...save.progress, person: "completed" },
+          },
+        })
+      );
+      vi.setSystemTime(Date.now() + 3000);
+      await runDurableObjectAlarm(store);
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({
+        interview: { reviewStatus: "unavailable" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("speaks the guide and opens a typed conversation through the Worker's regional fetch", async () => {
     const browser = await claim();
-    const line = { interview: {}, language: "en", text: "Hi", stream: true };
     await refused(
       await post(browser, "speech", line),
       "interview.not_participating"
@@ -375,19 +447,7 @@ describe("Interview lab sessions", () => {
     const speech = await post(browser, "speech", line);
     expect(speech.status).toBe(200);
     await expect(speech.text()).resolves.toContain("SUQz");
-    const joined = await post(browser, "interview", {
-      action: "openVoice",
-      input: {
-        event: "start",
-        locale: "en",
-        facts: [],
-        phase: "open",
-        minutes: 0,
-        adding: false,
-        before: [],
-        textOnly: true,
-      },
-    });
+    const joined = await post(browser, "interview", openVoice);
     await expect(success(joined)).resolves.toMatchObject({
       location: "eu-residency",
       signedUrl:

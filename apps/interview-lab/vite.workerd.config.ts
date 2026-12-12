@@ -25,6 +25,7 @@ export default defineProject({
             agents: { "Stephen v1": "agent_test" },
           }),
           LAB_ELEVENLABS_KEY: "test",
+          LAB_MISTRAL_KEY: "  ",
         },
         serviceBindings: {
           ASSETS: () => new Response("Interview"),

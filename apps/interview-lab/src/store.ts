@@ -52,7 +52,7 @@ const day = 86_400_000;
 const auditRetention = 30 * day;
 const pageSize = 100;
 const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
-  (config.LAB_ELEVENLABS_KEY?.trim() ?? "") === ""
+  config.LAB_ELEVENLABS_KEY === undefined
     ? new Map<string, string>()
     : agentsOf(config);
 const retainUntil = (record: StudyInterview) =>
