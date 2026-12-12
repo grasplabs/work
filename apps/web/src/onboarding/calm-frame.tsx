@@ -94,6 +94,8 @@ const styles = stylex.create({
   },
   // One column for every step, the welcome too: centred on the page, its words on the start edge.
   column: { width: "100%", maxWidth: "40rem" },
+  // A page of wide tables (the interviews' alone): the room's width, the page's own Container its measure.
+  columnWide: { maxWidth: "none" },
   // How far the column stands down the room, so it sits in its middle (useMiddle).
   lowered: (top: number) => ({ marginBlockStart: `${top}px` }),
   // One track as wide as the column: a part that stands out past it (the team step's, side by side) leaves the rest at its width.
@@ -428,9 +430,12 @@ const SETTLING_MS = 1200;
  * first press or key on it (or that moment's end) it stays where it stands, so what opens on it
  * (the AI step's cards, files, the list of leads) grows downward and nothing above it moves. A
  * step taller than the room starts under the bar and the page scrolls. A new screen, or a
- * resized window, finds its place again.
+ * resized window, finds its place again. A page of wide tables (`centred` false) isn't a step:
+ * it starts under the bar.
  */
-const useMiddle = (): {
+const useMiddle = (
+  centred: boolean
+): {
   setRoom: (room: HTMLElement | null) => void;
   setBlock: (block: HTMLDivElement | null) => void;
   top: number;
@@ -444,7 +449,7 @@ const useMiddle = (): {
     lowered.current = top;
   }, [top]);
   useLayoutEffect(() => {
-    if (room === null || block === null) {
+    if (!centred || room === null || block === null) {
       return () => {
         // Nothing to place.
       };
@@ -490,7 +495,7 @@ const useMiddle = (): {
       room.removeEventListener("pointerdown", settle);
       room.removeEventListener("keydown", settle);
     };
-  }, [room, block]);
+  }, [centred, room, block]);
   return { setRoom, setBlock, top };
 };
 
@@ -502,6 +507,7 @@ export const CalmFrame = ({
   pose = fromTheTop,
   screen,
   covered = false,
+  wide = false,
   children,
 }: {
   /** Whose light or dark the bar's icon keeps. */
@@ -522,10 +528,12 @@ export const CalmFrame = ({
   covered?: boolean;
   /** Where Stephen's light rests on this screen and how it moves there. */
   pose?: Pose;
+  /** A page of wide tables, not a step: the column takes the room's width. */
+  wide?: boolean;
   children: ReactNode;
 }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const { setRoom, setBlock, top } = useMiddle();
+  const { setRoom, setBlock, top } = useMiddle(!wide);
   // A page without steps (the waiting page) keeps its buttons where they are.
   const tracked = ways !== undefined || progress !== undefined;
   return (
@@ -551,7 +559,10 @@ export const CalmFrame = ({
             <main key={screen} ref={setRoom} {...stylex.props(styles.main)}>
               <div
                 ref={setBlock}
-                {...stylex.props(styles.column, styles.lowered(top))}
+                {...stylex.props(
+                  styles.column,
+                  wide ? styles.columnWide : styles.lowered(top)
+                )}
               >
                 {children}
               </div>

@@ -3,7 +3,9 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 
+import { heldInterviewsPage } from "../landing.ts";
 import { useCore } from "../use-core.ts";
+import { stopSpeaking } from "../voice/voice.ts";
 import { CalmFrame, CalmStep } from "./calm-frame.tsx";
 import { goGiven } from "./go.ts";
 
@@ -17,9 +19,6 @@ import { goGiven } from "./go.ts";
 
 /** How often the page asks whether Grasp gave its go. */
 export const lookAgainMs = 30_000;
-
-/** The interviews' own page in the Brain, which the setup's hold lets the admin reach (landing.ts). */
-const interviewsPage = "/brain/interviews";
 
 export const WaitingForGo = ({
   userId,
@@ -61,7 +60,9 @@ export const WaitingForGo = ({
           interviews ? (
             <Button
               onClick={() => {
-                void navigate({ to: interviewsPage });
+                // Stephen says nothing more of the wait once they left it.
+                stopSpeaking();
+                void navigate({ to: heldInterviewsPage });
               }}
               size="lg"
               variant="outline"

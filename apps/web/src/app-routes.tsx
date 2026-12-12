@@ -20,14 +20,20 @@ import { routeTree } from "./routeTree.gen.ts";
 // (core-connection.ts `#leave`): the shell finds nobody signed
 // in, and sends them to sign in and back to where they were.
 // Whether the company's onboarding is behind it is asked as it opens only
-// where the page the tab opened on asks it at once (the shell's pages and
-// the wait): every call of Grasp's staff is in the client's audit log.
+// where the page the tab opened on asks it at once (the shell's pages, the
+// wait and the interviews' page alone): every call of Grasp's staff is in
+// the client's audit log.
 const core = new CoreConnection({
   asksOnboarding: () =>
     // oxlint-disable-next-line no-use-before-define -- asked as the connection opens, once the router is made
     router
       .matchRoutes(window.location.pathname)
-      .some(({ routeId }) => routeId === "/_shell" || routeId === "/waiting"),
+      .some(
+        ({ routeId }) =>
+          routeId === "/_shell" ||
+          routeId === "/waiting" ||
+          routeId === "/onboarding/interviews"
+      ),
 });
 
 // Every route shows a failure the same way, and reports a fault of the
