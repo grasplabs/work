@@ -1,92 +1,90 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import type {
-  CompanySkill,
-  DecidedTeamSkill,
   ListedSkill,
-  ListedTeamSkill,
-  OwnSkillShare,
-  SkillAudienceAsked,
   SkillProposal,
-  SkillShare,
-  SkillShareAudience,
-  SkillInUse,
-  SkillShareRequest,
   SkillsOverview,
-  SkillTeam,
 } from "@grasp-os/shared/skills";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
 import { Container } from "@grasp-os/ui/components/container";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
 import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
-import { Heading } from "@grasp-os/ui/components/heading";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@grasp-os/ui/components/input-group";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  EyeIcon,
+  CheckIcon,
+  Icon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
+  XIcon,
+} from "@grasp-os/ui/lib/icons";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n as lingui } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
+import type { I18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 
+import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatDate } from "../format.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { skillOf, useStartFrom } from "./opportunity-drafts.ts";
+import { ScopeTabs } from "./scope-tabs.tsx";
+import {
+  miniatureOf,
+  parseSkillDoc,
+  serializeSkillDoc,
+  skillTitleOf,
+} from "./skill-card/parse-skill-doc.ts";
+import { SkillCard, SkillCardGrid } from "./skill-card/skill-card.tsx";
+import type { SkillCardAction } from "./skill-card/skill-card.tsx";
+import { SkillDocDialog } from "./skill-doc-dialog.tsx";
+import type {
+  Composer,
+  LibrarySkill,
+  Read,
+  SkillDocActions,
+  SkillDocView,
+  TeamEntry,
+} from "./skill-doc-dialog.tsx";
 
-// Skills (GRA-1754, GRA-1844): the person's own, which they write, edit
-// and delete, for their own chats alone; asking to share one with the
-// company or one of their teams, which waits for an admin; the company's
-// skills and their teams'; and, for the organization's admins, the shares
-// waiting for them, each with the exact text an approval adds and whom
-// for, and retiring a shared skill. From an opportunity an admin drafts as
-// a skill (`opportunity`, GRA-1751), the editor starts with a skill for
-// it, to change and save as their own. Core holds every rule
-// (skill-shares.ts): the page only asks. Texts are shown as text, never
-// markup.
+// Skills (GRA-1754, GRA-1844), as a library of documents, built for dozens:
+// tabs by where a skill belongs (the company's, their teams', their own,
+// and the proposals and shares that wait), each a grid of cards up to four
+// to a row, every skill a miniature sheet of its own instructions
+// (skill-card/), what waits for the person first; a draft stands on the
+// warm draft ground with its state as a pill, a skill in use on an
+// Evergreen one; a search over their names and what they are for, beside
+// New skill in the header. A card opens its skill in a dialog over the page
+// to read as a document (skill-doc-dialog.tsx), with what the person may do
+// with it: their own to edit, share with the company or a team, or delete;
+// a proposal to add or dismiss; a share to approve or decline; the
+// company's or a team's to retire, for admins. New skill and Edit open a
+// composer of fields, never YAML. From an opportunity an admin drafts as a
+// skill (`opportunity`, GRA-1751), the composer opens with a skill for it.
+// Core holds every rule (skill-shares.ts): the page only asks.
 
 type Skills = Session["skills"];
-
-/** What a call to core came to. */
-type Read<T> =
-  | { state: "loading" }
-  | { state: "refused"; message: string }
-  | { state: "ready"; data: T };
 
 /**
  * What `call` answers on the person's session, or why not. Outside the
@@ -124,130 +122,210 @@ const readSkills = async <T,>(
     : { state: "refused", message: notLoadedText(loaded, lingui) ?? "" };
 };
 
-/** A new skill's text, for the person to fill in. */
-const newSkillText = `---
-name: my-skill
-description: When to use it, in one sentence.
----
-
-The steps.
-`;
-
 const styles = stylex.create({
-  // A page of the brain: its own pane that scrolls, round the library's page column.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
-  section: { display: "flex", flexDirection: "column", gap: space["3"] },
-  stack: { display: "flex", flexDirection: "column", gap: space["2"] },
+  // A page of the brain, in the library's page column. It scrolls with the card's content, as the
+  // Apps page does, so its cards pass by the chat's bar at either side; its top is the Brain's room
+  // above a page (brainStyles.body), and its foot clears the chat's bar.
+  page: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["6"],
+    paddingBlockEnd: space["24"],
+  },
+  // The title with its actions on its line, and the line under it close below.
+  head: { display: "grid", rowGap: space["1"] },
+  // The search, beside New skill at the title's end; the whole row on a phone.
+  search: { width: { default: "16rem", [media.maxSm]: "100%" } },
+  // The scopes on their own row, a step above the cards.
+  tabs: { marginBlockEnd: space["4"] },
   unread: {
     display: "flex",
     flexDirection: "column",
     alignItems: "flex-start",
     gap: space["2"],
   },
-  row: { display: "flex", flexWrap: "wrap", gap: space["2"] },
-  start: { alignSelf: "flex-start" },
-  cards: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  // Focus lands on the heading itself once a skill is deleted.
-  landing: { outline: "none" },
-  // Texts are shown as text, with their own line breaks.
-  plain: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 });
 
+/** A skill a composer starts with nothing of. */
+const emptyComposer: Composer = {
+  editing: null,
+  base: undefined,
+  reading: false,
+  name: "",
+  description: "",
+  body: "",
+};
+
+/** The composer's fields from the `SKILL.md` `text`, for the own skill `editing` or a new one. */
+const composerOf = (text: string, editing: string | null): Composer => {
+  const doc = parseSkillDoc(text);
+  return {
+    editing,
+    base: text,
+    reading: false,
+    name: editing ?? doc.name,
+    description: doc.description,
+    body: doc.body,
+  };
+};
+
+/** A team's skill's key: its team and its name. */
+const keyOf = (team: { id: string }, name: string) => `${team.id} ${name}`;
+
 /**
- * Where the person's share stands: added (a later decision may replace it
- * since), or added and since taken out of use when its audience has no
- * such skill now (retired); otherwise waiting; declined; approved and on
- * its way to its audience's skills; or approved but overtaken by a later
- * decision before it was added.
+ * The person's teams' skills and, for an admin, every team's skill in
+ * use, once each: an admin in a team sees its skill once, with what its
+ * members' list says of it and where core's decisions have it.
  */
-const ShareStatus = ({
-  share,
-  live,
-}: {
-  share: SkillShare;
-  /** Whether its audience has a skill of its name now. */
-  live: boolean;
-}) => {
-  const forTeam = share.audience.kind === "team";
-  if (share.version !== null) {
-    if (live) {
-      return (
-        <Badge size="sm" variant="success">
-          {forTeam ? (
-            <Trans>Added to the team&apos;s skills.</Trans>
-          ) : (
-            <Trans>Added to the company&apos;s skills.</Trans>
-          )}
-        </Badge>
-      );
-    }
-    return (
-      <Badge size="sm">
-        {forTeam ? (
-          <Trans>
-            Added to the team&apos;s skills, and since taken out of use.
-          </Trans>
-        ) : (
-          <Trans>
-            Added to the company&apos;s skills, and since taken out of use.
-          </Trans>
-        )}
-      </Badge>
-    );
-  }
-  if (share.status === "pending") {
-    return (
-      <Badge size="sm" variant="warning">
-        <Trans>Waiting for an admin</Trans>
-      </Badge>
-    );
-  }
-  if (share.status === "declined") {
-    return (
-      <Badge size="sm">
-        <Trans>Declined</Trans>
-      </Badge>
-    );
-  }
-  if (share.superseded) {
-    return (
-      <Badge size="sm">
-        <Trans>
-          Approved, but a later decision on this skill came before it was added.
-        </Trans>
-      </Badge>
-    );
-  }
-  return (
-    <Badge size="sm" variant="warning">
-      {forTeam ? (
-        <Trans>Approved, but not added to the team&apos;s skills yet.</Trans>
-      ) : (
-        <Trans>Approved, but not added to the company&apos;s skills yet.</Trans>
-      )}
-    </Badge>
+const teamEntriesOf = (data: SkillsOverview): TeamEntry[] => {
+  const listed = new Map(
+    data.team.map((skill) => [keyOf(skill.team, skill.name), skill])
   );
+  const decided = new Map(
+    (data.teamSkills ?? []).map((skill) => [
+      keyOf(skill.team, skill.name),
+      skill,
+    ])
+  );
+  const keys = [...new Set([...listed.keys(), ...decided.keys()])];
+  return keys.flatMap((key): TeamEntry[] => {
+    const member = listed.get(key);
+    const admin = decided.get(key);
+    const skill = member ?? admin;
+    if (skill === undefined) {
+      return [];
+    }
+    return [
+      {
+        team: member?.team ?? admin?.team ?? skill.team,
+        name: skill.name,
+        description: member?.description ?? null,
+        version:
+          admin === undefined ? (member?.version ?? null) : admin.version,
+        onItsWay: admin?.onItsWay ?? null,
+        decided: admin !== undefined,
+      },
+    ];
+  });
 };
 
-/** A team's name, or its ID once the team is gone. */
-const teamName = (team: { id: string; name: string | null }): string =>
-  team.name ?? team.id;
+/** Every skill the library shows, by its shelf. */
+interface Shelves {
+  proposed: LibrarySkill[];
+  approvals: LibrarySkill[];
+  company: LibrarySkill[];
+  teams: LibrarySkill[];
+  mine: LibrarySkill[];
+}
 
-/** Whom a share is for, in a whole sentence. */
-const ShareAudience = ({ audience }: { audience: SkillShareAudience }) => {
-  if (audience.kind === "company") {
-    return <Trans>For everyone in the company</Trans>;
+const shelvesOf = (
+  data: SkillsOverview | undefined,
+  proposals: readonly SkillProposal[]
+): Shelves => ({
+  proposed: proposals.map((proposal) => ({
+    kind: "proposal",
+    key: `proposal:${proposal.key}`,
+    proposal,
+  })),
+  approvals: (data?.requests ?? []).map((request) => ({
+    kind: "request",
+    key: `request:${request.id}`,
+    request,
+  })),
+  company: (data?.company ?? []).map((skill) => ({
+    kind: "company",
+    key: `company:${skill.name}`,
+    skill,
+  })),
+  teams: (data === undefined ? [] : teamEntriesOf(data)).map((skill) => ({
+    kind: "team",
+    key: `team:${skill.team.id}:${skill.name}`,
+    skill,
+  })),
+  mine: (data?.own ?? []).map((skill) => ({
+    kind: "own",
+    key: `own:${skill.name}`,
+    skill,
+  })),
+});
+
+/** A skill's name, whatever it is. */
+const nameOf = (entry: LibrarySkill): string => {
+  if (entry.kind === "proposal") {
+    return entry.proposal.name;
   }
-  const team = teamName(audience.team);
-  return <Trans>For the team {team}</Trans>;
+  return entry.kind === "request" ? entry.request.name : entry.skill.name;
 };
+
+/** Where the text of an own or a company skill is kept once read: by its version, so a new one is read again. */
+const textKey = (scope: "own" | "company", name: string, version: number) =>
+  `${scope}:${name}@${version}`;
+
+/** A skill's `SKILL.md` as the page has it: read, being read, or not to be read here (a team's). */
+const textOf = (
+  entry: LibrarySkill,
+  texts: Readonly<Record<string, Read<string>>>
+): Read<string> | undefined => {
+  if (entry.kind === "proposal") {
+    return { state: "ready", data: entry.proposal.text };
+  }
+  if (entry.kind === "request") {
+    return { state: "ready", data: entry.request.text };
+  }
+  if (entry.kind === "own") {
+    return (
+      texts[textKey("own", entry.skill.name, entry.skill.version)] ?? {
+        state: "loading",
+      }
+    );
+  }
+  if (entry.kind === "company") {
+    return entry.skill.version === null
+      ? undefined
+      : (texts[textKey("company", entry.skill.name, entry.skill.version)] ?? {
+          state: "loading",
+        });
+  }
+  return undefined;
+};
+
+/** When to use a skill, as the library lists it or, for a share, as its text says. */
+const descriptionOf = (entry: LibrarySkill, text: string | undefined) => {
+  if (entry.kind === "proposal") {
+    return entry.proposal.description;
+  }
+  if (entry.kind === "request") {
+    return text === undefined ? null : parseSkillDoc(text).description;
+  }
+  return entry.skill.description;
+};
+
+/** The version a skill's card counts its earlier sheets by; none for a draft. */
+const versionOf = (entry: LibrarySkill): number | null =>
+  entry.kind === "proposal" || entry.kind === "request"
+    ? null
+    : entry.skill.version;
+
+/** Whether `entry` is called or described with `needle`. */
+const matches = (
+  entry: LibrarySkill,
+  needle: string,
+  texts: Readonly<Record<string, Read<string>>>
+): boolean => {
+  if (needle === "") {
+    return true;
+  }
+  const text = textOf(entry, texts);
+  const description =
+    descriptionOf(entry, text?.state === "ready" ? text.data : undefined) ?? "";
+  const name = nameOf(entry);
+  return `${name}\n${skillTitleOf(name)}\n${description}`
+    .toLocaleLowerCase()
+    .includes(needle);
+};
+
+/** The library's tabs, in order. */
+type Tab = "all" | "company" | "teams" | "mine" | "proposed" | "approvals";
 
 /**
  * Why the page couldn't be read, with a way to read it again: in place of
@@ -280,792 +358,388 @@ const Unread = ({
   );
 };
 
-/** Asks before something that can't be undone. */
-const Confirmed = ({
-  label,
-  title,
-  description,
-  confirm,
-  disabled,
-  onConfirm,
-}: {
-  label: string;
-  title: string;
-  description: string;
-  confirm: string;
-  disabled: boolean;
-  onConfirm: () => void;
-}) => (
-  <AlertDialog>
-    <AlertDialogTrigger asChild>
-      <Button disabled={disabled} size="sm" variant="outline">
-        {label}
-      </Button>
-    </AlertDialogTrigger>
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel />
-        <AlertDialogAction
-          onClick={() => {
-            onConfirm();
-          }}
-          variant="destructive"
-        >
-          {confirm}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+/** A quiet count beside a tab's name, while it has any. */
+const Count = ({ count }: { count: number }) =>
+  count === 0 ? null : (
+    <Badge size="sm" variant="secondary">
+      {count}
+    </Badge>
+  );
+
+/** A skill's state as a small pill. */
+const pill = (text: string, variant: "warning" | "secondary") => (
+  <Badge size="sm" variant={variant}>
+    {text}
+  </Badge>
 );
 
 /**
- * The person's share button for a skill: share it; or, while a share of
- * it waits, nothing to do unless they saved a newer version since, which
- * asking again shares instead (the waiting one goes).
+ * Where a skill stands, as its card shows it: a draft (proposed, a share
+ * waiting for the admin, or decided but not added yet) on the warm ground
+ * with its state as a warning pill; a skill retiring with a quiet one; a
+ * skill in use with none, its sheet's version saying it is live.
  */
-const ShareLabel = ({ waiting }: { waiting: Waiting | undefined }) => {
-  if (waiting === "replaceable") {
-    return <Trans>Share this version instead</Trans>;
-  }
-  return waiting === "current" ? (
-    <Trans>Waiting for an admin</Trans>
-  ) : (
-    <Trans>Share with the company</Trans>
-  );
-};
-
-/** A share of a skill that waits: of its current text, or of an older one a new ask replaces. */
-type Waiting = "current" | "replaceable";
-
-/** The key of a skill's shares for an audience: its name, and whom for. */
-const waitingKey = (name: string, audience: SkillShareAudience): string =>
-  audience.kind === "company"
-    ? `company ${name}`
-    : `team:${audience.team.id} ${name}`;
-
-/** Of each of the person's skills and audiences with a share that waits: which kind. */
-const waitingOf = (shares: OwnSkillShare[] = []): Map<string, Waiting> =>
-  new Map(
-    shares
-      .filter(({ status }) => status === "pending")
-      .map(({ name, audience, outdated }): [string, Waiting] => [
-        waitingKey(name, audience),
-        outdated ? "replaceable" : "current",
-      ])
-  );
-
-/** The person's teams' share of `name` that waits, by team. */
-const waitingForTeams = (
-  waiting: Map<string, Waiting>,
-  name: string,
-  teams: readonly SkillTeam[]
-): Map<string, Waiting | undefined> =>
-  new Map(
-    teams.map(({ id }) => [
-      id,
-      waiting.get(waitingKey(name, { kind: "team", team: { id, name: null } })),
-    ])
-  );
-
-/**
- * Sharing a skill with one of the person's teams: a team with a share of
- * its current text waiting can't be asked again; one of an older text can
- * (the waiting one goes).
- */
-const ShareWithTeam = ({
-  teams,
-  waiting,
-  disabled,
-  onShare,
-}: {
-  teams: readonly SkillTeam[];
-  waiting: Map<string, Waiting | undefined>;
-  disabled: boolean;
-  onShare: (team: string) => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button disabled={disabled} size="sm" variant="outline">
-          {t`Share with a team`}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {teams.map((team) => (
-          <DropdownMenuItem
-            disabled={waiting.get(team.id) === "current"}
-            key={team.id}
-            onSelect={() => {
-              onShare(team.id);
-            }}
-          >
-            {team.name}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
-
-/** Whether `page` still lists the person's own skill `name`. */
-const listsOwn = (page: Read<SkillsOverview>, name: string): boolean =>
-  page.state !== "ready" || page.data.own.some((skill) => skill.name === name);
-
-/** One of the person's own skills, with what they can do with it. */
-const OwnSkill = ({
-  skill,
-  waiting,
-  teams,
-  teamsWaiting,
-  busy,
-  reading,
-  onEdit,
-  onShare,
-  onRemove,
-}: {
-  skill: ListedSkill;
-  /** Undefined while no share of it with the company waits. */
-  waiting: Waiting | undefined;
-  /** The teams the person is in, which they may share it with. */
-  teams: readonly SkillTeam[];
-  /** Of each of those teams, the share of it that waits, if one does. */
-  teamsWaiting: Map<string, Waiting | undefined>;
-  busy: boolean;
-  /** A skill is being read into the editor: nothing is deleted meanwhile. */
-  reading: boolean;
-  onEdit: () => void;
-  onShare: (audience: SkillAudienceAsked) => void;
-  onRemove: () => void;
-}) => {
-  const { t } = useLingui();
-  const { name, version } = skill;
-  return (
-    <Item size="sm" variant="outline">
-      <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        <ItemDescription>{skill.description}</ItemDescription>
-        <Text as="span" size="xs" color="muted">
-          <Trans>Version {version}</Trans>
-        </Text>
-      </ItemContent>
-      <ItemActions>
-        <Button
-          disabled={busy}
-          onClick={onEdit}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          {t`Edit`}
-        </Button>
-        <Button
-          disabled={busy || waiting === "current"}
-          onClick={() => {
-            onShare("company");
-          }}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          <ShareLabel waiting={waiting} />
-        </Button>
-        {teams.length === 0 ? null : (
-          <ShareWithTeam
-            disabled={busy}
-            onShare={(team) => {
-              onShare({ team });
-            }}
-            teams={teams}
-            waiting={teamsWaiting}
-          />
-        )}
-        <Confirmed
-          confirm={t`Delete for good`}
-          description={t`${name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again.`}
-          disabled={busy || reading}
-          label={t`Delete`}
-          onConfirm={onRemove}
-          title={t`Delete ${name}?`}
-        />
-      </ItemActions>
-    </Item>
-  );
-};
-
-/** What approving a share replaces for its audience, in a whole sentence; nothing when nothing. */
-const Replaces = ({ request }: { request: SkillShareRequest }) => {
-  const { name, audience, replaces } = request;
-  if (replaces === null) {
-    return null;
-  }
-  if (audience.kind === "company") {
-    return (
-      <Text size="sm">
-        {replaces === "grasp" ? (
-          <Trans>
-            Approving it replaces Grasp&apos;s own skill {name} for everyone.
-          </Trans>
-        ) : (
-          <Trans>
-            Approving it replaces the company&apos;s own skill {name} for
-            everyone.
-          </Trans>
-        )}
-      </Text>
-    );
-  }
-  const team = teamName(audience.team);
-  if (replaces === "team") {
-    return (
-      <Text size="sm">
-        <Trans>
-          Approving it replaces the team {team}&apos;s own skill {name} for its
-          members.
-        </Trans>
-      </Text>
-    );
-  }
-  return (
-    <Text size="sm">
-      {replaces === "grasp" ? (
-        <Trans>
-          Approving it replaces Grasp&apos;s own skill {name} for the members of{" "}
-          {team}.
-        </Trans>
-      ) : (
-        <Trans>
-          Approving it replaces the company&apos;s own skill {name} for the
-          members of {team}.
-        </Trans>
-      )}
-    </Text>
-  );
-};
-
-/** A share waiting for an admin, with the exact text approving it adds and whom for. */
-const ShareRequest = ({
-  request,
-  busy,
-  onApprove,
-  onDecline,
-}: {
-  request: SkillShareRequest;
-  busy: boolean;
-  onApprove: () => void;
-  onDecline: () => void;
-}) => {
-  const { t } = useLingui();
-  const asker = request.requestedBy.name ?? request.requestedBy.userId;
-  const asked = formatDate(request.requestedAt);
-  const { name } = request;
-  return (
-    <Card asChild>
-      <li>
-        <div {...stylex.props(styles.stack)}>
-          <Text size="sm" weight="medium">
-            {name}
-          </Text>
-          <Text size="sm">
-            <ShareAudience audience={request.audience} />
-          </Text>
-          <Replaces request={request} />
-          <Text size="xs" color="muted">
-            <Trans>
-              Asked by {asker} on {asked}
-            </Trans>
-          </Text>
-          <Text size="sm">
-            <span {...stylex.props(styles.plain)}>{request.text}</span>
-          </Text>
-          <div {...stylex.props(styles.row)}>
-            <Button
-              disabled={busy}
-              onClick={onApprove}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t`Approve`}
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={onDecline}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t`Decline`}
-            </Button>
-          </div>
-        </div>
-      </li>
-    </Card>
-  );
-};
-
-/** One of the person's teams' skills, as their agents use it. */
-const TeamSkill = ({ skill }: { skill: ListedTeamSkill }) => {
-  const { name, version } = skill;
-  const team = skill.team.name;
-  return (
-    <Item size="sm" variant="outline">
-      <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        <ItemDescription>{skill.description}</ItemDescription>
-        <Text as="span" size="xs" color="muted">
-          <Trans>
-            {team}, version {version}
-          </Trans>
-        </Text>
-      </ItemContent>
-    </Item>
-  );
-};
-
-/**
- * Where a shared skill stands, in a whole sentence: the version in use,
- * and a new version or its retirement on its way; a team's by its name.
- */
-const InUseLine = ({
-  team,
-  inUse,
-}: {
-  /** The team's name, or null for the company's. */
-  team: string | null;
-  inUse: SkillInUse;
-}) => {
-  const { version, onItsWay } = inUse;
-  if (version === null) {
-    return team === null ? (
-      <Trans>Not added yet</Trans>
-    ) : (
-      <Trans>{team}, not added yet</Trans>
-    );
-  }
-  if (onItsWay === "version") {
-    return team === null ? (
-      <Trans>Version {version}; a new version is on its way</Trans>
-    ) : (
-      <Trans>
-        {team}, version {version}; a new version is on its way
-      </Trans>
-    );
-  }
-  if (onItsWay === "retirement") {
-    return team === null ? (
-      <Trans>Version {version}; being taken out of use</Trans>
-    ) : (
-      <Trans>
-        {team}, version {version}; being taken out of use
-      </Trans>
-    );
-  }
-  return team === null ? (
-    <Trans>Version {version}</Trans>
-  ) : (
-    <Trans>
-      {team}, version {version}
-    </Trans>
-  );
-};
-
-/** One of the company's skills; for admins, with Retire while no retirement is on its way. */
-const CompanySkillItem = ({
-  skill,
-  admin,
-  busy,
-  onRetire,
-}: {
-  skill: CompanySkill;
-  admin: boolean;
-  busy: boolean;
-  onRetire: () => void;
-}) => {
-  const { t } = useLingui();
-  const { name } = skill;
-  return (
-    <Item size="sm" variant="outline">
-      <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        {skill.description === null ? null : (
-          <ItemDescription>{skill.description}</ItemDescription>
-        )}
-        <Text as="span" size="xs" color="muted">
-          <InUseLine inUse={skill} team={null} />
-        </Text>
-      </ItemContent>
-      {admin && skill.onItsWay !== "retirement" ? (
-        <ItemActions>
-          <Confirmed
-            confirm={t`Retire`}
-            description={t`Nobody's agents use ${name} from then on. Its versions stay as history, and a new approved share of its name brings it back.`}
-            disabled={busy}
-            label={t`Retire`}
-            onConfirm={onRetire}
-            title={t`Retire ${name}?`}
-          />
-        </ItemActions>
-      ) : null}
-    </Item>
-  );
-};
-
-/** A team's skill in use, for an admin, in the team or not: with Retire. */
-const DecidedSkill = ({
-  skill,
-  busy,
-  onRetire,
-}: {
-  skill: DecidedTeamSkill;
-  busy: boolean;
-  onRetire: () => void;
-}) => {
-  const { t } = useLingui();
-  const { name } = skill;
-  const team = teamName(skill.team);
-  return (
-    <Item size="sm" variant="outline">
-      <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        <Text as="span" size="xs" color="muted">
-          <InUseLine inUse={skill} team={team} />
-        </Text>
-      </ItemContent>
-      {skill.onItsWay === "retirement" ? null : (
-        <ItemActions>
-          <Confirmed
-            confirm={t`Retire`}
-            description={t`The agents of ${team}'s members no longer use ${name}. Its versions stay as history, and a new approved share of its name with the team brings it back.`}
-            disabled={busy}
-            label={t`Retire`}
-            onConfirm={onRetire}
-            title={t`Retire ${name} for ${team}?`}
-          />
-        </ItemActions>
-      )}
-    </Item>
-  );
-};
-
-/**
- * For the organization's admins: every team's skill in use, as core's
- * decisions have it, whether or not they are in the team, to retire one.
- */
-const EveryTeamsSkills = ({
-  data,
-  busy,
-  onRetire,
-}: {
-  data: SkillsOverview | undefined;
-  busy: boolean;
-  onRetire: (skill: DecidedTeamSkill) => void;
-}) => {
-  const heading = useId();
-  if (data?.teamSkills === null || data?.teamSkills === undefined) {
-    return null;
-  }
-  return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans>Every team&apos;s skills</Trans>
-      </Heading>
-      {data.teamSkills.length === 0 ? (
-        <Text size="sm" color="muted">
-          <Trans>No team has a skill of its own yet.</Trans>
-        </Text>
-      ) : null}
-      <ItemGroup>
-        {data.teamSkills.map((skill) => (
-          <DecidedSkill
-            busy={busy}
-            key={`${skill.team.id} ${skill.name}`}
-            onRetire={() => {
-              onRetire(skill);
-            }}
-            skill={skill}
-          />
-        ))}
-      </ItemGroup>
-    </section>
-  );
-};
-
-/** The person's own asks to share, newest first, while they have any. */
-const AskedShares = ({ data }: { data: SkillsOverview | undefined }) => {
-  const heading = useId();
-  if (data === undefined || data.shares.length === 0) {
-    return null;
-  }
-  return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans>What you asked to share</Trans>
-      </Heading>
-      <ItemGroup>
-        {data.shares.map((share) => (
-          <Item key={share.id} size="sm">
-            <ItemContent>
-              <ItemTitle>{share.name}</ItemTitle>
-              <Text as="span" size="xs" color="muted">
-                <ShareAudience audience={share.audience} />
-              </Text>
-              <Text as="span" size="xs" color="muted">
-                {formatDate(share.requestedAt)}
-              </Text>
-            </ItemContent>
-            <ItemActions>
-              <ShareStatus live={share.inUse} share={share} />
-            </ItemActions>
-          </Item>
-        ))}
-      </ItemGroup>
-    </section>
-  );
-};
-
-/** The person's teams' skills, while they are in a team. */
-const TeamSkills = ({ data }: { data: SkillsOverview | undefined }) => {
-  const heading = useId();
-  if (data === undefined || data.teams.length === 0) {
-    return null;
-  }
-  return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans>Your teams&apos; skills</Trans>
-      </Heading>
-      {data.team.length === 0 ? (
-        <Text size="sm" color="muted">
-          <Trans>Your teams have no skills of their own yet.</Trans>
-        </Text>
-      ) : null}
-      <ItemGroup>
-        {data.team.map((skill) => (
-          <TeamSkill key={`${skill.team.id} ${skill.name}`} skill={skill} />
-        ))}
-      </ItemGroup>
-    </section>
-  );
-};
-
-/** A skill proposed to the person, with what it rests on and the exact text adding it saves. */
-const ProposedSkill = ({
-  proposal,
-  busy,
-  onAdd,
-  onDismiss,
-}: {
-  proposal: SkillProposal;
-  busy: boolean;
-  onAdd: () => void;
-  onDismiss: () => void;
-}) => {
-  const { t } = useLingui();
-  const { name, description, text, basis } = proposal;
-  const workflow = basis.workflow.name;
-  const { version } = basis;
-  const count = basis.runs.length;
-  const [latest] = basis.runs;
-  const ended = latest === undefined ? "" : formatDate(latest.endedAt);
-  return (
-    <Card asChild>
-      <li>
-        <div {...stylex.props(styles.stack)}>
-          <Text size="sm" weight="medium">
-            {name}
-          </Text>
-          <Text size="sm" color="muted">
-            {description}
-          </Text>
-          <Text size="xs" color="muted">
-            {t`${plural(count, {
-              one: `From your last run of ${workflow}, version ${version}, which succeeded on ${ended}.`,
-              other: `From your last # runs of ${workflow}, version ${version}, which all succeeded, the latest on ${ended}.`,
-            })}`}
-          </Text>
-          <Text size="sm">
-            <span {...stylex.props(styles.plain)}>{text}</span>
-          </Text>
-          <div {...stylex.props(styles.row)}>
-            <Button
-              disabled={busy}
-              onClick={onAdd}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t`Add to your skills`}
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={onDismiss}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t({ message: "Dismiss", context: "a skill proposed to you" })}
-            </Button>
-          </div>
-        </div>
-      </li>
-    </Card>
-  );
-};
-
-/**
- * The skills Grasp proposes to the person from their own runs that keep
- * succeeding: shown to them alone, used nowhere until they add one.
- * Nothing while there are none, or they couldn't be read: the rest of the
- * page doesn't depend on them.
- */
-const ProposedSkills = ({ onAdded }: { onAdded: () => void }) => {
-  const core = useCore();
-  const heading = useId();
-  const [proposals, setProposals] = useState<Read<SkillProposal[]>>({
-    state: "loading",
-  });
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string>();
-
-  useEffect(() => {
-    let left = false;
-    const read = async (): Promise<void> => {
-      const answer = await readSkills(
-        core,
-        async (skills) => await skills.proposals()
-      );
-      if (!left) {
-        setProposals((current) =>
-          current.state === "loading" ? answer : current
-        );
-      }
+const standingOf = (
+  entry: LibrarySkill,
+  i18n: I18n
+): { draft: boolean; status: ReactNode } => {
+  if (entry.kind === "proposal") {
+    return {
+      draft: true,
+      status: pill(
+        i18n._(msg({ message: "Proposed", context: "a skill" })),
+        "warning"
+      ),
     };
-    void read();
-    return () => {
-      left = true;
+  }
+  if (entry.kind === "request") {
+    return {
+      draft: true,
+      status: pill(
+        i18n._(msg({ message: "Pending", context: "a skill's share" })),
+        "warning"
+      ),
     };
-  }, [core]);
+  }
+  if (entry.kind !== "own" && entry.skill.version === null) {
+    return { draft: true, status: pill(i18n._(msg`Not added yet`), "warning") };
+  }
+  if (entry.kind !== "own" && entry.skill.onItsWay === "retirement") {
+    return { draft: false, status: pill(i18n._(msg`Retiring`), "secondary") };
+  }
+  return { draft: false, status: undefined };
+};
 
-  /** Runs `call`, then reads the proposals again; `added` tells the page to read its skills again. */
-  const settle = (
-    call: (skills: Skills) => Promise<unknown>,
-    added: boolean
-  ) => {
-    setBusy(true);
-    setFailed(undefined);
-    void (async () => {
-      const answer = await callCore(core, call);
-      if (answer.state === "refused") {
-        setFailed(answer.message);
-      } else if (added) {
-        onAdded();
-      }
-      setProposals(
-        await readSkills(core, async (skills) => await skills.proposals())
-      );
-      setBusy(false);
-    })();
+/** A skill's card in the library: its miniature once its text is read, and its "…" actions. */
+const LibraryCard = ({
+  entry,
+  texts,
+  busy,
+  on,
+  onOpen,
+}: {
+  entry: LibrarySkill;
+  texts: Readonly<Record<string, Read<string>>>;
+  busy: boolean;
+  on: SkillDocActions;
+  onOpen: () => void;
+}) => {
+  const { i18n, t } = useLingui();
+  const text = textOf(entry, texts);
+  const ready = text?.state === "ready" ? text.data : undefined;
+  const name = nameOf(entry);
+  const { draft, status } = standingOf(entry, i18n);
+  const opens: SkillCardAction = {
+    label: t({ message: "Open", context: "a skill" }),
+    icon: EyeIcon,
+    onSelect: onOpen,
   };
-
-  if (proposals.state !== "ready" || proposals.data.length === 0) {
-    return failed === undefined ? null : <ErrorText>{failed}</ErrorText>;
+  let actions: SkillCardAction[] = [opens];
+  if (entry.kind === "own") {
+    actions = [
+      opens,
+      {
+        label: t`Edit`,
+        icon: PencilIcon,
+        disabled: busy,
+        onSelect: () => {
+          on.onEdit(name);
+        },
+      },
+    ];
+  } else if (entry.kind === "proposal") {
+    actions = [
+      opens,
+      {
+        label: t`Add skill`,
+        icon: PlusIcon,
+        disabled: busy,
+        onSelect: () => {
+          on.onAccept(entry.proposal);
+        },
+      },
+      {
+        label: t({ message: "Dismiss", context: "a skill proposed to you" }),
+        icon: XIcon,
+        disabled: busy,
+        onSelect: () => {
+          on.onDismiss(entry.proposal);
+        },
+      },
+    ];
+  } else if (entry.kind === "request") {
+    actions = [
+      opens,
+      {
+        label: t`Approve`,
+        icon: CheckIcon,
+        disabled: busy,
+        onSelect: () => {
+          on.onApprove(entry.request);
+        },
+      },
+      {
+        label: t`Decline`,
+        icon: XIcon,
+        disabled: busy,
+        onSelect: () => {
+          on.onDecline(entry.request);
+        },
+      },
+    ];
   }
   return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans>Proposed for you</Trans>
-      </Heading>
-      <Text size="sm" color="muted">
-        <Trans>
-          Drafted from your own runs of a workflow that keep succeeding. Only
-          you see them, and none is used until you add it to your skills.
-        </Trans>
-      </Text>
-      {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
-      <ul {...stylex.props(styles.cards)}>
-        {proposals.data.map((proposal) => (
-          <ProposedSkill
-            busy={busy}
-            key={proposal.key}
-            onAdd={() => {
-              settle(
-                async (skills) => await skills.acceptProposal(proposal.key),
-                true
-              );
-            }}
-            onDismiss={() => {
-              settle(async (skills) => {
-                await skills.dismissProposal(proposal.key);
-              }, false);
-            }}
-            proposal={proposal}
-          />
-        ))}
-      </ul>
-    </section>
+    <SkillCard
+      actions={actions}
+      description={descriptionOf(entry, ready)}
+      draft={draft}
+      miniature={
+        ready === undefined ? undefined : miniatureOf(parseSkillDoc(ready).body)
+      }
+      onOpen={onOpen}
+      seed={entry.key}
+      status={status}
+      title={skillTitleOf(name)}
+      version={versionOf(entry)}
+    />
   );
 };
 
-/** The skills page: the person's own, their shares, the company's and their teams', and for admins what waits. */
+/** The chat a skill is tried in: the one `given`, or else Grasp's own where it is on the page. */
+const useChatFor = (
+  given: ((text: string) => void) | undefined
+): ((text: string) => void) | undefined => {
+  const own = useAskInChat();
+  return given ?? own;
+};
+
+/**
+ * Trying a skill in the chat: its name in the box, the person's words to
+ * follow, and the chat open over the page, the dialog closed; none where
+ * the chat isn't on the page.
+ */
+const tryInChat = (
+  askInChat: ((text: string) => void) | undefined,
+  i18n: I18n,
+  close: () => void
+): ((name: string) => void) | undefined =>
+  askInChat === undefined
+    ? undefined
+    : (name) => {
+        const title = skillTitleOf(name);
+        askInChat(i18n._(msg`Use the ${title} skill: `));
+        close();
+      };
+
+/** The library's tabs, with the shelves each shows: All's tabs that have none are left out. */
+const tabsOf = (
+  shelves: Shelves,
+  admin: boolean,
+  t: ReturnType<typeof useLingui>["t"]
+): { value: Tab; label: string; count: number }[] => [
+  { value: "all", label: t({ message: "All", context: "skills" }), count: 0 },
+  {
+    value: "company",
+    label: t({ message: "Company", context: "skills" }),
+    count: 0,
+  },
+  {
+    value: "teams",
+    label: t({ message: "Teams", context: "skills" }),
+    count: 0,
+  },
+  { value: "mine", label: t({ message: "Mine", context: "skills" }), count: 0 },
+  ...(shelves.proposed.length === 0
+    ? []
+    : [
+        {
+          value: "proposed" as const,
+          label: t({ message: "Proposed", context: "skills" }),
+          count: shelves.proposed.length,
+        },
+      ]),
+  ...(admin
+    ? [
+        {
+          value: "approvals" as const,
+          label: t({ message: "Approvals", context: "skills" }),
+          count: shelves.approvals.length,
+        },
+      ]
+    : []),
+];
+
+/** The library: its tabs, and the cards of the tab shown that the search finds. */
+const Library = ({
+  data,
+  shelves,
+  texts,
+  admin,
+  query,
+  cardOf,
+  newSkill,
+}: {
+  data: SkillsOverview;
+  shelves: Shelves;
+  texts: Readonly<Record<string, Read<string>>>;
+  admin: boolean;
+  /** What the header's search holds. */
+  query: string;
+  cardOf: (entry: LibrarySkill) => ReactNode;
+  newSkill: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const [tab, setTab] = useState<Tab>("all");
+  const searched = query.trim();
+  const needle = searched.toLocaleLowerCase();
+  const found = (entries: LibrarySkill[]) =>
+    entries.filter((entry) => matches(entry, needle, texts));
+  const tabs = tabsOf(shelves, admin, t);
+  // A tab that went (its last proposal added) gives way to All.
+  const shown = tabs.some(({ value }) => value === tab) ? tab : "all";
+  const every = [
+    ...shelves.approvals,
+    ...shelves.proposed,
+    ...shelves.company,
+    ...shelves.teams,
+    ...shelves.mine,
+  ];
+  if (every.length === 0) {
+    return (
+      <Empty size="lg">
+        <EmptyHeader>
+          <EmptyMedia illustration="nothing" />
+          <EmptyTitle>{t`No skills yet`}</EmptyTitle>
+          <EmptyDescription>
+            <Trans>
+              Write down how something is done here, and Grasp follows it.
+            </Trans>
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>{newSkill}</EmptyContent>
+      </Empty>
+    );
+  }
+  const listed = shown === "all" ? found(every) : found(shelves[shown]);
+  const none: Record<Exclude<Tab, "all">, string> = {
+    company: t`The company has no skills of its own yet.`,
+    teams:
+      data.teams.length === 0 && !admin
+        ? t`You aren't in a team yet.`
+        : t`Your teams have no skills of their own yet.`,
+    mine: t`You have no skills of your own yet.`,
+    proposed: t`Nothing is proposed to you right now.`,
+    approvals: t`Nobody is waiting for you to decide a share.`,
+  };
+  let empty: ReactElement | null = null;
+  if (searched !== "") {
+    empty = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia illustration="search" />
+          <EmptyDescription>
+            <Trans>No skill is called or described as “{searched}”</Trans>
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (shown !== "all") {
+    empty = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia illustration="nothing" />
+          <EmptyDescription>{none[shown]}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+  return (
+    <ScopeTabs
+      label={t`Skills`}
+      onChange={setTab}
+      style={styles.tabs}
+      tabs={tabs.map(({ value, label, count }) => ({
+        value,
+        label,
+        extra: <Count count={count} />,
+      }))}
+      value={shown}
+    >
+      <SkillCardGrid empty={empty}>{listed.map(cardOf)}</SkillCardGrid>
+    </ScopeTabs>
+  );
+};
+
+/** The skills page: the library of every skill the person may read, and the dialog a skill opens in. */
 export const SkillsPage = ({
   opportunity,
+  onTryInChat,
 }: {
-  /** The opportunity whose skill the editor starts with, once read. */
+  /** The opportunity whose skill the composer starts with, once read. */
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
+  /**
+   * Starts a question in the chat with `text`, in place of Grasp's chat
+   * (useAskInChat): for a page outside the chat's provider, as a test's.
+   */
+  onTryInChat?: ((text: string) => void) | undefined;
 }) => {
   const core = useCore();
   const { i18n, t } = useLingui();
-  const ownHeading = useId();
-  const companyHeading = useId();
-  const requestsHeading = useId();
+  const askInChat = useChatFor(onTryInChat);
+  /** What the search in the header holds. */
+  const [query, setQuery] = useState("");
   const [overview, setOverview] = useState<Read<SkillsOverview>>({
     state: "loading",
   });
+  const [proposals, setProposals] = useState<SkillProposal[]>([]);
   /** Why the page couldn't be read again, while it shows what it read before. */
   const [unread, setUnread] = useState<string>();
-  const [text, setText] = useState(newSkillText);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
-  /** The own skill the editor is reading, while it reads. */
-  const [reading, setReading] = useState<string | null>(null);
-  /** The read asked for last: only its reply fills the editor. */
+  /** Each own and company skill's `SKILL.md` read so far, by `textKey`. */
+  const [texts, setTexts] = useState<Record<string, Read<string>>>({});
+  /** The texts asked for, so each is read once. */
+  const asked = useRef(new Set<string>());
+  /** What the dialog shows: a skill by its key, or the composer. Kept while it closes. */
+  const [opened, setOpened] = useState<
+    { kind: "read"; key: string } | { kind: "compose"; composer: Composer }
+  >();
+  const [open, setOpen] = useState(false);
+  /** The own skill read into the composer last: only its reply fills it. */
   const lastRead = useRef<string | null>(null);
-  /** Where focus goes once the page is read again after an action. */
-  const focusNext = useRef<HTMLElement | null>(null);
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const ownHeadingRef = useRef<HTMLDivElement>(null);
 
-  // Focus returns where the action left the person, once the page holds
-  // still again (a disabled control takes no focus).
-  useEffect(() => {
-    if (!busy) {
-      focusNext.current?.focus();
-      focusNext.current = null;
-    }
-  }, [busy]);
+  /** Opens the dialog on `shown`, with nothing said yet of a failure. */
+  const show = (
+    shown:
+      | { kind: "read"; key: string }
+      | { kind: "compose"; composer: Composer }
+  ) => {
+    setOpened(shown);
+    setFailed(undefined);
+    setOpen(true);
+  };
 
-  // The opportunity's skill, once read, fills the editor.
+  // The opportunity's skill, once read, opens in the composer.
   useStartFrom(opportunity, (read) => {
-    setText(skillOf(read, i18n));
+    show({ kind: "compose", composer: composerOf(skillOf(read, i18n), null) });
   });
 
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
-      const answer = await readSkills(
-        core,
-        async (skills) => await skills.overview()
-      );
+      const [answer, proposed] = await Promise.all([
+        readSkills(core, async (skills) => await skills.overview()),
+        readSkills(core, async (skills) => await skills.proposals()),
+      ]);
       if (!left) {
         // Unless an action read the page meanwhile, which is newer.
         setOverview((current) =>
           current.state === "loading" ? answer : current
         );
+        // The proposals are the person's alone: the rest of the page doesn't depend on them.
+        if (proposed.state === "ready") {
+          setProposals(proposed.data);
+        }
       }
     };
     void read();
@@ -1074,11 +748,48 @@ export const SkillsPage = ({
     };
   }, [core]);
 
+  // Each own and company skill's text, read once it is listed, so its card shows its instructions.
+  useEffect(() => {
+    if (overview.state !== "ready") {
+      return;
+    }
+    const wanted = [
+      ...overview.data.own.map(({ name, version }) => ({
+        scope: "own" as const,
+        name,
+        version,
+      })),
+      ...overview.data.company.flatMap(({ name, version }) =>
+        version === null ? [] : [{ scope: "company" as const, name, version }]
+      ),
+    ].filter(
+      ({ scope, name, version }) =>
+        !asked.current.has(textKey(scope, name, version))
+    );
+    for (const { scope, name, version } of wanted) {
+      const key = textKey(scope, name, version);
+      asked.current.add(key);
+      void (async () => {
+        const answer = await readSkills(
+          core,
+          async (skills) => await skills.read(scope, name)
+        );
+        setTexts((current) => ({
+          ...current,
+          [key]:
+            answer.state === "ready"
+              ? { state: "ready", data: answer.data.text }
+              : answer,
+        }));
+      })();
+    }
+  }, [core, overview]);
+
   /**
    * Shows `page`, or, when it couldn't be read, keeps what the page showed
    * and says why, with Try again.
    */
-  const show = (page: Read<SkillsOverview>) => {
+  const showPage = (page: Read<SkillsOverview>) => {
     setOverview((current) =>
       page.state === "refused" && current.state === "ready" ? current : page
     );
@@ -1091,9 +802,9 @@ export const SkillsPage = ({
    * shows where things stand with why. Busy until the page is read again,
    * so no later action's page is overwritten by this one's.
    */
-  const act = (
-    call: (skills: Skills) => Promise<unknown>,
-    after?: () => void
+  const act = <T,>(
+    call: (skills: Skills) => Promise<T>,
+    after?: (data: T) => void
   ) => {
     setBusy(true);
     setFailed(undefined);
@@ -1101,19 +812,17 @@ export const SkillsPage = ({
       const answer = await callCore(core, call);
       if (answer.state === "refused") {
         setFailed(answer.message);
-      } else {
-        after?.();
+      } else if (answer.state === "ready") {
+        after?.(answer.data);
       }
-      const page = await readSkills(
-        core,
-        async (skills) => await skills.overview()
-      );
-      // A read of a skill the page no longer lists fills nothing.
-      if (lastRead.current !== null && !listsOwn(page, lastRead.current)) {
-        lastRead.current = null;
-        setReading(null);
+      const [page, proposed] = await Promise.all([
+        readSkills(core, async (skills) => await skills.overview()),
+        readSkills(core, async (skills) => await skills.proposals()),
+      ]);
+      if (proposed.state === "ready") {
+        setProposals(proposed.data);
       }
-      show(page);
+      showPage(page);
       setBusy(false);
     })();
   };
@@ -1122,239 +831,251 @@ export const SkillsPage = ({
   const readAgain = () => {
     setBusy(true);
     void (async () => {
-      show(await readSkills(core, async (skills) => await skills.overview()));
+      showPage(
+        await readSkills(core, async (skills) => await skills.overview())
+      );
       setBusy(false);
     })();
   };
 
-  /** Fills the editor with the own skill `name`, if it is still the one asked for last. */
-  const edit = (name: string) => {
-    lastRead.current = name;
-    setReading(name);
-    setFailed(undefined);
-    void (async () => {
-      const answer = await readSkills(
-        core,
-        async (skills) => await skills.read("own", name)
-      );
-      if (lastRead.current !== name) {
+  const data = overview.state === "ready" ? overview.data : undefined;
+  const admin = data?.requests !== null && data?.requests !== undefined;
+
+  const on: SkillDocActions = {
+    onEdit: (name) => {
+      const skill = data?.own.find((each) => each.name === name);
+      const read =
+        skill === undefined
+          ? undefined
+          : texts[textKey("own", name, skill.version)];
+      if (read?.state === "ready") {
+        show({ kind: "compose", composer: composerOf(read.data, name) });
         return;
       }
+      lastRead.current = name;
+      show({
+        kind: "compose",
+        composer: {
+          ...emptyComposer,
+          editing: name,
+          reading: true,
+          name,
+          description: skill?.description ?? "",
+        },
+      });
+      void (async () => {
+        const answer = await readSkills(
+          core,
+          async (skills) => await skills.read("own", name)
+        );
+        // Only the read asked for last fills the composer, and only while it waits for it.
+        if (lastRead.current !== name) {
+          return;
+        }
+        lastRead.current = null;
+        if (answer.state === "ready") {
+          setOpened((current) =>
+            current?.kind === "compose" &&
+            current.composer.editing === name &&
+            current.composer.reading
+              ? {
+                  kind: "compose",
+                  composer: composerOf(answer.data.text, name),
+                }
+              : current
+          );
+        } else if (answer.state === "refused") {
+          setFailed(answer.message);
+        }
+      })();
+    },
+    onShare: (skill, audience) => {
+      act(
+        async (skills) =>
+          await skills.share(skill.name, skill.version, audience)
+      );
+    },
+    onRemove: (name) => {
+      act(
+        async (skills) => {
+          await skills.remove(name);
+        },
+        () => {
+          setOpen(false);
+        }
+      );
+    },
+    onRetire: (name, audience) => {
+      act(async (skills) => {
+        await skills.retire(name, audience);
+      });
+    },
+    onAccept: (proposal) => {
+      act(
+        async (skills) => await skills.acceptProposal(proposal.key),
+        (added: ListedSkill) => {
+          setOpened({ kind: "read", key: `own:${added.name}` });
+        }
+      );
+    },
+    onDismiss: (proposal) => {
+      act(
+        async (skills) => {
+          await skills.dismissProposal(proposal.key);
+        },
+        () => {
+          setOpen(false);
+        }
+      );
+    },
+    onApprove: (request) => {
+      act(async (skills) => await skills.approve(request.id));
+    },
+    onDecline: (request) => {
+      act(async (skills) => await skills.decline(request.id));
+    },
+    onCompose: (composer) => {
+      setOpened({ kind: "compose", composer });
+    },
+    onSave: (composer) => {
+      const text = serializeSkillDoc(composer, composer.base);
+      act(
+        async (skills) => await skills.save(text),
+        (saved: ListedSkill) => {
+          // Saved: the skill opens to read, as it now is.
+          setOpened({ kind: "read", key: `own:${saved.name}` });
+        }
+      );
+    },
+    onClose: () => {
       lastRead.current = null;
-      setReading(null);
-      if (answer.state === "ready") {
-        setText(answer.data.text);
-      } else if (answer.state === "refused") {
-        setFailed(answer.message);
-      }
-    })();
+      setOpen(false);
+    },
+    onTryInChat: tryInChat(askInChat, i18n, () => {
+      setOpen(false);
+    }),
   };
 
   if (overview.state === "refused") {
-    return <Unread busy={busy} onRetry={readAgain} reason={overview.message} />;
+    return (
+      <Container size="lg">
+        <Unread busy={busy} onRetry={readAgain} reason={overview.message} />
+      </Container>
+    );
   }
-  const data = overview.state === "ready" ? overview.data : undefined;
-  const waiting = waitingOf(data?.shares);
-  const teams = data?.teams ?? [];
-  /** Saving or reading into the editor: it holds still meanwhile. */
-  const editorBusy = busy || reading !== null;
+
+  const shelves = shelvesOf(data, proposals);
+  const every = [
+    ...shelves.proposed,
+    ...shelves.approvals,
+    ...shelves.company,
+    ...shelves.teams,
+    ...shelves.mine,
+  ];
+  const reading = opened?.kind === "read" ? opened.key : undefined;
+  const entry = every.find((each) => each.key === reading);
+  let view: SkillDocView = null;
+  if (opened?.kind === "compose") {
+    view = { mode: "compose", composer: opened.composer };
+  } else if (entry !== undefined) {
+    view = { mode: "read", entry, text: textOf(entry, texts) };
+  }
+
+  const cardOf = (shownEntry: LibrarySkill) => (
+    <LibraryCard
+      busy={busy}
+      entry={shownEntry}
+      key={shownEntry.key}
+      on={on}
+      onOpen={() => {
+        show({ kind: "read", key: shownEntry.key });
+      }}
+      texts={texts}
+    />
+  );
+
+  const newSkill = (
+    <Button
+      onClick={() => {
+        show({ kind: "compose", composer: emptyComposer });
+      }}
+      type="button"
+      variant="default"
+    >
+      <Icon icon={PlusIcon} />
+      <Trans>New skill</Trans>
+    </Button>
+  );
+
+  const search = (
+    <InputGroup style={styles.search}>
+      <InputGroupAddon>
+        <Icon icon={SearchIcon} />
+      </InputGroupAddon>
+      <InputGroupInput
+        aria-label={t`Search skills`}
+        onValueChange={(value: string) => {
+          setQuery(value);
+        }}
+        placeholder={t`Search skills`}
+        value={query}
+      />
+    </InputGroup>
+  );
 
   return (
-    // A page of the brain: the title in the serif, in the library's page column.
-    <div {...stylex.props(styles.pane)}>
+    // A page of the brain, in the library's page column.
+    <>
       <Container size="lg">
-        <PageHeader
-          description={
-            <Trans>
-              How things are done here: guidance that never grants access.
-            </Trans>
-          }
-          title={<Trans context="the Brain's skills page">Skills</Trans>}
-        />
-        {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
-        <Unread busy={busy} onRetry={readAgain} reason={unread} />
-
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            act(
-              async (skills) => await skills.save(text),
-              () => {
-                setText(newSkillText);
-                focusNext.current = editorRef.current;
-              }
-            );
-          }}
-          {...stylex.props(styles.section)}
-        >
-          <Field disabled={editorBusy}>
-            <FieldLabel>
-              <Trans>Write a skill</Trans>
-            </FieldLabel>
-            <Textarea
-              mono
-              onValueChange={setText}
-              ref={editorRef}
-              rows={12}
-              value={text}
-            />
-            <FieldDescription>
-              <Trans>
-                A SKILL.md: a name of lowercase letters, digits and hyphens, and
-                a description of when to use it, then the steps. Saving a skill
-                of a name you have already makes its next version.
-              </Trans>
-            </FieldDescription>
-          </Field>
-          <Button
-            disabled={editorBusy || text.trim() === ""}
-            style={styles.start}
-            size="sm"
-            type="submit"
-            variant="default"
-          >
-            {t`Save`}
-          </Button>
-        </form>
-
-        <section aria-labelledby={ownHeading} {...stylex.props(styles.section)}>
-          <div
-            ref={ownHeadingRef}
-            tabIndex={-1}
-            {...stylex.props(styles.landing)}
-          >
-            <Heading id={ownHeading} level={2} size="2xs">
-              <Trans>Your skills</Trans>
-            </Heading>
-          </div>
-          {data !== undefined && data.own.length === 0 ? (
-            <Text size="sm" color="muted">
-              <Trans>You have no skills of your own yet.</Trans>
-            </Text>
-          ) : null}
-          <ItemGroup>
-            {data?.own.map((skill) => (
-              <OwnSkill
-                busy={busy}
-                key={skill.name}
-                reading={reading !== null}
-                onEdit={() => {
-                  edit(skill.name);
-                }}
-                onRemove={() => {
-                  act(
-                    async (skills) => {
-                      await skills.remove(skill.name);
-                    },
-                    () => {
-                      focusNext.current = ownHeadingRef.current;
-                    }
-                  );
-                }}
-                onShare={(audience) => {
-                  act(
-                    async (skills) =>
-                      await skills.share(skill.name, skill.version, audience)
-                  );
-                }}
-                skill={skill}
-                teams={teams}
-                teamsWaiting={waitingForTeams(waiting, skill.name, teams)}
-                waiting={waiting.get(
-                  waitingKey(skill.name, { kind: "company" })
-                )}
-              />
-            ))}
-          </ItemGroup>
-        </section>
-
-        <ProposedSkills
-          onAdded={() => {
-            void (async () => {
-              show(
-                await readSkills(
-                  core,
-                  async (skills) => await skills.overview()
+        <div {...stylex.props(styles.page)}>
+          <div {...stylex.props(styles.head)}>
+            {/* The actions on the title's line, the line under the title below them both. */}
+            <PageHeader
+              actions={
+                data === undefined ? (
+                  newSkill
+                ) : (
+                  <>
+                    {search}
+                    {newSkill}
+                  </>
                 )
-              );
-            })();
-          }}
-        />
-
-        <AskedShares data={data} />
-
-        {data?.requests === null || data?.requests === undefined ? null : (
-          <section
-            aria-labelledby={requestsHeading}
-            {...stylex.props(styles.section)}
-          >
-            <Heading id={requestsHeading} level={2} size="2xs">
-              <Trans>Shares waiting for you</Trans>
-            </Heading>
-            {data.requests.length === 0 ? (
-              <Text size="sm" color="muted">
-                <Trans>Nobody is waiting for you to decide a share.</Trans>
-              </Text>
-            ) : (
-              <ul {...stylex.props(styles.cards)}>
-                {data.requests.map((request) => (
-                  <ShareRequest
-                    busy={busy}
-                    key={request.id}
-                    onApprove={() => {
-                      act(async (skills) => await skills.approve(request.id));
-                    }}
-                    onDecline={() => {
-                      act(async (skills) => await skills.decline(request.id));
-                    }}
-                    request={request}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
-        <section
-          aria-labelledby={companyHeading}
-          {...stylex.props(styles.section)}
-        >
-          <Heading id={companyHeading} level={2} size="2xs">
-            <Trans>The company&apos;s skills</Trans>
-          </Heading>
-          {data !== undefined && data.company.length === 0 ? (
-            <Text size="sm" color="muted">
-              <Trans>The company has no skills of its own yet.</Trans>
+              }
+              title={<Trans context="the Brain's skills page">Skills</Trans>}
+            />
+            <Text color="muted">
+              <Trans>
+                Extend Grasp with company playbooks and tool-specific skills
+              </Trans>
             </Text>
-          ) : null}
-          <ItemGroup>
-            {data?.company.map((skill) => (
-              <CompanySkillItem
-                admin={data.requests !== null}
-                busy={busy}
-                key={skill.name}
-                onRetire={() => {
-                  act(async (skills) => {
-                    await skills.retire(skill.name, "company");
-                  });
-                }}
-                skill={skill}
-              />
-            ))}
-          </ItemGroup>
-        </section>
-
-        <TeamSkills data={data} />
-        <EveryTeamsSkills
-          busy={busy}
-          data={data}
-          onRetire={(skill) => {
-            act(async (skills) => {
-              await skills.retire(skill.name, { team: skill.team.id });
-            });
-          }}
-        />
+          </div>
+          {failed === undefined || (open && view !== null) ? null : (
+            <ErrorText>{failed}</ErrorText>
+          )}
+          <Unread busy={busy} onRetry={readAgain} reason={unread} />
+          {data === undefined ? null : (
+            <Library
+              admin={admin}
+              cardOf={cardOf}
+              data={data}
+              newSkill={newSkill}
+              query={query}
+              shelves={shelves}
+              texts={texts}
+            />
+          )}
+        </div>
       </Container>
-    </div>
+      <SkillDocDialog
+        admin={admin}
+        busy={busy}
+        failed={failed}
+        on={on}
+        open={open}
+        shares={data?.shares ?? []}
+        teams={data?.teams ?? []}
+        view={view}
+      />
+    </>
   );
 };

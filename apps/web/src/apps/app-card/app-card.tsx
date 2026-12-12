@@ -6,19 +6,18 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { BackdropScene as Scene } from "../../chat/backdrop/look.ts";
+import { CardBackdrop } from "../../frame/card-backdrop.tsx";
 import { cardMarker } from "./app-card.stylex.ts";
-import { AppCardGround } from "./ground.tsx";
-import type { AppCardGroundHue } from "./ground.tsx";
 import { styles } from "./styles.ts";
 
-// An App on the Apps page (apps-overview.tsx): a frame on a drawn ground of its own holds a
-// window, cropped by the frame's foot so it reads as a peek into the App; under it the App's
-// title (the link that opens it), a description of two lines at most, and where it stands. A "…"
-// at the title's end opens the card's own actions. The window shows the picture core keeps of the
-// App's current version (app-pictures.ts), read from where core serves it to those who may open
-// the App; with none, or one that won't load, it shows the App's mark and that there is no picture
-// yet. A running App per card was a whole second Grasp, so a picture stands in for it.
+// An App on the Apps page (apps-overview.tsx): a frame on the calm ground every card in Grasp
+// stands on (frame/card-backdrop.tsx), Evergreen and its own for a live App, warm for a draft,
+// holds a window, cropped by the frame's foot so it reads as a peek into the App; under it the
+// App's title (the link that opens it), a description of two lines at most, and where it stands. A
+// "…" at the title's end opens the card's own actions. The window shows the picture core keeps of
+// the App's current version (app-pictures.ts), read from where core serves it to those who may
+// open the App; with none, or one that won't load, it shows the App's mark and that there is no
+// picture yet. A running App per card was a whole second Grasp, so a picture stands in for it.
 //
 // The card is one press (the title's link reaches over it) and one tab stop, with the "…" a
 // second; the link's focus rings the frame.
@@ -78,8 +77,7 @@ export const AppCard = ({
   description,
   meta,
   picture,
-  scene,
-  hue,
+  draft,
   actions,
 }: {
   /** The App's ID: the card opens it (/apps/$app). */
@@ -94,9 +92,8 @@ export const AppCard = ({
   meta: string;
   /** Where its current version's picture is read (`AppOverview.picture`); null while it has none. */
   picture: string | null;
-  /** The scene its ground is drawn from, and the hue it is turned to (`appCardGroundOf`). */
-  scene: Scene;
-  hue: AppCardGroundHue | undefined;
+  /** Not published yet: its frame stands on the warm draft ground. */
+  draft: boolean;
   /** The actions in the "…" menu. */
   actions: readonly AppCardAction[];
 }) => {
@@ -107,7 +104,7 @@ export const AppCard = ({
   return (
     <article {...stylex.props(styles.card, cardMarker)}>
       <div {...stylex.props(styles.frame)}>
-        <AppCardGround hue={hue} scene={scene} />
+        <CardBackdrop seed={app} tone={draft ? "draft" : "evergreen"} />
         <AppWindow mark={mark} picture={picture} />
       </div>
       <div {...stylex.props(styles.words)}>

@@ -28,7 +28,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
-import { closeChat, useChatLayout } from "./chat-layout.ts";
+import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
   chatPresence,
@@ -45,6 +45,7 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
+import type { BoxMention } from "./mentions.tsx";
 import { useNoRoomBeside } from "./room-beside.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
@@ -314,6 +315,28 @@ export const useGlobalChat = (): GlobalChat => {
     throw new Error("useGlobalChat must be used within a GlobalChatProvider.");
   }
   return chat;
+};
+
+/**
+ * Starts a question in Grasp's chat: `text` in its box, to finish and send,
+ * and the chat open where this page has it; with `mentions`, each a token
+ * where its `@` and name stand in `text`. None where the chat isn't on the
+ * page, and never outside the chat's provider.
+ */
+export const useAskInChat = ():
+  | ((text: string, mentions?: readonly BoxMention[]) => void)
+  | undefined => {
+  const chat = use(GlobalChatContext);
+  if (chat === null || !chat.available) {
+    return undefined;
+  }
+  return (text, mentions) => {
+    if (mentions !== undefined) {
+      chat.composer.onMentions(mentions);
+    }
+    chat.composer.onText(text);
+    openChat(chat.placement);
+  };
 };
 
 /**

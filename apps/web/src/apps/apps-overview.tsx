@@ -45,7 +45,6 @@ import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
-import { appCardGroundOf } from "./app-card/ground.tsx";
 import { buildsApp } from "./app-role.ts";
 import { ArchiveDialog, statusOf } from "./app-status.tsx";
 import type { Transition } from "./app-status.tsx";
@@ -103,7 +102,6 @@ const OneApp = ({
   const [archiving, setArchiving] = useState(false);
   const { name } = app;
   const status = statusOf(app);
-  const { scene, hue } = appCardGroundOf(app.id);
   const metaOf = {
     live: t`Your team uses it`,
     draft: t`Only you see this`,
@@ -169,7 +167,7 @@ const OneApp = ({
         actions={actions}
         app={app.id}
         description={app.description}
-        hue={hue}
+        draft={status === "draft"}
         mark={
           app.process === null ? (
             <IconTile icon={AppWindowIcon} size="sm" />
@@ -179,7 +177,6 @@ const OneApp = ({
         }
         meta={metaOf[status]}
         picture={picture}
-        scene={scene}
         title={name}
       />
       <ArchiveDialog
