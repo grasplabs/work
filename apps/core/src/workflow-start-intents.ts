@@ -29,7 +29,12 @@ import type { WorkflowStarts } from "./function-host.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import { allowingPermissionSql, grantedPermissions } from "./permissions.ts";
-import { isStaleRefusal, receiptOf, refusedForNow } from "./workflow-starts.ts";
+import {
+  decidedAgain,
+  isStaleRefusal,
+  receiptOf,
+  refusedForNow,
+} from "./workflow-starts.ts";
 
 // Starting workflows from an App's server functions (spec 7.4, 9.5): an
 // action's `ctx.workflows.<alias>.start`, made as it runs, and a
@@ -147,6 +152,9 @@ export const requireLive = (signal: AbortSignal): void => {
  * naming `agent`. Stops,
  * starting nothing, once `requireGoing` (a call's cancel or deadline, a
  * dispatch's hand-over) throws, asked again just before it is admitted.
+ * The binding is read again on each call: a caller deciding a stale
+ * refusal again (`decidedAgain`) wraps the whole of it, telling it
+ * whether it is the `lastDecision`.
  */
 const startAsApp = async (
   env: Env,
@@ -154,7 +162,8 @@ const startAsApp = async (
   alias: string,
   request: { args: Json; key: string },
   agent: CallingAgent | null,
-  requireGoing?: () => void
+  requireGoing?: () => void,
+  lastDecision = true
 ): Promise<WorkflowStart> => {
   if (authority.subject.type !== "app") {
     throw workflowResourceErrors.create("workflow.start_denied");
@@ -189,39 +198,9 @@ const startAsApp = async (
               : "action",
             agent: agent?.agentId ?? null,
           }
-        )
+        ),
+    lastDecision
   );
-};
-
-/**
- * How many times a start that a decision gone stale refused is decided
- * again, before the refusal is taken as the answer: an action's start at
- * once, a commit's as it is dispatched.
- */
-const decisions = 3;
-
-/**
- * `startAsApp`, decided again while a decision gone stale refuses it (an
- * edit or a member landing between its decision and its admission), up
- * to `decisions` times: a fresh decision's refusal is the answer.
- */
-const startDecided = async (
-  ...args: Parameters<typeof startAsApp>
-): Promise<WorkflowStart> => {
-  let refusal: unknown;
-  for (let decision = 1; decision <= decisions; decision += 1) {
-    try {
-      // One decision after the other: each only once the last went stale.
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      return await startAsApp(...args);
-    } catch (error) {
-      refusal = error;
-      if (!isStaleRefusal(error)) {
-        break;
-      }
-    }
-  }
-  throw refusal;
 };
 
 /**
@@ -237,13 +216,17 @@ export const appWorkflowStarts = (
 ): WorkflowStarts => ({
   start: async (alias, input, key, requireGoing) =>
     handleOf(
-      await startDecided(
-        env,
-        authority,
-        alias,
-        { args: input, key: coreStartKey("action", key) },
-        agent,
-        requireGoing
+      await decidedAgain(
+        async (lastDecision) =>
+          await startAsApp(
+            env,
+            authority,
+            alias,
+            { args: input, key: coreStartKey("action", key) },
+            agent,
+            requireGoing,
+            lastDecision
+          )
       )
     ),
   intent: (alias, input): Json => {
@@ -371,15 +354,14 @@ export const dispatchStartIntent = async (
   };
   const target = { type: "app", id: app.data };
   let refusal: unknown;
-  for (let decision = 1; decision <= decisions; decision += 1) {
-    requireLive(entry.signal);
-    try {
-      // One decision after the other: each only once the last went stale.
-      // oxlint-disable-next-line no-await-in-loop -- see above
+  try {
+    // Only a refusal of a decision gone stale is decided again; one a
+    // fresh decision made is the answer.
+    await decidedAgain(async (lastDecision) => {
+      requireLive(entry.signal);
       await requireAgentAllowed(env, app.data, principal, agent);
       // Its hand-over may have run out as that was read.
       requireLive(entry.signal);
-      // oxlint-disable-next-line no-await-in-loop -- see above
       await startAsApp(
         env,
         authority,
@@ -388,17 +370,13 @@ export const dispatchStartIntent = async (
         agent,
         () => {
           requireLive(entry.signal);
-        }
+        },
+        lastDecision
       );
-      return "delivered";
-    } catch (error) {
-      refusal = error;
-      // Only a refusal of a decision gone stale is decided again; one a
-      // fresh decision made is the answer.
-      if (!isStaleRefusal(error)) {
-        break;
-      }
-    }
+    });
+    return "delivered";
+  } catch (error) {
+    refusal = error;
   }
   // Every decision went stale (edits racing each one): no answer yet, so
   // the outbox hands it over again later, as for any transient refusal.

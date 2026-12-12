@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   agentIdSchema,
   appIdSchema,
@@ -25,6 +26,7 @@ import {
   createTriggerResource,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
@@ -51,6 +53,7 @@ import {
   definitionOf,
   greetingOf,
   greetingTasks,
+  objectSchema,
 } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
@@ -428,6 +431,132 @@ describe("a person starting a workflow", () => {
         )
         .map(({ detail }) => detail?.reason)
     ).toStrictEqual(["workflow.start_conflict"]);
+  });
+
+  it("answers a start sent again with its receipt once its version's build is of a format this host no longer reads", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const first = request();
+    const started = await startWorkflow(env, personOf(ada), workflow.id, first);
+    // As a version an earlier release sealed, in a format this host no
+    // longer reads, under the hash every pin reads it by.
+    const row = await env.DB.prepare(
+      "SELECT manifest FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
+    )
+      .bind(workflow.id)
+      .first<{ manifest: string }>();
+    const earlier = JSON.stringify({
+      ...z.looseObject({}).parse(JSON.parse(row?.manifest ?? "{}")),
+      formatVersion: 1,
+    });
+    await env.DB.batch([
+      env.DB.prepare(
+        "DROP TRIGGER workflow_resource_versions_immutable_update"
+      ),
+      env.DB.prepare(
+        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
+      ).bind(earlier, await sha256Hex(earlier), workflow.id),
+      env.DB.prepare(
+        // Back as migration 0250 left it: only a version's label changes.
+        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, definition_version, definition, definition_json_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+      ),
+    ]);
+    expect({
+      again: await startWorkflow(env, personOf(ada), workflow.id, first),
+      // A new start needs the build: refused, the version to publish again.
+      anew: await outcome(
+        startWorkflow(env, personOf(ada), workflow.id, request())
+      ),
+    }).toStrictEqual({ again: started, anew: "workflow.format_unsupported" });
+  });
+
+  it("freezes a parameter named like an Object property at its default", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(
+      env,
+      ada,
+      `greet-${unique()}`
+    );
+    const greeting = z
+      .looseObject({})
+      .parse(JSON.parse(definitionOf(greetingTasks())));
+    await publishDefinition(
+      env,
+      ada,
+      workflow.id,
+      JSON.stringify({
+        ...greeting,
+        params: {
+          constructor: {
+            label: "Constructor",
+            type: { kind: "string", default: "Hello" },
+            sensitive: false,
+          },
+        },
+      })
+    );
+    const started = await startWorkflow(
+      env,
+      personOf(ada),
+      workflow.id,
+      request()
+    );
+    const receipt = await env.DB.prepare(
+      "SELECT params FROM workflow_start_receipts WHERE id = ?"
+    )
+      .bind(started.id)
+      .first<{ params: string }>();
+    expect(receipt?.params).toBe(JSON.stringify({ constructor: "Hello" }));
+  });
+
+  it("audits a start refused for a binding nobody approved, with its reason", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = `summary-${unique()}`;
+    await publishCatalogContract(env, admin, { key, kind: "model" });
+    const workflow = await createWorkflowResource(
+      env,
+      ada,
+      `greet-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      ada,
+      workflow.id,
+      definitionOf(
+        [
+          {
+            id: "summarize",
+            type: "generate",
+            instructions: "Greet them.",
+            input: { who: { $expr: "args.who" } },
+            returns: objectSchema({ line: { kind: "string" } }),
+          },
+        ],
+        { permissions: { ai: { contract: key } } }
+      )
+    );
+    const refused = await outcome(
+      startWorkflow(env, personOf(ada), workflow.id, request())
+    );
+    const events = await allEvents();
+    expect({
+      refused,
+      audited: events
+        .filter(
+          ({ action, target }) =>
+            action === "workflow.start.refused" && target?.id === workflow.id
+        )
+        .map(({ actor, detail }) => ({ actor, reason: detail?.reason })),
+    }).toStrictEqual({
+      refused: "workflow.binding_unapproved",
+      audited: [
+        {
+          actor: { type: "person", userId: ada.userId },
+          reason: "workflow.binding_unapproved",
+        },
+      ],
+    });
   });
 });
 

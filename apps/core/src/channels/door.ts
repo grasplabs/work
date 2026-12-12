@@ -262,7 +262,8 @@ const pressSaid = (
 ): string => {
   switch (said) {
     case "started":
-    case "startRefused": {
+    case "startRefused":
+    case "startNotNow": {
       return say(said, locale, { workflow });
     }
     case "startGone":

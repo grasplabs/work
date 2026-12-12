@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { revokePermission } from "../src/permissions.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
-import { grantReviewed } from "./apps.ts";
+import { grantReviewed, racingDb } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdpWith } from "./idp.ts";
 import {
   called,
@@ -188,6 +190,47 @@ describe(
         mutationAsQuery: "function.not_found",
         runs: 0,
       });
+    });
+
+    it("decides a page's start again when a member added to its workflow lands as it is admitted, and starts it once, no refusal recorded", async () => {
+      const { builder, app, workflow, reference } = await boundApp({
+        hold: "1 hour",
+      });
+      const colleague = await signedIn("user");
+      // The share lands between the first try's decision and its
+      // admission, moving the workflow's policy generation on.
+      const racing = racingDb(async () => {
+        await shareWorkflowResource(env, builder.acting, workflow, {
+          type: "person",
+          id: colleague.userId,
+          role: "user",
+        });
+      }, /insert into "workflow_start_receipts"/iu);
+      const started = z
+        .object({ workflowId: z.string() })
+        .parse(
+          await callOn(
+            { ...env, DB: racing },
+            builder,
+            app,
+            startCommand(reference)
+          )
+        );
+      const receipts = await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM workflow_start_receipts WHERE workflow_resource_id = ?"
+      )
+        .bind(workflow)
+        .first<{ count: number }>();
+      const events = await allEvents();
+
+      expect({
+        started: started.workflowId,
+        receipts: receipts?.count,
+        refused: events.filter(
+          ({ action, target }) =>
+            action === "workflow.start.refused" && target?.id === workflow
+        ),
+      }).toStrictEqual({ started: workflow, receipts: 1, refused: [] });
     });
 
     it("offers nothing once the App's start grant is revoked, and refuses its starts and cancels then", async () => {

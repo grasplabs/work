@@ -734,6 +734,42 @@ describe(
       await session.close();
     });
 
+    it("answers the later run of a task asked in the same millisecond as an earlier one, when the answer names none", async () => {
+      const app = await invoicesApp({}, { steps: loopSteps, status: "asked" });
+      const { session, run, runId } = await runningIn(app);
+      const first = await respond(session, "approver", run, {
+        approved: true,
+        run: 0,
+      });
+      await vi.waitFor(
+        async () => {
+          await expect(decisionCount(runId)).resolves.toBe(2);
+        },
+        { timeout: 20_000, interval: 100 }
+      );
+      // Both opened at the same instant, as a test's fixed clock opens them.
+      await env.DB.prepare(
+        "UPDATE app_test_decisions SET opened_at = (SELECT MIN(opened_at) FROM app_test_decisions WHERE run_id = ?) WHERE run_id = ?"
+      )
+        .bind(runId, runId)
+        .run();
+      const latest = await respond(session, "approver", run, {
+        approved: false,
+      });
+      expect({
+        first,
+        latest,
+        end: await endOf(session, run),
+        decisions: await answersInOrder(runId),
+      }).toStrictEqual({
+        first: "ok",
+        latest: "ok",
+        end: { status: "completed", result: { status: "asked" } },
+        decisions: ["approved", "rejected"],
+      });
+      await session.close();
+    });
+
     it("goes with its run's record when the test ends", async () => {
       const app = await invoicesApp();
       const { session, runId } = await runningIn(app);

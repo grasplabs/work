@@ -60,7 +60,11 @@ import {
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
 import { coreStartKey } from "./workflow-start-intents.ts";
-import { appSendHoldsSql, appStartHoldsSql } from "./workflow-starts.ts";
+import {
+  appSendHoldsSql,
+  appStartHoldsSql,
+  decidedAgain,
+} from "./workflow-starts.ts";
 import { aiWaitsOf } from "./workflows/ai-waits.ts";
 import { runEngine } from "./workflows/engine.ts";
 import {
@@ -938,21 +942,31 @@ const startRun = async (
   key: string
 ): Promise<Json> => {
   const workflowId = boundWorkflowOf(resolved);
-  const start = await startAppBinding(
-    env,
-    authorityOf(requester),
-    resolved.alias,
-    { args, key: coreStartKey("page", key) },
-    undefined,
-    // The binding still names the workflow the release's seal binds.
-    bindingNamesSql(requester.app, resolved.alias, workflowId),
-    undefined,
-    null,
-    // The App's files the person may read now, which its run gets copies of.
-    appStartFiles(env, requester.by.userId, requester.app, requester.release, {
-      kind: "page",
-      agent: null,
-    })
+  // Decided again while a decision goes stale (an edit or a member landing
+  // mid-start), the binding read again each time.
+  const start = await decidedAgain(
+    async (lastDecision) =>
+      await startAppBinding(
+        env,
+        authorityOf(requester),
+        resolved.alias,
+        { args, key: coreStartKey("page", key) },
+        undefined,
+        // The binding still names the workflow the release's seal binds.
+        bindingNamesSql(requester.app, resolved.alias, workflowId),
+        undefined,
+        null,
+        // The App's files the person may read now, which its run gets
+        // copies of.
+        appStartFiles(
+          env,
+          requester.by.userId,
+          requester.app,
+          requester.release,
+          { kind: "page", agent: null }
+        ),
+        lastDecision
+      )
   );
   return {
     runId: start.id,

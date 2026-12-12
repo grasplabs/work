@@ -823,17 +823,21 @@ export interface WorkflowResourceRun {
  * one (null before any is published), and the JSON Schema its args must match exactly (null when
  * it can't be read). A field of the args that takes a person, team or
  * role (`person:<id>`, `team:<id>` or `role:<role>`) carries
- * `"x-grasp-value": { "kind": "person" }`, as a workflow's JSON writes it,
- * and `people` then says whom it may name: the organization's people,
- * members now, and its teams, by name; null for a form with no such field.
+ * `"x-grasp-value": { "kind": "person" }`, as a workflow's JSON writes it;
+ * whom it may name is read apart (`WorkflowStartPeople`).
  */
 export interface WorkflowStartForm {
   version: number | null;
   args: Record<string, unknown> | null;
-  people: {
-    people: { id: string; name: string }[];
-    teams: { id: string; name: string }[];
-  } | null;
+}
+
+/**
+ * Whom a field of a start's input that takes a person may name: the
+ * organization's people, members now, and its teams, by name.
+ */
+export interface WorkflowStartPeople {
+  people: { id: string; name: string }[];
+  teams: { id: string; name: string }[];
 }
 
 /** A workflow resource, as its members see it. */
@@ -1342,6 +1346,13 @@ export interface WorkflowResourcesApi {
    * from its page runs and the input it takes; for anyone with a role.
    */
   startForm: (id: string) => Promise<WorkflowStartForm>;
+  /**
+   * Whom a field of its live input that takes a person may name
+   * (`WorkflowStartPeople`), for anyone with a role, as its Run dialog
+   * opens on such a form; the read is recorded. Null when its input takes
+   * no person.
+   */
+  startPeople: (id: string) => Promise<WorkflowStartPeople | null>;
   /**
    * Starts the live version of a workflow the caller has a role in,
    * acting for them (`workflowStartSchema`): its admitted receipt.

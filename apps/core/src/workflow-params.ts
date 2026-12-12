@@ -222,7 +222,13 @@ export const frozenParams = async (
   const set = await valuesAt(env, id, revision);
   const frozen: Record<string, unknown> = {};
   for (const name of Object.keys(contract.params).toSorted()) {
-    frozen[name] = acceptedValue(contract, name, set[name]);
+    // Its own value only: a parameter named like an Object property
+    // (`constructor`) never reads the prototype's.
+    frozen[name] = acceptedValue(
+      contract,
+      name,
+      Object.hasOwn(set, name) ? set[name] : undefined
+    );
   }
   return boundedJson(frozen);
 };

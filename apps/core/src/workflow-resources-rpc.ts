@@ -25,6 +25,7 @@ import type {
   WorkflowRunTold,
   WorkflowStart,
   WorkflowStartForm,
+  WorkflowStartPeople,
   WorkflowState,
   WorkflowVersionSource,
 } from "@grasp-os/shared/workflow-resources";
@@ -71,8 +72,11 @@ import {
   publishedDiagram,
   workflowSource,
 } from "./workflow-resources.ts";
-import { workflowStartForm } from "./workflow-start-form.ts";
-import { startWorkflow } from "./workflow-starts.ts";
+import {
+  workflowStartForm,
+  workflowStartPeople,
+} from "./workflow-start-form.ts";
+import { decidedAgain, startWorkflow } from "./workflow-starts.ts";
 import { readWorkflowState, resetWorkflowState } from "./workflow-state.ts";
 import { WorkflowTriggersRpc } from "./workflow-triggers-rpc.ts";
 import {
@@ -282,7 +286,22 @@ export class WorkflowResourcesRpc
     return await withPerson(
       this.#check,
       async (person) =>
-        await startWorkflow(this.#env, { type: "person", person }, id, input)
+        // Decided again while a decision goes stale (an edit or a member
+        // landing mid-start), never told "denied" for a race.
+        await decidedAgain(
+          async (lastDecision) =>
+            await startWorkflow(
+              this.#env,
+              { type: "person", person },
+              id,
+              input,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              lastDecision
+            )
+        )
     );
   }
 
@@ -451,6 +470,13 @@ export class WorkflowResourcesRpc
     return await withPerson(
       this.#check,
       async (person) => await workflowStartForm(this.#env, person, id)
+    );
+  }
+
+  async startPeople(id: string): Promise<WorkflowStartPeople | null> {
+    return await withPerson(
+      this.#check,
+      async (person) => await workflowStartPeople(this.#env, person, id)
     );
   }
 

@@ -6,7 +6,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { workflowStartForm } from "../src/workflow-start-form.ts";
+import {
+  workflowStartForm,
+  workflowStartPeople,
+} from "../src/workflow-start-form.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { publishDefinition, republish } from "./workflow-publishing.ts";
@@ -108,10 +111,18 @@ describe("starting an independent workflow by hand", () => {
       workflowStartForm(env, ada, workflow.id),
       workflowStartForm(env, uma, workflow.id),
     ]);
+    // No field takes a person: nobody to pick, and nobody read.
+    const nobody = await auditedDuring(async () => {
+      await workflowStartPeople(env, uma, workflow.id);
+    });
 
     expect({
       byBuilder,
       byUser,
+      nobody: {
+        people: await workflowStartPeople(env, uma, workflow.id),
+        recorded: nobody.filter(({ target }) => target?.id === workflow.id),
+      },
       // The form's input, as a person fills it in, starts a run.
       starts: await started(uma, workflow.id, byUser.version, {
         who: "Ada",
@@ -141,9 +152,8 @@ describe("starting an independent workflow by hand", () => {
           required: ["times", "who"],
           additionalProperties: false,
         },
-        // No field takes a person: nobody to pick.
-        people: null,
       },
+      nobody: { people: null, recorded: [] },
       starts: "ok",
       missing: "workflow.start_invalid",
       extra: "workflow.start_invalid",
@@ -151,7 +161,7 @@ describe("starting an independent workflow by hand", () => {
     });
   });
 
-  it("marks a field that takes a person, offers the organization's people and teams by name to pick, and takes a person, team or role", async () => {
+  it("marks a field that takes a person, offers the organization's people and teams by name to pick only when asked, and takes a person, team or role", async () => {
     const { ada, uma } = await greetingWorkflow();
     const workflow = await createWorkflowResource(env, ada, `ask-${unique()}`);
     await publishDefinition(
@@ -168,17 +178,25 @@ describe("starting an independent workflow by hand", () => {
       id: uma.userId,
       role: "user",
     });
+    // The page loads its form, and Add trigger reads it again: nobody read.
     let form = await workflowStartForm(env, uma, workflow.id);
-    const recorded = await auditedDuring(async () => {
+    const loaded = await auditedDuring(async () => {
       form = await workflowStartForm(env, uma, workflow.id);
+      await workflowStartForm(env, uma, workflow.id);
+    });
+    // Its Run dialog opens on it: everyone it may name, read once.
+    let people = await workflowStartPeople(env, uma, workflow.id);
+    const recorded = await auditedDuring(async () => {
+      people = await workflowStartPeople(env, uma, workflow.id);
     });
     const startWith = async (approver: string): Promise<string> =>
       await started(uma, workflow.id, form.version, { approver, note: "" });
 
     expect({
       properties: form.args?.properties,
+      loaded: loaded.filter(({ target }) => target?.id === workflow.id),
       // Uma, a user, picks from everyone, by name and ID alone.
-      offersAda: form.people?.people.find(({ id }) => id === ada.userId),
+      offersAda: people?.people.find(({ id }) => id === ada.userId),
       // Each read on the record: how many, never whom. Only this
       // workflow's: runs elsewhere in the worker record their steps too.
       recorded: recorded
@@ -188,10 +206,10 @@ describe("starting an independent workflow by hand", () => {
           actor,
           target,
           counts:
-            detail.people === form.people?.people.length &&
-            detail.teams === form.people?.teams.length,
+            detail.people === people?.people.length &&
+            detail.teams === people?.teams.length,
         })),
-      teams: Array.isArray(form.people?.teams),
+      teams: Array.isArray(people?.teams),
       person: await startWith(`person:${ada.userId}`),
       role: await startWith("role:admin"),
     }).toStrictEqual({
@@ -199,6 +217,7 @@ describe("starting an independent workflow by hand", () => {
         approver: { type: "string", "x-grasp-value": { kind: "person" } },
         note: { type: "string" },
       },
+      loaded: [],
       offersAda: { id: ada.userId, name: "Person" },
       recorded: [
         {
@@ -219,10 +238,12 @@ describe("starting an independent workflow by hand", () => {
 
     expect({
       form: await outcome(workflowStartForm(env, carl, workflow.id)),
+      people: await outcome(workflowStartPeople(env, carl, workflow.id)),
       start: await started(carl, workflow.id, 1, { who: "Ada", times: 1 }),
       unknown: await outcome(workflowStartForm(env, carl, crypto.randomUUID())),
     }).toStrictEqual({
       form: "workflow.resource_unavailable",
+      people: "workflow.resource_unavailable",
       start: "workflow.resource_unavailable",
       // As for a workflow that doesn't exist.
       unknown: "workflow.resource_unavailable",
@@ -254,7 +275,7 @@ describe("starting an independent workflow by hand", () => {
     }).toStrictEqual({
       live: { version: 3, fields: ["times", "who"] },
       starts: "ok",
-      unpublished: { version: null, args: null, people: null },
+      unpublished: { version: null, args: null },
     });
   });
 });

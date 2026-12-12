@@ -18,7 +18,14 @@ import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
-import { acceptedInput, pinned, startWorkflow } from "../workflow-starts.ts";
+import {
+  acceptedInput,
+  decidedAgain,
+  isStaleRefusal,
+  pinned,
+  refusedForNow,
+  startWorkflow,
+} from "../workflow-starts.ts";
 import { startOfferCard } from "./cards.tsx";
 import type { Conversation } from "./connect-own.ts";
 import { inertOn } from "./inert.ts";
@@ -76,6 +83,30 @@ const actingIn = (person: Member, platform: string) => ({
 /** Whether workflow `id` is live and open to asking, as a statement runs. */
 const stillAskable = (id: string) =>
   sql`EXISTS (SELECT 1 FROM ${workflowResources} WHERE ${workflowResources.id} = ${id} AND ${workflowResources.askable} = 1 AND ${workflowResources.deletedAt} IS NULL)`;
+
+/**
+ * Whether `error` failed the start of an offer of workflow `workflowId`
+ * for now, not for good: anything unexpected, what the workflow keeps
+ * unchecked, or a decision gone stale on every try, unless the workflow
+ * was closed to asking meanwhile (which its admission refuses as stale
+ * too).
+ */
+const failedForNow = async (
+  env: Env,
+  workflowId: string,
+  error: unknown
+): Promise<boolean> => {
+  if (!isExpectedError(error) || refusedForNow(error)) {
+    return true;
+  }
+  if (!isStaleRefusal(error)) {
+    return false;
+  }
+  const open = await drizzle(env.DB).get<{ holds: number }>(
+    sql`SELECT ${stillAskable(workflowId)} AS holds`
+  );
+  return open.holds === 1;
+};
 
 /** What a value shows on a card: text as it is, anything else as JSON. */
 const shownValue = (value: unknown): string =>
@@ -238,14 +269,22 @@ export interface StartPress {
 /** What a press made, as one of Stephen's lines. */
 export type PressLine = Extract<
   LineName,
-  "started" | "startGone" | "startRefused" | "notYours" | "alreadyAnswered"
+  | "started"
+  | "startGone"
+  | "startRefused"
+  | "startNotNow"
+  | "notYours"
+  | "alreadyAnswered"
 >;
 
 /**
  * Starts what offer `offerId` showed, as the person who pressed, if it is
  * theirs, unpressed and not expired, on the workflow's version live now:
  * once, under the offer's own key, only while its workflow is still open
- * to asking. Says how it went.
+ * to asking. Says how it went. A start that failed for now (a decision
+ * gone stale on every try, what the workflow keeps unchecked, anything
+ * unexpected) leaves the offer to be pressed again: its key keeps a
+ * second press to one run.
  */
 export const pressOffer = async (
   env: Env,
@@ -285,22 +324,29 @@ export const pressOffer = async (
     return { line: pressed ? "alreadyAnswered" : "startGone" };
   }
   const workflow = offer.workflowName;
-  const person = await memberOf(env, offer.userId);
-  if (person === undefined) {
-    return { line: "startRefused", workflow };
-  }
   try {
+    const person = await memberOf(env, offer.userId);
+    if (person === undefined) {
+      return { line: "startRefused", workflow };
+    }
     // The version live as it is admitted, which the start checks the
-    // input against.
-    const start = await startWorkflow(
-      env,
-      { type: "person", person: actingIn(person, press.platform) },
-      offer.workflowId,
-      {
-        args: z.json().parse(JSON.parse(offer.input)),
-        key: `chat-offer-${offer.id}`,
-      },
-      stillAskable(offer.workflowId)
+    // input against; decided again while a decision goes stale.
+    const start = await decidedAgain(
+      async (lastDecision) =>
+        await startWorkflow(
+          env,
+          { type: "person", person: actingIn(person, press.platform) },
+          offer.workflowId,
+          {
+            args: z.json().parse(JSON.parse(offer.input)),
+            key: `chat-offer-${offer.id}`,
+          },
+          stillAskable(offer.workflowId),
+          undefined,
+          undefined,
+          undefined,
+          lastDecision
+        )
     );
     await db
       .update(chatWorkflowOffers)
@@ -315,8 +361,26 @@ export const pressOffer = async (
     });
     return { line: "started", workflow };
   } catch (error) {
-    if (!isExpectedError(error)) {
-      throw error;
+    if (await failedForNow(env, offer.workflowId, error)) {
+      if (!isExpectedError(error)) {
+        log.error("channel.start_failed", {
+          platform: press.platform,
+          ...errorFields(error),
+        });
+      }
+      // Not the person's doing: pressable again, unless another press
+      // took it since or a start was recorded.
+      await db
+        .update(chatWorkflowOffers)
+        .set({ pressedAt: null })
+        .where(
+          and(
+            eq(chatWorkflowOffers.id, offer.id),
+            eq(chatWorkflowOffers.pressedAt, now),
+            isNull(chatWorkflowOffers.startId)
+          )
+        );
+      return { line: "startNotNow", workflow };
     }
     log.info("channel.start_refused", {
       platform: press.platform,
