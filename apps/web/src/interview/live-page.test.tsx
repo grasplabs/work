@@ -470,28 +470,34 @@ describe("the interview page in its live conversation", () => {
 
   it("removes a stranger's words before the goodbye finishes", async () => {
     await opened(underWay);
-    await types("Another person's account.");
-    await calls(noteFunction, {
-      facts: [
-        {
-          tag: "step",
-          text: "Another person's account.",
-          record: "Another person's account.",
-          quote: "Another person's account.",
-        },
-      ],
-    });
-    expect(progressNow().facts).toHaveLength(1);
+    const answer = async (text: string) => {
+      await types(text);
+      await calls(noteFunction, {
+        facts: [{ tag: "step", text, record: text, quote: text }],
+      });
+    };
+    await answer("I run the weekly reports.");
+    await dropsAndOpensAgain();
+    await answer("I also send the invoices.");
+    expect({
+      joins: sockets.length,
+      notes: progressNow().facts.length,
+    }).toStrictEqual({ joins: 2, notes: 2 });
     await calls(notThemFunction, {});
-    // The page can leave before the goodbye.
+    // The page can leave before the goodbye. Both connections belong
+    // to the stranger, but the earlier visit belongs to the recipient.
     expect(progressNow().facts).toStrictEqual([
       { id: "f1", tag: "step", text: "", record: "", out: true },
+      { id: "f2", tag: "step", text: "", record: "", out: true },
     ]);
-    expect(progressNow().lines.at(-1)).toStrictEqual({
-      from: "person",
-      text: "",
-      removed: true,
-    });
+    const { lines } = progressNow();
+    expect(lines).toStrictEqual([
+      ...underWay.lines,
+      { from: "stephen", text: "", removed: true },
+      { from: "person", text: "", removed: true },
+      { from: "stephen", text: "", removed: true },
+      { from: "person", text: "", removed: true },
+    ]);
     await after(21_000);
     const kept = progressNow();
     expect(kept.confirmed).toBe(0);
@@ -504,7 +510,7 @@ describe("the interview page in its live conversation", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     await opened(kept);
-    expect(sockets).toHaveLength(2);
+    expect(sockets).toHaveLength(3);
   });
 
   describe("its clock", () => {

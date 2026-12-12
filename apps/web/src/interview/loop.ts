@@ -1437,17 +1437,26 @@ const further = {
   },
 };
 
+// A visit can span many connections. If the speaker is wrong, discard
+// the whole visit, including what was saved before a drop or a switch.
+let visitStart: InterviewProgress | null = null;
+
+const discard = (): void => {
+  const before = visitStart;
+  if (before === null) {
+    return;
+  }
+  keepResting();
+  update((progress) => withoutStranger(progress, before));
+  keepNow();
+};
+
 /** What the conversation tells, while it is the one the page is in. */
 const handlersFor = (
   count: number,
-  before: InterviewProgress
+  linesBeforeJoin: number
 ): Parameters<typeof joinLive>[1] => {
   const mine = (): boolean => liveCount === count && on;
-  const discard = (): void => {
-    keepResting();
-    update((progress) => withoutStranger(progress, before));
-    keepNow();
-  };
   return {
     segment: (segment) => {
       if (mine()) {
@@ -1523,7 +1532,7 @@ const handlersFor = (
     // He writes down what was just said: checked against this conversation as heard, and kept.
     note: (noted) =>
       mine() && live !== null
-        ? notedLive(noted, [...saidBefore(before.lines.length), ...live.said()])
+        ? notedLive(noted, [...saidBefore(linesBeforeJoin), ...live.said()])
         : notNoted,
     failed: () => {
       if (mine() && words !== null) {
@@ -1685,7 +1694,7 @@ const converse = async (): Promise<void> => {
         // What a new session doesn't know: the conversation before.
         before,
       },
-      handlersFor(count, now),
+      handlersFor(count, now.lines.length),
       liveTextOnly,
       opening
     );
@@ -1917,6 +1926,10 @@ export const startLoop = (): void => {
     meter.voice(at);
   });
   const now = progressNow();
+  // Adding to an agreed interview starts a new visit even in the same tab.
+  if (visitStart?.confirmed !== now.confirmed) {
+    visitStart = now;
+  }
   // Whoever chose to type isn't surprised by a voice, back on the link too.
   if (now.mode === "type") {
     setSound(false);
@@ -1954,6 +1967,7 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
     early = [];
     // A different copy or a new visit belongs to its own conversation.
     // In particular, the right person must be able to reopen the link.
+    visitStart = null;
     setNotThem(false);
     setStoppedNow(false);
     sessionIn = null;
