@@ -42,6 +42,9 @@ export const workflowSearchOf = (
 /** What Workflows › Runs' address filters its log by. */
 export interface RunsSearch {
   status?: RunFilterStatus;
+  /** The run open beside the list, and the workflow it is a run of: both or neither. */
+  run?: string;
+  of?: string;
 }
 
 /** A status the runs log filters by. */
@@ -49,6 +52,12 @@ export const isRunFilterStatus = (value: unknown): value is RunFilterStatus =>
   runFilterStatuses.some((status) => status === value);
 
 /** What Workflows › Runs' address asks for, as far as it is valid. */
-export const runsSearchOf = (search: Record<string, unknown>): RunsSearch => ({
-  status: isRunFilterStatus(search.status) ? search.status : undefined,
-});
+export const runsSearchOf = (search: Record<string, unknown>): RunsSearch => {
+  const { run, of } = search;
+  const opened = typeof run === "string" && typeof of === "string";
+  return {
+    status: isRunFilterStatus(search.status) ? search.status : undefined,
+    run: opened ? run : undefined,
+    of: opened ? of : undefined,
+  };
+};
