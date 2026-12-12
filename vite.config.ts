@@ -736,6 +736,8 @@ export default defineConfig({
       "apps/*",
       "!apps/admin",
       "!apps/deployer",
+      "!apps/interview-lab",
+      "apps/interview-lab/vite.workerd.config.ts",
       "apps/admin/vite.test.config.ts",
       "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",
@@ -762,7 +764,7 @@ export default defineConfig({
           include: [
             "scripts/**/*.test.ts",
             "e2e/**/*.test.ts",
-            "{apps/{core,admin,deployer,router,gateway},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
+            "{apps/{core,admin,interview-lab,deployer,router,gateway},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
             "apps/connect/build.test.ts",
           ],
           environment: "node",

@@ -22,6 +22,7 @@
  * and dates only, never persisted: the admin holds no client data.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/access-token";
 import {
   adminSummaryPath,
   adminSummaryPurpose,
@@ -29,7 +30,6 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import { eachLimited, within } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";

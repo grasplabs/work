@@ -1,3 +1,4 @@
+import type { Staff } from "@grasp-os/shared/access-token";
 /**
  * How the deployer does each kind of act staff ask of it
  * (`@grasp-os/shared/deployer`, src/deployer.ts): as the staff member the
@@ -5,7 +6,6 @@
  * answered as its code, anything else failing.
  */
 import type { ActAnswers, ActCommand } from "@grasp-os/shared/deployer";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import type { PlaceResult } from "@grasp-os/shared/deployer/hosting";
 import type { SettingsChange } from "@grasp-os/shared/deployer/organizations";
 import type { RolloutChange } from "@grasp-os/shared/deployer/rollout";

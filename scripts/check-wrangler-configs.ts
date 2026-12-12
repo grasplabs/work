@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 
 import {
   adminBindingErrors,
-  deployerErrors,
+  adminServiceErrors,
   migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
@@ -45,7 +45,7 @@ const names = [
     (id) =>
       `Rate limit namespace ${id} is used twice: each stage needs its own.`
   ),
-  ...deployerErrors(texts),
+  ...adminServiceErrors(texts),
   ...texts.flatMap(({ file, text }) => adminBindingErrors(file, text)),
 ];
 /** `file` as main has it, or undefined when main has no such file. */

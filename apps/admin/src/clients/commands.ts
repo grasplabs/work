@@ -13,6 +13,7 @@
  * second delivery behind `deliverCommand`, with the same envelope.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/access-token";
 import {
   adminCommandAnswerSchema,
   adminCommandPath,
@@ -25,7 +26,6 @@ import type {
 } from "@grasp-os/shared/admin-command";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {

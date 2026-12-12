@@ -5,6 +5,7 @@ import type {
 import {
   canonicalReview,
   interviewReviewSchema,
+  reviewRubric,
   wentWell,
 } from "@grasp-os/shared/interview-review";
 import type {
@@ -124,13 +125,7 @@ export interface ReviewInput {
   out: number;
 }
 
-const reviewSystem = `You are Grasp's reviewer. Stephen, Grasp's AI interviewer, interviewed someone about how their work runs. Read the conversation and say how well the interview did its job. You judge Stephen, never the person or their work.
-
-Answer in JSON with these fields:
-- coverage: whether their work was covered: "good" (every part an interview should bring was asked and answered), "mixed" (some was left out) or "poor" (little of it was).
-- flow: whether the conversation moved: "good", "mixed" or "poor". It is worse for every stall and every time it went in circles.
-- understanding: whether Stephen understood them: "good", "mixed" or "poor". It is worse for everything he wrote down or built on that they didn't mean, and for every fact they took out when he read it back.
-- problems: each kind of problem the interview had, once, from: "stalled" (an answer didn't come, or Stephen didn't move on), "circled" (he asked the same again, or went back over what was covered), "misunderstood" (he wrote down or built on what they didn't mean), "cut_short" (it ended before its parts were through). An empty list when it had none.
+const reviewSystem = `${reviewRubric}
 
 Answer with these fields only, each with one of the values given. Never quote the conversation, never name anyone or anything from it, and never add a field.`;
 

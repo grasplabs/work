@@ -60,7 +60,7 @@
  *   that fails): run again, it goes on; what's gone counts as deleted.
  * - Anyone but staff: the server functions are behind Access.
  */
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
 import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type {

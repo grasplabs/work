@@ -1331,7 +1331,9 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
       overheard(event.text, event.settled);
     }
     if (
-      (event.type === "stretch-start" || event.type === "words") &&
+      (event.type === "stretch-start" ||
+        event.type === "speaking" ||
+        event.type === "words") &&
       opened.talking &&
       state.doing !== "speaking"
     ) {

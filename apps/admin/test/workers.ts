@@ -6,3 +6,4 @@
  */
 export { default } from "../src/server.ts";
 export { AdminLive, AdminRuns, Deployer } from "../../deployer/src/index.ts";
+export { InterviewLab, LabAdmin } from "../../interview-lab/src/index.ts";

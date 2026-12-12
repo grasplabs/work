@@ -12,6 +12,7 @@ import type { InterviewLeave } from "@grasp-os/shared/interview-leave";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type {
   ApprovedFact,
+  InterviewApi,
   InterviewApproval,
   InterviewDeleted,
   InterviewFeedback,
@@ -68,13 +69,17 @@ interface Opened {
 }
 
 /** Where the page's calls go: core's connection. */
-interface Reach {
+interface CoreReach {
   core: CoreConnection;
   /** The interview on the connection core gave the page last, asked for once on it. */
   opened: Opened | undefined;
 }
 
+type Reach = CoreReach | { lab: InterviewApi; notice: number };
+
 let reach: Reach | null = null;
+
+export const inLab = (): boolean => reach !== null && "lab" in reach;
 
 /** Lets go of the interview `opened` holds, once it came. */
 const release = async (opened: Opened | undefined): Promise<void> => {
@@ -86,16 +91,24 @@ const release = async (opened: Opened | undefined): Promise<void> => {
   }
 };
 
+/** The page left the interview: nothing more goes to it. */
+export const leaveInterview = (): void => {
+  if (reach !== null && "opened" in reach) {
+    void release(reach.opened);
+  }
+  reach = null;
+};
+
 /** From now on, the page's calls go to the interview on `core`. */
 export const reachInterview = (core: CoreConnection): void => {
-  void release(reach?.opened);
+  leaveInterview();
   reach = { core, opened: undefined };
 };
 
-/** The page left the interview: nothing more goes to it. */
-export const leaveInterview = (): void => {
-  void release(reach?.opened);
-  reach = null;
+/** The lab has its own session and its own versioned consent. */
+export const reachLab = (lab: InterviewApi, notice: number): void => {
+  leaveInterview();
+  reach = { lab, notice };
 };
 
 /**
@@ -104,7 +117,7 @@ export const leaveInterview = (): void => {
  * asking failed.
  */
 const interviewOn = async (
-  here: Reach,
+  here: CoreReach,
   api: RpcStub<CoreApi>
 ): Promise<InterviewStub> => {
   if (here.opened?.api !== api) {
@@ -187,13 +200,16 @@ const leftRefusal = (): Refused => ({
  * why not; refused once the page left the interview (`leaveInterview`).
  */
 const called = async <T>(
-  call: (interview: InterviewStub) => Promise<T>
+  call: (interview: InterviewStub | InterviewApi) => Promise<T>
 ): Promise<T | Refused> => {
   const here = reach;
   if (here === null) {
     return leftRefusal();
   }
   try {
+    if ("lab" in here) {
+      return await withTimeout(call(here.lab), callTimeoutMs);
+    }
     const api = await here.core.api();
     if (reach !== here) {
       return leftRefusal();
@@ -204,7 +220,14 @@ const called = async <T>(
     }
     return await withTimeout(call(interview), callTimeoutMs);
   } catch (error) {
-    return refusalOf(error);
+    const refusal = refusalOf(error);
+    if ("lab" in here && refusal.code === "interview.closed") {
+      return {
+        ...refusal,
+        message: t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com.`,
+      };
+    }
+    return refusal;
   }
 };
 
@@ -225,11 +248,13 @@ export const deleteInterview = async (): Promise<InterviewDeleted | Refused> =>
 /** They read what this is for and agree to take part, to the notice as this page shows it. */
 export const participate = async (): Promise<
   InterviewParticipation | Refused
-> =>
-  await called(
-    async (interview) =>
-      await interview.participate(participationNotice.version)
-  );
+> => {
+  const notice =
+    reach !== null && "lab" in reach
+      ? reach.notice
+      : participationNotice.version;
+  return await called(async (interview) => await interview.participate(notice));
+};
 
 /** They approve the facts read back to them, each at the revision they saw. */
 export const approveFacts = async (
@@ -291,6 +316,11 @@ export const farewell = (leaving: InterviewLeave): void => {
       void saveProgress(leaving.save);
     }
   };
+  // The lab transport keeps its own requests alive on pagehide.
+  if ("lab" in reach) {
+    overConnection();
+    return;
+  }
   const body = JSON.stringify(leaving);
   if (new Blob([body]).size > interviewLeaveMaxBytes) {
     overConnection();

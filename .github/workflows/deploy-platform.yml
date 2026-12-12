@@ -1,6 +1,6 @@
-# Deploys the router, gateway, schemas, deployer and admin to Grasp's
+# Deploys the router, gateway, schemas, deployer, interview lab and admin to Grasp's
 # Cloudflare account, in that order: staging's (grasp-router-staging,
-# grasp-gateway-staging, grasp-schemas-staging, grasp-deployer-staging and
+# grasp-gateway-staging, grasp-schemas-staging, grasp-deployer-staging, grasp-interview-lab-staging and
 # grasp-admin-staging, serving grasp-clients-staging) on every push to
 # main, from CI (ci.yml, deploy-platform), and production's only by hand,
 # from main, once the change works on staging: the production deployer
@@ -188,7 +188,7 @@ jobs:
           set -euo pipefail
           echo "CLOUDFLARE_ACCOUNT_ID=$(node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
           echo "SECRETS_STORE_ID=$(node scripts/platform-names.ts "$STAGE" secretsStoreId)" >> "$GITHUB_ENV"
-      # Every secret the stage's deployer, admin and router bind, by the
+      # Every secret the stage's platform Workers bind, by the
       # name 1Password keeps: what's loaded right below, and cleared after.
       - id: secrets
         if: steps.head.outputs.current == 'true'
@@ -348,7 +348,7 @@ jobs:
       # stage; a stage without its Access application (CF_ACCESS_AUD and
       # CF_ACCESS_ISS), which would lock staff out, isn't deployed
       # (scripts/cf-worker.ts).
-      - name: Deploy the admin
+      - name: Deploy the interview lab and then the admin that binds it
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         run: |
           set -euo pipefail
@@ -356,10 +356,11 @@ jobs:
           # this checkout's wrangler.jsonc: the store, and the secrets it
           # has (an optional one it lacks stays unbound). The alert mail is
           # the deployer's alone.
-          cd apps/admin
           STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
           export STORED_SECRETS
-          env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
+          for app in interview-lab admin; do
+            (cd "apps/$app" && env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA")
+          done
       # The package builder's smoke test (scripts/builder-smoke.ts): a
       # small App's packages built by the deployed builder, in its
       # container, the same bytes as its code answered in the build (the

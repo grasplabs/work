@@ -8,6 +8,7 @@ import { defineConfig } from "vite-plus";
 
 import { cfWorker } from "../../scripts/cf-worker.ts";
 import { accessTeam } from "../deployer/test/access-config.ts";
+import { labSettings } from "./test/lab-settings.ts";
 import { adminPlugins, damskoStyles, localEnv } from "./vite.config.ts";
 
 /** How many client databases the fake Cloudflare API holds at once. */
@@ -110,7 +111,11 @@ export default defineConfig(({ command }) => ({
           ),
           domains: [],
           entrypoint: "./test/e2e-worker.ts",
-          exports: { ...loaded.worker.exports, ...deployerExports },
+          exports: {
+            ...loaded.worker.exports,
+            ...deployerExports,
+            InterviewLab: { type: "durable-object", storage: "sqlite" },
+          },
           env: {
             // The admin's bindings, those to its own objects at this name.
             ...ownBindings(loaded.worker.env, loaded.worker.name),
@@ -134,6 +139,20 @@ export default defineConfig(({ command }) => ({
             // jurisdiction for the deployer's objects, which workerd lacks.
             // The e2e config sets its own vars, so it takes them here.
             ...localEnv,
+            INTERVIEW_LAB: bindings.worker({
+              worker: e2eWorker,
+              exportName: "LabAdmin",
+            }),
+            LAB: bindings.durableObject({
+              worker: e2eWorker,
+              exportName: "InterviewLab",
+            }),
+            ...Object.fromEntries(
+              Object.entries(labSettings).map(([name, value]) => [
+                name,
+                bindings.text(value),
+              ])
+            ),
             // Where the fake Cloudflare API runs client D1 queries
             // (apps/deployer/test/cloudflare-api-workers.ts), as in
             // vite.test.config.ts.

@@ -26,7 +26,8 @@
 // making the bundler run modules in import order.
 globalThis.__zod_globalConfig = { jitless: true };
 
-{
+// Standalone interviews share the theme, but have no connection to core.
+if (!Object.hasOwn(document.documentElement.dataset, "standalone")) {
   // The page's address as the router reads it, whatever its case and with
   // a trailing slash or none (@grasp-os/shared/page-paths `pageAt`).
   const path = location.pathname.toLowerCase().replace(/\/+$/u, "");

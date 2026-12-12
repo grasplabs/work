@@ -1,4 +1,4 @@
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { eq } from "drizzle-orm";

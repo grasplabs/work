@@ -45,6 +45,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import { deadline, idleDeadline } from "@grasp-os/shared/deadline";
 import type { Deadline, Stopped } from "@grasp-os/shared/deadline";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
+import { alignedWordsOf } from "@grasp-os/shared/interview-speech";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -106,7 +107,6 @@ import {
   hearingCostOf,
   parseAgentRef,
   parseHearingRef,
-  alignedWordsOf,
   parseVoiceRef,
   speechCostOf,
 } from "./voice-models.ts";

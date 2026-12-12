@@ -1,0 +1,112 @@
+import { maxSpeechChars, speechStreamMime } from "@grasp-os/shared/voice";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { labSpeech } from "../src/speech.ts";
+
+const keys = { LAB_ELEVENLABS_KEY: "test" };
+const line = { interview: {}, language: "nl", text: "Hoi daar!", stream: true };
+const requestFor = (body: unknown) =>
+  new Request("https://lab.test/api/speech", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+describe("lab speech", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("rejects malformed or out-of-scope requests before spending speech credits", async () => {
+    const network = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", network);
+    const responses = await Promise.all(
+      [
+        { ...line, text: "[laughs] Hi" },
+        { ...line, text: "a".repeat(maxSpeechChars + 1) },
+        { ...line, interview: undefined },
+        { ...line, voice: "another" },
+        { ...line, language: "invalid" },
+        { ...line, speaker: "mark" },
+      ].map(async (body) => await labSpeech(requestFor(body), keys))
+    );
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+    }
+    const unavailable = await labSpeech(requestFor(line), {});
+    expect(unavailable.status).toBe(503);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("says the guide in Stephen's EU voice and returns only the visible words with their timings", async () => {
+    const text = "[Netherlands Dutch accent] Hoi daar!";
+    const characters = text.split("");
+    const network = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        audio_base64: "SUQz",
+        alignment: {
+          characters,
+          character_start_times_seconds: characters.map(
+            (_, index) => index / 100
+          ),
+          character_end_times_seconds: characters.map(
+            (_, index) => (index + 1) / 100
+          ),
+        },
+      })
+    );
+    vi.stubGlobal("fetch", network);
+    const response = await labSpeech(requestFor(line), keys);
+    const [url, options] = network.mock.calls[0] ?? [];
+    expect({ url, ...options }).toMatchObject({
+      url: "https://api.eu.residency.elevenlabs.io/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128",
+      method: "POST",
+      redirect: "manual",
+      headers: { "xi-api-key": keys.LAB_ELEVENLABS_KEY },
+    });
+    expect(options?.signal).toBeInstanceOf(AbortSignal);
+    const body = options?.body;
+    expect(JSON.parse(typeof body === "string" ? body : "")).toMatchObject({
+      text,
+      model_id: "eleven_v4",
+      language_code: "nl",
+    });
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "cache-control": "no-store",
+      "content-type": speechStreamMime,
+    });
+    const stream = await response.text();
+    expect(
+      stream
+        .trim()
+        .split("\n")
+        .map((event): unknown => JSON.parse(event))
+    ).toStrictEqual([
+      { audio: "SUQz" },
+      {
+        words: [
+          { text: "Hoi", startMs: 270, endMs: 300 },
+          { text: "daar!", startMs: 310, endMs: 360 },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps provider errors, malformed replies and timeouts private", async () => {
+    const network = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("private", { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ audio_base64: "private" }))
+      .mockRejectedValueOnce(new Error("private"));
+    vi.stubGlobal("fetch", network);
+    for (const response of await Promise.all(
+      Array.from(
+        { length: 3 },
+        async () => await labSpeech(requestFor(line), keys)
+      )
+    )) {
+      expect(response.status).toBe(502);
+      expect(response.body).toBeNull();
+    }
+  });
+});

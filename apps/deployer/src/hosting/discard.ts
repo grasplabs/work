@@ -16,7 +16,7 @@
  *   discard included, by its id. Nothing was ever released for it, so
  *   nothing else needs keeping.
  */
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import type { DiscardErrorCode } from "@grasp-os/shared/deployer/hosting";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";

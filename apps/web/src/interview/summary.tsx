@@ -107,6 +107,9 @@ const styles = stylex.create({
     gap: { default: space["4"], "@media (max-height: 760px)": space["3"] },
     width: "100%",
     maxWidth: "38rem",
+    // The title, update and actions can themselves exceed a short screen.
+    overflowY: "auto",
+    overflowWrap: "anywhere",
     // Fills the stage between header and either the foot of the screen or the composer when changing.
     maxHeight: "100%",
     minHeight: 0,

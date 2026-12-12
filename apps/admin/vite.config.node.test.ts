@@ -43,11 +43,15 @@ const beside = (command: "serve" | "build") =>
   );
 
 describe("the admin's Worker as Vite runs it", () => {
-  it("runs the deployer beside it locally, outside any jurisdiction, and never in a build", () => {
+  it("runs the deployer and lab beside it locally, outside any jurisdiction, and never in a build", () => {
     expect({ serve: beside("serve"), build: beside("build") }).toStrictEqual({
       serve: [
         {
           name: "grasp-deployer",
+          jurisdiction: { type: "text", value: "none" },
+        },
+        {
+          name: "grasp-interview-lab",
           jurisdiction: { type: "text", value: "none" },
         },
       ],

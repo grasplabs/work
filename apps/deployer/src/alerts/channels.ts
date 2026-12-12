@@ -5,7 +5,7 @@
  * looks like a real one (src/alerts/message.ts). Each is audited
  * (`alerts.on`, `alerts.off`, `alerts.test`).
  */
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
 import type {
   AlertChannel,

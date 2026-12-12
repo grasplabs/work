@@ -1,3 +1,4 @@
+import type { Staff } from "@grasp-os/shared/access-token";
 /**
  * What the admin's pages change in the deploy pipeline: each a server
  * function that asks the deployer (src/deployer.ts) to act, forwarding the
@@ -9,7 +10,6 @@
  */
 import { actCommandSchemas } from "@grasp-os/shared/deployer";
 import type { ActAnswer, ActCommand } from "@grasp-os/shared/deployer";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import type { CreateResult } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";

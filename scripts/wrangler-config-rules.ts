@@ -166,6 +166,7 @@ const adminConfig = "apps/admin/wrangler.jsonc";
 
 /** The deployer's config. */
 const deployerConfig = "apps/deployer/wrangler.jsonc";
+const labConfig = "apps/interview-lab/wrangler.jsonc";
 
 /** The deployer's one entrypoint, its interface (apps/deployer/src/deployer.ts). */
 const deployerEntrypoint = "Deployer";
@@ -174,6 +175,7 @@ const deployerEntrypoint = "Deployer";
 const platformConfigs: Readonly<Record<string, PlatformWorker>> = {
   [adminConfig]: "admin",
   [deployerConfig]: "deployer",
+  [labConfig]: "interview-lab",
   "apps/router/wrangler.jsonc": "router",
   "apps/gateway/wrangler.jsonc": "gateway",
   "apps/schemas/wrangler.jsonc": "schemas",
@@ -598,41 +600,36 @@ const boundWorkers = (config: unknown): string[] =>
     })
   );
 
-/**
- * What lets anything but the admin call the deployer, which installs code
- * into every organization, or leaves it unable to verify the admin's
- * forwarded tokens: a config other than the admin's binding it, or a
- * stage whose deployer doesn't name the admin's Access applications (its
- * pages' `CF_ACCESS_AUD`, its MCP's `CF_ACCESS_MCP_AUD`, and their team's
- * `CF_ACCESS_ISS`), or either names none, or the admin's MCP application
- * is its pages' (whose tokens act). The tags are
- * written per stage in the admin's wrangler.jsonc, once the stage's
- * Access applications exist.
- */
-export const deployerErrors = (
+/** Only the admin may bind these services. Both verify its staff tokens,
+ * and only the deployer also accepts its separate MCP audience. */
+export const adminServiceErrors = (
   configs: readonly { file: string; text: string }[]
 ): string[] => {
-  const deployers = new Set(
-    stages.map((stage) => platformWorkerName("deployer", stage))
-  );
-  const callers = configs
-    .filter(
-      ({ file, text }) =>
-        file !== adminConfig &&
-        boundWorkers(parseJsonc(text)).some((name) => deployers.has(name))
-    )
-    .map(
-      ({ file }) =>
-        `${file}: binds the deployer, which only the admin calls (${adminConfig}).`
+  const callers = (["deployer", "interview-lab"] as const).flatMap((worker) => {
+    const names = new Set(
+      stages.map((stage) => platformWorkerName(worker, stage))
     );
+    return configs
+      .filter(
+        ({ file, text }) =>
+          file !== adminConfig &&
+          boundWorkers(parseJsonc(text)).some((name) => names.has(name))
+      )
+      .map(
+        ({ file }) =>
+          `${file}: binds the ${worker}, which only the admin calls (${adminConfig}).`
+      );
+  });
   const admin = configs.find(({ file }) => file === adminConfig);
-  const deployer = configs.find(({ file }) => file === deployerConfig);
-  if (admin === undefined || deployer === undefined) {
+  const services = configs.filter(
+    ({ file }) => file === deployerConfig || file === labConfig
+  );
+  if (admin === undefined) {
     return callers;
   }
   const access = stages.flatMap((stage) => {
     const own = field(inStage(parseJsonc(admin.text), stage), "vars");
-    const forwarded = field(inStage(parseJsonc(deployer.text), stage), "vars");
+
     const set = ["CF_ACCESS_AUD", "CF_ACCESS_ISS", "CF_ACCESS_MCP_AUD"].flatMap(
       (name) => {
         const value = field(own, name);
@@ -641,11 +638,21 @@ export const deployerErrors = (
             `${adminConfig} (${stage}): set vars.${name}, the ${stage} admin's Access application's.`,
           ];
         }
-        return field(forwarded, name) === value
-          ? []
-          : [
-              `${deployerConfig} (${stage}): vars.${name} is ${String(field(forwarded, name))}, not the admin's ${value}.`,
-            ];
+        return services.flatMap(({ file, text }) => {
+          const forwarded = field(inStage(parseJsonc(text), stage), "vars");
+          if (file === labConfig && name === "CF_ACCESS_MCP_AUD") {
+            return field(forwarded, name) === undefined
+              ? []
+              : [
+                  `${file} (${stage}): remove vars.CF_ACCESS_MCP_AUD. Only staff pages call LabAdmin.`,
+                ];
+          }
+          return field(forwarded, name) === value
+            ? []
+            : [
+                `${file} (${stage}): vars.${name} is ${String(field(forwarded, name))}, not the admin's ${value}.`,
+              ];
+        });
       }
     );
     const mcp = field(own, "CF_ACCESS_MCP_AUD");
@@ -661,7 +668,7 @@ export const deployerErrors = (
 
 /**
  * What the admin may bind, in every stage: its own database, its MCP's
- * rate limit, the deployer (at its `Deployer` entrypoint) and the router
+ * rate limit, the deployer, the lab (at `LabAdmin`) and the router
  * (at its default one), and the secrets its own pages read. Never the deploy pipeline's: the clients' namespace, the hostname
  * map, the releases bucket, objects, crons, queues or a deploy secret,
  * which are the deployer's alone, so an admin compromised holds none.
@@ -669,7 +676,7 @@ export const deployerErrors = (
 const adminBindings: Readonly<Record<string, readonly string[]>> = {
   d1_databases: ["ADMIN_DB"],
   ratelimits: ["ADMIN_MCP_RATE_LIMIT"],
-  services: ["DEPLOYER", "ROUTER"],
+  services: ["DEPLOYER", "ROUTER", "INTERVIEW_LAB"],
   secrets_store_secrets: [
     "ADMIN_KEY",
     "OPENAI_API_KEY",
@@ -685,6 +692,10 @@ const adminServices = (
   DEPLOYER: {
     service: platformWorkerName("deployer", stage),
     entrypoint: deployerEntrypoint,
+  },
+  INTERVIEW_LAB: {
+    service: platformWorkerName("interview-lab", stage),
+    entrypoint: "LabAdmin",
   },
   ROUTER: { service: platformWorkerName("router", stage) },
 });

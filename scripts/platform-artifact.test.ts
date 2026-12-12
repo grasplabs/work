@@ -94,11 +94,11 @@ const builder: Entry[] = [
 ];
 
 /**
- * What each stage's build writes: both Workers' code, configs and the
- * admin's static files, and the package builder's.
+ * What each stage's build writes: the Workers' code, configs
+ * and static files, and the package builder's.
  */
 const honest: Entry[] = [
-  ...["deployer", "admin"].flatMap((app) => {
+  ...["deployer", "interview-lab", "admin"].flatMap((app) => {
     const output = `apps/${app}/.cloudflare/output`;
     return [
       { path: `${output}/`, type: "Directory" as const },
@@ -111,14 +111,14 @@ const honest: Entry[] = [
         path: `${output}/v1/workers/default/bundle/index.js`,
         body: `export default "${app}";`,
       },
-      ...(app === "admin"
-        ? [
+      ...(app === "deployer"
+        ? []
+        : [
             {
               path: `${output}/v1/workers/default/assets/app.css`,
               body: "body{}",
             },
-          ]
-        : []),
+          ]),
     ];
   }),
   ...builder,

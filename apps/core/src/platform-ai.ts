@@ -1,3 +1,4 @@
+import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 import type { Speaker } from "@grasp-os/shared/voice";
 
 // Grasp's own AI features, the ones Grasp pays for, fixed in code:
@@ -106,7 +107,7 @@ export const platformAi = {
    */
   agent: {
     provider: "elevenlabs",
-    id: "agent_4601m8c6sznzezb9dms6fm6jp5vm",
+    id: productionInterviewAgent,
     maxConversationSeconds,
     deploymentConversations,
   },

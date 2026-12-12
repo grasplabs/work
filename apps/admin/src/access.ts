@@ -9,8 +9,8 @@
  * sign-in can't call a server function, open a page or a live socket.
  */
 import "@tanstack/react-start/server-only";
-import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";
-import type { AccessEnv, Staff } from "@grasp-os/shared/deployer/access-token";
+import { devStaff, staffOfToken } from "@grasp-os/shared/access-token";
+import type { AccessEnv, Staff } from "@grasp-os/shared/access-token";
 import { loopbackHosts } from "@grasp-os/shared/router";
 
 import { adminMcpPath } from "./admin/mcp.ts";

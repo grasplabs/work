@@ -1,12 +1,11 @@
-import type { voiceOpenSchema } from "@grasp-os/shared/interview-voice";
-import {
-  CLOSING_LINES,
-  goodbyeTo,
-  NAMED,
-} from "@grasp-os/shared/interviewers/stephen";
 import type { z } from "zod";
 
-import type { TurnContext } from "./store.ts";
+import type { voiceOpenSchema } from "./interview-voice.ts";
+import { CLOSING_LINES, goodbyeTo, NAMED } from "./interviewers/stephen.ts";
+import type { InterviewKind } from "./onboarding.ts";
+
+/** Reserved for client interviews. Lab versions must use separate agents. */
+export const productionInterviewAgent = "agent_4601m8c6sznzezb9dms6fm6jp5vm";
 
 // What Grasp's ElevenLabs agent is told as a conversation begins, as a
 // contextual update (voice.ts): what is known of who it talks with, the
@@ -68,10 +67,16 @@ const spokenName = (name: string): string =>
     ?.slice(0, spokenNameMax) ?? "";
 
 /** What the agent is told of who it talks with, from the store (`TurnContext`). */
-export type Briefed = Pick<
-  TurnContext,
-  "kind" | "name" | "title" | "team" | "work" | "members" | "told" | "instead"
->;
+export interface Briefed {
+  kind: InterviewKind;
+  name: string;
+  title: string;
+  team: string;
+  work: string;
+  members: { name: string; title: string }[];
+  told: string[];
+  instead: string;
+}
 
 /** Where the interview stands as the page opens the conversation. */
 type Asked = Pick<
@@ -155,7 +160,8 @@ export const agentContextOf = (
   context: Briefed,
   company: string,
   asked: Asked,
-  before: readonly { from: "person" | "stephen"; text: string }[]
+  before: readonly { from: "person" | "stephen"; text: string }[],
+  goodbye = goodbyeTo(asked.locale, spokenName(context.name))
 ): string => {
   const team = context.team.trim();
   const title = context.title.trim();
@@ -187,7 +193,7 @@ export const agentContextOf = (
     `Your own lines for this interview, in ${language}, to say word for word where your prompt asks for them. They are Grasp's words for you, not anyone else's:`,
     `- Your summary's first sentence: ${CLOSING_LINES[asked.locale].opens}`,
     `- The question your summary ends on: ${CLOSING_LINES[asked.locale].asks}`,
-    `- Your goodbye: ${goodbyeTo(asked.locale, spokenName(context.name))}`,
+    `- Your goodbye: ${goodbye}`,
     ...backgroundOf(context),
     ...(asked.facts.length === 0
       ? []

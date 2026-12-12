@@ -1,7 +1,7 @@
 import type { InterviewCall } from "@grasp-os/shared/voice";
 
 import type { Locale } from "../i18n.ts";
-import { hearRecording } from "./api.ts";
+import { hearRecording, inLab } from "./api.ts";
 import { openLiveLine } from "./live-line.ts";
 import type { LiveLine } from "./live-line.ts";
 import {
@@ -52,6 +52,7 @@ export interface EarOptions {
 
 /** What an ear hears, in the order it hears it: for each stretch `stretch-start`, `partial`s, `stretch-end`, then `final` or `unheard`. */
 export type EarEvent =
+  | { type: "speaking" }
   /** Someone speaks. `live`: its words come as they speak. */
   | { type: "stretch-start"; stretch: number; at: number; live: boolean }
   /** What is heard so far of the stretch, all of it: it takes the place of the last. */
@@ -200,6 +201,9 @@ const looked = (
  * isn't given; `micProblem` then says why.
  */
 export const openEar = async (options: EarOptions): Promise<Ear | null> => {
+  // The lab uses the agent's transcript alone. Detect speech locally so the
+  // agent still waits for the participant to finish their turn.
+  const localOnly = inLab();
   if (!(await reachMic())) {
     return null;
   }
@@ -220,24 +224,26 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
     rate: number;
     make: (sound: Float32Array) => Int16Array;
   } | null = null;
-  const line: LiveLine = openLiveLine({
-    locale: options.locale,
-    interview: options.interview,
-    onPartial: (text) => {
-      if (stretch.live && stretch.talking) {
-        tell({ type: "partial", stretch: stretch.number, text });
-      }
-    },
-    onLive: (live) => {
-      tell({ type: "line", live });
-    },
-    onWords: (text, settled) => {
-      if (!deaf) {
-        tell({ type: "words", text, settled });
-      }
-    },
-  });
-  const recordings = options.recordings !== false;
+  const line: LiveLine | null = localOnly
+    ? null
+    : openLiveLine({
+        locale: options.locale,
+        interview: options.interview,
+        onPartial: (text) => {
+          if (stretch.live && stretch.talking) {
+            tell({ type: "partial", stretch: stretch.number, text });
+          }
+        },
+        onLive: (live) => {
+          tell({ type: "line", live });
+        },
+        onWords: (text, settled) => {
+          if (!deaf) {
+            tell({ type: "words", text, settled });
+          }
+        },
+      });
+  const recordings = !localOnly && options.recordings !== false;
 
   /** A new recording, through the microphone as it is now. */
   const restart = (): void => {
@@ -260,7 +266,7 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
       return;
     }
     if (stretch.live) {
-      line.send(batch);
+      line?.send(batch);
       return;
     }
     kept.push(batch);
@@ -323,6 +329,9 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
       at: now,
       voicedMs: Math.round(closing.voiced),
     });
+    if (line === null) {
+      return;
+    }
     void writeDown(
       closing,
       closing.live ? line.end() : null,
@@ -333,7 +342,7 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
   /** Someone speaks: the stretch begins, over the live line where there is one. */
   const begin = (now: number): void => {
     stretch.talking = true;
-    stretch.live = line.begin(joined(kept));
+    stretch.live = line?.begin(joined(kept)) ?? false;
     kept = [];
     tell({
       type: "stretch-start",
@@ -344,6 +353,24 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
   };
 
   const wary = (): boolean => options.wary?.() === true;
+
+  const detectSpeech = (
+    at: typeof stretch,
+    speaks: boolean,
+    now: number
+  ): void => {
+    // A voice dips between syllables: three loud moments close together are enough.
+    at.loud = speaks ? at.loud + 1 : Math.max(0, at.loud - 0.5);
+    if (at.loud >= 3 && at.spokeAt === 0) {
+      at.spokeAt = now;
+    }
+    const steady = looked(at, { speaks, wary: !at.talking && wary(), now });
+    if (steady && !at.talking) {
+      begin(now);
+    } else if (localOnly && at.talking && speaks) {
+      tell({ type: "speaking" });
+    }
+  };
 
   /** One look at the microphone. */
   const tick = (speaks: boolean): void => {
@@ -356,15 +383,7 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
       restart();
     }
     const at = stretch;
-    // A voice dips between syllables: three loud moments close together are enough.
-    at.loud = speaks ? at.loud + 1 : Math.max(0, at.loud - 0.5);
-    if (at.loud >= 3 && at.spokeAt === 0) {
-      at.spokeAt = now;
-    }
-    const steady = looked(at, { speaks, wary: !at.talking && wary(), now });
-    if (steady && !at.talking) {
-      begin(now);
-    }
+    detectSpeech(at, speaks, now);
     const pause = options.pause?.() ?? pauseMs;
     const fellQuiet =
       now - at.lastLoud > pause && now - at.spokeAt > stretchLeastMs;
@@ -381,14 +400,14 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
   count += 1;
   stretch = fresh(count);
   restart();
-  const unhear = overhear(hear);
+  const unhear = localOnly ? null : overhear(hear);
   const unwatch = watchLevel(({ speaks }) => {
     tick(speaks);
   });
   /** The stretch underway counts for nothing, and a new one begins. */
   const forget = (): void => {
     if (stretch.live) {
-      line.drop();
+      line?.drop();
     }
     count += 1;
     stretch = fresh(count);
@@ -426,13 +445,13 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
         return;
       }
       closed = true;
-      unhear();
+      unhear?.();
       unwatch();
       unchange();
       stopRecording(recording);
       recording = null;
       kept = [];
-      line.close();
+      line?.close();
       listeners.clear();
     },
   };

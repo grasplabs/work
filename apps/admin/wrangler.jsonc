@@ -98,6 +98,11 @@
     // everyone's request reaches it, the router finding it by hostname and
     // adding its secret (src/clients/client-core.ts).
     { "binding": "ROUTER", "service": "grasp-router" },
+    {
+      "binding": "INTERVIEW_LAB",
+      "service": "grasp-interview-lab",
+      "entrypoint": "LabAdmin",
+    },
   ],
   // What the admin's own pages need from the account's Secrets Store. Deploy
   // platform copies every one of them in from the stage's 1Password
@@ -197,6 +202,11 @@
           "entrypoint": "Deployer",
         },
         { "binding": "ROUTER", "service": "grasp-router-staging" },
+        {
+          "binding": "INTERVIEW_LAB",
+          "service": "grasp-interview-lab-staging",
+          "entrypoint": "LabAdmin",
+        },
       ],
       "secrets_store_secrets": [
         {

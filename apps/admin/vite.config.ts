@@ -94,23 +94,32 @@ export const localEnv = Object.fromEntries(
   Object.entries(localVars).map(([name, value]) => [name, bindings.text(value)])
 );
 
-/** Where the deployer's app is: its Worker runs beside the admin's locally. */
-const deployerApp = path.join(import.meta.dirname, "../deployer");
+/** Local service bindings run beside the admin, without public asset routes. */
+const localService = (app: "deployer" | "interview-lab") => {
+  const directory = path.join(import.meta.dirname, "..", app);
+  const worker = cfWorker(
+    readFileSync(path.join(directory, "wrangler.jsonc"), "utf-8"),
+    "production"
+  );
+  const env = { ...worker.env, ...localEnv };
+  Reflect.deleteProperty(env, "ASSETS");
+  return {
+    // SAFETY: the plugin parses auxiliary configs through cf’s schema. Its type names the parsed config, while cfWorker builds the input.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    config: {
+      ...worker,
+      assets: undefined,
+      entrypoint: path.join(directory, "src/index.ts"),
+      env,
+    } as WorkerConfig,
+  };
+};
 
-/**
- * The admin's Worker as `command` runs it: for `serve` alone, local vars,
- * and the deployer beside it, as its `DEPLOYER` binding reaches it
- * deployed. The plugin's `config` takes the whole loaded config and
- * returns the whole config to use, so everything else is carried over.
- */
+/** Only local development runs auxiliary Workers. Builds use deployed bindings. */
 export const adminWorker = (command: "serve" | "build"): PluginConfig => {
   if (command === "build") {
     return {};
   }
-  const deployer = cfWorker(
-    readFileSync(path.join(deployerApp, "wrangler.jsonc"), "utf-8"),
-    "production"
-  );
   return {
     config: (loaded) => ({
       ...loaded,
@@ -119,20 +128,7 @@ export const adminWorker = (command: "serve" | "build"): PluginConfig => {
         env: { ...loaded.worker.env, ...localEnv },
       },
     }),
-    auxiliaryWorkers: [
-      {
-        // SAFETY: the plugin parses an auxiliary Worker's config with cf's
-        // own schema, as it parses cloudflare.config.ts, so it takes cf's
-        // config as written, which `cfWorker` builds; its type names the
-        // config parsed.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        config: {
-          ...deployer,
-          entrypoint: path.join(deployerApp, "src/index.ts"),
-          env: { ...deployer.env, ...localEnv },
-        } as WorkerConfig,
-      },
-    ],
+    auxiliaryWorkers: [localService("deployer"), localService("interview-lab")],
   };
 };
 

@@ -18,7 +18,7 @@
  * inside its batch, and never waited on: a notice that fails changes
  * nothing, and the page reads again when its socket opens again.
  */
-import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";
+import { devStaff, staffOfToken } from "@grasp-os/shared/access-token";
 import { loopbackHosts } from "@grasp-os/shared/router";
 import { DurableObject, env, waitUntil } from "cloudflare:workers";
 

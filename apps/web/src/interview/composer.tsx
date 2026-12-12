@@ -13,7 +13,7 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import { AudioWaveformIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -44,6 +44,13 @@ import type { MicProblem } from "./mic.ts";
 
 const styles = stylex.create({
   root: { position: "relative", display: "flex", flexDirection: "column" },
+  // Long answers scroll inside the editor, leaving its Send button in view.
+  editor: {
+    maxHeight: {
+      default: size.promptInputHeight,
+      "@container interview (max-height: 32rem)": "max(3rem, 22cqh)",
+    },
+  },
   // The card in the middle of its room, however wide the room is.
   card: { width: "100%", marginInline: "auto" },
   over: {
@@ -237,6 +244,7 @@ export const Composer = ({
           <>
             <PromptInputBody>
               <PromptInputTextarea
+                style={styles.editor}
                 aria-label={t({
                   message: "Your answer",
                   context: "the person interviewed",

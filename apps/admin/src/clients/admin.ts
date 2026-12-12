@@ -34,6 +34,7 @@
  * beside its core, within the same deadline, so neither holds it up.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/access-token";
 import {
   adminSnapshotPath,
   adminSnapshotPurpose,
@@ -45,7 +46,6 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import {

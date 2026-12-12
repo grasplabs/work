@@ -1,0 +1,265 @@
+import {
+  erasedFact,
+  factRevision,
+  interviewLimits,
+  readBackOrder,
+  removedLine,
+} from "@grasp-os/shared/interview-links";
+import type {
+  InterviewFact,
+  InterviewProgress,
+} from "@grasp-os/shared/interview-links";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  approveProgress,
+  emptyProgress,
+  progressStats,
+  saveProgress,
+  sessionOf,
+} from "../src/progress.ts";
+
+const fact: InterviewFact = {
+  id: "f1",
+  tag: "step",
+  text: "Check orders",
+  record: "Check orders",
+  agreed: true,
+};
+const other = { ...fact, id: "f2", text: "Send orders", record: "Send orders" };
+const progress: InterviewProgress = {
+  person: "progress",
+  told: false,
+  mode: "type",
+  lines: [
+    { from: "stephen", text: "What do you do?" },
+    { from: "person", text: fact.text },
+  ],
+  facts: [fact, other],
+  phase: "steps",
+  wants: "answer",
+  startedAt: 100,
+  seenAt: 800,
+  awayMs: 200,
+  confirmed: 1,
+  adding: false,
+  addedAt: 0,
+};
+const participating = () => ({ ...emptyProgress(), consentAt: 50 });
+
+describe("Interview lab progress", () => {
+  it("continues a lost reply only from the last writing page", async () => {
+    const state = participating();
+    const page = { id: "8a644c51-1823-418f-a414-7f46492be2d9", save: 1 };
+    const save = { version: 0, progress, page };
+    await saveProgress(state, save, 900);
+    await expect(saveProgress(state, save, 950)).resolves.toMatchObject({
+      saved: false,
+      version: 1,
+    });
+    await expect(
+      saveProgress(state, { ...save, page: { ...page, save: 2 } }, 1000)
+    ).resolves.toStrictEqual({ saved: true, version: 2 });
+    await saveProgress(state, { version: 2, progress }, 1100);
+    await expect(
+      saveProgress(state, { ...save, page: { ...page, save: 3 } }, 1200)
+    ).resolves.toMatchObject({
+      saved: false,
+      version: 3,
+      progress: { told: true, confirmed: 0, readBack: readBackOrder },
+    });
+  });
+
+  it("approves only a complete match and retries the same revisions in any order", async () => {
+    const state = participating();
+    await saveProgress(state, { version: 0, progress }, 900);
+    const first = { id: fact.id, revision: await factRevision(fact) };
+    const second = { id: other.id, revision: await factRevision(other) };
+    await expect(
+      approveProgress(
+        state,
+        [first, { ...second, revision: first.revision }],
+        950
+      )
+    ).resolves.toMatchObject({ approved: false, version: 1 });
+    expect(state.progress?.facts.map((item) => item.agreed)).toStrictEqual([
+      undefined,
+      undefined,
+    ]);
+    const answer = await approveProgress(state, [first, second], 1000);
+    expect(answer).toMatchObject({
+      approved: true,
+      at: new Date(1000).toISOString(),
+    });
+    await expect(
+      approveProgress(state, [second, first], 1100)
+    ).resolves.toStrictEqual(answer);
+    await saveProgress(
+      state,
+      {
+        version: 1,
+        progress: { ...progress, facts: [{ ...fact, share: "team" }, other] },
+      },
+      1200
+    );
+    expect(state.progress?.facts.map((item) => item.agreed)).toStrictEqual([
+      undefined,
+      true,
+    ]);
+  });
+
+  it("keeps corrections and approvals tied to current facts through repeated replacements", async () => {
+    const state = participating();
+    const update = async (item: InterviewFact) =>
+      await saveProgress(
+        state,
+        {
+          version: state.version,
+          progress: { ...progress, facts: [item, other] },
+        },
+        900
+      );
+    await update(fact);
+    const original = { id: fact.id, revision: await factRevision(fact) };
+    await approveProgress(
+      state,
+      [original, { id: other.id, revision: await factRevision(other) }],
+      1000
+    );
+    const replace = async (n: number) => {
+      const changed = { ...fact, id: `x${n}`, pin: 0 };
+      await update(changed);
+      await approveProgress(
+        state,
+        [{ id: changed.id, revision: await factRevision(changed) }],
+        1100 + n
+      );
+    };
+    for (let n = 0; n <= interviewLimits.facts; n += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- every replacement builds on the last approved save
+      await replace(n);
+    }
+    await update(fact);
+    expect(state.progress?.facts.map((item) => item.agreed)).toStrictEqual([
+      undefined,
+      true,
+    ]);
+    expect(progressStats(state).corrections).toBe(0);
+    const answer = await approveProgress(state, [original], 2000);
+    await expect(
+      approveProgress(state, [original], 2100)
+    ).resolves.toStrictEqual(answer);
+    expect(Object.keys(state.receipts).length).toBeLessThanOrEqual(
+      interviewLimits.facts
+    );
+  });
+
+  it("refuses a taken-out fact even at its original revision", async () => {
+    const state = participating();
+    const revision = await factRevision(fact);
+    await saveProgress(
+      state,
+      {
+        version: 0,
+        progress: { ...progress, facts: [{ ...fact, out: true }] },
+      },
+      900
+    );
+    await expect(
+      approveProgress(state, [{ id: fact.id, revision }], 1000)
+    ).resolves.toMatchObject({ approved: false, version: 1 });
+  });
+
+  const completed: InterviewProgress = {
+    ...progress,
+    person: "completed",
+    wants: "end",
+    facts: [fact, { ...other, out: true }],
+    lines: [
+      removedLine({ from: "stephen", text: "What do you do?" }),
+      ...progress.lines.slice(1),
+      { from: "stephen", text: "Thanks" },
+    ],
+  };
+
+  it("refuses to restore erased lines or facts", async () => {
+    const state = participating();
+    await saveProgress(state, { version: 0, progress }, 900);
+    await saveProgress(state, { version: 1, progress: completed }, 1000);
+    expect(state.progress?.facts[1]?.text).toBe("");
+    await expect(
+      saveProgress(
+        state,
+        { version: 2, progress: { ...completed, lines: progress.lines } },
+        1100
+      )
+    ).resolves.toMatchObject({ saved: false });
+    await expect(
+      saveProgress(
+        state,
+        { version: 2, progress: { ...completed, facts: progress.facts } },
+        1100
+      )
+    ).resolves.toMatchObject({ saved: false });
+  });
+
+  it("keeps the first completion, feedback and line times through ratings", async () => {
+    const state = participating();
+    await saveProgress(state, { version: 0, progress }, 900);
+    await saveProgress(state, { version: 1, progress: completed }, 1000);
+    state.feedback = "Helpful";
+    await saveProgress(
+      state,
+      {
+        version: 2,
+        progress: { ...completed, facts: [fact, erasedFact(other)], rating: 4 },
+      },
+      1200
+    );
+    expect(state.completedAt).toBe(1000);
+    expect(state.lineTimes).toStrictEqual([null, 900, 1000]);
+    expect(progressStats(state)).toStrictEqual({
+      turns: 1,
+      facts: 1,
+      corrections: 1,
+      rating: 4,
+      durationMs: 500,
+    });
+    expect(
+      sessionOf(
+        state,
+        {
+          name: "Sam Lee",
+          company: "",
+          title: "",
+          team: "Sales",
+          kind: "own",
+          locale: "en",
+          version: "v1",
+          retentionDays: 1,
+        },
+        86_400_000
+      )
+    ).toMatchObject({
+      name: "Sam",
+      feedback: "Helpful",
+      version: 3,
+      closes: "1970-01-02",
+    });
+  });
+
+  it("rejects malformed saves and approvals before changing state", async () => {
+    const state = participating();
+    await expect(
+      saveProgress(
+        state,
+        { version: 0, progress: { ...progress, rating: 6 } },
+        900
+      )
+    ).rejects.toMatchObject({ code: "interview.invalid" });
+    await expect(approveProgress(state, [], 1000)).rejects.toMatchObject({
+      code: "interview.invalid",
+    });
+    expect(state).toStrictEqual(participating());
+  });
+});

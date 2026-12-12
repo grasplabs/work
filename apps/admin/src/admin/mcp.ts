@@ -19,7 +19,7 @@
  *   shows: the admin takes its JWT on `/mcp` alone, never on a page, a
  *   server function or the live socket, and the deployer takes it for
  *   the grid read alone, never another read or an act
- *   (`@grasp-os/shared/deployer/access-token`, `staffOfToken`). So an
+ *   (`@grasp-os/shared/access-token`, `staffOfToken`). So an
  *   outside MCP host, its logs or a staff member's bot holding the
  *   access token can ask what the MCP answers, and change nothing. Nor
  *   does `/mcp` take a JWT of the pages' application (a browser's, or
@@ -63,6 +63,7 @@
 import "@tanstack/react-start/server-only";
 import { Validator } from "@cfworker/json-schema";
 import type { Schema } from "@cfworker/json-schema";
+import type { Staff } from "@grasp-os/shared/access-token";
 import type { AskedApp } from "@grasp-os/shared/admin/admin-integrations";
 import {
   ADMIN_MCP_INSTRUCTIONS,
@@ -71,8 +72,8 @@ import {
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { log } from "@grasp-os/shared/log";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -87,7 +88,6 @@ import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
 import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
-import { boundedText } from "../request-body.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { pipelineRead } from "./pipeline-read.ts";
 import { organizationsOf } from "./views.ts";

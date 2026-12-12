@@ -1,7 +1,4 @@
-// How Stephen's lines are said (speech.ts). What the voice was asked to
-// say is noted by the onboarding's store by its cache key, as it is asked
-// (the store's `speechOnLink` and `speechForAdmin`), and erasing anything
-// of an interview takes all of it out of the cache (GRA-368, GRA-1897).
+import type { SpokenWord } from "./voice.ts";
 
 /**
  * The accent a language's lines are steered to. ElevenLabs takes one code
@@ -46,4 +43,58 @@ export const shownWordsOf = <Word extends { text: string }>(
     .map((word) => word.text)
     .join(" ");
   return tag === accent ? words.slice(tagWords) : [...words];
+};
+
+/** When each character of a line is said, in seconds, as ElevenLabs aligns it. */
+export interface Alignment {
+  characters: readonly string[];
+  character_start_times_seconds: readonly number[];
+  character_end_times_seconds: readonly number[];
+}
+
+const space = /^\s$/u;
+
+/**
+ * The words of a line ElevenLabs aligned, each a run of characters
+ * between spaces, with when its first character starts and its last
+ * ends, in whole ms. `undefined` when the alignment doesn't hold one time
+ * of each kind for every character.
+ */
+export const alignedWordsOf = ({
+  characters,
+  character_start_times_seconds: starts,
+  character_end_times_seconds: ends,
+}: Alignment): SpokenWord[] | undefined => {
+  if (
+    starts.length !== characters.length ||
+    ends.length !== characters.length
+  ) {
+    return undefined;
+  }
+  const words: SpokenWord[] = [];
+  let word: { text: string; start: number; end: number } | undefined;
+  const close = (): void => {
+    if (word !== undefined) {
+      words.push({
+        text: word.text,
+        startMs: Math.round(word.start * 1000),
+        endMs: Math.round(word.end * 1000),
+      });
+      word = undefined;
+    }
+  };
+  for (const [at, character] of characters.entries()) {
+    const start = starts[at] ?? 0;
+    const end = ends[at] ?? start;
+    if (space.test(character)) {
+      close();
+    } else if (word === undefined) {
+      word = { text: character, start, end };
+    } else {
+      word.text += character;
+      word.end = end;
+    }
+  }
+  close();
+  return words;
 };

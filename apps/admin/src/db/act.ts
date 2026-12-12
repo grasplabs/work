@@ -8,7 +8,7 @@
  * never from inside the batch. The deploy pipeline keeps its own records and audit log, in the
  * deployer's database.
  */
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";

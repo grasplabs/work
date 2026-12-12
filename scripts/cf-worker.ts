@@ -1,5 +1,5 @@
 /**
- * The admin's and the deployer's Workers as Cloudflare's cf CLI deploys
+ * The platform Workers as Cloudflare's cf CLI deploys
  * them (each app's cloudflare.config.ts), read from each one's
  * wrangler.jsonc, which stays the one source of its bindings: the tests'
  * pool, typegen and check:wrangler-configs read it too. cf's config has
@@ -105,6 +105,7 @@ const strings = (value: unknown): string[] =>
 /** Keys Wrangler doesn't inherit from the top level into an environment. */
 const notInherited = new Set([
   "vars",
+  "version_metadata",
   "d1_databases",
   "r2_buckets",
   "kv_namespaces",
@@ -170,6 +171,12 @@ const textBindings = (config: Json): Env => {
 /** Its D1 databases, R2 buckets, KV namespaces, dispatch namespaces and the Workers it binds. */
 const storageBindings = (config: Json): Env => {
   const env: Env = {};
+  if (isJson(config.assets)) {
+    env[text(config.assets.binding)] = bindings.assets();
+  }
+  if (isJson(config.version_metadata)) {
+    env[text(config.version_metadata.binding)] = bindings.versionMetadata();
+  }
   for (const database of list(config.d1_databases)) {
     env[text(database.binding)] = bindings.d1({
       name: text(database.database_name),
@@ -326,6 +333,10 @@ export const cfWorker = (wranglerText: string, stage: Stage): WorkerConfig => {
     compatibilityDate: text(config.compatibility_date),
     compatibilityFlags: strings(config.compatibility_flags),
     entrypoint: text(config.main),
+    // Vite writes the client files into the prebuilt Worker's assets directory.
+    ...(isJson(config.assets)
+      ? { assets: { runWorkerFirst: config.assets.run_worker_first === true } }
+      : {}),
     workersDev: config.workers_dev === true,
     previewUrls: config.preview_urls === true,
     observability: {
@@ -419,8 +430,13 @@ const mailBindings = (inputs: DeployInputs): Env => {
 export const deployedWorker = (built: Json, inputs: DeployInputs): Json => {
   const name = text(built.name);
   const env = objectOf(built.env);
+  // The interview lab accepts the staff pages' tokens alone, never MCP's.
+  const lab =
+    name === "grasp-interview-lab" || name === "grasp-interview-lab-staging";
   const unset = accessVars.filter(
-    (key) => text(objectOf(env[key]).value) === ""
+    (key) =>
+      !(lab && key === "CF_ACCESS_MCP_AUD") &&
+      text(objectOf(env[key]).value) === ""
   );
   if (unset.length > 0) {
     throw new Error(
