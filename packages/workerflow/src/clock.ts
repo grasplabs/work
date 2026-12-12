@@ -36,7 +36,7 @@ const minuteMs = 60_000;
  * The periods a task may have: the longest it goes without running. Its
  * slots start at whole multiples of the period since the epoch, so the
  * tasks of one period, and the slots of shorter periods that start with
- * them, share one alarm.
+ * them, are due together.
  */
 export const clockPeriods = {
   minute: minuteMs,
@@ -50,6 +50,8 @@ export type ClockPeriod = keyof typeof clockPeriods;
 export interface ClockTask<E> {
   name: string;
   period: ClockPeriod;
+  /** Give this task the whole invocation, including its subrequest budget. */
+  ownAlarm?: boolean;
   /**
    * Does what is due at `at`. It may resolve to a `Date`: when it next
    * needs to run, if that is before its period's next slot (a cleanup
@@ -229,7 +231,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Starts every task that is due and no live activation runs, each on
+   * Starts one group of due tasks no live activation runs, each on
    * its own, then arms the alarm for the earliest task due next. The
    * watchdog is armed first: an activation that dies, evicted or crashed,
    * before it arms the next is followed by another once its lease is
@@ -321,7 +323,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Claims, in one transaction, each task due at `now` that no live
+   * Claims, in one transaction, the oldest group due at `now` that no live
    * activation runs: one the clock has no record of is due. A claimed
    * task is due next at its period's next slot, or once its lease is
    * over if that is sooner, until its run settles and says otherwise: so
@@ -332,15 +334,26 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     this.#forgetUnknown();
     return this.ctx.storage.transactionSync(() => {
       const state = this.#states();
-      return this.clockTasks.filter((task) => {
+      const due = this.clockTasks.filter((task) => {
         const known = state.get(task.name);
         const running = known?.runningSince ?? null;
-        if (
-          (known !== undefined && dueBy(task.period, known.dueAt, now) > now) ||
-          (running !== null && now - running < clockLeaseMs)
-        ) {
-          return false;
-        }
+        return (
+          (known === undefined ||
+            dueBy(task.period, known.dueAt, now) <= now) &&
+          (running === null || now - running >= clockLeaseMs)
+        );
+      });
+      // Leave the others due: #armEarliest schedules another invocation.
+      // Oldest first even across slot boundaries, so a busy task asking
+      // for another turn can't get ahead of work still owed.
+      const dueAt = (task: ClockTask<E>) =>
+        dueBy(task.period, state.get(task.name)?.dueAt ?? 0, now);
+      const [oldest] = due.toSorted((a, b) => dueAt(a) - dueAt(b));
+      const claimed =
+        oldest?.ownAlarm === true
+          ? [oldest]
+          : due.filter((task) => task.ownAlarm !== true);
+      for (const task of claimed) {
         this.ctx.storage.sql.exec(
           `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?, ?, ?)
            ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since`,
@@ -348,8 +361,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
           Math.min(nextSlotAfter(task.period, now), now + clockLeaseMs),
           now
         );
-        return true;
-      });
+      }
+      return claimed;
     });
   }
 

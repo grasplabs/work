@@ -54,7 +54,16 @@ const alarm = async (running: readonly string[] = []): Promise<void> => {
   // Armed first if nothing armed it, as a request arms core's own clock:
   // nothing but these tests reaches this one.
   await stub().ensure();
-  await runDurableObjectAlarm(stub());
+  // Drain this slot, including tasks with their own invocation. Each
+  // alarm claims at least one group until only leased or future work remains.
+  for (
+    let turn = 0;
+    turn <= clockTasks.filter((task) => task.ownAlarm === true).length;
+    turn += 1
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- consecutive alarms of one clock
+    await runDurableObjectAlarm(stub());
+  }
   await vi.waitFor(
     async () => {
       const tasks: ClockTaskState[] = await stub().tasks();

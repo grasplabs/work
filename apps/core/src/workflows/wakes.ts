@@ -7,6 +7,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { keepAuditEvent } from "../audit-outbox.ts";
 import { workflowRunWakes } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
+import { rowsPerAlarm, runDue } from "./clock-batch.ts";
 import { runEngine } from "./engine.ts";
 
 // The wakes core owes runs that wait: on an answer to one of their
@@ -56,9 +57,6 @@ const maxRepairMs = 60 * 60 * 1000;
  * an engine that can't be reached, at its backoff.
  */
 const maxRetries = 20;
-
-/** Most wakes one repair sends. */
-const wakesPerRepair = 50;
 
 /**
  * The statement that owes `wake`, if `when` holds as it runs; for a batch
@@ -133,17 +131,25 @@ export const sendWake = async (env: Env, id: string): Promise<boolean> => {
  * got through after {@link maxRetries} sends is given up, logged as an
  * error. From the per-minute cron, for the minute `at` it runs for.
  */
-export const repairWakes = async (env: Env, at = new Date()): Promise<void> => {
-  const db = drizzle(env.DB);
+export const repairWakes = async (
+  env: Env,
+  at = new Date()
+): Promise<Date | undefined> => {
   const now = at.getTime();
-  const due = await db
+  const due = await drizzle(env.DB)
     .select()
     .from(workflowRunWakes)
     .where(lte(workflowRunWakes.retryAt, new Date(now)))
     .orderBy(asc(workflowRunWakes.retryAt), asc(workflowRunWakes.id))
-    .limit(wakesPerRepair);
-  await Promise.all(
-    due.map(async (wake) => {
+    .limit(rowsPerAlarm + 1);
+  return await runDue(
+    env,
+    at,
+    "wakes",
+    due,
+    (wake) => wake.retryAt,
+    async (counted, wake) => {
+      const db = drizzle(counted.DB);
       try {
         if (wake.retries >= maxRetries) {
           log.error("workflow.wake_given_up", {
@@ -166,8 +172,8 @@ export const repairWakes = async (env: Env, at = new Date()): Promise<void> => {
         // A run the repair woke is on the record: the request that owed
         // the wake didn't get it through, so this is the platform acting
         // on the run, after the fact.
-        if (await sendWake(env, wake.id)) {
-          await keepAuditEvent(env, db, {
+        if (await sendWake(counted, wake.id)) {
+          await keepAuditEvent(counted, db, {
             actor: { type: "system" },
             action: "workflow.wake.repaired",
             target: { type: "workflow_run", id: wake.resourceRunId },
@@ -181,6 +187,6 @@ export const repairWakes = async (env: Env, at = new Date()): Promise<void> => {
           ...errorFields(error),
         });
       }
-    })
+    }
   );
 };

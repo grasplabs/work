@@ -567,6 +567,9 @@ export const isDrainQuery = (query: string): boolean =>
 export const isOutboxWrite = (query: string): boolean =>
   /^\s*insert\s+into\s+"?audit_outbox"?[\s(]/iu.test(query);
 
+/** The most D1 queries an audited write's drain soon makes in its invocation (audit-outbox.ts `drainSoon`): take, note, settle. */
+export const drainQueries = 3;
+
 const drainSoon = (env: OutboxEnv): void => {
   waitUntil(drainLogged(env, coreOutbox(env, 0), 1));
 };

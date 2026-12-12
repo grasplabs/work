@@ -63,7 +63,7 @@ import { repairWakes } from "./workflows/wakes.ts";
 
 /**
  * Every task, in the order each alarm starts the ones due. Each runs
- * concurrently with the rest; its own failure is its own.
+ * concurrently with the rest unless it needs its own D1 allowance.
  */
 export const clockTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
@@ -152,16 +152,19 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   // (src/workflows/schedule-triggers.ts).
   {
     name: "workflows.schedule_triggers",
+    ownAlarm: true,
     period: "minute",
     run: startDueScheduleTriggers,
   },
   {
     name: "workflows.resource_starts",
+    ownAlarm: true,
     period: "minute",
     run: repairResourceStarts,
   },
   {
     name: "workflows.resource_terminations",
+    ownAlarm: true,
     period: "minute",
     run: repairResourceTerminations,
   },
@@ -174,9 +177,15 @@ export const clockTasks: readonly ClockTask<Env>[] = [
       await cancelArchivedRuns(env);
     },
   },
-  { name: "workflows.wakes", period: "minute", run: repairWakes },
+  {
+    name: "workflows.wakes",
+    ownAlarm: true,
+    period: "minute",
+    run: repairWakes,
+  },
   {
     name: "workflows.connector_events",
+    ownAlarm: true,
     period: "minute",
     run: pumpConnectorEvents,
   },

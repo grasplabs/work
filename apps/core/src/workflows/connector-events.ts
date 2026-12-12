@@ -17,9 +17,9 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { isDrainQuery, isOutboxWrite } from "../audit-outbox.ts";
 import { countingQueries, queriesPerInvocationMax } from "../db/d1.ts";
 import { classesOn } from "../tool-classes.ts";
+import { countedWork } from "./clock-batch.ts";
 import {
   connectorTakers,
   startConnectorTrigger,
@@ -30,7 +30,6 @@ import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   connectorEventsInUse,
   deliveryQueries,
-  drainQueries,
   eventsPerMinute,
   routeConnectorEvent,
   waitListenerCount,
@@ -210,8 +209,8 @@ interface Read {
 
 // What starting connector triggers costs core's D1, out of the queries
 // one invocation may make (`queriesPerInvocationMax`, 1,000, Cloudflare's
-// documented limit), which every task of the clock's alarm shares: the
-// minute's delivery has three tenths, 300, for trigger starts, beside
+// documented limit). In its own alarm the minute's delivery has three
+// tenths, 300, for trigger starts, beside
 // routing's tenth (event-waits.ts `deliveryQueries`). Measured through the
 // real path with a counting D1 (connector-event-waits.test.ts, "a
 // minute's delivery"): a new start makes 16 queries and starts one audit
@@ -227,9 +226,7 @@ interface Read {
 // queries and three drains' 9, so about 30. The delivery's worst minute
 // is then its own 4 queries (whom connect listens for, which events have
 // a use), 299 and 30 here, and routing's 190 (its share and one more
-// routing at its most): about 525 of the 1,000. The clock's other tasks
-// have no share of their own, so on a busy minute the alarm as a whole
-// can still pass 1,000.
+// routing at its most): about 525 of the 1,000.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
@@ -290,21 +287,15 @@ const turnAt = async (
  * which may go another time, is delivered again whole (`failed`).
  */
 const triggersStarted = async (
-  env: Env,
-  read: readonly Read[]
+  counted: Env,
+  read: readonly Read[],
+  spent: () => number
 ): Promise<Started> => {
   const started: Started = {
     failed: new Set(),
     left: new Set(),
     stampedOf: new Map(),
   };
-  const counting = countingQueries(env.DB, (query) => !isDrainQuery(query));
-  const drains = countingQueries(counting.db, isOutboxWrite);
-  const counted = new Proxy(env, {
-    get: (target, key): unknown =>
-      key === "DB" ? drains.db : Reflect.get(target, key),
-  });
-  const spent = () => counting.queries() + drains.queries() * drainQueries;
   const fresh = read.filter(({ outboxed: each }) => !each.triggered);
   let takers: Taker[][];
   try {
@@ -500,9 +491,11 @@ const routedAll = async (
  * minute drops it the same way.
  */
 export const pumpConnectorEvents = async (
-  env: Env,
+  source: Env,
   at: Date = new Date()
 ): Promise<void> => {
+  const started = Date.now();
+  const { counted: env, spent } = countedWork(source);
   try {
     await env.CONNECT.syncEventSources({
       listeners: await listenersOf(env),
@@ -554,7 +547,12 @@ export const pumpConnectorEvents = async (
   const used = new Set(read.filter((_, place) => inUse[place] === true));
   // Triggers first, then routing while the share lasts; an event whose
   // triggers' share ran out is neither routed nor settled.
-  const triggers = await triggersStarted(env, read);
+  const beforeStarts = spent();
+  const triggers = await triggersStarted(
+    env,
+    read,
+    () => spent() - beforeStarts
+  );
   await routedAll(
     env,
     read.filter(({ outboxed: each }) => !triggers.left.has(each.id)),
@@ -562,4 +560,17 @@ export const pumpConnectorEvents = async (
     settled
   );
   await env.CONNECT.ackConnectorEvents(settled);
+  const acknowledged = Object.values(settled).reduce(
+    (sum, ids) => sum + ids.length,
+    0
+  );
+  log.info("workflow.clock_batch", {
+    task: "connector_events",
+    queries: spent(),
+    processed: acknowledged,
+    deferred: outboxed.length - acknowledged + settled.triggered.length,
+    oldestEventMs:
+      at.getTime() - Math.min(...outboxed.map((each) => each.createdAt)),
+    elapsedMs: Date.now() - started,
+  });
 };

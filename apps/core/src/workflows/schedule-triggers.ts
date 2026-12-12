@@ -7,7 +7,7 @@ import {
 import { errorFields, log } from "@grasp-os/shared/log";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -27,6 +27,7 @@ import {
   refusedForNow,
   startWorkflow,
 } from "../workflow-starts.ts";
+import { rowsPerAlarm, runDue } from "./clock-batch.ts";
 
 // Starting the runs of independent schedule triggers (platform
 // specification 15.1, 15.2; trigger-resources.ts) from core's clock, every
@@ -86,9 +87,6 @@ import {
 //   counts (`sameOccurrence`). A start read before such a change and
 //   admitted after it is fenced on the occurrence still being the
 //   schedule's next (`stillNext`), so it starts nothing either.
-
-/** Most due schedules one clock run starts; the rest start a minute later. */
-const schedulesPerRun = 50;
 
 const minuteMs = 60_000;
 
@@ -459,7 +457,7 @@ const startScheduled = async (
 export const startDueScheduleTriggers = async (
   env: Env,
   now = new Date()
-): Promise<void> => {
+): Promise<Date | undefined> => {
   const due = await drizzle(env.DB)
     .select({
       triggerId: triggerSchedules.triggerId,
@@ -470,8 +468,6 @@ export const startDueScheduleTriggers = async (
       attempts: triggerSchedules.attempts,
       awaitingStart: sql`${startStatusSql} = 'requested'`.mapWith(Boolean),
       workflowId: workflowResources.id,
-      // None while no version is live: nothing to start yet.
-      liveVersion: workflowResources.currentVersion,
       cron: triggerResources.scheduleCron,
       timeZone: triggerResources.scheduleTimeZone,
       input: triggerResources.scheduleInput,
@@ -490,24 +486,34 @@ export const startDueScheduleTriggers = async (
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
     )
-    .where(and(lte(triggerSchedules.nextAt, now), tryNow(now)))
-    .orderBy(asc(triggerSchedules.nextAt))
-    .limit(schedulesPerRun);
-  await Promise.all(
-    due.flatMap(({ nextAt, cron, timeZone, input, liveVersion, ...schedule }) =>
-      nextAt === null ||
-      cron === null ||
-      timeZone === null ||
-      input === null ||
-      liveVersion === null
-        ? []
-        : [
-            startScheduled(
-              env,
-              { ...schedule, nextAt, cron, timeZone, input },
-              now
-            ),
-          ]
+    .where(
+      and(
+        isNotNull(workflowResources.currentVersion),
+        lte(triggerSchedules.nextAt, now),
+        tryNow(now)
+      )
     )
+    .orderBy(asc(triggerSchedules.nextAt), asc(triggerSchedules.triggerId))
+    .limit(rowsPerAlarm + 1);
+  return await runDue(
+    env,
+    now,
+    "schedule_triggers",
+    due,
+    (row) => row.nextAt ?? now,
+    async (counted, { nextAt, cron, timeZone, input, ...schedule }) => {
+      if (
+        nextAt !== null &&
+        cron !== null &&
+        timeZone !== null &&
+        input !== null
+      ) {
+        await startScheduled(
+          counted,
+          { ...schedule, nextAt, cron, timeZone, input },
+          now
+        );
+      }
+    }
   );
 };

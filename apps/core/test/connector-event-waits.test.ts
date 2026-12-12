@@ -12,6 +12,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorEvent } from "@grasp-os/shared/workflows";
 import { decode } from "@grasp-os/workerflow/codec";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -19,11 +20,12 @@ import { z } from "zod";
 
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { isOutboxWrite } from "../src/audit-outbox.ts";
+import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { Clock, clockTasks } from "../src/clock.ts";
 import { personOf } from "../src/connections.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { createEventSource } from "../src/event-sources.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
@@ -51,7 +53,6 @@ import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
   connectorEventIdOf,
   deliveryQueries,
-  drainQueries,
   enterMatchWait,
   eventsPerMinute,
   handOffQueries,
@@ -95,6 +96,7 @@ import {
   runInstance,
   runObject,
   runObjectId,
+  whileEngineRefuses,
   woken,
 } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -3073,6 +3075,164 @@ const pumpMeasured = async (): Promise<{
   await pumpConnectorEvents(measured);
   return { queries: queries(), calls, drains: drains() };
 };
+
+/** Run the minute's workflow tasks on the same durable schedule, with a
+ * fresh D1 counter per alarm, including writes still draining in waitUntil. */
+class WorkflowClock extends Clock {
+  protected override readonly clockTasks = clockTasks.filter(
+    (task) => task.period === "minute" && task.name.startsWith("workflows.")
+  );
+}
+
+const measuredAlarm = async (stub: DurableObjectStub<Clock>) => {
+  const { db: counted, queries } = countingQueries();
+  const { db, queries: drains } = countingOf(counted, isOutboxWrite);
+  const actual = countingOf(db);
+  await runInDurableObject(stub, async (_, state) => {
+    await new WorkflowClock(state, { ...env, DB: actual.db }).alarm();
+  });
+  const settled = await vi.waitFor(async () => {
+    const tasks = await stub.tasks();
+    expect(
+      tasks.every((task) => task.outcome === "ok" && task.runningSince === null)
+    ).toBeTruthy();
+    return tasks;
+  }, settles);
+  // A backlog can take another turn only after the other queues ran.
+  if (settled.some((task) => task.runs > 1)) {
+    expect(settled.map((task) => task.name)).toStrictEqual(
+      expect.arrayContaining([
+        "workflows.resource_starts",
+        "workflows.wakes",
+        "workflows.connector_events",
+      ])
+    );
+  }
+  const next = await runInDurableObject(
+    stub,
+    async (_, state) => await state.storage.getAlarm()
+  );
+  if (next === null) {
+    throw new Error("The clock left work unarmed");
+  }
+  return {
+    next,
+    calls: actual.queries(),
+    reserved: queries() + drains() * drainQueries,
+  };
+};
+
+const dueSchedules = async () => {
+  const admin = await person("admin");
+  const workflowId = await triggeredWorkflow(admin);
+  return await Promise.all(
+    Array.from({ length: 10 }, async () => {
+      const trigger = await createTriggerResource(env, admin, {
+        kind: "schedule",
+        workflowId,
+        config: {
+          schedule: { cron: "0 0 * * *", timeZone: "UTC" },
+          input: { subject: "Daily" },
+          missedOccurrences: "coalesce",
+        },
+      });
+      await granted(admin, {
+        subject: {
+          type: "trigger",
+          triggerId: triggerIdSchema.parse(trigger.id),
+        },
+        object: {
+          type: "workflow",
+          workflowId: workflowResourceIdSchema.parse(workflowId),
+        },
+        actions: ["start"],
+      });
+      return trigger.id;
+    })
+  );
+};
+
+describe("the workflow clock", () => {
+  it("drains overlapping schedules, wakes, starts and connector events within each alarm's D1 allowance", async () => {
+    const groups = await Promise.all(Array.from({ length: 5 }, dueSchedules));
+    const schedules = groups.flat();
+    const admin = await person("admin");
+    const connectionId = await connection();
+    const trigger = await mailTrigger(admin, connectionId);
+    await outboxed([mail(connectionId, "conv-clock")]);
+    const workflowId = await triggeredWorkflow(admin);
+    const { runId } = await whileEngineRefuses(
+      () => true,
+      async () =>
+        await startWorkflow(
+          env,
+          { type: "person", person: admin },
+          workflowId,
+          { expected: 1, args: { subject: "Repair" }, key: unique() }
+        )
+    );
+    const minuteMs = 60_000;
+    const at = (Math.floor(Date.now() / minuteMs) + 3) * minuteMs + 1000;
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE trigger_schedules SET next_at = ? WHERE trigger_id IN (SELECT value FROM json_each(?))"
+      ).bind(at - minuteMs, JSON.stringify(schedules)),
+      env.DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 50)
+        INSERT INTO workflow_run_wakes (id, resource_run_id, type, created_at, retry_at)
+        SELECT 'wake-' || i, ?, 'decision', ?, ? FROM n`).bind(
+        runId,
+        at - minuteMs,
+        at
+      ),
+    ]);
+    const stub = inJurisdiction(env, env.CLOCK).getByName(unique());
+    const alarms = [];
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+    try {
+      for (let turn = 0; turn < 10; turn += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- follow the durable alarm time
+        const alarm = await measuredAlarm(stub);
+        alarms.push(alarm);
+        if (alarm.next >= at + minuteMs - 1000) {
+          break;
+        }
+        vi.setSystemTime(alarm.next);
+      }
+    } finally {
+      vi.useRealTimers();
+      await runInDurableObject(stub, async (_, state) => {
+        await state.storage.deleteAlarm();
+      });
+    }
+    console.info("Workflow clock D1 calls per alarm", alarms);
+    const tasks = await stub.tasks();
+    expect(
+      tasks.find((task) => task.name === "workflows.schedule_triggers")?.runs
+    ).toBeGreaterThan(1);
+    const triggers = [...schedules, trigger];
+    const starts = await Promise.all(triggers.map(startedBy));
+    expect(starts).toStrictEqual(triggers.map(() => 1));
+    await expect(
+      env.DB.prepare(
+        "SELECT count(*) FROM workflow_run_wakes WHERE resource_run_id = ?"
+      )
+        .bind(runId)
+        .first("count(*)")
+    ).resolves.toBe(0);
+    await expect(
+      env.DB.prepare(
+        "SELECT start_attempts FROM workflow_resource_runs WHERE id = ?"
+      )
+        .bind(runId)
+        .first("start_attempts")
+    ).resolves.toBe(1);
+    expect(
+      alarms.every(
+        ({ calls, reserved }) => calls <= reserved && reserved <= 900
+      )
+    ).toBeTruthy();
+  });
+});
 
 describe("a minute's delivery", () => {
   it("delivers as many events no wait may take as connect hands it, as before waits came", async () => {
