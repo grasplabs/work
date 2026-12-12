@@ -30,6 +30,7 @@ import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
+import { losingAskReply } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { approvalDeclared } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
@@ -534,9 +535,9 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
         BEGIN SELECT RAISE(ABORT, 'ask interrupted'); END`
     ).run();
     try {
-      await expect(askDecision(env, run, decision, sql`1`)).rejects.toThrow(
-        "ask interrupted"
-      );
+      await expect(
+        askDecision(env, run, decision, sql`1`, vi.fn<() => void>())
+      ).rejects.toThrow("ask interrupted");
     } finally {
       await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
     }
@@ -547,10 +548,13 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     await expect(openDecision(env, run, request)).resolves.toStrictEqual(
       opened
     );
+    await expect(
+      askDecision(losingAskReply(), run, decision, sql`1`, vi.fn<() => void>())
+    ).rejects.toThrow("Lost ask reply");
     await inbox([]);
-    await askDecision(env, run, decision, sql`1`);
+    await askDecision(env, run, decision, sql`1`, vi.fn<() => void>());
     await inbox([decision]);
-    await askDecision(env, run, decision, sql`1`);
+    await askDecision(env, run, decision, sql`1`, vi.fn<() => void>());
     const events = await allEvents();
     expect(
       events.filter(
@@ -674,7 +678,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       starterExcluded: false,
       input: { who: "Ada" },
     });
-    await askDecision(env, run, decision, sql`1`);
+    await askDecision(env, run, decision, sql`1`, vi.fn<() => void>());
     await inbox([decision]);
     // They leave the team, still a user of the App: the App is told, as
     // a revocation tells it, and their inbox reads again.

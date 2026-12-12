@@ -21,18 +21,7 @@ import type { Json } from "@grasp-os/shared/json";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { executionErrors } from "@grasp-os/shared/workflows";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  lte,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -269,8 +258,6 @@ const resourceRunGoesOn = (id: SQL | SQLiteColumn | string): SQL => sql`EXISTS (
   WHERE ${workflowResourceRuns.id} = ${id}
     AND ${workflowResourceRuns.status} IN ('starting', 'running', 'paused')
     AND ${workflowResourceRuns.endedAt} IS NULL
-    AND NOT EXISTS (SELECT 1 FROM workflow_start_receipts AS receipt
-      WHERE receipt.id = ${workflowResourceRuns.id} AND receipt.details_removed_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM workflow_resource_run_controls AS control
       WHERE control.run_id = ${workflowResourceRuns.id}
         AND control.kind = 'cancel' AND control.state <> 'superseded')
@@ -687,68 +674,6 @@ const mayAnswer = (
   ) ?? sql`0`;
 
 /**
- * Records that the run asked the people of its decision `row`, in the
- * audit log (`workflow.decision.asked`), with whom by ID when they're
- * listed: only while its run goes on, as the write finds it, and
- * `execution.stale_attempt` once it doesn't.
- */
-const publishDecision = async (
-  env: Env,
-  run: DecisionRun,
-  row: DecisionRow,
-  authority: SQL,
-  detail: Record<string, string | number | boolean>,
-  whom?: string[]
-): Promise<boolean> => {
-  const db = drizzle(env.DB);
-  const liveRun = liveRunOf(run);
-  const entry = decisionEntry(
-    runActor,
-    "workflow.decision.asked",
-    run,
-    row,
-    detail
-  );
-  // Only the attempt that publishes also records the ask and tells followers.
-  const [[published], , [current]] = await auditedBatch(env, db, [
-    db
-      .update(workflowDecisions)
-      .set({ status: "open", openedAt: new Date() })
-      .where(
-        and(
-          eq(workflowDecisions.id, row.id),
-          eq(workflowDecisions.status, "prepared"),
-          sql`${workflowDecisions.expiresAt} > ${databaseNow}`,
-          liveRun,
-          authority
-        )
-      )
-      .returning({ id: workflowDecisions.id }),
-    outboxedIfChanged(
-      db,
-      whom === undefined ? entry : { ...entry, provenance: whom }
-    ),
-    db
-      .select({
-        status: workflowDecisions.status,
-        authorized: sql<number>`${authority}`,
-      })
-      .from(workflowDecisions)
-      .where(and(eq(workflowDecisions.id, row.id), liveRun)),
-  ]);
-  if (!current) {
-    throw executionErrors.create("execution.stale_attempt");
-  }
-  if (!published && current.status === "prepared" && !current.authorized) {
-    throw workflowResourceErrors.create("workflow.call_denied");
-  }
-  if (published) {
-    await tellDecisionFollowers(env, run.runId);
-  }
-  return published !== undefined;
-};
-
-/**
  * Tells each of `userIds` who has a chat with Stephen in a chat app of
  * decision `decisionId`, once, with its link (channels/reach.ts); the
  * rest find it in their inbox alone. Never fails the ask.
@@ -775,23 +700,24 @@ const tellInTheirChats = async (
 };
 
 /**
- * Asks the people an independent run's open decision is for, who find it
- * in their inbox (`waitingDecisions`), and, up to {@link maxDeciders}, in
- * their chat with Stephen where they have one (`tellInTheirChats`): it
- * never fails for how many they are. Up to {@link maxDeciders}, the ask is
- * audited with whom, by ID; past that, with how many alone
- * (`listed: false`), a list too long for the log. How many were asked;
- * none once it was answered, closed or past its deadline.
+ * Publishes a private decision under the current authority and lease.
+ * An expired preparation stays private and the run takes its timeout.
+ * List and message up to {@link maxDeciders} people. Larger groups get
+ * the inbox alone and the audit records only their size.
  */
 export const askDecision = async (
   env: Env,
   run: DecisionRun,
   decision: string,
-  authority: SQL
-): Promise<number> => {
+  authority: SQL,
+  requireLease: () => void
+): Promise<void> => {
   const row = await runDecision(env, run, decision);
-  if (row.status !== "prepared" || row.expiresAt.getTime() <= Date.now()) {
-    return 0;
+  if (
+    (row.status !== "prepared" && row.status !== "open") ||
+    row.expiresAt.getTime() <= Date.now()
+  ) {
+    return;
   }
   const db = drizzle(env.DB);
   const eligible = eligibleMembers(row.deciders, row, row.starterExcluded);
@@ -801,32 +727,67 @@ export const askDecision = async (
     .where(eligible)
     .orderBy(members.userId)
     .limit(maxDeciders + 1);
-  if (people.length <= maxDeciders) {
-    const whom = people.map(({ userId }) => userId);
-    const published = await publishDecision(
-      env,
-      run,
-      row,
-      authority,
-      { recipients: people.length, listed: true },
-      whom
-    );
-    if (!published) {
-      return 0;
-    }
-    await tellInTheirChats(env, row.id, whom);
-    return people.length;
-  }
-  const [counted] = await db
-    .select({ count: count() })
-    .from(members)
-    .where(eligible);
-  const recipients = counted?.count ?? people.length;
-  const published = await publishDecision(env, run, row, authority, {
+  const whom =
+    people.length <= maxDeciders
+      ? people.map(({ userId }) => userId)
+      : undefined;
+  const recipients = whom?.length ?? (await db.$count(members, eligible));
+  const liveRun = liveRunOf(run);
+  const entry = decisionEntry(runActor, "workflow.decision.asked", run, row, {
     recipients,
-    listed: false,
+    listed: whom !== undefined,
   });
-  return published ? recipients : 0;
+  // Only the transition records an ask. A replay after a lost commit reply
+  // must still refresh inboxes and deliver the same keyed chat message.
+  requireLease();
+  const {
+    2: [current],
+  } = await auditedBatch(env, db, [
+    db
+      .update(workflowDecisions)
+      .set({ status: "open", openedAt: new Date() })
+      .where(
+        and(
+          eq(workflowDecisions.id, row.id),
+          eq(workflowDecisions.status, "prepared"),
+          sql`${workflowDecisions.expiresAt} > ${databaseNow}`,
+          liveRun,
+          authority
+        )
+      ),
+    outboxedIfChanged(
+      db,
+      whom === undefined ? entry : { ...entry, provenance: whom }
+    ),
+    db
+      .select({
+        status: workflowDecisions.status,
+        timely: sql<number>`${workflowDecisions.expiresAt} > ${databaseNow}`.as(
+          "timely"
+        ),
+        authorized: sql<number>`${authority}`.as("authorized"),
+      })
+      .from(workflowDecisions)
+      .where(and(eq(workflowDecisions.id, row.id), liveRun)),
+  ]);
+  if (!current) {
+    throw executionErrors.create("execution.stale_attempt");
+  }
+  if (
+    !current.timely ||
+    (current.status !== "open" && current.status !== "prepared")
+  ) {
+    return;
+  }
+  if (!current.authorized) {
+    throw workflowResourceErrors.create("workflow.call_denied");
+  }
+  if (current.status === "open") {
+    await tellDecisionFollowers(env, run.runId);
+    if (whom !== undefined) {
+      await tellInTheirChats(env, row.id, whom);
+    }
+  }
 };
 
 /**

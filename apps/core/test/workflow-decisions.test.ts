@@ -36,12 +36,17 @@ import {
 } from "../src/workflows/candidate-runs.ts";
 import { runEngine, runRetentionDays } from "../src/workflows/engine.ts";
 import { listAllRuns } from "../src/workflows/overview.ts";
+import { callingRunOf } from "../src/workflows/resource-authority.ts";
+import {
+  askDeciders,
+  openRunDecision,
+} from "../src/workflows/resource-decisions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { removedText } from "../src/workflows/retention.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
 import { allEvents } from "./audit-events.ts";
-import { countingRequests } from "./database-requests.ts";
+import { countingRequests, losingAskReply } from "./database-requests.ts";
 import { resumed, stopped, whileEngineRefuses } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { reached } from "./teams-door.ts";
@@ -1251,6 +1256,31 @@ describe("authority behind a JSON workflow's decision", () => {
     });
   });
 
+  it("takes the timeout without disclosing a decision that expires before publication", async () => {
+    const { owner, reviewer, workflow } = await approvalWorkflow();
+    const conversation = await teamsChatOf(reviewer, "en");
+    const trigger = `expire_as_prepared_${unique().replaceAll("-", "_")}`;
+    await env.DB.prepare(
+      `CREATE TRIGGER ${trigger} AFTER INSERT ON workflow_decisions WHEN NEW.resource_run_id IN (SELECT id FROM workflow_resource_runs WHERE workflow_resource_id = '${workflow.id}') BEGIN UPDATE workflow_decisions SET expires_at = 1 WHERE id = NEW.id; END`
+    ).run();
+    const runId = await started(owner, workflow.id, 5000);
+    const run = await ended(owner, workflow.id, runId);
+    const [row] = await decisionsOf(runId);
+    if (!row) {
+      throw new Error("Expected a prepared decision");
+    }
+    expect(endOf(run)).toStrictEqual({
+      status: "failed",
+      code: "test.unanswered",
+    });
+    expect(row.status).toBe("prepared");
+    await expect(asksOf(row.id)).resolves.toStrictEqual([]);
+    await expect(reached(conversation)).resolves.toMatchObject({ lines: [] });
+    await expect(decisionFor(env, reviewer, row.id)).rejects.toMatchObject({
+      code: "decision.not_found",
+    });
+  });
+
   it("fails the run when nobody answers before the step's timeout: no outcome is made up", async () => {
     const { owner, workflow } = await approvalWorkflow({
       steps: approvalSteps({ ...reviewOf(), timeout: "2 seconds" }),
@@ -1388,6 +1418,61 @@ describe("a JSON workflow's decision in a loop", () => {
 });
 
 describe("durability of a JSON workflow's decision", () => {
+  it("delivers a committed ask after losing its reply, with one message and no failure receipt", async () => {
+    const other = await person("user");
+    const { owner, reviewer, workflow } = await approvalWorkflow({
+      deciders: async (first) =>
+        await Promise.resolve([
+          `person:${first.userId}`,
+          `person:${other.userId}`,
+        ]),
+    });
+    const runId = await started(owner, workflow.id, 5000);
+    const first = await openedBy(runId);
+    const run = await callingRunOf(env, workflow.id, runId);
+    if (!run) {
+      throw new Error("Expected a live run");
+    }
+    const conversation = await teamsChatOf(other, "en");
+    const { decision } = await openRunDecision(
+      env,
+      { ...run, createdAt: Date.now() },
+      "second",
+      "second:task",
+      {
+        binding: "invoiceApproval",
+        recipients: [other.userId],
+        prompt: "Approve another invoice?",
+        input: { amount: 10 },
+      }
+    );
+    const ask = async (target: Env) => {
+      await askDeciders(
+        target,
+        run,
+        "second",
+        "invoiceApproval",
+        decision,
+        vi.fn<() => void>()
+      );
+    };
+    await expect(ask(losingAskReply())).rejects.toThrow("Lost ask reply");
+    await expect(reached(conversation)).resolves.toMatchObject({ lines: [] });
+    await ask(env);
+    await ask(env);
+    const told = await reached(conversation);
+    expect(told.lines).toStrictEqual([
+      expect.stringContaining(`/decisions/${decision}`),
+    ]);
+    await expect(asksOf(decision)).resolves.toHaveLength(1);
+    await expect(receiptsOf(runId)).resolves.toStrictEqual([
+      "opened",
+      "opened",
+    ]);
+    await confirmedAnswer(reviewer, first, { approved: true });
+    await ended(owner, workflow.id, runId);
+  });
+
   it("goes on only with the decision its step opened asking exactly what the step built", async () => {
     const { owner, reviewer, workflow } = await approvalWorkflow({
       steps: [hold, ...approvalSteps()],

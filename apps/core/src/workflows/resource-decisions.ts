@@ -63,10 +63,10 @@ import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
 //   names, or one of its teams or roles holds (`coverage`). Never the run's
 //   own person (R8), whom the decision also excludes (`starterExcluded`),
 //   so a team or role recipient's member who started it can't answer.
-// - A replay or retry asking twice. A decision is its run's and step's
-//   (`openDecision`, one per run and step): a step run again opens the one
-//   it opened, with its deadline. The host records what it opened, so a
-//   replay opens nothing.
+// - A replay or retry asking twice. Preparation pins the ID and deadline
+//   per run and step. Publication records one ask. If its reply is lost,
+//   replay checks authority again before refreshing inboxes and sending
+//   chat notifications keyed by decision and recipient.
 // - A decline taken for an approval. The outcome is the row's: `approved`
 //   is true only for an approved decision; one nobody answered before its
 //   deadline closes as timed out, in the same conditional update an answer
@@ -346,7 +346,13 @@ const receipted = async <T>(
   try {
     return await work();
   } catch (error) {
-    outcome = isExpectedError(error) ? error.code : "internal.unexpected";
+    // A lost ask reply leaves publication uncertain. Only a known refusal
+    // warrants another receipt alongside the opening in that case.
+    if (isExpectedError(error)) {
+      outcome = error.code;
+    } else if (done !== null) {
+      outcome = "internal.unexpected";
+    }
     throw error;
   } finally {
     if (outcome !== null) {
@@ -356,12 +362,9 @@ const receipted = async <T>(
 };
 
 /**
- * Refuses the ask of `run`'s open decision of task `task` through binding
- * `alias`, which shows its people what it asks, once the binding's
- * authority no longer holds (`workflow.call_denied`) or the run's evidence
- * can't be read since it opened, leaving the refusal's receipt as its
- * opening's would. One that goes ahead leaves none: its `opened` stands
- * for it.
+ * Publish or redeliver the ask only while the evidence is readable and
+ * the binding still holds. A refusal gets its own receipt. A successful
+ * ask is covered by the opening receipt and the decision's ask event.
  */
 export const askDeciders = async (
   env: Env,
@@ -374,12 +377,12 @@ export const askDeciders = async (
   const binding = decisionBinding(run, alias);
   await receipted(env, run, task, binding, null, async () => {
     await requireResourceRunEvidenceReadable(env, run);
-    requireLease();
     await askDecision(
       env,
       decisionRunOf(run),
       decision,
-      callAuthoritySql(env, run, binding)
+      callAuthoritySql(env, run, binding),
+      requireLease
     );
   });
 };
@@ -402,7 +405,7 @@ export const timeoutOf = (
 };
 
 /**
- * Opens `run`'s decision for step `step` of task `task`, as `call` asks:
+ * Privately prepares `run`'s decision for step `step` of task `task`, as `call` asks:
  * once its authority was decided again, its recipient is one the binding
  * covers and never the run's person, its prompt and input what a decision
  * takes. Its ID and deadline; the same step gets the same decision, and

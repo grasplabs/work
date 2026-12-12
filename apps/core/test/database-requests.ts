@@ -15,11 +15,12 @@ const runs: ReadonlySet<PropertyKey> = new Set(["all", "first", "raw", "run"]);
  * waited for another from one sent beside it.
  * `beforeBatch`, if given, runs before each batch is sent, told the text
  * of its statements, and `beforeRun` before each statement run on its own,
- * told its text: for a test that makes something happen at that step.
+ * told its text. `afterBatch` can interrupt the reply after D1 commits.
  */
 export const countingRequests = (
   beforeBatch?: (statements: readonly string[]) => Promise<void>,
-  beforeRun?: (statement: string) => Promise<void>
+  beforeRun?: (statement: string) => Promise<void>,
+  afterBatch?: (statements: readonly string[]) => void
 ) => {
   const asked: string[] = [];
   const order: string[] = [];
@@ -74,16 +75,19 @@ export const countingRequests = (
       }
       if (name === "batch") {
         return async (statements: D1PreparedStatement[]) => {
-          await beforeBatch?.(
-            statements.map((statement) => texts.get(statement) ?? "")
+          const queries = statements.map(
+            (statement) => texts.get(statement) ?? ""
           );
-          return await sent(
+          await beforeBatch?.(queries);
+          const results = await sent(
             `a batch of ${statements.length}`,
             async () =>
               await target.batch(
                 statements.map((statement) => own.get(statement) ?? statement)
               )
           );
+          afterBatch?.(queries);
+          return results;
         };
       }
       const member: unknown = Reflect.get(target, name);
@@ -91,4 +95,14 @@ export const countingRequests = (
     },
   });
   return { db, asked, order };
+};
+
+/** D1 commits the ask, but the caller never receives its reply. */
+export const losingAskReply = () => {
+  const { db } = countingRequests(undefined, undefined, ([first = ""]) => {
+    if (first.startsWith('update "workflow_decisions"')) {
+      throw new Error("Lost ask reply");
+    }
+  });
+  return { ...env, DB: db };
 };
