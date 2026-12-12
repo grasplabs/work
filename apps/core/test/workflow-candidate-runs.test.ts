@@ -1171,6 +1171,96 @@ const filingContract = async (admin: Identity): Promise<string> => {
 const invoiceFile = { name: "invoice.csv", contentType: "text/csv" };
 
 describe("a draft's test run keeping and attaching run files", () => {
+  it("checks each files answer before starting and uses the delete result to choose a branch", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const files = await contract(admin, "files");
+    const { workflow, revision } = await drafted(ada, {
+      bindings: { files: { runFiles: { contract: files } } },
+      steps: [
+        {
+          id: "written",
+          type: "call",
+          files: "runFiles",
+          action: "write",
+          args: { name: "note.txt", type: "text/plain", text: "Hi" },
+        },
+        {
+          id: "note",
+          type: "call",
+          files: "runFiles",
+          action: "read",
+          args: { file: { $expr: "written.file" } },
+        },
+        {
+          id: "removed",
+          type: "call",
+          files: "runFiles",
+          action: "delete",
+          args: { file: { $expr: "note.file.file" } },
+        },
+        {
+          id: "check",
+          type: "if",
+          condition: { $expr: "removed === null" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [
+            {
+              id: "remaining",
+              type: "call",
+              files: "runFiles",
+              action: "list",
+              args: {},
+            },
+          ],
+        },
+      ],
+      status: 'note.file.name + " " + note.text',
+    });
+    const start = async (result: unknown) =>
+      await startCandidateRun(env, ada, workflow.id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: { runFiles: { result } },
+      });
+    const file = {
+      file: crypto.randomUUID(),
+      name: "note.txt",
+      type: "text/plain",
+      size: 2,
+      sha256: await sha256Hex("Hi"),
+    };
+    const answers = { write: file, read: { file, text: "Hi" }, delete: null };
+    const invalid = await Promise.all(
+      [
+        { read: { text: "Hi" } },
+        { write: { ...file, type: "image/png" } },
+        { list: [{ ...file, sha256: "wrong" }] },
+        { delete: false },
+      ].map(async (result) => await outcome(start(result)))
+    );
+    const { runId } = await start({ ...answers, list: [] });
+    const complete = endOf(await ended(ada, workflow.id, runId));
+    // Only the branch taken for a null delete result needs a list answer.
+    const missing = await start(answers);
+    expect({
+      invalid,
+      complete,
+      missing: endOf(await ended(ada, workflow.id, missing.runId)),
+      files: await countOf(
+        "SELECT count(*) AS n FROM workflow_run_files WHERE run_id = ?",
+        runId
+      ),
+      calls: await callsOf(runId),
+    }).toStrictEqual({
+      invalid: Array.from({ length: 4 }, () => "workflow.resource_invalid"),
+      complete: { status: "completed", output: { status: "note.txt Hi" } },
+      missing: { status: "failed", code: "workflow.candidate_unfixtured" },
+      files: 0,
+      calls: [],
+    });
+  });
+
   it("answers a read kept as a file with a stand-in reference, checked as a real read is, attaches, reads and deletes it by its ID, and keeps nothing", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
@@ -1236,7 +1326,21 @@ describe("a draft's test run keeping and attaching run files", () => {
             result: { ...file, encoding: "base64", content },
           },
           mailer: { result: { messageId: "m-1" } },
-          runFiles: { result: { text: "a,b" } },
+          runFiles: {
+            result: {
+              read: {
+                file: {
+                  file: crypto.randomUUID(),
+                  name: invoiceFile.name,
+                  type: invoiceFile.contentType,
+                  size: 3,
+                  sha256: await sha256Hex("a,b"),
+                },
+                text: "a,b",
+              },
+              delete: null,
+            },
+          },
         },
       });
       const calls = await callsOf(runId);

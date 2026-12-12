@@ -1,5 +1,8 @@
 import { fileErrors } from "@grasp-os/shared/app-files";
-import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
+import {
+  attachmentLimits,
+  sha256Pattern,
+} from "@grasp-os/shared/connector-attachments";
 import type {
   AttachmentBytes,
   AttachmentEntry,
@@ -125,6 +128,10 @@ const keptFileSchema = z
   .strictObject({ name: runFileNameSchema, type: runFileTypeSchema })
   .refine(({ name, type }) => runFileNameFits(name, type));
 
+const textTypeSchema = runFileTypeSchema.refine((type) =>
+  runFileTextTypes.has(type)
+);
+
 const argumentSchemas = {
   read: z.strictObject({ file: runFileIdSchema }),
   list: z.strictObject({}),
@@ -133,7 +140,7 @@ const argumentSchemas = {
   write: z
     .strictObject({
       name: runFileNameSchema,
-      type: runFileTypeSchema.refine((type) => runFileTextTypes.has(type)),
+      type: textTypeSchema,
       text: z
         .string()
         .min(1)
@@ -141,6 +148,30 @@ const argumentSchemas = {
     })
     .refine(({ name, type }) => runFileNameFits(name, type)),
 } as const satisfies Readonly<Record<FilesCallOperation, z.ZodType>>;
+
+// A list may include binary files kept by a connector. A step itself
+// reads and writes only text that fits in one call.
+const fileRefSchema = keptFileSchema.safeExtend({
+  file: runFileIdSchema,
+  size: z.int().min(0).max(runFileLimits.fileBytes),
+  sha256: z.string().regex(sha256Pattern),
+}) satisfies z.ZodType<RunFileRef>;
+
+const textRefSchema = fileRefSchema.safeExtend({
+  type: textTypeSchema,
+  size: z.int().min(0).max(runFileLimits.callBytes),
+});
+
+export const filesFixtureSchema = z
+  .strictObject({
+    read: z.strictObject({ file: textRefSchema, text: z.string() }),
+    write: textRefSchema.safeExtend({
+      size: z.int().positive().max(runFileLimits.callBytes),
+    }),
+    list: z.array(fileRefSchema).max(runFileLimits.runFiles),
+    delete: z.null(),
+  } satisfies Record<FilesCallOperation, z.ZodType>)
+  .partial();
 
 /** The run a files call is made for, and the effect it is. */
 export interface FilesCaller {
@@ -758,16 +789,22 @@ const parsed = <Schema extends z.ZodType>(
  * (`workflow.call_invalid`), touching nothing: for a test run, which
  * answers the call from its fixture and keeps no file.
  */
-export const requireFilesArguments = (
+export const candidateFilesAnswer = (
   operation: FilesCallOperation,
-  args: Json
-): void => {
+  args: Json,
+  fixture: Json
+): Json => {
   // Only the operations' own keys: never one an object has of its own
   // (`constructor`, say), whatever a caller's type said it was.
   if (!Object.hasOwn(argumentSchemas, operation)) {
     throw workflowResourceErrors.create("workflow.call_invalid");
   }
   parsed(argumentSchemas[operation], args);
+  const answer = parsed(filesFixtureSchema, fixture)[operation];
+  if (answer === undefined) {
+    throw workflowResourceErrors.create("workflow.candidate_unfixtured");
+  }
+  return answer;
 };
 
 /**

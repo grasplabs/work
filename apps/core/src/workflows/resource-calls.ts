@@ -56,8 +56,8 @@ import { markOutsideData } from "./run-evidence.ts";
 import {
   attachRunFiles,
   callFiles,
+  candidateFilesAnswer,
   keepFile,
-  requireFilesArguments,
 } from "./run-files.ts";
 import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
 
@@ -945,12 +945,11 @@ const candidateAnswer = async (
       requireBrainAnswer(call, answer);
       return boundedAnswer(answer, "output");
     }
-    // A test run keeps no file: its files calls answer what its start
-    // gave, and nothing is written to the run's files, once their
-    // arguments are what a real call would take.
     case "grasp.files": {
-      requireFilesArguments(call.operation, call.arguments);
-      return boundedAnswer(answer, "output");
+      return boundedAnswer(
+        candidateFilesAnswer(call.operation, call.arguments, answer),
+        "output"
+      );
     }
     default: {
       return call satisfies never;
