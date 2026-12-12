@@ -2099,9 +2099,6 @@ export class RunHost extends RpcTarget {
           value = await rounds(base);
           break;
         } catch (error) {
-          if (this.#kind.retryOffer === undefined) {
-            throw error;
-          }
           // As the engine journaled it, so a replay decides the same.
           const roundError = journaledFailure(error);
           // oxlint-disable-next-line no-await-in-loop -- one round at a time
@@ -2123,14 +2120,10 @@ export class RunHost extends RpcTarget {
     } catch (error) {
       // The step ran again after its wait and threw: it waits no more.
       await this.#keyWaitEndedQuietly(step, keyWait);
-      // A kind that hears how its steps end (`stepEnded`) hears, and its
-      // code is answered, what the step failed with as the engine
-      // journaled it, fresh or replayed alike: never `failed`, which an
-      // attempt the engine gave up on may still set.
-      const journaled =
-        this.#kind.stepEnded === undefined
-          ? undefined
-          : journaledFailure(error);
+      // The kind hears, and its code is answered, what the step failed with
+      // as the engine journaled it, fresh or replayed alike: never `failed`,
+      // which an attempt the engine gave up on may still set.
+      const journaled = journaledFailure(error);
       const reported = journaled ?? failed ?? forIsolate(error);
       if (started && journaled !== undefined) {
         this.#kind.stepEnded(step, { ok: false, error: journaled });

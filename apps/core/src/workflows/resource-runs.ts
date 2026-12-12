@@ -2102,8 +2102,8 @@ export const applyResourceControl = async (
  */
 export const cancelRepairAfterMs = 60_000;
 
-/** Most admitted cancels one repair applies. */
-const cancelsPerRepair = 20;
+/** Most admitted controls one repair applies. */
+const controlsPerRepair = 20;
 
 /**
  * Applies again the page controls left admitted (a cancel whose stop
@@ -2125,7 +2125,7 @@ const repairAdmittedControls = async (env: Env, now: Date): Promise<void> => {
       )
     )
     .orderBy(asc(workflowResourceRunControls.nextAt))
-    .limit(cancelsPerRepair);
+    .limit(controlsPerRepair);
   for (const control of due) {
     const { id, runId, appId, principalId, attempts } = control;
     const backoff = Math.min(repairAfterMs * 2 ** attempts, maxStartBackoffMs);
