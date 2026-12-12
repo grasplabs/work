@@ -728,10 +728,12 @@ describe("a packaged project's lockfile", () => {
     });
   });
 
-  it("takes the App's lock pinning a checkout package with a peer, as the checkout met it, and refuses another peer", () => {
+  it("takes the App's lock pinning a checkout package only at the exact peers the project installs", () => {
     const integrity = `sha512-${"A".repeat(86)}==`;
-    // `chart-kit` has a required peer, `dom-kit`, which the checkout met
-    // at 1.0.0 and keeps apart from its own dependencies.
+    // `chart-kit` has a required peer `dom-kit` (met at both 1.0.0 and
+    // 1.1.0 across the checkout, while the kit installs 1.0.0) and an
+    // optional peer `opt-kit` (met in the checkout, not installed by
+    // the kit).
     const checkoutLock = [
       "lockfileVersion: '9.0'",
       "packages:",
@@ -739,33 +741,51 @@ describe("a packaged project's lockfile", () => {
       `    resolution: {integrity: ${integrity}}`,
       "    peerDependencies:",
       "      dom-kit: ^1.0.0",
+      "      opt-kit: ^1.0.0",
+      "    peerDependenciesMeta:",
+      "      opt-kit:",
+      "        optional: true",
       "  dom-kit@1.0.0:",
+      `    resolution: {integrity: ${integrity}}`,
+      "  dom-kit@1.1.0:",
+      `    resolution: {integrity: ${integrity}}`,
+      "  opt-kit@1.0.0:",
       `    resolution: {integrity: ${integrity}}`,
       "  scale-kit@3.0.0:",
       `    resolution: {integrity: ${integrity}}`,
       "snapshots:",
-      "  chart-kit@2.0.0(dom-kit@1.0.0):",
+      "  chart-kit@2.0.0(dom-kit@1.0.0)(opt-kit@1.0.0):",
       "    dependencies:",
       "      dom-kit: 1.0.0",
+      "      opt-kit: 1.0.0",
+      "      scale-kit: 3.0.0",
+      "  chart-kit@2.0.0(dom-kit@1.1.0):",
+      "    dependencies:",
+      "      dom-kit: 1.1.0",
       "      scale-kit: 3.0.0",
       "  dom-kit@1.0.0: {}",
+      "  dom-kit@1.1.0: {}",
+      "  opt-kit@1.0.0: {}",
       "  scale-kit@3.0.0: {}",
       "",
     ].join("\n");
-    /** The App's lock of `chart-kit`, its peer resolved at `peer`. */
-    const appLock = (peer: string) =>
+    /** The App's lock of `chart-kit` with the given dependency edges. */
+    const appLockWith = (
+      deps: Record<string, string>,
+      extras: { name: string; version: string }[] = []
+    ) =>
       graspLockSchema.parse(
         JSON.parse(
           lockOf({ "chart-kit": "2.0.0" }, [
             {
-              ...locked("chart-kit", "2.0.0", "MIT", {
-                "dom-kit": peer,
-                "scale-kit": "3.0.0",
-              }),
+              ...locked("chart-kit", "2.0.0", "MIT", deps),
               integrity,
             },
-            { ...locked("dom-kit", peer, "MIT"), integrity },
             { ...locked("scale-kit", "3.0.0", "MIT"), integrity },
+            ...extras.map(({ name, version }) => ({
+              ...locked(name, version, "MIT"),
+              integrity,
+            })),
           ])
         )
       );
@@ -786,6 +806,14 @@ describe("a packaged project's lockfile", () => {
         },
         appLock: lock,
       });
+    const refusal = (lock: GraspLock): string => {
+      try {
+        lockfileWith(lock);
+        return "ok";
+      } catch (error) {
+        return error instanceof LockfileError ? error.message : String(error);
+      }
+    };
 
     const written = z
       .object({
@@ -794,22 +822,50 @@ describe("a packaged project's lockfile", () => {
           z.object({ dependencies: z.record(z.string(), z.string()) }).partial()
         ),
       })
-      .parse(parse(lockfileWith(appLock("1.0.0"))));
+      .parse(
+        parse(
+          lockfileWith(
+            appLockWith({ "dom-kit": "1.0.0", "scale-kit": "3.0.0" }, [
+              { name: "dom-kit", version: "1.0.0" },
+            ])
+          )
+        )
+      );
 
+    const expectedRefusal =
+      "chart-kit@2.0.0 in the App's lock depends on other versions than the project installs it with.";
     expect({
       chartKit: written.snapshots["chart-kit@2.0.0"]?.dependencies,
-      otherPeer: (() => {
-        try {
-          lockfileWith(appLock("1.1.0"));
-          return "ok";
-        } catch (error) {
-          return error instanceof LockfileError ? error.message : String(error);
-        }
-      })(),
+      // Checkout had 1.1.0 too, but the kit installs 1.0.0: refused.
+      checkoutOtherPeer: refusal(
+        appLockWith({ "dom-kit": "1.1.0", "scale-kit": "3.0.0" }, [
+          { name: "dom-kit", version: "1.1.0" },
+        ])
+      ),
+      // Unknown peer version: refused.
+      unknownPeer: refusal(
+        appLockWith({ "dom-kit": "1.2.0", "scale-kit": "3.0.0" }, [
+          { name: "dom-kit", version: "1.2.0" },
+        ])
+      ),
+      // Missing required peer: refused.
+      missingRequiredPeer: refusal(appLockWith({ "scale-kit": "3.0.0" })),
+      // Optional peer pinned by the App's lock, but omitted by the kit: refused.
+      droppedOptionalPeer: refusal(
+        appLockWith(
+          { "dom-kit": "1.0.0", "opt-kit": "1.0.0", "scale-kit": "3.0.0" },
+          [
+            { name: "dom-kit", version: "1.0.0" },
+            { name: "opt-kit", version: "1.0.0" },
+          ]
+        )
+      ),
     }).toStrictEqual({
       chartKit: { "dom-kit": "1.0.0", "scale-kit": "3.0.0" },
-      otherPeer:
-        "chart-kit@2.0.0 in the App's lock depends on other versions than the project installs it with.",
+      checkoutOtherPeer: expectedRefusal,
+      unknownPeer: expectedRefusal,
+      missingRequiredPeer: expectedRefusal,
+      droppedOptionalPeer: expectedRefusal,
     });
   });
 });
@@ -842,6 +898,19 @@ describe("a licence as the notices print it", () => {
         "MIT Apache-2.0",
         "MIT WITH",
         "(MIT) WITH LLVM-exception",
+        "(MIT)AND(Apache-2.0)",
+        "MIT\nOR\nApache-2.0",
+        "MIT\n",
+        "MIT\tOR\tApache-2.0",
+        " MIT",
+        "MIT ",
+        "LicenseRef-",
+        "LicenseRef-Custom+",
+        "DocumentRef-foo",
+        "DocumentRef-foo:LicenseRef-",
+        "DocumentRef-foo:LicenseRef-bar+",
+        "MIT WITH LicenseRef-X",
+        "MIT WITH LLVM-exception+",
         "MIT | injected\n| row |",
         `MIT OR ${"A".repeat(128)}`,
       ]),
@@ -869,6 +938,19 @@ describe("a licence as the notices print it", () => {
         "MIT Apache-2.0": "unknown",
         "MIT WITH": "unknown",
         "(MIT) WITH LLVM-exception": "unknown",
+        "(MIT)AND(Apache-2.0)": "unknown",
+        "MIT\nOR\nApache-2.0": "unknown",
+        "MIT\n": "unknown",
+        "MIT\tOR\tApache-2.0": "unknown",
+        " MIT": "unknown",
+        "MIT ": "unknown",
+        "LicenseRef-": "unknown",
+        "LicenseRef-Custom+": "unknown",
+        "DocumentRef-foo": "unknown",
+        "DocumentRef-foo:LicenseRef-": "unknown",
+        "DocumentRef-foo:LicenseRef-bar+": "unknown",
+        "MIT WITH LicenseRef-X": "unknown",
+        "MIT WITH LLVM-exception+": "unknown",
         "MIT | injected\n| row |": "unknown",
         [`MIT OR ${"A".repeat(128)}`]: "unknown",
       },

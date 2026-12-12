@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { packageProject } from "./package-definition-lib.ts";
+import { PackagingError, packageProject } from "./package-definition-lib.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
@@ -24,8 +24,16 @@ if (args.package === undefined || args.out === undefined) {
   throw new Error("--package <file.json> and --out <dir> are required");
 }
 
+const packageText = readFileSync(path.resolve(args.package), "utf-8");
+let pkg: unknown;
+try {
+  pkg = JSON.parse(packageText);
+} catch {
+  throw new PackagingError("The --package file isn't JSON.");
+}
+
 const written = await packageProject({
-  package: JSON.parse(readFileSync(path.resolve(args.package), "utf-8")),
+  package: pkg,
   out: path.resolve(args.out),
   repo: ROOT,
   commit: execFileSync("git", ["rev-parse", "HEAD"], {

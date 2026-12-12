@@ -351,7 +351,7 @@ const roleIn = async (
 
 /**
  * A live workflow as its draft's object follows it (draft-store.ts
- * `LiveWorkflow`): what moves its draft's generation, and the draft revision its
+ * `Live`): what moves its draft's generation, and the draft revision its
  * live version was published from.
  */
 type DraftFollowed = Pick<

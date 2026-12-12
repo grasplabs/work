@@ -23,9 +23,9 @@
  *   `link:` and would ignore the lockfile).
  * - The App's lock swaps a package the kit installs: one named at a
  *   version the checkout also pins must carry the same integrity, the
- *   same dependencies, and each required peer at a version the checkout
- *   met it with, or packaging is refused (and a lock that names a
- *   package the project pins itself is refused before,
+ *   same dependencies, and the exact peer versions the project installs
+ *   it with, or packaging is refused (and a lock that names a package
+ *   the project pins itself is refused before,
  *   package-definition-lib.ts).
  * - A package is locked by anything but its integrity (a tarball URL, a
  *   git or file resolution): refused, for every package the project
@@ -188,14 +188,17 @@ const sameEdges = (
 /**
  * Adds the App's lock's packages to `meta` and `edges`: its integrity and
  * its dependencies, required peers among them, as the lock resolved them.
- * One the checkout also pins must carry its integrity and its own edges,
- * and each peer among its dependencies at a version the checkout met it
- * with (`peersMet`), since `readCheckout` keeps peers apart.
+ * One the checkout also pins must carry its integrity, its own edges,
+ * every required peer, and each peer at a version the checkout met it
+ * with (`peersMet`), returning each shared package's locked peer edges so
+ * `projectLockfile` can verify they match the exact peers emitted in its
+ * snapshot.
  */
 const addLock = (
   lock: GraspLock,
   { meta, edges, peersMet }: ReturnType<typeof readCheckout>
-): void => {
+): Map<string, ReadonlyMap<string, string>> => {
+  const sharedPeers = new Map<string, ReadonlyMap<string, string>>();
   for (const entry of Object.values(lock.packages)) {
     const key = keyOf(entry.name, entry.version);
     const lockEdges = Object.entries(entry.dependencies);
@@ -208,22 +211,30 @@ const addLock = (
         refuse(`${key} in the App's lock isn't the tarball the kit installs.`);
       }
       const peers = known.peerDependencies ?? {};
+      const peerMeta = known.peerDependenciesMeta ?? {};
       const own = edges.get(key)?.dependencies ?? new Map<string, string>();
       const met = peersMet.get(key);
+      const lockOwn = new Map(
+        lockEdges.filter(([name]) => !Object.hasOwn(peers, name))
+      );
+      const lockPeers = new Map(
+        lockEdges.filter(([name]) => Object.hasOwn(peers, name))
+      );
+      const missingRequiredPeer = Object.keys(peers).some(
+        (name) => peerMeta[name]?.optional !== true && !lockPeers.has(name)
+      );
       const differs =
-        !sameEdges(
-          new Map(lockEdges.filter(([name]) => !Object.hasOwn(peers, name))),
-          own
-        ) ||
-        lockEdges.some(
-          ([name, version]) =>
-            Object.hasOwn(peers, name) && met?.get(name)?.has(version) !== true
+        !sameEdges(lockOwn, own) ||
+        missingRequiredPeer ||
+        [...lockPeers].some(
+          ([name, version]) => met?.get(name)?.has(version) !== true
         );
       if (differs) {
         refuse(
           `${key} in the App's lock depends on other versions than the project installs it with.`
         );
       }
+      sharedPeers.set(key, lockPeers);
       continue;
     }
     meta.set(key, { resolution: { integrity: entry.integrity } });
@@ -232,6 +243,7 @@ const addLock = (
       optionalDependencies: new Map(),
     });
   }
+  return sharedPeers;
 };
 
 /** Whether `version` is within `range`, prereleases included. */
@@ -270,9 +282,10 @@ const registryDependencies = (importer: Importer): [string, string][] =>
 export const projectLockfile = (input: LockfileInput): string => {
   const checkout = readCheckout(input.checkoutLock);
   const { meta, edges, peersMet } = checkout;
-  if (input.appLock !== undefined) {
-    addLock(input.appLock, checkout);
-  }
+  const sharedPeers =
+    input.appLock === undefined
+      ? new Map<string, ReadonlyMap<string, string>>()
+      : addLock(input.appLock, checkout);
   const importers = Object.entries(input.importers);
   // What the App's lock adds to the root: never what meets the kit's peers.
   const lockDirect = new Set(Object.keys(input.appLock?.direct ?? {}));
@@ -389,6 +402,15 @@ export const projectLockfile = (input: LockfileInput): string => {
           }
           peers.push([name, version]);
         }
+      }
+      const lockedPeers = sharedPeers.get(key);
+      if (
+        lockedPeers !== undefined &&
+        !sameEdges(lockedPeers, new Map(peers))
+      ) {
+        refuse(
+          `${key} in the App's lock depends on other versions than the project installs it with.`
+        );
       }
       const dependencies = sortedRecord([...own.dependencies, ...peers]);
       const optionalDependencies = sortedRecord(own.optionalDependencies);

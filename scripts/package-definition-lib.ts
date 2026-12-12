@@ -835,26 +835,42 @@ const planTooling = (project: Plan): void => {
   );
 };
 
-/** An SPDX expression's tokens: brackets, and words between them. */
-const spdxToken = /\s*(?<token>[()]|[^\s()]+)\s*/uy;
+/** An SPDX expression's tokens: brackets, and words between ASCII spaces. */
+const spdxToken = / *(?<token>[()]|[^ ()]+)/uy;
 
-/** A licence: its ID, or "or later" (`+`), or a `LicenseRef-`. */
+/** A licence: a `LicenseRef-` (never with `+`), or a licence ID (optionally `+`). */
 const spdxLicence =
-  /^(?:(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.-]*\+?)$/u;
+  /^(?:(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+|(?!LicenseRef-|DocumentRef-)[A-Za-z0-9][A-Za-z0-9.-]*\+?)$/u;
 
-/** An exception a `WITH` names. */
-const spdxException = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
+/** An exception a `WITH` names (never a `LicenseRef-` or `+`). */
+const spdxException =
+  /^(?!LicenseRef-|DocumentRef-)[A-Za-z0-9][A-Za-z0-9.-]*$/u;
 
 const spdxOperators = new Set(["AND", "OR", "WITH"]);
 
-/** `text`'s tokens (`spdxToken`), or undefined where one can't be read. */
+/**
+ * `text`'s tokens (`spdxToken`), or undefined where one can't be read,
+ * `text` starts or ends with a space, or an operator lacks ASCII spaces
+ * around it.
+ */
 const spdxTokens = (text: string): string[] | undefined => {
+  if (text.length === 0 || text.startsWith(" ") || text.endsWith(" ")) {
+    return undefined;
+  }
   const tokens: string[] = [];
   spdxToken.lastIndex = 0;
   while (spdxToken.lastIndex < text.length) {
-    const token = spdxToken.exec(text)?.groups?.token;
-    if (token === undefined) {
+    const match = spdxToken.exec(text);
+    const token = match?.groups?.token;
+    if (match === null || token === undefined) {
       return undefined;
+    }
+    if (spdxOperators.has(token)) {
+      const start = match.index + match[0].length - token.length;
+      const end = start + token.length;
+      if (text[start - 1] !== " " || text[end] !== " ") {
+        return undefined;
+      }
     }
     tokens.push(token);
   }

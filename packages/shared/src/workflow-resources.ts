@@ -456,7 +456,7 @@ export interface CatalogContractEntry {
   publishedAt: string;
 }
 
-const paramNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+const paramNameSchema = z.string().regex(resourceAliasPattern);
 
 /**
  * New values for a workflow's parameters: the revision they were read at,
