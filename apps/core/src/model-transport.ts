@@ -69,16 +69,16 @@ export interface TransportRoute {
  * - `auth`: the endpoint refused the credentials (401, 403). Nothing was
  *   taken on; asking again the same way fails the same way.
  * - `quota`: the key's account has no credit or quota left (OpenAI's 429
- *   `insufficient_quota`, a 402, Anthropic's billing refusal). Nothing was
- *   taken on; asking again fails the same way until someone pays, so it
- *   is never retried as a rate limit is.
+ *   `insufficient_quota`, a 402, Anthropic's billing refusal). The gateway
+ *   checks the status separately for billing risk. It never retries a
+ *   quota error as a rate limit.
  * - `rate_limited`: the endpoint is taking no more for now (429), with how
  *   long it asks to wait. Nothing was taken on.
- * - `refused`: the endpoint refused this request (another 4xx). Nothing
- *   was taken on.
+ * - `refused`: another client error. The gateway treats 408 and 409 as
+ *   possibly billed even when the response body reports a refusal.
  * - `provider_down`: the endpoint failed (5xx) or didn't answer. The
- *   transport never retries it. Only an explicit overload refusal can
- *   establish that a workflow may send again (models.ts, `RequestFate`).
+ *   transport never retries it. Only Anthropic's explicit 529 overload
+ *   lets a workflow send again (models.ts, `RequestFate`).
  */
 export type TransportFailure =
   | { kind: "auth"; status: number }

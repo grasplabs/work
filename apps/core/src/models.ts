@@ -780,9 +780,9 @@ interface Request extends Route {
 }
 
 /**
- * Whether a provider request sent may have been billed: a refusal before
- * the provider took it on can't have been; a server error, no answer or
- * an answer may have.
+ * A request may have been billed unless the provider refused it.
+ * HTTP 408 and 409 are ambiguous. Among server errors, only Anthropic's
+ * explicit 529 overload counts as a refusal (`requestFateOf`).
  */
 type RequestFate = "refused" | "maybe_billed";
 

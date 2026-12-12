@@ -500,7 +500,7 @@ export const memoryOfTest = (): SealedRunMemory => {
     { lease: string; failure: StepError | undefined }
   >();
   return {
-    modelCalls: {
+    modelSends: {
       count: () => calls.size,
       sent: (key) => calls.get(key),
       keep: (key, lease) => {

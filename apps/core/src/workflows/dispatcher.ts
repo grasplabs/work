@@ -9,7 +9,7 @@ import type { RunPin } from "./engine.ts";
 import { runFixtureWorkflow } from "./fixture-runs.ts";
 import type { HostHooks, RunStep } from "./host.ts";
 import { runResourceWorkflow } from "./resource-runs.ts";
-import type { RunModelCalls } from "./sealed-run.ts";
+import type { RunModelSends } from "./sealed-run.ts";
 
 // What every run executes (run-object.ts): each time the engine activates
 // a run, at its start and on every wake or recovery, the dispatcher loads
@@ -78,7 +78,7 @@ const runStepOf = (env: Env, step: WorkflowStep): RunStep => {
  */
 export interface RunMemory {
   /** The model calls its JSON workflow made (sealed-run.ts). */
-  modelCalls?: RunModelCalls;
+  modelSends?: RunModelSends;
   /** Keeps the task whose step's failure it ends with (run-object.ts). */
   keepFailedTask?: (task: string | null) => void;
   leaseOf: HostHooks["leaseOf"];

@@ -6,7 +6,7 @@ import {
   cancelRepairAfterMs,
   repairResourceTerminations,
 } from "../src/workflows/resource-runs.ts";
-import { modelCallsIn } from "../src/workflows/run-object.ts";
+import { modelSendsIn } from "../src/workflows/run-object.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -90,7 +90,7 @@ describe("an independent workflow's run object", { timeout: 60_000 }, () => {
     await sleeping(run, "hold:task");
 
     const kept = await runInDurableObject(runObject(run), (_object, state) => {
-      const marks = modelCallsIn(state.storage.sql);
+      const marks = modelSendsIn(state.storage.sql);
       marks.keep("greet", "first");
       marks.release("greet", "first");
       marks.keep("greet", "second");
@@ -114,7 +114,7 @@ describe("an independent workflow's run object", { timeout: 60_000 }, () => {
     const afterPurge = await runInDurableObject(
       runObject(run),
       (_object, state) => {
-        const marks = modelCallsIn(state.storage.sql);
+        const marks = modelSendsIn(state.storage.sql);
         marks.keep("greet", "third");
         return marks.count();
       }

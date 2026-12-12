@@ -18,7 +18,7 @@ import { sharesReleased } from "./quotas.ts";
 import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
 import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
 import type { StepError } from "./sealed-isolate.ts";
-import type { RunModelCalls } from "./sealed-run.ts";
+import type { RunModelSends } from "./sealed-run.ts";
 
 /** Whether the run's own table is there: a run removed keeps nothing. */
 const runIsThere = (sql: SqlStorage): boolean =>
@@ -99,10 +99,12 @@ const keptFailureOf = (failure: string): StepError | undefined => {
  * before the request leaves. The same row counts against the run's limit
  * and stops a resend, even when a busy wait changes the engine step key.
  */
-const modelCallsTable = "grasp_model_sends";
+const modelSendsTable = "grasp_model_sends";
 
-export const modelCallsIn = (sql: SqlStorage): RunModelCalls => {
-  const present = (table = modelCallsTable) =>
+export const modelSendsIn = (sql: SqlStorage): RunModelSends => {
+  // The format is fixed for the activation. Check it on first use only.
+  let oldFormat: boolean | undefined;
+  const present = (table = modelSendsTable) =>
     sql
       .exec(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
@@ -114,20 +116,22 @@ export const modelCallsIn = (sql: SqlStorage): RunModelCalls => {
       present()
         ? sql
             .exec<{ made: number }>(
-              `SELECT count(*) AS made FROM ${modelCallsTable}`
+              `SELECT count(*) AS made FROM ${modelSendsTable}`
             )
             .one().made
         : 0,
     sent: (key) => {
-      // Older runs counted attempts separately. Their request history
-      // cannot prove that another send is safe.
-      if (present("grasp_action_model_calls")) {
+      // Runs with the old attempt counter cannot prove which steps sent.
+      // Remove this guard with the release that bumps the Workerflow
+      // journal after this format ships and retires all earlier runs.
+      oldFormat ??= present("grasp_action_model_calls");
+      if (oldFormat) {
         throw workflowResourceErrors.create("workflow.run_format_unsupported");
       }
       const [row] = present()
         ? sql
             .exec<{ failure: string | null }>(
-              `SELECT failure FROM ${modelCallsTable} WHERE key = ?`,
+              `SELECT failure FROM ${modelSendsTable} WHERE key = ?`,
               key
             )
             .toArray()
@@ -144,10 +148,10 @@ export const modelCallsIn = (sql: SqlStorage): RunModelCalls => {
         return;
       }
       sql.exec(
-        `CREATE TABLE IF NOT EXISTS ${modelCallsTable} (key TEXT PRIMARY KEY, lease TEXT NOT NULL, failure TEXT)`
+        `CREATE TABLE IF NOT EXISTS ${modelSendsTable} (key TEXT PRIMARY KEY, lease TEXT NOT NULL, failure TEXT)`
       );
       sql.exec(
-        `INSERT INTO ${modelCallsTable} (key, lease) VALUES (?, ?)`,
+        `INSERT INTO ${modelSendsTable} (key, lease) VALUES (?, ?)`,
         key,
         lease
       );
@@ -155,7 +159,7 @@ export const modelCallsIn = (sql: SqlStorage): RunModelCalls => {
     keepFailure: (key, lease, error) => {
       if (present()) {
         sql.exec(
-          `UPDATE ${modelCallsTable} SET failure = ? WHERE key = ? AND lease = ?`,
+          `UPDATE ${modelSendsTable} SET failure = ? WHERE key = ? AND lease = ?`,
           JSON.stringify(error),
           key,
           lease
@@ -165,7 +169,7 @@ export const modelCallsIn = (sql: SqlStorage): RunModelCalls => {
     release: (key, lease) => {
       if (present()) {
         sql.exec(
-          `DELETE FROM ${modelCallsTable} WHERE key = ? AND lease = ?`,
+          `DELETE FROM ${modelSendsTable} WHERE key = ? AND lease = ?`,
           key,
           lease
         );
@@ -317,7 +321,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           event,
           step,
           {
-            modelCalls: modelCallsIn(this.ctx.storage.sql),
+            modelSends: modelSendsIn(this.ctx.storage.sql),
             keepFailedTask: (task) => {
               keepFailedTaskIn(this.ctx.storage.sql, task);
             },

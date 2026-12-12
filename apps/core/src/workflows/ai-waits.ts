@@ -22,12 +22,10 @@ import { workflowAiWaits, workflowResourceRuns } from "../db/core/schema.ts";
 import { oweWake, sendWake } from "./wakes.ts";
 import type { Wake } from "./wakes.ts";
 
-// Workflow runs held because a model call of a step failed on the
-// organization's own key for what its provider showed, by the HTTP class
-// seen (`ProviderTrouble`): it refused the key, it isn't answering (an
-// outage, most often), or it is limiting requests. A step bound to its
-// model never falls back to another, so rather than fail, the run waits
-// (host.ts, `keyRound`), and its step runs again once calls work.
+// A step using the organization's key waits when the provider refuses
+// that key, enforces a rate or spending limit, or reports an explicit
+// overload (Anthropic 529). It stays on its bound model (host.ts,
+// `keyRound`). A plain outage or lost reply fails the step.
 //
 // - What the run shows: a row per held step, from its first failed call
 //   until it runs again: the provider, what it showed last, and since
@@ -39,11 +37,9 @@ import type { Wake } from "./wakes.ts";
 //   is found by the run's timed tries, a minute first, doubling up to 15
 //   minutes. A wake only makes the step try again: the provider's answer
 //   decides.
-// - Billing holds per request: one the provider didn't answer may have
-//   been billed, and is never sent again within its attempt; the run's next try, after a wait, is a request of its own. An
-//   independent run's call is tried once, so it waits only when the
-//   gateway saw that its call provably billed nothing (models.ts,
-//   `provablyUnbilled`); any other failure fails it (sealed-run.ts, `#sent`).
+// - A wait permits another send only when every request was provably
+//   unbilled (models.ts, `provablyUnbilled`). Otherwise the send stays
+//   recorded across attempts and replays (sealed-run.ts, `#sent`).
 // - A forged or stray wake of its type costs the run one try.
 // - A row of a run that ended (cancelled, or failed past its hold) is
 //   never shown, and is pruned with the next wake, or else with its run's

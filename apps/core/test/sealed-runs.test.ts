@@ -27,7 +27,7 @@ import { runObjectOf } from "../src/workflows/engine.ts";
 import { cpuLimitKill } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { sealedActivation } from "../src/workflows/resource-runs.ts";
-import { modelCallsIn } from "../src/workflows/run-object.ts";
+import { modelSendsIn } from "../src/workflows/run-object.ts";
 import {
   sealedRunFrom,
   sealedRunModules,
@@ -256,7 +256,7 @@ const activated = async (
         engine.step,
         {
           leaseOf: engine.leaseOf,
-          modelCalls: modelCallsIn(state.storage.sql),
+          modelSends: modelSendsIn(state.storage.sql),
         },
         { ...activation, run },
         () => modulesOfTest(run, source)
@@ -605,7 +605,7 @@ describe("a sealed build's run on the run host", () => {
     await runInDurableObject(
       runObjectOf(env, runId),
       async (_object, state) => {
-        const memory = { modelCalls: modelCallsIn(state.storage.sql) };
+        const memory = { modelSends: modelSendsIn(state.storage.sql) };
         const { step, leaseOf } = newerEngine();
         // The engine withdraws the lease while the host checks authority.
         const prepare = serving.DB.prepare.bind(serving.DB);
@@ -629,7 +629,7 @@ describe("a sealed build's run on the run host", () => {
           });
           expect(first).toStrictEqual(failedWith("execution.stale_attempt"));
           expect(provider.requests).toHaveLength(0);
-          expect(memory.modelCalls.count()).toBe(0);
+          expect(memory.modelSends.count()).toBe(0);
         } finally {
           read.mockRestore();
         }
@@ -642,7 +642,7 @@ describe("a sealed build's run on the run host", () => {
           tampered: [],
         });
         expect(provider.requests).toHaveLength(1);
-        expect(memory.modelCalls.count()).toBe(1);
+        expect(memory.modelSends.count()).toBe(1);
       }
     );
   });
@@ -1124,7 +1124,7 @@ describe("a sealed run's activations", () => {
       async (_object, state) =>
         await ranAs(runId, source, {
           engine: retryingEngine(),
-          memory: { modelCalls: modelCallsIn(state.storage.sql) },
+          memory: { modelSends: modelSendsIn(state.storage.sql) },
           admitAttempt: () => async () => {
             admissions += 1;
             if (admissions === 1) {

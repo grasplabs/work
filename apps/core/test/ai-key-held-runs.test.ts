@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeAiWaits } from "../src/workflows/ai-waits.ts";
-import { modelCallsIn } from "../src/workflows/run-object.ts";
+import { modelSendsIn } from "../src/workflows/run-object.ts";
 import { mockIdp } from "./idp.ts";
 import {
   askedModel,
@@ -290,18 +290,18 @@ describe(
             const { builder, id } = await heldWorkflow(provider, "refused");
             const runId = await startedBy(builder, id);
             const run = await endedRun(builder, id, runId);
-            const modelCalls = await runInDurableObject(
+            const modelSends = await runInDurableObject(
               runObject(runId),
-              (_object, state) => modelCallsIn(state.storage.sql).count()
+              (_object, state) => modelSendsIn(state.storage.sql).count()
             );
-            return { status: run.status, asked: provider.asked, modelCalls };
+            return { status: run.status, asked: provider.asked, modelSends };
           })
       );
 
       expect(result).toStrictEqual({
         status: "completed",
         asked: 6,
-        modelCalls: 1,
+        modelSends: 1,
       });
     });
 

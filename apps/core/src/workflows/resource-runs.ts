@@ -102,7 +102,7 @@ import {
   sealedRunStart,
 } from "./sealed-run.ts";
 import type {
-  RunModelCalls,
+  RunModelSends,
   HostedResourceRun,
   HostedSealedRun,
   SealedRunKind,
@@ -829,8 +829,8 @@ const settledRun = async (
 export interface ResourceRunMemory {
   /** The engine's lease of a step's attempt, while it holds. */
   leaseOf: (key: string, attempt: number) => AttemptLease | undefined;
-  /** The model calls it made (`RunModelCalls`). */
-  modelCalls?: RunModelCalls;
+  /** The model calls it made (`RunModelSends`). */
+  modelSends?: RunModelSends;
   /**
    * Keeps the task whose step's failure the run ends with, as the run's
    * host names it (`SealedRunKind.endingTask`), before it ends.
@@ -921,7 +921,7 @@ const loadedRun = async (
   if (contract === undefined) {
     throw workflowResourceErrors.create("workflow.version_not_found");
   }
-  const modelCalls = modelCallLimitOf(env);
+  const maxModelCalls = modelCallLimitOf(env);
   const calling = await callingRunOf(env, pin.workflow, runId);
   if (calling === undefined) {
     throw new Error(`Run ${runId} has ended`);
@@ -941,7 +941,7 @@ const loadedRun = async (
       lineageStartedAt,
       build,
       calling,
-      maxModelCalls: modelCalls,
+      maxModelCalls,
     },
     output: JSON.stringify(contract.returns),
   };
@@ -1090,8 +1090,8 @@ export const sealedActivation = async (
   modules: () => Record<string, string>
 ): Promise<unknown> => {
   const { runId } = run;
-  const { modelCalls } = memory;
-  if (modelCalls === undefined) {
+  const { modelSends } = memory;
+  if (modelSends === undefined) {
     throw new Error(`Run ${runId} has no object to keep its calls with`);
   }
   const calls: AttemptCall[] = [];
@@ -1101,7 +1101,7 @@ export const sealedActivation = async (
     env,
     engineStep,
     (controls) => {
-      kind = sealedRun(env, run, { modelCalls })(controls);
+      kind = sealedRun(env, run, { modelSends })(controls);
       return kind;
     },
     {

@@ -29,7 +29,7 @@ import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
-import { modelCallsIn } from "../src/workflows/run-object.ts";
+import { modelSendsIn } from "../src/workflows/run-object.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -120,7 +120,7 @@ const providerWaitOf = async (by: Identity, id: string, runId: string) =>
 
 const modelCallCount = async (runId: string) =>
   await runInDurableObject(runObject(runId), (_object, state) =>
-    modelCallsIn(state.storage.sql).count()
+    modelSendsIn(state.storage.sql).count()
   );
 
 describe("model calls", () => {

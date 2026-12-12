@@ -214,16 +214,16 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   its fixture's principal, whose role nothing changes.
 // - An effect repeated. A model's and an action's
 //   call goes out at most once per step, whatever its attempts
-//   (`RunModelCalls`, marked sent just before it leaves, after every check of
+//   (`RunModelSends`, marked sent just before it leaves, after every check of
 //   its own, in the run's object, whose output gate holds the call until
-//   the mark is durable (run-object.ts, `modelCallsIn`), so no later
+//   the mark is durable (run-object.ts, `modelSendsIn`), so no later
 //   activation, an evicted one's successor included, sends it again; a
 //   later attempt fails as the one that sent it did, and one that
 //   provably billed nothing may be sent again); a connector's is keyed in
 //   connect under its step's key.
 // - A run past what it may spend. Its model calls, its actions' included,
 //   are held to its ceiling (`maxModelCalls`) as they go out, counted in
-//   the run's object across activations (run-object.ts, `modelCallsIn`),
+//   the run's object across activations (run-object.ts, `modelSendsIn`),
 //   so a replay spends nothing its earlier activations spent; each call is
 //   one of its lineage's host calls; its attempts are admitted as its
 //   activation says (resource-runs.ts, `sealedActivation`): an independent
@@ -484,7 +484,7 @@ export interface HostedResourceRun {
  * One send per logical step, owned by the attempt that sent it. Only
  * that attempt may record its failure or return an unbilled request.
  */
-export interface RunModelCalls {
+export interface RunModelSends {
   count: () => number;
   sent: (key: string) => { failure: StepError | undefined } | undefined;
   keep: (key: string, lease: string) => void;
@@ -567,7 +567,7 @@ export interface HostedSealedRun extends HostedRun {
 /** What a sealed run keeps across its activations. */
 export interface SealedRunMemory {
   /** The model calls it made. */
-  modelCalls: RunModelCalls;
+  modelSends: RunModelSends;
 }
 
 /** A `grasp.decision` call task. */
@@ -2726,7 +2726,7 @@ class SealedRun implements SealedRunKind {
    * later attempt of its step fails with it.
    */
   attemptFailed(attempt: StepAttempt, error: StepError): void {
-    this.#memory.modelCalls.keepFailure(
+    this.#memory.modelSends.keepFailure(
       stepIdempotencyKey(this.run.runId, attempt.step),
       attempt.leaseId,
       error
@@ -2737,7 +2737,7 @@ class SealedRun implements SealedRunKind {
   #requireModelSend(attempt: StepAttempt, key: string): void {
     let sent;
     try {
-      sent = this.#memory.modelCalls.sent(key);
+      sent = this.#memory.modelSends.sent(key);
     } catch (error) {
       if (
         isExpectedError(error) &&
@@ -2753,7 +2753,7 @@ class SealedRun implements SealedRunKind {
       throw error;
     }
     const { maxModelCalls } = this.run;
-    if (this.#memory.modelCalls.count() >= maxModelCalls) {
+    if (this.#memory.modelSends.count() >= maxModelCalls) {
       throw workflowResourceErrors.create("workflow.model_call_limit", {
         limit: maxModelCalls,
       });
@@ -2961,7 +2961,7 @@ class SealedRun implements SealedRunKind {
               ...effect,
               sending: () => {
                 this.#requireModelSend(attempt, effect.key);
-                this.#memory.modelCalls.keep(effect.key, attempt.leaseId);
+                this.#memory.modelSends.keep(effect.key, attempt.leaseId);
               },
             }
           );
@@ -2969,7 +2969,7 @@ class SealedRun implements SealedRunKind {
           // Provably billed nothing: the step waits for its provider.
           attempt.aiTrouble = unbilledAiWaitOf(error);
           if (attempt.aiTrouble !== undefined) {
-            this.#memory.modelCalls.release(effect.key, attempt.leaseId);
+            this.#memory.modelSends.release(effect.key, attempt.leaseId);
           }
           throw error;
         }
@@ -3042,7 +3042,7 @@ class SealedRun implements SealedRunKind {
       return await makeCall(this.#env, calling, task.id, built, effect);
     }
     // Tried once as a real call is: `fixtureCall` marks it as it goes out
-    // (`RunModelCalls`), so no later attempt of its step sends it again.
+    // (`RunModelSends`), so no later attempt of its step sends it again.
     return await fixtureCall(
       this.#env,
       fixtureRunOf(this.run),
