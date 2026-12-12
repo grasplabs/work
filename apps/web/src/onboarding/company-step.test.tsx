@@ -217,6 +217,12 @@ const after = async (ms: number): Promise<void> => {
   });
 };
 
+/** The step's way on, as its button reads, if it shows one. */
+const ways = () =>
+  [...document.querySelectorAll("button")]
+    .map((each) => each.textContent?.trim())
+    .filter((words) => words === "Continue" || words === "Skip for now");
+
 /** Chooses a staff list of two people in one team, as a person does. */
 const chooseList = async (): Promise<void> => {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -266,6 +272,27 @@ describe("the staff step's voice", () => {
       said,
       onward: step.onward(),
     }).toStrictEqual({ kept: [2], said: [gotIt], onward: 1 });
+  });
+
+  it("brings its way on back when going on from it didn't leave, as on a last screen whose finish wasn't kept, and stays silent", async () => {
+    const step = await shown(data);
+    await after(50);
+    await chooseList();
+    await after(10_000);
+    const back = ways();
+    await act(async () => {
+      [...document.querySelectorAll("button")]
+        .find((each) => each.textContent?.trim() === "Continue")
+        ?.click();
+      await Promise.resolve();
+    });
+    await after(10_000);
+
+    expect({ back, said, onward: step.onward() }).toStrictEqual({
+      back: ["Continue"],
+      said: [gotIt],
+      onward: 2,
+    });
   });
 
   it("says the step's own line once as it arrives, the page read again neither starting its wait over nor saying it twice", async () => {

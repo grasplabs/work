@@ -36,13 +36,13 @@ import { loadCoreStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import type { Session } from "../core.ts";
 import { PageError } from "../frame/page-states.tsx";
-import { TopError } from "../frame/top-error.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { poses } from "../onboarding/field/poses.ts";
-import { finishKept, pastLastScreen, waitsForGo } from "../onboarding/go.ts";
+import { finishKept, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
+import { NotKept, useFinish } from "../onboarding/last-screen.tsx";
 import { todayInUtc } from "../onboarding/send-plan.ts";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
 import {
@@ -251,33 +251,31 @@ const Setup = () => {
       finishedNow,
       asked: asked !== undefined,
     });
-  // The last screen's finish, where core didn't keep it: they stay to try again.
-  const [finishFailed, setFinishFailed] = useState(false);
-  // The screen after this one; past the last, every screen is finished
-  // and the admin is in the platform, or waits for Grasp's go, as core
-  // says now (`pastLastScreen`).
-  const onward = async (): Promise<void> => {
-    const next = path[index + 1];
-    if (next !== undefined) {
-      await turnTo(next);
-      return;
-    }
-    setFinishFailed(false);
-    const past = await pastLastScreen(core, {
-      onGo,
-      staff: identity.staff,
-      screens: path,
-    });
-    if (past === "not_kept") {
-      setFinishFailed(true);
-      return;
-    }
-    if (past === "wait") {
+  // Past the last screen, every screen is finished and the admin is in
+  // the platform, or waits for Grasp's go, as core says now; one finish
+  // at a time, and where core didn't keep it they stay to try again.
+  const last = useFinish({
+    core,
+    onGo,
+    staff: identity.staff,
+    screens: path,
+    step,
+    wait: async () => {
       setFinishedNow(true);
       await navigate({ to: "/setup", replace: true });
+    },
+    goIn: async () => {
+      await navigate({ to: "/" });
+    },
+  });
+  // The screen after this one, or past the last.
+  const onward = async (): Promise<void> => {
+    const next = path[index + 1];
+    if (next === undefined) {
+      await last.finish();
       return;
     }
-    await navigate({ to: "/" });
+    await turnTo(next);
   };
 
   if (data === null) {
@@ -310,20 +308,8 @@ const Setup = () => {
       language={step !== "welcome"}
       pose={poses[step]}
     >
+      <NotKept last={last} />
       {/* The next step's lines fetched ahead, this one's remembered for the next time through, and Stephen answering what was done. */}
-      <TopError
-        action={{
-          label: t`Try again`,
-          run: onward,
-        }}
-        onClose={() => {
-          setFinishFailed(false);
-        }}
-      >
-        {finishFailed
-          ? t`I couldn’t save that you’ve finished. Try again in a moment.`
-          : null}
-      </TopError>
       <StepVoice
         key={step}
         next={path[index + 1]}

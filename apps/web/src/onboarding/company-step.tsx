@@ -750,6 +750,8 @@ export const CompanyStep = (props: StepProps) => {
   const [kept, setKept] = useState<Kept | null>(null);
   // A list being kept, or kept: from the moment it is read; over only if core refused it.
   const [keeping, setKeeping] = useState(false);
+  // Kept, and the step didn't move on: going on from the last screen didn't go through.
+  const [stayed, setStayed] = useState(false);
   const { roster } = props.data.view;
   const { directory, suites } = props.data;
   const accounts = devAccounts() ?? props.data.directoryAccounts ?? [];
@@ -788,6 +790,9 @@ export const CompanyStep = (props: StepProps) => {
     await refresh();
     await say(gotIt);
     await props.onward();
+    // Still here: the last screen, whose finish didn't go through. The way
+    // on comes back, to try again; the list stays kept, and he silent.
+    setStayed(true);
     return true;
   };
   // A staff list, read here and kept in core; a refusal says why across the top.
@@ -876,8 +881,11 @@ export const CompanyStep = (props: StepProps) => {
       body={body}
       end={
         // While the list comes in, nothing to press: the step moves on as Stephen finishes.
-        kept === null ? (
-          <CompanyWay known={roster !== null} onward={props.onward} />
+        kept === null || stayed ? (
+          <CompanyWay
+            known={roster !== null || kept !== null}
+            onward={props.onward}
+          />
         ) : null
       }
       // Back from a sign-in, or a list on its way in: he says he has it or what went wrong, not what

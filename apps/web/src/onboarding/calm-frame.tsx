@@ -509,8 +509,8 @@ export const CalmFrame = ({
   language?: boolean;
   /**
    * Under a screen of a step's own over the whole window (the story at the
-   * end), whose bar has the tools: this bar can't be reached then, so it
-   * isn't offered at all.
+   * end), whose bar has the tools and says what went wrong: this bar
+   * can't be reached then, so it isn't offered at all, nor its errors.
    */
   covered?: boolean;
   /** Where Stephen's light rests on this screen and how it moves there. */
@@ -526,8 +526,9 @@ export const CalmFrame = ({
       <BackWay.Provider value={ways?.onBack}>
         <div {...stylex.props(styles.window)}>
           <StephenField pose={pose}>
-            {/* Every error is said here, at the very top, above the bar: it never covers the page. */}
-            <TopErrorBar />
+            {/* Every error is said here, at the very top, above the bar: it never covers the page.
+                Covered, the screen over it says them in its own. */}
+            {covered ? null : <TopErrorBar />}
             <header inert={covered} {...stylex.props(styles.bar)}>
               <span {...stylex.props(styles.mark)}>
                 <Icon icon={GraspLogo} label="Grasp" />

@@ -1,0 +1,340 @@
+// @vitest-environment happy-dom
+import type { OnboardingView } from "@grasp-os/shared/onboarding";
+import { noChoices } from "@grasp-os/shared/onboarding-choices";
+import { noContext } from "@grasp-os/shared/onboarding-context";
+import type { SetupStepId } from "@grasp-os/shared/onboarding-flow";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import { tabOn } from "../test-core.ts";
+import { useCore } from "../use-core.ts";
+import { setVoiceOn } from "../voice/voice.ts";
+import { CalmFrame } from "./calm-frame.tsx";
+import { NotKept, useFinish } from "./last-screen.tsx";
+import { PlanStory } from "./plan-story.tsx";
+import type { SetupData } from "./step-parts.ts";
+
+// Going on past the setup's last screen where the company's Grasp opens
+// only on Grasp's go (last-screen.tsx), as the setup wires it
+// (routes/setup.tsx): one finish at a time; where core didn't keep it,
+// the admin stays, told so with Try again, which finishes again, until
+// they move to another screen; and on the plan's story, which covers the
+// frame, that is said over the story, whose ways come back.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// happy-dom loads no fonts; the story waits on the page's being ready.
+Object.defineProperty(document, "fonts", {
+  configurable: true,
+  value: { ready: Promise.resolve() },
+});
+
+const notKept = "I couldn’t save that you’ve finished. Try again in a moment.";
+
+/** The screens of a flow ending on the plan's story. */
+const path: SetupStepId[] = ["welcome", "about"];
+
+const view: OnboardingView = {
+  roster: null,
+  plan: null,
+  progress: null,
+  agreed: true,
+  paused: false,
+  kickoff: null,
+  teamsInBrain: null,
+  sponsor: null,
+  context: noContext,
+  waiting: 0,
+  mailSends: true,
+  mailDomain: "mail.example.test",
+  mailHeld: null,
+};
+
+const data: SetupData = {
+  admin: "Ada",
+  company: "Acme",
+  view,
+  links: [],
+  documents: [],
+  directory: null,
+  suites: [],
+  places: null,
+  sendingDomain: "mail.example.test",
+  onGo: true,
+  review: { differences: [], mapped: 0 },
+  choices: noChoices,
+  signIn: ["microsoft"],
+  ai: null,
+  identity: {
+    userId: "ada",
+    email: "ada@acme.test",
+    name: "Ada",
+    role: "admin",
+    teams: [],
+    staff: false,
+    expiresAt: "2026-11-24T00:00:00Z",
+  },
+};
+
+let root: Root | undefined;
+
+/** Lets every pending promise and render settle. */
+const settled = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
+/** The setup at `/setup?step=…`: the step's way on is the finish, as on the last screen. */
+const Setup = () => {
+  const { step = "welcome" } = useSearch({ strict: false });
+  const navigate = useNavigate();
+  const shownStep = step === "about" ? "about" : "welcome";
+  const last = useFinish({
+    core: useCore(),
+    onGo: true,
+    staff: false,
+    screens: path,
+    step: shownStep,
+    wait: async () => {
+      await navigate({ to: "/waiting" });
+    },
+    goIn: async () => {
+      await navigate({ to: "/" });
+    },
+  });
+  return (
+    // The setup's frame, which the plan's story covers.
+    <CalmFrame covered={shownStep === "about"} userId="ada">
+      <NotKept last={last} />
+      {shownStep === "about" ? (
+        <PlanStory data={data} onward={last.finish} path={path} />
+      ) : (
+        <button
+          onClick={() => {
+            void last.finish();
+          }}
+          type="button"
+        >
+          Finish
+        </button>
+      )}
+    </CalmFrame>
+  );
+};
+
+/**
+ * The setup at `at`, its core keeping each finish as `keeps` answers it
+ * (a failure, or a promise the test settles), and saying the go wasn't
+ * given: how often it was asked to keep one, and where the page is.
+ */
+const opened = async (at: string, keeps: (() => Promise<void>)[]) => {
+  const asked = { finishes: 0 };
+  const core = tabOn({
+    onboarding: {
+      finishSteps: async (screens: SetupStepId[]) => {
+        const answer = keeps[asked.finishes];
+        asked.finishes += 1;
+        await answer?.();
+        return { done: screens };
+      },
+      behind: async () => await Promise.resolve(false),
+    },
+  });
+  const top = createRootRoute({ component: Outlet });
+  // The platform's frame, by its id, whose code the story loads ahead.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    component: Outlet,
+  });
+  const router = createRouter({
+    routeTree: top.addChildren([
+      createRoute({
+        getParentRoute: () => top,
+        path: "/setup",
+        validateSearch: (search: Record<string, unknown>) => ({
+          step: typeof search.step === "string" ? search.step : undefined,
+        }),
+        component: Setup,
+      }),
+      createRoute({
+        getParentRoute: () => top,
+        path: "/waiting",
+        component: () => <p>Waiting</p>,
+      }),
+      shell.addChildren([
+        createRoute({
+          getParentRoute: () => shell,
+          path: "/",
+          component: () => <p>The platform</p>,
+        }),
+      ]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [at] }),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  await settled();
+  return {
+    asked,
+    at: () => router.state.location.pathname,
+    moveTo: async (step: "about" | "welcome") => {
+      await act(async () => {
+        await router.navigate({ to: "/setup", search: { step } });
+      });
+      await settled();
+    },
+  };
+};
+
+/** The button named `name` within `inside`. */
+const button = (name: string, inside: ParentNode = document) =>
+  [...inside.querySelectorAll("button")].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
+  );
+
+const press = async (name: string, inside: ParentNode = document) => {
+  await act(async () => {
+    button(name, inside)?.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** The error bar's words, wherever one shows them. */
+const saysNotKept = (inside: ParentNode = document) =>
+  [...inside.querySelectorAll('[data-slot="top-error"]')].some(
+    (bar) => !bar.hasAttribute("inert") && bar.textContent?.includes(notKept)
+  );
+
+/** The plan's story's stage, over the frame. */
+const stage = (): ParentNode =>
+  document.querySelector('section[data-mode="dark"]') ?? document;
+
+const outOfReach = async (): Promise<never> =>
+  await Promise.reject(new Error("The onboarding is out of reach."));
+
+describe("the setup's last screen where Grasp opens on its go", () => {
+  beforeEach(() => {
+    setVoiceOn(false);
+  });
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("finishes once however often it is pressed while a finish is on its way", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const page = await opened("/setup?step=welcome", [
+      async () => {
+        await answer.promise;
+      },
+    ]);
+    await press("Finish");
+    await press("Finish");
+    await press("Finish");
+    const meanwhile = page.asked.finishes;
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ meanwhile, at: page.at() }).toStrictEqual({
+      meanwhile: 1,
+      at: "/waiting",
+    });
+  });
+
+  it("says a finish core didn't keep, finishes again on Try again, and leaves the words behind on another screen", async () => {
+    const page = await opened("/setup?step=welcome", [outOfReach, outOfReach]);
+    await press("Finish");
+    const failed = { said: saysNotKept(), at: page.at() };
+    await press("Try again");
+    const again = {
+      said: saysNotKept(),
+      finishes: page.asked.finishes,
+      at: page.at(),
+    };
+    await page.moveTo("about");
+    const elsewhere = saysNotKept();
+    await page.moveTo("welcome");
+
+    expect({
+      failed,
+      again,
+      elsewhere,
+      back: saysNotKept(),
+    }).toStrictEqual({
+      failed: { said: true, at: "/setup" },
+      // Tried again, a finish again, failed again: still here, told so.
+      again: { said: true, finishes: 2, at: "/setup" },
+      elsewhere: false,
+      back: false,
+    });
+  });
+
+  it("says a finish core didn't keep over the plan's story, whose ways come back, and goes on once Try again finishes", async () => {
+    const page = await opened("/setup?step=about", [outOfReach, outOfReach]);
+    await press("Skip", stage());
+    await press("Continue", stage());
+    const failed = {
+      said: saysNotKept(stage()),
+      // Over the story alone: the frame under it says nothing, nor offers its Try again.
+      times: [...document.querySelectorAll('[data-slot="top-error"]')].filter(
+        (bar) => bar.textContent?.includes(notKept)
+      ).length,
+      ways: stage().querySelector("footer")?.hasAttribute("inert"),
+      at: page.at(),
+    };
+    // Its own way on works again: a press finishes again, which fails again.
+    await press("Continue", stage());
+    const pressedAgain = page.asked.finishes;
+    await press("Try again", stage());
+
+    expect({
+      failed,
+      pressedAgain,
+      finishes: page.asked.finishes,
+      at: page.at(),
+    }).toStrictEqual({
+      failed: { said: true, times: 1, ways: false, at: "/setup" },
+      pressedAgain: 2,
+      finishes: 3,
+      at: "/waiting",
+    });
+  });
+});

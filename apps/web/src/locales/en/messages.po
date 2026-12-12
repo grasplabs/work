@@ -9326,7 +9326,7 @@ msgstr "I could not read who works where from {signIn}. Connect it again with an
 msgid "I couldn’t read this one"
 msgstr "I couldn’t read this one"
 
-#: src/routes/setup.tsx
+#: src/onboarding/last-screen.tsx
 msgid "I couldn’t save that you’ve finished. Try again in a moment."
 msgstr "I couldn’t save that you’ve finished. Try again in a moment."
 
@@ -21019,7 +21019,7 @@ msgstr "Try"
 #: src/interview/route.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/document-shelf.tsx
-#: src/routes/setup.tsx
+#: src/onboarding/last-screen.tsx
 #: src/settings/sign-in-settings.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-triggers.tsx
