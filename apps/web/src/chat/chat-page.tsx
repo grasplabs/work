@@ -1,5 +1,8 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { InlineEdit } from "@grasp-os/ui/components/inline-edit";
+import { useSidebar } from "@grasp-os/ui/components/sidebar";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,7 +12,6 @@ import {
   NotFound,
   PageNotLoaded,
 } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
 import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
@@ -20,11 +22,11 @@ import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
 import { reading } from "./reading.stylex.ts";
 
-// A chat as its own page (routes/_shell.chats.$chatId.tsx), as #2503 has
-// it: its title in the page's bar, renamed where it stands or from the
-// chat's menu beside it, the conversation in one reading column down the
-// card, and the box to ask in at its foot. The chat is the address's,
-// which the page makes the person's open chat (active-chat.ts), so it is
+// A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
+// a borderless top row, renamed where it stands or from the chat's menu
+// beside it, the conversation in one reading column down the card, and
+// the box to ask in at its foot. The chat is the address's, which the
+// page makes the person's open chat (active-chat.ts), so it is Grasp's
 // Grasp's one chat of the frame (global-chat.tsx): the dock on another
 // page, opened there, goes on with it, from the same watch. Only that
 // chat shows here, and only it is asked in: whatever selected another one
@@ -33,12 +35,48 @@ import { reading } from "./reading.stylex.ts";
 // chat core no longer has is not found, and not selected again.
 
 const styles = stylex.create({
-  // The page down the card: the column takes what the bar leaves.
+  // The page down the card: borderless header row over the reading column.
   page: {
     display: "flex",
     flexDirection: "column",
     height: "100%",
     minHeight: 0,
+  },
+  header: {
+    boxSizing: "border-box",
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["3"],
+    height: size.appShellBar,
+    paddingInline: size.appShellPageInline,
+  },
+  headerWithTrigger: {
+    paddingInlineStart: `calc(${size.appShellPageInline} + ${size.sidebarIconButton} + ${space["2"]})`,
+  },
+  title: {
+    display: "flex",
+    alignItems: "center",
+    flexGrow: 1,
+    minWidth: 0,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  titleText: {
+    display: "block",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  actions: {
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space["2"],
   },
   // One reading column in the middle: the thread over the box.
   column: {
@@ -96,7 +134,14 @@ export const ChatPage = ({
   const listed = useChatList().chats.find(({ id }) => id === chatId);
   // Renamed since, or named by its agent once a turn ended: the newer name.
   const name = summary?.title ?? title ?? listed?.title ?? words.title;
-  const rename = useRenameChat(chatId, retitle);
+  const { state, isMobile } = useSidebar();
+  const away = isMobile || state === "collapsed";
+  const uiWords = useI18n();
+  const {
+    onRename: handleRename,
+    errorText,
+    maxLength,
+  } = useRenameChat(chatId, retitle);
   // The rename where the name stands, opened by its own keys or the menu's Rename.
   const [renaming, setRenaming] = useState(false);
   if (gone === true) {
@@ -104,9 +149,25 @@ export const ChatPage = ({
   }
   return (
     <div ref={page} {...stylex.props(styles.page)}>
-      <SiteHeader
-        actions={
-          summary === undefined ? undefined : (
+      <header
+        {...stylex.props(styles.header, away && styles.headerWithTrigger)}
+      >
+        <div {...stylex.props(styles.title)}>
+          <InlineEdit
+            aria-label={uiWords.appShell.rename}
+            editing={renaming}
+            errorText={errorText}
+            maxLength={maxLength}
+            onEditingChange={setRenaming}
+            onSubmit={handleRename}
+            value={name}
+            variant="popup"
+          >
+            <span {...stylex.props(styles.titleText)}>{name}</span>
+          </InlineEdit>
+        </div>
+        {summary === undefined ? null : (
+          <div {...stylex.props(styles.actions)}>
             <ChatMoreMenu
               chat={summary}
               key={summary.id}
@@ -115,19 +176,9 @@ export const ChatPage = ({
               }}
               sourceNames={sourceNames}
             />
-          )
-        }
-        crumbs={[
-          {
-            label: name,
-            onRename: rename.onRename,
-            renameMaxLength: rename.maxLength,
-            renameErrorText: rename.errorText,
-            renaming,
-            onRenamingChange: setRenaming,
-          },
-        ]}
-      />
+          </div>
+        )}
+      </header>
       <section aria-label={name} {...stylex.props(styles.column)}>
         {ours ? (
           <>

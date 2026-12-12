@@ -1,3 +1,4 @@
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { RunFilterStatus } from "@grasp-os/shared/run-filter";
 import { runActivityDefaultDays } from "@grasp-os/shared/workflows";
@@ -7,7 +8,6 @@ import type {
   RunFilter,
   RunsPage,
 } from "@grasp-os/shared/workflows";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
@@ -29,7 +29,7 @@ import type { ScopeTab } from "../brain/scope-tabs.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatNumber } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
+import { CalmPage } from "../frame/calm-page.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -353,7 +353,7 @@ const RunsLogRead = ({
   );
 };
 
-/** The page's title, its bar's and its tab's. */
+/** The page's title, also shown on its tab. */
 const useTitle = (): string => {
   const { t } = useLingui();
   return t({ message: "Workflow runs", context: "a page's title" });
@@ -366,12 +366,11 @@ const WorkflowRuns = () => {
     activity?.state === "ready" && activity.data !== null ? (
       <RunsSummary activity={activity.data} />
     ) : undefined;
+  const { t } = useLingui();
   const title = useTitle();
   return (
-    <>
-      <SiteHeader crumbs={[{ label: title }]} />
-      <AppShellPage>
-        <PageHeader description={summary} title={title} />
+    <CalmPage>
+        <PageHeader breadcrumb={<PageCrumbs crumbs={[{ label: t`Workflows`, to: "/workflows" }]} />} description={summary} title={title} />
         {page.today.state === "ready" ? (
           <TodayLanes
             names={page.named.workflows}
@@ -382,25 +381,22 @@ const WorkflowRuns = () => {
           <NotLoadedState page={page.today} />
         )}
         <RunsLogRead log={page.log} named={page.named} />
-      </AppShellPage>
-    </>
+    </CalmPage>
   );
 };
 
 /**
- * The runs before they are read: the bar and the heading, with the page's
+ * The runs before they are read: the heading and its breadcrumb, with the page's
  * parts waiting as lines under them.
  */
 const RunsPending = () => {
+  const { t } = useLingui();
   const title = useTitle();
   return (
-    <>
-      <SiteHeader crumbs={[{ label: title }]} />
-      <AppShellPage>
-        <PageHeader title={title} />
+    <CalmPage>
+        <PageHeader breadcrumb={<PageCrumbs crumbs={[{ label: t`Workflows`, to: "/workflows" }]} />} title={title} />
         <LoadingLines lines={6} />
-      </AppShellPage>
-    </>
+    </CalmPage>
   );
 };
 

@@ -1,3 +1,4 @@
+import { PageBanner } from "../frame/page-banner.tsx";
 import {
   composioReasonSchema,
   connectVersionSchema,
@@ -9,8 +10,7 @@ import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -87,7 +87,7 @@ import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
+import { CalmPage } from "../frame/calm-page.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -515,7 +515,7 @@ const Notices = ({
     <>
       {connectionError === undefined ? null : (
         // Keyed by what it says: a new failure shows again after one was dismissed.
-        <Alert
+        <PageBanner
           key={connectionError}
           onClose={() => {
             void navigate({
@@ -542,17 +542,12 @@ const Notices = ({
               })}
             />
           ) : null}
-        </Alert>
+        </PageBanner>
       )}
       {unlisted ? (
-        <Alert
-          onClose={() => {
-            // Gone until the page is read again; it shows then if still so.
-          }}
-          variant="warning"
-        >
+        <PageBanner variant="warning">
           <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
-        </Alert>
+        </PageBanner>
       ) : null}
       <RevocationsByHand
         nameOf={(provider) =>
@@ -880,8 +875,7 @@ const Integrations = () => {
         onOpenChange={setRequesting}
         open={requesting}
       />
-      <SiteHeader crumbs={crumbs} />
-      <AppShellPage>
+      <CalmPage>
         <div {...stylex.props(styles.column)}>
           <PageHeader
             actions={
@@ -951,7 +945,7 @@ const Integrations = () => {
             lists
           )}
         </div>
-      </AppShellPage>
+      </CalmPage>
       {opened === undefined ? null : (
         <IntegrationPanel
           from={from}

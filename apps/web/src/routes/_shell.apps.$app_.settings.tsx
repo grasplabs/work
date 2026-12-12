@@ -7,8 +7,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AppSettings } from "../apps/app-settings.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
+import { CrumbBand } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // An App's settings (apps/app-settings.tsx), for everyone who opens the
@@ -36,13 +37,14 @@ const AppSettingsPage = () => {
   const appName = app.name;
   return (
     <>
-      <SiteHeader
-        crumbs={[
-          { label: t`Apps`, to: "/apps" },
-          { label: app.name, to: "/apps/$app", params: { app: app.id } },
-          { label: t`Settings` },
-        ]}
-      />
+      <CrumbBand>
+        <PageCrumbs
+          crumbs={[
+            { label: t`Apps`, to: "/apps" },
+            { label: app.name, to: "/apps/$app", params: { app: app.id } },
+          ]}
+        />
+      </CrumbBand>
       {/* The page's heading, for a screen reader: the tabs show what is open. */}
       <h1 {...stylex.props(visuallyHidden)}>
         <Trans>Settings of {appName}</Trans>

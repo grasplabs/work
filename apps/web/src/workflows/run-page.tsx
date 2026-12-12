@@ -18,7 +18,7 @@ import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Stepper } from "@grasp-os/ui/components/stepper";
 import type { StepperStep } from "@grasp-os/ui/components/stepper";
 import { Text } from "@grasp-os/ui/components/text";
-import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -26,8 +26,8 @@ import { useState } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatDuration, formatSince } from "../format.ts";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Names } from "./activity-words.ts";
 import {
@@ -62,7 +62,7 @@ const styles = stylex.create({
     // itself inherits (the item shell here sets a smaller one).
     fontSize: font.textBase,
     lineHeight: font.textBaseLine,
-    paddingBlockStart: space["7"],
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
     paddingBlockEnd: space["8"],
     paddingInline: space["6"],
   },
@@ -242,109 +242,105 @@ export const RunPage = ({
       ? undefined
       : formatDuration(Date.parse(run.endedAt) - Date.parse(run.createdAt));
   return (
-    <>
-      <SiteHeader
-        actions={builder && going ? <StopRun stop={stop} /> : undefined}
-        crumbs={crumbs}
-      />
-      <div {...stylex.props(styles.room)}>
-        <Container size="lg">
-          <div {...stylex.props(styles.page)}>
-            <PageHeader
-              description={
-                <span {...stylex.props(styles.when)}>
-                  <Badge dot variant={runToneOf(shown)}>
-                    {i18n._(runStatusLabels[shown])}
-                  </Badge>
-                  {took === undefined ? null : (
-                    <Text as="span" color="muted" size="sm">
-                      {t({
-                        message: `Took ${took}`,
-                        context: "how long a workflow run took",
-                      })}
-                    </Text>
-                  )}
-                </span>
-              }
-              title={title}
+    <div {...stylex.props(styles.room)}>
+      <Container size="lg">
+        <div {...stylex.props(styles.page)}>
+          <PageHeader
+            actions={builder && going ? <StopRun stop={stop} /> : undefined}
+            breadcrumb={<PageCrumbs crumbs={crumbs.slice(0, -1)} />}
+            description={
+              <span {...stylex.props(styles.when)}>
+                <Badge dot variant={runToneOf(shown)}>
+                  {i18n._(runStatusLabels[shown])}
+                </Badge>
+                {took === undefined ? null : (
+                  <Text as="span" color="muted" size="sm">
+                    {t({
+                      message: `Took ${took}`,
+                      context: "how long a workflow run took",
+                    })}
+                  </Text>
+                )}
+              </span>
+            }
+            title={title}
+          />
+          <RunReadFailed failure={failure} retry={retry} />
+          {run.error === undefined ? null : (
+            <Alert variant="destructive">
+              <AlertTitle>{t`It stopped here`}</AlertTitle>
+              <AlertDescription>
+                <RunResultView builder={builder} run={run} seesResult />
+              </AlertDescription>
+            </Alert>
+          )}
+          {run.error === undefined && run.result === undefined ? (
+            <RunResultView run={run} seesResult={seesResult} />
+          ) : null}
+          {decision === undefined || !going ? null : (
+            <DecisionCard
+              decision={decision}
+              onAnswered={() => {
+                void router.invalidate();
+              }}
             />
-            <RunReadFailed failure={failure} retry={retry} />
-            {run.error === undefined ? null : (
-              <Alert variant="destructive">
-                <AlertTitle>{t`It stopped here`}</AlertTitle>
-                <AlertDescription>
-                  <RunResultView builder={builder} run={run} seesResult />
-                </AlertDescription>
-              </Alert>
-            )}
-            {run.error === undefined && run.result === undefined ? (
-              <RunResultView run={run} seesResult={seesResult} />
-            ) : null}
-            {decision === undefined || !going ? null : (
-              <DecisionCard
-                decision={decision}
-                onAnswered={() => {
-                  void router.invalidate();
-                }}
-              />
-            )}
+          )}
+          <section {...stylex.props(styles.section)}>
+            <Heading level={2} size="xs">
+              {t({
+                message: "Updates",
+                context: "what happened to a workflow run",
+              })}
+            </Heading>
+            <Stepper
+              aria-label={t`What happened to this run`}
+              loading={going && !waits}
+              orientation="vertical"
+              steps={steps}
+              value={steps.length - 1}
+            />
+            <StartedWithout run={run} />
+          </section>
+          {run.result === undefined ? null : (
+            <Collapsible>
+              <CollapsibleTrigger>{t`What it returned`}</CollapsibleTrigger>
+              <CollapsibleContent>
+                <RunResultView
+                  builder={builder}
+                  run={run}
+                  seesResult={seesResult}
+                />
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+          <RunFiles run={run} workflow={workflow} />
+          {builder ? (
             <section {...stylex.props(styles.section)}>
-              <Heading level={2} size="xs">
-                {t({
-                  message: "Updates",
-                  context: "what happened to a workflow run",
-                })}
-              </Heading>
-              <Stepper
-                aria-label={t`What happened to this run`}
-                loading={going && !waits}
-                orientation="vertical"
-                steps={steps}
-                value={steps.length - 1}
-              />
-              <StartedWithout run={run} />
-            </section>
-            {run.result === undefined ? null : (
-              <Collapsible>
-                <CollapsibleTrigger>{t`What it returned`}</CollapsibleTrigger>
+              <div {...stylex.props(styles.workshopHead)}>
+                <Heading level={2} size="xs">
+                  {t({
+                    message: "Workshop",
+                    context: "a workflow's builder tools",
+                  })}
+                </Heading>
+                <Text color="muted" size="sm">
+                  {t`Version ${version} ran this. Only builders see this.`}
+                </Text>
+              </div>
+              <Collapsible onOpenChange={setStepsOpen} open={stepsOpen}>
+                <CollapsibleTrigger>{t`Open its steps`}</CollapsibleTrigger>
                 <CollapsibleContent>
-                  <RunResultView
-                    builder={builder}
-                    run={run}
-                    seesResult={seesResult}
+                  <RunTraceDetail
+                    failure={stepsFailure}
+                    retry={retrySteps}
+                    trace={trace}
                   />
                 </CollapsibleContent>
               </Collapsible>
-            )}
-            <RunFiles run={run} workflow={workflow} />
-            {builder ? (
-              <section {...stylex.props(styles.section)}>
-                <div {...stylex.props(styles.workshopHead)}>
-                  <Heading level={2} size="xs">
-                    {t({
-                      message: "Workshop",
-                      context: "a workflow's builder tools",
-                    })}
-                  </Heading>
-                  <Text color="muted" size="sm">
-                    {t`Version ${version} ran this. Only builders see this.`}
-                  </Text>
-                </div>
-                <Collapsible onOpenChange={setStepsOpen} open={stepsOpen}>
-                  <CollapsibleTrigger>{t`Open its steps`}</CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <RunTraceDetail
-                      failure={stepsFailure}
-                      retry={retrySteps}
-                      trace={trace}
-                    />
-                  </CollapsibleContent>
-                </Collapsible>
-              </section>
-            ) : null}
-          </div>
-        </Container>
-      </div>
-    </>
+            </section>
+          ) : null}
+        </div>
+      </Container>
+    </div>
   );
 };
