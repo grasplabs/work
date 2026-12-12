@@ -101,7 +101,7 @@ import {
 import { px } from "../../lib/tokens.values";
 import { isBlank } from "../../lib/utils";
 import type { LayoutStyle } from "../../lib/utils";
-import { iconVars } from "../../lib/vars.stylex";
+import { iconVars, motionVars } from "../../lib/vars.stylex";
 import { appShellVars } from "./app-shell-01.stylex";
 
 /** The search's keys by default: Cmd+K on a Mac, Ctrl+K elsewhere. */
@@ -125,6 +125,10 @@ const PANEL_MAX = "50%";
 // negative margin, and the reach of that ring past the words, which the trail's clip keeps clear of.
 const CRUMB_ROOM = `calc(${space["1"]} - ${size.hairline})`;
 const RING_REACH = `calc(${size.ringWidth} + ${size.ringOffsetText} + ${CRUMB_ROOM})`;
+
+// The sidebar folded away, as the page reads it from the sidebar's attributes alone (its head
+// script sets them before the page wakes).
+const FOLDED = ':has([data-slot="sidebar"][data-state="collapsed"])';
 
 const styles = stylex.create({
   // What the page holds, laid over the SidebarInset's box: the inset is as tall as the shell (the
@@ -276,16 +280,33 @@ const styles = stylex.create({
   // before the page wakes): on a narrow window, where the sidebar is a sheet, or while the sidebar
   // is folded away; otherwise the sidebar's head holds the fold. On a phone it is the bar's menu
   // button: in the page's ink, not the sidebar's greys.
+  // Beside the page it is always drawn, and the fold hands over to it: while the sidebar folds away
+  // it comes in as the sidebar's own fold goes, on the fold's time and curve, its room growing as the
+  // page's edge moves, and goes the same way as the sidebar opens, so there is no frame with neither
+  // and nothing pops or jumps (at once with reduced motion). Out of reach while the sidebar is open
+  // (`inert`, and hidden once gone).
   trigger: {
-    display: {
-      default: "none",
-      [media.maxLg]: "flex",
-      [stylex.when.ancestor(
-        ':has([data-slot="sidebar"][data-state="collapsed"])',
-        sidebarWrapperMarker
-      )]: "flex",
-    },
+    display: "flex",
     flexShrink: 0,
+    width: {
+      default: 0,
+      [media.maxLg]: "auto",
+      [stylex.when.ancestor(FOLDED, sidebarWrapperMarker)]:
+        size.sidebarIconButton,
+    },
+    opacity: {
+      default: 0,
+      [media.maxLg]: 1,
+      [stylex.when.ancestor(FOLDED, sidebarWrapperMarker)]: 1,
+    },
+    visibility: {
+      default: "hidden",
+      [media.maxLg]: "visible",
+      [stylex.when.ancestor(FOLDED, sidebarWrapperMarker)]: "visible",
+    },
+    transitionProperty: "width, opacity, visibility",
+    transitionDuration: motionVars.sidebarFold,
+    transitionTimingFunction: duration.easeDrawer,
     marginInlineStart: `calc((${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     marginInlineEnd: `calc(-1 * ${size.sidebarRowGap})`,
     "--damsko-sidebar-secondary-foreground": {
@@ -1054,6 +1075,9 @@ export const AppShellHeader = ({
   const words = useI18n();
   const panel = use(PanelContext);
   const phone = usePhone();
+  // Beside the open sidebar its own fold is the one in reach; this one, fading, is not.
+  const { isMobile, state } = useSidebar();
+  const away = isMobile || state === "collapsed";
   let name: ReactNode = title;
   if (title !== undefined && onRename !== undefined) {
     name = (
@@ -1146,7 +1170,7 @@ export const AppShellHeader = ({
   }
   return (
     <header data-slot="app-shell-header" {...stylex.props(styles.bar, style)}>
-      <span {...stylex.props(styles.trigger)}>
+      <span inert={!away} {...stylex.props(styles.trigger)}>
         <SidebarTrigger />
       </span>
       <div {...stylex.props(styles.where)}>

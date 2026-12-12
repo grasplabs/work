@@ -6,12 +6,11 @@ import { Text } from "@grasp-os/ui/components/text";
 import {
   colors,
   font,
+  duration,
   media,
-  radius,
-  shadow,
-  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
@@ -107,19 +106,23 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  // With no bar over the page: the sidebar's way back, floating at its
-  // top corner, raised: a control of its own that reads over the sand.
+  // With no bar over the page: the sidebar's way back at its top corner,
+  // the sidebar's round icon button as it is in the sidebar's head (no
+  // ground of its own, the same fill under a pointer). It comes in as the
+  // sidebar folds away and goes as it opens, on the fold's own time, so
+  // the hand-over has no pop (at once with reduced motion).
   trigger: {
     position: "absolute",
     insetBlockStart: space["2"],
     insetInlineStart: space["2"],
     zIndex: 1,
     display: "flex",
-    borderRadius: `min(${radius.base}, calc(${size.controlXs} / 2))`,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: shadow.sm,
+    transitionProperty: "opacity, visibility",
+    transitionDuration: motionVars.sidebarFold,
+    transitionTimingFunction: duration.easeDrawer,
   },
+  // Beside the open sidebar, whose own fold is the one in reach.
+  triggerAway: { opacity: 0, visibility: "hidden" },
 });
 
 /** What Make something offers to start from: an App's blueprints, or a workflow's starting sentences. */
@@ -283,11 +286,12 @@ export const ChatStart = ({
       {/* The frame's control, outside the backdrop, as #2503's frame draws
           its menu button over the page: in the page's own mode, never
           turned dark with what stands on a scene. */}
-      {away ? (
-        <span {...stylex.props(styles.trigger)}>
-          <SidebarTrigger />
-        </span>
-      ) : null}
+      <span
+        inert={!away}
+        {...stylex.props(styles.trigger, !away && styles.triggerAway)}
+      >
+        <SidebarTrigger />
+      </span>
       <Backdrop clear={column} variant={look}>
         <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
           <div
