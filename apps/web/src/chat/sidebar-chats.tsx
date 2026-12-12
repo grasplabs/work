@@ -232,6 +232,10 @@ export const useRecentChats = (): {
     const { title } = chat;
     const current = opened(chatLink(chat.id)) !== false;
     const pinned = pinnedSet.has(chat.id);
+    const togglePinned = (): void => {
+      const nowPinned = togglePin(chat.id);
+      announce(nowPinned ? t`Pinned ${title}` : t`Unpinned ${title}`);
+    };
     const actions: AppShellRowAction[] = [
       { value: "open", label: t`Open`, icon: ArrowRightIcon },
       pinned
@@ -249,8 +253,13 @@ export const useRecentChats = (): {
       // The chat's own page (chat-link.ts), marked while it is open.
       render: <Link {...chatLink(chat.id)} />,
       current,
-      // Pinned to the top of the sidebar list.
+      // Pinned to the top of the sidebar list; its pin beside the ⋯
+      // pins or unpins it in one press.
       pinned,
+      pin: {
+        label: pinned ? t`Unpin chat` : t`Pin chat`,
+        onToggle: togglePinned,
+      },
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
       // Its answer waits on their OK of a change: an hourglass where
@@ -270,8 +279,7 @@ export const useRecentChats = (): {
         if (value === "open") {
           goToChat(chat.id);
         } else if (value === "pin") {
-          const nowPinned = togglePin(chat.id);
-          announce(nowPinned ? t`Pinned ${title}` : t`Unpinned ${title}`);
+          togglePinned();
         } else if (value === "archive") {
           unpin(chat.id);
           void changes.archive(chat);
