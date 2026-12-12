@@ -387,8 +387,8 @@ export const journaledCtx = (
         request.timeout === undefined
           ? sealedBuildLimits.deadlineMs
           : millisecondsOf(request.timeout);
-      // The engine sets the deadline as the decision opens, so time spent
-      // asking never pushes it out, and no answer counts after it.
+      // The engine sets the deadline during preparation. Publishing the
+      // ask never extends it, and no answer counts after it.
       const { decision, deadline } = await engine.do(
         task,
         { input: { from } },

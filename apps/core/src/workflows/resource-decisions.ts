@@ -375,8 +375,9 @@ export const askDeciders = async (
       const binding = decisionBinding(run, alias);
       const allowed = callAuthoritySql(env, run, binding);
       const readable = await runEvidenceHolds(env, run);
-      // If both checks refuse, report the binding first, as when preparing
-      // or taking the decision. Only the refusal path needs the extra read.
+      // If evidence was revoked, prefer a binding refusal already visible
+      // at this read. A later binding change cannot alter the chosen reason.
+      // Publication itself always checks the binding in the write.
       const code =
         !readable && (await holds(env, allowed))
           ? "brain.revoked"

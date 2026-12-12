@@ -2204,9 +2204,9 @@ class SealedRun implements SealedRunKind {
   #failureOfStep(step: string, error: StepError): Failure {
     const sealed = this.#stepOf(step);
     const task = sealed?.task;
-    // An ask may already be visible, even if this attempt failed reading
-    // it back. Only a definite refusal leaves no outstanding ask. Decide
-    // here from the journal so engine retries and replays agree.
+    // A previous attempt may have published the ask and lost its reply.
+    // Even a failure before this attempt writes cannot rule that out.
+    // After retries, only a recorded refusal is safe for a catch to take.
     if (
       sealed?.kind === "ask" &&
       error.code !== "workflow.call_denied" &&

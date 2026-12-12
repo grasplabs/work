@@ -741,7 +741,29 @@ export const askDecision = async (
   }>,
   requireLease: () => void
 ): Promise<void> => {
-  const row = await runDecision(env, run, decision);
+  const db = drizzle(env.DB);
+  // Read only routing and state. A cancelled run no longer owns the ask,
+  // even when a previous attempt left a refusal to replay.
+  const row = await db
+    .select({
+      id: workflowDecisions.id,
+      resourceRunId: workflowDecisions.resourceRunId,
+      step: workflowDecisions.step,
+      deciders: workflowDecisions.deciders,
+      starterExcluded: workflowDecisions.starterExcluded,
+      status: workflowDecisions.status,
+      expiresAt: workflowDecisions.expiresAt,
+      live: sql<number>`${liveRunOf(run)}`,
+    })
+    .from(workflowDecisions)
+    .where(and(eq(workflowDecisions.id, decision), ofRun(run)))
+    .get();
+  if (!row) {
+    throw notFound();
+  }
+  if (!row.live) {
+    throw executionErrors.create("execution.stale_attempt");
+  }
   await checkAskRefusal(env, run.runId, row.status);
   if (
     (row.status !== "prepared" && row.status !== "open") ||
@@ -751,7 +773,6 @@ export const askDecision = async (
   }
   // A replay of a settled ask needs no evidence service to recover its outcome.
   const authority = await authorityOf();
-  const db = drizzle(env.DB);
   const eligible = eligibleMembers(row.deciders, row, row.starterExcluded);
   const people = await db
     .select({ userId: members.userId })

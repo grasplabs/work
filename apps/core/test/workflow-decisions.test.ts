@@ -1601,6 +1601,9 @@ describe("durability of a JSON workflow's decision", () => {
       waits: [],
     });
     await terminateResourceRun(env, owner, workflow.id, runId);
+    await expect(replay(withoutEvidence())).rejects.toMatchObject({
+      code: "execution.stale_attempt",
+    });
   });
 
   it("delivers a committed ask after losing its reply, with one message and no failure receipt", async () => {

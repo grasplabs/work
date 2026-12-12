@@ -67,7 +67,8 @@ interface EngineStepOptions {
  * the recorded outcome when that name already completed in this run.
  *
  * The SDK reads `params` and calls `openDecision` and `askDecision`
- * only inside `do`, so they need not be durable themselves.
+ * only inside `do`. A crash before a step records its result can repeat
+ * the call, so preparation and publication must be idempotent.
  *
  * Engines may keep only a failed step's error name and message (Cloudflare
  * Workflows does); the SDK puts what it needs to recover into both.
@@ -130,14 +131,14 @@ export interface WorkflowEngine {
    */
   listen: (name: string) => Promise<unknown>;
   /**
-   * Opens a decision on `step` in this run, answered only by the people
+   * Prepares a decision on `step` in this run, answered only by the people
    * `from` names, never the run's starter unless `from` is exactly
    * `person:<them>`, for `timeout` milliseconds. Returns its ID and its
    * deadline (milliseconds since the epoch), which the engine sets.
    *
    * Idempotent per run and step: the SDK calls it inside a step, which a
    * crash before the step is recorded runs again, so a second call for the
-   * same `step` returns what the first did and opens nothing new.
+   * same `step` returns the same decision and deadline.
    */
   openDecision: (request: {
     step: string;
@@ -146,9 +147,8 @@ export interface WorkflowEngine {
     timeout: number;
   }) => Promise<{ decision: string; deadline: number }>;
   /**
-   * Tells the people an open decision asks, each with the decision's
-   * link: nobody once it's answered. Called inside the step that asks
-   * them; the run learns nobody's address.
+   * Publishes the prepared decision and notifies recipients while it is
+   * open. The run learns nobody's address.
    */
   askDecision: (decision: string) => Promise<void>;
   /**
