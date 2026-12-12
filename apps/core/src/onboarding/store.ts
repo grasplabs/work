@@ -1269,13 +1269,10 @@ const stillUnknown = (
   if (told.length === 0) {
     return [];
   }
-  const asks = unknownAnswers
+  return unknownAnswers
     .filter(({ missing }) => missing(told, routine))
     .map(({ ask }) => ask)
     .slice(0, 4);
-  return asks.length === 0
-    ? []
-    : [`Nobody has said yet, so ask when it comes up: ${asks.join("; ")}.`];
 };
 
 const doersSchema = z.array(z.string());
@@ -1345,12 +1342,27 @@ export interface TurnContext {
   name: string;
   team: string;
   lead: string | null;
+  /** Their job title, as the admin entered it: empty when none. */
+  title: string;
   /** The piece of work Stephen learns about; empty until the team's map names it. */
   work: string;
   /**
-   * What Stephen knows beforehand: a lead's team, what the team already
-   * told about someone's work (never who told it) and what earlier
-   * interviews about it left open, his setup, the kickoff and the documents.
+   * A lead's team: everyone else in it who isn't away, by name and job, an
+   * erased one with neither (`eraseEntries`). Empty in anyone else's.
+   */
+  members: { name: string; title: string }[];
+  /**
+   * What the team already told of how `work` goes (told-work.ts), never who
+   * told it: none until two people besides them did.
+   */
+  told: string[];
+  /** What nobody said yet of `work`, as things to learn (`stillUnknown`). */
+  open: string[];
+  /** The work they said is theirs instead of `work`, as they said it: empty when they didn't. */
+  instead: string;
+  /**
+   * What Stephen knows beforehand, as one brief: all of the above, and his
+   * setup, the kickoff and the documents.
    */
   known: string;
   /** Names and words to listen for. */
@@ -3320,17 +3332,16 @@ export class Onboarding extends CoreObject {
       drawn: DrawnWork | null;
       standing: WorkflowVersionRecord | null;
     }
-  ): string {
+  ): string[] {
     return work !== "" &&
       drawn !== null &&
       standing !== null &&
       this.#toldByOthers(drawn, listener)
       ? toldAbout(
-          work,
           standing,
           roster.people.map(({ name }) => name)
         )
-      : "";
+      : [];
   }
 
   /**
@@ -3404,16 +3415,35 @@ export class Onboarding extends CoreObject {
     const work = kind === "lead" ? "" : this.#workOf(person.id);
     const drawn = kind === "lead" ? null : this.#drawingAskedOf(person.id);
     const standing = kind === "lead" ? null : this.#standingRoutine(routine);
-    const known = [
-      ...(kind === "lead" ? teamKnown(person.name, teamName, members) : []),
-      this.#toldTo(person.id, roster, { work, drawn, standing }),
-      ...(kind === "lead"
+    const told = this.#toldTo(person.id, roster, { work, drawn, standing });
+    const open =
+      kind === "lead"
         ? []
         : stillUnknown(drawn, {
             teamCount:
               standing?.volumes.some(({ of }) => of === "team") ?? false,
-          })),
-      ...(kind === "lead" ? [] : this.#insteadKnown(person)),
+          });
+    const instead = kind === "lead" ? "" : this.#insteadOf(person.id);
+    const known = [
+      ...(kind === "lead" ? teamKnown(person.name, teamName, members) : []),
+      ...(told.length === 0
+        ? []
+        : [
+            [
+              `What the team already told about ${work} (how it goes, no names):`,
+              ...told.map((line) => `- ${line}`),
+            ].join("\n"),
+          ]),
+      ...(open.length === 0
+        ? []
+        : [
+            `Nobody has said yet, so ask when it comes up: ${open.join("; ")}.`,
+          ]),
+      ...(instead === ""
+        ? []
+        : [
+            `${firstName(person.name)} said the work they were asked about is not theirs. From here on, learn about their own: ${instead}`,
+          ]),
       this.interviewBrief(),
       this.documentsBrief(teamName),
     ].filter((part) => part !== "");
@@ -3430,7 +3460,12 @@ export class Onboarding extends CoreObject {
       name: firstName(person.name),
       team: teamName,
       lead: lead === undefined ? null : firstName(lead.name),
+      title: person.title,
       work,
+      members: members.map(({ name, title }) => ({ name, title })),
+      told,
+      open,
+      instead,
       known: known.join("\n\n"),
       terms: [...new Set(terms)],
     };
@@ -11423,15 +11458,12 @@ export class Onboarding extends CoreObject {
    * about isn't theirs (GRA-1285): the work they do instead, as they said
    * it, from then on in their interview.
    */
-  #insteadKnown(person: Roster["people"][number]): string[] {
-    const instead = this.#held(person.id)?.facts.findLast(
-      ({ tag, out }) => tag === "work" && out !== true
+  #insteadOf(person: string): string {
+    return (
+      this.#held(person)?.facts.findLast(
+        ({ tag, out }) => tag === "work" && out !== true
+      )?.record ?? ""
     );
-    return instead === undefined
-      ? []
-      : [
-          `${firstName(person.name)} said the work they were asked about is not theirs. From here on, learn about their own: ${instead.record}`,
-        ];
   }
 
   /**
