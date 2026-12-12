@@ -23,14 +23,14 @@ export type DraftChange = (source: string) => {
 
 /**
  * Why the last change didn't go through: written meanwhile, refused, or
- * the step it changes is gone from the draft. `retry` says whether it can
+ * its target changed in the draft. `retry` says whether it can
  * be made again on the draft as it now is: never an undo or a redo, whose
  * text was the draft's before someone else wrote it.
  */
 export type EditFailure =
   | { kind: "conflict"; change: DraftChange; retry: boolean }
   | { kind: "failed"; text: string; change: DraftChange; retry: boolean }
-  | { kind: "gone"; change: DraftChange; retry: false };
+  | { kind: "changed"; change: DraftChange; retry: false };
 
 /**
  * Where the draft is kept: core's `workflowResources.edit` and `draft`
@@ -103,8 +103,8 @@ interface History {
 const none: History = { at: -1, past: [], future: [] };
 
 /**
- * `change` made from `source`, or none when it can't be (the step it
- * changes is no longer there). Outside the hook, as the React Compiler
+ * `change` made from `source`, or none when it can't be (its target
+ * has changed or disappeared). Outside the hook, as the React Compiler
  * can't compile `try`.
  */
 const attempt = (
@@ -189,8 +189,8 @@ export const useWorkflowEditing = (
   ): Promise<Made> => {
     const next = attempt(change, from.source);
     if (next === undefined) {
-      // A change of a step no longer there: someone deleted it meanwhile.
-      setFailure({ kind: "gone", change, retry: false });
+      // A fresh edit is needed once the original target has changed.
+      setFailure({ kind: "changed", change, retry: false });
       return { ok: false };
     }
     if (next.source === from.source) {

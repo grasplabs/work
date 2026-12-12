@@ -259,6 +259,10 @@ const styles = stylex.create({
   },
 });
 
+/** An unchecked draft can name a property inherited from Object. */
+const ownKind = <T,>(kinds: Record<string, T>, kind: string): T | undefined =>
+  Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
+
 /** A step's mark: its kind's icon, where it acts in no app with a logo. */
 const panelMarks: Record<string, IconData> = {
   generate: SparklesIcon,
@@ -272,7 +276,7 @@ const panelMarks: Record<string, IconData> = {
 };
 
 export const panelMarkOf = (kind: string): IconData =>
-  panelMarks[kind] ?? ArrowRightIcon;
+  ownKind(panelMarks, kind) ?? ArrowRightIcon;
 
 /** A step as the draft holds it. */
 type StepRecord = Readonly<Record<string, unknown>>;
@@ -609,7 +613,7 @@ const useWords = () => {
     json: t({ message: "Any value", context: "a kind of value" }),
   };
   return {
-    kindOf: (kind: string): string => kinds[kind] ?? kind,
+    kindOf: (kind: string): string => ownKind(kinds, kind) ?? kind,
     badJson: t`This isn't valid JSON.`,
     noSteps: t`No steps`,
     nothingYet: t`Nothing yet`,
@@ -635,7 +639,6 @@ const useDurationWords = (): ((text: string) => string) => {
 
 /** The rows and fields each kind of step has, up front and in its quiet rows. */
 const useKindParts = (): ((
-  kind: string,
   step: StepRecord,
   task: DiagramTask,
   context: { app: StepApp | undefined; model: string | undefined }
@@ -1357,7 +1360,7 @@ const useKindParts = (): ((
       ],
     };
   };
-  return (kind, step, task, { app, model }) => {
+  return (step, task, { app, model }) => {
     const builders: Record<string, () => KindParts> = {
       generate: () => generate(step, model),
       call: () => call(step, app),
@@ -1370,7 +1373,10 @@ const useKindParts = (): ((
       raise: () => stop(step),
     };
     return (
-      builders[kind]?.() ?? { essentials: [], rows: [whenRow(step, [guard])] }
+      ownKind(builders, task.kind)?.() ?? {
+        essentials: [],
+        rows: [whenRow(step, [guard])],
+      }
     );
   };
 };
@@ -1475,7 +1481,8 @@ export const useStepKind = (): ((
   };
   return (task, app) => ({
     icon: panelMarkOf(task.kind),
-    label: app === undefined ? (words[task.kind] ?? task.kind) : app.name,
+    label:
+      app === undefined ? (ownKind(words, task.kind) ?? task.kind) : app.name,
     app,
     tone: toneOf(task.kind, app),
   });
@@ -2302,9 +2309,8 @@ export const StepInspector = ({
   const kindOf = useStepKind();
   const partsOf = useKindParts();
   const app = stepAppOf(task.app, catalog);
-  const kind = typeof step.type === "string" ? step.type : task.kind;
   const id = String(step.id);
-  const parts = partsOf(kind, step, task, { app, model: modelOf(source) });
+  const parts = partsOf(step, task, { app, model: modelOf(source) });
   const rows: Row[] = [
     ...parts.rows,
     {
@@ -2620,7 +2626,7 @@ export const useEndingWords = (): ((source: string) => string) => {
       array: t`Gives back a list`,
       null: t`Workflow finishes`,
     };
-    return kinds[returns.kind] ?? t`Gives back a result`;
+    return ownKind(kinds, returns.kind) ?? t`Gives back a result`;
   };
 };
 

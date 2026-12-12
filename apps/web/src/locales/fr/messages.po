@@ -19468,6 +19468,10 @@ msgid "The draft changed meanwhile"
 msgstr "Le brouillon a changé entre-temps"
 
 #: src/workflows/workflow-flow.tsx
+msgid "The draft changed where you were editing. Refresh to review the latest draft, then make your change again."
+msgstr "La partie du brouillon que vous modifiiez a changé. Actualisez la page pour vérifier la dernière version, puis refaites votre modification."
+
+#: src/workflows/workflow-flow.tsx
 msgid "The draft couldn't be checked just now."
 msgstr "Le brouillon n’a pas pu être vérifié pour le moment."
 
@@ -19859,10 +19863,6 @@ msgstr "Les fichiers source de la version {sourceVersion}"
 #: src/error-words.ts
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "L’étape a fait son travail, puis a échoué. Ce qu’elle a déjà fait reste fait."
-
-#: src/workflows/workflow-flow.tsx
-msgid "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
-msgstr "L’étape que vous avez modifiée n’est plus dans le brouillon : Grasp ou quelqu’un d’autre l’a supprimée. Actualisez pour voir le brouillon tel qu’il est maintenant."
 
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."

@@ -75,6 +75,7 @@ import {
   lackFor,
   pointerOf,
   referencingSteps,
+  requireSameTarget,
   stepFor,
   stepIdsWithin,
   stepRecordAt,
@@ -448,8 +449,8 @@ const FailureBanner = ({
   let words = t`Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now.`;
   if (failure.kind === "failed") {
     words = failure.text;
-  } else if (failure.kind === "gone") {
-    words = t`The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now.`;
+  } else if (failure.kind === "changed") {
+    words = t`The draft changed where you were editing. Refresh to review the latest draft, then make your change again.`;
   } else if (failure.retry) {
     words = t`Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs.`;
   }
@@ -615,9 +616,10 @@ export const WorkflowFlow = ({
   /** Deletes `task` and what it holds; its panel closes once it is gone. */
   const removeNow = async (task: DiagramTask) => {
     const within = stepIdsWithin(draft.source, task.id);
-    const ok = await change((source) => ({
-      source: deleteStep(source, pointerOf(source, task.id)),
-    }));
+    const ok = await change((source) => {
+      requireSameTarget(draft.source, source, { id: task.id });
+      return { source: deleteStep(source, pointerOf(source, task.id)) };
+    });
     if (ok) {
       setConfirming(null);
       if (chosen !== null && within.includes(chosen)) {
@@ -657,7 +659,13 @@ export const WorkflowFlow = ({
           locked={locked}
           onClose={close}
           onSave={async (fields) =>
-            await change((source) => ({ source: updateTop(source, fields) }))
+            await change((source) => {
+              requireSameTarget(draft.source, source, {
+                id: null,
+                fields: Object.keys(fields),
+              });
+              return { source: updateTop(source, fields) };
+            })
           }
           problems={problemsAt(draft.problems, ["/result", "/returns"])}
           revision={draft.revision}
@@ -670,7 +678,7 @@ export const WorkflowFlow = ({
     }
     // Its fields from the draft, where the drawing still names this step
     // there: while the draft doesn't pass, the drawing is an earlier one.
-    if (!edits || record?.id !== step.id) {
+    if (!edits || record?.id !== step.id || record.type !== step.kind) {
       return <StepPanel catalog={catalog} onClose={close} task={step} />;
     }
     return (
@@ -682,9 +690,15 @@ export const WorkflowFlow = ({
           fieldReaders: (field) =>
             fieldReaders(draft.source, step.id, field).map(nameOf),
           save: async (fields) =>
-            await change((source) => ({
-              source: updateStep(source, pointerOf(source, step.id), fields),
-            })),
+            await change((source) => {
+              requireSameTarget(draft.source, source, {
+                id: step.id,
+                fields: Object.keys(fields),
+              });
+              return {
+                source: updateStep(source, pointerOf(source, step.id), fields),
+              };
+            }),
           duplicate: () => {
             duplicate(step);
           },

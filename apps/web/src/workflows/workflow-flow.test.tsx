@@ -91,6 +91,42 @@ const draftOf = (
   };
 };
 
+const branch = (revision: number, ids: string[]): WorkflowDraft => {
+  const draft = draftOf(revision, ids);
+  const route: DiagramTask = {
+    ...task("route", 0),
+    kind: "forEach",
+    detail: null,
+    scopes: [
+      {
+        kind: "each",
+        name: "item",
+        guarded: false,
+        tasks: ids.map((id, index) => ({
+          ...task(id, index),
+          pointer: `/steps/0/do/${index}`,
+        })),
+      },
+    ],
+  };
+  const document = documentOf(draft.source);
+  return {
+    ...draft,
+    source: JSON.stringify({
+      ...document,
+      steps: [
+        {
+          id: "route",
+          type: "forEach",
+          items: { $expr: "[1]" },
+          do: document.steps,
+        },
+      ],
+    }),
+    diagram: { tasks: [route] },
+  };
+};
+
 const shown = async (page: ReactNode): Promise<void> => {
   await act(async () => {
     const host = document.createElement("div");
@@ -132,6 +168,9 @@ const storeOf = (start: WorkflowDraft, refusal?: { code: string } | Error) => {
   const store: DraftStore = {
     edit: async (input) => {
       saved.push(input);
+      if (input.revision !== at.revision) {
+        throw Object.assign(new Error("Moved"), { code: "draft.conflict" });
+      }
       if (refusal instanceof Error) {
         throw refusal;
       }
@@ -345,7 +384,7 @@ describe("a workflow's Flow", () => {
 
   it("keeps a change the draft moved under, says so, and makes it again on the draft as it now is", async () => {
     const draft = draftOf(4, ["greet"]);
-    const { saved, store } = storeOf(draft, { code: "draft.conflict" });
+    const { saved, store } = storeOf(draftOf(5, ["first", "greet"]));
     await shown(
       <WorkflowFlow
         catalog={new Map()}
@@ -365,10 +404,61 @@ describe("a workflow's Flow", () => {
         ?.click();
     });
 
-    expect({ said, tries: saved.length }).toStrictEqual({
-      said: true,
-      tries: 2,
+    expect(said).toBeTruthy();
+    expect(
+      saved.map(({ revision, source }) => [
+        revision,
+        [...stepIdsOf(documentOf(source))],
+      ])
+    ).toStrictEqual([
+      [4, ["greet", "wait"]],
+      [5, ["first", "greet", "wait"]],
+    ]);
+  });
+
+  it("shows a branch's new children and asks for a fresh edit when a delete conflicts", async () => {
+    const { saved, store } = storeOf(branch(5, ["greet", "later"]));
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={branch(4, ["greet"])}
+        store={store}
+        trigger={null}
+      />
+    );
+    await act$(() => {
+      document
+        .querySelector('[aria-label="More for Route"]')
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
     });
+    await act$(() => {
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent === "Delete")
+        ?.click();
+    });
+    expect(saved.map(({ source }) => documentOf(source).steps)).toStrictEqual([
+      [],
+    ]);
+    await act$(() => {
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Try again")
+        ?.click();
+    });
+    expect(saved).toHaveLength(1);
+    expect(document.body.textContent).toContain(
+      "Refresh to review the latest draft"
+    );
+    await act$(() => {
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Refresh")
+        ?.click();
+    });
+    expect(document.body.textContent).not.toContain(
+      "The draft changed meanwhile"
+    );
+    expect(drawn()).toStrictEqual(["Route", "Greet", "Later"]);
   });
 
   it("offers no Try again for a change whose connection dropped, as it may have gone through", async () => {
@@ -519,10 +609,21 @@ describe("a workflow's Flow", () => {
   });
 
   it("keeps drawing the draft as it last passed once it doesn't, and says so", async () => {
+    const draft = draftOf(2, ["greet"]);
+    const { store } = storeOf(draft);
+    const invalid = {
+      ...draftOf(3, ["greet", "later"], false),
+      source: JSON.stringify({
+        ...documentOf(draft.source),
+        returns: { kind: "__proto__" },
+        steps: [{ id: "greet", type: "constructor" }],
+      }),
+    };
     await shown(
       <WorkflowFlow
         catalog={new Map()}
-        draft={draftOf(2, ["greet"])}
+        draft={draft}
+        store={store}
         trigger={null}
       />
     );
@@ -531,13 +632,20 @@ describe("a workflow's Flow", () => {
         <I18nProvider i18n={i18n}>
           <WorkflowFlow
             catalog={new Map()}
-            draft={draftOf(3, ["greet", "later"], false)}
+            draft={invalid}
+            store={store}
             trigger={null}
           />
         </I18nProvider>
       );
     });
 
+    await act$(() => {
+      card("Greet")?.click();
+    });
+    expect(panel()).toContain("Read only");
+    expect(panel()).toContain("What it does1 minute");
+    expect(document.body.textContent).toContain("Gives back a result");
     expect({
       drawn: drawn(),
       said: document.body.textContent.includes(

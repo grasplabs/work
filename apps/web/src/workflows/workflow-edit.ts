@@ -619,6 +619,53 @@ export const referencingSteps = (source: string, stepId: string): string[] => {
 };
 
 /**
+ * A retry may follow an ID to a new position, but may only overwrite
+ * values the builder saw. Deleting a step also deletes all its children
+ * and can break readers that weren't there when the builder agreed.
+ */
+export const requireSameTarget = (
+  original: string,
+  source: string,
+  target:
+    | { id: string; fields?: readonly string[] }
+    | { id: null; fields: readonly string[] }
+): void => {
+  if (original === source) {
+    return;
+  }
+  const { id, fields } = target;
+  const record = (text: string): JsonRecord => {
+    const document = documentOf(text);
+    if (id === null) {
+      return document;
+    }
+    const matches = allSteps(document).filter((step) => step.id === id);
+    if (matches.length !== 1 || matches[0] === undefined) {
+      throw new StepEditError("The step is missing or ambiguous.");
+    }
+    return matches[0];
+  };
+  const before = record(original);
+  const now = record(source);
+  const changed =
+    fields === undefined
+      ? JSON.stringify(before) !== JSON.stringify(now)
+      : (id === null ? fields : ["type", ...fields]).some(
+          (key) =>
+            JSON.stringify(own(before, key)) !== JSON.stringify(own(now, key))
+        );
+  if (changed) {
+    throw new StepEditError("The draft changed at the edit.");
+  }
+  if (id !== null && (fields === undefined || fields.includes("returns"))) {
+    const seen = new Set(referencingSteps(original, id));
+    if (referencingSteps(source, id).some((reader) => !seen.has(reader))) {
+      throw new StepEditError("Another step now reads this step.");
+    }
+  }
+};
+
+/**
  * What reads field `field` of step `stepId`'s result by its name
  * (`ask.brief`): the IDs of those steps, then `workflowResult` when the
  * workflow's result does. What renaming or removing the field would break.

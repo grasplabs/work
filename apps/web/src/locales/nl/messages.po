@@ -19468,6 +19468,10 @@ msgid "The draft changed meanwhile"
 msgstr "Het concept is intussen gewijzigd"
 
 #: src/workflows/workflow-flow.tsx
+msgid "The draft changed where you were editing. Refresh to review the latest draft, then make your change again."
+msgstr "Het deel van het concept dat je bewerkte is gewijzigd. Vernieuw de pagina, bekijk het nieuwste concept en voer je wijziging opnieuw door."
+
+#: src/workflows/workflow-flow.tsx
 msgid "The draft couldn't be checked just now."
 msgstr "Het concept kon zojuist niet worden gecontroleerd."
 
@@ -19859,10 +19863,6 @@ msgstr "De bronbestanden van versie {sourceVersion}"
 #: src/error-words.ts
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "De stap heeft zijn werk gedaan en is daarna mislukt. Wat hij al heeft gedaan, blijft gedaan."
-
-#: src/workflows/workflow-flow.tsx
-msgid "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
-msgstr "De stap die je hebt gewijzigd staat niet meer in het concept: Grasp of iemand anders heeft hem verwijderd. Vernieuw om het concept te zien zoals het nu is."
 
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."

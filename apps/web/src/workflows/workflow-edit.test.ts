@@ -17,6 +17,7 @@ import {
   lackFor,
   newStepId,
   referencingSteps,
+  requireSameTarget,
   stepFor,
   stepIdsOf,
   stepRecordAt,
@@ -514,6 +515,28 @@ describe("duplicating a step", () => {
 });
 
 describe("finding a step by its ID", () => {
+  it("lets a retry change only untouched fields and refuses a deletion with new readers", () => {
+    const changed = updateStep(source, "/steps/0", {
+      title: "Someone else's title",
+    });
+    expect(() => {
+      requireSameTarget(source, changed, { id: "lookup", fields: ["args"] });
+    }).not.toThrow();
+    expect(() => {
+      requireSameTarget(source, changed, { id: "lookup", fields: ["title"] });
+    }).toThrow(StepEditError);
+    const result = updateTop(source, { result: { $expr: "notify" } });
+    expect(() => {
+      requireSameTarget(source, result, {
+        id: null,
+        fields: ["result", "returns"],
+      });
+    }).toThrow(StepEditError);
+    expect(() => {
+      requireSameTarget(source, result, { id: "guarded" });
+    }).toThrow(StepEditError);
+  });
+
   it("finds it wherever it now stands, and refuses one that is gone", () => {
     expect([
       pointerOf(source, "lookup"),
