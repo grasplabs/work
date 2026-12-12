@@ -3755,7 +3755,7 @@ msgstr "Te lo preguntan como {owner}"
 
 #: src/activity/audit-words.ts
 msgid "Asked people for a decision"
-msgstr "Pidió a varias personas que tomaran una decisión"
+msgstr "Pidió a personas que tomaran una decisión"
 
 #: src/activity/audit-words.ts
 msgid "Asked people to fill a gap in the Brain"

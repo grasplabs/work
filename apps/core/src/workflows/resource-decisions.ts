@@ -11,6 +11,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -33,7 +34,10 @@ import type {
   FrozenCatalogBinding,
 } from "./resource-authority.ts";
 import { contractOf, requireShape } from "./resource-calls.ts";
-import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
+import {
+  requireResourceRunEvidenceReadable,
+  runEvidenceHolds,
+} from "./resource-reads.ts";
 
 // The decisions a run of an independent workflow waits for: its
 // `grasp.decision` calls (platform specification 13.6), each on the
@@ -53,6 +57,7 @@ import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
 //   Publication checks the same authority in the update that makes the
 //   decision visible. Taking the outcome checks it again and verifies
 //   that the binding still covers the person who answered. Revocation
+//   on replay closes a still-open ask in the refusal receipt's batch and
 //   fails the step with `workflow.call_denied`. A catch may handle the
 //   failure, and every later call checks its own authority.
 // - Recipients outside the binding. The host builds them from what the
@@ -326,36 +331,25 @@ const keepReceipt = async (
 
 /**
  * Runs `work`, `run`'s decision call of task `task` through `binding`,
- * leaving its receipt in the audit log: `done` (`prepared`, `answered`;
- * none when `null`, for a check whose going ahead another receipt stands
- * for), or its refusal's code. Every refusal of a decision call is kept
- * here, once. The outcome's receipt that can't be kept is logged, never
- * put in place of what came of the call.
+ * leaving its receipt in the audit log: `done` or its refusal's code. A
+ * failure to keep the receipt is logged and leaves the outcome intact.
  */
 const receipted = async <T>(
   env: Env,
   run: CallingRun,
   task: string,
   binding: FrozenCatalogBinding,
-  done: string | null,
+  done: string,
   work: () => Promise<T>
 ): Promise<T> => {
   let outcome = done;
   try {
     return await work();
   } catch (error) {
-    // A lost ask reply leaves publication uncertain. Only a known refusal
-    // warrants another receipt alongside the preparation in that case.
-    if (isExpectedError(error)) {
-      outcome = error.code;
-    } else if (done !== null) {
-      outcome = "internal.unexpected";
-    }
+    outcome = isExpectedError(error) ? error.code : "internal.unexpected";
     throw error;
   } finally {
-    if (outcome !== null) {
-      await keepReceipt(env, run, task, binding, outcome);
-    }
+    await keepReceipt(env, run, task, binding, outcome);
   }
 };
 
@@ -373,16 +367,21 @@ export const askDeciders = async (
   requireLease: () => void
 ): Promise<void> => {
   const binding = decisionBinding(run, alias);
-  await receipted(env, run, task, binding, null, async () => {
-    await requireResourceRunEvidenceReadable(env, run);
-    await askDecision(
-      env,
-      decisionRunOf(run),
-      decision,
-      callAuthoritySql(env, run, binding),
-      requireLease
-    );
-  });
+  const readable = await runEvidenceHolds(env, run);
+  const code = readable ? "workflow.call_denied" : "brain.revoked";
+  // The batch records only a known refusal, never a stale attempt or a
+  // lost reply. Revoked evidence withdraws an earlier ask just as a lost grant does.
+  await askDecision(
+    env,
+    decisionRunOf(run),
+    decision,
+    {
+      allowed: readable ? callAuthoritySql(env, run, binding) : sql`0`,
+      code,
+      receipt: receiptOf(run, task, binding, code),
+    },
+    requireLease
+  );
 };
 
 /**

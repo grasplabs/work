@@ -50,6 +50,12 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 const idp = mockIdp();
 
+const allowedAsk = {
+  allowed: sql`1`,
+  code: "workflow.call_denied",
+  receipt: { actor: { type: "system" }, action: "workflow.run.called" },
+} as const;
+
 /**
  * The Requests App, declaring `declares` of `followUp` besides its args
  * and returns: the `approval` decision `decidingDefinitionOf` asks, say.
@@ -288,19 +294,17 @@ const showing = async (
   );
 };
 
-/** A workflow asking decision `contract` as `approval`, in its step `ask`. */
+/** A workflow asking twice through the same decision contract. */
 const decidingDefinitionOf = (contract: string): string =>
   documentOf(
-    [
-      {
-        id: "ask",
-        type: "decide",
-        decision: "approval",
-        recipients: ["role:admin"],
-        prompt: "Approve this request?",
-        input: { who: { $expr: "args.who" } },
-      },
-    ],
+    ["ask", "next"].map((id) => ({
+      id,
+      type: "decide",
+      decision: "approval",
+      recipients: ["role:admin"],
+      prompt: "Approve this request?",
+      input: { who: { $expr: "args.who" } },
+    })),
     "done",
     { decisions: { approval: { contract } } }
   );
@@ -536,7 +540,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     ).run();
     try {
       await expect(
-        askDecision(env, run, decision, sql`1`, vi.fn<() => void>())
+        askDecision(env, run, decision, allowedAsk, vi.fn<() => void>())
       ).rejects.toThrow("ask interrupted");
     } finally {
       await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
@@ -549,12 +553,18 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       prepared
     );
     await expect(
-      askDecision(losingAskReply(), run, decision, sql`1`, vi.fn<() => void>())
+      askDecision(
+        losingAskReply(),
+        run,
+        decision,
+        allowedAsk,
+        vi.fn<() => void>()
+      )
     ).rejects.toThrow("Lost ask reply");
     await inbox([]);
-    await askDecision(env, run, decision, sql`1`, vi.fn<() => void>());
+    await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());
     await inbox([decision]);
-    await askDecision(env, run, decision, sql`1`, vi.fn<() => void>());
+    await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());
     const events = await allEvents();
     expect(
       events.filter(
@@ -564,6 +574,23 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     ).toHaveLength(1);
     // Closed unanswered, as its deadline would: out of the inbox.
     await decisionOutcome(env, run, decision, true);
+    await inbox([]);
+    // A withdrawn ask leaves the live inbox even without a run change.
+    const next = await prepareDecision(env, run, {
+      ...request,
+      step: "next:task",
+    });
+    await askDecision(env, run, next.decision, allowedAsk, vi.fn<() => void>());
+    await inbox([next.decision]);
+    await expect(
+      askDecision(
+        env,
+        run,
+        next.decision,
+        { ...allowedAsk, allowed: sql`0` },
+        vi.fn<() => void>()
+      )
+    ).rejects.toMatchObject({ code: "workflow.call_denied" });
     await inbox([]);
     await subscription.release();
   });
@@ -678,7 +705,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       starterExcluded: false,
       input: { who: "Ada" },
     });
-    await askDecision(env, run, decision, sql`1`, vi.fn<() => void>());
+    await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());
     await inbox([decision]);
     // They leave the team, still a user of the App: the App is told, as
     // a revocation tells it, and their inbox reads again.

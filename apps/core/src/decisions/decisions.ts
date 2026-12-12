@@ -1,5 +1,5 @@
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import {
   decisionErrors,
   decisionLimits,
@@ -31,8 +31,10 @@ import { z } from "zod";
 import {
   auditedBatch,
   outboxed,
+  outboxedEventWhere,
   outboxedIfChanged,
   outboxedWhere,
+  storedEvent,
 } from "../audit-outbox.ts";
 import { mayAct, organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
@@ -708,10 +710,19 @@ export const askDecision = async (
   env: Env,
   run: DecisionRun,
   decision: string,
-  authority: SQL,
+  authority: {
+    allowed: SQL;
+    code: "workflow.call_denied" | "brain.revoked";
+    receipt: AuditEntry;
+  },
   requireLease: () => void
 ): Promise<void> => {
   const row = await runDecision(env, run, decision);
+  // A replay after losing the close reply must still fail the ask.
+  if (row.status === "closed") {
+    await tellDecisionFollowers(env, run.runId);
+    throw workflowResourceErrors.create(authority.code);
+  }
   if (
     (row.status !== "prepared" && row.status !== "open") ||
     row.expiresAt.getTime() <= Date.now()
@@ -731,57 +742,82 @@ export const askDecision = async (
       ? people.map(({ userId }) => userId)
       : undefined;
   const recipients = whom?.length ?? (await db.$count(members, eligible));
-  const liveRun = liveRunOf(run);
   const entry = decisionEntry(runActor, "workflow.decision.asked", run, row, {
     recipients,
     listed: whom !== undefined,
   });
+  const refusal = createAuditEvent(authority.receipt, "core");
+  const liveDecision = and(eq(workflowDecisions.id, row.id), liveRunOf(run));
+  const timely = sql`${workflowDecisions.expiresAt} > ${databaseNow}`;
+  const denied = and(
+    liveDecision,
+    timely,
+    inArray(workflowDecisions.status, ["prepared", "open"]),
+    sql`NOT (${authority.allowed})`
+  );
   // Only the transition records an ask. If the host restarts after commit,
   // replay still refreshes inboxes and delivers the same keyed chat message.
   requireLease();
   const {
-    2: [current],
+    4: [current],
   } = await auditedBatch(env, db, [
     db
       .update(workflowDecisions)
       .set({ status: "open", openedAt: new Date() })
       .where(
         and(
-          eq(workflowDecisions.id, row.id),
+          liveDecision,
           eq(workflowDecisions.status, "prepared"),
-          sql`${workflowDecisions.expiresAt} > ${databaseNow}`,
-          liveRun,
-          authority
+          timely,
+          authority.allowed
         )
       ),
     outboxedIfChanged(
       db,
       whom === undefined ? entry : { ...entry, provenance: whom }
     ),
+    // A catch can keep the run alive. Withdraw only an outstanding ask,
+    // never a preparation or an answer that won the race.
+    outboxedEventWhere(
+      db,
+      refusal,
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(workflowDecisions)
+          .where(denied)
+      )
+    ),
+    db
+      .update(workflowDecisions)
+      .set({ status: "closed" })
+      .where(
+        and(
+          eq(workflowDecisions.id, row.id),
+          eq(workflowDecisions.status, "open"),
+          storedEvent(refusal.id)
+        )
+      ),
     db
       .select({
         status: workflowDecisions.status,
-        timely: sql<number>`${workflowDecisions.expiresAt} > ${databaseNow}`.as(
-          "timely"
-        ),
-        authorized: sql<number>`${authority}`.as("authorized"),
+        timely: sql<number>`${timely}`.as("timely"),
+        refused: sql<number>`${storedEvent(refusal.id)}`.as("refused"),
       })
       .from(workflowDecisions)
-      .where(and(eq(workflowDecisions.id, row.id), liveRun)),
+      .where(liveDecision),
   ]);
   if (!current) {
     throw executionErrors.create("execution.stale_attempt");
   }
-  if (
-    !current.timely ||
-    (current.status !== "open" && current.status !== "prepared")
-  ) {
-    return;
+  if (current.status === "closed") {
+    await tellDecisionFollowers(env, run.runId);
+    throw workflowResourceErrors.create(authority.code);
   }
-  if (!current.authorized) {
-    throw workflowResourceErrors.create("workflow.call_denied");
+  if (current.refused) {
+    throw workflowResourceErrors.create(authority.code);
   }
-  if (current.status === "open") {
+  if (current.timely && current.status === "open") {
     await tellDecisionFollowers(env, run.runId);
     if (whom !== undefined) {
       await tellInTheirChats(env, row.id, whom);

@@ -2372,8 +2372,8 @@ export const workflowRunWakes = sqliteTable(
  * one per run and step: who answers it (`deciders`: `person:<id>`,
  * `role:<role>` or `team:<id>`), until when (`expires_at`), and how it
  * ended. `status` moves from `open` once, in one conditional update, to an
- * answer (`approved`, `rejected`) or `timed_out`, so the first answer is
- * the only one. An answer keeps who gave it, when, and the payload they
+ * answer (`approved`, `rejected`), `timed_out` or `closed` on revoked replay.
+ * The first answer keeps who gave it, when, and the payload they
  * sent (JSON), which the run gets. The run is `resource_run_id`'s (a JSON
  * workflow's `grasp.decision` call), and its decision keeps what it is
  * about (`input`), which its reviewer sees.
@@ -2400,7 +2400,7 @@ export const workflowDecisions = sqliteTable(
       .default(false),
     description: text().notNull(),
     status: text({
-      enum: ["prepared", "open", "approved", "rejected", "timed_out"],
+      enum: ["prepared", "open", "approved", "rejected", "timed_out", "closed"],
     }).notNull(),
     openedAt: timestamp("opened_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),

@@ -4,6 +4,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
+import { executionErrors } from "@grasp-os/shared/workflows";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -41,7 +42,10 @@ import {
   askDeciders,
   prepareRunDecision,
 } from "../src/workflows/resource-decisions.ts";
-import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import {
+  resourceRunFor,
+  terminateResourceRun,
+} from "../src/workflows/resource-runs.ts";
 import { removedText } from "../src/workflows/retention.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
@@ -282,6 +286,29 @@ const started = async (
   return runId;
 };
 
+/** Stop the host and replay the review's ask from its frozen binding. */
+const reviewReplay = async (
+  workflowId: string,
+  runId: string,
+  decision: string
+) => {
+  await stopped(runId);
+  const run = await callingRunOf(env, workflowId, runId);
+  if (!run) {
+    throw new Error("Expected a live run");
+  }
+  return async (target: Env) => {
+    await askDeciders(
+      target,
+      run,
+      "review",
+      "invoiceApproval",
+      decision,
+      vi.fn<() => void>()
+    );
+  };
+};
+
 /** Run `runId` of workflow `id` once it has ended. */
 const ended = async (
   by: Identity,
@@ -394,6 +421,11 @@ const revokedAsOpened = async (
   ).run();
 };
 
+const pinUnreadableChat = (runId: "NEW.id" | "?") =>
+  `INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id)
+   SELECT id, '${crypto.randomUUID()}', '${crypto.randomUUID()}', '${crypto.randomUUID()}', '${crypto.randomUUID()}', principal_id
+   FROM workflow_resource_runs WHERE id = ${runId}`;
+
 /**
  * Pins, to each run of workflow `id` as it starts, a source the chat it
  * started from had read and its agent can no longer read, as a start
@@ -402,7 +434,7 @@ const revokedAsOpened = async (
 const startedFromUnreadableChat = async (id: string): Promise<void> => {
   const trigger = `chat_pinned_${unique().replaceAll("-", "_")}`;
   await env.DB.prepare(
-    `CREATE TRIGGER ${trigger} AFTER INSERT ON workflow_resource_runs WHEN NEW.workflow_resource_id = '${id}' BEGIN INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (NEW.id, '${crypto.randomUUID()}', '${crypto.randomUUID()}', '${crypto.randomUUID()}', '${crypto.randomUUID()}', NEW.principal_id); END`
+    `CREATE TRIGGER ${trigger} AFTER INSERT ON workflow_resource_runs WHEN NEW.workflow_resource_id = '${id}' BEGIN ${pinUnreadableChat("NEW.id")}; END`
   ).run();
 };
 
@@ -1158,7 +1190,19 @@ describe("authority behind a JSON workflow's decision", () => {
       { type: "workflow", id: waits.workflow.id },
       waits.approval.id
     );
-    await confirmedAnswer(waits.reviewer, decision, { approved: true });
+    // The answer commits after replay reads the open ask, before its
+    // conditional write. The run must refuse the outcome and keep the answer.
+    const replay = await reviewReplay(waits.workflow.id, waiting, decision);
+    const { db } = countingRequests(async ([first = ""]) => {
+      if (first.startsWith('update "workflow_decisions"')) {
+        await confirmedAnswer(waits.reviewer, decision, { approved: true });
+      }
+    });
+    await replay({ ...env, DB: db });
+    await expect(
+      decisionFor(env, waits.reviewer, decision)
+    ).resolves.toMatchObject({ status: "approved" });
+    await resumed(waiting);
     const waited = await ended(waits.owner, waits.workflow.id, waiting);
     // As it opens: revoked the moment its decision is kept, after the
     // open's last look at the binding and before its people are asked.
@@ -1419,6 +1463,68 @@ describe("a JSON workflow's decision in a loop", () => {
 });
 
 describe("durability of a JSON workflow's decision", () => {
+  it.each(["workflow.call_denied", "brain.revoked"])(
+    "withdraws an ask refused on replay (%s) while the run can still go on",
+    async (code) => {
+      const { admin, owner, reviewer, workflow, approval } =
+        await approvalWorkflow();
+      const runId = await started(owner, workflow.id, 5000);
+      const decision = await openedBy(runId);
+      const replay = await reviewReplay(workflow.id, runId, decision);
+      const answer = { approved: true };
+      const { revision } = await decisionFor(env, reviewer, decision);
+      const { confirmation } = await confirmDecision(
+        env,
+        reviewer,
+        decision,
+        revision,
+        answer
+      );
+      await expect(inboxOf(reviewer)).resolves.toContain(decision);
+      await (code === "brain.revoked"
+        ? env.DB.prepare(pinUnreadableChat("?")).bind(runId).run()
+        : revokeBinding(
+            env,
+            admin,
+            { type: "workflow", id: workflow.id },
+            approval.id
+          ));
+      await expect(replay(losingAskReply())).rejects.toThrow("Lost ask reply");
+      await expect(replay(env)).rejects.toMatchObject({
+        code,
+      });
+      const { endedAt } = await resourceRunFor(env, owner, workflow.id, runId);
+      const { status } = await decisionFor(env, reviewer, decision);
+      const inbox = await inboxOf(reviewer);
+      const asks = await asksOf(decision);
+      expect({
+        endedAt,
+        status,
+        answer: await outcome(
+          answerDecision(env, reviewer, decision, answer, confirmation)
+        ),
+        listed: inbox.includes(decision),
+        waits: await withRespond(
+          env,
+          runId,
+          [{ kind: "decision", id: decision }],
+          reviewer
+        ),
+        asks: asks.length,
+        receipts: await receiptsOf(runId),
+      }).toStrictEqual({
+        endedAt: null,
+        status: "closed",
+        answer: "decision.closed",
+        listed: false,
+        waits: [{ kind: "decision", id: decision, canRespond: false }],
+        asks: 1,
+        receipts: ["prepared", code],
+      });
+      await terminateResourceRun(env, owner, workflow.id, runId);
+    }
+  );
+
   it("delivers a committed ask after losing its reply, with one message and no failure receipt", async () => {
     const other = await person("user");
     const { owner, reviewer, workflow } = await approvalWorkflow({
@@ -1447,16 +1553,24 @@ describe("durability of a JSON workflow's decision", () => {
         input: { amount: 10 },
       }
     );
-    const ask = async (target: Env) => {
+    const ask = async (
+      target: Env,
+      requireLease: () => void = vi.fn<() => void>()
+    ) => {
       await askDeciders(
         target,
         run,
         "second",
         "invoiceApproval",
         decision,
-        vi.fn<() => void>()
+        requireLease
       );
     };
+    await expect(
+      ask(env, () => {
+        throw executionErrors.create("execution.stale_attempt");
+      })
+    ).rejects.toMatchObject({ code: "execution.stale_attempt" });
     await expect(ask(losingAskReply())).rejects.toThrow("Lost ask reply");
     await expect(reached(conversation)).resolves.toMatchObject({ lines: [] });
     await ask(env);
@@ -1465,11 +1579,11 @@ describe("durability of a JSON workflow's decision", () => {
     expect(told.lines).toStrictEqual([
       expect.stringContaining(`/decisions/${decision}`),
     ]);
-    await expect(asksOf(decision)).resolves.toHaveLength(1);
-    await expect(receiptsOf(runId)).resolves.toStrictEqual([
-      "prepared",
-      "prepared",
-    ]);
+    const asks = await asksOf(decision);
+    expect({
+      asks: asks.length,
+      receipts: await receiptsOf(runId),
+    }).toStrictEqual({ asks: 1, receipts: ["prepared", "prepared"] });
     await confirmedAnswer(reviewer, first, { approved: true });
     await ended(owner, workflow.id, runId);
   });

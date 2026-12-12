@@ -77,7 +77,7 @@ export const decisionErrors = defineErrorFamily({
  */
 export const maxDeciders = 50;
 
-/** Where a decision stands; `closed` once its run ended while it was open. */
+/** An open decision becomes `closed` if withdrawn or its run stops. */
 export type DecisionStatus =
   | "open"
   | "approved"
