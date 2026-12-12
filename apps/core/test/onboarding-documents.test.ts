@@ -369,6 +369,69 @@ const within = async <T>(promise: Promise<T>, why: string): Promise<T> => {
   }
 };
 
+/**
+ * Cloudflare's Loader as one request meets it: at most four distinct
+ * Dynamic Workers with calls in flight, and a fresh one past them refused
+ * (plain workerd enforces none). Each call is held a moment, as a file
+ * takes a moment to read, so the calls of files sent together meet.
+ */
+const cloudflareLoader = () => {
+  const inFlight = new Map<object, number>();
+  const counted = async <T>(worker: object, call: () => Promise<T>) => {
+    const calls = inFlight.get(worker) ?? 0;
+    if (calls === 0 && inFlight.size >= 4) {
+      throw new Error("Too many Dynamic Workers in flight in this request");
+    }
+    inFlight.set(worker, calls + 1);
+    try {
+      await scheduler.wait(50);
+      return await call();
+    } finally {
+      const left = (inFlight.get(worker) ?? 1) - 1;
+      if (left === 0) {
+        inFlight.delete(worker);
+      } else {
+        inFlight.set(worker, left);
+      }
+    }
+  };
+  const real = env.LOADER;
+  const loader: WorkerLoader = {
+    get: (name, getCode) => real.get(name, getCode),
+    load: (code) => {
+      const worker = {};
+      const stub = real.load(code);
+      return new Proxy(stub, {
+        get: (target, name, receiver): unknown => {
+          if (name !== "getEntrypoint") {
+            return Reflect.get(target, name, receiver);
+          }
+          return (...args: Parameters<typeof stub.getEntrypoint>) => {
+            const entrypoint = target.getEntrypoint(...args);
+            return new Proxy(entrypoint, {
+              get: (on, method): unknown => {
+                const run: unknown = Reflect.get(on, method, on);
+                if (typeof method !== "string" || method === "then") {
+                  return run;
+                }
+                return async (...callArgs: unknown[]): Promise<unknown> =>
+                  await counted(worker, async (): Promise<unknown> => {
+                    const answered: unknown =
+                      typeof run === "function"
+                        ? await Reflect.apply(run, on, callArgs)
+                        : undefined;
+                    return answered;
+                  });
+              },
+            });
+          };
+        },
+      });
+    },
+  };
+  return loader;
+};
+
 /** Core's env, but `binding` as `replaced`. */
 const envWith = <K extends keyof Env>(binding: K, replaced: Env[K]): Env =>
   new Proxy(env, {
@@ -557,6 +620,58 @@ describe("documents shared in the onboarding", { timeout: 60_000 }, () => {
         other: "document.unsupported",
       },
       sent: files.length,
+    });
+  });
+
+  it("are all taken when several are shared at once, as the step sends them", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const run = crypto.randomUUID();
+    const files = [
+      { name: `handbook-${run}.docx`, bytes: draft },
+      {
+        name: `delayed-shipment-${run}.md`,
+        bytes: fileOf("# Delayed shipment\n\nSupport tells the customer."),
+      },
+      {
+        name: `leadership-${run}.txt`,
+        bytes: fileOf("Leadership meeting: claims go to ClaimsPro."),
+      },
+      {
+        name: `prices-${run}.csv`,
+        bytes: fileOf("Product,Price\nBasic,10\n"),
+      },
+      { name: `teams-${run}.csv`, bytes: fileOf("Team,Lead\nOps,Ada\n") },
+    ];
+    // One browser connection is one request on Cloudflare, however many
+    // files go over it.
+    const { LOADER: loader } = env;
+    env.LOADER = cloudflareLoader();
+    let result: string[];
+    try {
+      ({ result } = await answering(
+        files.map(() => answer(reading)),
+        async () =>
+          await Promise.all(
+            files.map(
+              async (file) =>
+                await outcome(
+                  admin.onboarding.shareDocument({ locale: "en", ...file })
+                )
+            )
+          )
+      ));
+    } finally {
+      env.LOADER = loader;
+    }
+    const listedNow = await admin.onboarding.documents();
+    expect({
+      result,
+      listed: files.map(({ name }) =>
+        listedNow.some((each) => each.name === name)
+      ),
+    }).toStrictEqual({
+      result: files.map(() => "ok"),
+      listed: files.map(() => true),
     });
   });
 

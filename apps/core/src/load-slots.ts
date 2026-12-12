@@ -2,16 +2,18 @@
 // a core isolate at once, one of them an App's at most. Every load is
 // counted as one at the cap, so no load waits longer for being large,
 // and an App with many calls never holds more than one slot. A taker
-// takes a free slot when its App holds none; otherwise it looks again on a
-// timer of its own (`lookAgainMs`) until its own deadline, then the App is
-// busy. Nothing of a taker is kept while it waits, so a request that ends
-// leaves nothing behind; what is given up is the order between takers,
-// bounded by their deadline and by one slot per App. A slot ends when its
-// holder gives it back, or by itself once `slotMs` has passed: a holder
-// whose request ended never runs its own clean-up, and nothing of it may
-// hold a slot after. None is woken by another's give back, which in
-// workerd would run the taker's code in the giver's object, where its own
-// I/O is refused.
+// takes a free slot when its key (an App's) holds none; otherwise it
+// looks again on a timer of its own (`lookAgainMs`) until its own
+// deadline, then the App is busy. Nothing of a taker is kept while it
+// waits, so a request that ends leaves nothing behind; what is given up
+// is the order between takers, bounded by their deadline and by one slot
+// per key. A slot ends when its holder gives it back, or by itself once
+// its time has passed (`slotMs` for a package load): a holder whose
+// request ended never runs its own clean-up, and nothing of it may hold
+// a slot after. None is woken by another's give back, which in workerd
+// would run the taker's code in the giver's object, where its own I/O is
+// refused. Extracting a file in core's own Loader takes slots of its own
+// the same way (files/extract.ts).
 
 import { serverPackageBytes } from "@grasp-os/shared/packages";
 
@@ -93,14 +95,19 @@ const lookedAgain = async (signal: AbortSignal): Promise<void> => {
   }
 };
 
-/** `capacity` slots, one an App's at most, each until given back or past `slotMs`. */
+/**
+ * `capacity` slots, one a key's at most, each until given back or past
+ * `lastsMs` (`slotMs` unless given).
+ */
 export class LoadSlots {
   readonly capacity: number;
-  /** When each holder's slot ends, by the App holding it. */
+  readonly #lastsMs: number;
+  /** When each holder's slot ends, by the key holding it. */
   readonly #held = new Map<string, { readonly endsAt: number }>();
 
-  constructor(capacity: number) {
+  constructor(capacity: number, lastsMs: number = slotMs) {
     this.capacity = capacity;
+    this.#lastsMs = lastsMs;
   }
 
   /** How many slots are held now: those past their time are none. */
@@ -115,14 +122,14 @@ export class LoadSlots {
   }
 
   /**
-   * A slot for App `app`, once one is free and `app` holds none, looked
-   * for until `until` aborts (rejecting with its reason).
+   * A slot for the key `app` (an App's), once one is free and `app` holds
+   * none, looked for until `until` aborts (rejecting with its reason).
    */
   async take(app: string, until: AbortSignal): Promise<Slot> {
     for (;;) {
       until.throwIfAborted();
       if (this.held < this.capacity && !this.#held.has(app)) {
-        const mine = { endsAt: Date.now() + slotMs };
+        const mine = { endsAt: Date.now() + this.#lastsMs };
         this.#held.set(app, mine);
         return {
           over: () => this.#held.get(app) !== mine || mine.endsAt <= Date.now(),

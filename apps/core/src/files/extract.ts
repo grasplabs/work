@@ -7,6 +7,7 @@ import { uploadErrors } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { z } from "zod";
 
+import { LoadSlots } from "../load-slots.ts";
 import {
   boundedInCore,
   PlatformBoundError,
@@ -35,6 +36,18 @@ import type ExtractorWorker from "./extractor/worker.ts";
 // one stream inflates to gigabytes, an archive of millions of tags) kills
 // that isolate, and the upload fails for good as `upload.too_complex`;
 // core, and whatever else it runs, carry on.
+//
+// Cloudflare lets one request have at most four distinct Dynamic Workers
+// with calls in flight (a Durable Object ten, across its requests), and
+// a fresh one past that fails. A browser's connection to core is one
+// request however many calls it carries, so a person who drops several
+// files at once (the onboarding's documents) had core load one Dynamic
+// Worker for each at the same time, and the fifth failed as unreadable
+// while a second try alone worked. So core extracts at most
+// `extractionsAtOnce` files at a time in its own Loader, per isolate and
+// so per request too, and an extraction past them waits its turn: each
+// file is still read in a fresh isolate of its own, never beside another
+// person's file, and every file dropped at once is read.
 //
 // That holds where the runtime enforces the isolate's CPU limit. Plain
 // workerd (on-prem) ignores `cpuMs` and runs a process's requests on one
@@ -196,18 +209,49 @@ const extractorCpuMs = isolateSettings.limits.cpuMs;
  */
 const extractorWallMs = 60_000;
 
-/** What the extractor answers in a Dynamic Worker of core's own. */
+/**
+ * How many files core extracts at once in Dynamic Workers of its own, per
+ * isolate: half of the four Cloudflare lets a request have in flight, so
+ * the request's other Dynamic Workers (an App's call, the compiler) keep
+ * room beside them.
+ */
+export const extractionsAtOnce = 2;
+
+/**
+ * The turns at extracting in core's own Loader: each lasts as long as an
+ * extraction may take on the sandbox host, and is waited for as long, past
+ * which the extractor is busy (`ExtractorUnavailableError`).
+ */
+const extractionSlots = new LoadSlots(extractionsAtOnce, extractorWallMs);
+
+/**
+ * A turn at extracting in core's own Loader (`extractionSlots`); the
+ * extractor busy when none came in time.
+ */
+const extractionTurn = async () => {
+  try {
+    return await extractionSlots.take(
+      crypto.randomUUID(),
+      AbortSignal.timeout(extractorWallMs)
+    );
+  } catch (error) {
+    throw new ExtractorUnavailableError({ cause: error, busy: true });
+  }
+};
+
+/** What the extractor answers in a Dynamic Worker of core's own, in its turn. */
 const extractedInCore = async (
   loader: WorkerLoader,
   source: string,
   { mediaType, bytes }: Pick<ExtractInput, "mediaType" | "bytes">
 ): Promise<unknown> => {
-  const worker = loader.load({
-    ...isolateSettings,
-    mainModule: "extractor.js",
-    modules: { "extractor.js": source },
-  });
+  const turn = await extractionTurn();
   try {
+    const worker = loader.load({
+      ...isolateSettings,
+      mainModule: "extractor.js",
+      modules: { "extractor.js": source },
+    });
     return await boundedInCore(
       async () =>
         await worker
@@ -219,6 +263,8 @@ const extractedInCore = async (
       throw uploadErrors.create("upload.too_complex");
     }
     throw new ExtractorUnavailableError({ cause: error });
+  } finally {
+    turn.giveBack();
   }
 };
 
