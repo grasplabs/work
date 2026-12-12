@@ -1,5 +1,5 @@
 import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
-import { labNotice } from "@grasp-os/shared/interview-lab";
+import { labInviteDays, labNotice } from "@grasp-os/shared/interview-lab";
 import type {
   LabCommand,
   LabResult,
@@ -43,6 +43,8 @@ import { labSpeech } from "./speech.ts";
 //   tokens, interview content or provider errors go into logs.
 const day = 86_400_000;
 const pageSize = 100;
+const retainUntil = (record: StudyInterview) =>
+  record.createdAt + record.invite.retentionDays * day;
 
 // Rating and read-back saves can arrive while a grading request is in
 // flight. Only changes to the material being evaluated invalidate it.
@@ -111,7 +113,7 @@ export class InterviewLab extends DurableObject<Settings> {
     storage.kv.put(record.id, record);
     storage.kv.put(`row:${record.id}`, rowOf(record));
     storage.sql.exec(
-      "INSERT INTO interviews(id,expires,review) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET review=excluded.review",
+      "INSERT INTO interviews(id,expires,review) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET expires=excluded.expires, review=excluded.review",
       record.id,
       record.expiresAt,
       record.reviewAt
@@ -216,7 +218,8 @@ export class InterviewLab extends DurableObject<Settings> {
       agent,
       build: this.env.VERSION_METADATA?.id ?? "local",
       createdAt,
-      expiresAt: createdAt + invite.retentionDays * day,
+      expiresAt:
+        createdAt + Math.min(labInviteDays, invite.retentionDays) * day,
       invitation,
       session: null,
       notice: null,
@@ -316,7 +319,7 @@ export class InterviewLab extends DurableObject<Settings> {
       record.invitation = null;
       this.#write(record);
     }
-    return { locale: record.invite.locale, expiresAt: record.expiresAt };
+    return { locale: record.invite.locale, expiresAt: retainUntil(record) };
   }
 
   async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
@@ -426,6 +429,7 @@ export class InterviewLab extends DurableObject<Settings> {
       state.consentAt = now;
     }
     record.notice = labNotice;
+    record.expiresAt = retainUntil(record);
     this.#write(record);
     return {
       notice: labNotice,
@@ -454,7 +458,7 @@ export class InterviewLab extends DurableObject<Settings> {
             if (state.progress && record.notice !== labNotice) {
               state.progress.told = false;
             }
-            return sessionOf(state, record.invite, record.expiresAt);
+            return sessionOf(state, record.invite, retainUntil(record));
           }
           case "participate": {
             return this.#participate(record, call.input, now);

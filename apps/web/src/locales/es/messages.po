@@ -10367,10 +10367,6 @@ msgstr "Lleva el control del cierre de mes: quién hace qué, y avisa a la gente
 msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 msgstr "Lleva el control de los controles anuales de cumplimiento: quién hace cada uno, para cuándo y la prueba de que se hizo."
 
-#: src/interview/research.tsx
-msgid "Keep your link secret. Return in this browser without signing in. The link expires and your data is erased on {date}."
-msgstr "Mantén tu enlace en secreto. Puedes volver desde este navegador sin iniciar sesión. El enlace caduca y tus datos se borran el {date}."
-
 #: src/workflows/workflow-flow.tsx
 msgid "Keeps"
 msgstr "Guarda"
@@ -20237,9 +20233,12 @@ msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a ne
 msgstr "Este enlace no lo envió Grasp. Escribe a Grasp en la aplicación de chat para recibir uno nuevo."
 
 #: src/interview/api.ts
-#: src/interview/lab.tsx
 msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used."
-msgstr "Puede que el enlace no sea válido, haya caducado o ya se haya abierto en otro navegador. Prueba el enlace original en el navegador que usaste la primera vez."
+msgstr "Este enlace puede ser incorrecto, haber caducado o haberse abierto en otro navegador. Prueba el enlace original en el navegador que usaste la primera vez. Si no tienes acceso, escribe a info@joingrasp.com para retirar tu consentimiento."
+
+#: src/interview/lab.tsx
+msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com."
+msgstr "Este enlace puede ser incorrecto, haber caducado o haberse abierto en otro navegador. Prueba el enlace original en el navegador que usaste la primera vez. Si no tienes acceso, escribe a info@joingrasp.com para retirar tu consentimiento."
 
 #: src/error-words.ts
 msgid "This links to a record that no longer exists or that you can't see. Choose another."
@@ -20883,6 +20882,10 @@ msgstr "Para"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "Para"
+
+#: src/interview/research.tsx
+msgid "To compare interviewer versions over time, Grasp keeps your interview, feedback and review notes until {date}, then deletes them. Keep your link private and return in this browser."
+msgstr "Para comparar las versiones del entrevistador a lo largo del tiempo, Grasp conserva tu entrevista, tus comentarios y las notas de evaluación hasta el {date} y después los elimina. No compartas el enlace y vuelve desde este navegador."
 
 #: src/onboarding/team-step.tsx
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
@@ -23406,6 +23409,10 @@ msgstr "Solo puedes compartir con un equipo del que formas parte, o con todos, y
 #: src/brain/memories-page.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Puedes compartir con uno de tus equipos, o con todos, cuando tenga tres personas o más."
+
+#: src/interview/research.tsx
+msgid "You can withdraw at any time. If you lose access, contact info@joingrasp.com."
+msgstr "Puedes retirar tu consentimiento en cualquier momento. Si pierdes el acceso, escribe a info@joingrasp.com."
 
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."

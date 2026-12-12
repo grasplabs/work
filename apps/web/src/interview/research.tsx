@@ -45,14 +45,21 @@ export const ResearchConsent = ({
       </Text>
       <Text>
         <Trans>
-          Keep your link secret. Return in this browser without signing in. The
-          link expires and your data is erased on {date}.
+          To compare interviewer versions over time, Grasp keeps your interview,
+          feedback and review notes until {date}, then deletes them. Keep your
+          link private and return in this browser.
         </Trans>
       </Text>
       <Text>
         <Trans>
           Withdrawing or deleting your interview immediately erases your
           interview and feedback. Neither action can be undone.
+        </Trans>
+      </Text>
+      <Text>
+        <Trans>
+          You can withdraw at any time. If you lose access, contact
+          info@joingrasp.com.
         </Trans>
       </Text>
       <Actions>

@@ -1,4 +1,8 @@
-import { labInviteSchema } from "@grasp-os/shared/interview-lab";
+import {
+  labInviteDays,
+  labInviteSchema,
+  labRetentionDays,
+} from "@grasp-os/shared/interview-lab";
 import { interviewLocales } from "@grasp-os/shared/onboarding";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -12,7 +16,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Field,
+  FieldLabel,
+  FieldDescription,
+} from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import {
   NativeSelect,
@@ -122,7 +130,7 @@ export const NewInvite = ({
     });
     if (!invite.success) {
       setError(
-        "Enter a name and choose a version and a retention period of 1 to 90 days."
+        `Enter a name and choose a version and a retention period of 1 to ${labRetentionDays} days.`
       );
       return;
     }
@@ -230,11 +238,17 @@ export const NewInvite = ({
                     <FieldLabel>Keep interview for (days)</FieldLabel>
                     <NumberField
                       min={1}
-                      max={90}
+                      max={labRetentionDays}
                       required
                       name="retentionDays"
-                      defaultValue={30}
+                      defaultValue={labRetentionDays}
                     />
+                    <FieldDescription>
+                      Count from today. Use a full year only for annual
+                      comparisons. Choose a shorter period when possible.
+                      Without consent, the invite expires within {labInviteDays}{" "}
+                      days.
+                    </FieldDescription>
                   </Field>
                   {error === null ? null : (
                     <Alert variant="destructive">

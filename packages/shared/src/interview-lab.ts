@@ -6,7 +6,11 @@ import { interviewKindSchema, interviewLocaleSchema } from "./onboarding.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-export const labNotice = 1;
+export const labNotice = 2;
+// Compare changes across one annual cycle. Invites without consent lapse
+// sooner. Neither opening a link nor editing a transcript renews a deadline.
+export const labRetentionDays = 365;
+export const labInviteDays = 30;
 export const labInviteSchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   company: z.string().trim().max(80),
@@ -15,7 +19,7 @@ export const labInviteSchema = z.strictObject({
   kind: interviewKindSchema,
   locale: interviewLocaleSchema,
   version: z.string().trim().min(1).max(64),
-  retentionDays: z.int().min(1).max(90),
+  retentionDays: z.int().min(1).max(labRetentionDays),
 });
 export type LabInvite = z.infer<typeof labInviteSchema>;
 

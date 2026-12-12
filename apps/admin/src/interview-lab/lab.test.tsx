@@ -196,7 +196,7 @@ describe("Interview Lab", () => {
         kind: "own",
         version: "Stephen v1",
         locale: "en",
-        retentionDays: 30,
+        retentionDays: 365,
       },
     });
     expect(page.text()).toContain("Personal link ready");

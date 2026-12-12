@@ -4,7 +4,10 @@ import {
 } from "@grasp-os/shared/content-security-policy";
 import { staffOfToken } from "@grasp-os/shared/deployer/access-token";
 import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
-import { labCommandSchema } from "@grasp-os/shared/interview-lab";
+import {
+  labCommandSchema,
+  labRetentionDays,
+} from "@grasp-os/shared/interview-lab";
 import type { LabService, LabResult } from "@grasp-os/shared/interview-lab";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { boundedText } from "@grasp-os/shared/request-body";
@@ -56,6 +59,8 @@ const cookieOf = (request: Request) =>
   /(?:^|;\s*)__Host-lab=(?<token>[\w-]{43})(?:;|$)/u.exec(
     request.headers.get("cookie") ?? ""
   )?.groups?.token;
+const sessionCookie = (value: string, days: number) =>
+  `__Host-lab=${value}; Path=/; Max-Age=${days * 86_400}; HttpOnly; Secure; SameSite=Lax`;
 const sessionSchema = z.strictObject({
   token: z
     .string()
@@ -109,7 +114,8 @@ const api = async (
     }
     const { token } = input.data;
     return Response.json(
-      await lab.claim(who, token === undefined ? null : await sha256Hex(token))
+      await lab.claim(who, token === undefined ? null : await sha256Hex(token)),
+      { headers: { "set-cookie": sessionCookie(cookie, labRetentionDays) } }
     );
   }
   if (url.pathname !== "/api/interview") {
@@ -131,10 +137,7 @@ const serve = async (request: Request, env: LabEnv, url: URL) => {
   const asset = await env.ASSETS.fetch(request);
   const response = new Response(asset.body, asset);
   if (url.pathname === "/" && cookieOf(request) === undefined) {
-    response.headers.set(
-      "set-cookie",
-      `__Host-lab=${randomToken()}; Path=/; Max-Age=7776000; HttpOnly; Secure; SameSite=Lax`
-    );
+    response.headers.set("set-cookie", sessionCookie(randomToken(), 1));
   }
   return response;
 };

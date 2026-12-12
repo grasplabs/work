@@ -109,7 +109,9 @@ describe("lab participation", () => {
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(formatDateTime(expiresAt));
     });
-    expect(document.body.textContent).toContain("Grasp researchers");
+    expect(document.body.textContent).toMatch(
+      /Grasp researchers.*compare interviewer versions.*info@joingrasp\.com/su
+    );
     expect(asked).toStrictEqual([{ method: "open", args: [] }]);
     expect(fetchRequest).not.toHaveBeenCalled();
     await press("I agree to participate");

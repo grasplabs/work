@@ -38,7 +38,7 @@ export const LabWelcome = ({
           line={t`Open this private link on the device and in the browser you’ll use for the interview.`}
         />
         {failed ? (
-          <TopError>{t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used.`}</TopError>
+          <TopError>{t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com.`}</TopError>
         ) : null}
         <Actions>
           <Button size="lg" disabled={busy} onClick={onOpen}>

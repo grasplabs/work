@@ -52,8 +52,11 @@ const manage = async (command: LabCommand) => {
   return await admin.manage("", command);
 };
 
-const create = async () => {
-  const result = await manage({ action: "create", invite });
+const create = async (retentionDays = invite.retentionDays) => {
+  const result = await manage({
+    action: "create",
+    invite: { ...invite, retentionDays },
+  });
   if (result.type !== "created") {
     throw new Error(JSON.stringify(result));
   }
@@ -252,6 +255,53 @@ describe("Interview lab sessions", () => {
     await expect(
       success(await post(browser, "interview", request))
     ).resolves.toMatchObject({ saved: true, version: 1 });
+  });
+
+  it("retains a consented interview for its stated year and drops unused invites after 30 days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const now = Date.now();
+      const day = 86_400_000;
+      const unused = await create(365);
+      const opened = await create(365);
+      const browser = await create(365);
+      await success(await post(opened, "session", { token: opened.token }));
+      vi.setSystemTime(now + 20 * day);
+      const claimed = await post(browser, "session", { token: browser.token });
+      expect(claimed.headers.get("set-cookie")).toContain("Max-Age=31536000");
+      await expect(success(claimed)).resolves.toMatchObject({
+        expiresAt: now + 365 * day,
+      });
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      vi.setSystemTime(now + 30 * day);
+      await refused(await post(unused, "session", { token: unused.token }));
+      await refused(
+        await post(opened, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      await expect(
+        runDurableObjectAlarm(env.LAB.getByName("research"))
+      ).resolves.toBeTruthy();
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id: browser.id, expiresAt: now + 365 * day }],
+      });
+      vi.setSystemTime(now + 365 * day - 1);
+      await success(await post(browser, "session", {}));
+      vi.setSystemTime(now + 365 * day);
+      await refused(await post(browser, "session", {}));
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({ type: "error" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("queues a review on completion and expires access before the erasure alarm", async () => {
