@@ -483,7 +483,11 @@ const Notices = ({
   return (
     <>
       {connectionError === undefined ? null : (
-        <PageBanner key={connectionError} variant="destructive">
+        <PageBanner
+          cause={`connection-error:${connectionError}:${support.connectionReason ?? ""}`}
+          key={connectionError}
+          variant="destructive"
+        >
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
           {isAdmin(identity.role) ? (
             <SupportDetails
@@ -497,7 +501,7 @@ const Notices = ({
         </PageBanner>
       )}
       {unlisted ? (
-        <PageBanner variant="warning">
+        <PageBanner cause="connectors-unlisted" variant="warning">
           <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
         </PageBanner>
       ) : null}

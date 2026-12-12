@@ -15,7 +15,7 @@ import { PageBanner } from "../frame/page-banner.tsx";
 export const AgentsOff = () => {
   const { t } = useLingui();
   return (
-    <PageBanner variant="info">
+    <PageBanner cause="agents-off" variant="info">
       <AlertTitle>{t`Agents don't answer yet`}</AlertTitle>
       <AlertDescription>
         {t`They don't answer in chats or Teams for now. You can still set them up and change them here.`}
@@ -31,7 +31,7 @@ export const AgentsOff = () => {
 export const AssistantSettingsNote = () => {
   const { t } = useLingui();
   return (
-    <PageBanner variant="info">
+    <PageBanner cause="assistant-settings" variant="info">
       <AlertDescription>
         {t`What you set here is what Grasp's assistant may do in every chat and in Teams.`}
       </AlertDescription>

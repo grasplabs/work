@@ -542,7 +542,11 @@ const ListColumn = ({
     <PageColumn>
       <div {...stylex.props(inboxStyles.list)}>
         {failed.map((text) => (
-          <PageBanner key={text} variant="warning">
+          <PageBanner
+            cause={`inbox-not-loaded:${text}`}
+            key={text}
+            variant="warning"
+          >
             <AlertDescription>{text}</AlertDescription>
           </PageBanner>
         ))}
@@ -818,6 +822,10 @@ export const InboxPage = ({
   const [said, setSaid] = useState("");
   return (
     <>
+      {/* The page's heading, for a screen reader: the list shows what waits. */}
+      <h1 {...stylex.props(visuallyHidden)}>
+        <Trans>Inbox</Trans>
+      </h1>
       <ToDo
         chosen={chosen}
         foot={foot}

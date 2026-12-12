@@ -9518,6 +9518,7 @@ msgid "In your own words, as you would tell a colleague."
 msgstr "Avec vos propres mots, comme vous le diriez à un collègue."
 
 #: src/frame/app-sidebar.tsx
+#: src/inbox/inbox-page.tsx
 #: src/inbox/inbox-pending.tsx
 msgid "Inbox"
 msgstr "Boîte de réception"

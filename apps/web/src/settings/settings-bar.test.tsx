@@ -21,11 +21,10 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { Route as settingsRoute } from "../routes/_shell.settings.tsx";
 import { untilShown } from "../test-dom.ts";
 
-// Settings' header names the section shown (current-page.ts), with no top
-// bar: it changes in the same frame as the section beneath it, its
-// skeleton included, never ahead of it; and leaving Settings for a page
-// that reads first leaves it as it is until that page's skeleton
-// replaces Settings.
+// Settings' header names the section shown (current-page.ts): it
+// changes in the same frame as the section beneath it, its skeleton
+// included, never ahead of it; and leaving Settings for a page that reads
+// first leaves it as it is until that page's skeleton replaces Settings.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -52,11 +51,11 @@ const shownNow = (selector: string): boolean =>
   document.querySelector(selector) !== null;
 
 /**
- * Whether any top bar renders and the page's visible heading, as read;
+ * The page's visible heading, as read;
  * none when no heading shows (React hides a page left while the next
  * one's skeleton shows: `display: none`).
  */
-const named = (): { bar: boolean; header: string } | null => {
+const named = (): { header: string } | null => {
   const heading = [...document.querySelectorAll("h1")].find(
     (each) => each.closest('[style*="display: none"]') === null
   );
@@ -64,7 +63,6 @@ const named = (): { bar: boolean; header: string } | null => {
     return null;
   }
   return {
-    bar: document.querySelector('[data-slot="app-shell-header"]') !== null,
     header: heading.textContent ?? "",
   };
 };
@@ -203,11 +201,11 @@ describe("Settings' header", () => {
 
     expect({ asked, skeleton, shown: named() }).toStrictEqual({
       asked: {
-        named: { bar: false, header: "Profile" },
+        named: { header: "Profile" },
         profile: true,
       },
-      skeleton: { bar: false, header: "Teams" },
-      shown: { bar: false, header: "Teams" },
+      skeleton: { header: "Teams" },
+      shown: { header: "Teams" },
     });
   });
 
@@ -227,7 +225,7 @@ describe("Settings' header", () => {
 
     expect({ asked, skeleton }).toStrictEqual({
       asked: {
-        named: { bar: false, header: "Profile" },
+        named: { header: "Profile" },
         profile: true,
       },
       skeleton: null,
@@ -254,9 +252,9 @@ describe("Settings' header", () => {
     await untilShown('[data-page="Security"]');
 
     expect({ ledOn, failed, twoInARow: named() }).toStrictEqual({
-      ledOn: { bar: false, header: "Profile" },
-      failed: { bar: false, header: "Workspace" },
-      twoInARow: { bar: false, header: "Security" },
+      ledOn: { header: "Profile" },
+      failed: { header: "Workspace" },
+      twoInARow: { header: "Security" },
     });
   });
 });

@@ -1,8 +1,13 @@
 [
   {
     "path": "src/components/alert.tsx",
-    "reason": "An alert's × close button does not need a hover tooltip over the banner.",
+    "reason": "An alert's × close button does not need a hover tooltip over the banner. And a banner's end inset is alertVars.bannerInsetEnd (12px as before), so a shell that lays it across its card's top stands its close button on the line of the card's corner buttons.",
     "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/alert.stylex.ts",
+    "reason": "alertVars.bannerInsetEnd: a banner's inset at its end, 12px unless the shell that lays it across its card's top sets it to where its corner buttons stand.",
+    "since": "2026-12-12"
   },
   {
     "path": "src/components/button-group.tsx",

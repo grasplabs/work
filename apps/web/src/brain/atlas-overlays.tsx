@@ -2,13 +2,13 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
-  CheckIcon,
   ChevronDownIcon,
   Icon,
   MinusIcon,
@@ -214,12 +214,21 @@ const styles = stylex.create({
   },
 });
 
-/** Strips leading vault sort numbers ("1 Vision" → "Vision") for the toolbar filter. */
-const LEADING_INDEX = /^\d+\s+/u;
-const groupTitle = (label: string): string => {
-  const clean = label.replace(LEADING_INDEX, "");
-  return clean === "" ? label : clean;
-};
+/**
+ * The onboarding steps' folders, numbered in the vault (`"1 Vision"`): the
+ * number is the vault's order, not part of the name the filter shows.
+ */
+const STEP_FOLDERS = new Set(["1 Vision", "2 Inventory"]);
+const STEP_NUMBER = /^\d+\s+/u;
+
+/** A group's name in the filter: a step folder's without its number, any other as it is. */
+const groupTitle = (group: RegionGroup): string =>
+  STEP_FOLDERS.has(group.key.split("/").at(-1) ?? "")
+    ? group.label.replace(STEP_NUMBER, "")
+    : group.label;
+
+/** The filter's value for the whole region: no group's key is empty. */
+const ALL = "";
 
 /** Borderless inline group selector that sits seamlessly inside the floating pill. */
 const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
@@ -230,15 +239,15 @@ const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
       ? undefined
       : groups.items.find((group) => group.key === groups.selected);
   const currentLabel =
-    activeGroup === undefined ? t`All` : groupTitle(activeGroup.label);
+    activeGroup === undefined ? t`All` : groupTitle(activeGroup);
   const currentCount =
     activeGroup === undefined ? groups.total : activeGroup.count;
 
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger asChild>
+        {/* Its name is what it shows, after what it is for: "Show All 24". */}
         <button
-          aria-label={t`Show`}
           type="button"
           {...stylex.props(
             styles.groupTrigger,
@@ -246,7 +255,8 @@ const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
             focusRing
           )}
         >
-          <span>{currentLabel}</span>
+          <span {...stylex.props(visuallyHidden)}>{t`Show`}</span>{" "}
+          <span>{currentLabel}</span>{" "}
           <span {...stylex.props(styles.groupCount)}>{currentCount}</span>
           <span
             aria-hidden="true"
@@ -260,42 +270,44 @@ const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" style={styles.groupMenu}>
-        <DropdownMenuItem
-          icon={activeGroup === undefined ? CheckIcon : undefined}
-          label={t`All`}
-          onSelect={() => {
-            groups.onSelect();
+        <DropdownMenuRadioGroup
+          onValueChange={(value: unknown) => {
+            groups.onSelect(
+              typeof value === "string" && value !== ALL ? value : undefined
+            );
           }}
+          value={groups.selected ?? ALL}
         >
-          <span {...stylex.props(styles.groupOption)}>
-            <span {...stylex.props(styles.groupOptionLabel)}>{t`All`}</span>
-            <span {...stylex.props(styles.groupOptionCount)}>
-              {groups.total}
-            </span>
-          </span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {groups.items.map((group) => {
-          const title = groupTitle(group.label);
-          const selected = groups.selected === group.key;
-          return (
-            <DropdownMenuItem
-              icon={selected ? CheckIcon : undefined}
-              key={group.key}
-              label={title}
-              onSelect={() => {
-                groups.onSelect(group.key);
-              }}
-            >
-              <span {...stylex.props(styles.groupOption)}>
-                <span {...stylex.props(styles.groupOptionLabel)}>{title}</span>
-                <span {...stylex.props(styles.groupOptionCount)}>
-                  {group.count}
-                </span>
+          <DropdownMenuRadioItem closeOnSelect label={t`All`} value={ALL}>
+            <span {...stylex.props(styles.groupOption)}>
+              <span {...stylex.props(styles.groupOptionLabel)}>{t`All`}</span>
+              <span {...stylex.props(styles.groupOptionCount)}>
+                {groups.total}
               </span>
-            </DropdownMenuItem>
-          );
-        })}
+            </span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {groups.items.map((group) => {
+            const title = groupTitle(group);
+            return (
+              <DropdownMenuRadioItem
+                closeOnSelect
+                key={group.key}
+                label={title}
+                value={group.key}
+              >
+                <span {...stylex.props(styles.groupOption)}>
+                  <span {...stylex.props(styles.groupOptionLabel)}>
+                    {title}
+                  </span>
+                  <span {...stylex.props(styles.groupOptionCount)}>
+                    {group.count}
+                  </span>
+                </span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

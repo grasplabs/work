@@ -1,3 +1,4 @@
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -149,6 +150,8 @@ const BrainLayout = () => {
     >
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
       <div {...stylex.props(brainStyles.page)}>
+        {/* The map's heading, for a screen reader: the map itself shows where you are. */}
+        {isMap ? <h1 {...stylex.props(visuallyHidden)}>{brainLabel}</h1> : null}
         {note === undefined ? null : (
           <div {...stylex.props(noteBarStyles.row)}>
             <PageCrumbs crumbs={noteCrumbs ?? []} />

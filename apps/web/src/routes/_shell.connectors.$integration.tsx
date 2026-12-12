@@ -102,7 +102,10 @@ const Notices = ({
   return (
     <>
       {notices.map((notice) => (
-        <PageBanner key={notice}>
+        <PageBanner
+          cause={`connector-notice:${integration.id}:${notice}`}
+          key={notice}
+        >
           <AlertTitle>{notice}</AlertTitle>
         </PageBanner>
       ))}

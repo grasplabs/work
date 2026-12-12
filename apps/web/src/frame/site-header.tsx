@@ -7,23 +7,7 @@ import { UnmarkedLink } from "./unmarked-link.tsx";
 
 /** A step on the way to the page; the last one is the page itself. */
 export type Crumb =
-  | {
-      label: string;
-      /**
-       * The page's own name only: renamed in a small popup under it
-       * (AppShellHeader's rename). A promise holds the
-       * popup open while it works, and open with the words typed if it
-       * rejects, saying `renameErrorText`.
-       */
-      onRename?: (name: string) => unknown;
-      /** The most a new name may hold. */
-      renameMaxLength?: number;
-      /** Said under the field when the rename fails. */
-      renameErrorText?: string;
-      /** Whether its rename is open, when a menu's Rename opens it. */
-      renaming?: boolean;
-      onRenamingChange?: (renaming: boolean) => void;
-    }
+  | { label: string }
   | {
       label: string;
       to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors";
@@ -89,9 +73,8 @@ export const crumbLink = (
 /**
  * The top bar for full-canvas item views (App viewer/workspace and
  * Workflow editor): Damsko's AppShellHeader, with the page's crumbs
- * (the last is the page itself, renamed in a small popup where it may
- * be), where its subject stands after them (`trailing`), and at its end
- * the page's actions.
+ * (the last is the page itself), where its subject stands after them
+ * (`trailing`), and at its end the page's actions.
  */
 export const SiteHeader = ({
   crumbs,
@@ -109,22 +92,6 @@ export const SiteHeader = ({
 }) => {
   useOwnSidebarTrigger();
   const page = crumbs.at(-1);
-  const rename =
-    page !== undefined && "onRename" in page && page.onRename !== undefined
-      ? {
-          onRename: page.onRename,
-          ...(page.renameMaxLength === undefined
-            ? {}
-            : { renameMaxLength: page.renameMaxLength }),
-          ...(page.renameErrorText === undefined
-            ? {}
-            : { renameErrorText: page.renameErrorText }),
-          ...(page.renaming === undefined ? {} : { renaming: page.renaming }),
-          ...(page.onRenamingChange === undefined
-            ? {}
-            : { onRenamingChange: page.onRenamingChange }),
-        }
-      : {};
   return (
     <AppShellHeader
       actions={actions}
@@ -137,7 +104,6 @@ export const SiteHeader = ({
         )}
       title={page?.label}
       trailing={trailing}
-      {...rename}
     />
   );
 };
