@@ -77,11 +77,14 @@ import { useAsk } from "./use-ask.ts";
 
 const NARROW = media.maxSm;
 const REDUCED = media.reducedMotion;
-// A way to begin under the pointer, or in focus: its icon in ink with its words.
+// A way to begin under the pointer, or in focus: its icon and words in ink.
 const STARTER_LIT = ":is(:hover, :focus-visible)";
-// A starter's fill and ink come in the frame the pointer arrives and go in
-// this, as the sidebar's rows do, so the fill never trails the pointer.
+// A starter's ink comes in the frame the pointer arrives and goes in this,
+// as the sidebar's rows do, so it never trails the pointer.
 const STARTER_LEAVE = "70ms";
+// Where the box's + stands in its row: the capsule's own inset, then half
+// of what its button has round its icon (Damsko's compact PromptInput).
+const PLUS_ROOM = `(${size.controlSm} - ${size.iconSm}) / 2`;
 // The box's own text size: 16px on a phone or a touch screen.
 const TYPING = media.maxSmOrCoarse;
 
@@ -141,12 +144,11 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  // The ways to begin: borderless rows, one under the other, on the box's
-  // own line: each icon under the box's +, its words where the box's
-  // words start.
+  // The ways to begin: bare rows, one under the other, the column's whole
+  // width each, on the box's own lines: each icon's middle under the +'s,
+  // its words where the box's placeholder starts.
   starters: {
     display: "grid",
-    justifyItems: "start",
     gap: `calc(${space["1"]} / 2)`,
     width: "100%",
     minWidth: 0,
@@ -154,24 +156,25 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  // Each row's room: as wide as its words, never past the column.
-  starterItem: { display: "flex", maxWidth: "100%", minWidth: 0 },
+  starterItem: { display: "flex", minWidth: 0 },
+  // A row, its whole width the target, with no fill: lit, its icon and
+  // words step from the quiet ink to the words' own.
   starter: {
-    display: "inline-flex",
+    display: "flex",
     alignItems: "center",
-    gap: space["3"],
-    maxWidth: "100%",
+    // From the icon's end to where the box's words start: the rest of the
+    // +'s button, the row's gap and the text's own inset.
+    gap: `calc(${PLUS_ROOM} + ${space["2"]} + ${space["1"]})`,
+    width: "100%",
+    minWidth: 0,
     // A step under the box's row, for words the box's own size.
     height: `calc(${space["8"]} + ${space["1"]})`,
-    paddingInline: space["4"],
+    paddingInlineStart: `calc(${space["2"]} + ${PLUS_ROOM})`,
+    paddingInlineEnd: space["4"],
     borderWidth: 0,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
-    backgroundColor: {
-      default: "transparent",
-      [STARTER_LIT]: `color-mix(in oklch, ${colors.foreground} 6%, transparent)`,
-    },
-    // The icon's ink: quiet at rest, the words' own once the row is lit.
+    backgroundColor: "transparent",
     color: {
       default: colors.mutedForeground,
       [STARTER_LIT]: colors.foreground,
@@ -184,7 +187,7 @@ const styles = stylex.create({
     textAlign: "start",
     whiteSpace: "nowrap",
     cursor: "pointer",
-    transitionProperty: "background-color, color",
+    transitionProperty: "color",
     transitionDuration: {
       default: STARTER_LEAVE,
       [STARTER_LIT]: "0s",
@@ -192,21 +195,10 @@ const styles = stylex.create({
     },
     transitionTimingFunction: duration.ease,
   },
-  // The words a step stronger than the icon at rest, in ink once lit.
   starterWords: {
+    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
-    color: {
-      default: `color-mix(in oklch, ${colors.foreground} 72%, ${colors.mutedForeground})`,
-      [stylex.when.ancestor(STARTER_LIT)]: colors.foreground,
-    },
-    transitionProperty: "color",
-    transitionDuration: {
-      default: STARTER_LEAVE,
-      [stylex.when.ancestor(STARTER_LIT)]: "0s",
-      [REDUCED]: "0s",
-    },
-    transitionTimingFunction: duration.ease,
   },
   box: { maxWidth: "100%" },
   // Making something: how to say it, then the ideas, under the box.
@@ -312,7 +304,7 @@ const Starter = ({
     <button
       type="button"
       onClick={onClick}
-      {...stylex.props(stylex.defaultMarker(), styles.starter, focusRing)}
+      {...stylex.props(styles.starter, focusRing)}
     >
       <Icon icon={icon} />
       <span {...stylex.props(styles.starterWords)}>{children}</span>
