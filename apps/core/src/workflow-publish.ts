@@ -240,7 +240,7 @@ const activate = async (
 export const workflowSteps: PublishSteps = {
   check: async (env, by, id, { draft }) => {
     const { source } = await workflowDraftDefinition(env, id, draft);
-    const problems = await definitionProblems(env, by, source, id, {
+    const { problems } = await definitionProblems(env, by, source, id, {
       requireSteps: true,
     });
     return {

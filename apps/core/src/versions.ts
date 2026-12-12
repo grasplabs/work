@@ -160,8 +160,8 @@ export const workflowDefinitionText = async (
 export type WorkflowVersionRow = typeof workflowResourceVersions.$inferSelect;
 
 /** A workflow's version, read (`readWorkflowVersion`). */
-export interface WorkflowVersionRead {
-  row: WorkflowVersionRow;
+export interface WorkflowVersionRead<Row = WorkflowVersionRow> {
+  row: Row;
   /** Its definition, exactly as published. */
   definition: string;
   /** Its definition, parsed and checked as this release reads one. */
@@ -253,9 +253,11 @@ const checkedDefinition = (parsed: unknown): CheckedWorkflow => {
  * definition and build parsed (`version.outdated` for what an earlier
  * Grasp stored).
  */
-export const readWorkflowRow = async (
-  row: WorkflowVersionRow
-): Promise<WorkflowVersionRead> => {
+export const readWorkflowRow = async <
+  Row extends DefinitionRow & Pick<WorkflowVersionRow, "sealId">,
+>(
+  row: Row
+): Promise<WorkflowVersionRead<Row>> => {
   const parsed = await hashedDefinition(row);
   requireSeal(row.sealId);
   const checked = checkedDefinition(parsed);

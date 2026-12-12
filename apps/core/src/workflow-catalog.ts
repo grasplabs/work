@@ -477,9 +477,25 @@ export const catalogContracts = async (
 };
 
 /**
- * The catalog contracts `keys` name, those there are, each checked against
- * its fingerprint: a stored contract that no longer hashes to it is left
- * out, so nothing validates against it.
+ * `row`, a stored catalog contract, checked against its fingerprint:
+ * undefined for one that no longer hashes to it, left out so nothing
+ * validates against it.
+ */
+const intactContract = async (
+  row: typeof workflowCatalogContracts.$inferSelect
+): Promise<ResolvedCatalogContract | undefined> =>
+  (await sha256Hex(row.contract)) === row.fingerprint
+    ? {
+        key: row.key,
+        kind: row.kind,
+        fingerprint: row.fingerprint,
+        contract: storedSchema.parse(JSON.parse(row.contract)),
+      }
+    : undefined;
+
+/**
+ * The catalog contracts `keys` name, those there are and intact
+ * (`intactContract`).
  */
 export const resolveCatalogKeys = async (
   env: Env,
@@ -497,14 +513,9 @@ export const resolveCatalogKeys = async (
     .where(inList(workflowCatalogContracts.key, keys));
   for (const row of rows) {
     // oxlint-disable-next-line no-await-in-loop -- one hash per named contract
-    if ((await sha256Hex(row.contract)) === row.fingerprint) {
-      const contract = storedSchema.parse(JSON.parse(row.contract));
-      found.set(row.key, {
-        key: row.key,
-        kind: row.kind,
-        fingerprint: row.fingerprint,
-        contract,
-      });
+    const contract = await intactContract(row);
+    if (contract !== undefined) {
+      found.set(row.key, contract);
     }
   }
   return found;
@@ -573,19 +584,24 @@ const termsOf = ({
 /**
  * The catalog's contracts with their terms, for builders: everything a
  * definition can bind, as a workflow binds no other workflow. Only those
- * intact, as validation resolves them (`resolveCatalogKeys`).
+ * intact, as validation resolves them (`intactContract`), read once.
  */
 export const catalogContractTerms = async (
   env: Env,
   by: Pick<Identity, "role">
 ): Promise<CatalogContractTerms[]> => {
-  const listed = await catalogContracts(env, by);
-  const resolved = await resolveCatalogKeys(
-    env,
-    listed.map(({ key }) => key)
-  );
-  return listed.flatMap(({ key }) => {
-    const contract = resolved.get(key);
-    return contract === undefined ? [] : [termsOf(contract)];
-  });
+  requireBuilder(by);
+  const rows = await drizzle(env.DB)
+    .select()
+    .from(workflowCatalogContracts)
+    .orderBy(asc(workflowCatalogContracts.key));
+  const terms: CatalogContractTerms[] = [];
+  for (const row of rows) {
+    // oxlint-disable-next-line no-await-in-loop -- one hash per contract
+    const contract = await intactContract(row);
+    if (contract !== undefined) {
+      terms.push(termsOf(contract));
+    }
+  }
+  return terms;
 };

@@ -55,6 +55,7 @@ import type {
   ConnectionCallStep,
   Step,
   WaitForEventStep,
+  WorkflowDocument,
 } from "@grasp-os/workflow-schema/format";
 import type { SealedTask } from "@grasp-os/workflow-schema/sealed";
 import {
@@ -62,6 +63,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
@@ -93,7 +95,7 @@ import {
   workflowState,
   workflowStateWrites,
 } from "./db/core/schema.ts";
-import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
+import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
@@ -108,14 +110,14 @@ import {
   readWorkflowRow,
   readWorkflowVersion,
 } from "./versions.ts";
-import type { WorkflowVersionRead } from "./versions.ts";
+import type { WorkflowVersionRead, WorkflowVersionRow } from "./versions.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
   buildSummary,
   compiledTasksOf,
   compileWorkflow,
-  loadWorkflowBuild,
+  generatedSourceOf,
   reviewedTasksOf,
   releaseBuild,
   storeBuild,
@@ -123,6 +125,7 @@ import {
 import type { CompiledBuild } from "./workflow-builds.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
+import { checkedDocument } from "./workflow-diagram.ts";
 import { workflowManifestFormat } from "./workflow-manifests.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
@@ -1408,7 +1411,7 @@ const manifestBindingsSchema = z.object({
  * version's hash covers.
  */
 const sealedBindingsOf = (
-  row: typeof workflowResourceVersions.$inferSelect
+  row: Pick<WorkflowVersionRow, "workflowResourceId" | "version" | "manifest">
 ): PinnedContract[] => {
   // An outdated version never gets here: its review lists it as
   // refused (`versionOf`).
@@ -1549,6 +1552,9 @@ const steeringReview = async (
   return mergedWrites(tasks.flatMap(taskWrites));
 };
 
+/** A version's row as a listing reads it: all of it but its contract. */
+type ListedVersionRow = Omit<WorkflowVersionRow, "contract">;
+
 /**
  * The tasks version `row`'s build seals, for its review (GRA-727): read
  * only when its manifest pins a model binding, the only binding a model
@@ -1556,7 +1562,7 @@ const steeringReview = async (
  */
 const versionTasksOf = async (
   env: Env,
-  row: typeof workflowResourceVersions.$inferSelect,
+  row: ListedVersionRow,
   bindings: readonly PinnedContract[]
 ): Promise<readonly SealedTask[]> => {
   if (!bindings.some(({ kind }) => kind === "model")) {
@@ -1603,7 +1609,7 @@ export const versionOutdated = async (
 const versionOf = async (
   env: Env,
   lookup: CatalogLookup,
-  row: typeof workflowResourceVersions.$inferSelect,
+  row: ListedVersionRow,
   bindings: WorkflowVersionBinding[]
 ): Promise<WorkflowResourceVersion> => {
   const listed = {
@@ -1619,7 +1625,7 @@ const versionOf = async (
     author: row.authorId,
     createdAt: row.createdAt.toISOString(),
   };
-  let read: WorkflowVersionRead;
+  let read: WorkflowVersionRead<ListedVersionRow>;
   try {
     read = await readWorkflowRow(row);
   } catch (error) {
@@ -1642,11 +1648,11 @@ const versionOf = async (
   return { ...listed, modelSteeredWrites, build: buildSummary(read.build) };
 };
 
-/** The bindings of the versions of `id` (only `version`'s, if given), by version. */
+/** The bindings of the versions of `id` (only `versions`', if given), by version. */
 export const bindingsOf = async (
   env: Env,
   id: string,
-  version?: number
+  versions?: readonly number[]
 ): Promise<Map<number, PinnedBinding[]>> => {
   const rows = await drizzle(env.DB)
     .select()
@@ -1654,9 +1660,9 @@ export const bindingsOf = async (
     .where(
       and(
         eq(sdkResourceBindings.resourceId, id),
-        version === undefined
+        versions === undefined
           ? undefined
-          : eq(sdkResourceBindings.resourceVersion, version),
+          : inList(sdkResourceBindings.resourceVersion, versions),
         inArray(sdkResourceBindings.kind, [...catalogBindingKinds])
       )
     )
@@ -2054,11 +2060,13 @@ export type CandidateBuild = Awaited<ReturnType<typeof candidateBuildOf>>;
 
 /**
  * What keeps `definition` from being saved, or with `requireSteps` from
- * being published, as `checkDefinition` checks it: empty when nothing
- * does. Its refusals of the definition are answered as problems, at their
- * pointers; anything else (the catalog unreachable) is thrown. What a
- * workflow's draft is checked with (workflow-editor.ts), which may have
- * no steps yet, and, with `requireSteps`, its publish (workflow-publish.ts).
+ * being published, as `checkDefinition` checks it: no `problems` when
+ * nothing does, and then its checked `document`, which a diagram is drawn
+ * from without checking it again. Its refusals of the definition are
+ * answered as problems, at their pointers; anything else (the catalog
+ * unreachable) is thrown. What a workflow's draft is checked with
+ * (workflow-editor.ts), which may have no steps yet, and, with
+ * `requireSteps`, its publish (workflow-publish.ts).
  */
 export const definitionProblems = async (
   env: Env,
@@ -2068,12 +2076,17 @@ export const definitionProblems = async (
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
   { read, requireSteps }: Pick<Inspection, "read" | "requireSteps"> = {}
-): Promise<WorkflowDefinitionProblem[]> => {
+): Promise<{
+  problems: WorkflowDefinitionProblem[];
+  document?: WorkflowDocument;
+}> => {
   const inspected = await inspectDefinition(env, by, definition, whose, {
     read,
     requireSteps,
   });
-  return inspected.ok ? [] : inspected.problems;
+  return inspected.ok
+    ? { problems: [], document: inspected.checked.document }
+    : { problems: inspected.problems };
 };
 
 /** Most versions one `workflowVersions` call answers. */
@@ -2099,8 +2112,12 @@ export const workflowVersions = async (
           z.int().min(1),
           before
         );
+  // Every column but the contract, which no listing reads.
+  const { contract: _contract, ...listedColumns } = getTableColumns(
+    workflowResourceVersions
+  );
   const rows = await drizzle(env.DB)
-    .select()
+    .select(listedColumns)
     .from(workflowResourceVersions)
     .where(
       and(
@@ -2112,7 +2129,11 @@ export const workflowVersions = async (
     )
     .orderBy(desc(workflowResourceVersions.version))
     .limit(versionsPerPage);
-  const bindings = await bindingsOf(env, workflow.id);
+  const bindings = await bindingsOf(
+    env,
+    workflow.id,
+    rows.map(({ version }) => version)
+  );
   // One lookup for the whole listing: each contract read once.
   const lookup = catalogOnce(env);
   return await Promise.all(
@@ -2147,7 +2168,7 @@ export const workflowVersion = async (
   if (row === undefined) {
     throw workflowResourceErrors.create("workflow.version_not_found");
   }
-  const bindings = await bindingsOf(env, workflow.id, row.version);
+  const bindings = await bindingsOf(env, workflow.id, [row.version]);
   return await versionOf(
     env,
     catalogOnce(env),
@@ -2204,15 +2225,15 @@ export const publishedDiagram = async (
   const definition = await publishedDefinition(env, workflow.id, version);
   return {
     version,
-    diagram: await drawnFor(env, by, workflow.id, definition),
+    diagram: await drawnFor(env, by, workflow.id, checkedDocument(definition)),
   };
 };
 
 /**
  * The portable source of version `version` of workflow `id`, for its
  * builders (`workflowDefinition`'s checks): the SDK TypeScript generated
- * from its definition, read back from its sealed
- * build with every hash checked. The definition stays with the version,
+ * from its definition, read (versions.ts, `readWorkflowVersion`) and read
+ * back from its sealed build, checked (`generatedSourceOf`). The definition stays with the version,
  * for review. It goes one way: a version is only ever published from a
  * definition, so edited generated code never comes back as one.
  */
@@ -2222,11 +2243,11 @@ export const workflowSource = async (
   id: unknown,
   version: unknown
 ): Promise<WorkflowVersionSource> => {
-  await workflowDefinition(env, by, id, version);
-  // Both checked by `workflowDefinition`: a workflow `by` builds, and a
-  // version it published.
-  const build = await loadWorkflowBuild(env, String(id), Number(version));
-  return { files: { [generatedWorkflowEntry]: build.source } };
+  const workflow = await requireWorkflowRole(env, by, id, "builder");
+  const read = await readWorkflowVersion(env, workflow.id, version);
+  return {
+    files: { [generatedWorkflowEntry]: await generatedSourceOf(env, read) },
+  };
 };
 
 /** A binding of a version, as a definition export follows it. */
@@ -2258,10 +2279,9 @@ export type ExportedWorkflowVersion =
 /**
  * Version `version` of workflow `id`, for a definition export by `by`, who
  * must build the workflow, as for its source (`workflowSource`): read
- * (versions.ts, `readWorkflowVersion`), its sealed build read back with
- * every hash checked (`workflow.version_corrupt` otherwise), and what its
- * manifest pins of its
- * bindings. Never its parameters' values, its bindings' approvals or its
+ * (versions.ts, `readWorkflowVersion`), its generated code read back from
+ * its sealed build, checked (`generatedSourceOf`, `workflow.version_corrupt`
+ * otherwise), and what its manifest pins of its bindings. Never its parameters' values, its bindings' approvals or its
  * runs: none of them is read.
  */
 export const exportedWorkflowVersion = async (
@@ -2277,21 +2297,17 @@ export const exportedWorkflowVersion = async (
   if ((await roleIn(env, by, workflow)) !== "builder") {
     return { status: "forbidden" };
   }
-  let row: typeof workflowResourceVersions.$inferSelect;
+  let read: WorkflowVersionRead;
   try {
-    ({ row } = await readWorkflowVersion(env, workflow.id, version));
+    read = await readWorkflowVersion(env, workflow.id, version);
   } catch (error) {
     if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
       return { status: "missing" };
     }
     throw error;
   }
-  const loaded = await loadWorkflowBuild(
-    env,
-    workflow.id,
-    version,
-    row.manifestHash
-  );
+  const { row } = read;
+  const source = await generatedSourceOf(env, read);
   const manifest = parsedJson(row.manifest);
   const pinned = manifestBindingsSchema.safeParse(manifest);
   if (!pinned.success) {
@@ -2303,8 +2319,8 @@ export const exportedWorkflowVersion = async (
     contractVersion: row.contractVersion,
     manifestHash: row.manifestHash,
     definitionHash: row.definitionHash,
-    buildHash: loaded.hash,
-    files: { [generatedWorkflowEntry]: loaded.source },
+    buildHash: read.build.hash,
+    files: { [generatedWorkflowEntry]: source },
     bindings: pinned.data.bindings.map(({ alias, kind }) => ({ alias, kind })),
   };
 };
