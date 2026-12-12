@@ -311,6 +311,49 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
     await readInto(page, page.getByRole("heading", { name: next }));
     const again = await api.onboarding.view();
     expect(again.roster).toStrictEqual(kept);
+
+    // All 170 on the leads step, every team open, scrolled to the end: the list scrolls in itself,
+    // and the page around it ends at the window, its title and foot in sight.
+    await page.goto("/setup?step=leads");
+    const people = page.getByRole("list", { name: "People" });
+    await expect(people).toBeVisible();
+    const closedTeam = people.locator('button[aria-expanded="false"]');
+    // One team at a time: each press draws the list anew.
+    const openAll = async (): Promise<void> => {
+      if ((await closedTeam.count()) > 0) {
+        await closedTeam.first().click();
+        await openAll();
+      }
+    };
+    await openAll();
+    await people.evaluate((shown) => {
+      shown.scrollTop = shown.scrollHeight;
+    });
+    const scrolled = await page.evaluate(() => {
+      const shown = document.querySelector('ul[aria-label="People"]');
+      const whole = document.scrollingElement;
+      // The frame's own room, between its header and its foot.
+      const room = document.querySelector("main")?.parentElement;
+      return {
+        listScrolls: shown !== null && shown.scrollHeight > shown.clientHeight,
+        pageScrolls: whole !== null && whole.scrollHeight > whole.clientHeight,
+        roomScrolls:
+          room !== null &&
+          room !== undefined &&
+          room.scrollHeight > room.clientHeight,
+      };
+    });
+    expect(scrolled).toStrictEqual({
+      listScrolls: true,
+      pageScrolls: false,
+      roomScrolls: false,
+    });
+    await expect(
+      page.getByRole("heading", { name: "Choose who to interview" })
+    ).toBeInViewport();
+    await expect(
+      page.getByRole("button", { name: "Continue" })
+    ).toBeInViewport();
   } finally {
     core[Symbol.dispose]();
   }

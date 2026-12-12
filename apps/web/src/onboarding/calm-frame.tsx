@@ -57,21 +57,45 @@ import {
 // The frame of the setup and of the page a member waits on: full screen,
 // outside the app. One quiet bar on top, Grasp's mark at its start, the
 // language, his voice, light or dark, and the way out at its end; then the step in one
-// centred column, its words on the start edge, the page scrolling. Behind
+// centred column, its words on the start edge, scrolling under the bar, which stays. A step
+// whose list scrolls in itself gives that list the room left instead (`fills`): then only the
+// list scrolls, and the step's title stays with the bar. Behind
 // it all, Stephen: the light of the page, alive, in another place on every
 // screen (field/stephen-field.tsx). Leaving signs out: the admin can't use
 // Grasp before the setup is done, so a way "home" would only lead back
 // here; everything finished is kept, and signing in again goes on there.
 
+/** Where a step's list takes the room left and scrolls in itself (CalmStep's `fills`). */
+const fillsRoom = ":has([data-fills-room])";
+
+/**
+ * A window tall enough for a list to take the room left and still show rows under the bar, the
+ * step's title and the foot; on a shorter one (split screen, a phone on its side) the room scrolls.
+ */
+const tall = "@media (min-height: 40rem)";
+
 const styles = stylex.create({
+  // Exactly the window's height: what is taller scrolls inside it, never the page as well.
   window: {
     position: "relative",
     isolation: "isolate",
     display: "flex",
     flexDirection: "column",
-    minHeight: "100svh",
+    height: "100svh",
+  },
+  // The one place that scrolls, under the bar: the step and its foot, which stays in sight. It
+  // holds what is laid out absolutely in it (a checkbox's hidden input): placed by the page
+  // instead, a row far down a list stretched the page past its end.
+  scroll: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: "auto",
   },
   bar: {
+    flexShrink: 0,
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
@@ -88,12 +112,25 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     flexGrow: 1,
+    // Never taller than its room where a list takes what is left: the list scrolls, not the room.
+    minHeight: { default: "auto", [tall]: { default: "auto", [fillsRoom]: 0 } },
     paddingInline: space[4],
     paddingBlockStart: { default: space[16], [media.maxSm]: space[8] },
-    paddingBlockEnd: { default: space[20], [media.maxSm]: space[12] },
+    // Room under the step for what scrolls under the foot; where nothing does, the list has it.
+    paddingBlockEnd: {
+      default: space[20],
+      [media.maxSm]: space[12],
+      [fillsRoom]: space[6],
+    },
   },
   // One column for every step, the welcome too: centred on the page, its words on the start edge.
-  column: { width: "100%", maxWidth: "40rem" },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    maxWidth: "40rem",
+    minHeight: { default: "auto", [tall]: { default: "auto", [fillsRoom]: 0 } },
+  },
   // A page of wide tables (the interviews' alone): the room's width, the page's own Container its measure.
   columnWide: { maxWidth: "none" },
   // How far the column stands down the room, so it sits in its middle (useMiddle).
@@ -103,6 +140,12 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gap: space[10],
+  },
+  // A step whose list takes the room left: everything else as tall as it is, the list what remains.
+  stepFills: {
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
   },
   // A page with little on it: Stephen over the title, all of it on the column's middle.
   stepCentred: { justifyItems: "center", textAlign: "center", gap: space[8] },
@@ -128,6 +171,7 @@ const styles = stylex.create({
     position: "sticky",
     insetBlockEnd: 0,
     zIndex: 1,
+    flexShrink: 0,
     display: "grid",
     gridTemplateColumns: "1fr auto",
     alignItems: "center",
@@ -429,7 +473,7 @@ const SETTLING_MS = 1200;
  * finds its place as it arrives, following what loads onto it in its first moment; from the
  * first press or key on it (or that moment's end) it stays where it stands, so what opens on it
  * (the AI step's cards, files, the list of leads) grows downward and nothing above it moves. A
- * step taller than the room starts under the bar and the page scrolls. A new screen, or a
+ * step taller than the room starts under the bar and the room scrolls. A new screen, or a
  * resized window, finds its place again. A page of wide tables (`centred` false) isn't a step:
  * it starts under the bar.
  */
@@ -449,6 +493,8 @@ const useMiddle = (
     lowered.current = top;
   }, [top]);
   useLayoutEffect(() => {
+    // A new screen starts at its top, however far down the one before was scrolled: a wide page too.
+    room?.parentElement?.scrollTo({ top: 0 });
     if (!centred || room === null || block === null) {
       return () => {
         // Nothing to place.
@@ -456,6 +502,11 @@ const useMiddle = (
     }
     let settled = false;
     const place = (): void => {
+      // A list that takes the room left starts under the bar: lowered, it would only be shorter.
+      if (room.querySelector("[data-fills-room]") !== null) {
+        setTop(0);
+        return;
+      }
       const foot = room.nextElementSibling;
       const footHeight =
         foot instanceof HTMLElement && foot.tagName === "FOOTER"
@@ -556,25 +607,27 @@ export const CalmFrame = ({
                 <Leave />
               </div>
             </header>
-            <main key={screen} ref={setRoom} {...stylex.props(styles.main)}>
-              <div
-                ref={setBlock}
-                {...stylex.props(
-                  styles.column,
-                  wide ? styles.columnWide : styles.lowered(top)
-                )}
-              >
-                {children}
-              </div>
-            </main>
-            {tracked ? (
-              <Track
-                covered={covered}
-                onBack={ways?.onBack}
-                progress={progress}
-                setSlot={setSlot}
-              />
-            ) : null}
+            <div {...stylex.props(styles.scroll)}>
+              <main key={screen} ref={setRoom} {...stylex.props(styles.main)}>
+                <div
+                  ref={setBlock}
+                  {...stylex.props(
+                    styles.column,
+                    wide ? styles.columnWide : styles.lowered(top)
+                  )}
+                >
+                  {children}
+                </div>
+              </main>
+              {tracked ? (
+                <Track
+                  covered={covered}
+                  onBack={ways?.onBack}
+                  progress={progress}
+                  setSlot={setSlot}
+                />
+              ) : null}
+            </div>
           </StephenField>
         </div>
       </BackWay.Provider>
@@ -679,7 +732,14 @@ export const CalmStep = ({
   also,
   silent = false,
   spoken,
+  fills = false,
 }: {
+  /**
+   * What the step asks holds a list that scrolls in itself (marked `data-fills-room`, with
+   * `minHeight: 0` on what stands between): it takes the room the rest leaves, so only the
+   * list scrolls and the title and the foot stay in sight.
+   */
+  fills?: boolean;
   /**
    * What Stephen says as the step arrives, in his own words: a tutor walking
    * the admin through it and on from the step before, not the page read out
@@ -707,7 +767,11 @@ export const CalmStep = ({
   useSayOnce(spoken ?? spokenStep(title, body), 250, !silent);
   return (
     <section
-      {...stylex.props(styles.step, figure !== undefined && styles.stepCentred)}
+      {...stylex.props(
+        styles.step,
+        figure !== undefined && styles.stepCentred,
+        fills && styles.stepFills
+      )}
     >
       {figure}
       <div {...stylex.props(styles.head, centred && styles.headCentred)}>
