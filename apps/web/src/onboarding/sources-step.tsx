@@ -158,6 +158,8 @@ export const useIntegrations = (): {
     reading.current?.abort();
     const left = new AbortController();
     reading.current = left;
+    // Said again should it fail again: the same words put anew, not kept closed as the press put them.
+    setFailure(undefined);
     await readIntegrations(
       core,
       i18n,
@@ -531,12 +533,17 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
         placeholder={t`Search apps, for example Dropbox`}
       />
       <TopError
-        action={{
-          label: t`Choose an app again`,
-          run: () => {
-            setSearching(true);
-          },
-        }}
+        // Nothing to search before connect has said what it offers.
+        {...(integrations === null
+          ? {}
+          : {
+              action: {
+                label: t`Choose an app again`,
+                run: () => {
+                  setSearching(true);
+                },
+              },
+            })}
         onClose={() => {
           setReturnClosed(true);
         }}

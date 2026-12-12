@@ -632,10 +632,10 @@ describe("a place Grasp connects here, on the sources step", () => {
     });
   });
 
-  it("is read again when the person tries again after connect couldn't answer, and only then answers a press", async () => {
+  it("is read again each time the person tries again after connect couldn't answer, and only then answers a press", async () => {
     const kept = await shown(
       { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
-      { live: true, offered: catalog, failing: 1 }
+      { live: true, offered: catalog, failing: 2 }
     );
     await pressPlace("Notion");
     await pressPlace("Something else");
@@ -645,15 +645,27 @@ describe("a place Grasp connects here, on the sources step", () => {
       kept: [...kept],
     };
     await pressButton("Try again");
+    // Failed again: said again, with its button.
+    const failedAgain = {
+      said: !(
+        document
+          .querySelector('[data-slot="top-error"]')
+          ?.hasAttribute("inert") ?? true
+      ),
+      dialog: dialogOpen(),
+    };
+    await pressButton("Try again");
     await pressPlace("Notion");
     expect({
       failed,
+      failedAgain,
       opened: dialogOpen(),
       title: document
         .querySelector('[role="dialog"]')
         ?.textContent?.includes("Notion"),
     }).toStrictEqual({
       failed: { dialog: false, search: false, kept: [] },
+      failedAgain: { said: true, dialog: false },
       opened: true,
       title: true,
     });
