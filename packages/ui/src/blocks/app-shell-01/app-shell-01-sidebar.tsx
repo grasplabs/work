@@ -285,7 +285,7 @@ const styles = stylex.create({
         default: 1,
         [HOVER]: 0,
       },
-      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: 0,
+      [stylex.when.ancestor(":has(:focus-visible)", sidebarMenuItemMarker)]: 0,
       [stylex.when.ancestor(HELD_OPEN, sidebarMenuItemMarker)]: 0,
       [COARSE]: 1,
     },
@@ -1441,19 +1441,32 @@ const RowPin = ({
 }: {
   pin: NonNullable<AppShellNavRow["pin"]>;
   pinned: boolean;
-}) => (
-  <SidebarMenuAction
-    aria-label={pin.label}
-    beside
-    heldAtEnd={pinned}
-    onClick={() => {
-      pin.onToggle();
-    }}
-    showOnHover
-  >
-    <Icon icon={pinned ? PinFilledIcon : PinIcon} />
-  </SidebarMenuAction>
-);
+}) => {
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <SidebarMenuAction
+      aria-label={pin.label}
+      beside
+      heldAtEnd={pinned}
+      onClick={() => {
+        // Pressed from the keys, focus stays on it as its row moves to its place in the list.
+        const kept = button.current?.matches(":focus-visible") === true;
+        pin.onToggle();
+        if (kept) {
+          requestAnimationFrame(() => {
+            if (document.activeElement !== button.current) {
+              button.current?.focus();
+            }
+          });
+        }
+      }}
+      ref={button}
+      showOnHover
+    >
+      <Icon icon={pinned ? PinFilledIcon : PinIcon} />
+    </SidebarMenuAction>
+  );
+};
 
 const Row = ({ row }: { row: AppShellNavRow }) => {
   const hint = useId();
