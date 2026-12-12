@@ -263,16 +263,12 @@ const invokerSql = (run: CallingRun): SQL => {
   }
 };
 
-/**
- * Refuses a call of `run` through `binding`, `workflow.call_denied`, unless
- * the authority behind it holds now, as the header says: one statement,
- * read as the call is made.
- */
-export const requireCallAuthority = async (
+/** The same authority check for writes that must commit under it. */
+export const callAuthoritySql = (
   env: Env,
   run: CallingRun,
   binding: FrozenCatalogBinding
-): Promise<void> => {
+): SQL => {
   const { workflowId: id } = run;
   const permission =
     "permissionId" in binding.target ? binding.target.permissionId : null;
@@ -291,13 +287,26 @@ export const requireCallAuthority = async (
           AND approval.subject_type = 'workflow' AND approval.subject_id = ${id}
           AND approval.alias = ${binding.alias}
           AND approval.status = 'active')`;
-  const { holds } = await drizzle(env.DB).get<{ holds: number }>(
-    sql`SELECT (${workflowRoleSql(env, run.principal, id)}
+  return sql`(${workflowRoleSql(env, run.principal, id)}
       AND EXISTS (SELECT 1 FROM workflow_resources AS live
         WHERE live.id = ${id} AND live.deleted_at IS NULL)
       AND ${approvalHolds}
       AND ${permissionHolds}
-      AND ${invokerSql(run)}) AS holds`
+      AND ${invokerSql(run)})`;
+};
+
+/**
+ * Refuses a call of `run` through `binding`, `workflow.call_denied`, unless
+ * the authority behind it holds now, as the header says: one statement,
+ * read as the call is made.
+ */
+export const requireCallAuthority = async (
+  env: Env,
+  run: CallingRun,
+  binding: FrozenCatalogBinding
+): Promise<void> => {
+  const { holds } = await drizzle(env.DB).get<{ holds: number }>(
+    sql`SELECT ${callAuthoritySql(env, run, binding)} AS holds`
   );
   if (holds === 0) {
     throw workflowResourceErrors.create("workflow.call_denied");

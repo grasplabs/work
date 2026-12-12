@@ -95,7 +95,6 @@ import {
   openRunDecision,
   promptOf,
   recipientsOf,
-  requireDecisionAsk,
   takeDecision,
 } from "./resource-decisions.ts";
 import type { DecisionAnswer } from "./resource-decisions.ts";
@@ -2716,9 +2715,16 @@ class SealedRun implements SealedRunKind {
       }
       // Its people are shown what it asks: never once its binding was
       // revoked, or its run's evidence can't be read, since it opened.
-      await requireDecisionAsk(this.#env, calling, task.id, task.call.binding);
-      this.#requireHolds(attempt);
-      await askDeciders(this.#env, calling, opened);
+      await askDeciders(
+        this.#env,
+        calling,
+        task.id,
+        task.call.binding,
+        opened,
+        () => {
+          this.#requireHolds(attempt);
+        }
+      );
       // Its people were told: a later failure of the step the host hears
       // of fails it for good, so no retry asks them again.
       this.#effected.add(attempt);

@@ -184,7 +184,7 @@ const approvalDefinition = (contract: string): string =>
 const decisionOf = async (runId: string) =>
   await vi.waitFor(async () => {
     const row = await env.DB.prepare(
-      "SELECT id, description, payload, input FROM workflow_decisions WHERE resource_run_id = ?"
+      "SELECT id, description, payload, input FROM workflow_decisions WHERE resource_run_id = ? AND status <> 'prepared'"
     )
       .bind(runId)
       .first<Record<string, string | null>>();

@@ -2400,7 +2400,7 @@ export const workflowDecisions = sqliteTable(
       .default(false),
     description: text().notNull(),
     status: text({
-      enum: ["open", "approved", "rejected", "timed_out"],
+      enum: ["prepared", "open", "approved", "rejected", "timed_out"],
     }).notNull(),
     openedAt: timestamp("opened_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),

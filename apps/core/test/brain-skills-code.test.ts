@@ -404,7 +404,7 @@ const openedIn = async (runId: string): Promise<string> =>
   await vi.waitFor(
     async () => {
       const row = await env.DB.prepare(
-        "SELECT id FROM workflow_decisions WHERE resource_run_id = ?"
+        "SELECT id FROM workflow_decisions WHERE resource_run_id = ? AND status <> 'prepared'"
       )
         .bind(runId)
         .first<{ id: string }>();

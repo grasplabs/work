@@ -25,6 +25,7 @@ import {
   answerDecision,
   confirmDecision,
   reviewDecision,
+  publishedDecision,
 } from "../decisions/decisions.ts";
 
 // An App's pages answering the decisions of the runs the App started of
@@ -131,6 +132,7 @@ const appDecision = async (
           )
           .where(
             and(
+              publishedDecision,
               eq(workflowDecisions.id, name),
               eq(workflowResourceRuns.id, runId.data),
               eq(workflowStartReceipts.invokerType, "app"),

@@ -16,6 +16,7 @@ import {
   answerDecision,
   confirmDecision,
   decisionEventType,
+  decisionFor,
   reviewDecision,
   waitingDecisions,
 } from "../src/decisions/decisions.ts";
@@ -33,9 +34,11 @@ import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
-import { runEngine } from "../src/workflows/engine.ts";
+import { runEngine, runRetentionDays } from "../src/workflows/engine.ts";
 import { listAllRuns } from "../src/workflows/overview.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { removedText } from "../src/workflows/retention.ts";
+import { withRespond } from "../src/workflows/run-waits.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
 import { allEvents } from "./audit-events.ts";
 import { countingRequests } from "./database-requests.ts";
@@ -325,7 +328,7 @@ const openedBy = async (runId: string): Promise<string> =>
   await vi.waitFor(
     async () => {
       const [decision] = await decisionsOf(runId);
-      if (decision === undefined) {
+      if (decision === undefined || decision.status === "prepared") {
         throw new Error("No decision yet");
       }
       return decision.id;
@@ -538,6 +541,44 @@ describe("an invoice approval's decision", () => {
     expect({
       executable: version?.build?.hash !== undefined,
     }).toStrictEqual({ executable: true });
+  });
+
+  it("removes the review context at the run deadline even before cleanup", async () => {
+    const { owner, reviewer, workflow } = await approvalWorkflow();
+    const runId = await started(owner, workflow.id, 5000);
+    const decision = await openedBy(runId);
+    await confirmedAnswer(reviewer, decision, { approved: true });
+    const run = await ended(owner, workflow.id, runId);
+    const deadline =
+      Date.parse(run.endedAt ?? "") + runRetentionDays * 86_400_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(deadline - 1);
+      const before = await decisionFor(env, reviewer, decision);
+      expect(before.input).toStrictEqual({ amount: 5000 });
+      vi.setSystemTime(deadline);
+      const removed = await decisionFor(env, reviewer, decision);
+      expect({
+        description: removed.description,
+        input: removed.input,
+      }).toStrictEqual({ description: removedText, input: undefined });
+      expect(removed.revision).not.toBe(before.revision);
+      vi.setSystemTime(deadline + 1);
+      await expect(decisionFor(env, reviewer, decision)).resolves.toStrictEqual(
+        removed
+      );
+      vi.setSystemTime(deadline - 1);
+      await env.DB.prepare(
+        "UPDATE workflow_start_receipts SET input = NULL, params = NULL, state_hash = NULL, details_removed_at = ? WHERE id = ?"
+      )
+        .bind(deadline - 1, runId)
+        .run();
+      await expect(decisionFor(env, reviewer, decision)).resolves.toStrictEqual(
+        removed
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("takes the approved branch once the reviewer approves, the decision showing what it is about", async () => {
@@ -1120,14 +1161,34 @@ describe("authority behind a JSON workflow's decision", () => {
     const opens = await approvalWorkflow();
     await revokedAsOpened(opens.workflow.id, opens.approval.id, opens.admin);
     const opening = await started(opens.owner, opens.workflow.id, 5000);
-    const opened = await openedBy(opening);
     const refused = await ended(opens.owner, opens.workflow.id, opening);
+    const [prepared] = await decisionsOf(opening);
+    if (!prepared) {
+      throw new Error("Expected the private decision");
+    }
+    const opened = prepared.id;
+    const { reviewer } = opens;
+    const inbox = await inboxOf(reviewer);
     expect({
       waits: { end: endOf(waited), receipts: await receiptsOf(waiting) },
       opens: {
         end: endOf(refused),
         receipts: await receiptsOf(opening),
         asks: await asksOf(opened),
+        read: await outcome(decisionFor(env, reviewer, opened)),
+        review: await outcome(
+          reviewDecision(env, reviewer, opened, { approved: true })
+        ),
+        answer: await outcome(
+          answerDecision(env, reviewer, opened, { approved: true }, "")
+        ),
+        listed: inbox.includes(opened),
+        waits: await withRespond(
+          env,
+          opening,
+          [{ kind: "decision", id: opened }],
+          reviewer
+        ),
       },
     }).toStrictEqual({
       waits: {
@@ -1140,6 +1201,11 @@ describe("authority behind a JSON workflow's decision", () => {
         end: { status: "failed", code: "workflow.call_denied" },
         receipts: ["opened", "workflow.call_denied"],
         asks: [],
+        read: "decision.not_found",
+        review: "decision.not_found",
+        answer: "decision.not_found",
+        listed: false,
+        waits: [],
       },
     });
   });
@@ -1327,12 +1393,12 @@ describe("durability of a JSON workflow's decision", () => {
       steps: [hold, ...approvalSteps()],
     });
     const runId = await started(owner, workflow.id, 5000);
-    // As an attempt cut off after opening its decision leaves it: open,
+    // As an attempt cut off after preparing its decision leaves it: private,
     // under the step's name, though asking something else than the
     // attempt run again builds.
     const planted = crypto.randomUUID();
     await env.DB.prepare(
-      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, starter_excluded, description, status, opened_at, expires_at, input) VALUES (?, ?, 'review:task', ?, 1, 'Approve this other invoice?', 'open', ?, ?, ?)"
+      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, starter_excluded, description, status, opened_at, expires_at, input) VALUES (?, ?, 'review:task', ?, 1, 'Approve this other invoice?', 'prepared', ?, ?, ?)"
     )
       .bind(
         planted,

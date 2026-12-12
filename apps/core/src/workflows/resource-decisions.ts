@@ -23,7 +23,10 @@ import {
 } from "../decisions/decisions.ts";
 import type { DecisionOutcome, DecisionRun } from "../decisions/decisions.ts";
 import { takesPageAnswers } from "./exact-values.ts";
-import { requireCallAuthority } from "./resource-authority.ts";
+import {
+  callAuthoritySql,
+  requireCallAuthority,
+} from "./resource-authority.ts";
 import type {
   CallingRun,
   CandidateBinding,
@@ -360,16 +363,24 @@ const receipted = async <T>(
  * opening's would. One that goes ahead leaves none: its `opened` stands
  * for it.
  */
-export const requireDecisionAsk = async (
+export const askDeciders = async (
   env: Env,
   run: CallingRun,
   task: string,
-  alias: string
+  alias: string,
+  decision: string,
+  requireLease: () => void
 ): Promise<void> => {
   const binding = decisionBinding(run, alias);
   await receipted(env, run, task, binding, null, async () => {
-    await requireCallAuthority(env, run, binding);
     await requireResourceRunEvidenceReadable(env, run);
+    requireLease();
+    await askDecision(
+      env,
+      decisionRunOf(run),
+      decision,
+      callAuthoritySql(env, run, binding)
+    );
   });
 };
 
@@ -456,21 +467,6 @@ export const openRunDecision = async (
     return opened;
   });
 };
-
-/**
- * Asks the people `run`'s open decision `decision` is for (`askDecision`):
- * who they are now is audited
- * (`workflow.decision.asked`), and the decision waits for them in their
- * inbox (`waitingDecisions`), with its link. However many they are, the
- * ask never fails the run: past what one audit entry lists, it records
- * how many alone. How many were asked; none once it was answered or
- * closed.
- */
-export const askDeciders = async (
-  env: Env,
-  run: CallingRun,
-  decision: string
-): Promise<number> => await askDecision(env, decisionRunOf(run), decision);
 
 /**
  * What `run`'s decision call of task `task`, through binding `alias`,

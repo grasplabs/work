@@ -1480,6 +1480,7 @@ describe("a sealed run's decisions on the run host", () => {
       `export default { run: async (engine, input) => {
   await engine.do("review:enter", {}, async () => ({ recipients: [input.reviewer], prompt: "Approve the invoice", input: { invoice: input.invoice } }));
   const { decision } = await engine.do("review:task", {}, async () => await engine.openDecision({ step: "review:task", from: input.reviewer, description: "Approve it", timeout: 1000 }));
+  await engine.do("review:task#ask", {}, async () => { await engine.askDecision(decision); });
   return await engine.waitForDecision("review:task#answer", { decision, timeout: 0, last: false });
 } };`,
       {
