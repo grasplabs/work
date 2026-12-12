@@ -83,6 +83,7 @@ const builtSchema = z.array(
       actions: z.record(z.string(), z.record(z.string(), z.unknown())),
     }),
     code: z.string(),
+    majors: z.record(z.string(), z.int()).optional(),
   })
 );
 
@@ -111,6 +112,25 @@ const withUnreachedTool = (file: string): void => {
     },
     code: sample.code,
   });
+  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+};
+
+/**
+ * Serves the sample connector's `sample.probe` contract at major 2, as a
+ * release's build does once its record raised it (build.ts `record`):
+ * what a binding to the major before finds (contract-majors.test.ts).
+ * Its `sample.items` stays at its first.
+ */
+const withRaisedMajor = (file: string): void => {
+  const source = readFileSync(file, "utf-8");
+  const built = builtSchema.parse(
+    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
+  );
+  const sample = built.find(({ manifest }) => manifest.name === "sample");
+  if (sample === undefined) {
+    throw new Error("The sample connector wasn't built");
+  }
+  sample.majors = { "sample.probe": 2 };
   writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
 };
 
@@ -471,6 +491,7 @@ const buildTestConnectors = async (): Promise<void> => {
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);
   withSuiteDeals(testConnectorsFile);
+  withRaisedMajor(testConnectorsFile);
   await writeUrlConnector();
   await writeClientConnector();
   await writeClientProbeConnector();

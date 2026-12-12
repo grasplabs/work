@@ -115,7 +115,6 @@ export {
   eventManifestSchema,
   eventNameSchema,
   eventPollResultSchema,
-  generatedContractMajor,
   generatedContracts,
   hostSchema,
   isSuite,
@@ -142,6 +141,7 @@ export type {
   ActionManifest,
   ConnectorManifest,
   ContractAction,
+  ContractMajors,
   EventManifest,
   EventPollResult,
   McpManifest,
@@ -152,10 +152,21 @@ export type {
   SyncParams,
   SyncPollResult,
 } from "./manifest.ts";
-export { asksMore, contractBreaks } from "./contract-change.ts";
+export {
+  asksMore,
+  contractBreaks,
+  contractRecordSchema,
+  contractRecordText,
+  majorsOf,
+  nextContractRecord,
+  raisedContracts,
+} from "./contract-change.ts";
 export type {
   ContractAsk,
+  ContractAtMajor,
   ContractBreak,
+  ContractRecord,
+  RaisedContract,
   RecordedAction,
   RecordedContract,
 } from "./contract-change.ts";

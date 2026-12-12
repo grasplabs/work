@@ -63,7 +63,7 @@ export const releaseNamed = (name: string, codeSha256: string): string =>
 export const releaseOf = async ({
   manifest,
   code,
-}: NativeConnector): Promise<string> =>
+}: Pick<NativeConnector, "manifest" | "code">): Promise<string> =>
   releaseNamed(manifest.name, await sha256Hex(code));
 
 /**

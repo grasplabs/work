@@ -1,4 +1,7 @@
-import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import type {
+  ConnectorManifest,
+  ContractMajors,
+} from "@grasp-os/runtime/connector";
 import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
 
 import { nativeConnector } from "./bundled-connectors.ts";
@@ -65,7 +68,12 @@ export const connectorLookup = async (
   id: string
 ): Promise<Connector | RefusedVersion | undefined> => {
   if (clientConnectorIdSchema.safeParse(id).success) {
-    return await liveClientConnector(env, id);
+    const live = await liveClientConnector(env, id);
+    // A client's connector has no majors stored: its contracts stay at
+    // their first until its versions keep them.
+    return live === undefined || "refused" in live
+      ? live
+      : { ...live, majors: {} };
   }
   const native = nativeConnector(id);
   return native === undefined ? undefined : await ofRelease(native);
@@ -80,11 +88,13 @@ export const connectorFor = async (
   return found === undefined || "refused" in found ? undefined : found;
 };
 
-/** A connector's manifest and build, without its code. */
+/** A connector's manifest, build and majors, without its code. */
 export interface ConnectorManifestOf {
   manifest: ConnectorManifest;
   /** Its build, as `Connector` says. */
   release: string;
+  /** The majors of its contracts, as `NativeConnector` says. */
+  majors: ContractMajors;
 }
 
 /**
@@ -100,16 +110,18 @@ export const manifestFor = async (
 ): Promise<ConnectorManifestOf | undefined> => {
   if (clientConnectorIdSchema.safeParse(id).success) {
     const live = await liveClientManifest(env, id);
+    // A client's connector has no majors stored: its contracts stay at
+    // their first until its versions keep them.
     return live === undefined || "refused" in live
       ? undefined
-      : { manifest: live.manifest, release: live.release };
+      : { manifest: live.manifest, release: live.release, majors: {} };
   }
   const native = nativeConnector(id);
   if (native === undefined) {
     return undefined;
   }
-  const { manifest, release } = await ofRelease(native);
-  return { manifest, release };
+  const { manifest, release, majors } = await ofRelease(native);
+  return { manifest, release, majors };
 };
 
 /** Each connector's manifest by its ID, looked up once (`manifestsFor`). */

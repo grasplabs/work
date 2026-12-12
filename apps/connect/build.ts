@@ -50,16 +50,22 @@ import { readSpec } from "@grasp-os/compiler/openapi";
 import type { Spec } from "@grasp-os/compiler/openapi";
 import {
   connectorManifestSchema,
+  contractRecordSchema,
+  contractRecordText,
   declarationMethod,
   fixtureVendor,
   fixturesSchema,
+  majorsOf,
   manifestMethod,
+  nextContractRecord,
   recordlessConnectors,
   shadowingConnectors,
   sharedMcpServers,
 } from "@grasp-os/runtime/connector";
 import type {
   ConnectorManifest,
+  ContractMajors,
+  ContractRecord,
   DeclaredShapes,
   Fixtures,
 } from "@grasp-os/runtime/connector";
@@ -88,6 +94,18 @@ const packages = path.join(root, "../../packages/connectors");
 
 /** Where connect's `#connectors` import finds the release's connectors. */
 export const connectorsFile = path.join(root, "dist/connectors.js");
+
+/**
+ * The record of every contract the release's connectors have served, at
+ * its major (runtime/connector's contract-change.ts): core's typegen
+ * writes it from the record at the branch's merge base with main, and
+ * this build only reads it, so the release is a function of its tree.
+ */
+export const contractRecordFile = path.join(root, "contracts.gen.json");
+
+/** The record `text` holds, as `contractRecordText` wrote it. */
+export const readContractRecord = (text: string): ContractRecord =>
+  contractRecordSchema.parse(JSON.parse(text));
 
 const packageSchema = z.object({
   exports: z.object({ ".": z.string() }),
@@ -1151,7 +1169,11 @@ export const refuseUnwordedEvents = async (
  * beside its entry must replay it (`checkFixturesOf`), but for the one at
  * `recording`, whose cases a live run is recording. Each is read within
  * `timeoutMs`, the time connect waits for a connector unless a test says
- * otherwise. Returns the manifests it wrote.
+ * otherwise. With `record`, the release's (`contractRecordFile`), each
+ * connector's contracts are bundled at the majors it gives them, and a
+ * record these connectors would change is refused: it was made from other
+ * code. Without one, as a test builds, every contract is at its first.
+ * Returns the manifests it wrote.
  */
 export const buildConnectors = async (
   entries: readonly string[],
@@ -1159,9 +1181,14 @@ export const buildConnectors = async (
   {
     recording,
     timeoutMs = callTimeoutMs,
-  }: { recording?: string; timeoutMs?: number } = {}
+    record,
+  }: { recording?: string; timeoutMs?: number; record?: ContractRecord } = {}
 ): Promise<ConnectorManifest[]> => {
-  const connectors: { manifest: ConnectorManifest; code: string }[] = [];
+  const connectors: {
+    manifest: ConnectorManifest;
+    code: string;
+    majors?: ContractMajors;
+  }[] = [];
   const builder = await connectorBuilder();
   // Read together, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => ({
@@ -1232,6 +1259,20 @@ export const buildConnectors = async (
       `${recordless} carries no provider record, and no suite's signs in for it`
     );
   }
+  if (record !== undefined) {
+    const manifests = connectors.map(({ manifest }) => manifest);
+    if (
+      contractRecordText(nextContractRecord(record, manifests)) !==
+      contractRecordText(record)
+    ) {
+      throw new Error(
+        `${path.relative(root, contractRecordFile)} isn't the record of these connectors' contracts: run "vp run -r typegen" and commit it`
+      );
+    }
+    for (const connector of connectors) {
+      connector.majors = majorsOf(record, connector.manifest);
+    }
+  }
   mkdirSync(path.dirname(outFile), { recursive: true });
   writeFileSync(outFile, `export default ${JSON.stringify(connectors)};\n`);
   for (const { manifest, code } of connectors) {
@@ -1245,5 +1286,7 @@ export const buildConnectors = async (
 if (import.meta.main) {
   const entries = connectorEntries();
   await refuseUnwordedEvents(entries);
-  await buildConnectors(entries, connectorsFile);
+  await buildConnectors(entries, connectorsFile, {
+    record: readContractRecord(readFileSync(contractRecordFile, "utf-8")),
+  });
 }
