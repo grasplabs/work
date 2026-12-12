@@ -1,4 +1,10 @@
-import { assignable } from "./descriptor-assignable.ts";
+import { isPlainObject } from "@grasp-os/shared/json";
+
+import { assignableWith } from "./descriptor-assignable.ts";
+import type { Check } from "./descriptor-assignable.ts";
+import { allowsNull } from "./schema-fields.ts";
+import { pairedMembers } from "./union-members.ts";
+import type { Told } from "./union-members.ts";
 import type { ValueDescriptor } from "./value-descriptor.ts";
 
 // Whether a callee another version declares still serves a caller of the
@@ -7,7 +13,10 @@ import type { ValueDescriptor } from "./value-descriptor.ts";
 // every argument `before` took (new arguments only optional ones) and
 // answer what `before` did. A field added to an answer is one the caller
 // doesn't read; one removed or retyped breaks it. Proved conservatively
-// (descriptor-assignable.ts): what can't be proved is a break. An App's
+// (descriptor-assignable.ts): what can't be proved is a break. A union is
+// compared member by member where its callers tell its members apart
+// (union-members.ts), and otherwise only as a whole: the same union, or a
+// break. An App's
 // server function a workflow calls is held to it (app/function-change.ts),
 // and so is a connector contract's action (connector/contract-change.ts).
 
@@ -89,97 +98,156 @@ const childAt = (
   return undefined;
 };
 
-/** The members a value of `descriptor` is one of: a union's, at any depth. */
-export const unionMembers = (descriptor: ValueDescriptor): ValueDescriptor[] =>
+/**
+ * The members a value of `descriptor` is one of: a union's, a nested
+ * union's included, each nullable where the union it is in is; a
+ * descriptor of another kind alone.
+ */
+const membersOf = (descriptor: ValueDescriptor): ValueDescriptor[] =>
   descriptor.kind === "union"
-    ? descriptor.members.flatMap(unionMembers)
+    ? descriptor.members.flatMap((member) =>
+        member.kind === "union" && member.nullable
+          ? membersOf(member).map((each) => ({ ...each, nullable: true }))
+          : membersOf(member)
+      )
     : [descriptor];
 
 /**
- * What each of `siblings` holds at `place`, as members: what a caller
- * reading one of them may take the answer's child there for. A map's
- * values stand at every field, and an object's fields at every value.
+ * The JSON kind a caller tests a value of each kind by: any JSON, a
+ * semantic kind and a constant (by its value) aren't here.
  */
-const siblingsAt = (
-  siblings: readonly ValueDescriptor[],
-  place: Place
-): ValueDescriptor[] =>
-  siblings
-    .flatMap((sibling): ValueDescriptor[] => {
-      if ("field" in place) {
-        if (sibling.kind === "object") {
-          const field = Object.hasOwn(sibling.fields, place.field)
-            ? sibling.fields[place.field]
-            : undefined;
-          return field === undefined ? [] : [field];
+const jsonKinds: Partial<Record<ValueDescriptor["kind"], string>> = {
+  string: "string",
+  enum: "string",
+  id: "string",
+  number: "number",
+  boolean: "boolean",
+  null: "null",
+  array: "array",
+  object: "object",
+  record: "object",
+};
+
+/** The JSON kind a caller tests a value of `descriptor` by, if one. */
+const kindOf = (descriptor: ValueDescriptor): string | undefined => {
+  if (descriptor.kind === "literal") {
+    return descriptor.value === null ? "null" : typeof descriptor.value;
+  }
+  return jsonKinds[descriptor.kind];
+};
+
+/** `descriptor`, a member of a union, as a caller tells it apart. */
+const told = (descriptor: ValueDescriptor): Told<ValueDescriptor> => {
+  const tags = new Map<string, readonly string[]>();
+  if (descriptor.kind === "object") {
+    for (const [name, field] of Object.entries(descriptor.fields)) {
+      if (field.presence === "required" && !field.nullable) {
+        if (field.kind === "literal" && field.value !== null) {
+          tags.set(name, [JSON.stringify(field.value)]);
+        } else if (field.kind === "enum") {
+          tags.set(
+            name,
+            field.values.map((value) => JSON.stringify(value))
+          );
         }
-        return sibling.kind === "record" ? [sibling.value] : [];
       }
-      if ("item" in place) {
-        return sibling.kind === "array" ? [sibling.item] : [];
-      }
-      if ("value" in place) {
-        if (sibling.kind === "record") {
-          return [sibling.value];
-        }
-        return sibling.kind === "object" ? Object.values(sibling.fields) : [];
-      }
-      return [];
-    })
-    .flatMap(unionMembers);
+    }
+  }
+  return { member: descriptor, kind: kindOf(descriptor), tags };
+};
+
+/**
+ * Each member of `from` with the member of `to` its callers tell apart
+ * the same way, if one (union-members.ts); undefined when the members of
+ * either can't all be told apart. A descriptor that is no union is a
+ * member alone.
+ */
+export const partners = (
+  from: ValueDescriptor,
+  to: ValueDescriptor
+): [ValueDescriptor, ValueDescriptor | undefined][] | undefined =>
+  pairedMembers(membersOf(from).map(told), membersOf(to).map(told));
 
 /**
  * `answer` as a caller reading what `read` declared reads it, at any
  * depth: an object's fields `read` doesn't name left out, so a field added
  * to an answer is one no caller reads, and breaks none. One `read` names,
- * removed or retyped, still does. A union's member is read as the first of
- * `read`'s members it then fits, if any, its null aside: the union takes
- * that. Read as one member of a union, a field it doesn't name is kept
- * wherever another member (`siblings`, followed down each place) holds
- * one there, for `assignable` to refuse: a caller seeing it can't tell
- * which member it reads, nor so what the field holds or the rest promise.
+ * removed or retyped, still does. A union's member is read as the member
+ * of `read` told apart the same way (union-members.ts); a union whose
+ * members can't be told apart is read as it is, so only the same one
+ * serves.
  */
 export const asRead = (
   answer: ValueDescriptor,
-  read: ValueDescriptor,
-  siblings: readonly ValueDescriptor[] = []
+  read: ValueDescriptor
 ): ValueDescriptor => {
-  if (answer.kind === "union") {
-    return rebuilt(answer, (member) => asRead(member, read, siblings));
-  }
-  if (read.kind === "union") {
-    const beside = [...siblings, ...unionMembers(read)];
-    for (const member of read.members) {
-      const seen = asRead(answer, member, beside);
-      if (assignable({ ...seen, nullable: false }, member)) {
-        return seen;
-      }
+  if (answer.kind === "union" || read.kind === "union") {
+    const pairs = partners(answer, read);
+    if (pairs === undefined) {
+      return answer;
     }
-    return answer;
+    const members = pairs.map(([member, partner]) =>
+      partner === undefined ? member : asRead(member, partner)
+    );
+    if (answer.kind !== "union") {
+      return members[0] ?? answer;
+    }
+    return { ...answer, members };
   }
   if (answer.kind === "object" && read.kind !== "object") {
     return answer;
   }
   return rebuilt(answer, (child, place) => {
-    const others = siblingsAt(siblings, place);
     const known = childAt(read, place);
     if (known === undefined) {
       // An object's field no caller reads; any other child is kept as it
-      // is, for `assignable` to refuse.
-      return "field" in place && others.length === 0 ? undefined : child;
+      // is, for the check to refuse.
+      return "field" in place ? undefined : child;
     }
-    return asRead(child, known, others);
+    return asRead(child, known);
   });
 };
+
+/** `value` with every object's keys in code-unit order, for JSON text. */
+const sortedKeys = (_key: string, value: unknown): unknown =>
+  isPlainObject(value)
+    ? Object.fromEntries(
+        Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))
+      )
+    : value;
+
+/** The members of `union` as one text: what a caller sends of each. */
+const membersText = (union: ValueDescriptor): string =>
+  JSON.stringify(membersOf(asSent(union)), sortedKeys);
+
+/**
+ * Whether every value `from` normalizes to is one `to` accepts, as
+ * `assignable` but for a union on either side: each member of `from` goes
+ * to the member of `to` told apart the same way, or, where either's
+ * members can't be told apart, only the same members serve.
+ */
+export const servedBy: Check = assignableWith((from, to, check) => {
+  if (allowsNull(from) && !allowsNull(to)) {
+    return false;
+  }
+  const pairs = partners(from, to);
+  if (pairs === undefined) {
+    return membersText(from) === membersText(to);
+  }
+  return pairs.every(
+    ([member, partner]) =>
+      partner !== undefined && check({ ...member, nullable: false }, partner)
+  );
+});
 
 /** Whether `after` takes every argument a caller of `before` sends. */
 export const stillTakes = (
   before: ValueDescriptor,
   after: ValueDescriptor
-): boolean => assignable(asSent(before), after);
+): boolean => servedBy(asSent(before), after);
 
 /** Whether `after` answers only what a caller of `before` reads. */
 export const stillAnswers = (
   before: ValueDescriptor,
   after: ValueDescriptor
-): boolean => assignable(asRead(after, before), before);
+): boolean => servedBy(asRead(after, before), before);

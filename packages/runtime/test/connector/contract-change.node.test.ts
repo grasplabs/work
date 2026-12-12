@@ -94,6 +94,29 @@ const answers = (v: Schema): RecordedContract =>
 const readable = (schema: Schema): boolean =>
   readContractSchema(JSON.stringify(schema)) !== undefined;
 
+/** Eight arrays of `leaf` apart only in their bounds, four deep. */
+const arrays = (leaf: Schema): Schema => {
+  let schema = leaf;
+  for (let level = 0; level < 4; level += 1) {
+    const inner = schema;
+    schema = {
+      anyOf: Array.from({ length: 8 }, (_, count) =>
+        list(inner, { minItems: count })
+      ),
+    };
+  }
+  return schema;
+};
+
+/** 2,025 objects holding `leaf`, each told apart by its kind, two levels of 45. */
+const many = (leaf: Schema): Schema => ({
+  anyOf: Array.from({ length: 45 }, (_, outer) => ({
+    anyOf: Array.from({ length: 45 }, (__, inner) =>
+      object({ kind: { const: `k${outer}.${inner}` }, x: leaf }, ["kind", "x"])
+    ),
+  })),
+});
+
 /** The paths and reasons of what breaks from `before` to `after`. */
 const breaks = (before: RecordedContract, after: RecordedContract): string[] =>
   contractBreaks(before, after).map(
@@ -392,10 +415,7 @@ const rows: readonly Row[] = [
     a: takes({ anyOf: [text({ pattern: "^a" }), { type: "boolean" }] }),
     b: takes({ anyOf: [text({ pattern: "^a" }), number, { type: "boolean" }] }),
     forth: [],
-    back: [
-      "list input.v: takes less than it did",
-      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
-    ],
+    back: ["list input.v: takes less than it did"],
   },
   {
     name: "a nullable object reordered while a pattern is added in it",
@@ -469,8 +489,12 @@ const rows: readonly Row[] = [
         object({ x: text({ pattern: "^x" }) }, ["x"]),
       ],
     }),
-    forth: [],
-    back: [],
+    forth: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "a union's object answered alone, nullable, without an optional field",
@@ -490,14 +514,8 @@ const rows: readonly Row[] = [
     name: "a string with a pattern answered as an object",
     a: answers(text({ pattern: "^a" })),
     b: answers(object({})),
-    forth: [
-      "list output.v: may answer what it didn't",
-      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
-    ],
-    back: [
-      "list output.v: may answer what it didn't",
-      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
-    ],
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
   },
   {
     name: "an input object made a map",
@@ -571,10 +589,11 @@ const rows: readonly Row[] = [
         text(),
       ],
     }),
-    forth: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
     back: [
-      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
-      "list output.v.o: isn't promised any more",
+      "list output.v: its members can't be told apart, so any change needs a new major",
     ],
   },
   {
@@ -591,9 +610,11 @@ const rows: readonly Row[] = [
       ],
     }),
     forth: [
-      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v: its members can't be told apart, so any change needs a new major",
     ],
-    back: ["list output.v: may answer what it didn't"],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     // A value with `y` was read as the member that declares `y`: its `x`
@@ -611,8 +632,12 @@ const rows: readonly Row[] = [
         object({ x: text(), y: text() }, ["x", "y"]),
       ],
     }),
-    forth: ["list output.v.x: may no longer be in the format it promised"],
-    back: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "an answer's wider object of two overlapping drops a pattern",
@@ -628,8 +653,12 @@ const rows: readonly Row[] = [
         object({ x: text(), y: text() }, ["x", "y"]),
       ],
     }),
-    forth: ["list output.v.x: may no longer match the pattern it promised"],
-    back: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     // A reader sees `n` and can't tell whether it holds a string or a
@@ -644,8 +673,12 @@ const rows: readonly Row[] = [
         object({ x: text(), n: number }, ["x", "n"]),
       ],
     }),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "an answer's object given a field a sibling in a nested union declares",
@@ -658,8 +691,12 @@ const rows: readonly Row[] = [
         { anyOf: [object({ n: number }, ["n"]), text()] },
       ],
     }),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "a nested union's object given a field an outer sibling declares",
@@ -672,8 +709,12 @@ const rows: readonly Row[] = [
         { anyOf: [object({ n: text() }, ["n"]), text()] },
       ],
     }),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     // The same member, its union written in another order, beside one
@@ -692,9 +733,11 @@ const rows: readonly Row[] = [
         text(),
       ],
     }),
-    forth: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
     back: [
-      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v: its members can't be told apart, so any change needs a new major",
     ],
   },
   {
@@ -804,8 +847,12 @@ const rows: readonly Row[] = [
         object({ a: object({ x: text(), y: text() }, ["x", "y"]) }, ["a"]),
       ],
     }),
-    forth: ["list output.v.a.x: may no longer be in the format it promised"],
-    back: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "overlapping answer arrays, the wider items' format dropped",
@@ -823,8 +870,12 @@ const rows: readonly Row[] = [
         list(object({ x: text(), y: text() }, ["x", "y"])),
       ],
     }),
-    forth: ["list output.v[].x: may no longer be in the format it promised"],
-    back: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "overlapping answer maps, the wider values' format dropped",
@@ -842,8 +893,12 @@ const rows: readonly Row[] = [
         map(object({ x: text(), y: text() }, ["x", "y"])),
       ],
     }),
-    forth: ["list output.v{}.x: may no longer be in the format it promised"],
-    back: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "an answer's nested object given a field a sibling declares as another type",
@@ -859,8 +914,12 @@ const rows: readonly Row[] = [
         object({ a: object({ x: text(), n: number }, ["x", "n"]) }, ["a"]),
       ],
     }),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     // With the next row, three versions: this one serves, and so must
@@ -881,10 +940,11 @@ const rows: readonly Row[] = [
         text(),
       ],
     }),
-    forth: [],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
     back: [
-      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
-      "list output.v.a.o: isn't promised any more",
+      "list output.v: its members can't be told apart, so any change needs a new major",
     ],
   },
   {
@@ -909,8 +969,12 @@ const rows: readonly Row[] = [
         text(),
       ],
     }),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v.a.n: isn't promised any more"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "a nullable input given another type",
@@ -961,8 +1025,12 @@ const rows: readonly Row[] = [
       ],
     }),
     b: answers(object({ k: object({ n: text() }, ["n"]) }, ["k"])),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "an answer's map value that an object beside its map reads as another type",
@@ -970,8 +1038,12 @@ const rows: readonly Row[] = [
       anyOf: [map(object({})), object({ f: object({ n: number }, ["n"]) })],
     }),
     b: answers(map(object({ n: text() }, ["n"]))),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "an answer's field that a union beside its object reads as another type",
@@ -994,8 +1066,360 @@ const rows: readonly Row[] = [
     b: answers(
       object({ k: object({ m: object({ n: text() }, ["n"]) }, ["m"]) }, ["k"])
     ),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's object beside a map, a field dropped",
+    a: answers({ anyOf: [object({ x: text() }), map(number)] }),
+    b: answers({ anyOf: [object({}), map(number)] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's object beside a map, a field answered again as another type",
+    a: answers({ anyOf: [object({}), map(number)] }),
+    b: answers({ anyOf: [object({ x: number }), map(number)] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's map of objects beside an object, a field dropped",
+    a: answers({
+      anyOf: [map(object({ x: text() })), object({ k: text() }, ["k"])],
+    }),
+    b: answers({ anyOf: [map(object({})), object({ k: text() }, ["k"])] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's map of objects beside an object, a field answered again as another type",
+    a: answers({ anyOf: [map(object({})), object({ k: text() }, ["k"])] }),
+    b: answers({
+      anyOf: [map(object({ x: number })), object({ k: text() }, ["k"])],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's object beside any JSON, a field dropped",
+    a: answers({ anyOf: [object({ x: text() }), {}] }),
+    b: answers({ anyOf: [object({}), {}] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's object beside any JSON, a field answered again as another type",
+    a: answers({ anyOf: [object({}), {}] }),
+    b: answers({ anyOf: [object({ x: number }), {}] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's object beside one whose body is any JSON, a format dropped",
+    a: answers({
+      anyOf: [
+        object({ body: {} }, ["body"]),
+        object({ body: object({ x: text({ format: "date-time" }) }, ["x"]) }, [
+          "body",
+        ]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ body: {} }, ["body"]),
+        object({ body: object({ x: text(), y: text() }, ["x"]) }, ["body"]),
+      ],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's tagged union given a member",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({ anyOf: [tagged("a", "x"), tagged("b", "y"), tagged("c", "z")] }),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an answer's tagged union given a member",
+    a: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: answers({
+      anyOf: [tagged("a", "x"), tagged("b", "y"), tagged("c", "z")],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input's tagged member given a field",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({
+      anyOf: [
+        object({ kind: { type: "string", const: "a" }, x: text(), w: text() }, [
+          "kind",
+          "x",
+        ]),
+        tagged("b", "y"),
+      ],
+    }),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an answer's tagged member given a field",
+    a: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: answers({
+      anyOf: [
+        object({ kind: { type: "string", const: "a" }, x: text(), w: text() }, [
+          "kind",
+          "x",
+        ]),
+        tagged("b", "y"),
+      ],
+    }),
+    forth: [],
+    back: ["list output.v.w: isn't promised any more"],
+  },
+  {
+    name: "an input's tagged member renamed",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({ anyOf: [tagged("a", "x"), tagged("c", "y")] }),
+    forth: ["list input.v: takes less than it did"],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an answer's tagged member renamed",
+    a: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: answers({ anyOf: [tagged("a", "x"), tagged("c", "y")] }),
     forth: ["list output.v: may answer what it didn't"],
     back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a union that can't be told apart described",
+    a: answers({
+      anyOf: [object({ x: text({ pattern: "^a" }) }), object({ y: text() })],
+    }),
+    b: answers({
+      anyOf: [
+        object({ x: text({ pattern: "^a", description: "The x." }) }),
+        { ...object({ y: text() }), description: "A y." },
+      ],
+    }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "a union that can't be told apart given a pattern",
+    a: takes({ anyOf: [object({ x: text() }), object({ y: text() })] }),
+    b: takes({
+      anyOf: [object({ x: text({ pattern: "^a" }) }), object({ y: text() })],
+    }),
+    forth: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's objects whose tags overlap, a field dropped",
+    a: answers({
+      anyOf: [
+        object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"]),
+        object({ kind: { const: "b" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ kind: { enum: ["a", "b"] } }, ["kind"]),
+        object({ kind: { const: "b" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's tagged object beside one without the tag, given a field",
+    a: answers({ anyOf: [tagged("a", "x"), object({ y: text() }, ["y"])] }),
+    b: answers({
+      anyOf: [tagged("a", "x"), object({ y: text(), z: text() }, ["y"])],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's tagged union narrowed to an object without the tag",
+    a: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: answers(object({ x: text() }, ["x"])),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's union of two constants reordered",
+    a: takes({ anyOf: [{ const: "a" }, { const: 1 }] }),
+    b: takes({ anyOf: [{ const: 1 }, { const: "a" }] }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an answer's objects with an optional tag, reordered",
+    a: answers({
+      anyOf: [
+        object({ kind: { const: "a" }, x: text() }, ["x"]),
+        object({ kind: { const: "b" }, y: text() }, ["y"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ kind: { const: "b" }, y: text() }, ["y"]),
+        object({ kind: { const: "a" }, x: text() }, ["x"]),
+      ],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's objects with a nullable tag, reordered",
+    a: answers({
+      anyOf: [
+        object({ kind: { anyOf: [{ const: "a" }, nothing] }, x: text() }, [
+          "kind",
+          "x",
+        ]),
+        object({ kind: { anyOf: [{ const: "b" }, nothing] }, y: text() }, [
+          "kind",
+          "y",
+        ]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ kind: { anyOf: [{ const: "b" }, nothing] }, y: text() }, [
+          "kind",
+          "y",
+        ]),
+        object({ kind: { anyOf: [{ const: "a" }, nothing] }, x: text() }, [
+          "kind",
+          "x",
+        ]),
+      ],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's objects tagged by an enum, one holding a pattern, reordered",
+    a: answers({
+      anyOf: [
+        object({ kind: { enum: ["a"] }, x: text({ pattern: "^a" }) }, [
+          "kind",
+          "x",
+        ]),
+        object({ kind: { enum: ["b"] }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ kind: { enum: ["b"] }, y: text() }, ["kind", "y"]),
+        object({ kind: { enum: ["a"] }, x: text({ pattern: "^a" }) }, [
+          "kind",
+          "x",
+        ]),
+      ],
+    }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an answer's union given null inside a nested union",
+    a: answers({ anyOf: [text(), number, { type: "boolean" }] }),
+    b: answers({
+      anyOf: [{ anyOf: [text(), number, nothing] }, { type: "boolean" }],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: [],
+  },
+  {
+    name: "an input's integer and number beside a string, its pattern changed",
+    a: takes({
+      anyOf: [{ type: "integer" }, number, text({ pattern: "^a" })],
+    }),
+    b: takes({
+      anyOf: [{ type: "integer" }, number, text({ pattern: "^b" })],
+    }),
+    forth: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's union that can't be told apart no longer null",
+    a: answers({
+      anyOf: [
+        object({ x: text({ pattern: "^a" }) }),
+        object({ y: text() }),
+        nothing,
+      ],
+    }),
+    b: answers({
+      anyOf: [object({ x: text({ pattern: "^a" }) }), object({ y: text() })],
+    }),
+    forth: [],
+    back: ["list output.v: may be null now"],
   },
   {
     name: "an answer's union narrowed to a member of another kind",
@@ -1038,8 +1462,12 @@ const rows: readonly Row[] = [
       anyOf: [object({ x: text() }, ["x"]), object({ y: text() }, ["y"])],
     }),
     b: takes(object({ x: text(), y: text() })),
-    forth: [],
-    back: ["list input.v: takes less than it did"],
+    forth: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     // Back, it serves every reader, but neither object declares both
@@ -1049,9 +1477,11 @@ const rows: readonly Row[] = [
       anyOf: [object({ x: text() }, ["x"]), object({ y: text() }, ["y"])],
     }),
     b: answers(object({ x: text(), y: text() })),
-    forth: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
     back: [
-      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v: its members can't be told apart, so any change needs a new major",
     ],
   },
   {
@@ -1082,20 +1512,14 @@ const rows: readonly Row[] = [
     a: takes({ enum: ["a", "b"] }),
     b: takes(text({ pattern: "^[ab]$" })),
     forth: ["list input.v: must match a pattern it didn't have to"],
-    back: [
-      "list input.v: takes less than it did",
-      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
-    ],
+    back: ["list input.v: takes less than it did"],
   },
   {
     name: "an answer's string with a pattern answered as an enum",
     a: answers(text({ pattern: "^[ab]$" })),
     b: answers({ enum: ["a", "b"] }),
     forth: ["list output.v: may no longer match the pattern it promised"],
-    back: [
-      "list output.v: may answer what it didn't",
-      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
-    ],
+    back: ["list output.v: may answer what it didn't"],
   },
   {
     name: "an answer's minimum lowered",
@@ -1191,9 +1615,6 @@ describe(contractBreaks, () => {
       list(text(), { maxItems: -1 }),
       list({ anyOf: [number, nothing], minimum: 1 }),
       map({ anyOf: [number, nothing], minimum: 1 }),
-      // Not unseen, but a type named twice is a member twice: each one a
-      // place to compare again.
-      { type: ["string", "string"] },
     ];
     for (const v of unseen) {
       expect(readable(object({ v }, ["v"]))).toBeTruthy();
@@ -1206,41 +1627,23 @@ describe(contractBreaks, () => {
     }
   });
 
-  test("a schema whose members repeat at every depth is compared at once", () => {
-    // Eight of one member, at every level: each a candidate for each other
-    // at every depth, were they compared one by one.
-    const repeated = (leaf: Schema, levels = 4): Schema => {
-      let schema = leaf;
-      for (let level = 0; level < levels; level += 1) {
-        const inner = schema;
-        schema = {
-          anyOf: Array.from({ length: 8 }, () => object({ a: inner }, ["a"])),
-        };
-      }
-      return schema;
-    };
+  test("a union of overlapping members nested deep, or of many members, is compared at once", () => {
+    // Tried each member against each other: millions of comparisons.
     expect(
-      breaks(takes(repeated(text())), takes(repeated(text({ pattern: "^a" }))))
-    ).toStrictEqual([
-      "list input.v.a.a.a.a: must match a pattern it didn't have to",
-    ]);
+      breaks(answers(arrays(text())), answers(arrays(text())))
+    ).toStrictEqual([]);
     expect(
       breaks(
-        // An object at the leaf: three levels, within what a binding reads.
-        answers(repeated(object({ x: text(), n: text() }, ["x"]), 3)),
-        answers(repeated(object({ x: text() }, ["x"]), 3))
+        answers(arrays(text({ format: "email" }))),
+        answers(arrays(text()))
       )
-    ).toStrictEqual(["list output.v.a.a.a.n: isn't promised any more"]);
-    let typed: Schema = text();
-    for (let level = 0; level < 4; level += 1) {
-      typed = {
-        ...object({ a: typed }, ["a"]),
-        type: Array.from({ length: 8 }, () => "object"),
-      };
-    }
-    expect(breaks(takes(typed), takes(typed))).toStrictEqual([
-      "list input: can't be read, so nothing of it can be proved",
+    ).toStrictEqual([
+      "list output.v: its members can't be told apart, so any change needs a new major",
     ]);
+    expect(breaks(takes(many(text())), takes(many(text())))).toStrictEqual([]);
+    expect(
+      breaks(takes(many(text())), takes(many(text({ pattern: "^a" }))))
+    ).toStrictEqual(["list input.v.x: must match a pattern it didn't have to"]);
   });
 
   test("a schema is compared as it was read, however its object answers again", () => {
@@ -1320,29 +1723,34 @@ describe(contractBreaks, () => {
     }
   });
 
-  test("what serves the bindings of what served those of another serves them too", () => {
-    // Every version the rows hold of one action's input or output, each
-    // compared with every other: A to B and B to C serving means A to C
-    // serves, so comparing with the last version alone is enough.
-    const versions = rows.flatMap(({ a, b }) => [a, b]);
-    const serves = versions.map((first) =>
-      versions.map((second) => breaks(first, second).length === 0)
-    );
-    const unserved = versions.flatMap((_, first) =>
-      versions.flatMap((__, second) =>
-        versions
-          .map((___, third) => third)
-          .filter(
-            (third) =>
-              serves[first]?.[second] === true &&
-              serves[second]?.[third] === true &&
-              serves[first]?.[third] !== true
-          )
-          .map((third) => [first, second, third])
-      )
-    );
-    expect(unserved).toStrictEqual([]);
-  });
+  // Every pair of the rows' versions is compared, each reading both
+  // schemas, so this takes longer than one comparison does.
+  test(
+    "what serves the bindings of what served those of another serves them too",
+    { timeout: 60_000 },
+    () => {
+      // Every version the rows hold of one action's input or output, each
+      // compared with every other: A to B and B to C serving means A to C
+      // serves, so comparing with the last version alone is enough.
+      const versions = rows.flatMap(({ a, b }) => [a, b]);
+      const serves = versions.map((first) =>
+        versions.map((second) => breaks(first, second).length === 0)
+      );
+      const unserved: number[][] = [];
+      for (const [first, fromFirst] of serves.entries()) {
+        for (const [second, fromSecond] of serves.entries()) {
+          if (fromFirst[second] === true) {
+            for (const [third, served] of fromSecond.entries()) {
+              if (served && fromFirst[third] !== true) {
+                unserved.push([first, second, third]);
+              }
+            }
+          }
+        }
+      }
+      expect(unserved).toStrictEqual([]);
+    }
+  );
 });
 
 /** What `after` asks for that `before` didn't, as reasons' text. */

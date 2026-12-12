@@ -85,6 +85,20 @@ describe(functionBreak, () => {
     }
   });
 
+  test("serves itself where a union of objects takes a field a caller may leave out", () => {
+    const either = fn(
+      {
+        either: v.union(
+          v.object({ status: v.string().default("open") }),
+          v.object({ count: v.number() })
+        ),
+      },
+      null
+    );
+
+    expect(functionBreak(either, either)).toBeUndefined();
+  });
+
   test("lets a field be added to an answer inside a record, a union or deeper", () => {
     const answers: [AnySchema, AnySchema][] = [
       [
