@@ -78,6 +78,7 @@ import {
   brainSyncSequences,
   brainSyncSources,
   runChatSources,
+  syncReaderPairs,
   runStateWriters,
   verifications,
   workflowState,
@@ -323,7 +324,7 @@ const identity: ErasureStep = {
           )
         )
       ),
-      forgetTokens(db, userId, keptKeys),
+      ...forgetTokens(db, userId, keptKeys),
       db.delete(signInAddresses).where(eq(signInAddresses.userId, userId)),
       db.delete(sessions).where(eq(sessions.userId, userId)),
       completed(
@@ -788,6 +789,11 @@ const connect: ErasureStep = {
             AND coalesce(${brainSyncItems.leavingStore}, '') <> 'shared'`
       ),
       db.delete(brainSyncPicks).where(eq(brainSyncPicks.personId, userId)),
+      // Which readers the files their connections shared named
+      // (synced-pairs.ts): with their sources, nothing of theirs is read.
+      db
+        .delete(syncReaderPairs)
+        .where(sql`${syncReaderPairs.connectionId} IN (${theirs})`),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);

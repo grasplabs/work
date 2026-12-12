@@ -8,6 +8,7 @@ import {
 import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
+  ConnectionOwner,
 } from "@grasp-os/shared/connect";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -93,8 +94,9 @@ export const audiencesRead = (db: DrizzleD1Database) =>
     .orderBy(connectionAudiences.connectionId);
 
 /**
- * Of `audiences`, those of a connection connect holds as active now, read
- * from connect at each read (GRA-2227). One the provider revoked, which
+ * Of `audiences`, those of a connection connect holds as active now
+ * (`owners`, read from connect at each read: `connectionOwnersNow`,
+ * GRA-2227). One the provider revoked, which
  * connect marks as needing someone to sign in again (`needs_reauth`),
  * gives nobody what the Brain kept of it, and keeps all of it: signing in
  * again to the same account makes the same connection active, and it is
@@ -102,25 +104,32 @@ export const audiencesRead = (db: DrizzleD1Database) =>
  * Only a disconnect in Grasp, or an un-pick, erases (shared-reads.ts,
  * brain-sync.ts).
  */
-export const activeAudiences = async <Row extends AudienceRow>(
-  env: Pick<Env, "CONNECT">,
+export const activeAudiences = <Row extends AudienceRow>(
+  owners: ReadonlyMap<string, ConnectionOwner>,
   audiences: readonly Row[]
-): Promise<Row[]> => {
+): Row[] =>
+  audiences.filter(
+    ({ connectionId }) => owners.get(connectionId)?.status === "active"
+  );
+
+/**
+ * Whose each of the connections `ids` names is, as connect has it now, by
+ * ID: one call per `connectionOwnersMax` of them, all at once, and none
+ * for none. Throws where connect fails: a read that can't tell which
+ * connections are active gives nobody anything.
+ */
+export const connectionOwnersNow = async (
+  env: Pick<Env, "CONNECT">,
+  ids: readonly string[]
+): Promise<Map<string, ConnectionOwner>> => {
   const pages: string[][] = [];
-  for (let start = 0; start < audiences.length; start += connectionOwnersMax) {
-    pages.push(
-      audiences
-        .slice(start, start + connectionOwnersMax)
-        .map(({ connectionId }) => connectionId)
-    );
+  for (let start = 0; start < ids.length; start += connectionOwnersMax) {
+    pages.push(ids.slice(start, start + connectionOwnersMax));
   }
   const owners = await Promise.all(
     pages.map(async (page) => await env.CONNECT.connectionOwners(page))
   );
-  const active = new Set(
-    owners.flat().flatMap(({ id, status }) => (status === "active" ? [id] : []))
-  );
-  return audiences.filter(({ connectionId }) => active.has(connectionId));
+  return new Map(owners.flat().map((owner) => [owner.id, owner]));
 };
 
 /**

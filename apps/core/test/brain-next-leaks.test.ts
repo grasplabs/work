@@ -16,7 +16,7 @@ import {
   eraseSource,
   recallAs,
 } from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+import type { SourceRef } from "../src/brain-next.ts";
 import {
   answersOf,
   markerWord,
@@ -67,6 +67,11 @@ import { between, putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { carrying } from "./platform-providers.ts";
 import { acmeTenant, otherTenant } from "./sign-in-config.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import {
+  syncedConnectionOf,
+  syncedReaders,
+  syncedSourceOf,
+} from "./synced-readers.ts";
 import { watched as teamsWatched } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -282,20 +287,23 @@ describe(
       await brainWorkedNow();
       const before = await answersOf(probing, ownedRecall);
 
-      const othersReaders = await add(question, {
-        kind: "readers",
-        readers: [
+      // The holder's own connection the lists are copied through, which
+      // native sync reads now (test/synced-readers.ts).
+      const syncConnection = await syncedConnectionOf(holder.userId);
+      const othersReaders = await add(
+        question,
+        syncedReaders(syncConnection, [
           accountOf(holder.person),
           { kind: "link" },
           microsoftGroup(acmeTenant, `group-${unique()}`),
-        ],
-      });
-      const both: SourceReaders = {
-        kind: "readers",
-        readers: [accountOf(reader.person), accountOf(holder.person)],
-      };
-      const dropped = await add(question, both);
-      const syncConnection = `connection-${unique()}`;
+        ]),
+        syncedSourceOf(syncConnection)
+      );
+      const both = syncedReaders(syncConnection, [
+        accountOf(reader.person),
+        accountOf(holder.person),
+      ]);
+      const dropped = await add(question, both, syncedSourceOf(syncConnection));
       const synced: SourceRef = {
         producer: "sync",
         id: `${syncConnection}/1/${unique()}`,
@@ -353,14 +361,15 @@ describe(
           Date.now()
         ),
       ]);
-      const staleGroups = await add(question, {
-        kind: "readers",
-        readers: [
+      const staleGroups = await add(
+        question,
+        syncedReaders(syncConnection, [
           microsoftGroup(acmeTenant, staleGroup),
           microsoftGroup(acmeTenant, directoryStaleGroup),
           microsoftGroup(otherTenant, otherTenantGroup),
-        ],
-      });
+        ]),
+        syncedSourceOf(syncConnection)
+      );
       await brainWorkedNow();
       // While the list and the synced file still name them, they read
       // both, nearest of all: what the passes below hold would show them.
@@ -369,7 +378,7 @@ describe(
       await changeSourceReaders(env, {
         source: dropped,
         change: crypto.randomUUID(),
-        readers: { kind: "readers", readers: [accountOf(holder.person)] },
+        readers: syncedReaders(syncConnection, [accountOf(holder.person)]),
       });
       await eraseSource(env, {
         source: goneSync,

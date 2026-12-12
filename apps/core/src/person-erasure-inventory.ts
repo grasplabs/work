@@ -71,6 +71,18 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The groups copied reader lists name (source-readers.ts, GRA-1761): a
   // provider's group IDs, which name no person.
   "core.source_reader_groups": noPerson,
+  // Which readers each file synced through a person's own connection is
+  // shared with (synced-pairs.ts): the connection's ID, the file's key in
+  // the Brain and each reader as the Brain names it, an account by its
+  // random token, never an address; a file's go once the Brain no longer
+  // holds it for them. An erased person's tokens go with their accounts,
+  // and each pair of one in the same batch (`identity`); the pairs of
+  // their own connections go with those connections' sources
+  // (`connect`), and a disconnect's with its erasure. A colleague's
+  // reader of a file of theirs stays the company's record until then.
+  "core.sync_reader_pairs": {
+    company: "who a document is shared with, by token, where it lives",
+  },
   // Every address a person's sign-ins proved, for their erasure alone
   // (source-readers.ts): forgotten with their accounts.
   "core.sign_in_addresses": { erased: "identity" },
@@ -814,6 +826,10 @@ export const reviewedPersonColumns: Readonly<
   "auditLog.active_weeks": ["user_id"],
   "core.accounts": ["user_id", "verified_email", "verified_email_at"],
   "core.source_reader_tokens": ["person"],
+  // A reader as the Brain names it: an account's random token, a tenant or
+  // a provider's group, never an address. Its rows go with the tokens
+  // (source-readers.ts `forgetTokens`) and with the connection.
+  "core.sync_reader_pairs": ["principal"],
   "core.sign_in_addresses": ["user_id"],
   "core.action_invocations": ["person_id"],
   "core.agent_held_starts": ["person_id"],

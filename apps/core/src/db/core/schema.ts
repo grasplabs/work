@@ -107,6 +107,14 @@ export const users = sqliteTable(
      */
     bannedAt: timestamp("banned_at"),
     /**
+     * When their ban was last set or lifted, as the batch that did it
+     * began (auth/bans.ts): what their own connections shared reads only
+     * from a listing that began after it (synced-pairs.ts), and their
+     * native file syncs relist from then (brain-sync.ts `relistDueOf`).
+     * Null for someone never banned.
+     */
+    banChangedAt: timestamp("ban_changed_at"),
+    /**
      * When connect completed disconnecting the personal connections of
      * someone removed, core's own; until then the clock retries it
      * (members.ts `retryDisconnects`).
@@ -2797,6 +2805,19 @@ export const brainSyncSources = sqliteTable(
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
     throttled: integer().notNull().default(0),
+    // When the last listing or relist of the source that named all it
+    // holds began (brain-sync.ts; connect's, for a declared sync): every
+    // item's readers were read again after it. What a person's own
+    // connection shares is read only while it is recent and after their
+    // `banChangedAt` (synced-pairs.ts). Null until the first ends, and
+    // where the one that ended doesn't say when it began.
+    listedAt: timestamp("listed_at"),
+    // When the native listing or relist under way began, written before
+    // any item carries its `listing` and never replaced for that number
+    // (brain-sync.ts `startRelist`, `syncPage`); its `listedAt` once it
+    // ends. Null before one began, and for a declared sync, whose connect
+    // says it.
+    listingBegan: timestamp("listing_began"),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
@@ -5687,6 +5708,40 @@ export const sourceReaderGroups = sqliteTable("source_reader_groups", {
    */
   directoryTriedAt: timestamp("directory_tried_at"),
 });
+
+/**
+ * Each reader a file synced through a person's own connection into the
+ * shared store names (source-readers.ts `readerPrincipalsOf`,
+ * synced-pairs.ts), by the file's source in the Brain (`source`): the
+ * reader as the Brain names it, an account by its random token, a tenant
+ * or a group. Written in the batch that names the list's readers, before
+ * the list reaches the Brain, which keeps the file for the groups that
+ * pair each reader with the connection alone; the readers a new list no
+ * longer names are deleted once the Brain has it, and every one of a
+ * file once the Brain erased it (brain-next.ts `keepPairs`). So the
+ * connection's pairs are exactly those a file the Brain holds names. A
+ * read gives a person a pair's group only while the connection is live
+ * and they hold the reader (brain-next.ts `memberGroupsOf`), so it is the
+ * only way to know which pairs' groups to give: their names are hashes.
+ */
+export const syncReaderPairs = sqliteTable(
+  "sync_reader_pairs",
+  {
+    connectionId: text("connection_id").notNull(),
+    source: text().notNull(),
+    principal: text().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.source, table.principal] }),
+    index("sync_reader_pairs_connection_idx").on(
+      table.connectionId,
+      table.principal
+    ),
+    // An erased colleague's tokens go by reader (source-readers.ts
+    // `forgetTokens`).
+    index("sync_reader_pairs_principal_idx").on(table.principal),
+  ]
+);
 
 /**
  * What Grasp proposes for a team's routine (opportunities.ts, GRA-1750),

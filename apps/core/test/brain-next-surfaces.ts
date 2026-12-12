@@ -114,6 +114,7 @@ import { appOf as writingAppOf } from "./brain-writing-app.ts";
 import { noProducers } from "./no-producers.ts";
 import { person as orgMember } from "./sealed-apps.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
+import { syncedReaders, syncedSourceOf } from "./synced-readers.ts";
 import { newTeam } from "./teams.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 
@@ -2517,8 +2518,12 @@ export const coreProbes = {
   // the passes after this one count on.
   changeSourceReaders: async ({ markers }) => {
     const text = markedText(markers);
+    // A person's own connection native sync copies a list through: only
+    // under its key is a list kept (brain-next.ts).
+    const through = crypto.randomUUID();
     const strangersAccount = (): SourceReaders => ({
       kind: "readers",
+      connectionId: through,
       readers: [
         {
           kind: "account",
@@ -2531,7 +2536,7 @@ export const coreProbes = {
     const change = async (
       name: string,
       readers: SourceReaders,
-      source: SourceRef = missingSource(),
+      source: SourceRef = syncedSourceOf(through),
       key = crypto.randomUUID()
     ) =>
       await answer(
@@ -2543,7 +2548,7 @@ export const coreProbes = {
             readers,
           })
       );
-    const source = missingSource();
+    const source = syncedSourceOf(through);
     const narrowing = crypto.randomUUID();
     return [
       await change("a source no one added", strangersAccount()),
@@ -2556,6 +2561,7 @@ export const coreProbes = {
         "a reader's ID of the markers and a colon",
         unchecked({
           kind: "readers",
+          connectionId: through,
           readers: [
             {
               kind: "account",
@@ -2570,6 +2576,7 @@ export const coreProbes = {
         "a reader of another system named by the markers",
         unchecked({
           kind: "readers",
+          connectionId: through,
           readers: [
             { kind: "tenant", provider: markers.join(""), tenant: "x" },
           ],
@@ -2579,6 +2586,7 @@ export const coreProbes = {
         "too long a reader's ID",
         unchecked({
           kind: "readers",
+          connectionId: through,
           readers: [
             {
               kind: "group",
@@ -2604,13 +2612,13 @@ export const coreProbes = {
       }),
       await change(
         "narrowed to a link",
-        { kind: "readers", readers: [{ kind: "link" }] },
+        syncedReaders(through, [{ kind: "link" }]),
         source,
         narrowing
       ),
       await change(
         "the same narrowing again",
-        { kind: "readers", readers: [{ kind: "link" }] },
+        syncedReaders(through, [{ kind: "link" }]),
         source,
         narrowing
       ),
@@ -3388,6 +3396,59 @@ export const coreProbes = {
           reason: "deleted",
         });
       }),
+    ];
+  },
+  // As `eraseSource`, for what native sync copied through a person's own
+  // connection, which takes the readers kept for its pairs with it: alike
+  // whether there was anything to erase, and holding no marker.
+  eraseSyncedSource: async ({ markers }) => {
+    const through = crypto.randomUUID();
+    const readers: SourceReaders = syncedReaders(through, [
+      {
+        kind: "account",
+        provider: "microsoft",
+        tenant: stranger(),
+        account: stranger(),
+      },
+    ]);
+    const erase = async (
+      name: string,
+      source: SourceRef,
+      reason: ErasureReason = "deleted",
+      about?: Answer["about"]
+    ) =>
+      await answer(
+        name,
+        async () => {
+          await coreBrain.eraseSyncedSource(env, { source, readers, reason });
+        },
+        about
+      );
+    const marked = syncedSourceOf(through);
+    await coreBrain.addSource(env, {
+      source: marked,
+      change: crypto.randomUUID(),
+      text: markedText(markers),
+      readers,
+    });
+    return [
+      await erase(
+        "a source no one added",
+        syncedSourceOf(through),
+        "deleted",
+        "nothing"
+      ),
+      await erase("someone else's marked source", marked, "deleted", "hidden"),
+      await erase("the same erasure again", marked, "deleted", "hidden"),
+      await erase("an id of the markers and control characters", {
+        producer: "sync",
+        id: `${markers.join("\n")}\u0000`,
+      }),
+      await erase(
+        "a reason named by the markers",
+        syncedSourceOf(through),
+        unchecked(markers.join(" "))
+      ),
     ];
   },
   // Removal has no reader either, as erasure hasn't: it answers alike

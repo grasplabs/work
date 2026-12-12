@@ -362,11 +362,14 @@ const recordRemoval = async (
   memberId: string | undefined
 ): Promise<KeptRevocation[]> => {
   const db = drizzle(env.DB);
+  // Taken right before the batch, as its ban's and as when it was set.
+  const at = new Date();
   const { banning, statements } = banStatements(
     db,
     "removed",
     sql`SELECT ${userId}`,
-    new Date(),
+    at,
+    at,
     isActiveAdmin(env, by.userId)
   );
   const removing = banning(userId);

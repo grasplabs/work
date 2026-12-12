@@ -45,6 +45,11 @@ import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import {
+  syncedConnectionOf,
+  syncedReaders,
+  syncedSourceOf,
+} from "./synced-readers.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -135,6 +140,7 @@ describe("native sync of a shared connection's picked places", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it(
@@ -190,6 +196,39 @@ describe("native sync of a shared connection's picked places", () => {
         outsider: false,
         unpicked: false,
       });
+    }
+  );
+
+  it(
+    "still keeps a picked place for the connection's audience when its sync has read nothing for long",
+    setUpTime,
+    async () => {
+      const [admin, seller] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      const marker = markerOf();
+      const site = `site-${unique()}`;
+      const { connectionId } = await connectSharedSites(admin, {
+        [site]: marker,
+      });
+      await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+      await pick(admin, connectionId, [site]);
+      await syncAll();
+      const read = await finds(seller.userId, marker);
+
+      // Only what a person's own connection shares stops being read when
+      // its sync stalls (synced-pairs.ts): a place is the audience's.
+      await env.DB.prepare(
+        "UPDATE brain_sync_sources SET listed_at = 0, last_success_at = 0 WHERE connection_id = ?"
+      )
+        .bind(connectionId)
+        .run();
+
+      expect({
+        read,
+        stalled: await finds(seller.userId, marker),
+      }).toStrictEqual({ read: true, stalled: true });
     }
   );
 
@@ -787,7 +826,7 @@ describe("native sync of a shared connection's picked places", () => {
     }
   );
 
-  it("still reads a reader's own, the company's and what their provider groups are given, and all but the last places, when their audiences hold more picked places than a reader can", async () => {
+  it("still reads a reader's own and the company's, and all but the last places, before anything shared with their provider groups, when their audiences hold more picked places than a reader can", async () => {
     const reader = await signedInApi(idp, "user");
     // A Microsoft group of the reader's, as their own connection's latest
     // read of their groups names it (source-readers.ts `heldPrincipalsOf`).
@@ -881,20 +920,19 @@ describe("native sync of a shared connection's picked places", () => {
         { kind: "everyone" },
         marks.company
       );
-      // Shared at its source with that group of theirs (GRA-1761).
+      // Shared at its source with that group of theirs (GRA-1761), as a
+      // live connection of their own copies it.
+      const through = await syncedConnectionOf(reader.userId);
       await add(
-        { producer: "upload", id: unique() },
-        {
-          kind: "readers",
-          readers: [
-            {
-              kind: "group",
-              provider: "microsoft",
-              tenant: acmeTenant,
-              group: providerGroup,
-            },
-          ],
-        },
+        syncedSourceOf(through),
+        syncedReaders(through, [
+          {
+            kind: "group",
+            provider: "microsoft",
+            tenant: acmeTenant,
+            group: providerGroup,
+          },
+        ]),
         marks.group
       );
       const placeCopy = async (
@@ -911,25 +949,38 @@ describe("native sync of a shared connection's picked places", () => {
       await placeCopy(first, placesOf(first).at(-1) ?? "", marks.firstsLast);
       await placeCopy(last, placesOf(last)[0] ?? "", marks.lastsFirst);
       await placeCopy(last, placesOf(last).at(-1) ?? "", marks.lastsLast);
+      const warned = vi.spyOn(console, "warn").mockReturnValue();
+      /** Whether a read logged that it left groups of `kind` out. */
+      const said = (kind: string) =>
+        warned.mock.calls.some(([logged]) =>
+          JSON.stringify(logged).includes(kind)
+        );
 
       expect({
         own: await finds(reader.userId, marks.own),
         company: await finds(reader.userId, marks.company),
-        // Their provider group before any place: what their source gives
-        // them never goes for what an admin picked.
+        // The company's places before what a person's own connection
+        // shares with their provider group: those pairs grow with every
+        // colleague's connection, a place only by an admin's pick, which
+        // an admin can narrow (brain-next.ts `readerGroupsOf`).
         group: await finds(reader.userId, marks.group),
         // The first connection's places, all of them, then the last's, as
         // many as there is room for: its last place goes unread.
         firstsLast: await finds(reader.userId, marks.firstsLast),
         lastsFirst: await finds(reader.userId, marks.lastsFirst),
         lastsLast: await finds(reader.userId, marks.lastsLast),
+        said: {
+          places: said("brain.reader_groups_left_out"),
+          pairs: said("brain.reader_pairs_left_out"),
+        },
       }).toStrictEqual({
         own: true,
         company: true,
-        group: true,
+        group: false,
         firstsLast: true,
         lastsFirst: true,
         lastsLast: false,
+        said: { places: true, pairs: true },
       });
     } finally {
       // Nobody else in the worker reads these places.

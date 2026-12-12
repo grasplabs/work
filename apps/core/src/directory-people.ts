@@ -459,6 +459,10 @@ const apply = async (
       },
       setWhere: sql`${directoryReads.startedAt} IS NULL OR ${directoryReads.startedAt} < ${startedAt.getTime()}`,
     });
+  // When the bans and lifts below are made, as their batch begins: not
+  // `startedAt`, before the read's I/O, which a listing begun meanwhile
+  // would count as after (auth/bans.ts `liftStatement`).
+  const changedAt = new Date();
   const own: BatchItem<"sqlite">[] = [
     db
       .delete(directoryPeople)
@@ -502,7 +506,7 @@ const apply = async (
     tieDirectoryPeople(db, kind, claimed),
     // Before the placement, so someone listed on again is lifted and
     // placed in the same batch.
-    ...suspensionStatements(db, kind, claimed, startedAt),
+    ...suspensionStatements(db, kind, claimed, startedAt, changedAt),
     // After the people's rows, which each group row needs, and before the
     // placement, which places by them.
     ...groupStatements(db, kind, listed.tenant, groups, claimed, startedAt),
