@@ -22,10 +22,10 @@ import { DurableObject } from "cloudflare:workers";
 // runs of itself at once, as they had to when crons could overlap: each
 // claims what it works on, or writes conditionally.
 //
-// Nothing arms the clock but its own alarm and `ensure`: a deployment's
-// first request or mail, its provisioning probe, and (for connect's) core's
-// clock every minute call it, so the clock never depends on already
-// running.
+// A clock is armed by its alarm or by `ensure`. Requests, mail and the
+// provisioning probe arm core's maintenance clock and its workflow queues.
+// Every maintenance alarm also repairs the workflow queues' alarms, and
+// a minute task arms connect's clock.
 //
 // Nothing of a task's own work is here: a Worker gives the clock its tasks
 // (`ClockObject.clockTasks`) and how a failure is reported.

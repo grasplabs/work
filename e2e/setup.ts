@@ -141,8 +141,11 @@ const clockAtFailure = path.join(
  */
 const clockTasksNow = async (): Promise<Record<string, unknown>[]> => {
   const now = Date.now();
-  const files = await objectDatabases("Clock");
-  return files.flatMap((file): Record<string, unknown>[] => {
+  const files = await Promise.all([
+    objectDatabases("Clock"),
+    objectDatabases("WorkflowClock"),
+  ]);
+  return files.flat().flatMap((file): Record<string, unknown>[] => {
     // Its Worker's, by the folder Miniflare keeps it in (`grasp-os-core-Clock`).
     const clock = path.basename(path.dirname(file));
     try {
