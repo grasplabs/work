@@ -680,12 +680,7 @@ describe(
           "@grasp-os/sdk/connector/formats"
         ),
         own: mayImport("google-workspace", "sheets.ts", "./drive.ts"),
-        googleSyncs: mayImport(
-          "google-workspace",
-          "sheets.ts",
-          "./google-sync.ts"
-        ),
-        googleEntry: mayImport("google-workspace", "gmail.ts", "./index.ts"),
+        entry: mayImport("microsoft-365", "mail.ts", "./index.ts"),
         graphSyncs: mayImport("microsoft-365", "mail.ts", "./graph-sync.ts"),
         upAndBack: mayImport(
           "microsoft-365",
@@ -723,16 +718,15 @@ describe(
           "./graph-sync.ts"
         ),
         syncRuntime: mayImport(
-          "google-workspace",
-          "drive-sync.ts",
+          "microsoft-365",
+          "graph-sync.ts",
           "@grasp-os/runtime/connector"
         ),
       }).toStrictEqual({
         sdk: true,
         formats: true,
         own: true,
-        googleSyncs: oldKitOnly,
-        googleEntry: oldKitOnly,
+        entry: oldKitOnly,
         graphSyncs: oldKitOnly,
         upAndBack: oldKitOnly,
         runtime: sdkOnly,

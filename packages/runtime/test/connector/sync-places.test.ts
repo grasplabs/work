@@ -425,6 +425,26 @@ describe("a sync's places", () => {
     });
   });
 
+  it("pass place_gone on as an ordinary failure: a listing of places is no read of one", async () => {
+    const vanishing = shelves({
+      items: shelfSync({
+        places: {
+          routes: ["GET /shelves"],
+          list: async () => {
+            await Promise.resolve();
+            throw new ToolError("No such shelf", { code: "place_gone" });
+          },
+        },
+      }),
+    });
+    const { error: fromCursor } = await placesOf(vanishing, "4");
+    const { error: fromStart } = await placesOf(vanishing);
+    expect([fromCursor?.data, fromStart?.data]).toStrictEqual([
+      { code: "failed" },
+      { code: "failed" },
+    ]);
+  });
+
   it("are no event's or place-less sync's: asked of one, refused", async () => {
     const plain = shelves({
       items: sync({

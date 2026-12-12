@@ -383,18 +383,12 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const connectionId = await connectSharedGoogle(admin);
       await chooseAudience(admin.api, connectionId, { kind: "team", teamId });
       const drive = `drive-${unique()}`;
-      await admin.api.connections.pickSyncPlaces({
-        connectionId,
-        feed: "shared-drives-declared",
-        from: [],
-        places: [drive],
-        acknowledged: await audienceNow(admin.api, connectionId),
-      });
-      // Left in the outbox by a stop of its source that failed.
+      // Left in the outbox of a sync no release of core takes, by a stop
+      // of its source that failed.
       const left = pageEvent(
         {
           connectionId,
-          type: "google-workspace/shared-drives-declared",
+          type: "google-workspace/folders",
           place: drive,
           sequence: 1,
           source: crypto.randomUUID(),
@@ -422,7 +416,7 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
       const places = await env.DB.prepare(
         "SELECT place FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
       )
-        .bind(connectionId, "shared-drives-declared")
+        .bind(connectionId, "folders")
         .all();
       expect({ rejected, contentReads, places: places.results }).toStrictEqual({
         rejected: [left.id],

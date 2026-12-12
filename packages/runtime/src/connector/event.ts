@@ -240,17 +240,22 @@ const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
  * own settings at the vendor switched off (`org_blocked`), is anything
  * else: no connection fixes it, so it fails the poll, which is tried
  * again, never refuses the connection's access. Its code `restart` only
- * where its caller `restarts`, starting a new listing: elsewhere it failed
- * (`outsideSync`).
+ * where its caller `restarts`, starting a new listing, and `place_gone`
+ * only from a read of a sync's place (`placed`), whose caller stops
+ * reading it: elsewhere each failed (`outsideSync`).
  */
 const pollFailure = (
   error: unknown,
-  restarts: boolean
+  { restarts, placed }: { restarts: boolean; placed: boolean }
 ): { error: RpcError } => {
   if (!(error instanceof ToolError)) {
     return refused(internalError, "The poll failed");
   }
-  const given = restarts ? error.details : outsideSync(error.details);
+  const code = error.details?.code;
+  const given =
+    (code === "restart" && restarts) || (code === "place_gone" && placed)
+      ? error.details
+      : outsideSync(error.details);
   const details = given === undefined ? undefined : detailsOf(given);
   if (details?.code === "throttled") {
     return refused(eventErrorCodes.resourceExhausted, error.message, {
@@ -806,7 +811,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
       try {
         answer = await declaration.poll({ cursor, args }, api);
       } catch (error) {
-        return pollFailure(error, false);
+        return pollFailure(error, { restarts: false, placed: false });
       }
       return checkedAnswer("event", () =>
         answerOf(name, declaration.payload, answer, cursor === null)
@@ -1303,7 +1308,10 @@ const listingOf = <
         );
       } catch (error) {
         // A listing from its start has nowhere further back to restart.
-        return pollFailure(error, cursor !== null);
+        return pollFailure(error, {
+          restarts: cursor !== null,
+          placed: false,
+        });
       }
       return checkedAnswer("sync", () =>
         kind === "listed"
@@ -1459,7 +1467,7 @@ const servedContent =
         api
       );
     } catch (error) {
-      return pollFailure(error, false);
+      return pollFailure(error, { restarts: false, placed: false });
     }
     return checkedAnswer("sync", () => {
       const contents = fitContents(asked, answer, syncPageLimits.contentBytes);
@@ -1666,8 +1674,11 @@ const builtSync = <
         );
       } catch (error) {
         // The first page of a listing, read from null, is where a restart
-        // would start over.
-        return pollFailure(error, cursor !== null);
+        // would start over; any page of a place may find it gone.
+        return pollFailure(error, {
+          restarts: cursor !== null,
+          placed: resource !== undefined,
+        });
       }
       return checkedAnswer("sync", () => pageOf(reader, answer, mode, cursor));
     },

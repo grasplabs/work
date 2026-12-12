@@ -9,7 +9,7 @@ import type { Budget } from "../src/brain-sync.ts";
 import { allEvents } from "./audit-events.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
-import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
+import type { DriveFile, DriveWorld, SharedDrives } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
 import { sampleSyncControlUrl } from "./sample-sync-fake.ts";
 import { sharePointControlUrl } from "./sharepoint-libraries-fake.ts";
@@ -55,8 +55,11 @@ export type Person = Awaited<ReturnType<typeof signedInApi>>;
 export const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
 
-/** Sets what `subject`'s Drive holds. */
-export const driveHolds = async (subject: string, drive: DriveWorld) => {
+/** Sets what `subject`'s Drive holds: their own, or the shared drives they are in. */
+export const driveHolds = async (
+  subject: string,
+  drive: DriveWorld | SharedDrives
+) => {
   const providers = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(providers)) {
     throw new TypeError("Expected the providers Worker");
@@ -373,11 +376,14 @@ export const connectSharedLibraries = async (
 };
 
 /**
- * A Google account `admin` connects for the company, which reads files:
- * its connection, one of the test's own.
+ * A Google account `admin` connects for the company, which reads files,
+ * `subject` (a new one unless given): its connection, one of the test's
+ * own.
  */
-export const connectSharedGoogle = async (admin: Person): Promise<string> => {
-  const subject = `shared-${unique()}`;
+export const connectSharedGoogle = async (
+  admin: Person,
+  subject = `shared-${unique()}`
+): Promise<string> => {
   const { url } = await admin.api.connections.start({
     provider: "google",
     scope: "shared",
@@ -568,6 +574,19 @@ export const syncEvents = async (connectionId: string) => {
         event.target.id === connectionId
     )
     .map(({ action, detail }) => ({ action, detail }));
+};
+
+/** What the audit log says connect dropped of `connectionId`'s picks, its places gone. */
+export const placesGone = async (connectionId: string) => {
+  const events = await allEvents();
+  return events
+    .filter(
+      (event: AuditEvent) =>
+        event.action === "connection.sync_place_gone" &&
+        event.target?.type === "connection" &&
+        event.target.id === connectionId
+    )
+    .map(({ actor, detail }) => ({ actor, detail }));
 };
 
 /** The time the clock's next run of the sync is at, `ms` from the last. */

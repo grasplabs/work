@@ -82,6 +82,10 @@ const typeRules: readonly {
   // An admin picking which places of a shared connection sync into the
   // Brain (shared drives, document libraries).
   { action: "connection.sync_places", type: "config" },
+  // Connect dropping a pick whose place its connector found gone for the
+  // connected account (a shared drive deleted, or left), so the Brain
+  // erases what it brought, as for an un-pick.
+  { action: "connection.sync_place_gone", type: "config" },
   // Connect sending, editing or deleting a message as the client's own bot
   // on a chat platform, or refusing a request core's chat adapters sent.
   { action: "channel.call", type: "action" },

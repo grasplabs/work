@@ -1,10 +1,12 @@
 /**
  * Where tests set a person's own Google Drive for the Brain's sync of it
- * (brain-sync-drive*.test.ts): POST `{ subject, drive }`, the Google account's
- * subject (its token is `access.<subject>`, test/connect-providers.ts) and
- * what its Drive holds (`DriveWorld`). GET it with `subject` for how many
+ * (brain-sync-drive*.test.ts), or the shared drives a shared connection's
+ * account is in (brain-sync-shared-drives*.test.ts): POST `{ subject,
+ * drive }`, the Google account's subject (its token is
+ * `access.<subject>`, test/connect-providers.ts) and what its Drive holds
+ * (`DriveWorld`, or `SharedDrives`). GET it with `subject` for how many
  * times a file's content, its bytes or its export, was read from that
- * Drive (`{ contentReads }`).
+ * account's Drive (`{ contentReads }`).
  */
 export const driveSyncControlUrl = "https://drive-control.test/drive";
 
@@ -52,11 +54,30 @@ export interface DriveWorld {
 }
 
 /**
+ * The shared drives an account is in, by ID, each as one Drive: its files
+ * in `owned`, each naming its `driveId`, with its own change feed. A file
+ * read by its ID is read in the drive whose files hold it.
+ */
+export interface SharedDrives {
+  drives: Record<string, DriveWorld & { name: string }>;
+  /**
+   * How drives.get answers a drive the account doesn't have, where a test
+   * says, other than as Drive does (404 `notFound`): a 404 with no body
+   * (`bare`), an HTML page's (`html`, as something between Google and
+   * connect answers), or Google's newer APIs' status alone (`status`).
+   */
+  missing?: "bare" | "html" | "status";
+}
+
+/**
  * Google Drive v3 as the Google Workspace connector's sync of a person's
  * own Drive reads it (own-drive-items.ts): the change feed's start, the
  * listings of what the person owns, of their folders and of a child of
  * their My Drive root, the change feed, and each file's export or bytes
- * and its state now. Google's userinfo, which names the person, is
+ * and its state now. Or, for an account set with shared drives, as its
+ * sync of the picked shared drives reads them (drive-items.ts): the
+ * shared drives, each drive itself, and each one's feed, listing and
+ * files as one Drive's. Google's userinfo, which names the person, is
  * test/connect-providers.ts's own. It answers only for an account a test
  * set a Drive for, by the token connect sends, so every other test's
  * Google stays as it was.
@@ -72,8 +93,36 @@ export const driveSyncFake = () => {
   const contentReads = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
-  const notFound = () =>
-    Response.json({ error: { code: 404 } }, { status: 404 });
+  const notFound = (message = "File not found") =>
+    Response.json(
+      {
+        error: {
+          code: 404,
+          message,
+          errors: [{ domain: "global", reason: "notFound", message }],
+        },
+      },
+      { status: 404 }
+    );
+  /** drives.get's answer for a drive the account doesn't have, as `missing` says. */
+  const driveMissing = (missing: unknown): Response => {
+    if (missing === "bare") {
+      return new Response(null, { status: 404 });
+    }
+    if (missing === "html") {
+      return new Response("<html><body>Not Found</body></html>", {
+        status: 404,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (missing === "status") {
+      return Response.json(
+        { error: { code: 404, status: "NOT_FOUND" } },
+        { status: 404 }
+      );
+    }
+    return notFound("Shared drive not found");
+  };
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const field = (value: unknown, key: string): unknown =>
     typeof value === "object" && value !== null
@@ -164,6 +213,7 @@ export const driveSyncFake = () => {
       version: field(answered, "version"),
       trashed: field(answered, "trashed") ?? false,
       ownedByMe: field(answered, "ownedByMe") ?? true,
+      driveId: field(answered, "driveId"),
     });
   };
   /** The error every read of `world` is answered with, if it sets one. */
@@ -187,6 +237,54 @@ export const driveSyncFake = () => {
       return Response.json({ error: { code: 500 } }, { status: 500 });
     }
     return undefined;
+  };
+  /**
+   * For an account in shared drives `drives`: the answer to drives.list
+   * (every drive on one page) or drives.get (one by ID), else the drive a
+   * call names, or the one whose files hold the file it reads by ID.
+   */
+  const inSharedDrives = (
+    drives: object,
+    missing: unknown,
+    path: string,
+    url: URL
+  ): Response | object => {
+    const held = Object.entries(drives).flatMap(
+      ([id, drive]: [string, unknown]): [string, object][] =>
+        typeof drive === "object" && drive !== null ? [[id, drive]] : []
+    );
+    if (path === "/drive/v3/drives") {
+      return Response.json({
+        drives: held.map(([id, drive]) => ({ id, name: field(drive, "name") })),
+      });
+    }
+    if (path.startsWith("/drive/v3/drives/")) {
+      const id = decodeURIComponent(path.slice("/drive/v3/drives/".length));
+      const drive = held.find(([each]) => each === id)?.[1];
+      return drive === undefined
+        ? driveMissing(missing)
+        : (failureOf(drive) ?? Response.json({ id }));
+    }
+    const named = url.searchParams.get("driveId");
+    const fileId = decodeURIComponent(
+      path.slice("/drive/v3/files/".length).split("/")[0] ?? ""
+    );
+    const drive =
+      named === null
+        ? held.find(([, each]) => fileNow(each, fileId) !== undefined)?.[1]
+        : held.find(([each]) => each === named)?.[1];
+    return drive ?? notFound();
+  };
+  /** The Drive a request of `account` reads: its own, or one of its shared drives (`inSharedDrives`). */
+  const worldOf = (
+    account: object,
+    path: string,
+    url: URL
+  ): Response | object => {
+    const drives = field(account, "drives");
+    return typeof drives === "object" && drives !== null
+      ? inSharedDrives(drives, field(account, "missing"), path, url)
+      : account;
   };
   return {
     control: async (request: Request): Promise<Response> => {
@@ -219,15 +317,19 @@ export const driveSyncFake = () => {
       const subject =
         tokenPattern.exec(request.headers.get("authorization") ?? "")?.groups
           ?.subject ?? "";
-      const world = worlds.get(subject);
-      if (world === undefined) {
+      const account = worlds.get(subject);
+      if (account === undefined) {
         return undefined;
+      }
+      const path = url.pathname;
+      const world = worldOf(account, path, url);
+      if (world instanceof Response) {
+        return world;
       }
       const failure = failureOf(world);
       if (failure !== undefined) {
         return failure;
       }
-      const path = url.pathname;
       if (path === "/drive/v3/changes/startPageToken") {
         return Response.json({ startPageToken: field(world, "start") });
       }

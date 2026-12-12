@@ -26,6 +26,7 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -2497,6 +2498,87 @@ const nextQuietPoll = async (
 };
 
 /**
+ * Drops the admin's pick of the place a Brain source of a picked sync
+ * read, as its connector found the place gone for the account
+ * (`placeGone`: a shared drive deleted, or one the account is no longer a
+ * member of), with one audit event, in one batch, only while it is
+ * picked: the pick deleted and the connection's version of its picks one
+ * up, as a save that un-picks it does (sync.ts `pickSyncPlaces`). So the
+ * Brain's rule refuses the source at once (brain-places.ts), connect's
+ * next reconcile stops it, and core drops the place and erases what it
+ * brought, as for an un-pick (its brain-sync.ts `hideUnpickedPlaces`).
+ * Nothing else is taken for gone: a failed or refused read, a rate limit
+ * or an outage fails the read as any (`failSyncRead`), and drops nothing.
+ * Only while the read still holds its lease (`leased`) and its
+ * connection is still active, as every statement of the batch says: a
+ * read that outlived its lease, one a reconnect took the lease from
+ * (`signedInSources`), or one whose connection lost its sign-in or is
+ * being removed meanwhile, drops nothing.
+ * Whether it was such a read.
+ */
+const dropGonePick = async (
+  env: Env,
+  source: EventSource,
+  error: unknown,
+  leased: SQL
+): Promise<boolean> => {
+  const sync = declaredSyncOf(source.type);
+  if (
+    !(error instanceof SourceError && error.placeGone) ||
+    source.consumer !== "brain" ||
+    source.resource === "" ||
+    sync?.declared.places?.kind !== "picked"
+  ) {
+    return false;
+  }
+  const db = drizzle(env.DB);
+  const holds = exists(
+    db.select({ id: eventSources.id }).from(eventSources).where(leased)
+  );
+  const active = sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${source.connectionId} AND ${connections.status} = 'active' AND NOT ${connectionOwnerErased()})`;
+  const picked = sql`EXISTS (SELECT 1 FROM ${syncPicks} WHERE ${syncPicks.connectionId} = ${source.connectionId} AND ${syncPicks.feed} = ${sync.name} AND ${syncPicks.place} = ${source.resource})`;
+  const { recorded } = await recordEventWith(
+    env,
+    [
+      db
+        .update(connections)
+        .set({
+          syncPicksVersion: sql`coalesce(${connections.syncPicksVersion}, 0) + 1`,
+        })
+        .where(
+          and(eq(connections.id, source.connectionId), picked, holds, active)
+        ),
+      db
+        .delete(syncPicks)
+        .where(
+          and(
+            eq(syncPicks.connectionId, source.connectionId),
+            eq(syncPicks.feed, sync.name),
+            eq(syncPicks.place, source.resource),
+            holds,
+            active
+          )
+        ),
+    ],
+    {
+      actor: { type: "system" },
+      action: "connection.sync_place_gone",
+      target: { type: "connection", id: source.connectionId },
+      detail: { feed: sync.name, place: source.resource },
+    },
+    {
+      from: oneRow,
+      where: and(picked, holds, active) ?? sql`0`,
+      read: "before",
+    }
+  );
+  if (recorded) {
+    log.warn("events.sync_place_gone", { type: source.type });
+  }
+  return true;
+};
+
+/**
  * A sync's read that failed (`readSyncSource`), holding its lease
  * (`leased`), begun at `readAt` where `began` says: a rate limit, the
  * vendor's or its connection's pause, is waited out as the source's own
@@ -2521,6 +2603,9 @@ const syncReadFailed = async (
 ): Promise<void> => {
   const { source } = polled;
   const { refusals, leased, began, readAt } = read;
+  if (await dropGonePick(env, source, error, leased)) {
+    return;
+  }
   if (await waitedOutLimit(env, source, error, leased)) {
     return;
   }

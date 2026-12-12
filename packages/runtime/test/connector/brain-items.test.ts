@@ -23,6 +23,7 @@ import {
   syncPollResultSchemaOf,
   sync,
   tool,
+  ToolError,
   v,
 } from "../../src/connector/connector.ts";
 import type {
@@ -156,7 +157,13 @@ const store = folders({ docs: docsSync() });
 
 const message = z.object({
   result: z.record(z.string(), z.unknown()).optional(),
-  error: z.object({ code: z.number(), message: z.string() }).optional(),
+  error: z
+    .object({
+      code: z.number(),
+      message: z.string(),
+      data: z.record(z.string(), z.unknown()).optional(),
+    })
+    .optional(),
 });
 
 /** The JSON-RPC answer of `connector` to `method` with `params`. */
@@ -795,6 +802,23 @@ describe("a Brain item's content", () => {
     expect(result).toBeUndefined();
     expect(error?.code).toBe(-32_603);
     expect(asked).toStrictEqual([]);
+  });
+
+  it("passes place_gone on as an ordinary failure: a content read is no read of a place", async () => {
+    const vanishing = folders({
+      docs: docsSync({
+        routes: ["GET /folders/{folder}/docs/{item}/text"],
+        read: async () => {
+          await Promise.resolve();
+          throw new ToolError("No such folder", { code: "place_gone" });
+        },
+      }),
+    });
+    const { result, error } = await contentOf(vanishing, ["a"]);
+    expect({ result, data: error?.data }).toStrictEqual({
+      result: undefined,
+      data: { code: "failed" },
+    });
   });
 
   it("answers only the IDs asked for, each once, with content that isn't any as none", async () => {

@@ -4,7 +4,7 @@ import type { fakeProviders } from "./oauth-provider.ts";
 
 // Google Drive as a shared drive and a person's own My Drive answer it,
 // mocked at its host for the Google Workspace connector's syncs of the
-// picked shared drives (shared-drive-sync.ts, drive-items.ts) and of the
+// picked shared drives (drive-items.ts) and of the
 // person's own Drive (own-drive-items.ts), with Google's OpenID userinfo,
 // which says whose the token is. It follows the reference pages:
 // each method answers only the query options its page lists, a shared
@@ -196,6 +196,11 @@ export interface Google {
    * Requests of a batch sent one after another never get an answer.
    */
   together: number[];
+  /**
+   * How drives.get answers a drive the account doesn't have, where a test
+   * says: else as Drive does, 404 `notFound`.
+   */
+  missingDrive?: () => Response;
 }
 
 export const google: Google = {
@@ -335,6 +340,7 @@ export const reset = (): void => {
   google.failures = [];
   google.userinfo = undefined;
   google.together = [];
+  google.missingDrive = undefined;
   release();
 };
 
@@ -578,7 +584,7 @@ const drivesCall = (url: URL, address: string | undefined): Response => {
   }
   return google.drives.some((drive) => drive.id === id)
     ? Response.json({ id: google.aliases[id] ?? id })
-    : notFound();
+    : (google.missingDrive ?? notFound)();
 };
 
 /** changes.getStartPageToken and changes.list. */

@@ -147,7 +147,6 @@ export const nativeMailTools: Readonly<
  * `takesBrainSync`).
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
-  "google": ["shared-drives"],
   "microsoft": ["drive"],
 };
 
@@ -157,7 +156,7 @@ export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
  * takes (brain-sync.ts `takesBrainSync`).
  */
 export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
-  "google": ["google-workspace/calendar", "google-workspace/drive", "google-workspace/gmail", "google-workspace/shared-drives-declared"],
+  "google": ["google-workspace/calendar", "google-workspace/drive", "google-workspace/gmail", "google-workspace/shared-drives"],
   "microsoft": ["microsoft-365/calendar", "microsoft-365/drive", "microsoft-365/libraries", "microsoft-365/mail"],
 };
 

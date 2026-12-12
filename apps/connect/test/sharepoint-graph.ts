@@ -156,6 +156,11 @@ export interface SharePoint {
    * status, and its error page, or no body at all without one.
    */
   gone: Record<string, { status: number; error?: Record<string, unknown> }>;
+  /**
+   * How a drive Graph doesn't have is answered, where a test says: else
+   * as Graph does, 404 `itemNotFound`.
+   */
+  missingDrive?: () => Response;
 }
 
 export const sharePoint: SharePoint = {
@@ -267,6 +272,7 @@ export const reset = (): void => {
   sharePoint.answersDeleted = new Set();
   sharePoint.throttledDeltas = 0;
   sharePoint.gone = {};
+  sharePoint.missingDrive = undefined;
 };
 
 const selectsOnly = (url: URL, properties: ReadonlySet<string>): boolean =>
@@ -442,9 +448,12 @@ const siteOrDriveCall = (url: URL): Response => {
     });
   }
   const library = libraryOf(decoded);
-  return kind === "drives" && library !== undefined
-    ? driveCall(library, rest, url)
-    : itemNotFound();
+  if (kind !== "drives") {
+    return itemNotFound();
+  }
+  return library === undefined
+    ? (sharePoint.missingDrive ?? itemNotFound)()
+    : driveCall(library, rest, url);
 };
 
 /**

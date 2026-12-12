@@ -855,7 +855,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("passes Graph's refusal of a library on as a refusal, and fails one Graph doesn't have", async () => {
+  it("passes Graph's refusal of a library on as a refusal, and ends a read of one Graph doesn't have as that place gone", async () => {
     const { connectionId } = await sharedConnection();
     sharePoint.refused.add(salesDocs.id);
     const refused = await refusalOf(
@@ -872,7 +872,47 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     );
     expect({ refused, missing }).toStrictEqual({
       refused: { code: "access_denied", retryAfterSeconds: undefined },
-      missing: { code: "failed", retryAfterSeconds: undefined },
+      missing: { code: "place_gone", retryAfterSeconds: undefined },
+    });
+  });
+
+  it("ends a read as the place gone only on Graph's own 404 for the library, never on one with no body, an HTML page's or another code, which fail the read as not found", async () => {
+    const { connectionId } = await sharedConnection();
+    const notFound = { code: "not_found", retryAfterSeconds: undefined };
+    const answers = {
+      bare: () => new Response(null, { status: 404 }),
+      html: () =>
+        new Response("<html><body>Not Found</body></html>", {
+          status: 404,
+          headers: { "content-type": "text/html" },
+        }),
+      other: () =>
+        Response.json(
+          { error: { code: "Request_ResourceNotFound" } },
+          { status: 404 }
+        ),
+    };
+    const readAnswered = async (answer: () => Response) => {
+      sharePoint.missingDrive = answer;
+      return await refusalOf(
+        connectionId,
+        "b!no-such-library",
+        "listing",
+        null
+      );
+    };
+    const otherwise = {
+      bare: await readAnswered(answers.bare),
+      html: await readAnswered(answers.html),
+      other: await readAnswered(answers.other),
+    };
+    sharePoint.missingDrive = undefined;
+    expect({
+      otherwise,
+      own: await refusalOf(connectionId, "b!no-such-library", "listing", null),
+    }).toStrictEqual({
+      otherwise: { bare: notFound, html: notFound, other: notFound },
+      own: { code: "place_gone", retryAfterSeconds: undefined },
     });
   });
 

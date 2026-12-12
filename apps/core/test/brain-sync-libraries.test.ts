@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
-import { audienceNow, chooseAudience } from "./brain-audiences.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-next-leaks-harness.ts";
 import {
   appliedOf,
@@ -39,7 +39,6 @@ import {
 import {
   claimStatement,
   clockAt,
-  connectSharedGoogle,
   connectSharedLibraries,
   finds,
   idp,
@@ -47,6 +46,7 @@ import {
   overlappingRun,
   ownSourcesOnly,
   parkWorkerSources,
+  placesGone,
   setUpTime,
   sharePointHolds,
   signInShared,
@@ -670,6 +670,79 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
+    "drops a picked library once Graph answers the library itself as gone for the account in its own words, deleted or out of its reach: its files hidden, then erased, its pick removed, with one event saying so; a 404 in any other words drops nothing and is read again",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, subject, docs, plan, notes } = library;
+      await settle(connectionId);
+      /** What the member finds, what connect holds picked, and how many reads of the library failed in a row. */
+      const state = async () => {
+        const found = await foundBy(library, { plan, notes });
+        const picks = await connectDb()
+          .prepare("SELECT place FROM sync_picks WHERE connection_id = ?")
+          .bind(connectionId)
+          .all();
+        const failures = await connectDb()
+          .prepare(
+            "SELECT failures FROM event_sources WHERE connection_id = ? AND resource = ? AND consumer = 'brain'"
+          )
+          .bind(connectionId, docs)
+          .first("failures");
+        return {
+          found,
+          picks: picks.results.map(({ place }) => place),
+          failures,
+        };
+      };
+      const before = await state();
+      // A 404 for the library's drive in other words than Graph's own:
+      // with no body, an HTML page's, or another code. Each is a read
+      // failed, no more.
+      const readAnswered = async (missing: "bare" | "html" | "other") => {
+        await sharePointHolds(subject, { ...worldOf({}, {}), missing });
+        await runOnce(connectionId);
+        return await state();
+      };
+      const otherwise = {
+        bare: await readAnswered("bare"),
+        html: await readAnswered("html"),
+        other: await readAnswered("other"),
+      };
+      // Graph answers 404 `itemNotFound` for the library's drive.
+      await sharePointHolds(subject, worldOf({}, {}));
+      await settle(connectionId);
+      const after = await state();
+      const held = await heldOf(connectionId);
+
+      const keptAll = { found: { plan: true, notes: true }, picks: [docs] };
+      expect({
+        before,
+        otherwise,
+        after: { found: after.found, picks: after.picks },
+        stored: held.filter(({ store }) => store !== null),
+        sources: await env.DB.prepare(
+          "SELECT count(*) AS count FROM brain_sync_sources WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first("count"),
+        gone: await placesGone(connectionId),
+      }).toStrictEqual({
+        before: { ...keptAll, failures: 0 },
+        otherwise: {
+          bare: { ...keptAll, failures: 1 },
+          html: { ...keptAll, failures: 2 },
+          other: { ...keptAll, failures: 3 },
+        },
+        after: { found: { plan: false, notes: false }, picks: [] },
+        stored: [],
+        sources: 0,
+        gone: [{ actor: { type: "system" }, detail: { feed, place: docs } }],
+      });
+    }
+  );
+
+  it(
     "erases what a library synced when an admin erases what the Brain kept, a late page brings none of it back, and the next audience has it read again from nothing",
     setUpTime,
     async () => {
@@ -771,56 +844,6 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           { feed, added: 2, changed: 0, removed: 0, skipped: 0 },
           { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
         ],
-      });
-    }
-  );
-
-  it(
-    "reads no declared sync of Brain items core doesn't take, though connect declares it and an admin picked its places",
-    setUpTime,
-    async () => {
-      const admin = await signedInApi(idp, "admin");
-      const teamId = await newTeam(admin.userId);
-      const connectionId = await connectSharedGoogle(admin);
-      await chooseAudience(admin.api, connectionId, { kind: "team", teamId });
-      const drive = `drive-${unique()}`;
-      // Google's declared sync of shared drives, whose native sync still
-      // reads them, picked by hand: no page offers it to pick.
-      const declared = "shared-drives-declared";
-      await admin.api.connections.pickSyncPlaces({
-        connectionId,
-        feed: declared,
-        from: [],
-        places: [drive],
-        acknowledged: await audienceNow(admin.api, connectionId),
-      });
-      const sources = async () => {
-        const { results } = await connectDb()
-          .prepare(
-            "SELECT type, resource FROM event_sources WHERE connection_id = ? AND consumer = 'brain'"
-          )
-          .bind(connectionId)
-          .all();
-        return results;
-      };
-      // Named for the Brain, connect reads it there.
-      await env.CONNECT.syncBrainSources({
-        connections: [connectionId],
-        syncs: [`google-workspace/${declared}`],
-        dropped: [],
-      });
-      const named = await sources();
-      await runOnce(connectionId);
-      const { results: kept } = await env.DB.prepare(
-        "SELECT place FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
-      )
-        .bind(connectionId, declared)
-        .all();
-
-      expect({ named, after: await sources(), kept }).toStrictEqual({
-        named: [{ type: `google-workspace/${declared}`, resource: drive }],
-        after: [],
-        kept: [],
       });
     }
   );

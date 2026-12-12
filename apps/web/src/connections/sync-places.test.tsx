@@ -403,7 +403,7 @@ describe("picking a shared connection's places to sync", () => {
     }).toStrictEqual({ asked: true, empty: false });
   });
 
-  it("saves only what was ticked and unticked, from every pick held, a pick the listing didn't show included", async () => {
+  it("saves only what was ticked and unticked, from every pick held, a pick the listing didn't show kept while it stays ticked", async () => {
     const held = libraries();
     // Picked, but this listing doesn't show it.
     held.picks = ["b!contracts", "b!archive"];
@@ -433,6 +433,46 @@ describe("picking a shared connection's places to sync", () => {
         ],
       ],
       held: ["b!archive", "b!legal"],
+    });
+  });
+
+  it("shows a picked place the account can no longer open as no longer available, ticked, and drops it in one save once unticked, even when nothing else is listed", async () => {
+    const fake: Core = {
+      held: { feed: "shared-drives", choices: [], picks: ["0Agone"] },
+    };
+    const asked = await shown(fake, { ...microsoft, provider: "google" });
+    const gone = boxOf("A place that is no longer available");
+    const before = {
+      shown: gone?.getAttribute("aria-checked"),
+      said: text().includes(
+        `The account connected as ${label} can no longer open it (0Agone). Untick it and save the places to stop copying it into the Brain.`
+      ),
+      empty: text().includes("Nothing to copy into the Brain yet"),
+    };
+    await click(gone);
+    await click(button("Save the places"));
+    await until(
+      () => asked.filter(([method]) => method === "syncPlaces").length === 2
+    );
+    expect({
+      before,
+      saved: asked.filter(([method]) => method === "pickSyncPlaces"),
+      held: fake.held.picks,
+    }).toStrictEqual({
+      before: { shown: "true", said: true, empty: false },
+      // Unticking asks no confirmation: it picks nothing more.
+      saved: [
+        [
+          "pickSyncPlaces",
+          {
+            connectionId: "c1",
+            feed: "shared-drives",
+            from: ["0Agone"],
+            places: [],
+          },
+        ],
+      ],
+      held: [],
     });
   });
 

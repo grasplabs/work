@@ -2028,6 +2028,10 @@ msgstr "Een gepauzeerde workflow start geen nieuwe runs tot je hem hervat."
 msgid "A person approves"
 msgstr "Een persoon keurt goed"
 
+#: src/connections/sync-places.tsx
+msgid "A place that is no longer available"
+msgstr "Een plek die niet meer beschikbaar is"
+
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
 msgstr "Een Lezen-tool draait zonder te vragen, behalve wanneer een chat een webadres zou bezoeken dat de persoon daar niet zelf typte."
@@ -17772,6 +17776,10 @@ msgid "Stopped a schedule that kept failing"
 msgstr "Een planning gestopt die bleef mislukken"
 
 #: src/activity/audit-words.ts
+msgid "Stopped copying a place into the Brain, as the connected account can no longer open it"
+msgstr "Gestopt met een plek naar het Brain kopiëren, omdat het verbonden account die niet meer kan openen"
+
+#: src/activity/audit-words.ts
 msgid "Stopped following what changes at a connection"
 msgstr "Gestopt met volgen wat er bij een verbinding verandert"
 
@@ -18344,6 +18352,10 @@ msgstr "De gegeven toegang kwam niet overeen met wat Grasp vroeg, dus er is niet
 #: src/error-words.ts
 msgid "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company."
 msgstr "De gegeven toegang was minder dan Grasp nodig heeft, dus het is nog niet gekoppeld. Koppel opnieuw en sta alles toe. Lukt dat niet, vraag het dan aan wie die dienst in je bedrijf beheert."
+
+#: src/connections/sync-places.tsx
+msgid "The account connected as {label} can no longer open it ({place}). Untick it and save the places to stop copying it into the Brain."
+msgstr "Het account dat als {label} is verbonden, kan deze plek niet meer openen ({place}). Vink hem uit en sla de plekken op om te stoppen met kopiëren naar het Brain."
 
 #: src/connections/sync-places.tsx
 msgid "The account connected as {label} can't open any shared drives."
