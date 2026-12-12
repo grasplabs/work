@@ -10,6 +10,7 @@
  * | Deployer's D1                | `grasp-deployer-db`     | `grasp-deployer-db-staging`      |
  * | Router Worker                | `grasp-router`          | `grasp-router-staging`           |
  * | Gateway Worker               | `grasp-gateway`         | `grasp-gateway-staging`          |
+ * | Schemas Worker               | `grasp-schemas`         | `grasp-schemas-staging`          |
  * | Its packages bucket (R2)     | `grasp-packages`        | `grasp-packages-staging`         |
  * | Its builder's containers     | `grasp-package-builder` | `grasp-package-builder-staging`  |
  * | Releases bucket (R2)         | `grasp-releases`        | `grasp-releases-staging`         |
@@ -57,14 +58,16 @@ const staged = (base: string, stage: Stage): string =>
 /**
  * The platform's own Workers: the admin (Grasp's staff's pages), the
  * deployer (the deploy pipeline, which the admin alone reaches, by service
- * binding), the router and the gateway (connect's calls, mail and the
- * package builder: apps/gateway).
+ * binding), the router, the gateway (connect's calls, mail and the
+ * package builder: apps/gateway) and the schemas (the definition schemas'
+ * static files, at the URLs their `$schema` names: apps/schemas).
  */
 export const platformWorkers = [
   "admin",
   "deployer",
   "router",
   "gateway",
+  "schemas",
 ] as const;
 export type PlatformWorker = (typeof platformWorkers)[number];
 
@@ -217,18 +220,31 @@ export const platformMailSender = (
  * - the router, on a route for every host below `clientDomain` (each
  *   client's, and the auth relay's), in `platformZone`, and one for every
  *   App's address, below `appsDomain`, in that domain's own zone;
+ * - the schemas, on a route for `/schemas/*` of `clientDomain` itself;
  * - the deployer and the gateway, nowhere: each is reached by
  *   service binding alone.
  *
- * Each zone's proxied wildcard DNS record covers its hosts.
+ * Each zone's proxied wildcard DNS record covers its hosts, but for the
+ * schemas': `joingrasp.app` and `staging.joingrasp.app` each have a
+ * proxied record of their own (`AAAA 100::`, made in the dashboard, as
+ * the repo manages no DNS). A wildcard never covers its zone's apex, and
+ * `staging.joingrasp.app` has names below it (staging's hosts, and
+ * `mail.staging.joingrasp.app`), so it is an empty non-terminal that
+ * `*.joingrasp.app` doesn't match either (RFC 4592, 2.2.1).
+ *
  * The admin's is a route, not a Custom Domain: Cloudflare runs a zone's
  * routes before a Custom Domain's Worker, so the router's wildcard would
  * take the admin's hostname from one. Among routes, the most specific
  * that matches wins: the admin's exact host beats the router's wildcard,
  * and staging's `*.staging.joingrasp.app/*` beats production's
  * `*.joingrasp.app/*`, which matches staging's hosts too, as `*` takes any
- * number of labels. Each router still refuses another stage's host
- * itself (`stageOfHost`), should a route ever send it one.
+ * number of labels. That wildcard matches `staging.joingrasp.app` itself
+ * too, where no route of staging's router does: staging's schemas' exact
+ * `staging.joingrasp.app/schemas/*` is more specific and wins there, as
+ * the admin's does. Production's `joingrasp.app/schemas/*` contends with
+ * no route, as no wildcard matches the apex. Each router still refuses
+ * another stage's host itself (`stageOfHost`), should a route ever send
+ * it one.
  */
 export const platformRoutes = (
   worker: PlatformWorker,
@@ -241,6 +257,11 @@ export const platformRoutes = (
     return [
       { pattern: `*.${clientDomain(stage)}/*`, zone_name: platformZone },
       { pattern: `*.${appsDomain(stage)}/*`, zone_name: appsDomain(stage) },
+    ];
+  }
+  if (worker === "schemas") {
+    return [
+      { pattern: `${clientDomain(stage)}/schemas/*`, zone_name: platformZone },
     ];
   }
   return [];

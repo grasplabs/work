@@ -14,7 +14,7 @@
  * - binds, in every env, each rate limit the top level binds, with the
  *   same limit: an env inherits none, so one left out is no limit there;
  * - for a platform Worker (the admin, the deployer, the router, the
- *   gateway), names every Cloudflare resource and every Worker it
+ *   gateway, the schemas), names every Cloudflare resource and every Worker it
  *   binds, and declares the routes it answers on, as the shared names
  *   module (@grasp-os/shared/names) does, and traces the share of
  *   requests its stage gets (`traceSampleRate` of the shared
@@ -176,6 +176,7 @@ const platformConfigs: Readonly<Record<string, PlatformWorker>> = {
   [deployerConfig]: "deployer",
   "apps/router/wrangler.jsonc": "router",
   "apps/gateway/wrangler.jsonc": "gateway",
+  "apps/schemas/wrangler.jsonc": "schemas",
 };
 
 /**
@@ -198,6 +199,116 @@ const routesText = (config: unknown): string =>
     )
     .join(", ") || "none";
 
+/** The config keys that bind something, or run something on their own. */
+const bindingKeys = [
+  "d1_databases",
+  "r2_buckets",
+  "kv_namespaces",
+  "durable_objects",
+  "migrations",
+  "dispatch_namespaces",
+  "services",
+  "secrets_store_secrets",
+  "ratelimits",
+  "queues",
+  "workflows",
+  "triggers",
+  "send_email",
+  "analytics_engine_datasets",
+  "hyperdrive",
+  "vectorize",
+  "ai",
+  "browser",
+  "mtls_certificates",
+  "tail_consumers",
+  "unsafe",
+  "containers",
+  "worker_loaders",
+  "assets",
+  "pipelines",
+  "images",
+  "version_metadata",
+] as const;
+
+/** The only keys the static-only schemas Worker may set in each stage. */
+const schemasAllowedKeys: Record<Stage, ReadonlySet<string>> = {
+  production: new Set([
+    "$schema",
+    "name",
+    "compatibility_date",
+    "workers_dev",
+    "preview_urls",
+    "routes",
+    "assets",
+    "observability",
+    "env",
+  ]),
+  staging: new Set([
+    "name",
+    "workers_dev",
+    "preview_urls",
+    "routes",
+    "observability",
+  ]),
+};
+
+/** The only keys `assets` on the schemas Worker may set. */
+const schemasAllowedAssetKeys = new Set([
+  "directory",
+  "html_handling",
+  "not_found_handling",
+]);
+
+/** What the schemas Worker configures beyond serving static assets alone. */
+const schemasStaticOnlyErrors = (
+  where: string,
+  stage: Stage,
+  config: unknown
+): string[] => {
+  if (typeof config !== "object" || config === null) {
+    return [];
+  }
+  const allowed = schemasAllowedKeys[stage];
+  const errors: string[] = [];
+  for (const key of Object.keys(config)) {
+    if (!allowed.has(key)) {
+      errors.push(
+        `${where}: schemas serves static files alone; remove ${key}.`
+      );
+    }
+  }
+  if (stage === "production") {
+    const assets = field(config, "assets");
+    if (typeof assets !== "object" || assets === null) {
+      errors.push(`${where}: schemas must configure static assets.`);
+    } else {
+      for (const key of Object.keys(assets)) {
+        if (!schemasAllowedAssetKeys.has(key)) {
+          errors.push(
+            `${where}: schemas serves static files alone; remove assets.${key}.`
+          );
+        }
+      }
+      if (field(assets, "directory") !== "./public") {
+        errors.push(
+          `${where}: assets.directory is ${String(field(assets, "directory"))}, not ./public.`
+        );
+      }
+      if (field(assets, "html_handling") !== "none") {
+        errors.push(
+          `${where}: assets.html_handling is ${String(field(assets, "html_handling"))}, not none.`
+        );
+      }
+      if (field(assets, "not_found_handling") !== "none") {
+        errors.push(
+          `${where}: assets.not_found_handling is ${String(field(assets, "not_found_handling"))}, not none.`
+        );
+      }
+    }
+  }
+  return errors;
+};
+
 /** `config`'s names that aren't what @grasp-os/shared/names gives `worker` in `stage`. */
 const stageNameErrors = (
   where: string,
@@ -213,8 +324,12 @@ const stageNameErrors = (
   };
   expect("name", field(config, "name"), platformWorkerName(worker, stage));
   // The stage it serves, for each Worker that reads it: every one but
-  // the admin, whose pages show the deployer's.
-  if (worker !== "admin") {
+  // the admin, whose pages show the deployer's, and the schemas, which
+  // serve static files and run no code. Hold the schemas to that: no
+  // `main`, no `assets.binding`, and no binding of any other kind.
+  if (worker === "schemas") {
+    errors.push(...schemasStaticOnlyErrors(where, stage, config));
+  } else if (worker !== "admin") {
     expect("vars.STAGE", field(field(config, "vars"), "STAGE"), stage);
   }
   // Where it answers: without routes a deploy uploads it and serves it
@@ -573,37 +688,6 @@ const adminServices = (
   },
   ROUTER: { service: platformWorkerName("router", stage) },
 });
-
-/** The config keys that bind something, or run something on their own. */
-const bindingKeys = [
-  "d1_databases",
-  "r2_buckets",
-  "kv_namespaces",
-  "durable_objects",
-  "migrations",
-  "dispatch_namespaces",
-  "services",
-  "secrets_store_secrets",
-  "ratelimits",
-  "queues",
-  "workflows",
-  "triggers",
-  "send_email",
-  "analytics_engine_datasets",
-  "hyperdrive",
-  "vectorize",
-  "ai",
-  "browser",
-  "mtls_certificates",
-  "tail_consumers",
-  "unsafe",
-  "containers",
-  "worker_loaders",
-  "assets",
-  "pipelines",
-  "images",
-  "version_metadata",
-] as const;
 
 /** A binding's name, whichever key its kind names it by. */
 const bindingName = (binding: unknown): string => {

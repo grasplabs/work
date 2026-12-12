@@ -5,7 +5,14 @@
  * refuses a shape error, and the committed files are what the generator
  * writes.
  */
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Validator } from "@cfworker/json-schema";
@@ -18,7 +25,11 @@ import {
 } from "@grasp-os/shared/definition-formats";
 import { describe, expect, it } from "vite-plus/test";
 
-import { definitionSchemas, schemasDir } from "./definition-schemas.ts";
+import {
+  definitionSchemas,
+  publicInventoryErrors,
+  schemasDir,
+} from "./definition-schemas.ts";
 import { definitionOf } from "./package-definition-fixtures.ts";
 
 /** The committed schema of `url`. */
@@ -184,5 +195,48 @@ describe("the definitions' published JSON Schemas", () => {
       packageType: false,
       packageDefinition: false,
     });
+  });
+
+  it("checks the public asset inventory, requiring _headers as a regular file and refusing extra entries", () => {
+    const expected = Object.keys(definitionSchemas());
+    const root = mkdtempSync(path.join(tmpdir(), "schemas-inventory-"));
+    try {
+      const schemas = path.join(root, "schemas");
+      mkdirSync(schemas);
+      for (const name of expected) {
+        writeFileSync(path.join(schemas, name), "{}\n");
+      }
+      const missingHeaders = publicInventoryErrors(root, expected);
+
+      mkdirSync(path.join(root, "_headers"));
+      const headersIsDir = publicInventoryErrors(root, expected);
+      rmSync(path.join(root, "_headers"), { recursive: true });
+
+      writeFileSync(path.join(root, "_headers"), "/schemas/*\n");
+      const clean = publicInventoryErrors(root, expected);
+
+      writeFileSync(path.join(root, "_redirects"), "/* /x 200\n");
+      writeFileSync(path.join(schemas, "extra.json"), "{}\n");
+      const extras = publicInventoryErrors(root, expected);
+
+      expect({
+        committed: publicInventoryErrors(path.dirname(schemasDir), expected),
+        missingHeaders,
+        headersIsDir,
+        clean,
+        extras,
+      }).toStrictEqual({
+        committed: [],
+        missingHeaders: ["Missing required file apps/schemas/public/_headers."],
+        headersIsDir: ["Missing required file apps/schemas/public/_headers."],
+        clean: [],
+        extras: [
+          "Unexpected entries in apps/schemas/public/: _redirects.",
+          "Unexpected files in apps/schemas/public/schemas/: extra.json.",
+        ],
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

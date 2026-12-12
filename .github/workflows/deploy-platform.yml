@@ -1,6 +1,6 @@
-# Deploys the router, gateway, deployer and admin to Grasp's
+# Deploys the router, gateway, schemas, deployer and admin to Grasp's
 # Cloudflare account, in that order: staging's (grasp-router-staging,
-# grasp-gateway-staging, grasp-deployer-staging and
+# grasp-gateway-staging, grasp-schemas-staging, grasp-deployer-staging and
 # grasp-admin-staging, serving grasp-clients-staging) on every push to
 # main, from CI (ci.yml, deploy-platform), and production's only by hand,
 # from main, once the change works on staging: the production deployer
@@ -284,6 +284,14 @@ jobs:
           set -euo pipefail
           version=$(cd ../../packages/builder && find Dockerfile image ../../apps/gateway/src/builder-machine.ts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
           node ../../scripts/wrangler-deploy.ts --stage "$STAGE" --var "BUILDER_VERSION:$version"
+      # The schemas (apps/schemas): the definition schemas, committed static
+      # files read from this checkout, not the build's artifact, at the URLs
+      # their `$schema` names, `<domain>/schemas/*`. No code, binding or
+      # secret, so its config deploys as it is; its routes are in the zone
+      # the router's and the admin's are, which the token already edits.
+      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        working-directory: apps/schemas
+        run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
       # Each database's migrations, applied right before the deploy that
       # ships their code, so the Worker still running serves on the new
       # schema as briefly as can be: a request it serves meanwhile may fail
