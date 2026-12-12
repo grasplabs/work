@@ -33,6 +33,7 @@ import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
   appModulesOf,
+  enteredFrame,
   fromFrame,
   kitFilesStarted,
   kitOf,
@@ -1361,6 +1362,178 @@ describe(
       }
 
       expect([...new Set(statuses)]).toStrictEqual([200]);
+    });
+
+    it("loads a frame's modules all asked at once, before any check of its asker is kept, even with the request budget already spent", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      // Nothing kept: advance past module checks FIRST, then spend every
+      // request token at that timestamp so even a single upfront charge
+      // during the 40-request cold burst would return 429.
+      pastModuleChecks();
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
+      const statuses = await Promise.all(
+        Array.from(
+          { length: 2 * platformLimits.browserRequestBurst },
+          async () => await asked(frame, own)
+        )
+      );
+
+      expect([...new Set(statuses)]).toStrictEqual([200]);
+    });
+
+    it("loads the modules a frame asks for once it entered on the read of who asks its entry made, counting none", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const own = modulePartsOf(
+        pageModuleOf(await framed(await builder.api.apps.preview.open(app)))
+      );
+      // Past what its first frame's modules kept: only the entry reads who
+      // asks from here.
+      pastModuleChecks();
+      const frame = await enteredFrame(
+        await builder.api.apps.preview.open(app)
+      );
+      // Every request the person may make of the App's pages spent, and a
+      // read of who asks would refuse them now.
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
+      await callAuth("/sign-out", builder.session, {});
+      const response = await fromFrame(
+        `${frame.address}${modulePath(own)}`,
+        frame.cookie
+      );
+      await response.body?.cancel();
+
+      expect(response.status).toBe(200);
+    });
+
+    it("bounds a cold refused burst, gates subsequent retries with zero D1 reads across sessions of the same user, and throttles bogus module paths up front", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const otherSession = await signedIn(idp, "microsoft", builder.person);
+      const otherRpc = await openRpc(otherSession);
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const otherFrame = await framed(
+        await otherRpc.core.authenticate().apps.preview.open(app)
+      );
+      const own = modulePartsOf(pageModuleOf(frame));
+      await callAuth("/sign-out", builder.session, {});
+      await callAuth("/sign-out", otherSession, {});
+      pastModuleChecks();
+      let files = 0;
+      let batches = 0;
+      const get = env.FILES.get.bind(env.FILES);
+      const batch = env.DB.batch.bind(env.DB);
+      Reflect.set(
+        env.FILES,
+        "get",
+        async (key: string, options?: R2GetOptions) => {
+          files += 1;
+          return await get(key, options);
+        }
+      );
+      Reflect.set(
+        env.DB,
+        "batch",
+        async (statements: D1PreparedStatement[]) => {
+          batches += 1;
+          return await batch(statements);
+        }
+      );
+      try {
+        const count = 2 * platformLimits.browserRequestBurst;
+        const atOnce = await Promise.all(
+          Array.from({ length: count }, async () => await asked(frame, own))
+        );
+        const readAtOnce = batches;
+        // Same session and a second signed-out session of the same user
+        // share one per-user refused gate and hit 429 with zero D1 reads.
+        const again = await asked(frame, own);
+        const fromOtherSession = await asked(otherFrame, own);
+        // Bogus `/_app/*` path charges up front and hits 429 with zero D1 reads.
+        const bogusResponse = await fromFrame(
+          `${new URL(frame.page.entry).origin}/_app/not-a-module`,
+          frame.cookie
+        );
+        await bogusResponse.body?.cancel();
+
+        expect({
+          files,
+          answers: [...new Set(atOnce)].toSorted((a, b) => a - b),
+          refusedWithinBurst:
+            atOnce.filter((status) => status === 403).length <=
+            platformLimits.browserRequestBurst,
+          readAtOnceBounded: readAtOnce <= count,
+          again,
+          fromOtherSession,
+          bogus: bogusResponse.status,
+          readAfter: batches - readAtOnce,
+        }).toStrictEqual({
+          files: 0,
+          answers: [403, 429],
+          refusedWithinBurst: true,
+          readAtOnceBounded: true,
+          again: 429,
+          fromOtherSession: 429,
+          bogus: 429,
+          readAfter: 0,
+        });
+      } finally {
+        Reflect.set(env.FILES, "get", get);
+        Reflect.set(env.DB, "batch", batch);
+      }
+    });
+
+    it("throttles unrecognized module paths up front for an uncached caller not yet in callerRefusals", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      pastModuleChecks();
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
+      let batches = 0;
+      const batch = env.DB.batch.bind(env.DB);
+      Reflect.set(
+        env.DB,
+        "batch",
+        async (statements: D1PreparedStatement[]) => {
+          batches += 1;
+          return await batch(statements);
+        }
+      );
+      try {
+        const response = await fromFrame(
+          `${new URL(frame.page.entry).origin}/_app/not-a-module`,
+          frame.cookie
+        );
+        await response.body?.cancel();
+
+        expect({ status: response.status, batches }).toStrictEqual({
+          status: 429,
+          batches: 0,
+        });
+      } finally {
+        Reflect.set(env.DB, "batch", batch);
+      }
     });
 
     it("lets a module found gone drop its build's manifest only as often as its person may ask", async () => {

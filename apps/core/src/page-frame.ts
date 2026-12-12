@@ -1995,7 +1995,8 @@ const moduleHeaders = {
  */
 export interface ModuleGate {
   readonly ask: (
-    from?: ServedFrom
+    from?: ServedFrom,
+    options?: { readonly admitFirst?: boolean }
   ) => Promise<FileStatus | "refused" | "limited">;
   readonly mayDrop: () => Promise<boolean>;
 }
@@ -2010,17 +2011,25 @@ const gateRefusal = (verdict: "refused" | "limited"): Response =>
  */
 const whenAdmitted = async (
   gate: ModuleGate,
-  answer: () => Promise<Response>
+  answer: () => Promise<Response>,
+  options?: { readonly admitFirst?: boolean }
 ): Promise<Response> => {
-  const verdict = await gate.ask();
+  const verdict = await gate.ask(undefined, options);
   return verdict === "refused" || verdict === "limited"
     ? gateRefusal(verdict)
     : await answer();
 };
 
-/** A 404, once `gate` lets its asker in (`whenAdmitted`): nothing is read for a path that names nothing core serves. */
+/**
+ * A 404, once `gate` lets its asker in (`whenAdmitted`): nothing is read
+ * for a path that names nothing core serves, and an uncached caller is
+ * charged up front so bogus `/_app/*` probes never use the uncounted
+ * module-burst lane.
+ */
 const admittedNotFound = async (gate: ModuleGate): Promise<Response> =>
-  await whenAdmitted(gate, async () => await Promise.resolve(refused(404)));
+  await whenAdmitted(gate, async () => await Promise.resolve(refused(404)), {
+    admitFirst: true,
+  });
 
 /** Runs `drop`, letting go of what stands for a file gone, when `gate` lets one more go now (`mayDrop`). */
 const dropIfAllowed = async (
@@ -2482,6 +2491,18 @@ const appModuleResponse = async (
  * in one read; any other is read once the asker is in. A file gone drops
  * what stands for it only as often as `gate` lets it (`mayDrop`).
  */
+/** Whether `url` has the shape of a draft module or package asset (and no query string). */
+const isDraftModuleOrAssetUrl = (url: URL): boolean => {
+  if (url.href.includes("?")) {
+    return false;
+  }
+  const asset = packageAssetPath.exec(url.pathname)?.groups;
+  if (asset?.type !== undefined && isPackageAssetType(asset.type)) {
+    return true;
+  }
+  return modulePath.test(url.pathname);
+};
+
 export const pageModuleResponse = async (
   env: Env,
   owner: ModuleOwner,
@@ -2499,14 +2520,18 @@ export const pageModuleResponse = async (
       (await admittedNotFound(gate))
     );
   }
-  return (
-    (await packageFileResponse(env, owner, url, gate)) ??
-    (await whenAdmitted(
-      gate,
-      async () =>
-        (await packageAssetResponse(env, owner.app, url, gate)) ??
-        (await appModuleResponse(env, owner.app, url, gate))
-    ))
+  const packaged = await packageFileResponse(env, owner, url, gate);
+  if (packaged !== null) {
+    return packaged;
+  }
+  if (!isDraftModuleOrAssetUrl(url)) {
+    return await admittedNotFound(gate);
+  }
+  return await whenAdmitted(
+    gate,
+    async () =>
+      (await packageAssetResponse(env, owner.app, url, gate)) ??
+      (await appModuleResponse(env, owner.app, url, gate))
   );
 };
 
