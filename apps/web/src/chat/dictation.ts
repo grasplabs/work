@@ -94,12 +94,17 @@ const noteNotSetUp = (): void => {
   }
 };
 
-/** Whether this browser could dictate here: a microphone to ask for, and core not known to refuse. */
-const useCanDictate = (): boolean =>
+/** Why this browser can't dictate here: core known to refuse, or no microphone to ask for; none when it can. */
+const useCannotDictate = (): Problem | undefined =>
   useSyncExternalStore(
     hearNotSetUp,
-    () => !notSetUp && navigator.mediaDevices !== undefined,
-    () => false
+    () => {
+      if (notSetUp) {
+        return "unavailable";
+      }
+      return navigator.mediaDevices === undefined ? "missing" : undefined;
+    },
+    () => "missing"
   );
 
 /** How long core's line may take to listen before it counts as failed, in ms. */
@@ -381,6 +386,8 @@ export const useDictation = (
   } = {}
 ): {
   speech: PromptInputSpeechButtonProps | undefined;
+  /** Why the box can't dictate now, said beside its microphone: none while it can, or nobody is there to. */
+  unavailable: string | undefined;
   problem: string | undefined;
   clearProblem: () => void;
 } => {
@@ -388,8 +395,8 @@ export const useDictation = (
   // A guest's chat is outside the shell: nobody to dictate for.
   const shell = useMatch({ from: "/_shell", shouldThrow: false });
   const pathname = useLocation({ select: (location) => location.pathname });
-  const possible = useCanDictate();
-  const can = shell !== undefined && possible && !off;
+  const cannot = useCannotDictate();
+  const can = shell !== undefined && cannot === undefined && !off;
   const [listening, setListening] = useState(false);
   const [settling, setSettling] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -584,10 +591,22 @@ export const useDictation = (
   const clearProblem = (): void => {
     setProblem(undefined);
   };
-  if (!can) {
-    return { speech: undefined, problem: words, clearProblem };
+  // The day's dictation spent: none until a send clears why, as core would refuse it again.
+  const spent = problem === "limited";
+  if (!can || spent) {
+    const why = cannot ?? (spent ? "limited" : undefined);
+    return {
+      speech: undefined,
+      unavailable:
+        shell === undefined || off || why === undefined
+          ? undefined
+          : i18n._(problemWords[why]),
+      problem: words,
+      clearProblem,
+    };
   }
   return {
+    unavailable: undefined,
     speech: {
       listening,
       settling,

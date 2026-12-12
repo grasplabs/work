@@ -1116,13 +1116,50 @@ describe("dictating in the box", () => {
     expect({
       problem: now().hook.problem,
       offered: now().hook.speech,
+      unavailable: now().hook.unavailable,
       stopped: fake.mics.every(({ stopped }) => stopped),
       closed: fake.line().closed,
     }).toStrictEqual({
       problem: "Dictation isn't set up here yet.",
       offered: undefined,
+      // Said beside the microphone, out of use.
+      unavailable: "Dictation isn't set up here yet.",
       stopped: true,
       closed: true,
+    });
+  });
+
+  it("offers no dictation once the day's is spent, saying why beside the microphone, until a send clears why", async () => {
+    const fake = rig();
+    const { now } = await shown(fake.parts);
+
+    await act(async () => {
+      speechOf(now()).onListeningChange?.(true);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await fake.give();
+      fake.line().options.onRefused?.("transcription.limited");
+    });
+    const spent = {
+      offered: now().hook.speech,
+      unavailable: now().hook.unavailable,
+    };
+    act(() => {
+      now().hook.clearProblem();
+    });
+
+    expect({
+      spent,
+      again: now().hook.speech === undefined,
+      unavailable: now().hook.unavailable,
+    }).toStrictEqual({
+      spent: {
+        offered: undefined,
+        unavailable: "You've dictated as much as you can today.",
+      },
+      again: false,
+      unavailable: undefined,
     });
   });
 });

@@ -474,7 +474,7 @@ const levelItems = (): Element[] =>
 const levelName = (item: Element): string | null | undefined =>
   item.querySelector("span span span")?.textContent;
 
-/** What the box's one ink circle is now: Dictate, or Send (or Stop), by its name. */
+/** The box's microphone and its circle, in their order, by their names. */
 const ink = (): string[] =>
   [
     ...document.querySelectorAll(
@@ -1369,7 +1369,7 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("has Dictate in Send's place while nothing is typed, Send once something is, and Dictate in the + menu too", async () => {
+  it("has the microphone before Send in every state, Send quiet until something is typed, and no Dictate in the + menu", async () => {
     // A browser with a microphone to dictate with.
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -1383,17 +1383,18 @@ describe("Chat's page from Make something", () => {
       const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
         (each) => each.textContent?.replace(/\u2066.*\u2069$/u, "")
       );
+      const quiet = document
+        .querySelector('[data-slot="prompt-input-submit"]')
+        ?.getAttribute("aria-disabled");
       await write("Summarise the week");
       const typed = ink();
 
-      expect({ empty, menu, typed }).toStrictEqual({
-        empty: ["Dictate"],
-        menu: [
-          "Add files or photos",
-          "Mention an App, workflow or person",
-          "Dictate",
-        ],
-        typed: ["Send"],
+      expect({ empty, quiet, menu, typed }).toStrictEqual({
+        empty: ["Dictate", "Send"],
+        // Nothing to send: out of use as it says, never dimmed.
+        quiet: "true",
+        menu: ["Add files or photos", "Mention an App, workflow or person"],
+        typed: ["Dictate", "Send"],
       });
     } finally {
       Reflect.deleteProperty(navigator, "mediaDevices");

@@ -31,7 +31,7 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { MicIcon, UsersIcon } from "@grasp-os/ui/lib/icons";
+import { UsersIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
@@ -68,12 +68,17 @@ import { isEffort } from "./model-choice.ts";
 // Where a question is written, on Damsko's PromptInput: a capsule, one
 // 48px row, that opens into a card once the words take more than their
 // line (or Shift+Enter), and closes to the row again once they fit. At its
-// start the + menu (files or photos, also pasted or dropped; a mention;
-// Dictate); at its end the model that answers, by its short name, quiet,
-// whose menu lists the models, each that thinks with how hard in a submenu
-// beside it; then one ink circle: Dictate while nothing is typed or attached
-// (dictation.ts), Send once something is, Stop while Grasp answers (its
-// status from the chat: chat-states.ts), and what the page adds. While
+// start the + menu (files or photos, also pasted or dropped; a mention); at
+// its end the model that answers, by its short name, quiet, whose menu
+// lists the models, each that thinks with how hard in a submenu beside it;
+// then the microphone, a quiet round button that dictates (dictation.ts),
+// there in every state, out of use with why where the box can't; then one
+// circle: Send, quiet while nothing is typed or attached and ink once
+// something is, Stop while Grasp answers (its status from the chat:
+// chat-states.ts), and what the page adds. Each keeps its place whatever
+// the state: nothing at the end moves. While a dictation runs, Damsko's bar
+// takes the row, its microphone (mute) where the microphone stood and Done
+// in the circle's place. While
 // Grasp answers the box still takes a question, which core queues for it
 // (`ChatsApi.send`): once something is typed or attached, Send takes
 // Stop's place and sends it; stopping waits until the box is empty again,
@@ -366,18 +371,16 @@ const mentionFrom = (
     : undefined;
 
 /**
- * The + menu: files or photos, a mention, Dictate; each where the box
- * offers it. A mention takes the focus to the words and Dictate to its
- * bar, so the menu gives it back to nothing as it closes.
+ * The + menu: files or photos, and a mention; each where the box offers
+ * it. A mention takes the focus to the words, so the menu gives it back to
+ * nothing as it closes.
  */
 const AddMenu = ({
   attaches,
   onMention,
-  onDictate,
 }: {
   attaches: boolean;
   onMention: (() => void) | undefined;
-  onDictate: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
@@ -410,86 +413,44 @@ const AddMenu = ({
             {t`Mention an App, workflow or person`}
           </DropdownMenuItem>
         )}
-        {onDictate === undefined ? null : (
-          <DropdownMenuItem
-            icon={MicIcon}
-            onSelect={() => {
-              setHandedOn(true);
-              onDictate();
-            }}
-          >
-            {t`Dictate`}
-          </DropdownMenuItem>
-        )}
       </PromptInputActionMenuContent>
     </PromptInputActionMenu>
   );
 };
 
-/** A dictation runs: listening, or writing down what it heard. */
-const dictating = (speech: PromptInputSpeechButtonProps | undefined) =>
-  speech?.listening === true || speech?.settling === true;
-
-/** Starts dictating, from the + menu: where the box dictates and nothing runs yet. */
-const dictateFrom = (speech: PromptInputSpeechButtonProps | undefined) =>
-  speech === undefined || dictating(speech)
-    ? undefined
-    : () => {
-        speech.onListeningChange?.(true);
-      };
-
 /**
- * Whether the ink circle is Dictate: while there is nothing to send and
- * nothing under way, and while a dictation runs, its bar in the row.
+ * The microphone, between what answers and Send: it dictates (`speech`),
+ * or, where the box can't, is out of use and says why (`unavailable`).
  */
-const inkDictates = ({
+const Microphone = ({
   speech,
-  typed,
-  filed,
-  status,
+  unavailable,
 }: {
   speech: PromptInputSpeechButtonProps | undefined;
-  typed: boolean;
-  filed: boolean;
-  status: PromptStatus;
-}): boolean =>
-  speech !== undefined &&
-  (dictating(speech) ||
-    (!typed && !filed && status !== "submitted" && status !== "streaming"));
-
-/** The one ink circle at the capsule's end: Dictate (`speech`), else Send, or Stop. */
-const InkCircle = ({
-  speech,
-  status,
-  stop,
-}: {
-  speech: PromptInputSpeechButtonProps | undefined;
-  status: PromptStatus;
-  stop: (() => void) | undefined;
-}) =>
-  speech === undefined ? (
-    <PromptInputSubmit
-      status={status}
-      {...(stop === undefined ? {} : { onStop: stop })}
-    />
+  unavailable: string | undefined;
+}) => {
+  const { t } = useLingui();
+  return speech === undefined ? (
+    <PromptInputSpeechButton disabled tooltip={unavailable} />
   ) : (
-    <PromptInputSpeechButton {...speech} primary />
+    <PromptInputSpeechButton {...speech} tooltip={t`Dictate`} />
   );
+};
 
 /**
  * The capsule's tools: at the start the + menu; at the end what answers,
- * then the one ink circle (Dictate, Send or Stop) and what the page adds.
- * In one row the text stands between the two; on a phone what answers
- * shows only once something is typed, as #2503's bar has it.
+ * the microphone, then Send (or Stop) and what the page adds. In one row
+ * the text stands between the two; on a phone what answers shows only
+ * once something is typed, as #2503's bar has it.
  */
 const BoxTools = ({
   attaches,
   onMention,
   compact,
   typed,
-  filed,
   answerer,
   speech,
+  unavailable,
   stop,
   status,
   children,
@@ -500,10 +461,10 @@ const BoxTools = ({
   compact: boolean;
   /** Something is typed: in one row on a phone, what answers shows only then. */
   typed: boolean;
-  /** A file waits for the question. */
-  filed: boolean;
   answerer: ReactNode;
   speech: PromptInputSpeechButtonProps | undefined;
+  /** Why the box can't dictate now. */
+  unavailable: string | undefined;
   stop: (() => void) | undefined;
   /**
    * Where Send (or Stop) stands: Stop while the answer hasn't ended and
@@ -517,26 +478,19 @@ const BoxTools = ({
   // placeholder keeps its room, as #2503's row does.
   const phone = useNarrow();
   const folded = compact && phone && !typed;
-  const startDictating = dictateFrom(speech);
   return (
     <>
       <PromptInputTools>
-        {attaches || onMention !== undefined || startDictating !== undefined ? (
-          <AddMenu
-            attaches={attaches}
-            onDictate={startDictating}
-            onMention={onMention}
-          />
+        {attaches || onMention !== undefined ? (
+          <AddMenu attaches={attaches} onMention={onMention} />
         ) : null}
       </PromptInputTools>
       <PromptInputTools align="end">
         {folded ? null : answerer}
-        <InkCircle
-          speech={
-            inkDictates({ speech, typed, filed, status }) ? speech : undefined
-          }
+        <Microphone speech={speech} unavailable={unavailable} />
+        <PromptInputSubmit
           status={status}
-          stop={stop}
+          {...(stop === undefined ? {} : { onStop: stop })}
         />
         {children}
       </PromptInputTools>
@@ -1068,11 +1022,11 @@ export const Composer = ({
         <BoxTools
           answerer={answerer}
           typed={typed}
-          filed={files.length > 0}
           onMention={mentionFrom(mentioning, controller, text)}
           attaches={onAttach !== undefined}
           compact={compact}
           speech={dictation.speech}
+          unavailable={dictation.unavailable}
           // Stop lets a held question go; else it stops the answer, where one can be.
           stop={held ? letGo : onStop}
           status={status.send}

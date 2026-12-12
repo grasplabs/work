@@ -831,6 +831,11 @@ export interface PromptInputSpeechButtonProps {
    * @default false
    */
   disabled?: boolean;
+  /**
+   * A few words in a tooltip: what it does, or, out of use, why. Out of use with one, it keeps the
+   * focus (`aria-disabled`), so the keyboard reaches why too.
+   */
+  tooltip?: ReactNode;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -4002,12 +4007,15 @@ const toolButton = ({
   off,
   slot,
   variant = "ghost",
+  focusableWhenDisabled = false,
   ref,
   style,
 }: Omit<PromptInputButtonProps, "tooltip" | "disabled"> & {
   off: boolean;
   slot: string;
   variant?: "ghost" | "default";
+  /** Out of use, it still takes the focus (`aria-disabled`), for a tooltip that says why. */
+  focusableWhenDisabled?: boolean;
   ref?: (element: HTMLButtonElement | null) => void;
 }) => {
   const element = (
@@ -4035,6 +4043,7 @@ const toolButton = ({
       variant={variant}
       {...sized}
       disabled={off}
+      focusableWhenDisabled={focusableWhenDisabled}
       onClick={onClick}
       style={style}
     >
@@ -4046,6 +4055,21 @@ const toolButton = ({
 /** While the page loads a tool keeps its room but is not drawn; else it is itself. */
 const keptWhile = (loading: boolean, tool: ReactNode): ReactNode =>
   loading ? <span {...stylex.props(styles.kept)}>{tool}</span> : tool;
+
+/** A tool with its tooltip, where it has one; while the page loads, kept as `keptWhile` keeps it. */
+const tipped = (
+  loading: boolean,
+  tool: ReactNode,
+  tooltip: ReactNode
+): ReactNode =>
+  loading || isBlank(tooltip) ? (
+    keptWhile(loading, tool)
+  ) : (
+    <Tooltip>
+      <TooltipTrigger asChild>{tool}</TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
 
 /** A tool in the footer: a small bare button, an icon with words or alone, a tooltip if it helps. */
 export const PromptInputButton = ({
@@ -4669,6 +4693,7 @@ export const PromptInputSpeechButton = ({
   "aria-label": ariaLabel,
   primary = false,
   disabled,
+  tooltip,
   style,
 }: PromptInputSpeechButtonProps) => {
   const words = useI18n().promptInput.speechButton;
@@ -4702,6 +4727,7 @@ export const PromptInputSpeechButton = ({
     off,
     slot: "prompt-input-speech-button",
     ...speechLook(on, primary),
+    focusableWhenDisabled: !isBlank(tooltip),
     ref: setMic,
     style,
     onClick: () => {
@@ -4710,7 +4736,7 @@ export const PromptInputSpeechButton = ({
   });
   return (
     <>
-      {keptWhile(form?.loading === true, button)}
+      {tipped(form?.loading === true, button, tooltip)}
       {(on || settling) && (
         <InFooter>
           <Dictation
