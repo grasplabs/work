@@ -298,7 +298,7 @@ export const takeFixtureDecision = async (
 };
 
 /** A task's ID, as a workflow names it. */
-const taskIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,127}$/u);
+export const taskIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,127}$/u);
 
 /** An answer as a test principal gives it (`respond`). */
 const answerSchema = z.strictObject({

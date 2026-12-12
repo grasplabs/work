@@ -1,11 +1,8 @@
-import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { issuesOf } from "@grasp-os/shared/errors";
-import { canonicalJson } from "@grasp-os/shared/json";
-import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { z } from "zod";
 
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
+import { acceptedBy } from "./accepted-values.ts";
 import type { StoredEvent } from "./event-envelopes.ts";
 
 // The event contracts a run's start pinned, as the events admitted to its
@@ -22,31 +19,16 @@ export const acceptedEventData = (
   descriptor: string,
   data: unknown
 ): StoredEvent["data"] => {
-  const checked = schemaFromDescriptor(descriptor)["~standard"].validate(data);
-  if ("then" in checked) {
-    throw new Error("An event's data schema validated asynchronously");
+  const accepted = acceptedBy(descriptor, data);
+  if (accepted.ok) {
+    return accepted.value;
   }
-  if (checked.issues !== undefined) {
-    throw workflowResourceErrors.create("workflow.event_invalid", {
-      issues: issuesOf({
-        issues: checked.issues.map(({ path, message }) => ({
-          path: (path ?? []).map(String),
-          message,
-        })),
-      }),
-    });
-  }
-  const parsed = z.json().safeParse(checked.value);
-  if (
-    !parsed.success ||
-    new TextEncoder().encode(canonicalJson(parsed.data)).byteLength >
-      platformLimits.functionArgsBytes
-  ) {
-    throw workflowResourceErrors.create("workflow.event_invalid", {
-      issues: ["data: Not JSON, or too large for an event."],
-    });
-  }
-  return parsed.data;
+  throw workflowResourceErrors.create("workflow.event_invalid", {
+    issues:
+      "issues" in accepted
+        ? issuesOf(accepted)
+        : ["data: Not JSON, or too large for an event."],
+  });
 };
 
 /**

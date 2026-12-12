@@ -22,7 +22,7 @@ import {
   acceptedInput,
   decidedAgain,
   isStaleRefusal,
-  pinned,
+  liveVersionOf,
   refusedForNow,
   startWorkflow,
 } from "../workflow-starts.ts";
@@ -155,7 +155,7 @@ export const offerStart = async (
   if (open?.askable !== true || workflow.currentVersion === null) {
     throw workflowResourceErrors.create("workflow.start_denied");
   }
-  const { inputDescriptor } = await pinned(
+  const { inputDescriptor } = await liveVersionOf(
     env,
     workflow.id,
     workflow.currentVersion

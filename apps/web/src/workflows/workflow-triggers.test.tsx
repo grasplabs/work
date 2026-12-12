@@ -4,6 +4,7 @@ import type {
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
@@ -81,7 +82,7 @@ const othersMail: WorkflowTrigger = {
   principal: "someone-else",
   enabled: true,
   config: {
-    connection: { connectionId: "connection-ms" },
+    connection: { connectionId: connectionIdSchema.parse("connection-ms") },
     event: "m365.mail.received",
     input: { fields: {}, defaults: {} },
   },
@@ -628,7 +629,9 @@ describe("a workflow's Triggers", () => {
       ...othersMail,
       id: "trigger-deal",
       config: {
-        connection: { connectionId: "connection-crm" },
+        connection: {
+          connectionId: connectionIdSchema.parse("connection-crm"),
+        },
         event: dealWon.type,
         input: { fields: {}, defaults: {} },
       },
@@ -1207,7 +1210,10 @@ describe("a workflow's Triggers", () => {
       {
         ...othersMail,
         config: {
-          connection: { connectionId: "connection-ms", resource: "invoices" },
+          connection: {
+            connectionId: connectionIdSchema.parse("connection-ms"),
+            resource: "invoices",
+          },
           event: "m365.mail.received",
           input: { fields: {}, defaults: {} },
         },

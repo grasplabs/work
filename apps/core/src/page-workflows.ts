@@ -54,7 +54,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
-import { isUniqueViolation } from "./db/d1.ts";
+import { holds, isUniqueViolation } from "./db/d1.ts";
 import {
   answerableByNow,
   resourceDecisionPending,
@@ -364,14 +364,6 @@ const maySendSql = (
   alias: string,
   workflowId: string
 ): SQL => grantSql(appSendHoldsSql, env, requester, alias, workflowId);
-
-/** Whether `condition` holds now. */
-const holds = async (env: Env, condition: SQL): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ holds: number }>(
-    sql`SELECT ${condition} AS holds`
-  );
-  return row.holds === 1;
-};
 
 /** The App's authority for the asking person, at its current version. */
 const authorityOf = (requester: Requester): Authority => ({

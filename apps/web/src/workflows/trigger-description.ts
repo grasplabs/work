@@ -1,5 +1,5 @@
-import { isRecord } from "@grasp-os/shared/json";
 import type {
+  TriggerConfig,
   TriggerKind,
   TriggerSummary,
   WorkflowTrigger,
@@ -22,49 +22,49 @@ export const kindLabels = {
   webhook: msg`Webhook trigger`,
 } as const satisfies Record<TriggerKind, MessageDescriptor>;
 
-/** A field of `config` at `path`, if it is text. */
-const textAt = (config: unknown, ...path: string[]): string | undefined => {
-  let node: unknown = config;
-  for (const key of path) {
-    node = isRecord(node) ? node[key] : undefined;
-  }
-  return typeof node === "string" ? node : undefined;
-};
-
 /** An email trigger's name, its label in the app, as its configuration keeps it; null for none. */
-export const triggerLabel = ({
-  kind,
-  config,
-}: Pick<WorkflowTrigger, "kind" | "config">): string | null =>
-  kind === "email" ? (textAt(config, "name") ?? null) : null;
+export const triggerLabel = (trigger: TriggerConfig): string | null =>
+  trigger.kind === "email" ? (trigger.config?.name ?? null) : null;
 
 /** What `trigger` is, from its configuration as its listing has it. */
-export const summaryOf = ({
-  kind,
-  config,
-  source,
-  eventAction,
-  eventDescription,
-}: WorkflowTrigger): TriggerSummary => {
-  const cron = textAt(config, "schedule", "cron");
-  const timeZone = textAt(config, "schedule", "timeZone");
-  const connectionId = textAt(config, "connection", "connectionId");
-  return {
-    kind,
-    schedule:
-      cron === undefined || timeZone === undefined ? null : { cron, timeZone },
-    event: textAt(config, "event") ?? textAt(config, "type") ?? null,
-    connection:
-      connectionId === undefined
-        ? null
-        : {
-            connectionId,
-            resource: textAt(config, "connection", "resource") ?? null,
-          },
-    source,
-    eventAction,
-    eventDescription,
+export const summaryOf = (trigger: WorkflowTrigger): TriggerSummary => {
+  const summary: TriggerSummary = {
+    kind: trigger.kind,
+    schedule: null,
+    event: null,
+    connection: null,
+    source: trigger.source,
+    eventAction: trigger.eventAction,
+    eventDescription: trigger.eventDescription,
   };
+  switch (trigger.kind) {
+    case "schedule": {
+      return { ...summary, schedule: trigger.config?.schedule ?? null };
+    }
+    case "connector": {
+      const { config } = trigger;
+      return {
+        ...summary,
+        event: config?.event ?? null,
+        connection:
+          config === null
+            ? null
+            : {
+                connectionId: config.connection.connectionId,
+                resource: config.connection.resource ?? null,
+              },
+      };
+    }
+    case "webhook": {
+      return { ...summary, event: trigger.config?.type ?? null };
+    }
+    case "email": {
+      return summary;
+    }
+    default: {
+      return trigger satisfies never;
+    }
+  }
 };
 
 /**

@@ -77,37 +77,37 @@ const objectOf = (value: Json | undefined): JsonObject | undefined =>
     : value;
 
 /** Whether a value under `descriptor` can hold a `file` value anywhere. */
-const holdsFile = (descriptor: ValueDescriptor): boolean => {
+const mayHoldFile = (descriptor: ValueDescriptor): boolean => {
   if (descriptor.kind === "file") {
     return true;
   }
   if (descriptor.kind === "object") {
-    return Object.values(descriptor.fields).some(holdsFile);
+    return Object.values(descriptor.fields).some(mayHoldFile);
   }
   if (descriptor.kind === "array") {
-    return holdsFile(descriptor.item);
+    return mayHoldFile(descriptor.item);
   }
   if (descriptor.kind === "record") {
-    return holdsFile(descriptor.value);
+    return mayHoldFile(descriptor.value);
   }
-  return descriptor.kind === "union" && descriptor.members.some(holdsFile);
+  return descriptor.kind === "union" && descriptor.members.some(mayHoldFile);
 };
 
 /**
  * Whether a start under `descriptor` can hand its run a file: a `file`
  * value anywhere but under a union, which a start refuses (`fileSlots`).
  */
-export const takesFile = (descriptor: ValueDescriptor): boolean => {
+export const takesStartFiles = (descriptor: ValueDescriptor): boolean => {
   if (descriptor.kind === "file") {
     return true;
   }
   if (descriptor.kind === "object") {
-    return Object.values(descriptor.fields).some(takesFile);
+    return Object.values(descriptor.fields).some(takesStartFiles);
   }
   if (descriptor.kind === "array") {
-    return takesFile(descriptor.item);
+    return takesStartFiles(descriptor.item);
   }
-  return descriptor.kind === "record" && takesFile(descriptor.value);
+  return descriptor.kind === "record" && takesStartFiles(descriptor.value);
 };
 
 /** The `file` values of `value` under `descriptor`: where each is, and its ID. */
@@ -144,7 +144,7 @@ export const fileSlots = (
       }
     } else if (
       at.kind === "union" &&
-      at.members.some(holdsFile) &&
+      at.members.some(mayHoldFile) &&
       here !== null &&
       typeof here === "object"
     ) {

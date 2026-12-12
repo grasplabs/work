@@ -1,15 +1,10 @@
-import {
-  declaredWorkflows,
-  schemaFromDescriptor,
-} from "@grasp-os/runtime/host";
+import { declaredWorkflows } from "@grasp-os/runtime/host";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import type { AuditActor } from "@grasp-os/shared/audit";
 import { isExpectedError, issuesOf } from "@grasp-os/shared/errors";
 import { functionArgsMaxBytes } from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -19,17 +14,21 @@ import {
 } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { holds } from "./db/d1.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
-import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
+import {
+  audited,
+  requireAgentAllowed,
+  requireLive,
+} from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
 import { appSendHoldsSql } from "./workflow-starts.ts";
+import { acceptedBy } from "./workflows/accepted-values.ts";
 import { admitRunEvent, unlessAccepted } from "./workflows/run-events.ts";
 import type { RunEventDelivery } from "./workflows/run-events.ts";
 
@@ -163,14 +162,6 @@ const maySendSql = (
     AND ${bindingNamesSql(app, alias, workflowId)})`;
 };
 
-/** Whether `condition` holds now. */
-const holds = async (env: Env, condition: SQL): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ holds: number }>(
-    sql`SELECT ${condition} AS holds`
-  );
-  return row.holds === 1;
-};
-
 /** Run `runId`'s own version, if it exists. */
 const runOf = async (
   env: Env,
@@ -211,30 +202,17 @@ export const appWorkflowEventSends = (
     if (declared === undefined || resolved === undefined) {
       throw functionErrors.create("permission.not_allowed");
     }
-    const checked = schemaFromDescriptor(JSON.stringify(resolved.data))[
-      "~standard"
-    ].validate(data);
-    if ("then" in checked) {
-      throw new Error("An event's data schema validated asynchronously");
-    }
-    if (checked.issues !== undefined) {
-      throw functionErrors.create("contract.invalid_args", {
-        issues: issuesOf({
-          issues: checked.issues.map(({ path, message }) => ({
-            path: (path ?? []).map(String),
-            message,
-          })),
-        }),
-      });
-    }
-    const accepted = z.json().parse(checked.value);
-    if (
-      new TextEncoder().encode(canonicalJson(accepted)).byteLength >
-      functionArgsMaxBytes
-    ) {
-      throw functionErrors.create("contract.input_too_large", {
-        maxBytes: functionArgsMaxBytes,
-      });
+    const accepted = acceptedBy(JSON.stringify(resolved.data), data);
+    if (!accepted.ok) {
+      if ("refused" in accepted && accepted.refused === "too_large") {
+        throw functionErrors.create("contract.input_too_large", {
+          maxBytes: functionArgsMaxBytes,
+        });
+      }
+      throw functionErrors.create(
+        "contract.invalid_args",
+        "issues" in accepted ? { issues: issuesOf(accepted) } : undefined
+      );
     }
     const bound = declared.workflowId;
     if (
@@ -267,7 +245,7 @@ export const appWorkflowEventSends = (
       event,
       type: resolved.type,
       runId,
-      data: accepted,
+      data: accepted.value,
       agent:
         agent === null
           ? null
@@ -280,20 +258,6 @@ export const appWorkflowEventSends = (
     return intent;
   },
 });
-
-/** Records what became of a sent event, in the audit log. */
-const audited = async (
-  env: Env,
-  actor: AuditActor,
-  action: string,
-  target: { type: string; id: string },
-  detail: Record<string, string | number | boolean | null>
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    outboxed(db, { actor, action, target, detail }),
-  ]);
-};
 
 /** Refusals no later attempt would turn into a delivery. */
 const settledRefusals: ReadonlySet<string> = new Set([

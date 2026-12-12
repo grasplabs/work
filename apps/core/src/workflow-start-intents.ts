@@ -289,13 +289,16 @@ export const requireAgentAllowed = async (
   }
 };
 
-/** Records what became of an intent its dispatch didn't deliver. */
-const audited = async (
+/**
+ * Records what became of an intent a commit staged (a start, a sent
+ * event, workflow-event-sends.ts), in the audit log.
+ */
+export const audited = async (
   env: Env,
   actor: AuditActor,
   action: string,
   target: { type: string; id: string },
-  detail: Record<string, string | number | null>
+  detail: Record<string, string | number | boolean | null>
 ): Promise<void> => {
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [

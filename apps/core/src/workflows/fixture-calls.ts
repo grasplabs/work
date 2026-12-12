@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { appTestRuns } from "../db/core/schema.ts";
 import { bindingsOf } from "../workflow-resources.ts";
+import { taskIdSchema } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
 import { requireModelRequest, requireShape } from "./resource-calls.ts";
 import type { BuiltCall, Effect } from "./resource-calls.ts";
@@ -89,9 +90,6 @@ const requireModelBinding = async (
     throw callDenied();
   }
 };
-
-/** A task's ID, as a workflow names it. */
-const taskIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,127}$/u);
 
 /**
  * Counts one model request of test run `runId`'s task `task`, as the

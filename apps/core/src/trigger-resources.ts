@@ -7,24 +7,25 @@ import type { EventSourceTrigger } from "@grasp-os/shared/event-sources";
 import { connectionIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import type { TriggerId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionStatusSchema } from "@grasp-os/shared/permissions";
 import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
-  connectorTriggerConfigSchema,
-  emailTriggerConfigSchema,
-  scheduleTriggerConfigSchema,
-  webhookTriggerConfigSchema,
+  inputMappingSchema,
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
+  CheckedTriggerCreate,
+  ConnectorTriggerConfig,
+  InputMapping,
   ListedTrigger,
+  TriggerConfig,
   TriggerKind,
   TriggerSource,
   TriggerSummary,
+  WebhookTriggerConfig,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
 import { maxFailedStarts, nextScheduledRun } from "@grasp-os/shared/workflows";
@@ -54,7 +55,7 @@ import { triggerWorkflowNoticed } from "./notifications.ts";
 import { triggerRequests } from "./permissions.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
-import { acceptedInput, pinned } from "./workflow-starts.ts";
+import { acceptedInput, liveVersionOf } from "./workflow-starts.ts";
 import { randomEmailAddress } from "./workflows/email-addresses.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
@@ -205,7 +206,7 @@ const scheduleInputFor = async (
   version: number,
   input: unknown
 ): Promise<string> => {
-  const { inputDescriptor } = await pinned(env, workflowId, version);
+  const { inputDescriptor } = await liveVersionOf(env, workflowId, version);
   try {
     return acceptedInput(inputDescriptor, input, "config.input");
   } catch (error) {
@@ -261,7 +262,7 @@ const fitsPart = (
 ): boolean => (part === null ? resource !== "required" : resource !== "none");
 
 /**
- * A connector trigger's fields, from `config`, checked: its connection
+ * A connector trigger's fields, from its `config`, checked: its connection
  * must be one `principal` may use (`requireUsableConnection`); its event
  * must be one the connection reports, naming a part of the connection
  * exactly where the event takes one, and one connect listens on for it
@@ -270,14 +271,9 @@ const fitsPart = (
  */
 const connectorFieldsOf = async (
   env: Env,
-  config: unknown,
+  { connection, event, input }: ConnectorTriggerConfig,
   principal: string
 ): Promise<KindFields> => {
-  const { connection, event, input } = workflowResourceErrors.parse(
-    "workflow.resource_invalid",
-    connectorTriggerConfigSchema,
-    config
-  );
   await requireUsableConnection(env, connection.connectionId, principal);
   const reported = await env.CONNECT.connectionEvents(connection.connectionId);
   const heard = reported.find(({ type }) => type === event);
@@ -316,18 +312,13 @@ const connectorFieldsOf = async (
 };
 
 /**
- * A webhook trigger's fields, from `config`, checked: its source must be
- * live.
+ * A webhook trigger's fields, from its `config`, checked: its source must
+ * be live.
  */
 const webhookFieldsOf = async (
   env: Env,
-  config: unknown
+  { source, type }: WebhookTriggerConfig
 ): Promise<KindFields> => {
-  const { source, type } = workflowResourceErrors.parse(
-    "workflow.resource_invalid",
-    webhookTriggerConfigSchema,
-    config
-  );
   const live = await drizzle(env.DB)
     .select({ id: eventSources.id })
     .from(eventSources)
@@ -340,59 +331,148 @@ const webhookFieldsOf = async (
 };
 
 /**
- * What a trigger of `kind` with `config` keeps, checked
+ * What trigger `created` keeps of its configuration, checked
  * (`workflow.resource_invalid`): a schedule trigger's schedule and input,
- * accepted by version `version` of workflow `workflowId`, its live one, a connector trigger's connection, event and mapping, for
- * `principal`, a webhook trigger's source and type; an email trigger's
- * mapping.
+ * accepted by version `version` of workflow `workflowId`, its live one,
+ * with its first occurrence after `now` (`firstAt`); a connector trigger's
+ * connection, event and mapping, for `principal`; a webhook trigger's
+ * source and type; an email trigger's mapping and name.
  */
 const kindFieldsOf = async (
   env: Env,
-  kind: TriggerKind,
-  config: unknown,
+  created: CheckedTriggerCreate,
   workflowId: string,
   version: number,
-  principal: string
-): Promise<KindFields> => {
-  if (kind === "connector") {
-    return await connectorFieldsOf(env, config, principal);
+  principal: string,
+  now: Date
+): Promise<{ fields: KindFields; firstAt?: Date }> => {
+  switch (created.kind) {
+    case "connector": {
+      return {
+        fields: await connectorFieldsOf(env, created.config, principal),
+      };
+    }
+    case "webhook": {
+      return { fields: await webhookFieldsOf(env, created.config) };
+    }
+    case "email": {
+      const { input, name } = created.config;
+      return {
+        fields: {
+          ...noKindFields,
+          inputMapping: canonicalJson(input),
+          label: name ?? null,
+        },
+      };
+    }
+    case "schedule": {
+      const { schedule, input } = created.config;
+      const firstAt = nextOccurrence(schedule.cron, schedule.timeZone, now);
+      if (firstAt === undefined) {
+        throw invalid(
+          "config.schedule: Not five cron fields in a known time zone that name a time to come."
+        );
+      }
+      return {
+        fields: {
+          ...noKindFields,
+          scheduleCron: schedule.cron,
+          scheduleTimeZone: schedule.timeZone,
+          scheduleInput: await scheduleInputFor(
+            env,
+            workflowId,
+            version,
+            input
+          ),
+        },
+        firstAt,
+      };
+    }
+    default: {
+      return created satisfies never;
+    }
   }
-  if (kind === "email") {
-    const { input, name } = workflowResourceErrors.parse(
-      "workflow.resource_invalid",
-      emailTriggerConfigSchema,
-      config
-    );
-    return {
-      ...noKindFields,
-      inputMapping: canonicalJson(input),
-      label: name ?? null,
-    };
+};
+
+const jsonSchema = z.json();
+
+/** The canonical JSON a trigger keeps, read back. */
+const keptJson = (text: string) => jsonSchema.parse(JSON.parse(text));
+
+/** The input mapping a trigger keeps (canonical JSON), read back. */
+const keptMapping = (text: string): InputMapping =>
+  inputMappingSchema.parse(JSON.parse(text));
+
+/**
+ * A trigger's configuration as it was created, in its kind's schema, from
+ * the fields it keeps (`TriggerConfig`). An email trigger's address is
+ * served as its `address`, not in here.
+ */
+const configOf = (row: KindFields & { kind: TriggerKind }): TriggerConfig => {
+  switch (row.kind) {
+    case "connector": {
+      return {
+        kind: row.kind,
+        config:
+          row.connectionId === null ||
+          row.eventType === null ||
+          row.inputMapping === null
+            ? null
+            : {
+                connection: {
+                  connectionId: connectionIdSchema.parse(row.connectionId),
+                  ...(row.connectionResource === null
+                    ? {}
+                    : { resource: row.connectionResource }),
+                },
+                event: row.eventType,
+                input: keptMapping(row.inputMapping),
+              },
+      };
+    }
+    case "webhook": {
+      return {
+        kind: row.kind,
+        config:
+          row.eventSourceId === null || row.eventType === null
+            ? null
+            : { source: row.eventSourceId, type: row.eventType },
+      };
+    }
+    case "schedule": {
+      return {
+        kind: row.kind,
+        config:
+          row.scheduleCron === null ||
+          row.scheduleTimeZone === null ||
+          row.scheduleInput === null
+            ? null
+            : {
+                schedule: {
+                  cron: row.scheduleCron,
+                  timeZone: row.scheduleTimeZone,
+                },
+                input: keptJson(row.scheduleInput),
+                missedOccurrences: "coalesce",
+              },
+      };
+    }
+    case "email": {
+      return {
+        kind: row.kind,
+        config:
+          row.inputMapping === null
+            ? null
+            : {
+                input: keptMapping(row.inputMapping),
+                ...(row.label === null ? {} : { name: row.label }),
+              },
+      };
+    }
+    default: {
+      return row.kind satisfies never;
+    }
   }
-  if (kind === "webhook") {
-    return await webhookFieldsOf(env, config);
-  }
-  if (kind !== "schedule") {
-    return noKindFields;
-  }
-  const { schedule, input } = workflowResourceErrors.parse(
-    "workflow.resource_invalid",
-    scheduleTriggerConfigSchema,
-    config
-  );
-  if (
-    nextOccurrence(schedule.cron, schedule.timeZone, new Date()) === undefined
-  ) {
-    throw invalid(
-      "config.schedule: Not five cron fields in a known time zone that name a time to come."
-    );
-  }
-  return {
-    ...noKindFields,
-    scheduleCron: schedule.cron,
-    scheduleTimeZone: schedule.timeZone,
-    scheduleInput: await scheduleInputFor(env, workflowId, version, input),
-  };
 };
 
 /** A trigger, as its registry answers it. */
@@ -474,28 +554,33 @@ export const createTriggerResource = async (
   input: unknown
 ): Promise<TriggerResource> => {
   requireBuilder(by);
-  const { kind, workflowId, config } = workflowResourceErrors.parse(
+  const created = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowTriggerCreateSchema,
     input
   );
+  const { kind } = created;
   const { workflow, version } = await requireTriggerWorkflow(
     env,
     by,
-    workflowId
+    created.workflowId
   );
-  const fields = await kindFieldsOf(
+  const now = new Date();
+  const { fields, firstAt } = await kindFieldsOf(
     env,
-    kind,
-    config,
+    created,
     workflow.id,
     version,
-    by.userId
+    by.userId,
+    now
   );
   const id = triggerIdSchema.parse(crypto.randomUUID());
-  const configHash = await sha256Hex(canonicalJson(config));
+  // Of the configuration as it is kept, so equal ones hash alike, however
+  // each was sent (a mapping's defaults left out, a name before its trim).
+  const configHash = await sha256Hex(
+    canonicalJson(configOf({ kind, ...fields }).config)
+  );
   const cap = quotaLimits(env).triggerResourcesPerPerson;
-  const now = new Date();
   const db = drizzle(env.DB);
   const asked = triggerRequests(
     by,
@@ -534,17 +619,12 @@ export const createTriggerResource = async (
       ...fields,
     }),
     // A schedule trigger's first occurrence: the next after now.
-    ...(fields.scheduleCron === null || fields.scheduleTimeZone === null
+    ...(firstAt === undefined
       ? []
       : [
           db.insert(triggerSchedules).values({
             triggerId: id,
-            nextAt:
-              nextOccurrence(
-                fields.scheduleCron,
-                fields.scheduleTimeZone,
-                now
-              ) ?? null,
+            nextAt: firstAt,
             failedStarts: 0,
           }),
         ]),
@@ -878,13 +958,8 @@ export const deleteTriggerResource = async (
   ]);
 };
 
-const jsonSchema = z.json();
-
-/** The canonical JSON a trigger keeps, read back. */
-const keptJson = (text: string): Json => jsonSchema.parse(JSON.parse(text));
-
 /** What a trigger keeps, as `triggersWhere` reads it. */
-interface TriggerRow {
+interface TriggerRow extends KindFields {
   id: string;
   kind: TriggerKind;
   owner: string;
@@ -893,17 +968,6 @@ interface TriggerRow {
   workflowId: string;
   principal: string;
   emailAddress: string | null;
-  eventType: string | null;
-  eventAction: string | null;
-  eventDescription: string | null;
-  scheduleCron: string | null;
-  scheduleTimeZone: string | null;
-  scheduleInput: string | null;
-  connectionId: string | null;
-  connectionResource: string | null;
-  inputMapping: string | null;
-  eventSourceId: string | null;
-  label: string | null;
   sourceName: string | null;
   sourceDeletedAt: Date | null;
   nextAt: Date | null;
@@ -911,38 +975,6 @@ interface TriggerRow {
   start: string | null;
   events: string | null;
 }
-
-/** A schedule trigger's configuration, if it keeps one. */
-const scheduleConfigOf = (row: TriggerRow): Json | null =>
-  row.scheduleCron === null ||
-  row.scheduleTimeZone === null ||
-  row.scheduleInput === null
-    ? null
-    : {
-        schedule: { cron: row.scheduleCron, timeZone: row.scheduleTimeZone },
-        input: keptJson(row.scheduleInput),
-        missedOccurrences: "coalesce",
-      };
-
-/** A connector trigger's configuration, if it keeps one. */
-const connectorConfigOf = (row: TriggerRow): Json | null => {
-  if (
-    row.connectionId === null ||
-    row.eventType === null ||
-    row.inputMapping === null
-  ) {
-    return null;
-  }
-  const connection: Record<string, Json> = { connectionId: row.connectionId };
-  if (row.connectionResource !== null) {
-    connection.resource = row.connectionResource;
-  }
-  return {
-    connection,
-    event: row.eventType,
-    input: keptJson(row.inputMapping),
-  };
-};
 
 /** The source a webhook trigger starts on, as its row names it. */
 const sourceOf = (row: {
@@ -958,35 +990,9 @@ const sourceOf = (row: {
         deleted: row.sourceDeletedAt !== null,
       };
 
-/**
- * A trigger's configuration as it was created, in its kind's schema, from
- * the fields it keeps. An email trigger's address is served as
- * its `address`, not in here.
- */
-const configOf = (row: TriggerRow): Json | null => {
-  if (row.kind === "email") {
-    return row.inputMapping === null
-      ? null
-      : {
-          input: keptJson(row.inputMapping),
-          ...(row.label === null ? {} : { name: row.label }),
-        };
-  }
-  if (row.kind === "schedule") {
-    return scheduleConfigOf(row);
-  }
-  if (row.kind === "connector") {
-    return connectorConfigOf(row);
-  }
-  return row.eventSourceId === null || row.eventType === null
-    ? null
-    : { source: row.eventSourceId, type: row.eventType };
-};
-
 /** What a workflow's listing carries of a trigger (`ListedTrigger`). */
 const listedOf = (row: TriggerRow): ListedTrigger => ({
-  kind: row.kind,
-  config: configOf(row),
+  ...configOf(row),
   nextAt: row.kind === "schedule" ? (row.nextAt?.toISOString() ?? null) : null,
   source: sourceOf(row),
   // Stopped by its own failing starts (workflows/schedule-triggers.ts):

@@ -117,8 +117,9 @@ import type { StartFiles } from "./start-files.ts";
 //   hour: delivered again within it, an event takes no other; after it,
 //   it takes a place anew under the limit, so retries never run past it.
 //
-// Email triggers' messages (inbound-email.ts) go through the same steps
-// (`startOnce`), each message an event of its own.
+// Email triggers' messages (inbound-email.ts) and webhook triggers'
+// events (source-events.ts) go through the same steps (`startOnce`, each
+// trigger a `Taker`), each message or event an event of its own.
 
 /** A trigger that takes an event or a message, as it keeps its configuration. */
 export interface Taker {

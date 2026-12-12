@@ -1,5 +1,17 @@
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+
+/** Whether `condition` (SQL) holds now, read in core's database. */
+export const holds = async (
+  env: Pick<Env, "DB">,
+  condition: SQL
+): Promise<boolean> => {
+  const { held } = await drizzle(env.DB).get<{ held: number }>(
+    sql`SELECT ${condition} AS held`
+  );
+  return held === 1;
+};
 
 /** `value NOT IN (...values)`, bound as one parameter, as `inList` is. */
 export const notInList = (value: SQLWrapper, values: readonly string[]): SQL =>

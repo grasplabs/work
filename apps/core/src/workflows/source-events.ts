@@ -489,7 +489,7 @@ export const sourceEventResponse = async (
  * Sends source `id` the test event `input`, for an admin
  * (`EventSourcesApi.sendTest`): checked as a delivery's body is, its size
  * too, kept marked a test, and answered with the enabled triggers a
- * delivery of it would find (`takersOf`, the same read). It starts no
+ * delivery of it would find (`takersOf`): the source's of its type. It starts no
  * run, reaches no waiting run and is kept for no wait, so nothing outside
  * changes. Audited (source-deliveries.ts).
  */
@@ -513,12 +513,10 @@ export const sendTestEvent = async (
   if (body.byteLength > eventSourceLimits.bodyBytes) {
     throw eventSourceErrors.create("webhook.test_invalid");
   }
-  const [takers, triggers] = await Promise.all([
-    takersOf(env, { source: source.id, type: event.type }),
-    triggersOnSource(env, source.id),
-  ]);
-  const taking = new Set(takers.map((taker) => taker.id));
-  const matched = triggers.filter((trigger) => taking.has(trigger.id));
+  const triggers = await triggersOnSource(env, source.id);
+  const matched = triggers.filter(
+    (trigger) => trigger.enabled && trigger.type === event.type
+  );
   const delivery = await recordTest(
     env,
     by,
