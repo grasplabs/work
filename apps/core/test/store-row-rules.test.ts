@@ -33,7 +33,7 @@ import { functionRoles } from "../src/app-access.ts";
 import { AppDataRpc } from "../src/app-data.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { reviewDraft } from "../src/app-review.ts";
+import { reviewDraft, reviewFiles } from "../src/app-review.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores.ts";
@@ -1972,11 +1972,14 @@ describe("a draft's changes", () => {
         },
       })
     );
+    const found = { id: fixture.app, currentVersion: null };
+    const draft = { base: 1, changes: {}, definition: null, revision: 0 };
     const review = await reviewDraft(
       env,
       fixture.owner,
-      { id: fixture.app, currentVersion: null },
-      { base: 1, changes: {}, definition: null, revision: 0 }
+      found,
+      draft,
+      await reviewFiles(env, found, draft)
     );
     // Only the tables that have rules: the other is its access mode's
     // alone. Writes are shown as the store holds them: read rules stand

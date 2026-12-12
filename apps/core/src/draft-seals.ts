@@ -132,18 +132,23 @@ export interface DraftSource {
 
 /**
  * `draft`'s files and definition (apps.ts); null for a draft of an App
- * with no version that holds nothing, which has nothing to seal.
+ * with no version that holds nothing, which has nothing to seal. Its
+ * files as `files` gives them, where its caller read them already.
  */
 export const draftSource = async (
   env: Env,
   app: AppId,
-  draft: DraftState
+  draft: DraftState,
+  files?: ReadonlyMap<string, string>
 ): Promise<DraftSource | null> => {
   const held = await draftDefinition(env, app, draft);
   return held === null
     ? null
     : {
-        files: await filesOf(env, appKind, app, draft),
+        files:
+          files === undefined
+            ? await filesOf(env, appKind, app, draft)
+            : new Map(files),
         definition: draftOwnDefinition(draft, held.definition),
       };
 };

@@ -23,7 +23,7 @@ import {
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import { findVersion } from "../src/versions.ts";
+import { readAppVersion } from "../src/versions.ts";
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { appFiles, approved, chart, mathsOf } from "./app-packages-harness.ts";
@@ -124,7 +124,9 @@ describe("sealing a release", { timeout: 120_000 }, () => {
   it("pins the source, schema, contracts, runtime, store and every artifact by hash", async () => {
     const fixture = await appWith(notesFiles());
     const release = await seal(fixture);
-    const { tree, definitionHash } = await findVersion(env, fixture.app, 1);
+    const {
+      row: { tree, definitionHash },
+    } = await readAppVersion(env, fixture.app, 1);
     const schema = await schemaHash(release.app.schema);
     expect(release.manifest).toMatchObject({
       formatVersion: releaseFormatVersion,
@@ -797,7 +799,9 @@ describe(
       const stored = await env.FILES.get(await artifactKey(entry.sha256));
       const evidence = jsonRecord((await stored?.text()) ?? "{}");
       const { manifest } = release;
-      const { tree, definitionHash } = await findVersion(env, fixture.app, 1);
+      const {
+        row: { tree, definitionHash },
+      } = await readAppVersion(env, fixture.app, 1);
       expect({
         reportHash: manifest.verificationReportHash,
         source: evidence.source,

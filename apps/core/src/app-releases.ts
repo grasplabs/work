@@ -121,7 +121,7 @@ import {
   sealReferencedSql,
   storeArtifacts,
 } from "./sealed-artifacts.ts";
-import { packageFilesReader } from "./server-packages.ts";
+import { packageFilesReader, readEachAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 import { readAppVersion, storedDefinition } from "./versions.ts";
@@ -617,22 +617,21 @@ const verifiedRelease = async (
    */
   { pages }: { pages: boolean }
 ): Promise<VerifiedRelease> => {
-  const texts = new Map<string, string>();
-  for (const entry of manifest.artifacts) {
-    // Its packages' files are never read here: an isolate's start reads
-    // its server code's (server-packages.ts), a published frame serves its
-    // pages' from the release's own (page-frame.ts).
-    if (
-      packagePattern.test(entry.path) ||
-      (!pages && (isPagesPath(entry.path) || entry.path === testsPath))
-    ) {
-      continue;
-    }
-    // One after the other: a release has a few dozen, and a failure stops
-    // the rest.
-    // oxlint-disable-next-line no-await-in-loop -- see above
+  // Its packages' files are never read here: an isolate's start reads
+  // its server code's (server-packages.ts), a published frame serves its
+  // pages' from the release's own (page-frame.ts).
+  const wanted = manifest.artifacts.filter(
+    ({ path }) =>
+      !packagePattern.test(path) &&
+      (pages || !(isPagesPath(path) || path === testsPath))
+  );
+  // Each path in the manifest's order, whichever read ends first: a
+  // path's text set later keeps its place.
+  const texts = new Map(wanted.map(({ path }): [string, string] => [path, ""]));
+  // As a package load reads its files: a failure stops the rest.
+  await readEachAtOnce(wanted, async (entry) => {
     texts.set(entry.path, await artifactText(read, entry));
-  }
+  });
   const contractsText = texts.get(generatedPaths.contracts);
   if (
     contractsText === undefined ||
@@ -877,19 +876,6 @@ const manifestRowsOf = async (
   return await db.batch(manifestReads(db, app, version));
 };
 
-/** `manifestFrom`, of what `manifestReads` reads now. */
-const checkedManifest = async (
-  env: Env,
-  app: AppId,
-  version: number,
-  pinned?: string
-): Promise<{ manifest: ReleaseManifest; hash: string }> =>
-  await manifestFrom(
-    { app, version },
-    await manifestRowsOf(env, app, version),
-    pinned
-  );
-
 /**
  * The releases a load had to verify from storage, or wait on another's
  * verifying, rather than find verified in this isolate: each is the load's
@@ -999,9 +985,11 @@ export const loadRelease = async (
 export const readBackRelease = async (
   env: Env,
   app: AppId,
-  version: number
+  version: number,
+  /** What `manifestReads` read of it, where read already. */
+  read?: ManifestRows
 ): Promise<Release> => {
-  const rows = await manifestRowsOf(env, app, version);
+  const rows = read ?? (await manifestRowsOf(env, app, version));
   // As every load decides: out of force, nothing of it is read back, run
   // or migrated.
   requireInForceIn(rows[0]);
@@ -1201,22 +1189,19 @@ const needsStore = (app: AppManifest): boolean =>
 const functionManifestHash = async (app: AppManifest): Promise<string> =>
   await sha256Hex(canonicalText(app.functions));
 
-/** Whether `version` of `app` has a sealed release. */
-const isSealed = async (
+/**
+ * What `manifestReads` reads of `app`'s `version` now (`manifestRowsOf`),
+ * or undefined for a version never sealed: whether it is sealed and what
+ * its sealed manifest is checked from, in one read.
+ */
+const sealedRowsOf = async (
   env: Env,
   app: AppId,
   version: number
-): Promise<boolean> =>
-  (await drizzle(env.DB)
-    .select({ version: sdkReleaseManifests.version })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get()) !== undefined;
+): Promise<ManifestRows | undefined> => {
+  const rows = await manifestRowsOf(env, app, version);
+  return rows[0].length === 0 ? undefined : rows;
+};
 
 /**
  * The App manifest of `version` of `app`, as the host reads it: its
@@ -1231,26 +1216,29 @@ export const versionManifest = async (
   version: number,
   files: Readonly<Record<string, string>>
 ): Promise<AppManifest> => {
-  if (await isSealed(env, app, version)) {
-    const release = await loadRelease(env, app, version);
+  const rows = await sealedRowsOf(env, app, version);
+  if (rows !== undefined) {
+    const release = await releaseFrom(env, { app, version }, rows);
     return release.app;
   }
   return await filesManifest(env, files, app);
 };
 
 /**
- * A sealed release's App manifest alone: its release manifest checked
- * against its hash, and its contracts artifact read and checked against
- * the release's hash of it, its other artifacts not read. Refused as
- * `loadRelease` refuses the same faults, in force or not: for reads that
- * only list, which ship none of its code.
+ * A sealed release's App manifest alone, from what `manifestReads` read
+ * of it (`rows`): its release manifest checked against its hash, and its
+ * contracts artifact read and checked against the release's hash of it,
+ * its other artifacts not read. Refused as `loadRelease` refuses the same
+ * faults, in force or not: for reads that only list, which ship none of
+ * its code.
  */
 const sealedAppManifest = async (
   env: Env,
-  app: AppId,
-  version: number
+  key: { app: AppId; version: number },
+  rows: ManifestRows
 ): Promise<AppManifest> => {
-  const { manifest } = await checkedManifest(env, app, version);
+  const { app, version } = key;
+  const { manifest } = await manifestFrom(key, rows);
   const entry = manifest.artifacts.find(
     ({ path }) => path === generatedPaths.contracts
   );
@@ -1291,8 +1279,9 @@ export const heldManifest = async (
   version: number,
   files: Readonly<Record<string, string>>
 ): Promise<AppManifest | undefined> => {
-  if (await isSealed(env, app, version)) {
-    return await sealedAppManifest(env, app, version);
+  const rows = await sealedRowsOf(env, app, version);
+  if (rows !== undefined) {
+    return await sealedAppManifest(env, { app, version }, rows);
   }
   return await cachedFilesManifest(env, files, app);
 };
@@ -1309,10 +1298,11 @@ export const sealedEvidence = async (
   app: AppId,
   version: number
 ): Promise<ReleaseManifest["migrationEvidence"] | undefined> => {
-  if (!(await isSealed(env, app, version))) {
+  const rows = await sealedRowsOf(env, app, version);
+  if (rows === undefined) {
     return undefined;
   }
-  const { manifest } = await checkedManifest(env, app, version);
+  const { manifest } = await manifestFrom({ app, version }, rows);
   return manifest.migrationEvidence;
 };
 
@@ -1404,6 +1394,16 @@ const sealedSource = (
   ...ownFiles(files),
   ...definitionSources(definition),
 });
+
+/**
+ * What a sealed release's type check of its server code answered
+ * (`inspectForSeal`, `checkedCode`), with the modules generated for it
+ * and the workflows it binds: passed, with nothing to say, as nothing
+ * that doesn't check is sealed. What a draft's server check takes for its
+ * own once the draft sealed (save-builds.ts `checkedDraftCode`), rather
+ * than check the same code again.
+ */
+export const sealedCheck = { ok: true } as const;
 
 /**
  * `files`, an App's code for release `key`, built and inspected as a seal
@@ -1975,10 +1975,11 @@ export const sealRelease = async (
   const { app, version } = request;
   // Only the App's builders seal its versions.
   await appFor(env, request.by, app, "builder");
-  if (await isSealed(env, app, version)) {
+  const rows = await sealedRowsOf(env, app, version);
+  if (rows !== undefined) {
     // Read back, every byte checked. Its store's definition was recorded
     // with its seal, in the same write.
-    return await readBackRelease(env, app, version);
+    return await readBackRelease(env, app, version, rows);
   }
   // Checked against its hash, and refused for a version with none: its
   // release names the definition its schema is applied by (app-schema.ts).

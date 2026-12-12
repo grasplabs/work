@@ -226,8 +226,10 @@ const inspectionProblem = (
  * as a save inspects it for its pages (`filesManifest`). What the App
  * binds changes no type: only the seal's `contracts.json` records a
  * binding's pin. So what a check passes,
- * the seal's type check passes too. `inspection` is the one its pages'
- * references come from too (app-gate.ts `gate`: the draft's seal's).
+ * the seal's type check passes too; once the draft sealed, that check is
+ * this one (`DraftInspection.checked`). `inspection` is the one its
+ * pages' references come from too (app-gate.ts `gate`: the draft's
+ * seal's).
  *
  * Server code that doesn't build or register is type-checked all the same,
  * against the stand-ins inspection loads (`symbolicModules`, typed `any`):
@@ -276,13 +278,17 @@ const checkedDraftCode = async (
   }
   const { manifest, evidence = [] } = inspected;
   const functions = serverFunctionsIn(code);
-  const generated = await generateModules(manifest, functions);
-  const checked = await checkAppCode(
-    env,
-    { ...code, ...generated },
-    app,
-    options
-  );
+  // Checked as it sealed, where it did (app-releases.ts `sealedCheck`):
+  // with the references it generates and the workflows it binds, so
+  // never type-checked twice.
+  const checked =
+    inspected.checked ??
+    (await checkAppCode(
+      env,
+      { ...code, ...(await generateModules(manifest, functions)) },
+      app,
+      options
+    ));
   // What a seal refuses (app-releases.ts, `requireDeclaredFunctions`),
   // the check says first, by name.
   const undeclared = undeclaredFunctions(manifest, functions).map(
