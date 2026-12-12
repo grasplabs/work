@@ -9,9 +9,11 @@ import type { BaseSQLiteDatabase, SQLiteTable } from "drizzle-orm/sqlite-core";
 // fields drizzle checks against the table's, by name and in order. One
 // row of values under a condition is `insertWhere`.
 
-/** A value to insert, as a column of the select that inserts it. */
-export const value = <T>(literal: T, column: string): SQL.Aliased<T> =>
-  sql<T>`${literal}`.as(column);
+/** A driver-ready value to insert, as a column of the select that inserts it. */
+export const value = <T extends string | number | null>(
+  literal: T,
+  column: string
+): SQL.Aliased<T> => sql<T>`${literal}`.as(column);
 
 /** A row of `table`: each column's value as the table reads it, or as SQL. */
 export type InsertedRow<TTable extends SQLiteTable> = {
@@ -35,8 +37,14 @@ export const insertWhere = <
   row: InsertedRow<TTable>,
   condition: SQL | undefined
 ) => {
+  if (condition === undefined) {
+    throw new Error("insertWhere requires a condition");
+  }
   const values = Object.entries(getTableColumns(table)).map(([key, column]) => {
     const stored: unknown = Reflect.get(row, key);
+    if (stored === undefined) {
+      throw new Error(`insertWhere missing value for column ${key}`);
+    }
     if (is(stored, SQL)) {
       return stored;
     }
