@@ -4,7 +4,7 @@ import type {
   WorkflowActivity,
   WorkflowFile,
 } from "@grasp-os/shared/workflow-resources";
-import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, isNotNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
@@ -14,9 +14,12 @@ import {
   workflowResourceRuns,
   workflowResourceVersions,
   workflowRunFiles,
+  workflowStartReceipts,
 } from "./db/core/schema.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
-import { runEvidenceHolds } from "./workflows/resource-reads.ts";
+import { runsEvidence } from "./workflows/resource-reads.ts";
+import type { EvidenceState } from "./workflows/resource-reads.ts";
+import { retentionCutoff } from "./workflows/retention.ts";
 
 // A workflow's own files and activity (GRA-515), for its page: the files
 // its runs wrote, and what happened to it. Reads only, nothing audited, as
@@ -42,19 +45,21 @@ const pageSize = workflowOwnListed;
 /**
  * The files workflow `id`'s runs wrote, newest first, of the runs `by` may
  * see the results of, and only while each run may still read what it
- * read (resource-reads.ts `runEvidenceHolds`, GRA-1985): a withheld run's
+ * read (resource-reads.ts `runsEvidence`, GRA-1985): a withheld run's
  * files are left out and the page filled past them, so it answers as if
  * that run wrote none, each run checked once.
  */
 export const workflowFiles = async (
   env: Env,
   by: Acting,
-  id: unknown
+  id: unknown,
+  now?: number
 ): Promise<WorkflowFile[]> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const files = workflowRunFiles;
   const runs = workflowResourceRuns;
   const db = drizzle(env.DB);
+  const cutoff = retentionCutoff(now);
   /** A page of the files after `after` (by when finished, then ID), newest first. */
   const pageAfter = async (after?: { at: Date; id: string }) =>
     await db
@@ -68,12 +73,21 @@ export const workflowFiles = async (
         finishedAt: files.finishedAt,
       })
       .from(files)
-      .innerJoin(runs, eq(runs.id, files.runId))
+      .innerJoin(
+        runs,
+        and(
+          eq(runs.id, files.runId),
+          eq(runs.workflowResourceId, files.workflowResourceId)
+        )
+      )
+      .innerJoin(workflowStartReceipts, eq(workflowStartReceipts.id, runs.id))
       .where(
         and(
           eq(files.workflowResourceId, workflow.id),
           eq(files.state, "done"),
           isNotNull(files.finishedAt),
+          isNull(workflowStartReceipts.detailsRemovedAt),
+          or(isNull(runs.endedAt), gt(runs.endedAt, cutoff)),
           // A run's results: its person's and admins' (`resourceRunFor`).
           isAdmin(by.role) ? undefined : eq(runs.principalId, by.userId),
           after === undefined
@@ -86,26 +100,37 @@ export const workflowFiles = async (
       )
       .orderBy(desc(files.finishedAt), desc(files.id))
       .limit(pageSize);
-  const holds = new Map<string, Promise<boolean>>();
+  const evidence = new Map<string, EvidenceState>();
   const listed: WorkflowFile[] = [];
   let after: { at: Date; id: string } | undefined;
   while (listed.length < pageSize) {
     // oxlint-disable-next-line no-await-in-loop -- a page at a time, as filled
     const rows = await pageAfter(after);
-    for (const row of rows) {
-      if (row.finishedAt === null || listed.length >= pageSize) {
-        continue;
-      }
-      const run =
-        holds.get(row.runId) ??
-        runEvidenceHolds(env, {
-          runId: row.runId,
+    const pending = rows.filter(({ runId }) => !evidence.has(runId));
+    if (pending.length > 0) {
+      // runsEvidence deduplicates runs within the page.
+      // oxlint-disable-next-line no-await-in-loop -- fill past refused runs a page at a time
+      const states = await runsEvidence(
+        env,
+        pending.map(({ runId, principalId }) => ({
+          runId,
           workflowId: workflow.id,
-          principal: row.principalId,
-        });
-      holds.set(row.runId, run);
-      // oxlint-disable-next-line no-await-in-loop -- each run once, in order
-      if (await run) {
+          principal: principalId,
+        }))
+      );
+      for (const [runId, state] of states) {
+        evidence.set(runId, state);
+      }
+    }
+    for (const row of rows) {
+      if (listed.length === pageSize) {
+        return listed;
+      }
+      const state = evidence.get(row.runId);
+      if (state === undefined || state === "unchecked") {
+        throw new Error("Could not verify workflow file access.");
+      }
+      if (row.finishedAt !== null && state === "holds") {
         listed.push({
           id: row.id,
           runId: row.runId,
@@ -139,7 +164,13 @@ export const workflowActivity = async (
   const db = drizzle(env.DB);
   const approvals = bindingApprovals;
   const runs = workflowResourceRuns;
-  const [versions, bindings, runRows] = await db.batch([
+  const binding = {
+    alias: approvals.alias,
+    bindingKind: approvals.kind,
+    version: approvals.reviewedVersion,
+  };
+  const subject = ofSubject({ type: "workflow", id: workflow.id });
+  const [versions, approved, revoked, runRows] = await db.batch([
     db
       .select({
         version: workflowResourceVersions.version,
@@ -148,13 +179,32 @@ export const workflowActivity = async (
       })
       .from(workflowResourceVersions)
       .where(eq(workflowResourceVersions.workflowResourceId, workflow.id))
-      .orderBy(desc(workflowResourceVersions.createdAt))
+      .orderBy(
+        desc(workflowResourceVersions.createdAt),
+        desc(workflowResourceVersions.version)
+      )
       .limit(pageSize),
     db
-      .select()
+      .select({
+        ...binding,
+        at: approvals.approvedAt,
+        by: approvals.approvedBy,
+      })
       .from(approvals)
-      .where(ofSubject({ type: "workflow", id: workflow.id }))
-      .orderBy(desc(approvals.approvedAt))
+      .where(subject)
+      .orderBy(desc(approvals.approvedAt), desc(approvals.id))
+      .limit(pageSize),
+    db
+      .select({ ...binding, at: approvals.revokedAt, by: approvals.revokedBy })
+      .from(approvals)
+      .where(
+        and(
+          subject,
+          isNotNull(approvals.revokedAt),
+          isNotNull(approvals.revokedBy)
+        )
+      )
+      .orderBy(desc(approvals.revokedAt), desc(approvals.id))
       .limit(pageSize),
     db
       .select({
@@ -188,32 +238,25 @@ export const workflowActivity = async (
       by: row.by,
       version: row.version,
     })),
-    ...bindings.flatMap((row): WorkflowActivity[] => {
-      const binding = {
-        kind: "binding",
-        alias: row.alias,
-        bindingKind: row.kind,
-        version: row.reviewedVersion,
-      } as const;
-      return [
-        {
-          ...binding,
-          at: row.approvedAt.toISOString(),
-          by: row.approvedBy,
-          change: "approved",
-        },
-        ...(row.revokedAt === null || row.revokedBy === null
-          ? []
-          : [
-              {
-                ...binding,
-                at: row.revokedAt.toISOString(),
-                by: row.revokedBy,
-                change: "revoked" as const,
-              },
-            ]),
-      ];
-    }),
+    ...approved.map((row): WorkflowActivity => ({
+      ...row,
+      kind: "binding",
+      change: "approved",
+      at: row.at.toISOString(),
+    })),
+    ...revoked.flatMap((row): WorkflowActivity[] =>
+      row.at === null || row.by === null
+        ? []
+        : [
+            {
+              ...row,
+              kind: "binding",
+              change: "revoked",
+              at: row.at.toISOString(),
+              by: row.by,
+            },
+          ]
+    ),
     ...runRows.flatMap((row): WorkflowActivity[] => {
       const run = {
         kind: "run",

@@ -4592,9 +4592,11 @@ export const workflowRunFiles = sqliteTable(
   },
   (table) => [
     index("workflow_run_files_run_idx").on(table.runId, table.state),
-    index("workflow_run_files_workflow_idx").on(
+    index("workflow_run_files_newest_idx").on(
       table.workflowResourceId,
-      table.state
+      table.state,
+      table.finishedAt,
+      table.id
     ),
     // Unfinished files, oldest first, for the sweep.
     index("workflow_run_files_writing_idx")
