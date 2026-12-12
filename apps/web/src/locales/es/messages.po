@@ -14432,6 +14432,10 @@ msgstr "Se levantó {name}, posición {position} de {total}."
 msgid "Pin"
 msgstr "Fijar"
 
+#: src/chat/sidebar-chats.tsx
+msgid "Pin chat"
+msgstr "Fijar chat"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Fijar al final"
@@ -21463,6 +21467,10 @@ msgstr "Activar micrófono"
 #: src/frame/ui-words.tsx
 msgid "Unpin"
 msgstr "Desfijar"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Unpin chat"
+msgstr "Desfijar chat"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

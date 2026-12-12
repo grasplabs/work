@@ -14432,6 +14432,10 @@ msgstr "Picked up {name}, position {position} of {total}."
 msgid "Pin"
 msgstr "Pin"
 
+#: src/chat/sidebar-chats.tsx
+msgid "Pin chat"
+msgstr "Pin chat"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Pin to the end"
@@ -21463,6 +21467,10 @@ msgstr "Unmute"
 #: src/frame/ui-words.tsx
 msgid "Unpin"
 msgstr "Unpin"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Unpin chat"
+msgstr "Unpin chat"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

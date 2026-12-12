@@ -569,6 +569,10 @@ export const PencilIcon: IconData = PencilEdit02Icon;
 export const PencilOffIcon: IconData = EditOff03Icon;
 /** Pin something to the top of a list. PinIcon. */
 export const PinIcon: IconData = HugePinIcon;
+/** Pinned to the top of a list: the pin, filled. PinFilledIcon. */
+export const PinFilledIcon: IconData =
+  /* @__PURE__ */
+  solidForm(HugePinIcon);
 /** Remove something from the top of a list. PinOffIcon. */
 export const PinOffIcon: IconData = HugePinOffIcon;
 /** Play something through once. PlayIcon. */

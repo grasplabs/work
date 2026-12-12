@@ -47,7 +47,6 @@ import type {
   ReactElement,
   ReactNode,
   RefCallback,
-  RefObject,
 } from "react";
 
 import { AgentIndicator } from "../../components/agent-indicator";
@@ -89,7 +88,6 @@ import {
 import {
   sidebarMarker,
   sidebarMenuItemMarker,
-  sidebarRowVars,
 } from "../../components/sidebar.stylex";
 import {
   Tooltip,
@@ -102,6 +100,7 @@ import {
   ChevronRightIcon,
   ChevronsUpDownIcon,
   EllipsisIcon,
+  PinFilledIcon,
   PinIcon,
   Icon,
 } from "../../lib/icons";
@@ -119,7 +118,7 @@ import {
 } from "../../lib/tokens.stylex";
 import { durations, popup } from "../../lib/tokens.values";
 import { announce, renamed } from "../../lib/utils";
-import { iconVars } from "../../lib/vars.stylex";
+import { iconVars, motionVars } from "../../lib/vars.stylex";
 import { switchMarker } from "./app-shell-01.stylex";
 
 const HOVER = media.hover;
@@ -195,20 +194,6 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  // A one-line name that pans: cut clean, not with an ellipsis, and softened continuously at both
-  // edges (`--pan-fade-start` and `--pan-fade-end`, kept by usePan) so the text glides naturally
-  // out of the fade zone without popping off when it reaches either end.
-  pans: {
-    whiteSpace: "nowrap",
-    textOverflow: "clip",
-    maskImage: {
-      default: "none",
-      ':is([data-fade="end"], [data-fade="both"], [data-fade="start"])':
-        "linear-gradient(to right, transparent 0, black var(--pan-fade-start, 0px), black calc(100% - var(--pan-fade-end, 0px)), transparent 100%)",
-      ':is([data-fade="end"], [data-fade="both"], [data-fade="start"]):dir(rtl)':
-        "linear-gradient(to left, transparent 0, black var(--pan-fade-start, 0px), black calc(100% - var(--pan-fade-end, 0px)), transparent 100%)",
-    },
-  },
   // A row with a second line: as tall as its lines.
   words: { display: "flex", flexDirection: "column", minWidth: 0 },
   detail: {
@@ -255,8 +240,8 @@ const styles = stylex.create({
         colors.sidebarForeground,
     },
   },
-  // The mark at a row's end (its status, the Working mark, the unread dot), in an icon's room,
-  // never squeezed; folded to the icons it goes, as a row's action and its count do.
+  // The mark at a row's end (its status, the Working mark, the unread dot, a pin), in an icon's
+  // room, never squeezed; folded to the icons it goes, as a row's action and its count do.
   working: {
     display: { default: "inline-flex", [onRail()]: "none" },
     flexShrink: 0,
@@ -278,7 +263,7 @@ const styles = stylex.create({
     borderRadius: radius.full,
     backgroundColor: { default: colors.primary, [FORCED]: "CanvasText" },
   },
-  // A quiet pin at the row's end for pinned chats: it stays while ⋯ shows, just before it.
+  // A quiet pin at the row's end for a pinned row with no pin of its own to press.
   pinnedMark: {
     [iconVars.size]: size.badgeIcon,
     display: "inline-flex",
@@ -286,9 +271,10 @@ const styles = stylex.create({
     justifyContent: "center",
     color: colors.sidebarTertiaryForeground,
   },
-  // On a row with dots, where the dots stand: it gives way to them while the row is pointed at,
-  // holds focus or has its menu open; on a touch screen, where the dots always show, before them.
-  workingSlot: {
+  // On a row with actions, flush at its end where the ⋯ comes: it gives way to the actions while
+  // the row is pointed at, holds focus or has its menu open, on the time they come in, so nothing
+  // stands three wide; on a touch screen, where the actions always show, before them.
+  endSlot: {
     position: { default: "absolute", [COARSE]: "static" },
     insetBlock: 0,
     insetInlineEnd: space["1"],
@@ -303,18 +289,13 @@ const styles = stylex.create({
       [stylex.when.ancestor(HELD_OPEN, sidebarMenuItemMarker)]: 0,
       [COARSE]: 1,
     },
-    // In the same frame as the dots it gives way to, on the row's own time.
     transitionProperty: "opacity",
-    transitionDuration: sidebarRowVars.fade,
+    transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  // On a row with dots, the pin stands just before where they show, at rest too, so nothing moves
-  // as the pointer comes; on a touch screen, where the dots always show, before them.
-  pinnedSlot: {
-    position: { default: "absolute", [COARSE]: "static" },
-    insetBlock: 0,
+  // A pinned row's mark: before its pin, which stands outermost.
+  beforePin: {
     insetInlineEnd: `calc(${space["1"]} + ${size.sidebarIconButton})`,
-    width: { default: size.sidebarIconButton, [COARSE]: "auto" },
   },
   // The rename field: the row's own box (its fill's start, end, height and corner) over the row's
   // link, which stays drawn under it, its words hidden; the row's type, so nothing jumps.
@@ -801,11 +782,20 @@ export interface AppShellNavRow extends AppShellNavSubRow {
   /**
    * Something there not seen yet: a small dot at the row's end, where the Working mark stands;
    * the Working mark and a `status` each take its place while they hold. Said as
-   * `appShell.unread`. While the dot shows, its name is in the semibold weight.
+   * `appShell.unread`. While the dot shows, its name is in the semibold weight. With a pin shown
+   * at rest, it stands before the pin; it gives way while the row's actions show.
    */
   unread?: boolean;
-  /** Pinned to the top of its list: a quiet pin icon at the row's end, giving way to ⋯ on hover. */
+  /**
+   * Pinned to the top of its list. With `pin`, its pin is filled, at the row's end at rest and
+   * beside the ⋯ while it shows; without, a quiet pin at its end gives way to the ⋯.
+   */
   pinned?: boolean;
+  /**
+   * A pin beside its ⋯, shown with it: pressed, it pins the row or unpins it (`pinned`), named
+   * `label` ("Pin chat", "Unpin chat").
+   */
+  pin?: { label: string; onToggle: () => void };
   /**
    * How things stand there, in the caller's own mark (`AppShellRowStatus`): its icon at the row's
    * end, where the Working mark and the unread dot stand, which it takes the place of while it is
@@ -1024,7 +1014,8 @@ const dotShows = (row: AppShellNavRow): boolean =>
 /**
  * The one mark at a row's end, and what a screen reader hears of it: its status, which the caller
  * gives while it is what to tell, else its Working mark, else its unread dot, else a quiet pin on a
- * pinned row (said by nothing: the row's place at the top of its list says it).
+ * pinned row with no pin of its own to press (said by nothing: the row's place at the top of its
+ * list says it).
  */
 const endMarkOf = (
   row: AppShellNavRow,
@@ -1058,7 +1049,7 @@ const endMarkOf = (
       said: words.unread,
     };
   }
-  return row.pinned === true
+  return row.pinned === true && row.pin === undefined
     ? {
         slot: "sidebar-row-pinned",
         mark: (
@@ -1071,16 +1062,19 @@ const endMarkOf = (
     : undefined;
 };
 
-/** A mark at the row's end, where the dots stand on a row that has them. */
+/** A mark at the row's end, where the actions come on a row that has them. */
 const EndMark = ({
   slot,
   renaming,
   dots,
+  beforePin,
   children,
 }: {
   slot: string;
   renaming: boolean;
   dots: boolean;
+  /** It stands before the row's pin, shown at rest at its end. */
+  beforePin: boolean;
   children: ReactNode;
 }) => (
   <span
@@ -1088,10 +1082,8 @@ const EndMark = ({
     data-slot={slot}
     {...stylex.props(
       styles.working,
-      dots &&
-        (slot === "sidebar-row-pinned"
-          ? styles.pinnedSlot
-          : styles.workingSlot),
+      dots && styles.endSlot,
+      dots && beforePin && styles.beforePin,
       renaming && styles.renaming
     )}
   >
@@ -1124,7 +1116,6 @@ const rowWords = (
         key="name"
         {...stylex.props(
           styles.name,
-          styles.pans,
           dots && styles.heldInk,
           renaming && styles.renaming
         )}
@@ -1154,7 +1145,13 @@ const rowWords = (
       </span>
     ),
     end === undefined ? null : (
-      <EndMark key={end.slot} slot={end.slot} renaming={renaming} dots={dots}>
+      <EndMark
+        beforePin={row.pinned === true && row.pin !== undefined}
+        dots={dots}
+        key={end.slot}
+        renaming={renaming}
+        slot={end.slot}
+      >
         {end.mark}
       </EndMark>
     ),
@@ -1198,8 +1195,6 @@ interface TipShown {
 /**
  * The row's tooltip: at the row's end, on a pointer's rest or on focus, never on a phone. Its whole
  * name while it is cut, and its status while it has one; it opens only with one of the two to say.
- * A name that pans (usePan) shows itself whole under the pointer, so for it only focus opens the
- * tooltip, unless motion is reduced or there is a status to say.
  * What it says is measured as it opens. Should the row's name or status change while it is open, or
  * the sidebar turn into a phone's sheet, it closes, and the next rest or focus measures afresh:
  * nothing it said goes stale, and nothing opens it again by itself. A row never opened holds none:
@@ -1208,12 +1203,10 @@ interface TipShown {
 const RowTip = ({
   label,
   status,
-  pans,
   draw,
 }: {
   label: string;
   status: string | undefined;
-  pans: boolean;
   draw: (trigger: Record<string, unknown>) => ReactElement;
 }) => {
   const { isMobile } = useSidebar();
@@ -1234,10 +1227,7 @@ const RowTip = ({
           setTip((now) => (now === undefined ? now : { ...now, open: false }));
           return;
         }
-        // A name that pans shows itself whole under the pointer: only focus, or reduced motion,
-        // has the tooltip say it.
-        const panned = pans && details.reason === "trigger-hover" && !reduced();
-        const nameCut = !panned && isCut(node.current);
+        const nameCut = isCut(node.current);
         if (!nameCut && status === undefined) {
           details.cancel();
           return;
@@ -1344,202 +1334,6 @@ const useRename = (row: AppShellNavRow) => {
   };
 };
 
-/** How a one-line name stands in its box: all of it in view, or cut at its end, its start or both. */
-type Fade = "none" | "end" | "both" | "start";
-
-/** Under half a pixel from an edge counts as at it: a scroll position lands on device pixels. */
-const EDGE = 0.5;
-/** How long the pointer rests on a row before its name sets off: a pass over it moves nothing. */
-const PAN_INTENT = 140;
-/** How fast a name pans, in pixels a second: a calm, unhurried reading pace. */
-const PAN_SPEED = 24;
-/** The shortest pan, in milliseconds, so a name a few pixels too long still glides smoothly. */
-const PAN_LEAST = 800;
-
-const easeInOut = (x: number) =>
-  x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2;
-
-const fadeAt = (along: number, max: number): Fade => {
-  if (max < 1) {
-    return "none";
-  }
-  if (along <= EDGE) {
-    return "end";
-  }
-  return along >= max - EDGE ? "start" : "both";
-};
-
-/** Maximum fade widths (px) at the start and end edges of a panning row name. */
-const FADE_START_PX = 14;
-const FADE_END_REST_PX = 18;
-const FADE_END_PAN_PX = 20;
-
-/** Marks how far the name stands along (`data-fade` + smooth edge fade vars), and says how far it can go. */
-const markFade = (name: HTMLElement): number => {
-  const max = name.scrollWidth - name.clientWidth;
-  const along = Math.abs(name.scrollLeft);
-  const fade = fadeAt(along, max);
-  name.dataset.fade = fade;
-  if (fade === "none") {
-    name.style.removeProperty("--pan-fade-start");
-    name.style.removeProperty("--pan-fade-end");
-  } else {
-    const startPx = Math.min(FADE_START_PX, Math.max(0, along));
-    const endCap = along <= EDGE ? FADE_END_REST_PX : FADE_END_PAN_PX;
-    const endPx = Math.min(endCap, Math.max(0, max - along));
-    name.style.setProperty("--pan-fade-start", `${String(startPx)}px`);
-    name.style.setProperty("--pan-fade-end", `${String(endPx)}px`);
-  }
-  return max;
-};
-
-/** A name's pan under way: its frame, the rest before it sets off, and whether a menu holds it. */
-interface Pan {
-  frame: number;
-  wait: number | undefined;
-  menuOpen: boolean;
-}
-
-const stopPan = (pan: Pan): void => {
-  cancelAnimationFrame(pan.frame);
-  pan.frame = 0;
-  window.clearTimeout(pan.wait);
-  pan.wait = undefined;
-};
-
-/** Glides the name to `to` pixels along from its start, its fade following. */
-const glidePan = (
-  pan: Pan,
-  name: HTMLElement,
-  to: number,
-  ms: number,
-  ease: (x: number) => number
-): void => {
-  stopPan(pan);
-  const way = getComputedStyle(name).direction === "rtl" ? -1 : 1;
-  const from = Math.abs(name.scrollLeft);
-  let began: number | undefined;
-  const step = (now: number): void => {
-    began ??= now;
-    const done = Math.min(1, (now - began) / ms);
-    name.scrollLeft = way * (from + (to - from) * ease(done));
-    markFade(name);
-    pan.frame = done < 1 ? requestAnimationFrame(step) : 0;
-  };
-  pan.frame = requestAnimationFrame(step);
-};
-
-/** Back to the name's start, quickly. */
-const panBack = (pan: Pan, name: HTMLElement): void => {
-  if (Math.abs(name.scrollLeft) <= EDGE) {
-    stopPan(pan);
-    markFade(name);
-    return;
-  }
-  glidePan(pan, name, 0, durations.close, easeOut);
-};
-
-const rowName = (item: HTMLElement | null): HTMLElement | null =>
-  item?.querySelector<HTMLElement>("[data-row-name]") ?? null;
-
-/** Follows the row's pointer, and the name's size and words; returns how to stop. */
-const followPointer = (pan: Pan, box: HTMLElement, name: HTMLElement) => {
-  markFade(name);
-  const measure = (): void => {
-    if (pan.frame === 0) {
-      markFade(name);
-    }
-  };
-  const resized = new ResizeObserver(measure);
-  resized.observe(name);
-  // A new name (a rename, one pushed from elsewhere) is as long as it is.
-  const reworded = new MutationObserver(measure);
-  reworded.observe(name, {
-    characterData: true,
-    childList: true,
-    subtree: true,
-  });
-  const enter = (event: PointerEvent): void => {
-    stopPan(pan);
-    markFade(name);
-    if (event.pointerType === "touch" || reduced()) {
-      return;
-    }
-    pan.wait = window.setTimeout(() => {
-      pan.wait = undefined;
-      // Re-measure after hover layout settles (e.g. room opened for the ⋯ action).
-      const max = markFade(name);
-      if (max <= 1) {
-        return;
-      }
-      const left = max - Math.abs(name.scrollLeft);
-      glidePan(
-        pan,
-        name,
-        max,
-        Math.max(PAN_LEAST, (left / PAN_SPEED) * 1000),
-        easeInOut
-      );
-    }, PAN_INTENT);
-  };
-  const leave = (): void => {
-    if (!pan.menuOpen) {
-      panBack(pan, name);
-    }
-  };
-  box.addEventListener("pointerenter", enter);
-  box.addEventListener("pointerleave", leave);
-  return () => {
-    stopPan(pan);
-    resized.disconnect();
-    reworded.disconnect();
-    box.removeEventListener("pointerenter", enter);
-    box.removeEventListener("pointerleave", leave);
-  };
-};
-
-/**
- * A one-line name too long for its row pans to its end while the row is pointed at: after a short
- * rest it glides along at a reading pace, slows and stops at its end, never looping; leaving the
- * row (its menu closed) glides it back to its start. Its fade (`data-fade`) follows where it
- * stands, from the first paint on. Renaming puts it back at once; with reduced motion it stays,
- * and its tooltip shows it whole instead. Returns what the row's menus tell it of their opening,
- * so an open menu keeps the name where it is.
- */
-const usePan = (
-  item: RefObject<HTMLLIElement | null>,
-  pans: boolean,
-  renaming: boolean
-) => {
-  const state = useRef<Pan>({ frame: 0, wait: undefined, menuOpen: false });
-  useEffect(() => {
-    const pan = state.current;
-    const box = item.current;
-    const name = pans ? rowName(box) : null;
-    let unfollow: (() => void) | undefined;
-    if (box !== null && name !== null && renaming) {
-      stopPan(pan);
-      name.scrollLeft = 0;
-      markFade(name);
-    } else if (box !== null && name !== null) {
-      unfollow = followPointer(pan, box, name);
-    }
-    return () => {
-      unfollow?.();
-    };
-  }, [item, pans, renaming]);
-  const held = (open: boolean): void => {
-    state.current.menuOpen = open;
-    const box = item.current;
-    const name = pans ? rowName(box) : null;
-    // Its menu closed with the pointer gone from the row: back to the start, as on leaving it.
-    if (!open && name !== null && box?.matches(":hover") !== true) {
-      panBack(state.current, name);
-    }
-  };
-  return { held };
-};
-
 /** The row's link, or its button: its words, and what the rename gives it. */
 const RowButton = ({
   row,
@@ -1617,16 +1411,14 @@ const RowDots = ({
   row,
   actions,
   onChoose,
-  onOpenChange,
 }: {
   row: AppShellNavRow;
   actions: readonly AppShellRowAction[];
   onChoose: (action: Exclude<AppShellRowAction, "separator">) => void;
-  onOpenChange: (open: boolean) => void;
 }) => {
   const { more } = useI18n().appShell;
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <SidebarMenuAction aria-label={more(row.label)} showOnHover>
           <Icon icon={EllipsisIcon} />
@@ -1638,6 +1430,30 @@ const RowDots = ({
     </DropdownMenu>
   );
 };
+
+/**
+ * A row's pin beside its ⋯: an outline to pin it, filled while it is pinned, when it stands at the
+ * row's end at rest and moves beside the ⋯ as it comes in.
+ */
+const RowPin = ({
+  pin,
+  pinned,
+}: {
+  pin: NonNullable<AppShellNavRow["pin"]>;
+  pinned: boolean;
+}) => (
+  <SidebarMenuAction
+    aria-label={pin.label}
+    beside
+    heldAtEnd={pinned}
+    onClick={() => {
+      pin.onToggle();
+    }}
+    showOnHover
+  >
+    <Icon icon={pinned ? PinFilledIcon : PinIcon} />
+  </SidebarMenuAction>
+);
 
 const Row = ({ row }: { row: AppShellNavRow }) => {
   const hint = useId();
@@ -1661,8 +1477,6 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
     row.onAction?.(action.value);
   };
   const unread = dotShows(row);
-  const pans = row.detail === undefined;
-  const { held: menuHeld } = usePan(itemRef, pans, renaming);
   const words = rowWords(row, renaming, hasActions, unread, said);
   const describedBy = renames && !renaming ? hint : undefined;
   const button = (trigger: Record<string, unknown>) => (
@@ -1677,12 +1491,7 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
   );
   const held = (
     <>
-      <RowTip
-        draw={button}
-        label={row.label}
-        pans={pans}
-        status={statusOf(row)?.label}
-      />
+      <RowTip draw={button} label={row.label} status={statusOf(row)?.label} />
       {at === undefined ? null : (
         <RenameField
           at={at}
@@ -1705,13 +1514,11 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
         </SidebarMenuBadge>
       ) : null}
       {renaming ? null : row.endAction}
+      {row.pin === undefined || renaming ? null : (
+        <RowPin pin={row.pin} pinned={row.pinned === true} />
+      )}
       {hasActions && !renaming ? (
-        <RowDots
-          actions={actions}
-          onChoose={choose}
-          onOpenChange={menuHeld}
-          row={row}
-        />
+        <RowDots actions={actions} onChoose={choose} row={row} />
       ) : null}
     </>
   );
@@ -1719,7 +1526,7 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
     <SidebarMenuItem ref={itemRef}>
       {/* The row's link is what the keys reach, so the area takes no tab stop; the menu gives focus back to the link, or to nobody when its choice starts renaming (the field takes it). */}
       {hasActions ? (
-        <ContextMenu onOpenChange={menuHeld}>
+        <ContextMenu>
           <ContextMenuTrigger aria-label={row.label} tabStop={false}>
             {held}
           </ContextMenuTrigger>

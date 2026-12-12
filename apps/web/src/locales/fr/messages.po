@@ -14432,6 +14432,10 @@ msgstr "Saisie de {name}, position {position} sur {total}."
 msgid "Pin"
 msgstr "Épingler"
 
+#: src/chat/sidebar-chats.tsx
+msgid "Pin chat"
+msgstr "Épingler le chat"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Épingler à la fin"
@@ -21463,6 +21467,10 @@ msgstr "Rallumer le micro"
 #: src/frame/ui-words.tsx
 msgid "Unpin"
 msgstr "Désépingler"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Unpin chat"
+msgstr "Désépingler le chat"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"

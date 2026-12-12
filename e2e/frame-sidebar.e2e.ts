@@ -2,7 +2,8 @@ import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
-import { peopleIn } from "./people.ts";
+import { apiOf, peopleIn } from "./people.ts";
+import { chatFrom } from "./seeded-chats.ts";
 
 // The frame's sidebar, end to end, as Grasp composes it: it folds away
 // under the page and opens again by its own trigger, the page bar's and
@@ -201,18 +202,17 @@ test("with reduced motion the sidebar folds and opens at once", async ({
   expect(await fold()).toStrictEqual({ duration: "0s", moving: [] });
 });
 
-/** How a row stands: its weight, how long its colours take to change now, and its end room. */
+/** How a row stands: its weight, and how long its colours take to change now. */
 const rowLook = async (row: Locator) =>
   await row.evaluate((node) => {
     const style = getComputedStyle(node);
     return {
       weight: style.fontWeight,
       fade: style.transitionDuration.split(",")[0]?.trim(),
-      end: style.paddingInlineEnd,
     };
   });
 
-test("the page you are on stands out by its weight, and a row lights the moment the pointer is on it and lets go quickly as it leaves, nothing moving", async ({
+test("the page you are on stands out by its weight, and a row lights the moment the pointer is on it and lets go quickly as it leaves", async ({
   pageOf,
 }) => {
   const { member } = peopleIn("frameSidebar");
@@ -236,4 +236,85 @@ test("the page you are on stands out by its weight, and a row lights the moment 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await home.hover();
   expect(await rowLook(apps)).toMatchObject({ fade: "0s" });
+});
+
+/**
+ * Where a row's title starts through what is moving in the row now, stepped through by hand from
+ * start to end, and how long the row's actions take to come in.
+ */
+const titleStarts = async (row: Locator) =>
+  await row.evaluate((item) => {
+    const name = item.querySelector("[data-row-name]");
+    const moving = item
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation instanceof CSSTransition);
+    const starts = [0, 0.25, 0.5, 0.75, 1].map((along) => {
+      for (const animation of moving) {
+        const end = animation.effect?.getComputedTiming().endTime;
+        animation.pause();
+        animation.currentTime = typeof end === "number" ? end * along : 0;
+      }
+      return name?.getBoundingClientRect().left ?? Number.NaN;
+    });
+    for (const animation of moving) {
+      animation.finish();
+    }
+    const times = [
+      ...item.querySelectorAll("[data-slot=sidebar-menu-action]"),
+    ].map((action) => getComputedStyle(action).transitionDuration);
+    return { starts, times };
+  });
+
+test("a chat's row makes room for its pin and ⋯ as the pointer comes, its title's start staying put, and its pin pins it in one press", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const title = "A plan whose title runs on well past the sidebar's end";
+  await chatFrom(
+    apiOf(member).api,
+    title,
+    [{ question: "Where do we start?", answer: "With the plan." }],
+    Date.now() - 60_000
+  );
+  const page = await pageOf(member);
+  await page.goto("/brain");
+  const chats = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("list", { name: "Chats" });
+  const row = chats
+    .getByRole("listitem")
+    .filter({ has: page.locator("[data-row-name]", { hasText: title }) });
+  const link = row.locator("[data-slot=sidebar-menu-button]");
+  const pin = row.getByRole("button", { name: "Pin chat" });
+  await expect(pin).toHaveCSS("opacity", "0");
+
+  const still = await titleStarts(row);
+  const [atRest] = still.starts;
+  await link.hover();
+  const coming = await titleStarts(row);
+  // Only the title's end gives way as the pin and ⋯ come in.
+  expect(new Set(coming.starts)).toStrictEqual(new Set([atRest]));
+  await expect(pin).toHaveCSS("opacity", "1");
+  await expect(
+    row.getByRole("button", { name: `More for ${title}` })
+  ).toHaveCSS("opacity", "1");
+
+  // Its pin pins it, and pressed again unpins it, the menu left shut.
+  await pin.click();
+  await expect(row.getByRole("button", { name: "Unpin chat" })).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await row.getByRole("button", { name: "Unpin chat" }).click();
+  await expect(pin).toBeVisible();
+
+  // With reduced motion nothing slides: the actions are simply there.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(0, 0);
+  await link.hover();
+  const reduced = await titleStarts(row);
+  expect(new Set(reduced.starts)).toStrictEqual(new Set([atRest]));
+  expect(
+    reduced.times.every((time) =>
+      time.split(",").every((part) => part.trim() === "0s")
+    )
+  ).toBe(true);
 });

@@ -165,6 +165,9 @@ const awayAtEnd = () =>
 const WITH_ACTION = ':has(~ [data-slot="sidebar-menu-action"])';
 const MENU_OPEN =
   ':has(~ [data-slot="sidebar-menu-action"][aria-expanded="true"])';
+// An item one of whose actions has its menu open.
+const ACTION_MENU_OPEN =
+  ':has(> [data-slot="sidebar-menu-action"][aria-expanded="true"], > * > [data-slot="sidebar-menu-action"][aria-expanded="true"])';
 const itemHovered = () => stylex.when.ancestor(":hover", sidebarMenuItemMarker);
 // How long a row's colours take to change: its item's (sidebarRowVars), at once coming in.
 const FADE = sidebarRowVars.fade;
@@ -189,26 +192,43 @@ const asideWidth = (rail: string) => ({
   ':is([data-state="collapsed"][data-collapsible="offcanvas"])': 0,
   ':is([data-state="collapsed"][data-collapsible="icon"])': rail,
 });
-// A row's room at its end, for an action or a badge beside it while its words show; on the rail,
-// `railed`. A hover-only action (⋯) keeps its room at rest too, so nothing moves as the pointer
-// comes: the title is cut where the ⋯ will stand. A pinned row keeps room for the pin and ⋯ side by
-// side.
+// A row's room at its end, for what shows there: at rest, a badge, an action always shown, a mark
+// (the Working mark, the unread dot, a status, a pin) or a pinned row's pin, and both a mark and
+// that pin side by side; while the pointer is on the row, focus is in it or its menu is open
+// (always on a touch screen), its hover-only actions in their place, the last and one beside it
+// (`data-beside`).
+// Its words keep their start: only their end gives way, on the time the actions come in. On the
+// rail, `railed`.
 const ACTION_ROOM = `calc(${ACTION} + ${space["2"]})`;
 const PIN_AND_ACTION_ROOM = `calc(2 * ${ACTION} + ${space["2"]})`;
-const PINNED = "> [data-slot=sidebar-row-pinned]";
-const HOVER_ACTION =
-  "~ [data-slot=sidebar-menu-action][data-show-on-hover=true]";
+const MARK =
+  "> [data-slot=sidebar-row-working], > [data-slot=sidebar-row-unread], > [data-slot=sidebar-row-status], > [data-slot=sidebar-row-pinned]";
+const SHOWN_AT_REST = `:has(~ [data-slot=sidebar-menu-badge], ~ [data-slot=sidebar-menu-action]:not([data-show-on-hover=true], [data-beside]), ~ [data-held-at-end], ${MARK})`;
+const MARK_AND_PIN_AT_REST = `:has(${MARK}):has(~ [data-held-at-end])`;
+const WITH_BESIDE = ":has(~ [data-beside])";
+const WITH_ACTION_ONLY =
+  ":has(~ [data-slot=sidebar-menu-action]):not(:has(~ [data-beside]))";
+const itemFocused = () =>
+  stylex.when.ancestor(":focus-within", sidebarMenuItemMarker);
+/** The room while the row is engaged: `room`, on the rail `railed`. */
+const engaged = (room: string, railed: string | number) => ({
+  default: null,
+  [itemHovered()]: { default: null, [HOVER]: room },
+  [itemFocused()]: room,
+  [MENU_OPEN]: room,
+  [COARSE]: room,
+  [onRail()]: railed,
+});
 const endRoom = (railed: string | number) => ({
   default: size.sidebarRowInline,
-  ":has(~ [data-slot=sidebar-menu-badge], ~ [data-slot=sidebar-menu-action], > [data-slot=sidebar-row-working], > [data-slot=sidebar-row-unread], > [data-slot=sidebar-row-pinned])":
-    {
-      default: ACTION_ROOM,
-      [onRail()]: railed,
-    },
-  [`:has(${PINNED}):has(${HOVER_ACTION})`]: {
-    default: PIN_AND_ACTION_ROOM,
+  [SHOWN_AT_REST]: {
+    default: ACTION_ROOM,
+    // Nested, so it outweighs the one above it.
+    [MARK_AND_PIN_AT_REST]: PIN_AND_ACTION_ROOM,
     [onRail()]: railed,
   },
+  [WITH_ACTION_ONLY]: engaged(ACTION_ROOM, railed),
+  [WITH_BESIDE]: engaged(PIN_AND_ACTION_ROOM, railed),
   [onRail()]: railed,
 });
 
@@ -575,14 +595,50 @@ const styles = stylex.create({
     backgroundColor: "transparent",
   },
   // Shown while the pointer is on its row, focus is in the row or its menu is open; on a touch
-  // screen, always.
+  // screen, always. It comes in on the time its row's end makes room, with the action beside it.
   showOnHover: {
     opacity: {
       default: 0,
       [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: 1,
       [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: 1,
       ":is([aria-expanded=true])": 1,
+      [stylex.when.ancestor(ACTION_MENU_OPEN, sidebarMenuItemMarker)]: 1,
       [COARSE]: 1,
+    },
+    transitionProperty: "color, background-color, opacity, transform",
+    transitionDuration: `${FADE}, ${FADE}, ${motionVars.hover}, ${motionVars.hover}`,
+  },
+  // Beside the row's last action, one action further in.
+  beside: {
+    insetInlineEnd: `calc(${space["1"]} + ${ACTION})`,
+  },
+  // Shown at rest too, at the row's end where its last action comes, and moving to its place
+  // beside it as that comes in (at once with reduced motion).
+  heldAtEnd: {
+    opacity: 1,
+    // Quiet at rest, as a mark; an action's own ink once the row is engaged.
+    color: {
+      default: colors.sidebarTertiaryForeground,
+      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
+        default: null,
+        [HOVER]: colors.sidebarSecondaryForeground,
+      },
+      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]:
+        colors.sidebarSecondaryForeground,
+      [HOVER]: { default: null, ":hover": colors.foreground },
+      ":focus-visible": colors.foreground,
+      [COARSE]: colors.sidebarSecondaryForeground,
+    },
+    transform: {
+      default: `translateX(${ACTION})`,
+      ":dir(rtl)": `translateX(calc(-1 * ${ACTION}))`,
+      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
+        default: null,
+        [HOVER]: "none",
+      },
+      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: "none",
+      [stylex.when.ancestor(ACTION_MENU_OPEN, sidebarMenuItemMarker)]: "none",
+      [COARSE]: "none",
     },
   },
 
@@ -679,13 +735,14 @@ const styles = stylex.create({
     },
     // Its box moves only in a sidebar that folds to its icons, as it folds and opens: at once with
     // reduced motion, while its colours ease as under the pointer.
+    // Its end's room eases as the actions beside it come and go.
     transitionProperty: {
-      default: "color, background-color",
+      default: "color, background-color, padding-inline-end",
       [iconSidebar()]:
         "color, background-color, width, height, padding, margin",
     },
     transitionDuration: {
-      default: FADE,
+      default: `${FADE}, ${FADE}, ${motionVars.hover}`,
       // One for each property above, in its order.
       [iconSidebar()]:
         `${FADE}, ${FADE}, ` +
@@ -2185,6 +2242,18 @@ export interface SidebarMenuActionProps extends SlotPartProps, Own<"button"> {
    * @default false
    */
   showOnHover?: boolean;
+  /**
+   * Stands beside the row's last action, one action further in (a pin before the ⋯); the row's
+   * end makes room for both while they show.
+   * @default false
+   */
+  beside?: boolean;
+  /**
+   * With `beside` and `showOnHover`: shown at rest too, at the row's end where the last action
+   * comes, and moving to its place beside it as that comes in (a pinned row's pin).
+   * @default false
+   */
+  heldAtEnd?: boolean;
 }
 
 /** A small button at a row's end: its menu, most often (a DropdownMenuTrigger's `asChild`). */
@@ -2192,6 +2261,8 @@ export const SidebarMenuAction = ({
   asChild,
   children,
   showOnHover = false,
+  beside = false,
+  heldAtEnd = false,
   style,
   ...rest
 }: SidebarMenuActionProps) =>
@@ -2199,10 +2270,14 @@ export const SidebarMenuAction = ({
     "data-slot": "sidebar-menu-action",
     "data-sidebar": "menu-action",
     "data-show-on-hover": showOnHover ? "true" : undefined,
+    "data-beside": beside ? "" : undefined,
+    "data-held-at-end": heldAtEnd ? "" : undefined,
     ...stylex.props(
       styles.action,
       styles.menuAction,
       showOnHover && styles.showOnHover,
+      beside && styles.beside,
+      heldAtEnd && styles.heldAtEnd,
       focusRingInset,
       style
     ),

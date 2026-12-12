@@ -14432,6 +14432,10 @@ msgstr "{name} opgepakt, positie {position} van {total}."
 msgid "Pin"
 msgstr "Vastmaken"
 
+#: src/chat/sidebar-chats.tsx
+msgid "Pin chat"
+msgstr "Chat vastmaken"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Aan het eind vastzetten"
@@ -21463,6 +21467,10 @@ msgstr "Dempen opheffen"
 #: src/frame/ui-words.tsx
 msgid "Unpin"
 msgstr "Losmaken"
+
+#: src/chat/sidebar-chats.tsx
+msgid "Unpin chat"
+msgstr "Chat losmaken"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"
