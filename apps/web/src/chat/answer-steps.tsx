@@ -61,9 +61,9 @@ import type { StepResult } from "./step-result.ts";
 // Retried in quiet words, an hourglass while it waits for the person (the
 // card under the answer says what waits, and the line over the work says
 // it waits), struck through when the answer stopped before it finished. A
-// step that didn't work is drawn as calmly as any other, a small dot its
-// only colour: the answer either went on without it, or says itself what
-// to do next. A step waiting for the person stays in view under the closed
+// step that didn't work is drawn as calmly as any other, with no colour
+// at all: the answer either went on without it, or says itself what to do
+// next. A step waiting for the person stays in view under the closed
 // line too. A step opens only to what anyone reads: why it didn't work, in
 // one plain sentence; where it read from; the calls its code made, a line
 // each as any step. Never its code or arguments, what it logged or
@@ -167,29 +167,24 @@ const styles = stylex.create({
     color: colors.bodyForeground,
     overflowWrap: "anywhere",
   },
-  // A step that didn't work: one small dot, a muted red, the row's only colour.
-  failedDot: {
-    display: "inline-block",
-    width: `calc(${space["1"]} + ${space["1"]} / 2)`,
-    height: `calc(${space["1"]} + ${space["1"]} / 2)`,
-    marginInlineEnd: space["1"],
-    verticalAlign: "middle",
-    borderRadius: radius.circle,
-    backgroundColor: {
-      default: `color-mix(in oklab, ${colors.destructive} 70%, transparent)`,
-      [media.forcedColors]: "CanvasText",
-    },
+  // That a step didn't work: after its title in the quietest ink, as a
+  // note set off by a middle dot, as Grasp sets off a line's meta. The dot
+  // and the space before it are drawn, not text, so a screen reader hears
+  // the comma before it instead, and the note takes the title's last word
+  // with it rather than wrap away alone.
+  failedNote: {
+    color: colors.subtleForeground,
+    whiteSpace: "nowrap",
+    "::before": { content: '"\u00A0\u00B7\u00A0" / ""' },
   },
   stopped: { textDecorationLine: "line-through" },
   // A step's words, as an item of the steps' list: no box of their own.
   item: { display: "contents" },
-  // Its line as the press that opens it: its words, then a small chevron.
+  // Its line as the press that opens it: its words, then a small chevron,
+  // in the words' own flow, so the chevron ends their last line.
   press: {
     position: "relative",
-    display: "flex",
-    alignItems: "baseline",
-    flexWrap: "wrap",
-    columnGap: space["2"],
+    display: "block",
     width: "100%",
     minWidth: 0,
     margin: 0,
@@ -213,17 +208,23 @@ const styles = stylex.create({
       [media.pointerCoarse]: `calc((${font.textSmLine} - ${size.tapTarget}) / 2)`,
     },
   },
+  // A word joiner before it keeps it on the last word's line.
   chevron: {
     [iconVars.size]: `calc(${size.iconSm} - ${space["1"]})`,
-    display: "inline-flex",
-    alignSelf: "center",
+    paddingInlineStart: space["2"],
+    whiteSpace: "nowrap",
     color: colors.mutedForeground,
+    "::before": { content: '"\u2060" / ""' },
+  },
+  chevronMark: {
+    display: "inline-flex",
+    verticalAlign: "middle",
     // Trace's own: to the words' end while closed, down once open.
     transform: {
       default: "rotate(-0.25turn)",
-      ":is([aria-expanded=true] > *)": "none",
-      ":is(:dir(rtl) > *)": "rotate(0.25turn)",
-      ":is([aria-expanded=true]:dir(rtl) > *)": "none",
+      ":is([aria-expanded=true] > * > *)": "none",
+      ":is(:dir(rtl) > * > *)": "rotate(0.25turn)",
+      ":is([aria-expanded=true]:dir(rtl) > * > *)": "none",
     },
     transitionProperty: "transform",
     transitionDuration: duration.ui,
@@ -440,16 +441,18 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
           words
         )}
       </TraceTitle>
-      {/* Quiet words, read out with the line; the dot is for the eye. */}
+      {/* Quiet words after the title, read out with it as ", Didn't work". */}
       {step.status === "failed" ? (
-        <TraceDescription>
-          <span aria-hidden="true" {...stylex.props(styles.failedDot)} />
-          {t({
-            message: "Didn't work",
-            comment:
-              "Beside a step of an answer that failed, quietly; the answer itself says what to do next.",
-          })}
-        </TraceDescription>
+        <>
+          <span {...stylex.props(visuallyHidden)}>, </span>
+          <span {...stylex.props(styles.failedNote)}>
+            {t({
+              message: "Didn't work",
+              comment:
+                "Beside a step of an answer that failed, quietly; the answer itself says what to do next.",
+            })}
+          </span>
+        </>
       ) : null}
       {step.status === "refused" ? (
         <TraceDescription>
@@ -519,7 +522,9 @@ const StepLine = ({
               <span aria-hidden="true" {...stylex.props(styles.target)} />
               <StepWords step={step} />
               <span aria-hidden="true" {...stylex.props(styles.chevron)}>
-                <Icon icon={ChevronDownIcon} />
+                <span {...stylex.props(styles.chevronMark)}>
+                  <Icon icon={ChevronDownIcon} />
+                </span>
               </span>
             </button>
           </TraceCollapsibleTrigger>
