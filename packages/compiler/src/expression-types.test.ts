@@ -1,14 +1,25 @@
 /* oxlint-disable no-template-curly-in-string -- expressions are JavaScript source, template literals among them */
 
-import { describe, expect, it } from "vite-plus/test";
+import {
+  brainEntityType,
+  brainMemoryType,
+  brainTypes,
+  caughtErrorType,
+  decisionType,
+  eventWaitType,
+  filesTypes,
+  runFileType,
+} from "@grasp-os/workflow-schema/expression-scope";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { baselineKitTypes } from "../build-harness.ts";
 import { tsrsWasmModule } from "../tsrs-wasm/wasm.ts";
-import { expressionTypeCheck } from "./expression-types.ts";
+import { expressionTypeCheck, sdkValueTypes } from "./expression-types.ts";
 import type {
   ExpressionScopeTypes,
   TypedExpression,
 } from "./expression-types.ts";
-import { kitTypesOf, typeCheck } from "./type-check.ts";
+import { kitTypesOf, typeCheck, typeCheckRequest } from "./type-check.ts";
 
 // The check is pure (in memory) on both sides of the checker's isolate,
 // so tested on its own: the request it builds, run by tsrs as the
@@ -380,3 +391,106 @@ describe("type-checking a workflow's expressions", () => {
     expect(refused, "accepted as a root").toStrictEqual([]);
   });
 });
+
+// The SDK's types that the expressions' scope and module write as text
+// (@grasp-os/workflow-schema's expression-scope.ts, `sdkValueTypes`),
+// each held to the SDK's own declaration, as the generated module's
+// check reads it (`@grasp-os/sdk` and `@grasp-os/sdk/workflow` in the
+// release's kit): the same type exactly, so a copy that drifts, a
+// `readonly` included, fails whichever side changed.
+
+/** What the scope answers of each action: its promise's value. */
+const answers = (
+  texts: Readonly<Record<string, string>>,
+  actions: string
+): [string, [string, string]][] =>
+  Object.entries(texts).map(([action, text]) => [
+    `${actions}_${action.replaceAll(".", "_")}`,
+    [text, `Answer<${actions}[${JSON.stringify(action)}]>`],
+  ]);
+
+/** Each text type, by a name of its own, and the SDK's type it copies. */
+const pairs: Record<string, readonly [string, string]> = {
+  caughtError: [caughtErrorType, "CaughtError"],
+  decision: [decisionType, "Decision"],
+  eventWait: [
+    eventWaitType(["grasp.job.completed", "grasp.job.failed"]),
+    'EventWait<"grasp.job.completed" | "grasp.job.failed">',
+  ],
+  runFile: [runFileType, "RunFile"],
+  brainEntity: [brainEntityType, "BrainEntity"],
+  brainMemory: [brainMemoryType, "BrainMemory"],
+  ...Object.fromEntries(answers(filesTypes, "FilesActions")),
+  ...Object.fromEntries(answers(brainTypes, "BrainActions")),
+  id: ["Text.Id", "Id"],
+  fileValue: ["Text.FileValue", "FileValue"],
+  moneyValue: ["Text.MoneyValue", "MoneyValue"],
+  scheduleValue: ["Text.ScheduleValue", "ScheduleValue"],
+  jsonValue: ["Text.JsonValue", "JsonValue"],
+};
+
+/** The module's start: the SDK's types, the text ones and the comparison. */
+const sameHeader = `import type { FileValue, Id, JsonValue, MoneyValue, ScheduleValue } from "@grasp-os/sdk";
+import type { BrainActions, BrainEntity, BrainMemory, CaughtError, Decision, EventWait, FilesActions, RunFile } from "@grasp-os/sdk/workflow";
+import type * as Text from "./values.ts";
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+type Answer<Action> = Action extends (...args: never[]) => Promise<infer Value> ? Value : never;
+`;
+
+describe(
+  "the SDK's types the expressions are checked against",
+  {
+    timeout: 300_000,
+  },
+  () => {
+    let kit = kitTypesOf({}, {});
+    beforeAll(() => {
+      kit = baselineKitTypes();
+    }, 300_000);
+
+    /** The names of `checked`'s pairs that aren't the same type, or the check's other diagnostics. */
+    const differing = (
+      checked: Readonly<Record<string, readonly [string, string]>>
+    ): string[] => {
+      const names = Object.keys(checked);
+      const lines = names.map((name) => {
+        const [text, sdk] = checked[name] ?? ["never", "never"];
+        return `export const ${name}: Same<${text}, ${sdk}> = true;`;
+      });
+      const first = sameHeader.split("\n").length;
+      const { diagnostics } = typeCheck(
+        tsrs,
+        kit,
+        typeCheckRequest({
+          "same.ts": `${sameHeader}${lines.join("\n")}\n`,
+          "values.ts": `${sdkValueTypes}export type { Id, FileValue, MoneyValue, ScheduleValue, JsonValue };\n`,
+        })
+      );
+      return diagnostics.map(
+        ({ file, line, message }) =>
+          (file === "same.ts" && line !== undefined
+            ? names[line - first]
+            : undefined) ?? `${file ?? ""}:${line ?? 0} ${message}`
+      );
+    };
+
+    it("are the SDK's own, exactly", () => {
+      expect(differing(pairs)).toStrictEqual([]);
+    });
+
+    it("differ from the SDK's where a copy drifts, by a `readonly` alone too", () => {
+      expect(
+        differing({
+          loosened: [
+            caughtErrorType.replace("readonly code", "code"),
+            "CaughtError",
+          ],
+          fewer: [
+            brainTypes.recall.replace(' | "channel"', ""),
+            'Answer<BrainActions["recall"]>',
+          ],
+        })
+      ).toStrictEqual(["loosened", "fewer"]);
+    });
+  }
+);

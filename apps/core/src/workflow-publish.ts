@@ -13,6 +13,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { eventContractOf, versionEventContract } from "./bound-workflows.ts";
 import {
   auditOutbox,
   workflowResources,
@@ -28,7 +29,8 @@ import {
   definitionProblems,
   liveWorkflow,
   requireWorkflowRole,
-  workflowFile,
+  versionOutdated,
+  workflowTextOf,
 } from "./workflow-resources.ts";
 import {
   bindingConnectionsSql,
@@ -120,7 +122,10 @@ const activate = async (
   if (workflow.currentVersion !== basedOn) {
     throw draftErrors.create("draft.conflict");
   }
-  const appsDeclare = await requireBoundAppsDeclare(env, workflow.id, version);
+  const provides = async () =>
+    await versionEventContract(env, workflow.id, version);
+  // Checked as it was built, and again here: an App bound since.
+  const appsDeclare = await requireBoundAppsDeclare(env, workflow.id, provides);
   const label =
     row.label ??
     (await nextLabel(env, { kind: "workflow", id: workflow.id }, new Date()));
@@ -217,7 +222,7 @@ const activate = async (
     return kept?.label ?? label;
   }
   // An App bound since whose declaration this version doesn't fit: named.
-  await requireBoundAppsDeclare(env, workflow.id, version);
+  await requireBoundAppsDeclare(env, workflow.id, provides);
   throw draftErrors.create("draft.conflict");
 };
 
@@ -259,7 +264,7 @@ export const workflowSteps: PublishSteps = {
     const problems = await definitionProblems(
       env,
       by,
-      files.get(workflowFile) ?? "",
+      workflowTextOf(Object.fromEntries(files)),
       id,
       { requireSteps: true }
     );
@@ -278,9 +283,29 @@ export const workflowSteps: PublishSteps = {
       env,
       by,
       workflow,
-      files.get(workflowFile) ?? ""
+      workflowTextOf(Object.fromEntries(files)),
+      // Before it is stored: a version no App bound to the workflow could
+      // follow would never go live, and a version is never deleted.
+      async ({ bindings, listens }) => {
+        await requireBoundAppsDeclare(
+          env,
+          workflow.id,
+          async () =>
+            await eventContractOf(
+              env,
+              workflow.id,
+              undefined,
+              bindings,
+              async () => await Promise.resolve(listens)
+            )
+        );
+      }
     );
     return built.version;
   },
   activate,
+  // Sealed before seals, or by an earlier generator or manifest format
+  // (`workflow.format_unsupported`): it no longer runs, and nothing but a
+  // new version of the same definition makes it run again.
+  outdated: versionOutdated,
 };

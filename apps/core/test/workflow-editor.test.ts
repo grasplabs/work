@@ -21,6 +21,7 @@ import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
   workflowKind,
   createWorkflowResource,
+  definitionProblems,
   deleteWorkflowResource,
   workflowVersions,
 } from "../src/workflow-resources.ts";
@@ -484,6 +485,54 @@ describe("a workflow's draft", () => {
         })
       )
     ).resolves.toBe("workflow.resource_invalid");
+  });
+
+  it("refuses a step edit that takes it past 1 MiB, keeping the draft at its revision", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    // Within the bound, and the step edit's alone too: the two together
+    // are past it.
+    await editWorkflowDraft(env, ada, workflow.id, {
+      revision: 0,
+      source: definitionOf({
+        steps: [waitStep("finish", { title: "t".repeat(600_000) })],
+      }),
+    });
+    const refused = await outcome(
+      editWorkflowStep(env, ada, workflow.id, {
+        revision: 1,
+        edit: {
+          kind: "insert",
+          list: "/steps",
+          index: 0,
+          id: "greet",
+          step: { type: "wait", for: "1 second", title: "t".repeat(600_000) },
+        },
+      })
+    );
+    const read = await workflowDraft(env, ada, workflow.id);
+
+    expect({ refused, revision: read.revision }).toStrictEqual({
+      refused: "workflow.resource_invalid",
+      revision: 1,
+    });
+  });
+
+  it("finds a definition past 1 MiB that no edit of a draft wrote, such as a blueprint's, too large", async () => {
+    const source = definitionOf({
+      steps: [waitStep("finish", { title: "t".repeat(1024 * 1024) })],
+    });
+
+    await expect(
+      definitionProblems(env, undefined, source, `blueprint-${unique()}`)
+    ).resolves.toStrictEqual([
+      {
+        code: "workflow.too_large",
+        message: "A workflow is at most 1 MiB of UTF-8.",
+        pointer: "",
+        remedy: "Make the workflow smaller: move large constants into data.",
+      },
+    ]);
   });
 
   it("keeps text whose problems would outgrow its row, with a short problem in their place", async () => {

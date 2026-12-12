@@ -333,12 +333,16 @@ export const publishCatalogContract = async (
   const { key, kind, text, fingerprint } = await checkedContract(env, input);
   const publishedAt = new Date();
   const db = drizzle(env.DB);
+  let stored: { key: string }[];
   try {
-    await auditedBatch(env, db, [
-      db.insert(workflowCatalogContracts).select(
-        sql`SELECT ${key}, ${kind}, ${text}, ${fingerprint}, ${by.userId}, ${publishedAt.getTime()}
+    [stored] = await auditedBatch(env, db, [
+      db
+        .insert(workflowCatalogContracts)
+        .select(
+          sql`SELECT ${key}, ${kind}, ${text}, ${fingerprint}, ${by.userId}, ${publishedAt.getTime()}
           WHERE ${stillAdminSql(env, by)}`
-      ),
+        )
+        .returning({ key: workflowCatalogContracts.key }),
       outboxedIfChanged(db, {
         actor: actorOf(by),
         action: "workflow.contract.published",
@@ -352,12 +356,7 @@ export const publishCatalogContract = async (
     }
     throw error;
   }
-  const stored = await drizzle(env.DB)
-    .select({ key: workflowCatalogContracts.key })
-    .from(workflowCatalogContracts)
-    .where(eq(workflowCatalogContracts.key, key))
-    .get();
-  if (stored === undefined) {
+  if (stored.length === 0) {
     // No longer an admin as the statement ran.
     throw roleErrors.create("role.forbidden");
   }
@@ -524,9 +523,9 @@ const termsOf = ({
 };
 
 /**
- * The catalog's contracts with their terms, for builders: what a
- * definition can bind besides other workflows. Only
- * those intact, as validation resolves them (`resolveCatalogKeys`).
+ * The catalog's contracts with their terms, for builders: everything a
+ * definition can bind, as a workflow binds no other workflow. Only those
+ * intact, as validation resolves them (`resolveCatalogKeys`).
  */
 export const catalogContractTerms = async (
   env: Env,

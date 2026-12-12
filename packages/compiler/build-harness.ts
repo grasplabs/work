@@ -28,6 +28,7 @@ import path from "node:path";
 
 import { ownerName } from "./build-lock.ts";
 import { compilerAssets, compilerLock } from "./src/kit.ts";
+import type { KitTypes, KitTypesIndex } from "./src/type-check.ts";
 
 const buildScript = path.join(import.meta.dirname, "build.ts");
 
@@ -123,6 +124,27 @@ export const copyOfBaseline = (): {
 export const versionIn = (versionModule: string): string =>
   /"(?<version>[0-9a-f]+)"/u.exec(readFileSync(versionModule, "utf-8"))?.groups
     ?.version ?? "";
+
+/**
+ * The kit's types as the baseline release ships them (`types.bin` and its
+ * index), as the checker's isolate reads them.
+ */
+export const baselineKitTypes = (): KitTypes => {
+  const { assets, versionModule } = baseline();
+  const release = path.join(
+    assets,
+    compilerAssets.directory(versionIn(versionModule))
+  );
+  const index: unknown = JSON.parse(
+    readFileSync(path.join(release, compilerAssets.typesIndex), "utf-8")
+  );
+  return {
+    // SAFETY: the release's own index, as build.ts writes it.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    ...(index as KitTypesIndex),
+    blob: readFileSync(path.join(release, compilerAssets.types)),
+  };
+};
 
 export const releasesIn = (assets: string): string[] =>
   readdirSync(path.join(assets, compilerAssets.directory(""))).toSorted();

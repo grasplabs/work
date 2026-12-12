@@ -425,12 +425,37 @@ describe("the agent building an independent workflow", () => {
     const drafted = z
       .looseObject({ revision: z.int() })
       .parse(returned(result?.text));
+    // Each step edit's audit says which step it changed, or where it
+    // inserted one.
+    const defined = await vi.waitFor(async () => {
+      const all = await allEvents();
+      const calls = all.flatMap(({ action, detail }) =>
+        action === "agent.call" &&
+        detail.chat === chat.chat.id &&
+        detail.method === "workflowBuild.define"
+          ? [
+              {
+                revision: detail.revision,
+                edit: detail.edit,
+                pointer: detail.pointer,
+                list: detail.list,
+                index: detail.index,
+              },
+            ]
+          : []
+      );
+      if (calls.length !== 2) {
+        throw new Error(`${String(calls.length)} step edits audited`);
+      }
+      return calls.toSorted((a, b) => Number(a.revision) - Number(b.revision));
+    });
     // The person publishes what it drafted.
     const subject = { kind: "workflow", id: made.id } as const;
     const live = await person.api.drafts.publish(subject, drafted.revision);
     const version = await person.api.versions.get(subject, live.version);
     expect({
       ...drafted,
+      defined,
       bindings:
         "resourceId" in version
           ? version.bindings.map(({ alias, kind, contractId }) => ({
@@ -447,6 +472,22 @@ describe("the agent building an independent workflow", () => {
         ["assess", "Assess the claim"],
       ],
       revision: drafted.revision,
+      defined: [
+        {
+          revision: 2,
+          edit: "change",
+          pointer: "/steps/0",
+          list: undefined,
+          index: undefined,
+        },
+        {
+          revision: 3,
+          edit: "insert",
+          pointer: undefined,
+          list: "/steps",
+          index: 0,
+        },
+      ],
       bindings: [{ alias: "ai", kind: "model", contractId: judge }],
     });
   });

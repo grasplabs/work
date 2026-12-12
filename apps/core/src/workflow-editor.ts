@@ -11,7 +11,6 @@ import type {
   WorkflowDefinitionProblem,
   WorkflowDraft,
 } from "@grasp-os/shared/workflow-resources";
-import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
@@ -25,8 +24,10 @@ import {
   definitionProblems,
   requireWorkflowRole,
   workflowFile,
+  workflowTextOf,
 } from "./workflow-resources.ts";
 import { applyStepEdit } from "./workflow-steps.ts";
+import type { StepEdit } from "./workflow-steps.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
 
 // A workflow's draft as its editor and its builders' agents write it
@@ -83,16 +84,6 @@ const boundedProblems = (
 };
 
 /**
- * The draft of a workflow with no version that nobody wrote yet: one that
- * passes, with no steps.
- */
-const starterDefinition = `${JSON.stringify(
-  { $schema: workflowSchemaUrl, steps: [] },
-  null,
-  2
-)}\n`;
-
-/**
  * A workflow as its draft's object follows it (draft-store.ts `Live`):
  * made with no version, so a draft never written is over the version
  * live, if any.
@@ -137,16 +128,12 @@ export const workflowDrafted = async (
   return draftedAt(env, workflow.id, liveOf(workflow));
 };
 
-/** The text of a workflow's draft: its `workflow.json`. */
-const textOf = (files: Readonly<Record<string, string>>): string =>
-  files[workflowFile] ?? starterDefinition;
-
 /** The draft of `drafted` and its text. */
 const readText = async (
   drafted: Drafted
 ): Promise<{ revision: number; source: string }> => {
   const { revision, files } = await filesOfObject(drafted);
-  return { revision, source: textOf(files) };
+  return { revision, source: workflowTextOf(files) };
 };
 
 /** What a draft whose check couldn't run is answered with (`shown`). */
@@ -260,7 +247,14 @@ const saveText = async (
   }
   // Each App function it calls named as its App names it now: the hint
   // its code's member is named by (workflow-app-functions.ts).
-  const { source, permitted } = await withCurrentFunctionNames(env, by, given);
+  const named = await withCurrentFunctionNames(env, by, given);
+  // A step edit, or a rename, can take the text past what a whole edit
+  // may be: refused as that is.
+  const { source } = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    workflowDraftEditSchema,
+    { revision, source: named.source }
+  );
   const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check before the write.
@@ -271,7 +265,7 @@ const saveText = async (
     changes: { [workflowFile]: source },
     ...(writer === undefined ? {} : { chat: writer }),
   });
-  return await shown(env, by, input, draft.revision, source, permitted);
+  return await shown(env, by, input, draft.revision, source, named.permitted);
 };
 
 /**
@@ -300,7 +294,8 @@ export const editWorkflowDraft = async (
  * write it (`workflowStepEditSchema`, workflow-steps.ts): applied to the
  * draft as it is at the revision they read, and saved exactly as
  * `editWorkflowDraft` saves an edit. A chat's agent edits a step through
- * this.
+ * this. Answers the draft as saved, and the edit as parsed (`step`), for
+ * its audit.
  */
 export const editWorkflowStep = async (
   env: Env,
@@ -308,7 +303,7 @@ export const editWorkflowStep = async (
   workflowInput: unknown,
   input: unknown,
   edit: Edit = {}
-): Promise<WorkflowDraft> => {
+): Promise<WorkflowDraft & { step: StepEdit }> => {
   const drafted = await workflowDrafted(env, by, workflowInput);
   const { revision, edit: step } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
@@ -319,11 +314,12 @@ export const editWorkflowStep = async (
   if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
-  return await saveText(
+  const saved = await saveText(
     env,
     by,
     drafted.subject.id,
     { revision, source: applyStepEdit(read.source, step) },
     edit
   );
+  return { ...saved, step };
 };

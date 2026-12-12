@@ -211,9 +211,10 @@ const declaredContract = (
 };
 
 /**
- * That every binding of workflow `workflow` keeps nothing its version
- * `version` doesn't give (`contractGaps`), an archived App's aside: what
- * it has besides is no App's concern. A binding follows its workflow's
+ * That every binding of workflow `workflow` keeps nothing the version
+ * `provides` reads (`versionEventContract`, or `eventContractOf` of a
+ * build not yet stored) doesn't give (`contractGaps`), an archived App's
+ * aside: what it has besides is no App's concern. A binding follows its workflow's
  * live version, so a version that drops what an App's pages name never
  * goes live, refused naming each such App and what it uses
  * (`workflow.app_binding_contract_changed`; workflow-publish.ts). Read
@@ -225,7 +226,7 @@ const declaredContract = (
 export const requireBoundAppsDeclare = async (
   env: Env,
   workflow: string,
-  version: number
+  provides: () => Promise<WorkflowEventContract>
 ): Promise<SQL> => {
   const bound = await drizzle(env.DB)
     .select({
@@ -246,7 +247,7 @@ export const requireBoundAppsDeclare = async (
     .all();
   const checked = bound.map(({ id, contract }) => [id, contract]);
   const provided = bound.some(({ contract }) => contract !== null)
-    ? await versionEventContract(env, workflow, version)
+    ? await provides()
     : undefined;
   // By App: one may bind the workflow under more than one alias.
   const byApp = new Map<string, ContractUse>();

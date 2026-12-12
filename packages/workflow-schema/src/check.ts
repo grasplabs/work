@@ -846,8 +846,10 @@ const nestingOf = (walk: Walk, value: Value, pointer: string): number => {
 
 /**
  * Refuses a call's part `value` at `pointer`, inside `around` objects
- * of the call, nested deeper than the host takes a call's arguments.
- * After its expressions are checked, whose literals it counts.
+ * of the call, nested deeper than the host takes a call's arguments; with
+ * `around` 2, a value nested deeper than the host takes one (`valueDepth`):
+ * a decision's input, a state value. After its expressions are checked,
+ * whose literals it counts.
  */
 const checkCallDepth = (
   walk: Walk,
@@ -1080,6 +1082,8 @@ const checkState = (
       continue;
     }
     checkValue(walk, value, at, { ...place, output: true }, false);
+    // Held as a value is: no deeper than one the host takes.
+    checkCallDepth(walk, value, at, 2);
   }
 };
 
@@ -1450,6 +1454,8 @@ const checkStep = (
       for (const field of ["recipients", "prompt", "input"] as const) {
         checkValue(walk, step[field], join(pointer, field), place, false);
       }
+      // Held as a value is: no deeper than one the host takes.
+      checkCallDepth(walk, step.input, join(pointer, "input"), 2);
       checkDuration(walk, step.timeout, join(pointer, "timeout"));
       break;
     }
