@@ -70,7 +70,7 @@ export const packageRoomWaitMs = slotMs / 2;
 
 /** A slot taken: whether it is over, and what gives it back. */
 export interface Slot {
-  /** Whether it ended: given back, or past `slotMs`. */
+  /** Whether it ended: given back, or past its time (`slotMs` for a package load). */
   readonly over: () => boolean;
   /** Gives it back: only the first call does anything. */
   readonly giveBack: () => void;

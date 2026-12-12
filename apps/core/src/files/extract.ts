@@ -1,3 +1,4 @@
+import { deadline } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
@@ -8,6 +9,7 @@ import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { z } from "zod";
 
 import { LoadSlots } from "../load-slots.ts";
+import type { Slot } from "../load-slots.ts";
 import {
   boundedInCore,
   PlatformBoundError,
@@ -71,11 +73,9 @@ import type ExtractorWorker from "./extractor/worker.ts";
 // - Extractions take every sandbox process, starving Apps (or Apps starve
 //   uploads). They run as one owner of their own, `platform:extractor`,
 //   which the supervisor holds to its per-owner share of the pool like any
-//   App. Past it, or with the pool full, the extractor is `busy`: the
-//   extraction workflow waits and tries again for up to an hour without
-//   spending the retries a failing file gets (extraction.ts), so crafted
-//   files or busy Apps delay uploads but fail none a free place would
-//   read.
+//   App. Past it, or with the pool full, the extractor is `busy`, and
+//   the person is told to try again: crafted files or busy Apps delay
+//   uploads but fail none a free place would read.
 // - A crafted file's extractor asks for the file without end. Reads are
 //   strictly in order, each from where the last ended, so an extraction
 //   reads at most `size / chunkBytes` chunks, rounded up.
@@ -109,10 +109,9 @@ export type Extractor = (file: ExtractInput) => Promise<Extracted>;
 
 /**
  * The extractor couldn't be reached, or failed for a moment, before it
- * read the file: trying again may work. `busy` when the sandbox host had
- * no place for it (its owner's share taken, the pool full): nothing about
- * the file, so the extraction waits for a place rather than spend a retry
- * (extraction.ts).
+ * read the file: trying again may work. `busy` when it had no place for
+ * it (the sandbox host's share for it taken or its pool full, or no turn
+ * in core's own Loader came in time): nothing about the file.
  */
 export class ExtractorUnavailableError extends Error {
   readonly busy: boolean;
@@ -218,24 +217,33 @@ const extractorWallMs = 60_000;
 export const extractionsAtOnce = 2;
 
 /**
- * The turns at extracting in core's own Loader: each lasts as long as an
- * extraction may take on the sandbox host, and is waited for as long, past
- * which the extractor is busy (`ExtractorUnavailableError`).
+ * How long an extraction waits for its turn in core's own Loader, past
+ * which the extractor is busy (`ExtractorUnavailableError`): half a turn's
+ * most, so a turn whose request ended without giving it back (it ends by
+ * itself then) leaves the extractor busy for a while, never stuck.
+ */
+export const extractionTurnWaitMs = extractorWallMs / 2;
+
+/**
+ * The turns at extracting in core's own Loader: each lasts at most as long
+ * as an extraction may take on the sandbox host.
  */
 const extractionSlots = new LoadSlots(extractionsAtOnce, extractorWallMs);
 
 /**
  * A turn at extracting in core's own Loader (`extractionSlots`); the
- * extractor busy when none came in time.
+ * extractor busy when none came in time. Each extraction is a taker of its
+ * own, under a key of its own: the limit is on Dynamic Workers in flight,
+ * whoever asks, and one person's files dropped together wait as anyone's.
  */
-const extractionTurn = async () => {
+const extractionTurn = async (): Promise<Slot> => {
+  const wait = deadline(extractionTurnWaitMs);
   try {
-    return await extractionSlots.take(
-      crypto.randomUUID(),
-      AbortSignal.timeout(extractorWallMs)
-    );
+    return await extractionSlots.take(crypto.randomUUID(), wait.signal);
   } catch (error) {
     throw new ExtractorUnavailableError({ cause: error, busy: true });
+  } finally {
+    wait.clear();
   }
 };
 
