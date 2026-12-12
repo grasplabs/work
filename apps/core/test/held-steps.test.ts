@@ -36,7 +36,7 @@ import {
   waitingOne,
   waitingStep,
 } from "./agent-chat.ts";
-import { requestGranted } from "./apps.ts";
+import { requestGranted, revokedUntold } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   actionsIn,
@@ -575,7 +575,7 @@ describe("a step that held calls", setUpTime, () => {
   });
 
   it("refuses an Approve once a permission it rests on was revoked, with why, and still waits on it, on its card and in the Inbox, until declined there", async () => {
-    const { person, admin, mail, chat, grant } = await setUp(
+    const { person, mail, chat, grant } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Not sent.")
     );
@@ -583,7 +583,7 @@ describe("a step that held calls", setUpTime, () => {
     const asked = await chat.ask("Send Ben the mail.");
     const one = await waitingOne(person, chat.chat.id);
     await toldNow(told, [one.id]);
-    await admin.api.permissions.revoke(grant);
+    await revokedUntold(grant);
     // Connect's own check refuses it, with why: nothing is kept of it.
     const pressed = await person.api.chats.decide(chat.chat.id, [approve(one)]);
     const stillStep = await heldStepOf(person.api.chats, chat.chat.id);

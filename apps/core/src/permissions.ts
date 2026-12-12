@@ -5,6 +5,7 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import type { BindingDropRequest } from "@grasp-os/shared/connect";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -398,6 +399,25 @@ export const requireStillAdmin = async (
   );
   if (row.admin === 0) {
     throw roleErrors.create("role.forbidden");
+  }
+};
+
+/**
+ * Drops the held actions connect keeps that `which` names: an App's
+ * through a resource binding now revoked or replaced, or any subject's
+ * made under a connection permission now revoked. None of them could be
+ * confirmed anyway (decided-calls.ts checks both again), so the person
+ * isn't asked about them. Best effort: the check on confirming is what
+ * holds.
+ */
+export const dropHeldFor = async (
+  env: Env,
+  which: BindingDropRequest
+): Promise<void> => {
+  try {
+    await env.CONNECT.dropForBinding(which);
+  } catch (error) {
+    log.warn("held.drop_failed", { ...which, ...errorFields(error) });
   }
 };
 
@@ -1491,6 +1511,11 @@ const endPermission = async (
   }
   const permission = toPermission(revoked);
   await tellPolicyChanged(env, permission.subject);
+  // A grant on a connection that served: what its subjects' calls held
+  // under it can't be confirmed any more, so it isn't asked about.
+  if (found.status === "active" && found.objectType === "connection") {
+    await dropHeldFor(env, { permissionId: found.id });
+  }
   // A chat's request that waited: revoking it decides it, so the chat's
   // agent is told, and its card goes.
   if (found.status === "requested") {

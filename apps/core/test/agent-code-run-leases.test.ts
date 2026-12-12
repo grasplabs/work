@@ -340,7 +340,7 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
-  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn stopped as revoked, as any whose permission went", async () => {
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change dropped, nothing waits behind it, and the turn stopped as revoked, as any whose permission went", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await appConnection([], mailWithSearch, {
@@ -371,6 +371,7 @@ describe("chat agent code run leases", () => {
       },
       { timeout: 20_000, interval: 50 }
     );
+    const [held] = await heldFor(person, "grasp");
     await admin.api.permissions.revoke(permission);
     await mail.release();
     const stopped = await asked;
@@ -383,7 +384,8 @@ describe("chat agent code run leases", () => {
       return { stopped: why?.code ?? null, cutOff };
     });
     const requests = chat.provider.requests.length;
-    // Asked again, the model reads the step's revoked result, and no note.
+    // Asked again, the model reads the step's revoked result, and the note
+    // of the change the revoke dropped.
     await chat.ask("Did it go?");
     const next = JSON.stringify(chat.provider.requests.at(-1)?.body);
 
@@ -402,8 +404,8 @@ describe("chat agent code run leases", () => {
       ),
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
-      // Nothing left waiting for the person: the run that held it lost
-      // the authority it held it on. No card, and the agent hears nothing.
+      // Nothing left waiting for the person: the revoke dropped the change
+      // made under it. No card; the agent hears only that it was revoked.
       waiting: await inboxHeld(person),
       step: await heldStepIn(
         chatObjectOf(chat.stub, chat.chat.id),
@@ -419,7 +421,18 @@ describe("chat agent code run leases", () => {
       sent: { calls: 0, sent: [] },
       waiting: [],
       step: null,
-      notes: [],
+      notes: [
+        JSON.stringify({
+          held: [
+            {
+              id: held?.id,
+              action: "mail.send",
+              error: "permission.revoked",
+              output: null,
+            },
+          ],
+        }),
+      ],
     });
     await vi.waitFor(async () => {
       await expect(

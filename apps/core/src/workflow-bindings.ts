@@ -4,6 +4,7 @@ import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin, roleSchema } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -18,6 +19,7 @@ import type {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { tellKept } from "./access-revocations.ts";
@@ -31,8 +33,9 @@ import {
   teams,
   workflowBindingApprovals,
 } from "./db/core/schema.ts";
+import { isUniqueViolation } from "./db/d1.ts";
 import { modelSettings } from "./models.ts";
-import { stillAdminSql } from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import {
   bindingsOf,
@@ -590,6 +593,62 @@ export const servesBinding = (
   );
 
 /**
+ * The active approval serving `binding`, one of workflow `id`'s, if there
+ * is one (`servesBinding`).
+ */
+export const approvalServing = async (
+  env: Env,
+  id: string,
+  binding: PinnedBinding
+): Promise<WorkflowBindingApproval | undefined> => {
+  const row = await drizzle(env.DB)
+    .select()
+    .from(workflowBindingApprovals)
+    .where(servesBinding(id, binding))
+    .get();
+  return row === undefined ? undefined : approvalOf(row);
+};
+
+/**
+ * The statements revoking `previous`, the active approval `replacement`
+ * replaces, if the binding had one, by `by` while `holds`: audited with
+ * what replaced it. Without one, the update names no row and its event
+ * isn't kept.
+ */
+const previousRevoked = (
+  db: DrizzleD1Database,
+  by: Identity,
+  previous: WorkflowBindingApproval | undefined,
+  replacement: typeof workflowBindingApprovals.$inferSelect,
+  holds: SQL
+) =>
+  [
+    db
+      .update(workflowBindingApprovals)
+      .set({
+        status: "revoked",
+        revokedBy: by.userId,
+        revokedAt: replacement.approvedAt,
+      })
+      .where(
+        and(
+          eq(workflowBindingApprovals.id, previous?.id ?? ""),
+          eq(workflowBindingApprovals.status, "active"),
+          holds
+        )
+      ),
+    outboxedIfChanged(db, {
+      actor: actorOf(by),
+      action: "workflow.binding.revoked",
+      target: { type: "workflow_resource", id: replacement.workflowResourceId },
+      detail: {
+        approval: previous?.id ?? replacement.id,
+        replacedBy: replacement.id,
+      },
+    }),
+  ] as const;
+
+/**
  * Approves `input` for workflow `id`, for `by`, one of the organization's
  * own admins: the alias, its target and the version they reviewed, which
  * must declare the alias as a catalog binding of the target's kind. It
@@ -662,27 +721,13 @@ export const approveWorkflowBinding = async (
       ? undefined
       : await workflowPermission(env, workflow.id, target.permissionId);
   const consentedOn = consentedGrant?.objectId;
+  // The binding's approval until now, if it had one: revoked by its ID in
+  // the same batch, audited as replaced.
+  const previous = await approvalServing(env, workflow.id, declared);
   const db = drizzle(env.DB);
   const landed = sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`;
-  const written = await auditedBatch(env, db, [
-    db
-      .update(workflowBindingApprovals)
-      .set({
-        status: "revoked",
-        revokedBy: by.userId,
-        revokedAt: row.approvedAt,
-      })
-      .where(
-        and(
-          servesBinding(workflow.id, {
-            alias,
-            kind: row.kind,
-            contractId: row.contractId,
-            fingerprint: row.fingerprint,
-          }),
-          holds
-        )
-      ),
+  const replaced = [
+    ...previousRevoked(db, by, previous, row, holds),
     db.insert(workflowBindingApprovals).select(
       sql`SELECT ${row.id}, ${row.workflowResourceId}, ${row.alias}, ${row.kind},
         ${row.contractId}, ${row.fingerprint}, ${row.target}, ${row.reviewedVersion},
@@ -710,23 +755,39 @@ export const approveWorkflowBinding = async (
       },
     }),
     nextGeneration(db, workflow.id, landed),
-    // An event binding may let outsiders send its runs events
-    // (app-provenance.ts `outsideIn`): what every App holding the
-    // workflow's data may hold widens (data-policy.ts). Another kind
-    // names a grant, which widened as it landed, or brings in no source.
-    ...reachWidened(
-      db,
-      actorOf(by),
-      { kind: "workflow", id: workflow.id },
-      declared.kind === "event" ? landed : sql`0`,
-      { approval: row.id }
-    ),
-    // The earlier approval's personal kept events with no use left; last,
-    // so the batch's last results are the events it deleted.
-    ...unusedKeptDeleted(db, connections),
-  ]);
-  // The revocations `reachWidened` kept, fifth in the batch.
-  await tellKept(env, written[4]);
+  ] as const;
+  let written;
+  try {
+    written = await auditedBatch(env, db, [
+      ...replaced,
+      // An event binding may let outsiders send its runs events
+      // (app-provenance.ts `outsideIn`): what every App holding the
+      // workflow's data may hold widens (data-policy.ts). Another kind
+      // names a grant, which widened as it landed, or brings in no source.
+      ...reachWidened(
+        db,
+        actorOf(by),
+        { kind: "workflow", id: workflow.id },
+        declared.kind === "event" ? landed : sql`0`,
+        { approval: row.id }
+      ),
+      // The earlier approval's personal kept events with no use left;
+      // last, so the batch's last results are the events it deleted.
+      ...unusedKeptDeleted(db, connections),
+    ]);
+  } catch (error) {
+    // Another approval of the binding took its place since `previous` was
+    // read: the unique active approval refused this one, and the batch
+    // changed nothing.
+    if (isUniqueViolation(error)) {
+      log.warn("workflow.binding_approve_conflict", errorFields(error));
+      throw workflowResourceErrors.create("workflow.binding_conflict");
+    }
+    throw error;
+  }
+  // The revocations `reachWidened` kept: its first statement, right after
+  // the replacement's.
+  await tellKept(env, written[replaced.length]);
   await deletedPayloadsGone(env, written);
   const stored = await drizzle(env.DB)
     .select()
@@ -734,7 +795,9 @@ export const approveWorkflowBinding = async (
     .where(eq(workflowBindingApprovals.id, row.id))
     .get();
   if (stored === undefined) {
-    // `by` stopped being an admin, or the workflow was deleted, as it ran.
+    // `by` stopped being an admin, or the workflow was deleted, as it ran:
+    // only the second is the workflow's.
+    await requireStillAdmin(env, by);
     throw workflowResourceErrors.create("workflow.resource_unavailable");
   }
   return approvalOf(stored);
@@ -744,7 +807,8 @@ export const approveWorkflowBinding = async (
  * Revokes approval `approval` of workflow `id`, for `by`, one of the
  * organization's own admins: the next start of any version that declares
  * its binding is refused, whichever version is live now or later.
- * Revoking one already revoked changes nothing.
+ * Revoking one already revoked changes nothing; one of another workflow's
+ * is no such approval.
  */
 export const revokeWorkflowBinding = async (
   env: Env,
@@ -778,7 +842,8 @@ export const revokeWorkflowBinding = async (
           eq(workflowBindingApprovals.status, "active"),
           stillAdminSql(env, by)
         )
-      ),
+      )
+      .returning({ id: workflowBindingApprovals.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "workflow.binding.revoked",
@@ -791,21 +856,24 @@ export const revokeWorkflowBinding = async (
     ...unusedKeptDeleted(db, connections),
   ]);
   await deletedPayloadsGone(env, results);
-};
-
-/**
- * The active approval serving `binding`, one of workflow `id`'s, if there
- * is one (`servesBinding`).
- */
-export const approvalServing = async (
-  env: Env,
-  id: string,
-  binding: PinnedBinding
-): Promise<WorkflowBindingApproval | undefined> => {
-  const row = await drizzle(env.DB)
-    .select()
+  const [[changed]] = results;
+  if (changed !== undefined) {
+    return;
+  }
+  // Revoked already, or `by` is no longer an admin: only that refuses.
+  // An ID of no approval of this workflow's is no such approval.
+  await requireStillAdmin(env, by);
+  const found = await db
+    .select({ id: workflowBindingApprovals.id })
     .from(workflowBindingApprovals)
-    .where(servesBinding(id, binding))
+    .where(
+      and(
+        eq(workflowBindingApprovals.id, parsed.data),
+        eq(workflowBindingApprovals.workflowResourceId, workflow.id)
+      )
+    )
     .get();
-  return row === undefined ? undefined : approvalOf(row);
+  if (found === undefined) {
+    throw invalid("approval: There's no such approval.");
+  }
 };

@@ -3610,8 +3610,11 @@ export interface ConnectApi
   dropForEndedRuns: (request: EndedRuns) => Promise<void>;
   /**
    * Drops every held action an App's calls made through resource binding
-   * `bindingId`, once core revoked or replaced it: none of them could run.
-   * Recorded as `connection.action.dropped`, reason `binding.revoked`.
+   * `bindingId`, once core revoked or replaced it, or that any subject's
+   * calls made under connection permission `permissionId`, once core
+   * revoked it: none of them could run. Recorded as
+   * `connection.action.dropped`, reason `binding.revoked` or
+   * `permission.revoked`.
    */
   dropForBinding: (request: BindingDropRequest) => Promise<void>;
   /**
@@ -3926,11 +3929,14 @@ export const connectionErrors = defineErrorFamily({
     "Connectors built in Grasp can't be used in this installation yet. Contact Grasp support.",
 });
 
-/** Which App's held actions of which binding to drop. */
-export const bindingDropRequestSchema = z.strictObject({
-  appId: identifierSchema,
-  bindingId: identifierSchema,
-});
+/**
+ * Which held actions to drop: an App's through one resource binding, or
+ * any subject's made under one connection permission.
+ */
+export const bindingDropRequestSchema = z.union([
+  z.strictObject({ appId: identifierSchema, bindingId: identifierSchema }),
+  z.strictObject({ permissionId: identifierSchema }),
+]);
 export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 
 /** Which removed App's held actions to drop, as expired (app-removal.ts). */

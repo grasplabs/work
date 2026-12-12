@@ -371,6 +371,20 @@ export const requestGranted = async (
 };
 
 /**
+ * Revokes permission `id` behind the API's back, as a revoke whose drop of
+ * the held actions made under it didn't reach connect (best effort,
+ * permissions.ts `dropHeldFor`): only the check on confirming stands
+ * between them and running.
+ */
+export const revokedUntold = async (id: string): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE permissions SET status = 'revoked', revoked_by = 'test', revoked_at = ? WHERE id = ?"
+  )
+    .bind(Date.now(), id)
+    .run();
+};
+
+/**
  * Core's database, with `first` run just before each of the first `times`
  * batches after a statement that `writes` matches was prepared lands:
  * another writer getting there first.
