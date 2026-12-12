@@ -3,7 +3,11 @@ import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
 import { report } from "../src/clock-start.ts";
-import { clockTasks } from "../src/clock.ts";
+import { maintenanceTasks } from "../src/clock.ts";
+import { workflowTasks } from "../src/workflow-clock.ts";
+
+/** All tasks for the test harness, across the independent clocks. */
+export const clockTasks = [...maintenanceTasks, ...workflowTasks];
 
 /**
  * Runs the clock's every-minute tasks once, as its alarm does, on an env

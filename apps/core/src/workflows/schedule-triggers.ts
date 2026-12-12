@@ -468,7 +468,8 @@ export const startDueScheduleTriggers = async (
       triggerId: triggerSchedules.triggerId,
       ownerId: triggerResources.ownerId,
       principal: triggerResources.principalBinding,
-      nextAt: triggerSchedules.nextAt,
+      // The due-time comparison excludes nulls. Keep the column's Date decoder.
+      nextAt: sql`${triggerSchedules.nextAt}`.mapWith(triggerSchedules.nextAt),
       failedStarts: triggerSchedules.failedStarts,
       attempts: triggerSchedules.attempts,
       awaitingStart: sql`${startStatusSql} = 'requested'`.mapWith(Boolean),
@@ -505,11 +506,8 @@ export const startDueScheduleTriggers = async (
     now,
     "schedule_triggers",
     due,
-    (row) => row.nextAt ?? now,
+    (row) => row.nextAt,
     async (counted, { nextAt, cron, timeZone, input, ...schedule }) => {
-      if (nextAt === null) {
-        return false;
-      }
       try {
         if (cron === null || timeZone === null || input === null) {
           throw new Error("Incomplete schedule");

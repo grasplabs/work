@@ -45,7 +45,7 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
-import { workflowClocks, workflowTasks } from "./workflow-clock.ts";
+import { workflowClocks } from "./workflow-clock.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
 import { sweepEventWaits } from "./workflows/event-waits.ts";
@@ -265,9 +265,6 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   cleanup("models.usage", sweepModelUsage),
   cleanup("apps.test_fixtures", sweepTestFixtures),
 ];
-
-/** All tasks for diagnostics and direct runs in tests. */
-export const clockTasks = [...maintenanceTasks, ...workflowTasks];
 
 /** The question embedder warmed (`warmQuestionEmbedder`), a failure logged. */
 const warmed = async (env: Env): Promise<void> => {

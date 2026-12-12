@@ -207,25 +207,16 @@ interface Read {
   read: Delivered;
 }
 
-// What starting connector triggers costs core's D1, out of the queries
-// one invocation may make (`queriesPerInvocationMax`, 1,000, Cloudflare's
-// documented limit). In its own alarm the minute's delivery has three
-// tenths, 300, for trigger starts, beside
-// routing's tenth (event-waits.ts `deliveryQueries`). Measured through the
-// real path with a counting D1 (connector-event-waits.test.ts, "a
-// minute's delivery"): a new start makes 16 queries and starts one audit
-// drain (up to 3 more, `drainQueries`), so the share starts about 15 runs
-// a minute; one held back at its trigger's hourly limit makes 2 and
-// starts none; one refused for good makes 9 and starts two. Finding every
-// event's triggers is one query for the whole minute (`connectorTakers`),
-// and a stamped event's stamp read 3 (`stampQueries`). Each turn is
-// charged what it made and the drains it started, at their most, and none
-// starts once the share is spent: at most 299 and one turn's most.
-// A stamped start refused as stale can make about 20 fixed queries
-// and start three drains. Allow a full triggerStartQueries for the last
-// turn, including 64 bindings, fixed work and drains. With four queries
-// for listeners and event use and routing's 190, the alarm needs at most
-// 4 + 299 + 320 + 190 = 813. Earlier turns already paid for their bindings.
+// Trigger starts get 300 of the alarm's 1,000 D1 queries. The cost of
+// each turn depends on its bindings and outcome. The "a minute's delivery"
+// tests in connector-event-waits.test.ts measure those paths through D1.
+// countedWork reserves a full drain for each potential audit outbox write,
+// even when a conditional insert stores nothing.
+//
+// A turn can start with 299 queries already spent. Allow the last turn
+// all of triggerStartQueries, including 64 bindings, fixed work and drains.
+// With four queries for listeners and event use and 190 for routing,
+// the alarm needs at most 4 + 299 + 320 + 190 = 813.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
@@ -270,9 +261,8 @@ const turnAt = async (
  * in the order connect hands them (oldest due first), one trigger's turn
  * at a time, while the minute's share lasts (`startQueries`): each turn
  * is charged the D1 queries it made, counted on a copy of `env` whose `DB`
- * counts them, and at their most (`drainQueries`) the audit drains its
- * writes started, one for each statement or batch storing an event in the
- * outbox (`isOutboxWrite`). Once the share is spent, no other turn starts:
+ * counts them, plus a reserve for possible audit drains (`countedWork`).
+ * Once the share is spent, no other turn starts:
  * the event it stopped in, and every event after it, is left as connect
  * handed it (`left`), not acknowledged, neither routed nor settled, so
  * connect hands it again the next minute, counting no attempt; the

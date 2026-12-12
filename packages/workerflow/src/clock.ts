@@ -269,7 +269,10 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     }
   }
 
-  /** What the clock records of each task, for diagnostics and tests. */
+  /**
+   * Local diagnostics read synchronously. A clock that also reports on
+   * other objects can await their records. RPC callers await either.
+   */
   tasks(): ClockTaskState[] | Promise<ClockTaskState[]> {
     this.#forgetUnknown();
     return [...this.#states().values()];

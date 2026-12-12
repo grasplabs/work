@@ -3,7 +3,6 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import { brainWorkOverview } from "../src/brain-next.ts";
-import { clockTasks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { warmQuestionEmbedder } from "../src/embedder.ts";
 import {
@@ -11,6 +10,7 @@ import {
   brainWorkTasks,
   ownStoresMade,
 } from "./brain-held.ts";
+import { clockTasks } from "./maintenance.ts";
 
 // The Brain's work, run by the test that needs it done: in core's tests
 // nothing works the Brain's data by itself (brain-held.ts), so a test that
