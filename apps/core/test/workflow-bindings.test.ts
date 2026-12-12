@@ -72,6 +72,7 @@ import { allEvents } from "./audit-events.ts";
 import { countingRequests } from "./database-requests.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
+import { tellingOf } from "./page-revocation.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
@@ -316,6 +317,16 @@ const receiptRow = async (id: string) =>
       bindings_hash: string;
       details_removed_at: number | null;
     }>();
+
+/** The status of approval `id`, as stored. */
+const approvalStatus = async (id: string) => {
+  const row = await env.DB.prepare(
+    "SELECT status FROM workflow_binding_approvals WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ status: string }>();
+  return row?.status;
+};
 
 /** What `ada` may hand a permission request: her App and resource roles. */
 const rolesOf = (by: Person) => ({
@@ -905,6 +916,184 @@ describe("approving a workflow's binding", () => {
       approved: "ok",
       startsNow: "ok",
       afterDrift: "workflow.binding_unapproved",
+    });
+  });
+
+  it("replaces the binding's approval when approved again, audited with the approval it revoked and what replaced it", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = await modelContract(admin);
+    const workflow = await workflowOf(ada, key);
+    const approve = async () =>
+      await approveWorkflowBinding(env, admin, workflow.id, {
+        alias: "ai",
+        target: { kind: "model", model: allowedModel },
+        reviewed: { version: 1 },
+      });
+    const first = await approve();
+    const second = await approve();
+    const events = await allEvents();
+    const audited = events
+      .filter(
+        ({ action, target }) =>
+          action.startsWith("workflow.binding.") && target?.id === workflow.id
+      )
+      .map(({ action, detail }) => ({
+        action,
+        approval: detail.approval,
+        replacedBy: detail.replacedBy ?? null,
+      }));
+
+    expect({
+      audited,
+      statuses: [
+        await approvalStatus(first.id),
+        await approvalStatus(second.id),
+      ],
+    }).toStrictEqual({
+      audited: [
+        {
+          action: "workflow.binding.approved",
+          approval: first.id,
+          replacedBy: null,
+        },
+        {
+          action: "workflow.binding.revoked",
+          approval: first.id,
+          replacedBy: second.id,
+        },
+        {
+          action: "workflow.binding.approved",
+          approval: second.id,
+          replacedBy: null,
+        },
+      ],
+      statuses: ["revoked", "active"],
+    });
+  });
+
+  it("tells the hosts of the Apps holding the workflow of an event binding approved again", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const events = await eventContract(admin);
+    const workflow = await createWorkflowResource(
+      env,
+      ada,
+      `listen-${unique()}`
+    );
+    await publishDefinition(env, ada, workflow.id, definitionOf({ events }));
+    // The App starts the workflow: outsiders' events reach what it holds.
+    const starter = await appOf(ada);
+    await granted(ada, admin, {
+      subject: { type: "app", appId: appIdSchema.parse(starter) },
+      object: { type: "workflow", workflowId: workflow.id },
+      actions: ["start"],
+      binding: "LISTEN",
+    });
+    const approve = async (on: Env) =>
+      await approveWorkflowBinding(on, admin, workflow.id, {
+        alias: "jobEvents",
+        target: { kind: "event" },
+        reviewed: { version: 1 },
+      });
+    await approve(env);
+    const telling = tellingOf(env.APPS);
+    await approve({ ...env, APPS: telling.namespace });
+    expect([...telling.told]).toContain(starter);
+  });
+
+  it("keeps one active approval when two approvals of the binding race, refusing the one that lost", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = await modelContract(admin);
+    const workflow = await workflowOf(ada, key);
+    const approval = {
+      alias: "ai",
+      target: { kind: "model", model: allowedModel },
+      reviewed: { version: 1 },
+    };
+    await approveWorkflowBinding(env, admin, workflow.id, approval);
+    // Both read the same active approval; the other lands first.
+    const raced = racingDb(async () => {
+      await approveWorkflowBinding(env, admin, workflow.id, approval);
+    }, /^update "workflow_binding_approvals"/u);
+    const lost = await outcome(
+      approveWorkflowBinding(
+        { ...env, DB: raced },
+        admin,
+        workflow.id,
+        approval
+      )
+    );
+    const active = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM workflow_binding_approvals WHERE workflow_resource_id = ? AND status = 'active'"
+    )
+      .bind(workflow.id)
+      .first<{ count: number }>();
+
+    expect({ lost, active: active?.count }).toStrictEqual({
+      lost: "workflow.binding_conflict",
+      active: 1,
+    });
+  });
+
+  it("refuses an admin demoted since their session was read, to approve or revoke, and the approval stays", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = await modelContract(admin);
+    const workflow = await workflowOf(ada, key);
+    const approval = {
+      alias: "ai",
+      target: { kind: "model", model: allowedModel },
+      reviewed: { version: 1 },
+    };
+    const approved = await approveWorkflowBinding(
+      env,
+      admin,
+      workflow.id,
+      approval
+    );
+    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+      .bind(admin.userId)
+      .run();
+
+    expect({
+      revoke: await outcome(
+        revokeWorkflowBinding(env, admin, workflow.id, approved.id)
+      ),
+      approve: await outcome(
+        approveWorkflowBinding(env, admin, workflow.id, approval)
+      ),
+      status: await approvalStatus(approved.id),
+    }).toStrictEqual({
+      revoke: "role.forbidden",
+      approve: "role.forbidden",
+      status: "active",
+    });
+  });
+
+  it("revokes an approval only through its own workflow", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = await modelContract(admin);
+    const [workflow, other] = [
+      await workflowOf(ada, key),
+      await workflowOf(ada, key),
+    ];
+    const approved = await approveWorkflowBinding(env, admin, other.id, {
+      alias: "ai",
+      target: { kind: "model", model: allowedModel },
+      reviewed: { version: 1 },
+    });
+
+    expect({
+      elsewhere: await outcome(
+        revokeWorkflowBinding(env, admin, workflow.id, approved.id)
+      ),
+      status: await approvalStatus(approved.id),
+    }).toStrictEqual({
+      elsewhere: "workflow.binding_invalid",
+      status: "active",
     });
   });
 });

@@ -1817,6 +1817,45 @@ describe("a side effect from chat", () => {
     });
   });
 
+  it("made under a connection permission core revoked are dropped, recorded, and those made under another wait on", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const revoked = `permission-${crypto.randomUUID()}`;
+    const inApp = {
+      ...appFor(anna.userId, "app-crm"),
+      mode: "interactive" as const,
+    };
+    await callAs(inApp, mail(connectionId), {
+      origin: { ...appOrigin, permissionId: revoked },
+    });
+    await callAs(inApp, mail(connectionId, "cleo@acme.test"), {
+      origin: appOrigin,
+    });
+    await exports.default.dropForBinding({ permissionId: revoked });
+    const waiting = await waitingFor(anna);
+    const events = await eventsFor(connectionId);
+
+    expect({
+      waiting: waiting.map(({ permissionId }) => permissionId),
+      dropped: events.filter(
+        ({ action, outcome: why }) =>
+          action === "connection.action.dropped" && why === "permission.revoked"
+      ).length,
+      refusesBoth: await exports.default
+        .dropForBinding({
+          permissionId: revoked,
+          appId: "app-crm",
+          bindingId: "binding-mail",
+        })
+        .then(() => "ok")
+        .catch((error: unknown) => connectErrors.codeOf(error)),
+    }).toStrictEqual({
+      waiting: [appOrigin.permissionId],
+      dropped: 1,
+      refusesBoth: "connect.invalid",
+    });
+  });
+
   it("keeps the inputs of calls an ended run didn't make, whatever their key, and drops its own", async () => {
     const anna = someone();
     const run = `run-${crypto.randomUUID()}`;

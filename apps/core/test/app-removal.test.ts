@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { functionRoles } from "../src/app-access.ts";
 import { addIntegration } from "../src/app-integrations.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { updateApp } from "../src/app-settings.ts";
@@ -336,6 +337,10 @@ describe("removing an App", slow, () => {
         .filter(({ action }) => action === "app.removed")
         .map(({ target }) => target?.id),
       get: await outcome(owner.api.apps.get(app)),
+      // What a call of any of its functions reads its caller's roles by.
+      functions: await outcome(
+        functionRoles(env, acting(owner, "builder"), appIdSchema.parse(app))
+      ),
       listed: listed.some(({ id }) => id === app),
       restore: await outcome(owner.api.apps.restore(app)),
       again: await outcome(owner.api.apps.remove(app)),
@@ -365,6 +370,7 @@ describe("removing an App", slow, () => {
     }).toStrictEqual({
       removed: [app],
       get: "app.not_found",
+      functions: "app.not_found",
       listed: false,
       restore: "app.not_found",
       again: "app.not_found",

@@ -32,7 +32,7 @@ import {
   toolCallIds,
   withRevocationReads,
 } from "./agent-code-runs.ts";
-import { requestGranted } from "./apps.ts";
+import { requestGranted, revokedUntold } from "./apps.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -340,7 +340,7 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
-  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn stopped as revoked, as any whose permission went", async () => {
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change dropped, nothing waits behind it, and the turn stopped as revoked, as any whose permission went", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await appConnection([], mailWithSearch, {
@@ -383,7 +383,8 @@ describe("chat agent code run leases", () => {
       return { stopped: why?.code ?? null, cutOff };
     });
     const requests = chat.provider.requests.length;
-    // Asked again, the model reads the step's revoked result, and no note.
+    // Asked again, the model reads only the step's revoked result, never
+    // a note of the change the revoke dropped.
     await chat.ask("Did it go?");
     const next = JSON.stringify(chat.provider.requests.at(-1)?.body);
 
@@ -402,8 +403,8 @@ describe("chat agent code run leases", () => {
       ),
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
-      // Nothing left waiting for the person: the run that held it lost
-      // the authority it held it on. No card, and the agent hears nothing.
+      // Nothing left waiting for the person: the revoke dropped the change
+      // made under it. No card, and the agent hears nothing of it.
       waiting: await inboxHeld(person),
       step: await heldStepIn(
         chatObjectOf(chat.stub, chat.chat.id),
@@ -468,17 +469,21 @@ describe("chat agent code run leases", () => {
         },
         { timeout: 20_000, interval: 50 }
       );
-      await admin.api.permissions.revoke(permission);
+      await revokedUntold(permission);
       await mail.release();
       stopped = await asked;
     } finally {
       await restore();
     }
+    // Still waiting in connect while it couldn't be reached; the Inbox
+    // check then declines it before listing.
+    const beforeInbox = await heldFor(person, "grasp");
     const waiting = await inboxHeld(person);
     const held = await heldFor(person, "grasp");
 
     expect({
       stopped,
+      beforeInbox: beforeInbox.length,
       held: held.length,
       requests: chat.provider.requests.length,
       statuses: await codeStatuses(chat.stub, chat.chat.id),
@@ -487,6 +492,7 @@ describe("chat agent code run leases", () => {
       notes: decidedNotes(chat.provider),
     }).toStrictEqual({
       stopped: "agent.history_revoked",
+      beforeInbox: 1,
       held: 0,
       requests: 1,
       statuses: ["revoked"],

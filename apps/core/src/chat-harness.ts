@@ -62,7 +62,11 @@ import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
 import { turnCheck } from "./agent-builds.ts";
-import { declineInConnect, markIfNotEveryones } from "./agent-connections.ts";
+import {
+  declineInConnect,
+  heldCallOf,
+  markIfNotEveryones,
+} from "./agent-connections.ts";
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { lastWordsOf, rememberTool } from "./agent-remember.ts";
@@ -3658,13 +3662,18 @@ export class ChatHarness {
   /**
    * Declines the write the chat waits on (`held`) with its holder, as its
    * person stopped, or a permission it rests on was revoked: the agent is
-   * told nothing of a write declined so. Decided there already, or being
-   * sent: the chat reacts to what became of it (`#react`). Throws
+   * told nothing of a write declined so, or already dropped unsent or
+   * expired there. Decided by its person already, or being sent: the chat
+   * reacts to what became of it (`#react`). Throws
    * `agent.held_not_cancelled` while its holder can't be reached: the chat
    * waits on it as before.
    */
   async #decline(held: PendingWriteRow): Promise<void> {
-    if (!(await this.#declined(held))) {
+    const request = await this.#requestNow();
+    if (
+      !(await this.#declined(held, request)) &&
+      !(await this.#droppedUnsent(held, request))
+    ) {
       await this.#react(held.id);
       return;
     }
@@ -3672,12 +3681,40 @@ export class ChatHarness {
   }
 
   /**
+   * Whether write `held` already ended in connect without going out or
+   * being decided by its person (expired, or dropped unsent as its
+   * permission or connection went): nothing for the agent to hear when a
+   * turn ends or is revoked (`#decline`).
+   */
+  async #droppedUnsent(
+    held: PendingWriteRow,
+    request: TurnRequest | undefined
+  ): Promise<boolean> {
+    if (request === undefined) {
+      return false;
+    }
+    try {
+      const call = await heldCallOf(this.#env, request.scope, held.id);
+      return (
+        call.state === "expired" ||
+        (call.state === "failed" &&
+          call.reason !== undefined &&
+          call.reason !== "connect.action_failed")
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Whether this declined write `held` with its holder, false once it no
    * longer waited there (agent-connections.ts `declineInConnect`). Throws
    * `agent.held_not_cancelled` while its holder can't be reached.
    */
-  async #declined(held: PendingWriteRow): Promise<boolean> {
-    const request = await this.#requestNow();
+  async #declined(
+    held: PendingWriteRow,
+    request: TurnRequest | undefined
+  ): Promise<boolean> {
     try {
       return (
         request !== undefined &&

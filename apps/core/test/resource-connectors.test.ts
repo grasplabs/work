@@ -2,7 +2,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
@@ -11,6 +11,7 @@ import { appResourceBindings } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { commitApp } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -272,6 +273,40 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       sent: await sentCount("Late"),
     }).toStrictEqual({
       waiting: 0,
+      sent: 0,
+    });
+  });
+
+  it("drop a held side effect when its connection permission is revoked, recorded as such", async () => {
+    const mailer = await mailerApp();
+    await call(
+      mailer,
+      "mail.draft",
+      { to: "ada@acme.test", subject: "Ungranted" },
+      "ungranted-1"
+    );
+    const held = await heldDraft(mailer);
+    await mailer.admin.api.permissions.revoke(mailer.permission);
+    const waiting = await inboxHeld(mailer.builder);
+    const dropped = await vi.waitFor(async () => {
+      const events = await allEvents();
+      const found = events.find(
+        ({ action, detail }) =>
+          action === "connection.action.dropped" &&
+          detail.pendingActionId === held.id
+      );
+      if (found === undefined) {
+        throw new Error("Its drop isn't in the audit log yet");
+      }
+      return found;
+    }, 10_000);
+    expect({
+      waiting: waiting.length,
+      reason: dropped.detail.reason,
+      sent: await sentCount("Ungranted"),
+    }).toStrictEqual({
+      waiting: 0,
+      reason: "permission.revoked",
       sent: 0,
     });
   });

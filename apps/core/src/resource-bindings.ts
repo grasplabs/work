@@ -42,7 +42,11 @@ import { inList } from "./db/d1.ts";
 import type { BoundResource, ResourceBindings } from "./function-host.ts";
 import { bindingKey, bindingSpendOf } from "./model-spend.ts";
 import { modelSettings, usableAnswerTokens } from "./models.ts";
-import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
+import {
+  dropHeldFor,
+  requireStillAdmin,
+  stillAdminSql,
+} from "./permissions.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import type {
   BindingCaller,
@@ -154,27 +158,6 @@ const boundBy = async (
 };
 
 type Row = typeof appResourceBindings.$inferSelect;
-
-/**
- * Drops the held actions App `app` made through binding `bindingId`, now
- * revoked or replaced: none of them could be confirmed anyway
- * (`requireHeldBinding`), so the person isn't asked about them. Best
- * effort: the check on confirming is what holds.
- */
-const dropHeldFor = async (
-  env: Env,
-  app: string,
-  bindingId: string
-): Promise<void> => {
-  try {
-    await env.CONNECT.dropForBinding({ appId: app, bindingId });
-  } catch (error) {
-    log.warn("resource_binding.drop_failed", {
-      binding: bindingId,
-      ...errorFields(error),
-    });
-  }
-};
 
 /** `text` as JSON; undefined when it isn't. */
 const jsonOrUndefined = (text: string): unknown => {
@@ -411,7 +394,7 @@ export const approveResourceBinding = async (
     throw appErrors.create("app.conflict");
   }
   if (previous !== undefined) {
-    await dropHeldFor(env, found.id, previous.id);
+    await dropHeldFor(env, { appId: found.id, bindingId: previous.id });
   }
   return toBinding(written);
 };
@@ -470,7 +453,7 @@ export const revokeResourceBinding = async (
       .get();
     return toBinding(now ?? found);
   }
-  await dropHeldFor(env, row.appId, row.id);
+  await dropHeldFor(env, { appId: row.appId, bindingId: row.id });
   return toBinding(row);
 };
 

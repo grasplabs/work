@@ -574,7 +574,10 @@ export interface FunctionRoles {
   teams: string[];
 }
 
-/** What of App `app` its functions' roles are decided by. */
+/**
+ * What of App `app` its functions' roles are decided by: none of a
+ * removed one, gone for everyone.
+ */
 const functionAppRead = (db: DrizzleD1Database, app: AppId) =>
   db
     .select({
@@ -584,7 +587,7 @@ const functionAppRead = (db: DrizzleD1Database, app: AppId) =>
       archivedAt: apps.archivedAt,
     })
     .from(apps)
-    .where(eq(apps.id, app));
+    .where(and(eq(apps.id, app), isNull(apps.removedAt)));
 
 /**
  * Everything `functionRoles` decides from, for `userId` in `app`, as

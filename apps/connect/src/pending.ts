@@ -1524,8 +1524,10 @@ export const dropForEndedRuns = async (
 
 /**
  * Drops every held action App `appId` made through resource binding
- * `bindingId`, which core revoked or replaced: recorded, by core itself,
- * with reason `binding.revoked`.
+ * `bindingId`, which core revoked or replaced, or that any subject made
+ * under connection permission `permissionId`, which core revoked:
+ * recorded, by core itself, with reason `binding.revoked` or
+ * `permission.revoked`.
  */
 export const dropForBinding = async (
   env: Env,
@@ -1535,10 +1537,19 @@ export const dropForBinding = async (
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  const { appId, bindingId } = parsed.data;
+  const dropped = parsed.data;
+  if ("permissionId" in dropped) {
+    await dropPendingActions(
+      env,
+      sql`${pendingActions.permissionId} = ${dropped.permissionId}`,
+      "permission.revoked",
+      null
+    );
+    return;
+  }
   await dropPendingActions(
     env,
-    sql`${pendingActions.subjectType} = 'app' AND ${pendingActions.subjectId} = ${appId} AND json_extract(${pendingActions.binding}, '$.id') = ${bindingId}`,
+    sql`${pendingActions.subjectType} = 'app' AND ${pendingActions.subjectId} = ${dropped.appId} AND json_extract(${pendingActions.binding}, '$.id') = ${dropped.bindingId}`,
     "binding.revoked",
     null
   );

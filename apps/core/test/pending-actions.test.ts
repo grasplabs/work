@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { bindingsFor } from "../src/bindings.ts";
 import { ConnectionBinding } from "../src/connection-binding.ts";
 import { chatOf, codeStep, says, waitingOne } from "./agent-chat.ts";
-import { requestGranted } from "./apps.ts";
+import { requestGranted, revokedUntold } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -237,11 +237,32 @@ describe("a side effect an agent asks for in chat", () => {
     });
   });
 
-  it("isn't sent once the agent's permission is revoked, which is recorded under the person", async () => {
+  it("is dropped once an admin revokes the agent's permission, never sent, and recorded as dropped for it", async () => {
     const { owner, admin, mail, hold, permissionId } = await setUp();
     await hold();
     const held = await heldFor(owner);
     await admin.api.permissions.revoke(permissionId);
+    const events = await eventsOf(held.id, 2);
+    expect({
+      waiting: await inboxHeld(owner),
+      confirmed: await confirm(owner, held),
+      sent: await mail.did(),
+      dropped: events
+        .filter(({ action }) => action === "connection.action.dropped")
+        .map(({ detail }) => detail.reason),
+    }).toStrictEqual({
+      waiting: [],
+      confirmed: "connect.pending_not_found",
+      sent: { calls: 0, sent: [] },
+      dropped: ["permission.revoked"],
+    });
+  });
+
+  it("isn't sent once the agent's permission is revoked, which is recorded under the person", async () => {
+    const { owner, mail, hold, permissionId } = await setUp();
+    await hold();
+    const held = await heldFor(owner);
+    await revokedUntold(permissionId);
     const revoked = await confirm(owner, held);
     const stillWaiting = await inboxHeld(owner);
     expect({
