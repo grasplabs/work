@@ -1,7 +1,9 @@
+import { isNeverCall, passesAccess } from "@grasp-os/runtime/connector";
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { nativeConnector } from "../src/bundled-connectors.ts";
 import { connectAccount, outcome, ownAccount, someone } from "./connect.ts";
 import {
   contractText,
@@ -474,6 +476,51 @@ describe("the Microsoft 365 connector's list writes", () => {
       Title: "Fabrikam Metals",
       Approved: false,
       CreditLimit: 2500,
+    });
+  });
+
+  it("add an item whose columns are named for a dispatch or who may see it, as any columns, and so a table's row", async () => {
+    const connection = await connected();
+    const named = [
+      { column: "Title", value: "Contoso Freight" },
+      { column: "Action", value: "share" },
+      { column: "Method", value: "DELETE" },
+      { column: "Visibility", value: "Public" },
+    ];
+    await listCall(
+      connection,
+      "sites.lists.items.create",
+      { fields: named },
+      "run-1:named"
+    );
+    // A row of a table names its columns as the list does: by value, as
+    // its tool declares, never as a key of its own.
+    const rowsCreate =
+      nativeConnector("microsoft-365")?.manifest.actions[
+        "drives.items.workbook.tables.rows.create"
+      ];
+    const row = {
+      reads: false,
+      heldToReads: false,
+      inputSchema: rowsCreate?.contract.input ?? null,
+    };
+    const rowInput = { drive: "d1", workbook: "w1", table: "T", values: named };
+
+    expect({
+      item: graph.supplierOf("2"),
+      rowDeclared: rowsCreate === undefined ? "missing" : "declared",
+      rowRefused: isNeverCall(row, rowInput),
+      rowHeld: passesAccess(row, rowInput),
+    }).toStrictEqual({
+      item: {
+        Title: "Contoso Freight",
+        Action: "share",
+        Method: "DELETE",
+        Visibility: "Public",
+      },
+      rowDeclared: "declared",
+      rowRefused: false,
+      rowHeld: false,
     });
   });
 

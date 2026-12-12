@@ -19460,6 +19460,10 @@ msgid "This action changed since you saw it, so nothing was done. Look at it aga
 msgstr "Cette action a changé depuis que vous l’avez vue, rien n’a donc été fait. Revoyez-la."
 
 #: src/error-words.ts
+msgid "This action changes who can see or reach something, and nobody was there to confirm it, so it wasn't done. Do it from a chat or an App, where you can confirm it, or leave out what it sets about access."
+msgstr "Cette action modifie qui peut voir ou atteindre quelque chose, et personne n’était là pour la confirmer, elle n’a donc pas été effectuée. Lancez-la depuis un chat ou une app, où vous pouvez la confirmer, ou retirez ce qu’elle définit concernant l’accès."
+
+#: src/error-words.ts
 msgid "This action didn't work."
 msgstr "Cette action n’a pas fonctionné."
 

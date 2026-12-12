@@ -3,12 +3,14 @@ import {
   confirmedMetaKey,
   effectKeyMetaKey,
   findMetaKey,
+  isNeverCall,
   isNeverTool,
   maxRetryAfterSeconds,
+  passesAccess,
   stampMetaKey,
   webAddressesIn,
 } from "@grasp-os/runtime/connector";
-import type { RecoveryMode } from "@grasp-os/runtime/connector";
+import type { CalledTool, RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
 import type {
@@ -325,6 +327,8 @@ const actionFor = async (
   ran: BuildRan
 ): Promise<{
   tool: McpTool;
+  /** What its calls are read against for what Grasp never does. */
+  checked: CalledTool;
   recovery: RecoveryMode;
   /** The native connector build that serves it (`Connector.release`). */
   release: string | null;
@@ -356,6 +360,13 @@ const actionFor = async (
         chosen,
         onlyReads(toolClassOf(native.declared))
       ),
+      // Its egress holds a declared read to GET and HEAD whatever it is
+      // chosen as: a dispatch's word in it can't act.
+      checked: {
+        reads: native.declared.readOnly,
+        heldToReads: native.declared.readOnly,
+        inputSchema: native.declared.contract.input,
+      },
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       rights: {
@@ -376,7 +387,7 @@ const actionFor = async (
   }
   if (connection.serverKind === "connector") {
     // A tool its server lists now, taken to be what the rules make of it.
-    const { tool, choice, open } = await connectorAction(
+    const { tool, inputSchema, choice, open } = await connectorAction(
       env,
       connection,
       action,
@@ -386,6 +397,9 @@ const actionFor = async (
     // A remote server's call of unknown outcome is never recovered.
     return {
       tool: asChosen(tool, choice),
+      // Read as the tool is, not as chosen: a read an admin has confirmed
+      // is held, its filters (`visibility: "public"`) not refused.
+      checked: { reads: tool.readOnly, heldToReads: false, inputSchema },
       recovery: "none",
       release: null,
       takesFiles: false,
@@ -411,6 +425,7 @@ const actionFor = async (
   // can't know what its tools do with a key, or whether a lookup is true.
   return {
     tool,
+    checked: { reads: rule.read, heldToReads: false, inputSchema: {} },
     recovery: "none",
     release: null,
     takesFiles: false,
@@ -460,6 +475,39 @@ const mustHold = (
   { authority }: CapabilityClaims,
   held: HeldAction | undefined
 ): boolean => held === undefined && authority.mode === "interactive";
+
+/**
+ * Reads what the call passes, before it is held or anything goes out.
+ * Refuses a dispatch's never-act (`isNeverCall`: `action: "share"`),
+ * whoever calls, as `connect.never`. Says whether it is a write that
+ * passes who may reach something (`passesAccess`: `private: true`), which
+ * waits for its person whatever was chosen for its tool, and refuses one
+ * where no person attends (a workflow's run, or an agent's turn nobody
+ * asked for) as `connect.confirmation_required`. A held action its person
+ * just confirmed (`held`) passes. Says too whether a person confirms it
+ * before it runs, were it a side effect (`confirms`).
+ *
+ * The refusal is gated on the mode alone, and the caller holds on
+ * `holdsAccess` itself, not only through `mustHold`: an interactive call
+ * that passes access is always held, so a change to which side effects
+ * `mustHold` holds can never turn this hold into a refusal, or into a
+ * write run unseen.
+ */
+const requirePassable = (
+  claims: CapabilityClaims,
+  held: HeldAction | undefined,
+  checked: CalledTool,
+  input: Input
+): { holdsAccess: boolean; confirms: boolean } => {
+  if (isNeverCall(checked, input)) {
+    throw connectErrors.create("connect.never");
+  }
+  const holdsAccess = held === undefined && passesAccess(checked, input);
+  if (holdsAccess && claims.authority.mode !== "interactive") {
+    throw connectErrors.create("connect.confirmation_required");
+  }
+  return { holdsAccess, confirms: holdsAccess || mustHold(claims, held) };
+};
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -1225,8 +1273,22 @@ const carryOutCall = async (
   } finally {
     tellBuild(progress, ran, recovering);
   }
-  const { tool, recovery, release, takesFiles, rights, open, openLookup } =
-    found;
+  const {
+    tool,
+    checked,
+    recovery,
+    release,
+    takesFiles,
+    rights,
+    open,
+    openLookup,
+  } = found;
+  const { holdsAccess, confirms } = requirePassable(
+    claims,
+    held,
+    checked,
+    input
+  );
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
@@ -1250,10 +1312,10 @@ const carryOutCall = async (
     requireRecoverable(recovering, {
       recovery: sideEffect ? recovery : "none",
       release,
-      mustConfirm: mustHold(claims, held),
+      mustConfirm: confirms,
     });
   }
-  if (sideEffect && mustHold(claims, held)) {
+  if (holdsAccess || (sideEffect && confirms)) {
     // A call no person is there for (`unattended`) brings its own key,
     // never one connect makes: without one its side effect is refused,
     // not held.

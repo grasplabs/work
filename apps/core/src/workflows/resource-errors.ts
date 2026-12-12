@@ -232,6 +232,11 @@ const permanentCodes: ReadonlySet<string> = new Set([
   "permission.idempotency_conflict",
   "permission.declined",
   "connect.declined",
+  // Refused for what the call does, the same however often it is tried:
+  // what Grasp never does, and a change of who can reach something that
+  // no person attends to confirm.
+  "connect.never",
+  "connect.confirmation_required",
   "permission.limit_reached",
   "workflow.model_call_limit",
   "workflow.too_many_steps",
