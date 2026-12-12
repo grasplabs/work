@@ -842,7 +842,7 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("drops nothing of a picked site whose read a sign-in again took the lease from before the app answered it gone, and drops it once, with one event, at the next read, which holds its lease", async () => {
+  it("drops nothing of a picked site whose read a sign-in again took the lease from, or whose connection lost its sign-in, before the app answered it gone, and drops it once, with one event, at the next read, which holds its lease on an active connection", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const shared = await connected("shared");
     await pickSites(shared, ["s1"]);
@@ -890,11 +890,40 @@ describe("the Brain's sources", () => {
       beforeSiteItems = undefined;
     }
     const outlived = await state();
+    // The connection loses its sign-in while the next read is under way,
+    // as connect marks it when the app refuses its grant (tokens.ts).
+    beforeSiteItems = async () => {
+      await env.DB.prepare(
+        "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+      )
+        .bind(shared)
+        .run();
+    };
+    try {
+      await syncBrain([shared]);
+    } finally {
+      beforeSiteItems = undefined;
+    }
+    const signedOut = await state();
+    // Signed in again, once the lease that read held ran out.
+    await env.DB.prepare(
+      "UPDATE connections SET status = 'active' WHERE id = ?"
+    )
+      .bind(shared)
+      .run();
+    vi.setSystemTime(Date.now() + 3 * 60_000);
     await syncBrain([shared]);
-    expect({ again, before, outlived, held: await state() }).toStrictEqual({
+    expect({
+      again,
+      before,
+      outlived,
+      signedOut,
+      held: await state(),
+    }).toStrictEqual({
       again: shared,
       before: { picks: ["s1"], version: before.version, gone: [] },
       outlived: { picks: ["s1"], version: before.version, gone: [] },
+      signedOut: { picks: ["s1"], version: before.version, gone: [] },
       held: {
         picks: [],
         version: Number(before.version ?? 0) + 1,

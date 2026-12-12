@@ -2509,9 +2509,11 @@ const nextQuietPoll = async (
  * brought, as for an un-pick (its brain-sync.ts `hideUnpickedPlaces`).
  * Nothing else is taken for gone: a failed or refused read, a rate limit
  * or an outage fails the read as any (`failSyncRead`), and drops nothing.
- * Only while the read still holds its lease (`leased`), as every
- * statement of the batch says: a read that outlived it, one a reconnect
- * took the lease from (`signedInSources`), drops nothing.
+ * Only while the read still holds its lease (`leased`) and its
+ * connection is still active, as every statement of the batch says: a
+ * read that outlived its lease, one a reconnect took the lease from
+ * (`signedInSources`), or one whose connection lost its sign-in or is
+ * being removed meanwhile, drops nothing.
  * Whether it was such a read.
  */
 const dropGonePick = async (
@@ -2533,6 +2535,7 @@ const dropGonePick = async (
   const holds = exists(
     db.select({ id: eventSources.id }).from(eventSources).where(leased)
   );
+  const active = sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${source.connectionId} AND ${connections.status} = 'active' AND NOT ${connectionOwnerErased()})`;
   const picked = sql`EXISTS (SELECT 1 FROM ${syncPicks} WHERE ${syncPicks.connectionId} = ${source.connectionId} AND ${syncPicks.feed} = ${sync.name} AND ${syncPicks.place} = ${source.resource})`;
   const { recorded } = await recordEventWith(
     env,
@@ -2542,7 +2545,9 @@ const dropGonePick = async (
         .set({
           syncPicksVersion: sql`coalesce(${connections.syncPicksVersion}, 0) + 1`,
         })
-        .where(and(eq(connections.id, source.connectionId), picked, holds)),
+        .where(
+          and(eq(connections.id, source.connectionId), picked, holds, active)
+        ),
       db
         .delete(syncPicks)
         .where(
@@ -2550,7 +2555,8 @@ const dropGonePick = async (
             eq(syncPicks.connectionId, source.connectionId),
             eq(syncPicks.feed, sync.name),
             eq(syncPicks.place, source.resource),
-            holds
+            holds,
+            active
           )
         ),
     ],
@@ -2560,7 +2566,11 @@ const dropGonePick = async (
       target: { type: "connection", id: source.connectionId },
       detail: { feed: sync.name, place: source.resource },
     },
-    { from: oneRow, where: and(picked, holds) ?? sql`0`, read: "before" }
+    {
+      from: oneRow,
+      where: and(picked, holds, active) ?? sql`0`,
+      read: "before",
+    }
   );
   if (recorded) {
     log.warn("events.sync_place_gone", { type: source.type });
