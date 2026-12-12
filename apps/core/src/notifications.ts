@@ -220,39 +220,52 @@ export const eventsStopNoticed = (
 export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
 
 /**
- * The statement that tells `personId` connect began leaving out records
+ * The batch statements that tell `personId` connect began leaving out records
  * of a source their triggers listen to, once (by its ID) for as long as
  * its row is kept, only while they are a member of the organization, and
  * only while they have no unread notice of it: one whose records fit and
  * don't by turns tells them once until they read it. A read notice is
  * dropped {@link keptReadMs} on, and the same episode then tells them
- * once more, on purpose (connector-source-notices.ts). Only an actual
- * insert clears a previous dismissal (migration 0348), never a replay.
+ * once more, on purpose (connector-source-notices.ts).
  */
-export const eventsDropNoticed = (
+export const eventsDropNoticeStatements = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   notice: EventsDropNotice
 ) =>
-  notificationWhere(
-    db,
-    {
-      id: notice.id,
-      personId: notice.personId,
-      type: "events_dropped",
-      createdAt: notice.at,
-      connectionId: notice.connection,
-      eventType: notice.type,
-      eventResource: notice.resource,
-    },
-    sql`${activeMember(env, notice.personId)}
+  [
+    notificationWhere(
+      db,
+      {
+        id: notice.id,
+        personId: notice.personId,
+        type: "events_dropped",
+        createdAt: notice.at,
+        connectionId: notice.connection,
+        eventType: notice.type,
+        eventResource: notice.resource,
+      },
+      sql`${activeMember(env, notice.personId)}
         AND NOT EXISTS (SELECT 1 FROM ${notifications} WHERE ${notifications.personId} = ${notice.personId}
           AND ${notifications.type} = 'events_dropped'
           AND ${notifications.connectionId} = ${notice.connection}
           AND ${notifications.eventType} = ${notice.type}
           AND ${notifications.eventResource} IS ${notice.resource}
           AND ${notifications.readAt} IS NULL)`
-  ).onConflictDoNothing({ target: notifications.id });
+    ).onConflictDoNothing({ target: notifications.id }),
+    // Keep this directly after the insert. A replay or a poll suppressed
+    // by an unread notice changes no rows and must keep the dismissal.
+    db
+      .delete(homeItemState)
+      .where(
+        and(
+          sql`changes() > 0`,
+          eq(homeItemState.userId, notice.personId),
+          eq(homeItemState.itemId, `droppedEvents:${notice.id}`),
+          eq(homeItemState.status, "dismissed")
+        )
+      ),
+  ] as const;
 
 /** The notifications about a source connect reads for the person's triggers. */
 const sourceTypes = ["events_stopped", "events_dropped"] as const;

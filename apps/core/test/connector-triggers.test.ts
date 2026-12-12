@@ -681,11 +681,16 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await readAll();
     await expect(dismissed()).resolves.toBeNull();
     await dismissal.run();
+    // Another episode wins the first poll in this batch. The third is
+    // suppressed until that notice is read, so its dismissal must stay.
+    await noticeSources(env, [poll(second), poll(third)]);
+    await expect(dismissed()).resolves.toBe("dismissed");
+    await readAll();
     await noticeSources(env, [poll(third)]);
     await noticeSources(env, [poll(third)]);
     const again = await listNotifications(env, admin);
     expect({
-      notice: again.notifications[0]?.id,
+      notice: again.notifications.find((notice) => !notice.read)?.id,
       dismissal: await dismissed(),
     }).toStrictEqual({ notice: latest.id, dismissal: null });
     const told = {
@@ -698,11 +703,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       at: "",
     };
 
+    const reminded = await dropsToldTo(admin);
     expect({
       unread,
       afterRepeat,
       afterRead,
-      reminded: await dropsToldTo(admin),
+      reminded: reminded.toSorted((a, b) => Number(a.read) - Number(b.read)),
       other: await dropsToldTo(other),
     }).toStrictEqual({
       unread: [{ ...told, read: false }],
@@ -711,7 +717,10 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         { ...told, read: false },
         { ...told, read: true },
       ],
-      reminded: [{ ...told, read: false }],
+      reminded: [
+        { ...told, read: false },
+        { ...told, read: true },
+      ],
       other: [],
     });
   });

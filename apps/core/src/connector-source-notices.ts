@@ -11,7 +11,10 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { drainAuditOutboxes } from "./audit-drains.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
-import { eventsDropNoticed, eventsStopNoticed } from "./notifications.ts";
+import {
+  eventsDropNoticeStatements,
+  eventsStopNoticed,
+} from "./notifications.ts";
 import { triggerListeners } from "./workflows/connector-triggers.ts";
 
 // Telling people that connect stopped hearing a source their triggers
@@ -200,10 +203,10 @@ export const noticeSources = async (
     return fresh;
   });
   const db = drizzle(env.DB);
-  const [first, ...rest] = once.map(({ reason, ...notice }) =>
+  const [first, ...rest] = once.flatMap(({ reason, ...notice }) =>
     reason === "dropping"
-      ? eventsDropNoticed(env, db, notice)
-      : eventsStopNoticed(env, db, { ...notice, reason })
+      ? eventsDropNoticeStatements(env, db, notice)
+      : [eventsStopNoticed(env, db, { ...notice, reason })]
   );
   if (first !== undefined) {
     await db.batch([first, ...rest]);
