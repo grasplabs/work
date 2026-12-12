@@ -1,3 +1,4 @@
+import { identifierMaxLength } from "@grasp-os/shared/ids";
 import { listedNotifications } from "@grasp-os/shared/notifications";
 import { homeItemLimits } from "@grasp-os/shared/waiting";
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
@@ -456,9 +457,24 @@ describe("what waits", slow, () => {
       signedInApi(idp, "user"),
     ]);
     // An unknown outcome's ID holds its key as JSON.
-    const itemId = `unknownOutcome:${JSON.stringify([{ connectionId: "c-1", idempotencyKey: "k#1" }, 5])}`;
+    const key = {
+      subject: { type: "workflow", workflowId: "workflow-1" },
+      connectionId: "c-1",
+      action: "mail.send",
+      idempotencyKey: "k".repeat(identifierMaxLength),
+    };
+    const itemId = `unknownOutcome:${JSON.stringify([key, 5])}`;
+    const tooLong = { ...key, idempotencyKey: `${key.idempotencyKey}x` };
     const until = fromNow(hourMs);
 
+    await expect(
+      outcome(
+        ann.api.waiting.snooze({
+          itemId: `unknownOutcome:${JSON.stringify([tooLong, 5])}`,
+          snoozeUntil: until,
+        })
+      )
+    ).resolves.toBe("waiting.invalid_item");
     const snoozed = await ann.api.waiting.snooze({
       itemId,
       snoozeUntil: until,

@@ -29,6 +29,7 @@ const Home = () => {
     <HomePage
       chosen={item}
       name={identity.name}
+      role={identity.role}
       read={waiting.data}
       report={
         programme === null || report === undefined ? undefined : (

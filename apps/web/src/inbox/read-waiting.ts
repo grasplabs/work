@@ -13,6 +13,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { deadline, unlessAborted } from "../core.ts";
 import type { Directory } from "../directory.ts";
 import { codeText } from "../error-words.ts";
+import { frameChanged } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
@@ -138,21 +139,28 @@ const titled = (
  * that couldn't be stays unread, and shows all the same. Within a few
  * seconds all told, as a read is: the page never waits on it longer.
  */
-const markListedRead = async (
+export const markListedRead = async (
   core: Pick<CoreConnection, "withSession">,
-  feed: WaitingFeed
+  feed: WaitingFeed,
+  onMarked?: () => void
 ): Promise<void> => {
   const listed = feed.items.flatMap((item) =>
-    "notification" in item && feed.itemStates[item.id] === undefined
+    "notification" in item &&
+    !item.notification.read &&
+    feed.itemStates[item.id] === undefined
       ? [item.notification]
       : []
   );
+  if (listed.length === 0) {
+    return;
+  }
   const signal = deadline();
   try {
     await unlessAborted(
       core.withSession(
         async (session) => {
           await markShownRead(session, listed);
+          onMarked?.();
         },
         signal,
         { repeatable: true }
@@ -186,7 +194,7 @@ export const readWaiting = async (
   if (read.state !== "ready") {
     return read;
   }
-  await markListedRead(core, read.data);
+  await markListedRead(core, read.data, frameChanged);
   const { items } = read.data;
   const requests = items.flatMap((item) =>
     item.kind === "permissionRequest" ? [item.request] : []

@@ -1,3 +1,5 @@
+import type { Role } from "@grasp-os/shared/roles";
+import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
@@ -6,9 +8,15 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { keepRead } from "../frame/frame-read.ts";
 import { SiteHeader } from "../frame/site-header.tsx";
+import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
+import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
+import { useCore } from "../use-core.ts";
+import { useMinute } from "../use-minute.ts";
+import { useTabShown } from "../use-tab-shown.ts";
 import { HomeCard } from "./home-card.tsx";
 import type { CardOutcome } from "./home-card.tsx";
 import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
@@ -35,14 +43,83 @@ interface Departed {
   readAt: string;
 }
 
+// The shared clock ticks each minute and when the tab becomes visible.
+// Only bring back due cards still open for this person. A full reload
+// would also move unrelated work and mark unseen messages read.
+const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
+  const core = useCore();
+  const now = useMinute();
+  const shown = useTabShown();
+  const [returned, setReturned] = useState<{
+    base: WaitingFeed;
+    feed: WaitingFeed;
+  }>();
+  const feed = returned?.base === base ? returned.feed : base;
+  useEffect(() => {
+    const due = new Set(
+      feed.items.flatMap(({ id }) => {
+        const state = feed.itemStates[id];
+        return state?.status === "snoozed" &&
+          Date.parse(state.snoozeUntil) <= now.getTime()
+          ? [id]
+          : [];
+      })
+    );
+    let left = false;
+    const refresh = async () => {
+      const latest = await readWaitingFeed(core, { role });
+      if (left || latest.state !== "ready") {
+        return;
+      }
+      // Stop following a reminder for work settled elsewhere. A failed
+      // source cannot tell us whether the work is still there.
+      const current = new Map(latest.data.items.map((item) => [item.id, item]));
+      const changed = new Set(
+        [...due].filter((id) =>
+          current.has(id)
+            ? latest.data.itemStates[id] === undefined
+            : latest.data.unread.length === 0
+        )
+      );
+      if (changed.size === 0) {
+        return;
+      }
+      const next = {
+        ...feed,
+        items: feed.items.flatMap((item) =>
+          changed.has(item.id) ? (current.get(item.id) ?? []) : item
+        ),
+        itemStates: Object.fromEntries(
+          Object.entries(feed.itemStates).filter(([id]) => !changed.has(id))
+        ),
+      };
+      setReturned({ base, feed: next });
+      keepRead(core, waitingFor(role), next);
+      await markListedRead(core, {
+        ...next,
+        items: next.items.filter(({ id }) => changed.has(id)),
+      });
+    };
+    if (shown && due.size > 0) {
+      void refresh();
+    }
+    return () => {
+      left = true;
+    };
+  }, [base, core, feed, now, role, shown]);
+  return feed;
+};
+
 export const HomePage = ({
-  read,
+  read: loaded,
+  role,
   chosen,
   name,
   report,
   reportReady,
 }: {
   read: WaitingRead;
+  role: Role;
   /** The card a row picked (`?item=`). */
   chosen: string | undefined;
   /** The person's first name, for the greeting. */
@@ -53,6 +130,7 @@ export const HomePage = ({
   reportReady: boolean;
 }) => {
   const { t, i18n } = useLingui();
+  const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const router = useRouter();
   const stream = useRef<HTMLUListElement>(null);
   const [departed, setDeparted] = useState<Departed[]>([]);

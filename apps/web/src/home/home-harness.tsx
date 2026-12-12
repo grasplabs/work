@@ -108,6 +108,7 @@ export const openHome = async ({
   const reopened: unknown[] = [];
   const approved: { subject: BindingSubject; input: unknown }[] = [];
   const answers: string[] = [];
+  const markRead: { ids: string[]; upTo: string }[] = [];
   const asked = {
     answers,
     settle: settled,
@@ -115,12 +116,18 @@ export const openHome = async ({
     dismiss: dismissed,
     reopen: reopened,
     approveBinding: approved,
-    markRead: 0,
+    markRead,
   };
   const feed = (): WaitingFeed => ({
     readAt: `2026-11-17T09:${String((reads += 1) % 60).padStart(2, "0")}:00.000Z`,
-    items: listed,
-    itemStates: Object.fromEntries(states),
+    items: [...listed],
+    itemStates: Object.fromEntries(
+      [...states].filter(
+        ([, state]) =>
+          state.status !== "snoozed" ||
+          Date.parse(state.snoozeUntil) > Date.now()
+      )
+    ),
     unread,
     unreadNotifications: 0,
   });
@@ -208,8 +215,8 @@ export const openHome = async ({
       },
     },
     notifications: {
-      markRead: async () => {
-        asked.markRead += 1;
+      markRead: async (ids: string[], upTo: string) => {
+        asked.markRead.push({ ids, upTo });
         await Promise.resolve();
       },
     },

@@ -301,6 +301,8 @@ describe("Home", () => {
   });
 
   it("says the day is clear, with what waits for later and Bring back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at);
     const { asked } = await openHome({
       items: [appMessage("note-2", "Invoices overdue")],
       setAside: {
@@ -311,7 +313,7 @@ describe("Home", () => {
         },
       },
     });
-    expect(asked.markRead).toBe(0);
+    expect(asked.markRead).toHaveLength(0);
     const clear = {
       says: [
         "You're all clear for today",
@@ -330,6 +332,40 @@ describe("Home", () => {
       reopened: [{ itemId: "appMessage:note-2" }],
       after: { home: 1, sidebar: 1 },
     });
+  });
+
+  it("brings back just the reminders due while Home stays open and when the tab returns", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(at);
+    const items = [heldWrite(), appMessage("due", "Invoices overdue")];
+    const { asked } = await openHome({
+      items,
+      setAside: {
+        "appMessage:due": {
+          status: "snoozed",
+          snoozeUntil: "2026-11-17T11:00:00.000Z",
+          updatedAt: at,
+        },
+      },
+    });
+    await snooze("heldWrite:write-1");
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+    });
+    items.push(appMessage("unseen", "New message"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    expect(buttonIn(card("heldWrite:write-1"), "Confirm")).toBeDefined();
+    vi.setSystemTime("2026-11-17T11:00:00.000Z");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(counts()).toStrictEqual({ home: 2, sidebar: 2 });
+    expect(card("appMessage:due").textContent).toContain("Invoices overdue");
+    expect(asked.markRead).toStrictEqual([{ ids: ["due"], upTo: at }]);
   });
 
   it("names the audience and publishes the edited answer after a refusal", async () => {
@@ -370,12 +406,38 @@ describe("Home", () => {
     ]).toStrictEqual(["Finance", true]);
   });
 
-  it("marks what it shows read once opened", async () => {
-    const { asked } = await openHome({ items: [question] });
+  it("marks what it shows read when an urgent notice comes before a newer message", async () => {
+    const earlier = "2026-11-17T08:00:00.000Z";
+    const { asked } = await openHome({
+      items: [
+        {
+          kind: "stoppedEvents",
+          id: "stoppedEvents:stop",
+          urgent: true,
+          at: earlier,
+          account: null,
+          waitsOn: question.waitsOn,
+          verdicts: [],
+          notification: {
+            id: "stop",
+            type: "events_stopped",
+            connection: "mail",
+            event: "mail.received",
+            resource: null,
+            reason: "failed",
+            at: earlier,
+            read: false,
+          },
+        },
+        appMessage("newer", "Invoices overdue"),
+      ],
+    });
     await act(async () => {
       await Promise.resolve();
     });
 
-    expect(asked.markRead).toBe(1);
+    expect(asked.markRead).toStrictEqual([
+      { ids: ["stop", "newer"], upTo: at },
+    ]);
   });
 });

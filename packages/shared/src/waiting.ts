@@ -11,7 +11,7 @@ import { unknownOutcomeKeySchema } from "./connect.ts";
 import type { DecisionView } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { HeldStart } from "./held-starts.ts";
-import { identifierSchema } from "./ids.ts";
+import { identifierMaxLength, identifierSchema } from "./ids.ts";
 import type {
   AppMessageNotification,
   EventsDroppedNotification,
@@ -242,7 +242,7 @@ export type WaitingPart = (typeof waitingParts)[number];
 
 /** The bounds of what a person sets aside of what waits on them. */
 export const homeItemLimits = {
-  maxItemIdLength: 256,
+  maxItemIdLength: identifierMaxLength,
   /** One minute. */
   minSnoozeMs: 60_000,
   /** Thirty days. */
@@ -286,15 +286,44 @@ export type HomeItemStateEntry =
   | { status: "snoozed"; snoozeUntil: string; updatedAt: string }
   | { status: "dismissed"; updatedAt: string };
 
-/**
- * An item's ID in the feed (`ItemBase.id`): any printable text, as some
- * hold JSON (an unknown outcome's key and claim).
- */
+// An outcome's key has three identifiers (up to six JSON characters per
+// code unit), a 64-character permission action and a safe integer claim.
+// The workflow subject has the longest field names.
+const outcomePrefix = "unknownOutcome:";
+const maxOutcomeIdLength =
+  outcomePrefix.length +
+  JSON.stringify([
+    {
+      subject: { type: "workflow", workflowId: "" },
+      connectionId: "",
+      action: "",
+      idempotencyKey: "",
+    },
+    Number.MAX_SAFE_INTEGER,
+  ]).length +
+  3 * 6 * identifierMaxLength +
+  64;
+const outcomeParts = z.tuple([unknownOutcomeKeySchema, z.int().nonnegative()]);
+
+/** Only an outcome's encoded key and claim may exceed one identifier. */
 export const homeItemIdSchema = z
   .string()
   .min(1)
-  .max(homeItemLimits.maxItemIdLength)
-  .regex(/^[^\p{Cc}\p{Cs}]+$/u);
+  .regex(/^[^\p{Cc}\p{Cs}]+$/u)
+  .refine((id) => {
+    if (id.length <= homeItemLimits.maxItemIdLength) {
+      return true;
+    }
+    if (id.length > maxOutcomeIdLength || !id.startsWith(outcomePrefix)) {
+      return false;
+    }
+    try {
+      return outcomeParts.safeParse(JSON.parse(id.slice(outcomePrefix.length)))
+        .success;
+    } catch {
+      return false;
+    }
+  });
 
 /** Sets an item aside until a time, between one minute and thirty days on. */
 export const snoozeItemSchema = z.strictObject({
