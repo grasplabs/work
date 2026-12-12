@@ -1496,7 +1496,7 @@ const handlersFor = (
       if (mine()) {
         // Not the person the link is for: it ends here, said on a screen of its own (page.tsx).
         void leaveLive();
-        // His last line may have repeated their words since the tool fired.
+        // Leaving flushes any speech that was still in progress.
         discard();
         rest();
         show("idle", { line: "", said: null, sign: null });

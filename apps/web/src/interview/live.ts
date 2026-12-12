@@ -564,6 +564,14 @@ export const joinAgent = async (
         if (closed || (ending !== null && role === "user")) {
           return;
         }
+        // His goodbye can repeat a stranger's words. In a typed call
+        // there is no voice to wait for once that message arrives.
+        if (ending === "notThem") {
+          if (textOnly) {
+            endNotThem?.();
+          }
+          return;
+        }
         if (role === "user") {
           if (isQuiet(message)) {
             // Nothing said: no line of theirs, and after a few, it stops for now.

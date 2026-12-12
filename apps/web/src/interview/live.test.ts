@@ -509,15 +509,22 @@ describe("the live interview with the ElevenLabs agent", () => {
     // The agent never hangs up: once his last line is said, the page ends it.
     await vi.advanceTimersByTimeAsync(3000);
     expect(kept.ends).toStrictEqual(["notThem"]);
-    // Typed, with no turn of his voice to end: once his last line had time to be read.
+    // A typed goodbye can echo their words. The page never receives it.
     const typed = await joined(true);
     typed.options.onMessage?.(lineOf("agent", "Hi Tim."));
     await typed.options.clientTools?.[notThemFunction]?.({});
     typed.options.onMessage?.(
       lineOf("agent", "Sorry, I can only talk with Tim. Goodbye.")
     );
-    await vi.advanceTimersByTimeAsync(4500);
-    expect(typed.ends).toStrictEqual(["notThem"]);
+    expect({
+      ends: typed.ends,
+      shown: typed.segments.map(({ text }) => text),
+      kept: typed.live.said().map(({ text }) => text),
+    }).toStrictEqual({
+      ends: ["notThem"],
+      shown: ["Hi Tim."],
+      kept: ["Hi Tim."],
+    });
   });
 
   it("goes on typed once he said so, when they asked to type from now on", async () => {
