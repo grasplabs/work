@@ -1,0 +1,76 @@
+import { flowOpening } from "@grasp-os/shared/onboarding-flow";
+import type {
+  OnboardingFlow,
+  SetupPlace,
+  SetupStepId,
+} from "@grasp-os/shared/onboarding-flow";
+
+import { readWithin } from "../core-connection.ts";
+import type { CoreConnection } from "../core-connection.ts";
+
+// Where the company's Grasp opens only on Grasp's go (core's
+// onboarding/gate.ts), its admin who finished every screen waits in the
+// setup for it (waiting-for-go.tsx), held as anyone still in the setup is
+// (landing.ts). Never Grasp's staff, whom nothing holds.
+
+/**
+ * Whether Grasp gave its go, as core answers it now: the onboarding is
+ * behind the admin. Only core saying so counts; a read that fails, or
+ * core out of reach, is no go, and the admin waits on.
+ */
+export const goGiven = async (
+  core: Pick<CoreConnection, "withSession">
+): Promise<boolean> => {
+  try {
+    return await readWithin(
+      core,
+      async (session) => await session.onboarding.behind()
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where someone goes past the last screen: in, or waiting for Grasp's go
+ * where the company's flow opens only on it and core doesn't say it was
+ * given, asked again now rather than as the page loaded. Staff go in.
+ */
+export const pastLastScreen = async (
+  core: Pick<CoreConnection, "withSession">,
+  { onGo, staff }: { onGo: boolean; staff: boolean }
+): Promise<"in" | "wait"> => {
+  if (!onGo || staff || (await goGiven(core))) {
+    return "in";
+  }
+  return "wait";
+};
+
+/**
+ * Whether the setup shows its admin the wait for Grasp's go: in a flow
+ * that opens only on it, with no go yet, never to staff, and only with no
+ * screen asked for by name (`asked`), which is still theirs to see; once
+ * they went past the last screen in this visit (`finishedNow`), or with
+ * every screen finished.
+ */
+export const waitsForGo = (
+  {
+    flow,
+    place,
+    behind,
+    staff,
+  }: {
+    flow: OnboardingFlow;
+    place: SetupPlace;
+    /** Whether the onboarding is behind them, as core said. */
+    behind: boolean;
+    staff: boolean;
+  },
+  path: readonly SetupStepId[],
+  { finishedNow, asked }: { finishedNow: boolean; asked: boolean }
+): boolean =>
+  flowOpening(flow) === "go" &&
+  !behind &&
+  !staff &&
+  !asked &&
+  (finishedNow || path.every((screen) => place.done.includes(screen)));

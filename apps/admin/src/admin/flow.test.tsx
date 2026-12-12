@@ -256,4 +256,32 @@ describe("a company's Flow", () => {
       none: { off: true, says: true },
     });
   });
+
+  it("leaves nothing to choose of how its Grasp opens where none of the admin's steps is on, and says it opens at once", async () => {
+    await openFlow();
+    await until(() => named("button", "On Grasp’s go") !== undefined);
+    const before = outOfUse(named("button", "On Grasp’s go"));
+    for (const name of [
+      "Interviews",
+      "Team leads",
+      "How this works",
+      "Documents",
+      "Where the work is written down",
+      "Who’s who",
+      "Its AI",
+      "Welcome",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each switch waits for the one before
+      await press(step(name).control);
+    }
+
+    expect({
+      before,
+      off: outOfUse(named("button", "On Grasp’s go")),
+      says: says(
+        "None of the admin’s steps is on: everyone signs in straight to the platform."
+      ),
+      atOnce: says("Its Grasp opens at once"),
+    }).toStrictEqual({ before: false, off: true, says: true, atOnce: true });
+  });
 });

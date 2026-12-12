@@ -8,7 +8,7 @@ import { expect } from "@playwright/test";
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
-import { installReadingClock, lineOf, readInto } from "./speech.ts";
+import { installReadingClock, lineOf, readInto, readUntil } from "./speech.ts";
 import { workbookOf } from "./staff-workbook.ts";
 
 // A company's own onboarding flow, end to end: a flow of the AI step
@@ -73,6 +73,9 @@ test("an admin whose company's flow is the AI step alone makes that one choice a
   }
 });
 
+/** How often the waiting page asks whether Grasp gave its go (apps/web's onboarding/waiting-for-go.tsx). */
+const lookAgainMs = 30_000;
+
 test("an admin whose company's Grasp opens only on Grasp's go finishes, waits signed in, can't reach the platform, and is in on the go without signing in again", async ({
   page,
 }) => {
@@ -87,6 +90,10 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, waits si
   try {
     await signInTo(page.context(), admin);
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // The page's own clock, which the test moves on to the waiting page's
+    // next look rather than waiting for it, while the page waits on
+    // nothing from core.
+    await installReadingClock(page);
     await page.goto("/setup");
     await expect(
       page.getByRole("heading", { name: "Pick your language" })
@@ -97,7 +104,7 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, waits si
     const waiting = page.getByRole("heading", {
       name: "Your setup is finished",
     });
-    await expect(waiting).toBeVisible();
+    await readInto(page, waiting);
     // No interviews in this flow, so none are spoken of.
     await expect(
       page.getByText("Grasp will let you know when you can start using it.")
@@ -111,12 +118,20 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, waits si
     // The platform stays closed to them, as anyone's in the setup.
     await page.goto("/");
     await page.waitForURL((url) => url.pathname === "/setup");
-    await expect(waiting).toBeVisible();
+    await readInto(page, waiting);
 
-    // On Grasp's go, their next page is the platform's, on the same session.
+    // On Grasp's go, the page's next look takes them to the platform by
+    // itself, on the same session.
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
-    await page.goto("/");
-    await expect(page).toHaveURL((url) => url.pathname === "/");
+    await readUntil(
+      page,
+      async () => {
+        await page.waitForURL((url) => url.pathname === "/", {
+          timeout: 1000,
+        });
+      },
+      2 * lookAgainMs
+    );
     await expect(waiting).toHaveCount(0);
   } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });

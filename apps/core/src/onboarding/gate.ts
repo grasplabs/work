@@ -4,7 +4,6 @@ import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
-import { flowOpening, flowScreens } from "@grasp-os/shared/onboarding-flow";
 import {
   gateThresholdDefault,
   gateThresholds,
@@ -17,7 +16,17 @@ import type {
   GateView,
   KnownPart,
 } from "@grasp-os/shared/onboarding-gate";
-import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  not,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -52,18 +61,30 @@ import { onboardingStore } from "./store-stub.ts";
 //
 // Where the company's flow opens only on Grasp's go (`opens: "go"`,
 // @grasp-os/shared/onboarding-flow), its admins finishing every screen
-// opens nothing (`openAsFlowSays`): the gate stays closed until staff
-// open it, and everyone but the admins and staff stays out as above.
-// The admins who finished are held as one still in the onboarding is:
-// the onboarding isn't behind them (rpc.ts `behind`), so the platform's
-// pages stay closed to them and they wait on a page that says so
-// (apps/web's landing.ts); signed in, as admins, with nothing more or
-// less than an admin mid-onboarding may do. Opened, they go on at their
-// next page, without signing in again. Grasp's staff are never held:
-// once every screen is finished the onboarding is behind them. Staff
-// switching the flow back to opening as its admin finishes, on one
-// finished, opens the gate to everyone at once, as that flow says.
+// opens nothing: the gate stays closed until staff open it, which they
+// may do whenever they decide, and everyone but the admins and staff
+// stays out as above. The admins who finished are held as one still in
+// the onboarding is: the onboarding isn't behind them (rpc.ts `behind`),
+// so the platform's pages stay closed to them and they wait on a page
+// that says so (apps/web's landing.ts); signed in, as admins, with
+// nothing more or less than an admin mid-onboarding may do. Opened, they
+// go on at their next page, without signing in again. Grasp's staff are
+// never held: once every screen is finished the onboarding is behind
+// them. Staff switching the flow back to opening as its admin finishes,
+// on one finished, opens the gate to everyone at once, as that flow says.
 //
+// Whether what was just done opens the gate is decided in the
+// onboarding's object, in the same transaction as the flow and the
+// place it reads (store.ts `finishSteps`, `setFlow`): a finish against a
+// flow that just changed is judged by the flow it changed to. The
+// opening a finish makes is then one compare-and-set on the gate's row
+// (`openGate`'s `firstTime`): it never opens a gate that was opened
+// before, so a gate staff opened and closed again while the finish was
+// on its way stays closed. Not closed: the flow lives in the object and
+// the gate here, so staff switching a finished onboarding to the go in
+// the instant between the object's decision and this write still see
+// that one finish open it, on record as the admin's; they close it again.
+
 // A deployment whose gate was never moved is open, unless it was made
 // closed: one staff added with an onboarding starts closed
 // (`ONBOARDING_CLOSED_FROM`), so nobody but its admins comes in before
@@ -350,13 +371,17 @@ export type GateOpening = "go" | "finished" | "no_onboarding";
 /**
  * Opens the gate to everyone in the company: on Grasp's go, unless
  * `reason` says the company's flow opened it. On record with why. Every
- * session for an interview alone ends in the same batch: whoever had one
- * signs in again, and joins as a member.
+ * session for an interview alone ends in the same batch, where the gate
+ * is open after it: whoever had one signs in again, and joins as a
+ * member. `firstTime` opens only a gate never opened before, in the same
+ * statement: once it was, closing it again is staff's decision, and only
+ * staff undo it.
  */
 export const openGate = async (
   env: Env,
   by: AuditActor,
-  reason: GateOpening = "go"
+  reason: GateOpening = "go",
+  { firstTime = false }: { firstTime?: boolean } = {}
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const results = await auditedBatch(env, db, [
@@ -369,7 +394,11 @@ export const openGate = async (
         openedAt: sql`coalesce(${onboardingGate.openedAt}, ${Date.now()})`,
       })
       .where(
-        and(eq(onboardingGate.id, gateRow), isNotNull(onboardingGate.closedAt))
+        and(
+          eq(onboardingGate.id, gateRow),
+          isNotNull(onboardingGate.closedAt),
+          firstTime ? isNull(onboardingGate.openedAt) : undefined
+        )
       ),
     outboxedIfChanged(db, {
       actor: by,
@@ -379,7 +408,23 @@ export const openGate = async (
     }),
     db
       .delete(sessions)
-      .where(eq(sessions.interview, true))
+      .where(
+        and(
+          eq(sessions.interview, true),
+          // Not where it stayed closed: their interviews go on.
+          notExists(
+            db
+              .select({ id: onboardingGate.id })
+              .from(onboardingGate)
+              .where(
+                and(
+                  eq(onboardingGate.id, gateRow),
+                  isNotNull(onboardingGate.closedAt)
+                )
+              )
+          )
+        )
+      )
       .returning({ userId: sessions.userId }),
   ]);
   identityChanged(
@@ -414,42 +459,17 @@ export const setGateThreshold = async (
 };
 
 /**
- * Opens the gate where the company's flow says it opens by itself, as
- * `by`, on what they just did. Staff who `set` the flow open it at once
- * where the company goes through no onboarding, and where its admin
- * already finished every screen the flow has. The admin who `finished` a
- * screen opens it once every screen is finished, whether or not its
- * people are interviewed (they are, inside the platform), and only where
- * the gate was never opened before: once it was, closing it again is
- * staff's decision, and only staff undo it. Said again after an opening
- * that failed, it opens then. Opening is all it does: a flow never
- * closes the gate, and an open gate is left as it is. A flow that opens
- * only on Grasp's go never opens it: only staff do, on the go.
+ * Opens the gate as its admin finished the last screen, as `by`, where
+ * the onboarding's object said, as it kept the screens, that the flow
+ * opens so (store.ts `finishSteps`): only a gate never opened before.
+ * Said again after an opening that failed, it opens then. Opening is all
+ * it does: an open gate is left as it is.
  */
-export const openAsFlowSays = async (
+export const openAsFinished = async (
   env: Env,
-  by: AuditActor,
-  on: "set" | "finished"
+  by: AuditActor
 ): Promise<void> => {
-  const store = onboardingStore(env);
-  const { flow } = await store.flow();
-  const opening = flowOpening(flow);
-  if (opening === "go" || (on === "finished" && opening !== "finished")) {
-    return;
-  }
-  const { openedAt } = await stored(env);
-  if (on === "finished" && openedAt !== null) {
-    return;
-  }
-  if (opening === "finished") {
-    const { done } = await store.place();
-    if (!flowScreens(flow).every((screen) => done.includes(screen))) {
-      return;
-    }
-  }
-  await openGate(
-    env,
-    by,
-    opening === "finished" ? "finished" : "no_onboarding"
-  );
+  // A deployment that starts closed has its gate kept before it opens.
+  await stored(env);
+  await openGate(env, by, "finished", { firstTime: true });
 };

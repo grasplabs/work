@@ -3,19 +3,20 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 
-import { onboardingIsBehind } from "../landing.ts";
 import { useCore } from "../use-core.ts";
 import { CalmFrame, CalmStep } from "./calm-frame.tsx";
+import { goGiven } from "./go.ts";
 
 // Where the admin of a company whose Grasp opens only on Grasp's go waits
 // once every screen is finished (core's onboarding/gate.ts): signed in,
 // held out of the platform as anyone still in the setup is (landing.ts),
 // in the setup's calm frame, as a member waits on /waiting. The page asks
-// again by itself whether the onboarding is behind them, and takes them
-// in once Grasp gave its go; the frame's way out signs them out.
+// again by itself whether Grasp gave its go, and takes them in once core
+// says so; a look that fails, or comes back once they left the page, does
+// nothing. The frame's way out signs them out.
 
-/** How often the page asks whether the onboarding is behind them. */
-const lookAgainMs = 30_000;
+/** How often the page asks whether Grasp gave its go. */
+export const lookAgainMs = 30_000;
 
 /** The interviews' own page in the Brain, which the setup's hold lets the admin reach (landing.ts). */
 const interviewsPage = "/brain/interviews";
@@ -31,20 +32,23 @@ export const WaitingForGo = ({
   const { t } = useLingui();
   const core = useCore();
   const navigate = useNavigate();
-  // In as soon as it is behind them; a look that fails is tried at the next.
-  const lookAgain = useEffectEvent(async () => {
-    if (await onboardingIsBehind(core)) {
-      await navigate({ to: "/" });
-    }
+  const goIn = useEffectEvent(() => {
+    void navigate({ to: "/" });
   });
   useEffect(() => {
+    let gone = false;
     const id = window.setInterval(() => {
-      void lookAgain();
+      void (async () => {
+        if ((await goGiven(core)) && !gone) {
+          goIn();
+        }
+      })();
     }, lookAgainMs);
     return () => {
+      gone = true;
       window.clearInterval(id);
     };
-  }, []);
+  }, [core]);
   return (
     <CalmFrame userId={userId}>
       <CalmStep

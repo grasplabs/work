@@ -40,6 +40,7 @@ import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { poses } from "../onboarding/field/poses.ts";
+import { pastLastScreen, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { todayInUtc } from "../onboarding/send-plan.ts";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
@@ -198,22 +199,6 @@ const progressOf = (
         share: part.share,
       };
 
-/**
- * Whether the admin waits for Grasp's go: in a flow that opens only on
- * it, with no go yet, once they went past its last screen in this visit
- * (`finishedNow`), or open the setup without a step asked for, every
- * screen finished. A screen asked for by name is still theirs to see.
- */
-const waitsForGo = (
-  data: Pick<Loaded, "flow" | "place" | "behind">,
-  path: SetupPath,
-  { finishedNow, asked }: { finishedNow: boolean; asked: boolean }
-): boolean =>
-  flowOpening(data.flow) === "go" &&
-  !data.behind &&
-  (finishedNow ||
-    (!asked && path.every((screen) => data.place.done.includes(screen))));
-
 const Setup = () => {
   const { i18n, t } = useLingui();
   // The parts the setup is told in, named on the track along the page's foot.
@@ -266,9 +251,13 @@ const Setup = () => {
   const [finishedNow, setFinishedNow] = useState(false);
   const waiting =
     data !== null &&
-    waitsForGo(data, path, { finishedNow, asked: asked !== undefined });
+    waitsForGo({ ...data, staff: identity.staff }, path, {
+      finishedNow,
+      asked: asked !== undefined,
+    });
   // The screen after this one; past the last, every screen is finished
-  // and the admin is in the platform, or waits for Grasp's go.
+  // and the admin is in the platform, or waits for Grasp's go, as core
+  // says now (`pastLastScreen`).
   const onward = async (): Promise<void> => {
     const next = path[index + 1];
     if (next !== undefined) {
@@ -276,8 +265,9 @@ const Setup = () => {
       return;
     }
     await notePlace(core, [...path]);
-    // Grasp's go not given yet: they wait here (`waitsForGo`).
-    if (onGo && !data?.behind) {
+    if (
+      (await pastLastScreen(core, { onGo, staff: identity.staff })) === "wait"
+    ) {
       setFinishedNow(true);
       await navigate({ to: "/setup", replace: true });
       return;

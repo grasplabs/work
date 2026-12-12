@@ -559,7 +559,7 @@ const GoLine = ({ view }: { view: OrgView }) => {
   }
   return (
     <Text color="muted" size="sm">
-      {`Not enough is known yet. It can open once it is past ${threshold}%.`}
+      {`Not enough is known yet: it is ready to open once it is past ${threshold}%. Grasp can give its go before then.`}
     </Text>
   );
 };

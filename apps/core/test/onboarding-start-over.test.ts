@@ -60,7 +60,7 @@ describe("starting the onboarding over", () => {
       local.finishSteps(["welcome", "ai"], by);
       await expect(local.startOverLocally()).resolves.toBeTruthy();
       expect(local.place()).toStrictEqual({ done: [] });
-      expect(local.finishSteps(["welcome"], by).done).toStrictEqual([
+      expect(local.finishSteps(["welcome"], by).place.done).toStrictEqual([
         "welcome",
       ]);
     });

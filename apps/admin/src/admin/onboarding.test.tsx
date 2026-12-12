@@ -239,7 +239,7 @@ describe("an organization's onboarding in the admin", () => {
         known: [
           "62%",
           "Opens at 80%",
-          "Not enough is known yet. It can open once it is past 80%.",
+          "Not enough is known yet: it is ready to open once it is past 80%. Grasp can give its go before then.",
           // Grasp's switches beside its go: the share, the go, the interviews.
           "How much has to be known before it opens",
           "Pause the interviews",

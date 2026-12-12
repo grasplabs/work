@@ -115,6 +115,19 @@ const opensWords: Record<FlowOpens, string> = {
   go: "On Grasp’s go",
 };
 
+/**
+ * What staff are told under how its Grasp opens: who comes in until then;
+ * where it opens at once, why, and that there is nothing to choose.
+ */
+const opensNote = (flow: OnboardingFlow): string => {
+  if (!flow.on) {
+    return "No onboarding: everyone signs in straight to the platform.";
+  }
+  return flowOpening(flow) === "at_once"
+    ? "None of the admin’s steps is on: everyone signs in straight to the platform."
+    : "Until then, only its admins and Grasp’s staff come in, and the people invited to an interview reach their interview alone.";
+};
+
 /** How the company's Grasp opens in a flow, in a sentence. */
 const openingWords: Record<ReturnType<typeof flowOpening>, string> = {
   finished:
@@ -320,18 +333,14 @@ export const OrgFlow = ({
       </Part>
       <Part aria-labelledby="opens">
         <SectionHeader
-          description={
-            flow.on
-              ? "Until then, only its admins and Grasp’s staff come in, and the people invited to an interview reach their interview alone."
-              : "No onboarding: everyone signs in straight to the platform."
-          }
+          description={opensNote(flow)}
           id="opens"
           title="How its Grasp opens"
           variant="group"
         />
         <ToggleGroup
           aria-label="How its Grasp opens"
-          disabled={busy || !flow.on}
+          disabled={busy || flowOpening(flow) === "at_once"}
           onValueChange={(next) => {
             const opens = flowOpenings.find((each) => each === next[0]);
             if (opens !== undefined) {

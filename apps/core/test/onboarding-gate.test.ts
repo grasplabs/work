@@ -14,7 +14,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { signInConfig } from "../src/auth/config.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import { gateView, mayComeIn, memberMayBeIn } from "../src/onboarding/gate.ts";
+import {
+  gateView,
+  mayComeIn,
+  memberMayBeIn,
+  openAsFinished,
+} from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
@@ -500,6 +505,10 @@ describe("Grasp's go", () => {
   });
 });
 
+/** Why a sign-in was refused, as the page it is sent back to reads it; none when it wasn't. */
+const refusedWith = (attempt: { location: string | null }) =>
+  new URL(attempt.location ?? "", "https://x.test").searchParams.get("error");
+
 /** Why the gate opened, and as whom, from what was on record meanwhile. */
 const openings = (events: AuditEvent[]) =>
   events
@@ -513,12 +522,15 @@ const asAdmin = async () => {
   return await core.authenticate();
 };
 
-// How a company's Grasp opens by its flow (`openAsFlowSays`). The ways it
-// can go wrong, tried here:
+// How a company's Grasp opens by its flow (store.ts `finishSteps` and
+// `setFlow`, gate.ts `openAsFinished`). The ways it can go wrong, tried
+// here:
 //
 // - Opening to the whole company before its admin finished every screen
 //   of its onboarding, or keeping it closed once they did, whether or not
 //   its people are interviewed.
+// - A finish judged by a flow staff changed meanwhile, or reopening a
+//   gate staff opened and closed again while the finish was on its way.
 // - A flow closing a Grasp that is open, or leaving one closed that goes
 //   through no onboarding.
 // - An opening with no trace of who caused it, or why.
@@ -700,6 +712,79 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 
+  it("judges a finish by the flow as it stands then: a screen staff just added keeps it closed until that one is finished too", async () => {
+    await unfinished();
+    const commands = adminCommands();
+    await commands.close();
+    await commands.setFlow(flowPresets.setup);
+    const admin = await asAdmin();
+    const screens = flowScreens(flowPresets.setup);
+    await admin.onboarding.finishSteps(screens.slice(0, -1));
+    const longer: OnboardingFlow = {
+      ...flowPresets.setup,
+      steps: flowPresets.setup.steps.map((step) =>
+        step.id === "about" ? { ...step, on: true } : step
+      ),
+    };
+    await commands.setFlow(longer);
+
+    const lastOld = await auditedDuring(async () => {
+      await admin.onboarding.finishSteps(screens);
+    });
+    const afterOld = await gateNow();
+    const added = await auditedDuring(async () => {
+      await admin.onboarding.finishSteps(flowScreens(longer));
+    });
+    const finished = await gateNow();
+    await unfinished();
+
+    expect({
+      added: flowScreens(longer).filter((screen) => !screens.includes(screen)),
+      afterOld: [afterOld.open, openings(lastOld)],
+      finished: [finished.open, openings(added)],
+    }).toStrictEqual({
+      added: ["about"],
+      afterOld: [false, []],
+      finished: [true, [["person", "finished"]]],
+    });
+  });
+
+  it("never reopens a gate staff opened and closed again after the onboarding judged that a finish opens it", async () => {
+    await unfinished();
+    const commands = adminCommands();
+    await commands.close();
+    await commands.setFlow(flowPresets.setup);
+    const by = { type: "person", userId: "admin" } as const;
+    // The object judges the last screen as it keeps it: this one opens.
+    const judged = await runInDurableObject(
+      onboardingStore(env),
+      (store: Onboarding) =>
+        store.finishSteps(flowScreens(flowPresets.setup), by).opens
+    );
+    // Staff open it and close it again before that opening reaches the gate.
+    await commands.open();
+    await commands.close();
+
+    const events = await auditedDuring(async () => {
+      await openAsFinished(env, by);
+    });
+    const after = await gateNow();
+    const member = await signIn(idp, "microsoft", entraPerson(acmeTenant));
+    await unfinished();
+
+    expect({
+      judged,
+      after: after.open,
+      openings: openings(events),
+      member: refusedWith(member),
+    }).toStrictEqual({
+      judged: true,
+      after: false,
+      openings: [],
+      member: "not_open_yet",
+    });
+  });
+
   it("opens at once where the company goes through no onboarding, and a flow never closes an open one", async () => {
     const commands = adminCommands();
     await commands.close();
@@ -721,10 +806,6 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 });
-
-/** Why a sign-in was refused, as the page it is sent back to reads it; none when it wasn't. */
-const refusedWith = (attempt: { location: string | null }) =>
-  new URL(attempt.location ?? "", "https://x.test").searchParams.get("error");
 
 /** The flow of an onboarding with no interviews, opening only on Grasp's go. */
 const onGo: OnboardingFlow = { ...flowPresets.setup, opens: "go" };
@@ -793,6 +874,29 @@ describe(
         openings: [],
         waiting: { signedIn: true, behind: false, member: "not_open_yet" },
         behindOnGo: true,
+      });
+    });
+
+    it("lets staff give the go whenever they decide, however little Grasp knows yet, on record as theirs", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      await finishedOnly(onGo);
+      const before = await gateNow();
+
+      const events = await auditedDuring(async () => {
+        await commands.open();
+      });
+      const after = await gateNow();
+
+      expect({
+        before: [before.open, before.ready],
+        after: after.open,
+        openings: openings(events),
+      }).toStrictEqual({
+        before: [false, false],
+        after: true,
+        openings: [["staff", "go"]],
       });
     });
 

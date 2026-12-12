@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { adoptDirectoryMember, organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import { openAsFinished } from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   interviewRpcAccounting,
@@ -39,7 +40,7 @@ import {
 //   someone who already is a member, whose membership must not count.
 // - The session outliving the gate: opening it ends every interview's
 //   session; signing in again then makes them a member as anyone. Closing
-//   it again ends none.
+//   it again ends none, nor does an admin's finish that leaves it closed.
 // - The company's audit log learning who opened their interview, and when.
 
 const idp = mockIdp();
@@ -191,12 +192,17 @@ describe("signing in for an interview while the gate is closed", () => {
     await adminCommands().open();
   });
 
-  it("lets in the address an interview went to, for that interview alone: no membership, nobody to every other route, and kept through staff closing the gate again", async () => {
+  it("lets in the address an interview went to, for that interview alone: no membership, nobody to every other route, and kept through staff closing the gate again and an admin's finish that doesn't open it", async () => {
+    // Opened once before: an admin finishing now opens nothing.
+    await adminCommands().close();
+    await adminCommands().open();
     const { address } = await invited();
     const cookie = await signedInAs(address);
     const interview = await opening(cookie);
     await adminCommands().close();
     const closedAgain = await opening(cookie);
+    await openAsFinished(env, { type: "person", userId: "admin" });
+    const finishedMeanwhile = await opening(cookie);
     const teams = await callAuth("/organization/create-team", cookie, {
       name: "Interviews",
       organizationId,
@@ -204,12 +210,14 @@ describe("signing in for an interview while the gate is closed", () => {
     expect({
       interview,
       closedAgain,
+      finishedMeanwhile,
       rpc: await outcome(whoami(cookie)),
       organization: teams.status,
       memberships: await membershipsOf(address),
     }).toStrictEqual({
       interview: "ok",
       closedAgain: "ok",
+      finishedMeanwhile: "ok",
       rpc: "auth.unauthenticated",
       organization: 403,
       memberships: 0,
