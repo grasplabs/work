@@ -117,7 +117,8 @@ import type { StartFiles } from "./start-files.ts";
 //   together. During a pause, a new delivery beyond capacity gets only
 //   a tombstone: auditing each would let fresh traffic flood the log.
 //   A previous hold still earns one refusal audit, or a drop audit if
-//   expired, even when the hour is full.
+//   expired, even when the hour is full. Places taken during a pause
+//   still count after resume until they age out of the hourly limit.
 //   Other events without a place are held back, audited by nothing, and
 //   dropped after a day, audited once. A place counts only within its
 //   hour: delivered again within it, an event takes no other; after it,

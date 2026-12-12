@@ -1494,6 +1494,7 @@ const entryOf = (
   } = {}
 ) => ({
   createdAt: 1_700_000_000_000,
+  endsAt: Number.MAX_SAFE_INTEGER,
   id: options.id ?? `${unique()}:1:0`,
   intent: {
     kind: "workflow.start" as const,
@@ -2618,6 +2619,7 @@ describe("what a start rechecks, and records", () => {
       },
       id: `${unique()}:1:0`,
       createdAt: Date.now(),
+      endsAt: Number.MAX_SAFE_INTEGER,
       intent: { kind: "workflow.start", data: { app: fx.app } },
       attempts: 0,
       signal: new AbortController().signal,
@@ -2756,6 +2758,33 @@ describe("what a start rechecks, and records", () => {
     await expect(
       detailsOf("workflow.start.refused", fx.workflowId)
     ).resolves.toStrictEqual([]);
+  });
+
+  it("rejects an admission that reaches D1 after a later hand-over already abandoned the start", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob);
+    const timedOut = new AbortController();
+    const db = racingDb(async () => {
+      // The first batch left before the timer fired. A later hand-over
+      // finishes reconciliation before D1 executes that batch.
+      timedOut.abort();
+      await dispatchStartIntent(env, {
+        ...entry,
+        attempts: defaultMaxAttempts,
+      });
+    }, /insert into "workflow_start_receipts"/iu);
+    const late = {
+      ...entry,
+      endsAt: entry.createdAt + 30_000,
+      signal: timedOut.signal,
+    };
+    await expect(dispatchStartIntent({ ...env, DB: db }, late)).rejects.toThrow(
+      "hand-over's time ran out"
+    );
+    await expect(
+      detailsOf("workflow.start_intent.abandoned", fx.app)
+    ).resolves.toMatchObject([{ entry: entry.id }]);
+    await expect(receiptCount(fx.app)).resolves.toBe(0);
   });
 
   it("stops before auditing a stale final decision when the admission batch outlives the hand-over", async () => {

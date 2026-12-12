@@ -27,6 +27,8 @@ export interface OutboxEntry {
   pendingRefusal?: string | undefined;
   /** Save a refusal or exhausted retry budget under the lease before auditing. */
   rememberRefusal?: (code: string) => void;
+  /** Hand-over deadline in epoch milliseconds, for writes checked by the database. */
+  endsAt: number;
   /** Aborted once the hand-over's time is up. */
   signal: AbortSignal;
 }
@@ -136,7 +138,7 @@ export type Handed =
 /** Hands `entry` to `consumer`, within `timeoutMs`. */
 export const handOver = async (
   consumer: OutboxConsumer,
-  entry: Omit<OutboxEntry, "signal">,
+  entry: Omit<OutboxEntry, "signal" | "endsAt">,
   timeoutMs: number
 ): Promise<Handed> => {
   const limit = deadline(timeoutMs);
@@ -147,6 +149,7 @@ export const handOver = async (
       settled: await Promise.race([
         consumer({
           ...entry,
+          endsAt: limit.endsAt,
           signal: limit.signal,
           reconcileOnTimeout: () => {
             reconcileOnTimeout = true;

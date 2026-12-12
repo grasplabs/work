@@ -15,7 +15,7 @@ import type {
   WorkflowStart,
   WorkflowStartIntent,
 } from "@grasp-os/shared/workflow-resources";
-import { not, notExists, sql } from "drizzle-orm";
+import { and, not, notExists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -95,7 +95,9 @@ import {
 //   dispatch refused after an earlier one admitted the start (a grant
 //   revoked in between) finds the receipt and settles as delivered.
 // - A hand-over that timed out: the dispatch stops at its signal before it
-//   starts or audits anything else. Record refusal or exhaustion under
+//   starts or audits anything else. D1 checks the same deadline when
+//   inserting the receipt, so a delayed batch cannot admit a start after
+//   a later hand-over gives up. Record refusal or exhaustion under
 //   the lease before its audit. A retry only checks for a receipt and
 //   finishes the same audit, even if access has since returned.
 // - A start dropped unrecorded: an intent that doesn't read as one, a
@@ -166,7 +168,10 @@ const startAsApp = async (
   env: Env,
   authority: Authority,
   alias: string,
-  request: { args: Json; key: string; kind: "commit" | "action" },
+  request: { args: Json; key: string } & (
+    | { kind: "commit"; endsAt: number }
+    | { kind: "action" }
+  ),
   agent: CallingAgent | null,
   requireGoing?: () => void,
   lastDecision = true
@@ -183,9 +188,14 @@ const startAsApp = async (
     alias,
     { args: request.args, key: request.key },
     notedOf(agent),
-    agent === null
-      ? undefined
-      : agentAllowedSql(appId, authority.onBehalfOf, agent),
+    and(
+      agent === null
+        ? undefined
+        : agentAllowedSql(appId, authority.onBehalfOf, agent),
+      request.kind === "commit"
+        ? sql`CAST(unixepoch('subsec') * 1000 AS INTEGER) < ${request.endsAt}`
+        : undefined
+    ),
     requireGoing,
     agent,
     // The App's files the person may read as the start is decided: for a
@@ -326,7 +336,8 @@ const permanentRefusal = (error: unknown): string | undefined => {
 const exhausted = "outbox.attempts_exhausted";
 
 // A timed-out write may land and drain just before the retry inserts.
-// The log accepts the same ID again only with identical content.
+// The log accepts the same ID again only with identical content. Use
+// the intent's commit time, even if its final outcome was decided later.
 const intentEvent = (
   entry: OutboxEntry,
   id: string,
@@ -456,7 +467,7 @@ export const dispatchStartIntent = async (
           env,
           authority,
           alias,
-          { kind: "commit", args: input, key },
+          { kind: "commit", args: input, key, endsAt: entry.endsAt },
           agent,
           () => {
             requireLive(entry.signal);
