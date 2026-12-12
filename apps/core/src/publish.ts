@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { appDrafted } from "./app-drafted.ts";
 import { appSteps } from "./app-publish.ts";
-import { appKind, requireUnrevoked } from "./apps.ts";
+import { appKind, requireContentUnrevoked, requireUnrevoked } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   checkConnectorDraft,
@@ -386,7 +386,8 @@ export const publish = async (
  * checkpoint: a forward restore, which changes nothing live; publishing
  * the draft makes that content live as a new version. `draft.conflict`
  * once the draft moved since. An App's version whose release an admin
- * revoked is never restored (`version.revoked`).
+ * revoked is never restored (`version.revoked`), nor one holding exactly
+ * what such a version holds (`version.content_revoked`).
  */
 export const restoreVersion = async (
   env: Env,
@@ -406,9 +407,13 @@ export const restoreVersion = async (
   });
   // A version this subject has, or its kind's `version_not_found`.
   await kind.versionFiles(env, subject.id, version);
-  // A workflow's versions have no release to revoke; an App's may.
+  // A workflow's versions have no release to revoke; an App's may: its
+  // own, or another's holding exactly what it holds, which publishing it
+  // would refuse.
   if (subject.kind === "app") {
-    await requireUnrevoked(env, appIdSchema.parse(subject.id), version);
+    const app = appIdSchema.parse(subject.id);
+    await requireUnrevoked(env, app, version);
+    await requireContentUnrevoked(env, app, version);
   }
   // Checked again last, after the version's slow read: a builder no
   // more, or a subject archived meanwhile, restores nothing.

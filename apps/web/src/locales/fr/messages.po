@@ -14932,12 +14932,28 @@ msgid "Records"
 msgstr "Enregistrements"
 
 #: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} get “{value}”."
+msgstr "Les enregistrements de {table} avec null dans {field} reçoivent « {value} »."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} need a value before this can be published."
+msgstr "Les enregistrements de {table} avec null dans {field} ont besoin d’une valeur avant de pouvoir publier."
+
+#: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} get “{value}”."
 msgstr "Les enregistrements de {table} sans {field} reçoivent « {value} »."
 
 #: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} need a value before this can be published."
 msgstr "Les enregistrements de {table} sans {field} ont besoin d’une valeur avant de pouvoir publier."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it get “{value}”."
+msgstr "Les enregistrements de {table} sans {field} ou avec null dedans reçoivent « {value} »."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it need a value before this can be published."
+msgstr "Les enregistrements de {table} sans {field} ou avec null dedans ont besoin d’une valeur avant de pouvoir publier."
 
 #: src/interview/words.ts
 msgid "Recurring work"
@@ -18918,6 +18934,10 @@ msgstr "Le message est supprimé maintenant, tout comme ce que j’y ai marqué.
 #: src/interview/composer.tsx
 msgid "The microphone is not available here. Type your answer."
 msgstr "Le micro n’est pas disponible ici. Écrivez votre réponse."
+
+#: src/apps/draft-changes.tsx
+msgid "The migration {name} of {table} failed on its test records, so this can't be published. Ask Grasp in the chat to fix it."
+msgstr "La migration {name} de {table} a échoué sur ses enregistrements de test : ceci ne peut donc pas être publié. Demandez à Grasp dans le chat de la corriger."
 
 #: src/apps/draft-changes.tsx
 msgid "The migration {name} rewrites every record of {table} once your team has this version."

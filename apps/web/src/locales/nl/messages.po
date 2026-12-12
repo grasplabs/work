@@ -14932,12 +14932,28 @@ msgid "Records"
 msgstr "Records"
 
 #: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} get “{value}”."
+msgstr "Records in {table} met null in {field} krijgen “{value}”."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} need a value before this can be published."
+msgstr "Records in {table} met null in {field} hebben een waarde nodig voordat dit gepubliceerd kan worden."
+
+#: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} get “{value}”."
 msgstr "Records in {table} zonder {field} krijgen “{value}”."
 
 #: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} need a value before this can be published."
 msgstr "Records in {table} zonder {field} hebben een waarde nodig voordat dit gepubliceerd kan worden."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it get “{value}”."
+msgstr "Records in {table} zonder {field} of met null erin krijgen “{value}”."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it need a value before this can be published."
+msgstr "Records in {table} zonder {field} of met null erin hebben een waarde nodig voordat dit gepubliceerd kan worden."
 
 #: src/interview/words.ts
 msgid "Recurring work"
@@ -18918,6 +18934,10 @@ msgstr "Het bericht wordt nu verwijderd, net als wat ik erin heb gemarkeerd. Sta
 #: src/interview/composer.tsx
 msgid "The microphone is not available here. Type your answer."
 msgstr "De microfoon werkt hier niet. Typ je antwoord."
+
+#: src/apps/draft-changes.tsx
+msgid "The migration {name} of {table} failed on its test records, so this can't be published. Ask Grasp in the chat to fix it."
+msgstr "De migratie {name} van {table} faalde op haar testrecords, dus dit kan niet gepubliceerd worden. Vraag Grasp in de chat om die te verbeteren."
 
 #: src/apps/draft-changes.tsx
 msgid "The migration {name} rewrites every record of {table} once your team has this version."

@@ -160,10 +160,13 @@ export interface SchemaChangePlan {
   readonly widenedFields: readonly PlannedField[];
   /**
    * Fields records may lack (`absent`) or hold null in (`nulls`), which
-   * their type doesn't take, and the value they take, if any.
+   * their type doesn't take, and the value they take (`answer`), when
+   * the App gave one (`answered`): null is an answer too, for a field
+   * that takes it.
    */
   readonly checks: readonly (PlannedField & {
     readonly answer: FrozenJson | null;
+    readonly answered: boolean;
     readonly absent: boolean;
     readonly nulls: boolean;
   })[];
@@ -321,6 +324,7 @@ const planLacking = (
       table: name,
       field,
       answer: given ?? null,
+      answered: given !== undefined,
       absent,
       nulls,
     });

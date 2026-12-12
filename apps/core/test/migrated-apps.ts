@@ -1,3 +1,5 @@
+import { definitionManifest } from "@grasp-os/runtime/definition";
+import { schemaHash } from "@grasp-os/runtime/host";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { storedFieldsSchema } from "@grasp-os/shared/stores";
 import type { StoreFields } from "@grasp-os/shared/stores";
@@ -104,6 +106,48 @@ export const migratedFiles = (
       handler,
       fixtures
     ),
+  });
+
+/** Notes of a title and a category of type `category`. */
+export const categorized = (category: string): TestApp =>
+  notesOfFields({ title, category });
+
+/** The hash of the schema the definition of `files` declares. */
+export const schemaOf = async (files: TestApp): Promise<string> =>
+  await schemaHash(definitionManifest(files.definition).schema);
+
+/** A launch note's fixture, expecting the category `expected`. */
+export const launchFixture = (expected: string): string =>
+  `[{ row: { title: "Launch", category: "launch" }, expect: { title: "Launch", category: ${JSON.stringify(expected)} } }]`;
+
+/**
+ * Notes whose text category, in `from`, narrows to `launch` or `general`
+ * in `to` (`categorized`), by a migration `narrowing` run on `fixtures`:
+ * `to` with its migration.
+ */
+export const narrowed = async (
+  from: TestApp,
+  to: TestApp,
+  fixtures = launchFixture("launch")
+): Promise<TestApp> =>
+  withFiles(to, {
+    "server/migrations/narrowing.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+import { noteFields } from "../../values.ts";
+
+export default defineMigration({
+  name: "narrowing",
+  table: "notes",
+  fromSchema: ${JSON.stringify(await schemaOf(from))},
+  toSchema: ${JSON.stringify(await schemaOf(to))},
+  input: v.object({ title: noteFields.title, category: v.string() }),
+  output: v.object(noteFields),
+  fixtures: ${fixtures},
+  handler: (ctx, row) => ({
+    ...row,
+    category: row.category === "launch" ? "launch" : "general",
+  }),
+});
+`,
   });
 
 /** The code and details of what `work` threw. */

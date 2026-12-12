@@ -1,5 +1,7 @@
+import type { AppDefinition } from "@grasp-os/runtime/definition";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
+import type { App } from "@grasp-os/shared/apps";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftProblem } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -9,26 +11,39 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
-import { checkedDraft } from "./agent-builds.ts";
+import { checkedDraft, planBasisOf } from "./agent-builds.ts";
 import type { DraftCheck } from "./agent-builds.ts";
+import {
+  definitionPlan,
+  functionIdsOf,
+  refusalMessage,
+} from "./app-definition.ts";
+import { requireBoundFunctionsServed } from "./app-function-bindings.ts";
 import { sealedEvidence, sealedPages, sealRelease } from "./app-releases.ts";
 import { requireAppTestsPass } from "./app-tests.ts";
+import { versionBindingChanges } from "./app-workflow-bindings.ts";
 import {
   activateVersion,
   changeEntry,
   commitDraft,
   draftDefinition,
   draftOwnDefinition,
+  draftVersion,
+  findApp,
   findVersion,
   isPublished,
   nextVersion,
   publishedSql,
   requireContentUnrevoked,
+  requireUnrevokedContent,
   versionFiles,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { appVersions } from "./db/core/schema.ts";
+import { draftRelease } from "./draft-runs.ts";
+import type { DraftState } from "./draft-store.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
 import type { PublishSteps } from "./publish.ts";
 
@@ -199,25 +214,136 @@ const problemsOf = (check: DraftCheck): DraftProblem[] => [
     .map(({ at, message }) => ({ at, line: null, message })),
 ];
 
+/** The definition a publish of `draft` commits (`commitDraft`), null for none. */
+const committedDefinition = async (
+  env: Env,
+  app: AppId,
+  draft: DraftState
+): Promise<AppDefinition | null> => {
+  const defined = await draftDefinition(env, app, draft);
+  return defined === null
+    ? null
+    : draftOwnDefinition(draft, defined.definition);
+};
+
+/**
+ * Refuses making `draft` of App `app` live as `activateVersion` would,
+ * before a version of it is committed: its exact content an admin
+ * revoked (`version.content_revoked`), a workflow bound to a function it
+ * drops or changes so its calls no longer fit
+ * (`version.functions_in_use`), a binding of a workflow `by` may not
+ * bind. Each from what its commit would store (`draftVersion`: its tree,
+ * its definition and the function IDs it carries) and the release it
+ * seals to; activation holds each again, for what changes meanwhile.
+ */
+const requireActivatable = async (
+  env: Env,
+  by: Identity,
+  app: App,
+  {
+    draft,
+    files,
+    definition,
+  }: {
+    draft: DraftState;
+    files: Map<string, string>;
+    definition: AppDefinition | null;
+  }
+): Promise<void> => {
+  const stored = await draftVersion(env, app, {
+    parent: draft.base,
+    files,
+    definition,
+  });
+  await requireUnrevokedContent(env, app.id, {
+    tree: stored.tree,
+    definitionHash: stored.definition.hash,
+  });
+  const release = await draftRelease(env, app.id, draft);
+  if (release === null) {
+    return;
+  }
+  await requireBoundFunctionsServed(
+    env,
+    app.id,
+    app.currentVersion,
+    release,
+    functionIdsOf(stored.definition.definition, release.app)
+  );
+  await versionBindingChanges(env, by, app, release);
+};
+
+/** The issues `error` names (`details.issues`), as text. */
+const issuesSchema = z.object({ issues: z.array(z.string()) });
+
+/**
+ * `error`, a refusal, as a check's problems: one for each issue it names,
+ * after its message, or its message alone.
+ */
+const refusalProblems = (
+  error: Error & { details?: unknown }
+): DraftProblem[] => {
+  const named = issuesSchema.safeParse(error.details);
+  const messages =
+    named.success && named.data.issues.length > 0
+      ? named.data.issues.map((issue) => `${error.message} ${issue}`)
+      : [error.message];
+  return messages.map((message) => ({ at: null, line: null, message }));
+};
+
+/**
+ * What publishing App `app`'s `draft`, which passed its checks, would
+ * refuse: each change its store would refuse, planned from what the
+ * store holds and what the draft migrates (`planBasisOf`), and what
+ * making it live would refuse (`requireActivatable`). None when it would
+ * go live.
+ */
+const publishRefusals = async (
+  env: Env,
+  by: Identity,
+  app: AppId,
+  { draft, files }: { draft: DraftState; files: Map<string, string> }
+): Promise<DraftProblem[]> => {
+  const found = await findApp(env, app);
+  const definition = await committedDefinition(env, app, draft);
+  const refused =
+    definition === null
+      ? []
+      : definitionPlan(
+          await planBasisOf(env, app, draft),
+          definition
+        ).refused.map((refusal): DraftProblem => ({
+          at: null,
+          line: null,
+          message: refusalMessage(refusal),
+        }));
+  try {
+    await requireActivatable(env, by, found, { draft, files, definition });
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    return [...refused, ...refusalProblems(error)];
+  }
+  return refused;
+};
+
 /**
  * How an App's draft is published (publish.ts): checked as
  * a chat's agent's turn checks it (`checkedDraft`: its gate's verdict of
  * the exact revision published, looked up, with what the App's preview of
- * it ran into), committed as it was checked as the App's next version
+ * it ran into) and for what making it live would refuse
+ * (`requireActivatable`), committed as it was checked as the App's next version
  * (`commitDraft`), built whole, sealed (its one full type check) and
  * tested (`buildRelease`), and made live (`activateVersion`). A version committed whose build fails is
  * marked `failed` and never live, with no label; the draft keeps its
  * changes over its base.
  */
 export const appSteps: PublishSteps = {
-  check: async (env, _by, id, { draft }) => {
+  check: async (env, by, id, { draft, files }) => {
+    const app = appIdSchema.parse(id);
     // Publishing asks explicitly (`AppPreview.checked`).
-    const checked = await checkedDraft(
-      env,
-      appIdSchema.parse(id),
-      draft.revision,
-      true
-    );
+    const checked = await checkedDraft(env, app, draft.revision, true);
     // Checked without the App's package types, which couldn't be had now:
     // not passed, as publishing it would be refused (`build`), in the same
     // plain words.
@@ -233,7 +359,16 @@ export const appSteps: PublishSteps = {
         ],
       };
     }
-    return { passed: checked.passed, problems: problemsOf(checked) };
+    if (!checked.passed) {
+      return { passed: false, problems: problemsOf(checked) };
+    }
+    // Passed: what its publish would still refuse, said now rather than
+    // once a version of it was committed, sealed and tested.
+    const refused = await publishRefusals(env, by, app, { draft, files });
+    return {
+      passed: refused.length === 0,
+      problems: [...problemsOf(checked), ...refused],
+    };
   },
   // Checked as it is built, once the number its version takes is read:
   // of two publishes of one draft at once, the second finds it taken as
@@ -251,13 +386,19 @@ export const appSteps: PublishSteps = {
     if (missedPackageTypes(check)) {
       throw dependencyErrors.create("dependency.unchecked");
     }
-    const defined = await draftDefinition(env, app, draft);
+    const definition = await committedDefinition(env, app, draft);
+    // Refused before a version is committed, never after it was sealed
+    // and tested: activation holds each again.
+    await requireActivatable(env, by, await findApp(env, app), {
+      draft,
+      files,
+      definition,
+    });
     await commitDraft(env, by, app, {
       parent: draft.base,
       version,
       files,
-      definition:
-        defined === null ? null : draftOwnDefinition(draft, defined.definition),
+      definition,
       again: outdated,
     });
     await buildRelease(env, by, app, version);

@@ -50,6 +50,7 @@ import type {
   SchemaApply,
   SchemaClear,
   SchemaState,
+  StoredSchema,
   StoreReset,
   TableFacts,
 } from "./store-host.ts";
@@ -122,6 +123,8 @@ export interface OpenStore {
   applySchema: (change: SchemaApply) => Promise<AppliedSchema>;
   /** Reads the store's schema state without touching staged rows (`StoreHost.schemaState`). */
   schemaState: (version?: SchemaApply["version"]) => Promise<SchemaState>;
+  /** The schema the store holds and its catalog, read only (`StoreHost.heldSchema`). */
+  heldSchema: () => Promise<StoredSchema | null>;
   /**
    * Starts staging a migration's output, for the publish of `version`
    * (`StoreHost.beginMigration`).
@@ -214,6 +217,16 @@ const historyOf = (answered: string): RecordChangePage => {
   // with its own schemas, store-changes.ts), which JSON carries unchanged.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return page as RecordChangePage;
+};
+
+/** The schema a store holds, as JSON text over RPC (data-store.ts). */
+const storedSchemaOf = (answered: string): StoredSchema | null => {
+  const held: unknown = JSON.parse(answered);
+  // SAFETY: the store's host read it (`StoreHost.heldSchema`), its
+  // manifest and catalog each with its own schema, which JSON carries
+  // unchanged.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return held as StoredSchema | null;
 };
 
 /** A page of a migration's rows, as JSON text over RPC (data-store.ts). */
@@ -638,6 +651,10 @@ const storeClient = (
     id: storeId,
     applySchema: async (change) => await stub.applySchema(storeId, change),
     schemaState: async (version) => await stub.schemaState(storeId, version),
+    heldSchema: async () =>
+      storedSchemaOf(
+        await callObject(async () => await stubOf().heldSchema(storeId))
+      ),
     beginMigration: async (version) =>
       await stub.beginMigration(storeId, version),
     clearSchema: async (clear) => {

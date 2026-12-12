@@ -35,8 +35,8 @@ import type {
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 
-import { catalogOf, planSchemaChange } from "./schema-changes.ts";
-import type { SchemaIds } from "./schema-changes.ts";
+import { planSchemaChange } from "./schema-changes.ts";
+import type { HeldSchema, RefusalReason, SchemaIds } from "./schema-changes.ts";
 
 // An App's definition (@grasp-os/runtime's definition-types.ts), what the App is,
 // and the code generated among its files. The definition is no file:
@@ -230,32 +230,33 @@ export const functionIdsOf = (
 };
 
 /**
- * What publishing `after` does to the App's records over `before`, the
- * definition the draft is over (null for an App with none), as the store
- * plans it (schema-changes.ts) from what that version holds
- * (`DefinitionPlan`): what applies on its own, which records need a value
- * (`checks`, until the field has an `answer`), and what needs a
+ * What a draft's plan starts from, as its publish would apply it
+ * (app-schema.ts `applyVersionSchema`): what the App's store holds
+ * (`held`, its catalog with the tables and fields earlier versions left
+ * out; null for an App without a store, or one that holds none yet), and
+ * the tables the draft's release migrates from that schema (`migrated`).
+ */
+export interface PlanBasis {
+  readonly held: HeldSchema | null;
+  readonly migrated: ReadonlySet<string>;
+}
+
+/**
+ * What publishing `after` does to the App's records over what its store
+ * holds (`basis`), as the store plans it (schema-changes.ts)
+ * (`DefinitionPlan`): what applies on its own, which records need a
+ * value (`checks`, until the field is `answered`), and what needs a
  * migration in code.
  */
 export const definitionPlan = (
-  before: AppDefinition | null,
+  { held, migrated }: PlanBasis,
   after: AppDefinition
 ): DefinitionPlan => {
   const target = definitionManifest(after);
-  const held =
-    before === null
-      ? null
-      : {
-          manifest: definitionManifest(before).schema,
-          catalog: catalogOf({
-            manifest: definitionManifest(before).schema,
-            ids: idsOf(before),
-          }),
-        };
   const plan = planSchemaChange(
     held,
     { manifest: target.schema, ids: idsOf(after) },
-    { answers: target.answers ?? [] }
+    { answers: target.answers ?? [], migrated }
   );
   return {
     accepted: plan.refused.length === 0,
@@ -268,11 +269,16 @@ export const definitionPlan = (
     })),
     addedFields: fieldsOf(plan.addedFields),
     widenedFields: fieldsOf(plan.widenedFields),
-    checks: plan.checks.map(({ table, field, answer }) => ({
-      table,
-      field,
-      answer,
-    })),
+    checks: plan.checks.map(
+      ({ table, field, answer, answered, absent, nulls }) => ({
+        table,
+        field,
+        answer,
+        answered,
+        absent,
+        nulls,
+      })
+    ),
     keptTables: [...plan.keptTables],
     keptFields: fieldsOf(plan.keptFields),
     accessChanges: [...plan.accessChanges],
@@ -283,6 +289,43 @@ export const definitionPlan = (
       reason,
     })),
   };
+};
+
+/** Why the store refuses a change, after what it names (`refusalMessage`). */
+const refusalReasons: Readonly<Record<RefusalReason, string>> = {
+  field_changed:
+    "is narrowed or retyped, so records it holds may no longer fit: it needs a migration of its table in code",
+  id_changed:
+    "arrives under another ID than the one it has now: keep its ID in the App's definition",
+  name_taken:
+    "takes a name the App's store keeps for another, left out of an earlier version with its records: name it otherwise",
+  reference_filled:
+    "holds record IDs or files, which a value for existing records can't fill: make it optional, or migrate its table in code",
+  rule_field_filled:
+    "is read by a row rule, which a value for existing records can't fill: make it optional, or migrate its table in code",
+  answer_unfit: "has a value for existing records that doesn't fit its type",
+};
+
+const isRefusalReason = (reason: string): reason is RefusalReason =>
+  Object.hasOwn(refusalReasons, reason);
+
+/**
+ * A refusal of a draft's plan (`DefinitionPlan.refused`), as a check
+ * says it: what it names and why its publish would be refused.
+ */
+export const refusalMessage = ({
+  table,
+  field,
+  reason,
+}: DefinitionPlan["refused"][number]): string => {
+  const named =
+    field === undefined
+      ? `The table \`${table}\``
+      : `The field \`${field}\` of \`${table}\``;
+  const why = isRefusalReason(reason)
+    ? refusalReasons[reason]
+    : "can't be applied to the App's store";
+  return `${named} ${why}. The App can't be published until it is changed.`;
 };
 
 /** `src/routes/tasks.$taskId.tsx` as its route's path: `/tasks/$taskId`. */
@@ -335,16 +378,16 @@ const freshIn = <T>(list: readonly T[], before: readonly T[]): T[] => {
 /**
  * What a change of the draft does to the App's records on its own: what
  * publishing the draft after it (`after`) does that publishing it before
- * (`own`) didn't, both from the version people use (`live`). A field the
+ * (`own`) didn't, both from what the App's store holds (`basis`). A field the
  * draft adds and the change renames is no field the records ever had.
  */
 export const changePlan = (
-  live: AppDefinition | null,
+  basis: PlanBasis,
   own: AppDefinition,
   after: AppDefinition
 ): DefinitionPlan => {
-  const was = definitionPlan(live, own);
-  const now = definitionPlan(live, after);
+  const was = definitionPlan(basis, own);
+  const now = definitionPlan(basis, after);
   return {
     accepted: now.accepted,
     addedTables: freshIn(now.addedTables, was.addedTables),

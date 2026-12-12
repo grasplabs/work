@@ -84,11 +84,13 @@ import {
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
+import type { PlanBasis } from "./app-definition.ts";
 import { appDraftedAt, draftOf, saveDraft } from "./app-drafted.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
 import { buildPassed } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds } from "./app-gate.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
+import type { Release } from "./app-releases.ts";
 import {
   bindableContract,
   requireRecordableBindings,
@@ -97,7 +99,6 @@ import {
   appFor,
   appKind,
   applyChanges,
-  definitionToBuildOn,
   draftDefinition,
   draftOwnDefinition,
   editableApp,
@@ -107,7 +108,8 @@ import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { timedStage, withStages } from "./build-stages.ts";
 import { codeLimits, utf8Bytes } from "./code-mode.ts";
-import { callDraft, draftRunOf } from "./draft-runs.ts";
+import { liveStoreOf, openStore } from "./data-stores.ts";
+import { callDraft, draftRelease, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
@@ -831,17 +833,56 @@ export const saveDraftChanges = async (
   });
 
 /**
+ * What a plan of App `app`'s `draft` starts from (`PlanBasis`), as its
+ * publish would apply it (app-schema.ts `applyVersionSchema`): the schema
+ * the App's store holds, read without changing it, with its catalog, the
+ * tables and fields earlier versions left out included (none for an App
+ * without a store); and the tables the release the draft seals to
+ * migrates from that schema. A draft whose release doesn't seal migrates
+ * none: its check fails on that already.
+ */
+export const planBasisOf = async (
+  env: Env,
+  app: AppId,
+  draft: DraftState
+): Promise<PlanBasis> => {
+  const storeId = await liveStoreOf(env, app);
+  const store = storeId === null ? null : await openStore(env, storeId);
+  const held = store === null ? null : await store.heldSchema();
+  if (held === null) {
+    return { held: null, migrated: new Set() };
+  }
+  let release: Release | null = null;
+  try {
+    release = await draftRelease(env, app, draft);
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+  }
+  const declared = Object.values(release?.app.migrations ?? {});
+  return {
+    held,
+    migrated: new Set(
+      declared.flatMap(({ fromSchema, table }) =>
+        fromSchema === held.hash ? [table] : []
+      )
+    ),
+  };
+};
+
+/**
  * The definition of the App's draft of `app`, as an operation changes
- * it (`own`), the draft and its files, and the definition of the version
- * people use (`before`, null for none), which a release of the draft
- * starts from: never the draft's base, a later commit that may not be
- * current. The plan is the move from it. The problem, for a definition
- * that doesn't read. With `revision`, the one its reader read:
- * `draft.conflict` once the draft moved past it.
+ * it (`own`), the draft and its files, and what a release of the draft
+ * starts from (`basis`, `planBasisOf`): what the App's store holds,
+ * never the draft's base, a later commit that may not be current. The
+ * plan is the move from it. The problem, for a definition that doesn't
+ * read. With `revision`, the one its reader read: `draft.conflict` once
+ * the draft moved past it.
  */
 export const draftDefinitions = async (
   env: Env,
-  { id, name, currentVersion }: Pick<App, "id" | "name" | "currentVersion">,
+  { id, name }: Pick<App, "id" | "name">,
   revision?: number
 ): Promise<
   | { problem: string }
@@ -849,7 +890,7 @@ export const draftDefinitions = async (
       draft: DraftState;
       files: Map<string, string>;
       own: AppDefinition;
-      before: AppDefinition | null;
+      basis: PlanBasis;
     }
 > => {
   const draft = await draftOf(env, id);
@@ -858,12 +899,9 @@ export const draftDefinitions = async (
   }
   const files = await filesOf(env, appKind, id, draft);
   let current: AppDefinition;
-  let before: AppDefinition | null;
   try {
     const held = await draftDefinition(env, id, draft);
     current = held?.definition ?? emptyDefinition(name);
-    const released = await definitionToBuildOn(env, id, currentVersion);
-    before = released?.definition ?? null;
   } catch (error) {
     const refusal = definitionRefusal(error);
     if (refusal === undefined) {
@@ -874,7 +912,12 @@ export const draftDefinitions = async (
   // An answer belongs to the version it is committed with: what that
   // version's move gives the records that don't fit it, used once, as
   // the store applies it (store-host.ts, `applySchema`).
-  return { draft, files, own: draftOwnDefinition(draft, current), before };
+  return {
+    draft,
+    files,
+    own: draftOwnDefinition(draft, current),
+    basis: await planBasisOf(env, id, draft),
+  };
 };
 
 /**
@@ -1043,8 +1086,8 @@ export const defineInDraft = async <Saved>(
   return {
     ok: true,
     definition: result.definition,
-    plan: definitionPlan(held.before, result.definition),
-    change: changePlan(held.before, held.own, result.definition),
+    plan: definitionPlan(held.basis, result.definition),
+    change: changePlan(held.basis, held.own, result.definition),
     saved,
   };
 };
@@ -1913,7 +1956,16 @@ export const definitionAnswer = union([
       renamedFields: arr(obj({ table: str(), from: str(), to: str() })),
       addedFields: arr(obj({ table: str(), field: str() })),
       widenedFields: arr(obj({ table: str(), field: str() })),
-      checks: arr(obj({ table: str(), field: str(), answer: unknown() })),
+      checks: arr(
+        obj({
+          table: str(),
+          field: str(),
+          answer: unknown(),
+          answered: bool(),
+          absent: bool(),
+          nulls: bool(),
+        })
+      ),
       keptTables: arr(str()),
       keptFields: arr(obj({ table: str(), field: str() })),
       accessChanges: arr(str()),

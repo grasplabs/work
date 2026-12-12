@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import type { DraftInspection } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
+import { fixturesFailedMessage } from "./migration-run.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
 import { checkAppCode } from "./pages.ts";
 
@@ -273,7 +274,7 @@ const checkedDraftCode = async (
           ],
         };
   }
-  const { manifest } = inspected;
+  const { manifest, evidence = [] } = inspected;
   const functions = serverFunctionsIn(code);
   const generated = await generateModules(manifest, functions);
   const checked = await checkAppCode(
@@ -292,14 +293,21 @@ const checkedDraftCode = async (
       message: `\`${path}\` isn't declared as its code registers it: declare it as \`export const ${path.split(".").at(-1) ?? path} = query({ … })\`, with the builder of its kind and visibility from @server/_generated/server called by name, never an alias of one or a wrapper, in a file that parses. Its App can't be published until it is.`,
     })
   );
-  return undeclared.length === 0
+  // A migration that failed on its fixtures as the draft sealed refuses
+  // its publish (migration-run.ts `requireMigrationEvidence`): named too.
+  const failedFixtures = evidence
+    .filter(({ passed }) => !passed)
+    .map((failed): Diagnostic => ({
+      rule: "server",
+      severity: "error",
+      message: fixturesFailedMessage(failed),
+    }));
+  const refused = [...undeclared, ...failedFixtures];
+  return refused.length === 0
     ? checked
     : {
         ok: false,
-        diagnostics: [
-          ...undeclared,
-          ...(checked.ok ? [] : checked.diagnostics),
-        ],
+        diagnostics: [...refused, ...(checked.ok ? [] : checked.diagnostics)],
       };
 };
 

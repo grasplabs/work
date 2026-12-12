@@ -154,9 +154,36 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       audited: defined.map(({ detail }) => [detail.op, detail.table]),
     }).toStrictEqual({
       released: true,
-      unanswered: [{ table: "notes", field: "category", answer: null }],
-      answered: [{ table: "notes", field: "category", answer: "general" }],
-      renamed: [{ table: "notes", field: "topic", answer: "general" }],
+      unanswered: [
+        {
+          table: "notes",
+          field: "category",
+          answer: null,
+          answered: false,
+          absent: true,
+          nulls: false,
+        },
+      ],
+      answered: [
+        {
+          table: "notes",
+          field: "category",
+          answer: "general",
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ],
+      renamed: [
+        {
+          table: "notes",
+          field: "topic",
+          answer: "general",
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ],
       answers: ["general"],
       sensitive: ["notes"],
       audited: [
@@ -504,8 +531,26 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       ...z.object({}).loose().parse(returned(result?.text)),
       answers: answers.length,
     }).toStrictEqual({
-      indexed: [{ table: "notes", field: "category", answer: "general" }],
-      answered: [{ table: "notes", field: "category", answer: "general" }],
+      indexed: [
+        {
+          table: "notes",
+          field: "category",
+          answer: "general",
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ],
+      answered: [
+        {
+          table: "notes",
+          field: "category",
+          answer: "general",
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ],
       answers: 1,
     });
   });
@@ -580,7 +625,17 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       answers: answers.map(({ value }) => value),
     }).toStrictEqual({
       changed: true,
-      checks: [{ table: "notes", field: "category", answer: "general" }],
+      // The notes may hold null in it, which it no longer takes.
+      checks: [
+        {
+          table: "notes",
+          field: "category",
+          answer: "general",
+          answered: true,
+          absent: false,
+          nulls: true,
+        },
+      ],
       answers: ["general"],
     });
   });

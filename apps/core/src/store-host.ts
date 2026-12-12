@@ -883,6 +883,14 @@ export interface SchemaState {
   readonly tables: Readonly<Record<string, HeldTable>>;
 }
 
+/**
+ * The schema a store holds, its hash and its catalog, kept tables and
+ * fields included (`StoreHost.heldSchema`).
+ */
+export interface StoredSchema extends HeldSchema {
+  readonly hash: string;
+}
+
 /** What starting a migration answers (`StoreHost.beginMigration`). */
 export interface MigrationStart extends SchemaState {
   readonly migrationId: string;
@@ -1357,7 +1365,7 @@ export class StoreHost {
       schemaHash,
     });
     const lacking = plan.checks.flatMap((check) =>
-      check.answer === null ? this.#lacking(plan, check) : []
+      check.answered ? [] : this.#lacking(plan, check)
     );
     if (lacking.length > 0) {
       throw migrationErrors.create("migration.required", {
@@ -2062,6 +2070,31 @@ export class StoreHost {
     return this.ctx.storage.transactionSync(() =>
       this.#readSchemaState(storeId, publishing)
     );
+  }
+
+  /**
+   * The schema in force, its hash and its catalog, kept tables and fields
+   * included (`StoredSchema`), read without writing anything: what a
+   * draft's plan starts from, as its publish's apply would
+   * (app-definition.ts `definitionPlan`). Null before the store's first
+   * schema.
+   */
+  heldSchema(storeId: StoreId): StoredSchema | null {
+    return this.ctx.storage.transactionSync(() => {
+      try {
+        this.#bind(storeId, false);
+      } catch (error) {
+        // Never handed a schema: it holds none.
+        if (dataErrors.codeOf(error) === "data.unknown_schema") {
+          return null;
+        }
+        throw error;
+      }
+      const held = this.#held();
+      return held === undefined
+        ? null
+        : { hash: held.hash, manifest: held.manifest, catalog: held.catalog };
+    });
   }
 
   /**

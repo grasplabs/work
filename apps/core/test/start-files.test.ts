@@ -25,7 +25,7 @@ import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
 import { copyIntoRun, sweepRunFiles } from "../src/workflows/run-files.ts";
 import { handFiles } from "../src/workflows/start-files.ts";
 import type { StartFile } from "../src/workflows/start-files.ts";
-import { testApp } from "./app-definitions.ts";
+import { definedWith, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { pageOf } from "./app-files.ts";
 import { commitApp } from "./apps.ts";
@@ -861,6 +861,74 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
       handing: handing.handsFilesToWorkflows,
       notHanding: notHanding.handsFilesToWorkflows,
     }).toStrictEqual({ handing: true, notHanding: false });
+  });
+
+  it("reviews the rest of a draft whose bound workflow's contract doesn't read: its migrations and row rules", async () => {
+    const fixture = await reviewsApp();
+    // Its alias declared a plain object: whether it hands files is the
+    // bound workflow's contract's to say.
+    const ruled = definedWith(
+      files({
+        doc: "v.object({ id: v.string() })",
+        bound: { workflowId: fixture.workflow },
+      }),
+      {
+        op: "setAccess",
+        table: "notes",
+        access: {
+          read: "appMembers",
+          write: "appMembers",
+          rows: { read: [{ kind: "owner" }] },
+        },
+      }
+    );
+    const { version } = await commitApp(
+      fixture.builder.api,
+      fixture.app,
+      ruled
+    );
+    const readable = await reviewOf(fixture, version);
+    // The workflow's live contract unreadable, as storage could leave
+    // it: written once and never changed, the trigger set aside for it.
+    const trigger = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'workflow_resource_versions_immutable_update'"
+    ).first<{ sql: string }>();
+    await env.DB.batch([
+      env.DB.prepare(
+        "DROP TRIGGER workflow_resource_versions_immutable_update"
+      ),
+      env.DB.prepare(
+        "UPDATE workflow_resource_versions SET contract = '{' WHERE workflow_resource_id = ?"
+      ).bind(fixture.workflow),
+      env.DB.prepare(trigger?.sql ?? ""),
+    ]);
+    const unreadable = await reviewOf(fixture, version);
+
+    const shown = ({
+      migrations,
+      rowRules,
+      handsFilesToWorkflows,
+    }: typeof readable) => ({
+      migrations,
+      rowRules: rowRules?.map(({ table }) => table) ?? null,
+      handsFilesToWorkflows,
+    });
+    expect({
+      readable: shown(readable),
+      unreadable: shown(unreadable),
+    }).toStrictEqual({
+      readable: {
+        migrations: [],
+        rowRules: ["notes"],
+        handsFilesToWorkflows: true,
+      },
+      // Only what that workflow would have said is left out.
+      unreadable: {
+        migrations: [],
+        rowRules: ["notes"],
+        handsFilesToWorkflows: false,
+      },
+    });
   });
 
   it("tells whoever publishes it may hand files when the App declares a plain object where its bound workflow takes a file", async () => {

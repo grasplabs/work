@@ -14932,12 +14932,28 @@ msgid "Records"
 msgstr "Registros"
 
 #: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} get “{value}”."
+msgstr "Los registros de {table} con null en {field} reciben «{value}»."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} need a value before this can be published."
+msgstr "Los registros de {table} con null en {field} necesitan un valor antes de poder publicarse."
+
+#: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} get “{value}”."
 msgstr "Los registros de {table} sin {field} reciben «{value}»."
 
 #: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} need a value before this can be published."
 msgstr "Los registros de {table} sin {field} necesitan un valor antes de poder publicarse."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it get “{value}”."
+msgstr "Los registros de {table} sin {field} o con null en él reciben «{value}»."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it need a value before this can be published."
+msgstr "Los registros de {table} sin {field} o con null en él necesitan un valor antes de poder publicarse."
 
 #: src/interview/words.ts
 msgid "Recurring work"
@@ -18918,6 +18934,10 @@ msgstr "El mensaje se borra ahora, igual que lo que marqué en él. Si al final 
 #: src/interview/composer.tsx
 msgid "The microphone is not available here. Type your answer."
 msgstr "El micrófono no está disponible aquí. Escribe tu respuesta."
+
+#: src/apps/draft-changes.tsx
+msgid "The migration {name} of {table} failed on its test records, so this can't be published. Ask Grasp in the chat to fix it."
+msgstr "La migración {name} de {table} falló con sus registros de prueba, así que esto no se puede publicar. Pide a Grasp en el chat que la corrija."
 
 #: src/apps/draft-changes.tsx
 msgid "The migration {name} rewrites every record of {table} once your team has this version."

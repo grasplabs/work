@@ -1333,6 +1333,7 @@ export const noStore = (): OpenStore => ({
   id: "none" as OpenStore["id"],
   applySchema: unbound,
   schemaState: unbound,
+  heldSchema: unbound,
   beginMigration: unbound,
   clearSchema: unbound,
   migrationRows: unbound,

@@ -8,7 +8,7 @@ import { addMember, removeMember } from "../src/app-members.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import { appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { publish } from "../src/publish.ts";
+import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -459,6 +459,37 @@ export const hello = query({
       // Refused as it is built, its code a revoked version's.
       made: "version.content_revoked",
       live: 2,
+    });
+  });
+
+  it("restores no version holding what a revoked version holds, and leaves the draft as it was", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    // Version 1's code again, committed and never sealed, so its own
+    // release is never revoked with version 1's.
+    const copy = await committed(owner, app, helloFiles("one"));
+    const admin = await person("admin");
+    await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
+    const before = await draftOf(env, app);
+
+    const refused = await failure(
+      async () =>
+        await restoreVersion(env, appKind, owner, app, copy, before.revision)
+    );
+    const after = await draftOf(env, app);
+
+    expect({
+      refused,
+      draft: { revision: after.revision, base: after.base },
+    }).toStrictEqual({
+      refused: "version.content_revoked",
+      draft: { revision: before.revision, base: before.base },
     });
   });
 

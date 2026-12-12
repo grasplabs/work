@@ -15,7 +15,13 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { appCallKey } from "../src/workflows/app-calls.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { makeCall } from "../src/workflows/resource-calls.ts";
-import { appOf, testApp, withFiles, withSensitive } from "./app-definitions.ts";
+import {
+  appOf,
+  testApp,
+  withFiles,
+  withSensitive,
+  writeApp,
+} from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, racingDb, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -629,6 +635,40 @@ export const stamp = action({
         code: "version.functions_in_use",
         details: { issues: [expect.stringContaining("is gone")] },
       },
+    });
+  });
+
+  it("fails the check of a draft that drops a function a workflow is bound to, naming it, and its publish commits no version", async () => {
+    const { builder, app, workflow } = await setUp();
+    const create = await idOf(app, "notes.create");
+    await requestGranted(idp, builder, callRequest(workflow.id, app, create));
+    const subject = { kind: "app", id: app } as const;
+    const before = await builder.api.versions.list(subject);
+    // `notes.create` written away, as a builder's change leaves it.
+    const revision = await writeApp(builder.api, app, {
+      "server/notes.ts": notesCode("write"),
+    });
+
+    const check = await builder.api.drafts.check(subject);
+    const refused = await outcome(
+      builder.api.drafts.publish(subject, revision)
+    );
+    const after = await builder.api.versions.list(subject);
+
+    expect({
+      passed: check.passed,
+      problems: check.problems.map(({ message }) => message),
+      refused,
+      versions: after.length,
+    }).toStrictEqual({
+      passed: false,
+      problems: [
+        expect.stringContaining(
+          `The workflow \`${workflow.name}\` (${workflow.id}) calls \`notes.create\`, which is gone in this version.`
+        ),
+      ],
+      refused: "version.functions_in_use",
+      versions: before.length,
     });
   });
 

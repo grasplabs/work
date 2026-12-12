@@ -134,6 +134,14 @@ export class DataStore extends CoreObject {
     return this.#live().schemaState(storeId, version);
   }
 
+  /**
+   * `StoreHost.heldSchema`, as JSON text: RPC types can't carry its
+   * descriptors' defaults, which are JSON anyway.
+   */
+  heldSchema(storeId: StoreId): string {
+    return JSON.stringify(this.#live().heldSchema(storeId));
+  }
+
   /** `StoreHost.beginMigration`. */
   beginMigration(
     storeId: StoreId,
