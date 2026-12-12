@@ -142,9 +142,11 @@ const keyed = <Key extends z.ZodType<string>, Item extends z.ZodType>(
       if (!isPlainObject(input) || !Object.hasOwn(input, "__proto__")) {
         return;
       }
-      const checkedKey = key.safeParse("__proto__");
+      const checkedKey = key.safeParse("__proto__", { reportInput: true });
       const checked = checkedKey.success
-        ? value.safeParse(Reflect.get(input, "__proto__"))
+        ? value.safeParse(Reflect.get(input, "__proto__"), {
+            reportInput: true,
+          })
         : checkedKey;
       for (const issue of checked.error?.issues ?? []) {
         context.addIssue({ ...issue, path: ["__proto__", ...issue.path] });
@@ -252,20 +254,28 @@ const value: z.ZodType<Value> = z.lazy(() =>
   z.union([
     scalar,
     z.array(value).max(sealedBuildLimits.templateItems),
-    keyed(text({ max: sealedBuildLimits.templateKeyLength }), value)
-      .refine(
-        (object) =>
-          Object.keys(object).length <= sealedBuildLimits.templateItems,
-        entriesAtMost(sealedBuildLimits.templateItems)
-      )
-      .superRefine((object, context) => {
-        if (!Object.hasOwn(object, "$expr")) {
+    // Check key count and `$expr` on the unstripped input before `keyed`
+    // (`z.record`) drops any own `__proto__` key.
+    z
+      .unknown()
+      .superRefine((input, context) => {
+        if (!isPlainObject(input)) {
           return;
         }
-        for (const issue of expression.safeParse(object).error?.issues ?? []) {
-          context.addIssue({ ...issue });
+        if (Object.keys(input).length > sealedBuildLimits.templateItems) {
+          context.addIssue({
+            code: "custom",
+            ...entriesAtMost(sealedBuildLimits.templateItems),
+          });
         }
-      }),
+        if (Object.hasOwn(input, "$expr")) {
+          for (const issue of expression.safeParse(input, { reportInput: true })
+            .error?.issues ?? []) {
+            context.addIssue({ ...issue });
+          }
+        }
+      })
+      .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value)),
   ])
 );
 
@@ -279,33 +289,37 @@ const descriptor = compactDescriptorZod;
  * Plain JSON, as a raise's details are: never an object with `$expr`, which
  * would read as an expression where no expression is.
  */
-const details = z.json().superRefine((json, context) => {
-  const pending: { readonly held: unknown; readonly path: PropertyKey[] }[] = [
-    { held: json, path: [] },
-  ];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { held, path } = next;
-    if (typeof held !== "object" || held === null) {
-      continue;
+// Walk the unstripped input before `z.json()` (`z.record`) strips any own
+// `__proto__` key that could hide an `$expr` object beneath it.
+const details = z
+  .unknown()
+  .superRefine((input, context) => {
+    const pending: { readonly held: unknown; readonly path: PropertyKey[] }[] =
+      [{ held: input, path: [] }];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      const { held, path } = next;
+      if (typeof held !== "object" || held === null) {
+        continue;
+      }
+      if (!Array.isArray(held) && Object.hasOwn(held, "$expr")) {
+        context.addIssue({
+          code: "custom",
+          path: [...path, "$expr"],
+          ...refusing({
+            code: "workflow.not_allowed",
+            message:
+              "A raise's details are plain JSON, never an expression: `$expr` is no key of theirs.",
+            remedy:
+              "Rename the key, or say what the expression gives in the message.",
+          }),
+        });
+      }
+      for (const [key, item] of Object.entries(held)) {
+        pending.push({ held: item, path: [...path, key] });
+      }
     }
-    if (!Array.isArray(held) && Object.hasOwn(held, "$expr")) {
-      context.addIssue({
-        code: "custom",
-        path: [...path, "$expr"],
-        ...refusing({
-          code: "workflow.not_allowed",
-          message:
-            "A raise's details are plain JSON, never an expression: `$expr` is no key of theirs.",
-          remedy:
-            "Rename the key, or say what the expression gives in the message.",
-        }),
-      });
-    }
-    for (const [key, item] of Object.entries(held)) {
-      pending.push({ held: item, path: [...path, key] });
-    }
-  }
-});
+  })
+  .pipe(z.json());
 
 /**
  * What a step keeps in its workflow's state: only a `call` or a `generate`
@@ -717,15 +731,26 @@ const tryStep = stepBase.extend({
 const stepTypes: readonly string[] = Object.keys(stepListPaths);
 
 /** A step's `type`: one of the format's, before it is read as that kind. */
-const knownType = z.looseObject({
-  type: z.string().refine(
-    (type) => stepTypes.includes(type),
-    refusing({
-      code: "workflow.unknown_step_type",
-      message: "Not a kind of step.",
-      remedy: `Use one of: ${stepTypes.join(", ")}.`,
-    })
-  ),
+const stepType = z.string().refine(
+  (type) => stepTypes.includes(type),
+  refusing({
+    code: "workflow.unknown_step_type",
+    message: "Not a kind of step.",
+    remedy: `Use one of: ${stepTypes.join(", ")}.`,
+  })
+);
+
+// Validates `type` in place without rebuilding the object (`z.looseObject`
+// strips own `__proto__` keys before `step`'s `z.strictObject` can reject them).
+const knownType = z.unknown().superRefine((input, context) => {
+  if (!isPlainObject(input)) {
+    context.addIssue({ code: "invalid_type", expected: "object", input });
+    return;
+  }
+  const checked = stepType.safeParse(input.type, { reportInput: true });
+  for (const issue of checked.error?.issues ?? []) {
+    context.addIssue({ ...issue, path: ["type", ...issue.path] });
+  }
 });
 
 const step = z.discriminatedUnion("type", [

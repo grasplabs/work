@@ -819,6 +819,80 @@ describe("checking a workflow", () => {
       kind: "null",
     });
   });
+
+  it("refuses own __proto__ keys on steps, expressions, value bounds, raise details and object descriptors", () => {
+    const stepWithProto: unknown = JSON.parse(
+      `{"$schema":"${workflowSchemaUrl}","steps":[{"id":"w","type":"wait","for":"1 minute","__proto__":1}]}`
+    );
+    const exprWithProto: unknown = JSON.parse(
+      `{"$schema":"${workflowSchemaUrl}","permissions":{"ai":{"contract":"grasp/ai"}},"steps":[{"id":"g","type":"generate","instructions":"hi","input":{"__proto__":1,"$expr":"\\"hi\\""},"returns":{"kind":"string"}}]}`
+    );
+    const detailsWithProtoExpr: unknown = JSON.parse(
+      `{"$schema":"${workflowSchemaUrl}","steps":[{"id":"r","type":"raise","error":{"code":"x.y","message":"boom","details":{"__proto__":{"$expr":"args.x"}}}}]}`
+    );
+    const descriptorWithProto: unknown = JSON.parse(
+      `{"$schema":"${workflowSchemaUrl}","args":{"kind":"object","fields":{"__proto__":{"kind":"string"}}},"steps":[]}`
+    );
+    const maxPlusProto: unknown = JSON.parse(
+      `{${Array.from({ length: 1024 }, (_, i) => `"k${i}":1`).join(",")},"__proto__":1}`
+    );
+    const overMaxValue = {
+      $schema: workflowSchemaUrl,
+      permissions: { ai: { contract: "grasp/ai" } },
+      steps: [
+        {
+          id: "g",
+          type: "generate",
+          instructions: "hi",
+          input: maxPlusProto,
+          returns: { kind: "string" },
+        },
+      ],
+    };
+
+    expect({
+      step: codesAt(stepWithProto),
+      expr: codesAt(exprWithProto),
+      details: codesAt(detailsWithProtoExpr),
+      descriptor: codesAt(descriptorWithProto),
+      overMax: codesAt(overMaxValue),
+    }).toStrictEqual({
+      step: { "/steps/0/__proto__": "workflow.unknown_property" },
+      expr: { "/steps/0/input/__proto__": "workflow.unknown_property" },
+      details: {
+        "/steps/0/error/details/__proto__/$expr": "workflow.not_allowed",
+      },
+      descriptor: { "/args/fields/__proto__": "schema.invalid" },
+      overMax: { "/steps/0/input": "workflow.out_of_bounds" },
+    });
+  });
+
+  it("reports missing required union properties as missing_property rather than wrong_type", () => {
+    const missingGenerate = {
+      $schema: workflowSchemaUrl,
+      permissions: { ai: { contract: "grasp/ai" } },
+      steps: [{ id: "g", type: "generate", returns: { kind: "string" } }],
+    };
+    const missingWaitEvent = withEventWaits({
+      id: "w",
+      type: "waitForEvent",
+      timeout: "1 hour",
+      match: { field: "/id" },
+    });
+    const missingDoc: unknown = undefined;
+    expect({
+      generate: codesAt(missingGenerate),
+      waitEvent: codesAt(missingWaitEvent),
+      nonObject: codesAt(missingDoc),
+    }).toStrictEqual({
+      generate: { "/steps/0": "workflow.missing_property" },
+      waitEvent: {
+        "/steps/5": "workflow.missing_property",
+        "/steps/5/match": "workflow.missing_property",
+      },
+      nonObject: { "": "workflow.wrong_type" },
+    });
+  });
 });
 
 describe("expressions reaching past the run's data", () => {

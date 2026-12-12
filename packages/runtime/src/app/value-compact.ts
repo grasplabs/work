@@ -537,10 +537,33 @@ export const compactDescriptorZod: z.ZodType<CompactDescriptor> = z
         onDelete: z.literal("cascade").optional(),
       }),
       compactKind(z.literal("object"), {
-        fields: z.record(
-          z.string().min(1).max(valueLimits.fieldNameLength),
-          compactDescriptorZod
-        ),
+        // Reject unsafe keys before `z.record` strips any own `__proto__` key.
+        fields: z
+          .unknown()
+          .superRefine((input, context) => {
+            if (!isPlainObject(input)) {
+              return;
+            }
+            for (const key of unsafeKeys) {
+              if (Object.hasOwn(input, key)) {
+                context.addIssue({
+                  code: "custom",
+                  path: [key],
+                  message:
+                    "A field is never named `__proto__`, `constructor` or `prototype`.",
+                  params: {
+                    code: "definition.invalid_key" satisfies ValueDefinitionCode,
+                  },
+                });
+              }
+            }
+          })
+          .pipe(
+            z.record(
+              z.string().min(1).max(valueLimits.fieldNameLength),
+              compactDescriptorZod
+            )
+          ),
       }),
       compactKind(z.literal("array"), {
         item: compactDescriptorZod,

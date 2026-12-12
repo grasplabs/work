@@ -319,8 +319,10 @@ const problemsOf = (issue: Issue, at: readonly PropertyKey[]): Problem[] => {
     const { code, remedy } = schemaProblemOf(issue.params?.code);
     return said(code, remedy);
   }
+  const isMissing =
+    issue.input === undefined && typeof path.at(-1) === "string";
   if (issue.code === "invalid_type") {
-    return issue.input === undefined ? missing() : wrongType();
+    return isMissing ? missing() : wrongType();
   }
   if (issue.code === "unrecognized_keys") {
     return issue.keys.flatMap((key) =>
@@ -356,6 +358,9 @@ const problemsOf = (issue: Issue, at: readonly PropertyKey[]): Problem[] => {
       : missing();
   }
   if (issue.code === "invalid_union") {
+    if (isMissing) {
+      return missing();
+    }
     const meant = issue.errors.filter((member) => !refusesType(member));
     return meant.length === 1
       ? (meant[0] ?? []).flatMap((inner) => problemsOf(inner, path))
