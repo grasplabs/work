@@ -255,11 +255,14 @@ const openTeamQuietly = async (
 const OpenTeam = ({
   team,
   name,
+  why,
   onChanged,
 }: {
   team: string;
   /** The team's name, as the table shows it. */
   name: string;
+  /** What the rest of the team waits for, as core says it. */
+  why: "lead" | "map";
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
@@ -286,7 +289,9 @@ const OpenTeam = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Send ${name}’s links now?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t`Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone.`}
+            {why === "lead"
+              ? t`Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone.`
+              : t`Everyone in the team gets their link now, before Grasp has prepared the team’s interviews. Stephen then asks each of them what work they do. This can’t be undone.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -371,7 +376,12 @@ const LeadCell = ({
       )}
       {held === null ? null : <HeldLine held={held} />}
       {held === null || held.why === "stopped" ? null : (
-        <OpenTeam name={row.name} onChanged={onChanged} team={team.id} />
+        <OpenTeam
+          name={row.name}
+          onChanged={onChanged}
+          team={team.id}
+          why={held.why}
+        />
       )}
     </span>
   );

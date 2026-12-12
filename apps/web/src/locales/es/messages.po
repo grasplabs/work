@@ -7403,6 +7403,10 @@ msgid "Everyone in the team {team} will be able to read everything in the places
 msgstr "Todos en el equipo {team} podrán leer todo lo que haya en los lugares que elijas, sean cuales sean sus permisos en {label}."
 
 #: src/brain/interview-teams.tsx
+msgid "Everyone in the team gets their link now, before Grasp has prepared the team’s interviews. Stephen then asks each of them what work they do. This can’t be undone."
+msgstr "Todas las personas del equipo reciben ahora su enlace, antes de que Grasp haya preparado las entrevistas del equipo. Stephen preguntará entonces a cada una qué trabajo hace. No se puede deshacer."
+
+#: src/brain/interview-teams.tsx
 msgid "Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone."
 msgstr "Todas las personas del equipo reciben ahora su enlace, sin esperar a su responsable. Stephen preguntará entonces a cada una qué trabajo hace. No se puede deshacer."
 

@@ -2942,12 +2942,11 @@ export class Onboarding extends CoreObject {
       // What rested on a revision that no longer counts leaves the brain
       // now, or from the alarm until it does.
       this.ctx.waitUntil(this.#afterForget([]));
-    } else if (changed) {
-      this.ctx.waitUntil(this.#alarmBy(Date.parse(now) + drawAfterMs));
     }
-    if (opened) {
-      // The team's links go out from the alarm, as a map's open them.
-      this.ctx.waitUntil(this.#alarmBy(Date.parse(now)));
+    // One alarm, as an approval sets it: what they agreed to is drawn, and
+    // a team their save opened gets its links, from it.
+    if (opened || (!lost && changed)) {
+      await this.#alarmBy(Date.parse(now) + drawAfterMs);
     }
     return acted(work, answered({ saved: true, version: next }));
   }
@@ -3235,6 +3234,8 @@ export class Onboarding extends CoreObject {
     if (held.withdrawnAt !== null) {
       return acted(work, answered({ withdrawn: true, at: held.withdrawnAt }));
     }
+    // A team whose links this withdrawal opened (`#openTeamsOf`).
+    let opened = false;
     const forgetting = this.ctx.storage.transactionSync(() => {
       const queued = this.#queueSpokenOf(person.id);
       this.#db
@@ -3248,12 +3249,26 @@ export class Onboarding extends CoreObject {
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
       this.#forgetDeck();
+      // A lead whose interview was completed, withdrawn before their team's map was drawn: nothing
+      // of theirs can draw it now, so their team's links go as a map's would.
+      const [state] = this.#db
+        .select({ completedAt: interviewStates.completedAt })
+        .from(interviewStates)
+        .where(eq(interviewStates.person, person.id))
+        .all();
+      opened =
+        (state?.completedAt ?? null) !== null &&
+        this.#openTeamsOf(person.id, now);
       return queued;
     });
     // Final, with no undo (GRA-329): every output it was in is erased, the
     // brain's records now or from the alarm until they are, and everything
     // the interviewer's voice said in it.
     await this.#afterForget(forgetting);
+    if (opened) {
+      // The team's links go out from the alarm, as a map's open them.
+      await this.#alarmBy(Date.parse(now) + drawAfterMs);
+    }
     return acted(work, answered({ withdrawn: true, at: now }));
   }
 
@@ -8809,13 +8824,19 @@ export class Onboarding extends CoreObject {
    * The admin sends a team's links now, without waiting for its lead's interview and map: its
    * lead never talks, or its map failed, and the team would wait days with nothing shown (a
    * simulated run, 2026-11-28). Stephen then asks each what work they do, as for a team without a
-   * lead. Returns whose links went out, or why none could.
+   * lead. The team is noted as opened, and whose of its links that makes due go out, in one
+   * transaction with one audit event that counts them: an alarm's release meanwhile can neither
+   * take them nor be counted as theirs. Asked again for a team opened already, with nobody due,
+   * it does nothing. Returns whose links went out, or why none could.
    */
   async openTeamLinks(
     team: string,
     by: AuditActor,
     now: string = new Date().toISOString()
   ): Promise<string[] | "no_team" | "not_now"> {
+    // First: no other call comes in between what is read below and the
+    // transaction that sends.
+    const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
@@ -8824,12 +8845,35 @@ export class Onboarding extends CoreObject {
     if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
       return "not_now";
     }
-    this.ctx.storage.transactionSync(() => {
-      this.#noted(team, teamOpenedEvent, now, "admin");
-      this.#changed(by, "onboarding.team.opened", { team });
+    const sent = this.ctx.storage.transactionSync(() => {
+      const facts = this.#linkFacts();
+      const was = facts.opened.has(team);
+      const due = dueLinks(
+        roster,
+        plan,
+        { ...facts, opened: new Set([...facts.opened, team]) },
+        now
+      ).filter(
+        (person) => roster.people.find(({ id }) => id === person)?.team === team
+      );
+      if (was && due.length === 0) {
+        return [];
+      }
+      if (!was) {
+        this.#noted(team, teamOpenedEvent, now, "admin");
+      }
+      for (const person of due) {
+        this.#send({ roster, plan, said }, person, now);
+      }
+      this.#changed(by, "onboarding.team.opened", {
+        team,
+        count: due.length,
+      });
+      return due;
     });
     this.#deliverAudit();
-    return await this.releaseDue(now);
+    this.#deliverMailSoon();
+    return sent;
   }
 
   /**
@@ -12344,6 +12388,15 @@ export class Onboarding extends CoreObject {
     ) {
       return false;
     }
+    return this.#openTeamsOf(lead, at);
+  }
+
+  /**
+   * Opens the links of each team that takes part whose first lead `lead` is, where they still wait
+   * for its map (`mappedAt`), noted once as there being nothing to draw it from. Returns whether
+   * it opened any. Part of the write that makes it so (`#openWithoutMap`, a withdrawal).
+   */
+  #openTeamsOf(lead: string, at: string): boolean {
     const opened = this.#db
       .update(teams)
       .set({ mappedAt: at })

@@ -7403,6 +7403,10 @@ msgid "Everyone in the team {team} will be able to read everything in the places
 msgstr "Alle im Team {team} können alles in den ausgewählten Orten lesen, unabhängig von ihren Berechtigungen in {label}."
 
 #: src/brain/interview-teams.tsx
+msgid "Everyone in the team gets their link now, before Grasp has prepared the team’s interviews. Stephen then asks each of them what work they do. This can’t be undone."
+msgstr "Alle im Team bekommen ihren Link jetzt, bevor Grasp die Interviews des Teams vorbereitet hat. Stephen fragt dann jede Person, welche Arbeit sie macht. Das lässt sich nicht rückgängig machen."
+
+#: src/brain/interview-teams.tsx
 msgid "Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone."
 msgstr "Alle im Team bekommen ihren Link jetzt, ohne auf die Teamleitung zu warten. Stephen fragt dann jede Person, welche Arbeit sie macht. Das lässt sich nicht rückgängig machen."
 
@@ -18866,7 +18870,7 @@ msgstr "Der letzte Abgleich konnte die im Verzeichnis gelöschten Konten nicht a
 
 #: src/brain/interview-teams.tsx
 msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
-msgstr "Die Leitung hat gesprochen, und Grasp bereitet die Interviews des Teams vor. Ihre Links gehen spätestens am {date} hinaus."
+msgstr "Die Leitung hat gesprochen, und Grasp bereitet die Interviews des Teams vor. Die Links gehen spätestens am {date} raus."
 
 #: src/settings/composer-settings.tsx
 msgid "The light around the box while Grasp works"

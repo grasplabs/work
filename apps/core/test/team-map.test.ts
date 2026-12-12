@@ -182,9 +182,11 @@ const stateOf = async (ids: { team: string; lea: string }) => {
  * again, so nothing more happens unless the test makes it.
  */
 const alarmGoesOff = async (): Promise<boolean> => {
-  const ran = await runHeldAlarm();
-  await holdAlarm();
-  return ran;
+  try {
+    return await runHeldAlarm();
+  } finally {
+    await holdAlarm();
+  }
 };
 
 /** Who of `people` got an email with their link. */
@@ -204,6 +206,31 @@ const mapLogOf = async (lead: string) => {
     .filter(({ about }) => about === lead)
     .toReversed()
     .map(({ what }) => what);
+};
+
+/**
+ * A lead who completes their interview with `facts`, none shared with the team, in a fresh
+ * onboarding, and then the store's alarm: what it noted of the map and drew, who of the rest
+ * got their link mailed (by key), and why the rest waits now.
+ */
+const completedSharingNothing = async (facts: InterviewFact[]) => {
+  const store = onboardingStore(env);
+  const ids = await team(isoDay(Date.now() - dayMs));
+  const mail = await captureMail(store);
+  await store.releaseDue();
+  const lea = await openLink(ids.lea);
+  await agree(lea, 0, facts);
+  // No model answers: nothing is drawn for this team.
+  const { result: ran } = await answering([], alarmGoesOff);
+  return {
+    ran,
+    log: await mapLogOf(ids.lea),
+    works: await store.teamWorks(ids.team),
+    mailed: mailedOf(mail, [ids.max, ids.mia]).map((id) =>
+      id === ids.max ? "max" : "mia"
+    ),
+    held: heldOf(await store.campaign(), ids.team),
+  };
 };
 
 const refused: ProviderReply = {
@@ -315,32 +342,47 @@ describe("a team's map", { timeout: 60_000 }, () => {
     });
   });
 
-  it("isn't waited for when the lead completes their interview sharing nothing with the team: the alarm mails the rest their links", async () => {
-    const store = onboardingStore(env);
-    const ids = await team(isoDay(Date.now() - dayMs));
-    const mail = await captureMail(store);
-    await store.releaseDue();
-    const lea = await openLink(ids.lea);
+  it("isn't waited for when the lead completes their interview sharing nothing with the team, saying nothing or only what is counted anonymously: the alarm mails the rest their links", async () => {
     // Only counted anonymously: nothing of it reaches the team's map.
     const { share: _share, ...anonymous } = agreed(
       "f1",
       "Lea would like fewer meetings."
     );
-    await agree(lea, 0, [{ ...anonymous, tag: "wish" }]);
-    // No model answers: nothing is drawn for this team.
+    const outcomes = [];
+    for (const facts of [[], [{ ...anonymous, tag: "wish" as const }]]) {
+      // oxlint-disable-next-line no-await-in-loop -- one onboarding after the other, in the one store
+      outcomes.push(await completedSharingNothing(facts));
+    }
+    const expected = {
+      ran: true,
+      log: ["map.nothing_to_draw"],
+      works: [],
+      mailed: ["max", "mia"],
+      held: null,
+    };
+    expect(outcomes).toStrictEqual([expected, expected]);
+  });
+
+  it("isn't waited for once a lead who completed their interview withdraws before the map is drawn: the alarm mails the rest their links", async () => {
+    const store = onboardingStore(env);
+    const ids = await team(isoDay(Date.now() - dayMs));
+    const mail = await captureMail(store);
+    await store.releaseDue();
+    const lea = await openLink(ids.lea);
+    await agree(lea, 0, [agreed("f1", "Max and Mia handle new tickets.")]);
+    await interviewOf(lea).withdraw();
+    // No model answers: nothing of Lea's is drawn.
     const { result: ran } = await answering([], alarmGoesOff);
     expect({
       ran,
       log: await mapLogOf(ids.lea),
       works: await store.teamWorks(ids.team),
       mailed: mailedOf(mail, [ids.max, ids.mia]),
-      held: heldOf(await store.campaign(), ids.team),
     }).toStrictEqual({
       ran: true,
       log: ["map.nothing_to_draw"],
       works: [],
       mailed: [ids.max, ids.mia],
-      held: null,
     });
   });
 
