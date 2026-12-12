@@ -16,8 +16,8 @@ import {
   withLoops,
 } from "./fixtures.ts";
 
-// Checking grasp-workflow/2: its JSON Schema through the standard
-// validator, then only what a schema can't say. Each way a document can be
+// Checking grasp-workflow/2: its Zod schema, each rule refusing with its
+// own code, then only what a schema can't say. Each way a document can be
 // wrong, refused with where it is.
 
 /** The codes of `document`'s problems by their pointers, or "ok". */
@@ -101,6 +101,19 @@ const raising = (error: Record<string, unknown>) =>
       error: { code: "invoice.rejected", message: "No.", ...error },
     })
   );
+
+/** The codes of an event wait's problems, matching by `equals`. */
+const matching = (equals: unknown) =>
+  codesAt(withEventWaits(eventWait({ match: { field: "/invoice", equals } })));
+
+/** The codes of `everyStep`'s problems with a sensitive parameter of `type`. */
+const declaring = (type: Record<string, unknown>) => {
+  const document = everyStep();
+  return codesAt({
+    ...document,
+    params: { ...document.params, secret: { label: "Secret", type } },
+  });
+};
 
 describe("checking a workflow", () => {
   it("accepts every step kind of the format, and every call", () => {
@@ -679,6 +692,114 @@ describe("checking a workflow", () => {
     expect(
       codesAt(followedBy({ id: "forever", type: "wait", for: "53 weeks" }))
     ).toStrictEqual({ "/steps/5/for": "workflow.duration_too_long" });
+  });
+
+  it("refuses a descriptor that is both optional and defaulted by its own code, whatever its field is named", () => {
+    const both = { kind: "string", optional: true, default: "x" };
+    expect(
+      codesAt({
+        ...everyStep(),
+        args: { kind: "object", fields: { id: both, timeout: both } },
+      })
+    ).toStrictEqual({
+      "/args/fields/id": "schema.invalid",
+      "/args/fields/timeout": "schema.invalid",
+    });
+  });
+
+  it("refuses `state` on a permission as a property it doesn't have, and names each alias's own problem", () => {
+    const document = everyStep();
+    expect({
+      permission: codesAt({
+        ...document,
+        permissions: {
+          ...document.permissions,
+          connections: { mail: { contract: "composio.mail@1", state: {} } },
+        },
+      }),
+      into: codesAt(
+        followedBy({ ...sending("kept", "mail.read"), into: "my files" })
+      ),
+      from: codesAt(
+        followedBy({ ...sending("attached", "mail.send"), from: "_files" })
+      ),
+      files: codesAt(
+        followedBy({ id: "listed", type: "call", files: "1st", action: "list" })
+      ),
+      brain: codesAt(
+        followedBy({
+          id: "recalled",
+          type: "call",
+          brain: "the brain",
+          action: "recall",
+        })
+      ),
+    }).toStrictEqual({
+      permission: {
+        "/permissions/connections/mail/state": "workflow.unknown_property",
+      },
+      into: { "/steps/5/into": "workflow.invalid_alias" },
+      from: { "/steps/5/from": "workflow.invalid_alias" },
+      files: { "/steps/5/files": "workflow.invalid_alias" },
+      brain: { "/steps/5/brain": "workflow.invalid_alias" },
+    });
+  });
+
+  it("matches an event wait by an expression, or by text, a number or a boolean the run takes, at most 512 characters as JSON", () => {
+    const at = "/steps/5/match/equals";
+    expect({
+      // 510 characters of text, 512 as JSON with its quotes.
+      longest: matching("x".repeat(510)),
+      tooLong: matching("x".repeat(511)),
+      escaped: matching(`${"x".repeat(509)}"`),
+      number: matching(42),
+      boolean: matching(true),
+      none: matching(null),
+      list: matching(["x"]),
+      object: matching({ invoice: "x" }),
+    }).toStrictEqual({
+      longest: "ok",
+      tooLong: { [at]: "workflow.out_of_bounds" },
+      escaped: { [at]: "workflow.out_of_bounds" },
+      number: "ok",
+      boolean: "ok",
+      none: { [at]: "workflow.wrong_type" },
+      list: { [at]: "workflow.wrong_type" },
+      object: {
+        [at]: "workflow.missing_property",
+        [`${at}/invoice`]: "workflow.unknown_property",
+      },
+    });
+  });
+
+  it("refuses an expression's key in a raise's details, at any depth, which are plain JSON", () => {
+    expect({
+      top: raising({ details: { $expr: "args.reason" } }),
+      nested: raising({ details: { lines: [{ $expr: "args.reason" }] } }),
+      plain: raising({ details: { expr: "args.reason" } }),
+    }).toStrictEqual({
+      top: { "/steps/5/error/details/$expr": "workflow.not_allowed" },
+      nested: {
+        "/steps/5/error/details/lines/0/$expr": "workflow.not_allowed",
+      },
+      plain: "ok",
+    });
+  });
+
+  it("refuses every value a sensitive parameter's type holds as sensitive, a default at its top included", () => {
+    const at = "/params/secret/type";
+    expect({
+      top: declaring({ kind: "string", default: "hunter2" }),
+      nested: declaring({
+        kind: "object",
+        fields: { key: { kind: "string", default: "hunter2" } },
+      }),
+      none: declaring({ kind: "string" }),
+    }).toStrictEqual({
+      top: { [at]: "workflow.sensitive" },
+      nested: { [at]: "workflow.sensitive" },
+      none: "ok",
+    });
   });
 
   it("answers what a caller relies on: args, returns and each parameter", () => {

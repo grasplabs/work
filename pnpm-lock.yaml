@@ -1757,9 +1757,6 @@ importers:
 
   packages/workflow-schema:
     dependencies:
-      '@cfworker/json-schema':
-        specifier: 'catalog:'
-        version: 4.1.1
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../runtime

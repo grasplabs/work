@@ -1,22 +1,12 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import type { MatchKey } from "@grasp-os/workflow-schema/format";
 
-// What an event wait's match is, apart and with nothing of the run's
-// inbox imported: the run host checks and hashes what a wait's enter step
+// What an event wait's match hashes to, apart and with nothing of the
+// run's inbox imported: the run host hashes what a wait's enter step
 // records (sealed-run.ts), and event-waits.ts matches events by the same.
-
-/** The longest value a match takes, as canonical JSON. */
-export const maxMatchKeyLength = 512;
-
-/** A value a match takes: text, a finite number or a boolean, bounded. */
-export type MatchKey = string | number | boolean;
-
-/** Whether `value` is one a match takes (`MatchKey`). */
-export const isMatchKey = (value: unknown): value is MatchKey =>
-  (typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))) &&
-  canonicalJson(value).length <= maxMatchKeyLength;
+// Which values a match takes is the format's rule (`isMatchKey`), which
+// its check and the run host both hold a match to.
 
 /** The hash a wait matches by: the field and the value it must have. */
 export const matchHashOf = async (

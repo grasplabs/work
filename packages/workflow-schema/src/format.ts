@@ -1,9 +1,8 @@
 import { memberName } from "@grasp-os/runtime/host";
 import type { CompactDescriptor } from "@grasp-os/runtime/host";
-import type { Duration } from "@grasp-os/runtime/workflow";
 import { decidersPattern } from "@grasp-os/shared/decisions";
 import { functionPathMaxSegments } from "@grasp-os/shared/function-limits";
-import type { Json } from "@grasp-os/shared/json";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { lazy } from "@grasp-os/shared/lazy";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { CatalogBindingKind } from "@grasp-os/shared/workflow-resources";
@@ -12,6 +11,16 @@ import {
   workflowParamNamePattern,
 } from "@grasp-os/shared/workflows";
 
+import type {
+  Expression,
+  Param,
+  Permission,
+  Permissions,
+  Step,
+  TryStep,
+  WorkflowDocument,
+} from "./schema.ts";
+
 // grasp-workflow/2: a workflow as JSON, the stored form of a workflow on
 // `@grasp-os/sdk/workflow`, in the App SDK's words: what starts a run is
 // its `args`, what it ends with its `returns` (and its `result`), what it
@@ -19,8 +28,8 @@ import {
 // step is one `ctx` call; a step's ID is an identifier, and an expression
 // reads its result by it (`invoice.id`). The canvas draws it and the agent
 // edits it step by step; what runs, is sealed and is exported is the
-// TypeScript it generates (generate.ts). schema.ts defines it; check.ts
-// checks it.
+// TypeScript it generates (generate.ts). schema.ts defines it, as Zod
+// schemas its types are inferred from; check.ts checks it.
 //
 // A step kind joins the format as its SDK call joins the run host: a new
 // `type` in the union, nothing else changing.
@@ -36,19 +45,33 @@ export const workflowSchemaUrl =
 /** The format's name and version, as a published version records it. */
 export const definitionFormat = "grasp-workflow/2";
 
+export type {
+  AppPermission,
+  CallStep,
+  ConnectionCallStep,
+  DecideStep,
+  EventFieldMatch,
+  Expression,
+  ForEachStep,
+  GenerateStep,
+  IfStep,
+  Param,
+  Permission,
+  Permissions,
+  RaiseStep,
+  Retry,
+  StateWrites,
+  Step,
+  TryStep,
+  WaitForEventStep,
+  WaitStep,
+  WorkflowDocument,
+} from "./schema.ts";
+
 /** A JSON object of values, as `Value` holds one. */
 export interface ValueRecord {
   readonly [key: string]: Value;
 }
-
-/**
- * An expression (`@grasp-os/runtime/check`): JavaScript a run
- * evaluates where it stands, reading `args`, `params`, `run`, `inbox`,
- * `state`, the results of the steps that ran before it by their IDs and,
- * in a catch, `error`; in a step's `state`, `output` too. As JSON, it is
- * an object of one value, so it is a `ValueRecord` too.
- */
-export type Expression = ValueRecord & { readonly $expr: string };
 
 /**
  * The root an expression reads a run's reply addresses by:
@@ -80,8 +103,10 @@ export const expressionRoots = [
 export type ExpressionRoot = (typeof expressionRoots)[number];
 
 /**
- * A value a step passes: JSON, any part of which may be an expression. A
- * string is always text, never interpolated.
+ * A value a step passes: JSON, any part of which may be an expression
+ * (`{ "$expr": … }`, an object of that one key). A string is always text,
+ * never interpolated. Declared, not inferred: its schema (schema.ts)
+ * refers to itself.
  */
 export type Value =
   | null
@@ -104,23 +129,6 @@ export const isValueList = (value: Value): value is readonly Value[] =>
  * key of the state and a parameter are each declared so.
  */
 export type Descriptor = CompactDescriptor;
-
-/**
- * A parameter: a value people set without touching the workflow, of
- * `type`, as `v` declares it (`{ "kind": "money", "default": … }`).
- *
- * Sensitive unless it says `sensitive: false`, so a parameter nobody
- * thought about (an API key, say) is never shown, logged or handed to the
- * run's code. A sensitive parameter carries no value in the document,
- * which drafts, exports and reviews show: its value is set where parameter
- * values are kept, so its type has no `default`. A parameter that isn't
- * sensitive always has one.
- */
-export interface Param {
-  readonly label: string;
-  readonly type: Descriptor;
-  readonly sensitive?: boolean;
-}
 
 /** Whether `param` isn't sensitive: only one marked `sensitive: false`. */
 export const isPlain = (param: Param): boolean => param.sensitive === false;
@@ -160,53 +168,16 @@ export const aiAlias = "ai";
  */
 export const brainDefaultAlias = "brain";
 
-/** A permission: the contract an admin approves, and its label. */
-export interface Permission {
-  readonly contract: string;
-  /** What it is called where people see it: a label, renamed freely. */
-  readonly title?: string;
-}
-
-/**
- * An App whose functions the workflow calls (GRA-1663): the App by its
- * ID, and each function it calls by the stable ID the App's definition
- * gives it, with the function's path as a readable hint
- * (`{ "fn_1": "notes.create" }`). The ID is what is sealed and called,
- * so a rename of the function breaks nothing; the hint only names the
- * member the generated code calls (`ctx.apps.<alias>.notes.create`), and
- * saving the draft names it afresh from the App's current version. No
- * contract: the workflow's own grant on each function, an admin's, is
- * what lets a run call it, decided as each call is made, never a catalog
- * binding.
- */
-export interface AppPermission {
-  readonly app: string;
-  readonly functions: Readonly<Record<string, string>>;
-  /** What it is called where people see it: a label, renamed freely. */
-  readonly title?: string;
-}
-
-/** What a workflow may reach, each kind by alias (`permissionKinds`). */
-export interface Permissions {
-  readonly ai?: Permission;
-  readonly apps?: Readonly<Record<string, AppPermission>>;
-  readonly connections?: Readonly<Record<string, Permission>>;
-  readonly decisions?: Readonly<Record<string, Permission>>;
-  readonly events?: Readonly<Record<string, Permission>>;
-  readonly files?: Readonly<Record<string, Permission>>;
-  readonly brain?: Readonly<Record<string, Permission>>;
-}
-
 /** A permission held by alias: its kind, its alias, and what it binds. */
 export interface AliasedPermission {
-  readonly kind: Exclude<PermissionKind, "ai">;
+  readonly kind: Exclude<PermissionKind, "ai" | "apps">;
   readonly alias: string;
   readonly binding: Binding;
 }
 
 /** The permissions of one kind held by alias, each binding as `bound`. */
 const held = (
-  kind: Exclude<PermissionKind, "ai">,
+  kind: AliasedPermission["kind"],
   entries: Readonly<Record<string, Permission>> | undefined,
   bound: CatalogBindingKind
 ): AliasedPermission[] =>
@@ -260,42 +231,6 @@ export const bindingsOf = (
   return Object.fromEntries(bindings);
 };
 
-interface StepBase {
-  /**
-   * Its stable key, unique in the workflow, never changed once it is made:
-   * an identifier (`stepIdPattern`), so its result is a `const` of that
-   * name and an expression reads it as `<id>.<field>`; lists, retries and
-   * the sealed table name it by it. A step is renamed by its `title`,
-   * never its ID, so a rename breaks nothing.
-   */
-  readonly id: string;
-  /**
-   * What it does, in plain language, as the canvas and the run show it: a
-   * label, renamed freely, which no code is generated from.
-   */
-  readonly title?: string;
-  /** Runs only when this holds; skipped, its result is `null`. */
-  readonly if?: Expression;
-}
-
-/**
- * What a step keeps in its workflow's state, by a key the workflow
- * declares (`WorkflowDocument.state`): each value written from the step's
- * own result (`output` in its expressions) once the step succeeded, and
- * read by every later run as `state.<key>`. A step its `if` skips writes
- * nothing. A test run reads the workflow's state but doesn't change it:
- * the host skips the write.
- */
-export type StateWrites = Readonly<Record<string, Value>>;
-
-interface CallBase extends StepBase {
-  readonly type: "call";
-  readonly args?: Value;
-  /** The most one attempt may take. */
-  readonly timeout?: Duration;
-  readonly state?: StateWrites;
-}
-
 /**
  * What a `call` step on a `files` permission does with the run's own
  * files, as `ctx.files.<alias>.<action>` names it: reads a text file whole
@@ -325,198 +260,6 @@ export const brainActions = [
 ] as const;
 export type BrainAction = (typeof brainActions)[number];
 
-/**
- * A call of a connection's action, `ctx.connections.<connection>.<action>`.
- * A read whose contract answers a file (`answersFile`) may keep that file
- * as the run's own, in files permission `into`; a write whose contract
- * takes files (`takesFiles`) may attach run files, named by ID in its
- * `attachments`, from files permission `from`.
- */
-export interface ConnectionCallStep extends CallBase {
-  readonly connection: string;
-  readonly action: string;
-  readonly into?: string;
-  readonly from?: string;
-}
-
-/**
- * A call of a workflow's typed member: a connection's action
- * (`ctx.connections`), the run's own files (`ctx.files`), the Brain
- * (`ctx.brain`), or a query or mutation of an App
- * (`ctx.apps.<app>.<path>`, `function` its stable ID, which the App's
- * permission lists). One step type for every member call: the key that
- * names its permission says which kind it is, as `ctx.<kind>.<alias>`
- * does.
- */
-export type CallStep =
-  | ConnectionCallStep
-  | (CallBase & { readonly files: string; readonly action: FilesAction })
-  | (CallBase & { readonly brain: string; readonly action: BrainAction })
-  | (CallBase & { readonly app: string; readonly function: string });
-
-/**
- * Asks the workflow's model (`permissions.ai`) for an answer of
- * `returns`' shape: `ctx.ai.generate`.
- */
-export interface GenerateStep extends StepBase {
-  readonly type: "generate";
-  readonly instructions: Value;
-  readonly input: Value;
-  /** What the answer must be. */
-  readonly returns: Descriptor;
-  readonly timeout?: Duration;
-  readonly state?: StateWrites;
-}
-
-/**
- * Asks people to decide, through decision permission `decision`, and
- * waits for the answer: `ctx.decisions.<decision>.ask`. Its result is
- * `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }`
- * when nobody answered within `timeout`. A timeout never means approval.
- */
-export interface DecideStep extends StepBase {
-  readonly type: "decide";
-  readonly decision: string;
-  /**
-   * Who is asked, 1 to 16 of `person:<user ID>`, `team:<team ID>` and
-   * `role:<role>`: a list, any item of which may be an expression, or an
-   * expression for the whole list. Any of them may answer.
-   */
-  readonly recipients: Value;
-  /** What they are asked, at most 500 characters. */
-  readonly prompt: Value;
-  /** What they decide on, as the permission's contract takes it. */
-  readonly input: Value;
-  /** How long it waits for an answer: until the run's own deadline if not given. */
-  readonly timeout?: Duration;
-}
-
-/**
- * Runs `do` for each of `items`, one item at a time, in order: `item` is
- * in scope in its steps and in `while`. A step inside it is read only by
- * the steps after it in the same item.
- *
- * What bounds a loop is the run's step ceiling (`forEachDescription`): every step
- * of every item counts toward it, so a loop of many items, or of items
- * of many steps, can reach it well before its last item. A run that does
- * fails with `workflow.too_many_steps`, which says to split the work over
- * more runs (a run per page of items, say).
- */
-export interface ForEachStep extends StepBase {
-  readonly type: "forEach";
-  /** A list of items. */
-  readonly items: Expression;
-  /** Goes on to each next item only while this holds. */
-  readonly while?: Expression;
-  readonly do: readonly Step[];
-}
-
-/**
- * Which of an event source's events a wait takes (core's
- * workflows/event-waits.ts): the first whose `data` has, at JSON Pointer
- * `field` (RFC 6901, `/invoice` or `/order/id`), exactly the text, number
- * or boolean `equals` gives, worked out and recorded as the wait is
- * reached, so a replay waits for the same. Core matches it, never the
- * run's code. One that came before the wait was reached, and that no
- * other wait took, is taken first, if it came within a day.
- */
-export interface EventFieldMatch {
-  readonly field: string;
-  readonly equals: Value;
-}
-
-/** Waits for a time span, or until a deadline (ms since the epoch). */
-export type WaitStep =
-  | (StepBase & { readonly type: "wait"; readonly for: Duration })
-  | (StepBase & { readonly type: "wait"; readonly until: Expression });
-
-/**
- * Waits for an event sent to the run through event permission `events`,
- * of `eventType` or any of a list of types, each one its contract admits:
- * `ctx.events.<events>.waitFor`. With `match`, only one of the events an
- * event source sends (a webhook) or a connection reports whose data has,
- * at `match.field`, the value `match.equals` gives. Its result is the first such event (once the
- * run started, or while it waited), as the host minted it, or
- * `{ timedOut: true }` when none came within its timeout. A timeout is an
- * outcome a later step reads (`<id>.timedOut`), never a failure; the
- * event's data is `<id>.event.data`.
- *
- * Any failure of an event wait fails the run, and no `try` catches it:
- * its permission revoked (`workflow.event_denied`), the run's person no
- * longer active (`permission.person_inactive`), or a test run's wait
- * limit (`workflow.candidate_wait_limit`). The host checks the permission
- * again on every replay, so a catch would let a replay after a revocation
- * take a path the run never took.
- */
-export interface WaitForEventStep extends StepBase {
-  readonly type: "waitForEvent";
-  readonly events: string;
-  readonly eventType: string | readonly string[];
-  readonly match?: EventFieldMatch;
-  readonly timeout: Duration;
-}
-
-/** Runs `then` when `condition` holds, `else` otherwise. */
-export interface IfStep extends StepBase {
-  readonly type: "if";
-  readonly condition: Expression;
-  readonly then: readonly Step[];
-  readonly else?: readonly Step[];
-}
-
-/** Tries a failing call of the `try` list again, after a backoff. */
-export interface Retry {
-  /** Attempts in all, the first included: 1 to 5. */
-  readonly attempts: number;
-  readonly delay: Duration;
-  readonly backoff: "constant" | "linear" | "exponential";
-  /** Retries only while this holds, `error` in scope. */
-  readonly when?: Expression;
-}
-
-/**
- * Runs `try`; a failure there its catch takes runs `catch.do` instead. A
- * catch takes a failure of its `code` (an `AppError` code: the platform's,
- * such as `connect.rate_limited`, or one the workflow raises), any when it
- * names none, and only while its `when` holds.
- */
-export interface TryStep extends StepBase {
-  readonly type: "try";
-  readonly try: readonly Step[];
-  readonly catch: {
-    readonly code?: string;
-    /** Takes only while this holds, `error` in scope. */
-    readonly when?: Expression;
-    readonly retry?: Retry;
-    readonly do?: readonly Step[];
-  };
-}
-
-/**
- * Fails the run with the workflow's own `AppError`, which a catch may
- * take: its `code` in a namespace of the workflow's own
- * (`invoice.rejected`), never one of the platform's.
- */
-export interface RaiseStep extends StepBase {
-  readonly type: "raise";
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-    readonly details?: Json;
-  };
-}
-
-export type Step =
-  | CallStep
-  | GenerateStep
-  | DecideStep
-  | ForEachStep
-  | WaitStep
-  | WaitForEventStep
-  | IfStep
-  | TryStep
-  | RaiseStep;
-
 export type StepType = Step["type"];
 
 /** The steps that have a result, which a later expression reads by the step's ID. */
@@ -527,25 +270,23 @@ export const resultStepTypes: ReadonlySet<StepType> = new Set([
   "waitForEvent",
 ]);
 
-/** A workflow in grasp-workflow/2. */
-export interface WorkflowDocument {
-  /** What the document is: the format's schema, `workflowSchemaUrl`. */
-  readonly $schema: typeof workflowSchemaUrl;
-  /** What starts a run: an object of no fields when not given. */
-  readonly args?: Descriptor;
-  /** What a run ends with: null when not given. */
-  readonly returns?: Descriptor;
-  /** What it ends with, of `returns`' shape: only with `returns`. */
-  readonly result?: Value;
-  readonly params?: Readonly<Record<string, Param>>;
-  readonly permissions?: Permissions;
-  /**
-   * What it keeps between its runs: each key's schema, as `args`'. A
-   * step writes only these keys, each value of its key's schema.
-   */
-  readonly state?: Readonly<Record<string, Descriptor>>;
-  readonly steps: readonly Step[];
-}
+/** The longest value an event wait's match takes, as canonical JSON. */
+export const maxMatchKeyLength = 512;
+
+/** A value an event wait's match takes: text, a finite number or a boolean. */
+export type MatchKey = string | number | boolean;
+
+/**
+ * Whether `value` is one an event wait's match takes (`MatchKey`), at most
+ * `maxMatchKeyLength` characters as canonical JSON, its quotes and
+ * escapes counted: what the format's schema takes as a literal, and what
+ * the run host holds a recorded match to.
+ */
+export const isMatchKey = (value: unknown): value is MatchKey =>
+  (typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))) &&
+  canonicalJson(value).length <= maxMatchKeyLength;
 
 /**
  * The format's bounds: what one workflow may hold. What it generates is

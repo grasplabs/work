@@ -26,6 +26,11 @@ import {
   workflowErrors,
 } from "@grasp-os/shared/workflows";
 import { namedError } from "@grasp-os/workerflow/errors";
+import {
+  isMatchKey,
+  maxMatchKeyLength,
+} from "@grasp-os/workflow-schema/format";
+import type { MatchKey } from "@grasp-os/workflow-schema/format";
 import { keepsState } from "@grasp-os/workflow-schema/sealed";
 import type {
   ArgumentsTemplate,
@@ -45,8 +50,7 @@ import { AttemptHost } from "./attempt-host.ts";
 import type { AttemptCalls } from "./attempt-host.ts";
 import { writeJson } from "./bounded-json.ts";
 import { eventTypeKey, matchAttribute } from "./event-envelopes.ts";
-import { isMatchKey, matchHashOf } from "./event-matches.ts";
-import type { MatchKey } from "./event-matches.ts";
+import { matchHashOf } from "./event-matches.ts";
 import { fixtureCall, fixtureCalls } from "./fixture-calls.ts";
 import {
   fixtureDecisionDeadline,
@@ -1914,9 +1918,10 @@ class SealedRun implements SealedRunKind {
    * An event wait's enter step's record with a match, `value`: `{ key }`,
    * the key held to the build's template as a call's arguments are
    * (`matched`, no sensitive parameter: core keeps its hash), anything
-   * else tampering; one that isn't text, a number or a boolean
-   * (`isMatchKey`) fails the step, as an expression giving the wrong kind
-   * of value does.
+   * else tampering; one that isn't text, a number or a boolean of at most
+   * `maxMatchKeyLength` characters as JSON (`isMatchKey`, the rule the
+   * format's check holds a literal to) fails the step, as an expression
+   * giving the wrong kind of value does.
    */
   async #matchKeyChecked(
     attempt: StepAttempt,
@@ -1943,7 +1948,7 @@ class SealedRun implements SealedRunKind {
           error: forIsolate(
             workflowResourceErrors.create("workflow.call_invalid", {
               issues: [
-                "match.equals: Give text, a number or a boolean, of at most 512 characters.",
+                `match.equals: Give text, a number or a boolean, of at most ${maxMatchKeyLength} characters as JSON, its quotes and escapes counted.`,
               ],
             })
           ),
