@@ -741,12 +741,40 @@ const runIds = async (): Promise<Set<string>> => {
 const givenUp: OutboxConsumer = async () =>
   await Promise.resolve({ undeliverable: "test.ended" });
 
+/** The store's alarm deleted, so nothing it owes is handed over later. */
+const disarmed = async (store: OpenStore): Promise<void> => {
+  await runInDurableObject(objectOf(store), async (_instance, state) => {
+    await state.storage.deleteAlarm();
+  });
+};
+
+/** How long settling a test's leftovers waits for one store or run. */
+const settleWaitMs = 10_000;
+
 /**
- * Gives up every start the store still owes, those backing off too (its
- * drain's clock a day on), leaving its alarm nothing to hand over.
+ * Gives up every start the store still owes, leaving its alarm nothing to
+ * hand over. Its alarm is disarmed first; one already running keeps the
+ * entries it leased (unsettled, never tried, due again only once its
+ * lease is up) and is waited for, so the run it starts is one this test
+ * started. Then what backs off is given up too, its drain's clock a day
+ * on, and the alarm that one armed again is disarmed.
  */
 const nothingOwed = async (store: OpenStore): Promise<void> => {
+  await disarmed(store);
+  await drainWith(store, givenUp);
+  await vi.waitFor(
+    async () => {
+      const entries = await outboxOf(store);
+      expect(
+        entries.filter(
+          ({ settled_at, attempts }) => settled_at === null && attempts === 0
+        )
+      ).toStrictEqual([]);
+    },
+    { timeout: settleWaitMs, interval: 50 }
+  );
   await drainWith(store, givenUp, Date.now() + 24 * hour);
+  await disarmed(store);
   const entries = await outboxOf(store);
   expect(entries.filter(({ settled_at }) => settled_at === null)).toStrictEqual(
     []
@@ -771,13 +799,14 @@ const atRest = async (id: string): Promise<void> => {
   const engine = runEngine(env);
   await vi.waitFor(
     async () => {
+      const before = await engine.status(id);
+      if (before?.status === "queued") {
+        await engine.terminate(id);
+      }
       const live = await engine.status(id);
       // A start the engine never took: nothing runs.
       if (live === undefined) {
         return;
-      }
-      if (live.status === "queued") {
-        await engine.terminate(id);
       }
       const [owed] = await runInDurableObject(
         runObject(id),
@@ -795,9 +824,16 @@ const atRest = async (id: string): Promise<void> => {
         owed: owed?.count,
       }).toMatchObject({ rests: true, owed: 0 });
     },
-    { timeout: 30_000, interval: 50 }
+    { timeout: settleWaitMs, interval: 50 }
   );
 };
+
+/**
+ * The settling hook's timeout: above its wait for the test's store and
+ * then the one for its runs (together), so a start or a run that doesn't
+ * settle fails with what it is, not with the hook's own timeout.
+ */
+const settleHookMs = 2 * settleWaitMs + 5000;
 
 /** Has each test of the block settle what it started, as it ends. */
 const settledAfterEach = (): void => {
@@ -815,7 +851,7 @@ const settledAfterEach = (): void => {
         await atRest(id);
       })
     );
-  });
+  }, settleHookMs);
 };
 
 describe("an action starting a workflow", () => {
