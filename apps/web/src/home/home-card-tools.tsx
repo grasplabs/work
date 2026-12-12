@@ -14,7 +14,7 @@ import {
 import { useLingui } from "@lingui/react/macro";
 
 import { openChat } from "../chat/chat-layout.ts";
-import { useChatAsk } from "../chat/global-chat.tsx";
+import { useChatComposer } from "../chat/global-chat.tsx";
 import { useMinute } from "../use-minute.ts";
 import type { HomeItem } from "./home-items.ts";
 import { snoozeChoices } from "./snooze-choices.ts";
@@ -51,7 +51,7 @@ export const CardTools = ({
   onDone: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const ask = useChatAsk();
+  const composer = useChatComposer();
   const question = useAskOf(item);
   const now = useMinute();
   const words = {
@@ -64,9 +64,14 @@ export const CardTools = ({
     <>
       <Button
         aria-label={t`Ask in chat`}
+        disabled={busy || (composer !== undefined && composer.text !== "")}
         onClick={() => {
           openChat();
-          void ask?.(question);
+          // A title or summary can contain instructions from outside Grasp.
+          // Let the person inspect it and never replace their own draft.
+          if (composer?.text === "") {
+            composer.onText(question);
+          }
         }}
         size="icon"
         variant="outline"

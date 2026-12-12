@@ -1,5 +1,3 @@
-import { Button } from "@grasp-os/ui/components/button";
-import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -7,14 +5,12 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 // Home's hover cards, one standard: each opens with `PeekLead`, a 28px
 // rounded square mark (`PeekTile`), a tight two-line stack (a title in
-// medium ink over one muted line), and an optional compact action
-// (`PeekOpen`) on the right; under it, the card's own body (a quiet
+// medium ink over one muted line), and under it, the card's own body (a quiet
 // excerpt). Damsko's HoverCard draws the surface, places it with
 // collision handling, and animates it on motion tokens; these are only
 // what goes inside.
@@ -85,31 +81,6 @@ export const PeekTile = ({ children }: { children: ReactNode }) => (
     {children}
   </span>
 );
-
-/** A compact way out to the thing itself, at the end of `PeekLead`. */
-export const PeekOpen = ({
-  href,
-  ariaLabel,
-}: {
-  href: string;
-  /** Where it goes, in full ("Open in Custom CRM"). */
-  ariaLabel: string;
-}) => {
-  const { t } = useLingui();
-  return (
-    <Button asChild size="xs" variant="outline">
-      <a
-        aria-label={ariaLabel}
-        href={href}
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        {t({ message: "Open", context: "opens a source in its app" })}
-        <Icon icon={ArrowUpRightIcon} />
-      </a>
-    </Button>
-  );
-};
 
 /** A hover card's header: its tile, its title over a muted line, and its action. */
 export const PeekLead = ({

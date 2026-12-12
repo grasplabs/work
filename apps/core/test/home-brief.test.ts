@@ -128,12 +128,17 @@ const briefAnswer = (connectionId: string) =>
     })
   );
 
+const empty = { enabledConnectionIds: [], focusRules: [], muteRules: [] };
 describe("the Home brief", slow, () => {
   it("writes the brief only when asked, through the person's own chat's reads, in a chat no surface of theirs shows, and reads it back asking nothing", async () => {
     const person = await signedInApi(idp, "user");
     const mail = await mailConnection([], mailWithSearch, {
       owner: person.userId,
     });
+    await person.api.home.savePreferences(
+      { ...empty, enabledConnectionIds: [mail.id] },
+      empty
+    );
     const provider = await fakeProvider(
       codeStep(
         `return await tools.connectionsCall({ connection: ${JSON.stringify(mail.id)}, action: "mail.search", input: { query: "today" } });`
@@ -170,12 +175,11 @@ describe("the Home brief", slow, () => {
       first: first && {
         connectionId: first.connectionId,
         title: first.title,
-        sourceUrl: first.sourceUrl,
+        source: first.source.id,
         payload: first.payload,
         status: first.status,
-        source: first.source.id,
       },
-      second: second && { title: second.title, sourceUrl: second.sourceUrl },
+      second: second?.title,
       more,
       // Read through the person's own connection, as their chat's code reads it.
       searched: await mail.searched(),
@@ -186,12 +190,11 @@ describe("the Home brief", slow, () => {
       first: {
         connectionId: mail.id,
         title: "Ben asked about INV-7",
-        sourceUrl: "https://mail.example/messages/1",
         payload: { facts: [{ label: "From", value: "Ben" }] },
         status: "open",
         source: "mail",
       },
-      second: { title: "A link", sourceUrl: null },
+      second: "A link",
       more: [],
       searched: ["today"],
       nextRefreshAt: true,
@@ -201,11 +204,22 @@ describe("the Home brief", slow, () => {
     const requests = provider.requests.length;
     connect.length = 0;
     const after = await counting.home.read();
+    const stored = await env.DB.prepare(
+      "SELECT source_url FROM home_brief_cards WHERE user_id = ?"
+    )
+      .bind(person.userId)
+      .all();
     expect({
+      links: stored.results,
       cards: after.cards.length,
       connect,
       model: provider.requests.length,
-    }).toStrictEqual({ cards: 2, connect: [], model: requests });
+    }).toStrictEqual({
+      links: [{ source_url: null }, { source_url: null }],
+      cards: 2,
+      connect: [],
+      model: requests,
+    });
 
     // The brief's chat is the person's, held by its own object, so the
     // agent's work there is checked as in any chat of theirs; but no
@@ -242,6 +256,10 @@ describe("the Home brief", slow, () => {
     const mail = await mailConnection([], mailWithSearch, {
       owner: person.userId,
     });
+    await person.api.home.savePreferences(
+      { ...empty, enabledConnectionIds: [mail.id] },
+      empty
+    );
     const provider = await fakeProvider(briefAnswer(mail.id));
 
     const [one, two] = await Promise.all([
@@ -273,11 +291,13 @@ describe("the Home brief", slow, () => {
       summaryText: view.summaryText,
       cards: view.cards,
       model: provider.requests.length,
+      nextRefreshAt: view.nextRefreshAt,
     }).toStrictEqual({
       runStatus: "ready",
       summaryText: null,
       cards: [],
       model: 0,
+      nextRefreshAt: null,
     });
   });
 
@@ -292,11 +312,14 @@ describe("the Home brief", slow, () => {
 
     const refusals = await Promise.all([
       outcome(
-        bob.api.home.savePreferences({
-          enabledConnectionIds: [annMail.id],
-          focusRules: [],
-          muteRules: [],
-        })
+        bob.api.home.savePreferences(
+          {
+            enabledConnectionIds: [annMail.id],
+            focusRules: [],
+            muteRules: [],
+          },
+          empty
+        )
       ),
       outcome(
         bob.api.home.setFeedback({
@@ -343,11 +366,17 @@ describe("the Home brief", slow, () => {
     const mail = await mailConnection([], mailWithSearch, {
       owner: person.userId,
     });
-    const saved = await person.api.home.savePreferences({
-      enabledConnectionIds: [mail.id],
-      focusRules: ["  Invoices  "],
-      muteRules: ["Newsletters"],
-    });
+    const saved = await person.api.home.savePreferences(
+      {
+        enabledConnectionIds: [mail.id],
+        focusRules: ["  Invoices  "],
+        muteRules: ["Newsletters"],
+      },
+      empty
+    );
+    await expect(
+      outcome(person.api.home.savePreferences(empty, empty))
+    ).resolves.toBe("home.invalid_preferences");
     const tooMany = Array.from(
       { length: homeBriefLimits.maxRulesPerList + 1 },
       (_, index) => `rule ${index}`
@@ -371,7 +400,7 @@ describe("the Home brief", slow, () => {
         async (prefs) =>
           // SAFETY: shapes the API refuses, as a page could send them.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-          await outcome(person.api.home.savePreferences(prefs as never))
+          await outcome(person.api.home.savePreferences(prefs as never, saved))
       )
     );
     expect({ saved, refused }).toStrictEqual({
@@ -423,11 +452,14 @@ describe("the Home brief", slow, () => {
     });
 
     // Leaving out more than the bound is refused.
-    await person.api.home.savePreferences({
-      enabledConnectionIds: [],
-      focusRules: [],
-      muteRules: tooMany.slice(0, homeBriefLimits.maxRulesPerList),
-    });
+    await person.api.home.savePreferences(
+      {
+        enabledConnectionIds: [],
+        focusRules: [],
+        muteRules: tooMany.slice(0, homeBriefLimits.maxRulesPerList),
+      },
+      view.preferences
+    );
     await expect(
       outcome(
         person.api.home.setFeedback({
@@ -437,6 +469,8 @@ describe("the Home brief", slow, () => {
         })
       )
     ).resolves.toBe("home.rules_limit_reached");
+    const afterRefusal = await person.api.home.read();
+    expect(afterRefusal.cards[0]?.feedback).toBeNull();
   });
 
   it("snoozes a notice within its bounds, brings it back once its snooze runs out, and dismisses and reopens it", async () => {
@@ -458,6 +492,16 @@ describe("the Home brief", slow, () => {
       cardId: card,
       snoozeUntil: fromNow(hourMs),
     });
+    // A company day passes while the reminder is still pending.
+    await env.DB.prepare(
+      "UPDATE home_brief_cards SET day_key = '2000-01-01' WHERE id = ?"
+    )
+      .bind(card)
+      .run();
+    const carried = await person.api.home.read();
+    expect(carried.cards.map(({ status }) => status)).toStrictEqual([
+      "snoozed",
+    ]);
     // Its snooze ran out.
     await env.DB.prepare(
       "UPDATE home_brief_cards SET snooze_until = ? WHERE id = ?"
@@ -467,7 +511,9 @@ describe("the Home brief", slow, () => {
     const lapsed = await person.api.home.read();
     const dismissed = await person.api.home.dismiss({ cardId: card });
     const reopened = await person.api.home.reopen({ cardId: card });
+    const afterReopen = await person.api.home.read();
     expect({
+      visible: afterReopen.cards.map(({ id }) => id),
       bounds,
       snoozed: snoozed.status,
       lapsed: lapsed.cards.map(({ status, snoozeUntil }) => ({
@@ -477,6 +523,7 @@ describe("the Home brief", slow, () => {
       dismissed: dismissed.status,
       reopened: { status: reopened.status, snoozeUntil: reopened.snoozeUntil },
     }).toStrictEqual({
+      visible: [card],
       bounds: [
         "home.invalid_snooze",
         "home.invalid_snooze",
@@ -493,11 +540,14 @@ describe("the Home brief", slow, () => {
     const admin = await signedInApi(idp, "admin");
     const gone = await signedInApi(idp, "user");
     await fakeProvider();
-    await gone.api.home.savePreferences({
-      enabledConnectionIds: [],
-      focusRules: ["Invoices"],
-      muteRules: [],
-    });
+    await gone.api.home.savePreferences(
+      {
+        enabledConnectionIds: [],
+        focusRules: ["Invoices"],
+        muteRules: [],
+      },
+      empty
+    );
     const view = await gone.api.home.refresh();
     await cardFor(gone.userId, view.dayKey);
     const before = await keptOf(gone.userId);

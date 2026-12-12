@@ -31,20 +31,6 @@ type Beats = "arrive" | "settle";
 
 type Core = ReturnType<typeof useCore>;
 
-/** The brief's run now; none when core couldn't say. */
-const runStatusOf = async (
-  core: Core
-): Promise<HomeBriefView["runStatus"] | undefined> => {
-  try {
-    const view = await core.withSession(
-      async (session) => await session.home.read()
-    );
-    return view.runStatus;
-  } catch {
-    return undefined;
-  }
-};
-
 /** Asks for the brief anew: its view, else none, once a toast said why not. */
 const refreshOf = async (core: Core): Promise<HomeBriefView | undefined> => {
   try {
@@ -75,7 +61,8 @@ export const useLookAgain = (running: boolean) => {
   const [beats, setBeats] = useState<Beats | undefined>(() =>
     arrived || still ? undefined : "arrive"
   );
-  const polling = asked || running;
+  const [interrupted, setInterrupted] = useState(false);
+  const polling = !interrupted && (asked || running);
   useEffect(() => {
     arrived = true;
   }, []);
@@ -94,19 +81,32 @@ export const useLookAgain = (running: boolean) => {
   useEffect(() => {
     // Gone once this effect is let go of; written once the brief is.
     let gone = false;
-    let written = false;
+    let reading = false;
     const check = () => {
+      if (reading) {
+        return;
+      }
+      reading = true;
       void (async () => {
-        const status = await runStatusOf(core);
-        if (gone || written || status === undefined || status === "running") {
-          return;
-        }
-        written = true;
-        // `sync` waits for the read: the sidebar's frame read follows it.
-        await router.invalidate({ sync: true });
-        if (!gone) {
-          setAsked(false);
-          setBeats(still ? undefined : "settle");
+        try {
+          const view = await core.withSession(
+            async (session) => await session.home.read()
+          );
+          if (gone || view.runStatus === "running") {
+            reading = false;
+            return;
+          }
+          await router.invalidate({ sync: true });
+          if (!gone) {
+            setAsked(false);
+            setBeats(still ? undefined : "settle");
+          }
+        } catch (error) {
+          if (!gone) {
+            setAsked(false);
+            setInterrupted(true);
+            toast.error(changeFailureText(error));
+          }
         }
       })();
     };
@@ -128,6 +128,7 @@ export const useLookAgain = (running: boolean) => {
       return;
     }
     if (view.runStatus === "running") {
+      setInterrupted(false);
       setAsked(true);
     } else {
       await router.invalidate({ sync: true });

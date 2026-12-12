@@ -325,8 +325,8 @@ describe("Home", () => {
     });
     expect(asked.markRead).toBe(0);
     const clear = {
-      says: ["You're all clear for today", "Everything is done for today."].map(
-        (words) => document.body.textContent.includes(words)
+      says: ["No cards to show", "No cards are waiting for you."].map((words) =>
+        document.body.textContent.includes(words)
       ),
       counts: counts(),
     };

@@ -38,7 +38,7 @@ import type {
 // topic on Enter (its key at the field's end) and the topics as pills
 // (Show me's in green by an eye, Don't show me's in red by a crossed
 // eye); then the connections the person uses, each on or off, or the
-// ones suggested to a person who uses none. None chosen is all of them,
+// ones suggested to a person who uses none. None chosen means no reads,
 // as core keeps it (`enabledConnectionIds`).
 
 const styles = stylex.create({
@@ -61,9 +61,11 @@ const styles = stylex.create({
 
 /** What the dialog changes, and Save keeps. */
 interface Draft {
+  /** Compare with the version the person started editing, even if Home refreshes. */
+  initial: HomePreferences;
   show: string[];
   hide: string[];
-  /** The connections read; empty for all of them. */
+  /** The connections read; empty for none of them. */
   enabled: string[];
 }
 
@@ -166,6 +168,7 @@ const PreferencesForm = ({
   const { busy, failure, run } = useCoreAction();
   const known = new Set(sources.map(({ id }) => id));
   const [draft, setDraft] = useState<Draft>(() => ({
+    initial: preferences,
     show: preferences.focusRules,
     hide: preferences.muteRules,
     // A connection no longer used is no longer chosen.
@@ -174,11 +177,14 @@ const PreferencesForm = ({
   const save = async () => {
     const saved = await run(
       async (session) =>
-        await session.home.savePreferences({
-          enabledConnectionIds: draft.enabled,
-          focusRules: draft.show,
-          muteRules: draft.hide,
-        })
+        await session.home.savePreferences(
+          {
+            enabledConnectionIds: draft.enabled,
+            focusRules: draft.show,
+            muteRules: draft.hide,
+          },
+          draft.initial
+        )
     );
     if (saved !== undefined) {
       onSaved();

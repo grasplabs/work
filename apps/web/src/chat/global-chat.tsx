@@ -316,12 +316,9 @@ export const useGlobalChat = (): GlobalChat => {
   return chat;
 };
 
-/**
- * Asks Grasp's chat `question` as the person would from its box; none
- * outside the chat's provider. Open the chat (`openChat`) to show it.
- */
-export const useChatAsk = (): GlobalChat["ask"] | undefined =>
-  use(GlobalChatContext)?.ask;
+/** A Home card can offer a draft for the person to review before sending. */
+export const useChatComposer = (): GlobalChat["composer"] | undefined =>
+  use(GlobalChatContext)?.composer;
 
 /**
  * The chat open in front of the person beside or over the page, if any;

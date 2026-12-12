@@ -31,8 +31,8 @@ import type {
 // The parts of Home's preferences (home-preferences-dialog.tsx): each a
 // title, with a mark before it, and one short line, over what it holds;
 // and the connections the person uses, each on or off, with a way to add
-// one. None chosen is all of them, as core keeps it
-// (`enabledConnectionIds`), and one at least stays on. To a person who
+// one. None chosen means no reads, as core keeps it
+// (`enabledConnectionIds`). To a person who
 // uses none, it suggests a few the catalog offers them, each a link to
 // connect it, and every connector after them.
 
@@ -168,9 +168,7 @@ const Switches = ({
   enabled: readonly string[];
   onChange: (enabled: string[]) => void;
 }) => {
-  const all = sources.map(({ id }) => id);
-  const on =
-    enabled.length === 0 ? all : all.filter((id) => enabled.includes(id));
+  const on = enabled;
   return (
     <Card padding="none" variant="outline">
       <ItemGroup aria-label={title} separated>
@@ -192,13 +190,11 @@ const Switches = ({
                 <Switch
                   aria-label={name}
                   checked={checked}
-                  // The brief reads one at least: none chosen is all.
-                  disabled={checked && on.length === 1}
                   onCheckedChange={(next) => {
                     const kept = next
                       ? [...on, id]
                       : on.filter((each) => each !== id);
-                    onChange(kept.length === all.length ? [] : kept);
+                    onChange(kept);
                   }}
                 />
               </ItemActions>

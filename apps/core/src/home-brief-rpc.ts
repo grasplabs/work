@@ -20,7 +20,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { HomeItemSource } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, desc, eq, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -99,7 +99,6 @@ const cardOf = (row: CardRow, now: number): HomeBriefCard => {
       logo: row.sourceLogo,
       account: row.sourceAccount,
     },
-    sourceUrl: row.sourceUrl,
     title: row.title,
     summary: row.summary,
     payload: payload.success ? payload.data : {},
@@ -136,16 +135,15 @@ const preferencesOf = async (
       return { preferences: parsed.data, kept: row.muteRules };
     }
   } catch {
-    // Read as none, below.
+    // Report the unreadable choices below.
   }
   log.warn("home.preferences_unread", { userId });
-  return { preferences: noPreferences, kept: row.muteRules };
+  throw homeBriefErrors.create("home.invalid_preferences");
 };
 
 /**
- * Brings back `userId`'s cards whose snooze ran out by `now`, and drops
- * those past `cardRetentionDays`. Best effort, after the answer: the next
- * read does it again, and a lapsed snooze reads open meanwhile (`cardOf`).
+ * Drop expired cards after a read. A reminder keeps its full time after
+ * it comes due, so setting one for a later day cannot lose it.
  */
 const tidied = async (
   db: DrizzleD1Database,
@@ -153,32 +151,24 @@ const tidied = async (
   now: number
 ): Promise<void> => {
   try {
-    await db.batch([
-      db
-        .update(homeBriefCards)
-        .set({ status: "open", snoozeUntil: null, updatedAt: new Date(now) })
-        .where(
-          and(
-            eq(homeBriefCards.userId, userId),
-            eq(homeBriefCards.status, "snoozed"),
-            or(
-              sql`${homeBriefCards.snoozeUntil} IS NULL`,
-              lte(homeBriefCards.snoozeUntil, new Date(now))
-            )
-          )
-        ),
-      db
-        .delete(homeBriefCards)
-        .where(
-          and(
-            eq(homeBriefCards.userId, userId),
+    await db
+      .delete(homeBriefCards)
+      .where(
+        and(
+          eq(homeBriefCards.userId, userId),
+          or(
+            sql`${homeBriefCards.snoozeUntil} IS NULL`,
             lt(
-              homeBriefCards.createdAt,
+              homeBriefCards.snoozeUntil,
               new Date(now - homeBriefLimits.cardRetentionDays * dayMs)
             )
+          ),
+          lt(
+            homeBriefCards.updatedAt,
+            new Date(now - homeBriefLimits.cardRetentionDays * dayMs)
           )
-        ),
-    ]);
+        )
+      );
   } catch (error) {
     log.warn("home.cards_untidied", errorFields(error));
   }
@@ -204,11 +194,16 @@ const viewOf = async (
       .where(
         and(
           eq(homeBriefCards.userId, userId),
-          eq(homeBriefCards.dayKey, dayKey)
+          or(
+            eq(homeBriefCards.dayKey, dayKey),
+            and(
+              eq(homeBriefCards.status, "snoozed"),
+              sql`${homeBriefCards.snoozeUntil} >= ${now - homeBriefLimits.cardRetentionDays * dayMs}`
+            )
+          )
         )
       )
-      .orderBy(desc(homeBriefCards.createdAt))
-      .limit(homeBriefLimits.maxCardsPerDay),
+      .orderBy(desc(homeBriefCards.createdAt)),
   ]);
   const today = run?.dayKey === dayKey ? run : undefined;
   const stale =
@@ -220,15 +215,9 @@ const viewOf = async (
       ? lastRefreshAt + homeBriefLimits.refreshCooldownMs
       : null;
   const cards = rows.map((row) => cardOf(row, now));
-  if (
-    rows.some(
-      (row) =>
-        row.status === "snoozed" &&
-        (row.snoozeUntil === null || row.snoozeUntil.getTime() <= now)
-    )
-  ) {
-    waitUntil(tidied(db, userId, now));
-  }
+  // Keep the original reminder until the person acts on it. Its due time
+  // determines whether to show it open, even on a later company day.
+  waitUntil(tidied(db, userId, now));
   let runStatus: HomeBriefView["runStatus"] = today?.status ?? "idle";
   if (stale) {
     runStatus = "failed";
@@ -421,8 +410,7 @@ export class HomeBriefRpc extends CoreRpcTarget implements HomeBriefApi {
     const read = used
       .filter(
         ({ connection }) =>
-          connection.status === "active" &&
-          (enabled.size === 0 || enabled.has(connection.id))
+          connection.status === "active" && enabled.has(connection.id)
       )
       .slice(0, homeBriefLimits.maxConnectionsReadPerRun);
     const finish: HomeBriefFinish = {
@@ -464,11 +452,13 @@ export class HomeBriefRpc extends CoreRpcTarget implements HomeBriefApi {
   }
 
   async savePreferences(
-    prefs: z.input<typeof homePreferencesSchema>
+    prefs: z.input<typeof homePreferencesSchema>,
+    expected: HomePreferences
   ): Promise<HomePreferences> {
     return await withPerson(this.#check, async (person) => {
       const parsed = homePreferencesSchema.safeParse(prefs);
-      if (!parsed.success) {
+      const previous = homePreferencesSchema.safeParse(expected);
+      if (!parsed.success || !previous.success) {
         throw homeBriefErrors.create("home.invalid_preferences");
       }
       const chosen = parsed.data;
@@ -487,10 +477,36 @@ export class HomeBriefRpc extends CoreRpcTarget implements HomeBriefApi {
         muteRules: JSON.stringify(chosen.muteRules),
         updatedAt: new Date(),
       };
-      await this.#db
-        .insert(homePreferences)
-        .values({ userId: person.userId, ...row })
-        .onConflictDoUpdate({ target: homePreferences.userId, set: row });
+      const was = previous.data;
+      // The first save starts with no choices. A stale form or Undo cannot
+      // widen access or overwrite another tab's more recent choices.
+      const unchanged = and(
+        eq(homePreferences.userId, person.userId),
+        eq(
+          homePreferences.enabledConnectionIds,
+          JSON.stringify(was.enabledConnectionIds)
+        ),
+        eq(homePreferences.focusRules, JSON.stringify(was.focusRules)),
+        eq(homePreferences.muteRules, JSON.stringify(was.muteRules))
+      );
+      const empty =
+        was.enabledConnectionIds.length +
+          was.focusRules.length +
+          was.muteRules.length ===
+        0;
+      const written = await (empty
+        ? this.#db
+            .insert(homePreferences)
+            .values({ userId: person.userId, ...row })
+            .onConflictDoUpdate({
+              target: homePreferences.userId,
+              set: row,
+              setWhere: unchanged,
+            })
+        : this.#db.update(homePreferences).set(row).where(unchanged));
+      if (written.meta.changes === 0) {
+        throw homeBriefErrors.create("home.invalid_preferences");
+      }
       log.info("home.preferences_saved", { userId: person.userId });
       return chosen;
     });
@@ -506,79 +522,63 @@ export class HomeBriefRpc extends CoreRpcTarget implements HomeBriefApi {
         throw homeBriefErrors.create("home.invalid_feedback");
       }
       const { cardId, feedback, muteRule } = parsed.data;
-      const rated = await this.#db
+      const { preferences, kept } = await preferencesOf(this.#db, userId);
+      const add =
+        muteRule !== undefined &&
+        !preferences.muteRules.some(
+          (each) => each.toLowerCase() === muteRule.toLowerCase()
+        );
+      if (
+        add &&
+        preferences.muteRules.length >= homeBriefLimits.maxRulesPerList
+      ) {
+        throw homeBriefErrors.create("home.rules_limit_reached");
+      }
+      const next = add
+        ? [...preferences.muteRules, muteRule]
+        : preferences.muteRules;
+      const now = new Date();
+      const sameRules =
+        kept === null
+          ? sql`NOT EXISTS (SELECT 1 FROM ${homePreferences} WHERE ${homePreferences.userId} = ${userId})`
+          : sql`EXISTS (SELECT 1 FROM ${homePreferences} WHERE ${homePreferences.userId} = ${userId} AND ${homePreferences.muteRules} = ${kept})`;
+      const rate = this.#db
         .update(homeBriefCards)
-        .set({ feedback, updatedAt: new Date() })
+        .set({ feedback, updatedAt: now })
         .where(
-          and(eq(homeBriefCards.id, cardId), eq(homeBriefCards.userId, userId))
-        )
-        .returning({ id: homeBriefCards.id });
-      if (rated.length === 0) {
+          and(
+            eq(homeBriefCards.id, cardId),
+            eq(homeBriefCards.userId, userId),
+            muteRule === undefined ? undefined : sameRules
+          )
+        );
+      // changes() names the guarded rating immediately before this insert
+      // in the batch. Neither half can commit alone.
+      const [rated] = add
+        ? await this.#db.batch([
+            rate,
+            this.#db
+              .insert(homePreferences)
+              .select(
+                sql`SELECT ${userId}, '[]', '[]', ${JSON.stringify(next)}, ${now.getTime()} WHERE changes() > 0`
+              )
+              .onConflictDoUpdate({
+                target: homePreferences.userId,
+                set: { muteRules: JSON.stringify(next), updatedAt: now },
+              }),
+          ])
+        : [await rate];
+      if (rated.meta.changes === 0) {
         throw homeBriefErrors.create("home.card_not_found");
       }
-      const { preferences } =
-        muteRule === undefined
-          ? await preferencesOf(this.#db, userId)
-          : { preferences: await this.#muted(userId, muteRule) };
       log.info("home.card_rated", {
         userId,
         feedback: feedback ?? "none",
-        muted: muteRule === undefined ? 0 : 1,
+        muted: add ? 1 : 0,
       });
-      return { feedback, preferences };
+      const saved = await preferencesOf(this.#db, userId);
+      return { feedback, preferences: saved.preferences };
     });
-  }
-
-  /**
-   * Adds `rule` to what `userId`'s brief leaves out, unless it is there
-   * already (whatever its case); refused once they keep the most. Written
-   * only over the list it was read as (compare-and-set), read again when
-   * another write came first.
-   */
-  async #muted(userId: string, rule: string): Promise<HomePreferences> {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- again only when another write came first
-      const { preferences, kept } = await preferencesOf(this.#db, userId);
-      const lower = rule.toLowerCase();
-      if (preferences.muteRules.some((each) => each.toLowerCase() === lower)) {
-        return preferences;
-      }
-      if (preferences.muteRules.length >= homeBriefLimits.maxRulesPerList) {
-        throw homeBriefErrors.create("home.rules_limit_reached");
-      }
-      const next = {
-        ...preferences,
-        muteRules: [...preferences.muteRules, rule],
-      };
-      const now = new Date();
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const written = await (kept === null
-        ? this.#db
-            .insert(homePreferences)
-            .values({
-              userId,
-              enabledConnectionIds: JSON.stringify(next.enabledConnectionIds),
-              focusRules: JSON.stringify(next.focusRules),
-              muteRules: JSON.stringify(next.muteRules),
-              updatedAt: now,
-            })
-            .onConflictDoNothing()
-            .returning({ userId: homePreferences.userId })
-        : this.#db
-            .update(homePreferences)
-            .set({ muteRules: JSON.stringify(next.muteRules), updatedAt: now })
-            .where(
-              and(
-                eq(homePreferences.userId, userId),
-                eq(homePreferences.muteRules, kept)
-              )
-            )
-            .returning({ userId: homePreferences.userId }));
-      if (written.length > 0) {
-        return next;
-      }
-    }
-    throw homeBriefErrors.create("home.invalid_preferences");
   }
 
   async snooze(
@@ -643,7 +643,11 @@ export class HomeBriefRpc extends CoreRpcTarget implements HomeBriefApi {
   ): Promise<HomeBriefCard> {
     const [row] = await this.#db
       .update(homeBriefCards)
-      .set({ ...to, updatedAt: new Date(now) })
+      .set({
+        ...to,
+        dayKey: await companyDayKey(this.#env.DB, new Date(now)),
+        updatedAt: new Date(now),
+      })
       .where(
         and(eq(homeBriefCards.id, cardId), eq(homeBriefCards.userId, userId))
       )

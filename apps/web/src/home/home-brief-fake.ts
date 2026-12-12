@@ -8,7 +8,7 @@ import type {
 // The person's Home brief as a fake core keeps it, for Home's tests
 // (home-harness.tsx): the notices it holds, what each call was asked, and
 // a refresh that runs until the brief is read once more, then is written
-// with `written` on top; refused within the cooldown when `cooldown`.
+// with `written` replacing open notices; refused within the cooldown when `cooldown`.
 
 /** What each of the brief's calls was asked. */
 export interface BriefAsked {
@@ -31,12 +31,14 @@ export const fakeBrief = ({
   cards = [],
   written = [],
   cooldown = false,
+  readInterrupted = false,
   preferences = noPreferences,
 }: {
   cards?: HomeBriefCard[];
   /** What a refresh writes. */
   written?: HomeBriefCard[];
   cooldown?: boolean;
+  readInterrupted?: boolean;
   preferences?: HomePreferences;
 }) => {
   let kept = cards;
@@ -78,7 +80,10 @@ export const fakeBrief = ({
     read: async () => {
       if (runStatus === "running") {
         runStatus = "ready";
-        kept = [...written, ...kept];
+        kept = [...written, ...kept.filter(({ status }) => status !== "open")];
+        if (readInterrupted) {
+          throw new Error("Read interrupted");
+        }
         return await Promise.resolve({ ...view(), runStatus: "running" });
       }
       return await Promise.resolve(view());

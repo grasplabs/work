@@ -72,7 +72,7 @@ const rulesSchema = z
 export const homePreferencesSchema = z.strictObject({
   /**
    * The connections it may read, by ID: each one the person uses. Empty
-   * for all of them.
+   * for none of them.
    */
   enabledConnectionIds: z
     .array(connectionIdSchema)
@@ -114,8 +114,6 @@ export interface HomeBriefCard {
   connectionId: string | null;
   /** Its connection, as the catalog names it. */
   source: HomeItemSource;
-  /** An http(s) link to what it is about, at its source. */
-  sourceUrl: string | null;
   title: string;
   summary: string;
   payload: HomeBriefNoticePayload;
@@ -192,7 +190,8 @@ export interface HomeBriefApi {
    * the person doesn't use (`home.connection_not_accessible`).
    */
   savePreferences: (
-    prefs: z.input<typeof homePreferencesSchema>
+    prefs: z.input<typeof homePreferencesSchema>,
+    expected: HomePreferences
   ) => Promise<HomePreferences>;
   /** Rates a card of theirs; with `muteRule`, leaves that out from now on. */
   setFeedback: (input: z.input<typeof setHomeFeedbackSchema>) => Promise<{

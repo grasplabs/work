@@ -21,7 +21,6 @@ import type {
   HomeRecommendedSource,
   HomeSourceConnection,
 } from "./home-sources.ts";
-import { readSources } from "./home-sources.ts";
 import { homeStyles } from "./home-styles.ts";
 import { HomeTuneContext, TuneButton, TuneStatus } from "./home-tune.tsx";
 import type { HomeTune, Tuned } from "./home-tune.tsx";
@@ -67,12 +66,6 @@ export const HomePage = ({
   );
   const { selected, flash, pick } = useLookedAt(stream, chosen);
   const look = useLookAgain(brief?.runStatus === "running");
-  const checked = [
-    ...new Set([
-      ...readSources(sources, brief).map(({ source }) => source.name),
-      ...(brief?.cards ?? []).map(({ source }) => source.name),
-    ]),
-  ];
   const tune: HomeTune = {
     open: () => {
       setDialog(({ round }) => ({ open: true, round: round + 1 }));
@@ -98,14 +91,20 @@ export const HomePage = ({
               <div {...stylex.props(homeStyles.left)}>
                 <HomeIntro
                   arriving={look.arriving}
-                  checked={checked}
+                  failed={
+                    brief === undefined ||
+                    brief.runStatus === "failed" ||
+                    notLoaded.length > 0
+                  }
                   looking={look.looking}
                   name={name}
                   onLookAgain={() => {
                     look.lookAgain();
                   }}
                   open={countOpenHomeItems(read.feed, brief)}
-                  summary={brief?.summaryText ?? null}
+                  summary={
+                    brief?.runStatus === "ready" ? brief.summaryText : null
+                  }
                 />
                 <div>
                   {rows.length === 0 ? null : (
@@ -140,9 +139,13 @@ export const HomePage = ({
                     <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
                   </Alert>
                 )}
-                {cards.length === 0 ? (
+                {cards.length === 0 &&
+                notLoaded.length === 0 &&
+                brief !== undefined &&
+                brief.runStatus !== "failed" ? (
                   <HomeEmpty />
-                ) : (
+                ) : null}
+                {cards.length > 0 && (
                   <ul
                     aria-label={t`Today's cards`}
                     {...stylex.props(homeStyles.stream)}

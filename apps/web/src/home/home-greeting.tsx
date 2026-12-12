@@ -15,7 +15,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { RefObject } from "react";
 
-import { formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
@@ -23,8 +22,7 @@ import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home's greeting ("Good morning Sanne") and, under it, two lines in
-// Grasp's voice: what it read for the person (their brief's own line, else
-// the apps it checks), and how many things are ready for their review,
+// Grasp's voice: the brief's own line when available, and how many things are ready for their review,
 // with "Look again" in the same sentence, which asks for the brief anew.
 // Where the cards stand when nothing waits, a quiet card says the day is
 // clear (`HomeEmpty`), so the page keeps its shape.
@@ -64,21 +62,23 @@ const useGreeting = (name: string | undefined) => {
 /** What Grasp read and where things stand, in its voice, as two sentences. */
 const useStatus = ({
   summary,
-  checked,
+  failed,
   open,
 }: {
   summary: string | null;
-  checked: readonly string[];
+  failed: boolean;
   open: number;
 }): [string, string] => {
   const { t } = useLingui();
-  const apps = formatList(checked.slice(0, 3));
-  let read = summary ?? t`I checked ${apps}.`;
-  if (summary === null && checked.length === 0) {
-    read = t`Connect your apps, and I'll check them for you.`;
+  if (failed) {
+    return [
+      t`Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again.`,
+      "",
+    ];
   }
+  const read = summary ?? "";
   if (open === 0) {
-    return [read, t`Everything is done for today.`];
+    return [read, t`No cards are waiting for you.`];
   }
   // One to ten in words, as Grasp says them; more in figures.
   return [
@@ -108,7 +108,7 @@ const useStatus = ({
 export const HomeIntro = ({
   name,
   summary,
-  checked,
+  failed,
   open,
   arriving,
   looking,
@@ -117,8 +117,8 @@ export const HomeIntro = ({
   name: string | undefined;
   /** The brief's own line on the day, once written. */
   summary: string | null;
-  /** The names of the apps the brief reads. */
-  checked: readonly string[];
+  /** Whether part of Home could not be read. */
+  failed: boolean;
   open: number;
   arriving: boolean;
   /** While Grasp looks again. */
@@ -127,7 +127,7 @@ export const HomeIntro = ({
 }) => {
   const { t } = useLingui();
   const { first, words } = useGreeting(name);
-  const [read, waiting] = useStatus({ summary, checked, open });
+  const [read, waiting] = useStatus({ summary, failed, open });
   return (
     <div {...stylex.props(homeStyles.intro)}>
       <div {...stylex.props(arriving && arrival.rise(0))}>
@@ -187,7 +187,7 @@ export const HomeEmpty = ({
             <CompletionCheckmark scale="md" />
           </EmptyMedia>
           <div ref={title} tabIndex={-1} {...stylex.props(focusRingText)}>
-            <EmptyTitle level={2}>{t`You're all clear for today`}</EmptyTitle>
+            <EmptyTitle level={2}>{t`No cards to show`}</EmptyTitle>
           </div>
           <EmptyDescription>{t`New tasks will show up here.`}</EmptyDescription>
         </EmptyHeader>

@@ -1,3 +1,4 @@
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { Card } from "@grasp-os/ui/components/card";

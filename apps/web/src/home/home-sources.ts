@@ -3,7 +3,6 @@ import type {
   ListedConnection,
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
-import type { HomeBriefView } from "@grasp-os/shared/home-brief";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { HomeItemSource } from "@grasp-os/shared/waiting";
@@ -13,7 +12,7 @@ import { integrationKey } from "../connections/integrations.ts";
 // The connections a person's Home brief may read: the active ones they use
 // (their own, and the shared ones listed to them), each named and marked
 // as the catalog names it, whatever the vendor. Which of them it reads
-// (`enabledConnectionIds`, empty for all) is the person's to choose in
+// (`enabledConnectionIds`, empty for none) is the person's to choose in
 // Home's preferences; to one who uses none, the preferences suggest a few
 // the catalog offers them. Pure.
 
@@ -51,18 +50,6 @@ export const homeSourcesOf = (
       },
     ];
   });
-};
-
-/** The sources the brief reads now: the ones chosen, else all of them. */
-export const readSources = (
-  sources: readonly HomeSourceConnection[],
-  brief: Pick<HomeBriefView, "preferences"> | undefined
-): HomeSourceConnection[] => {
-  const chosen: readonly string[] =
-    brief?.preferences.enabledConnectionIds ?? [];
-  return chosen.length === 0
-    ? [...sources]
-    : sources.filter(({ id }) => chosen.includes(id));
 };
 
 /** A connector Home suggests to a person who uses none yet. */

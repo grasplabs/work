@@ -12,7 +12,6 @@ import {
   PopoverTitle,
 } from "@grasp-os/ui/components/popover";
 import {
-  ArrowUpRightIcon,
   EyeOffIcon,
   Icon,
   ThumbsDownFilledIcon,
@@ -148,18 +147,6 @@ export const Thumbs = ({ card }: { card: HomeBriefCard }) => {
           </PopoverFooter>
         </PopoverContent>
       </Popover>
-      {card.sourceUrl === null ? null : (
-        <Button
-          aria-label={t`Open in ${tool}`}
-          asChild
-          size="icon-sm"
-          variant="ghost"
-        >
-          <a href={card.sourceUrl} rel="noopener noreferrer" target="_blank">
-            <Icon icon={ArrowUpRightIcon} />
-          </a>
-        </Button>
-      )}
     </span>
   );
 };

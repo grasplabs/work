@@ -322,7 +322,7 @@ export const counts = () => {
   let home: number | undefined;
   if (said !== undefined) {
     home = words.includes(said) ? words.indexOf(said) + 1 : Number(said);
-  } else if (text.includes("Everything is done for today.")) {
+  } else if (text.includes("No cards are waiting for you.")) {
     home = 0;
   }
   const sidebar = document.querySelector("[data-sidebar-count]")?.textContent;

@@ -107,7 +107,6 @@ export const briefCard = (
     logo: null,
     account: "sales@acme.test",
   },
-  sourceUrl: "https://crm.example.test/deals/7",
   title,
   summary: "The renewal is due on Friday and the contract is unsigned.",
   payload: { facts: [{ label: "Stage", value: "Negotiation" }] },

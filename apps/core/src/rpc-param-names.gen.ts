@@ -305,7 +305,7 @@ export const rpcParamNames: ParamNames = {
     "read": [],
     "refresh": [],
     "reopen": ["input"],
-    "savePreferences": ["prefs"],
+    "savePreferences": ["prefs","expected"],
     "setFeedback": ["input"],
     "snooze": ["input"],
   },

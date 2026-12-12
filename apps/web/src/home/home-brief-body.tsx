@@ -23,7 +23,7 @@ import { formatDateTime } from "../format.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { Peek, PeekLead, PeekOpen, PeekTile } from "./home-hover-card.tsx";
+import { Peek, PeekLead, PeekTile } from "./home-hover-card.tsx";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
 // The body of a notice the person's Home brief wrote: what it says, what
@@ -62,10 +62,10 @@ const styles = stylex.create({
   },
 });
 
-/** Where the notice was read, as its source's mark; rested on, what it is and the way there. */
+/** Where the notice was read, as its source's mark; rested on, what it is. */
 const SourceChip = ({ card }: { card: HomeBriefCard }) => {
   const { t } = useLingui();
-  const { source, sourceUrl, title } = card;
+  const { source, title } = card;
   const tool = source.name;
   const when = formatDateTime(card.createdAt);
   const meta = source.account === null ? when : `${source.account} · ${when}`;
@@ -83,11 +83,6 @@ const SourceChip = ({ card }: { card: HomeBriefCard }) => {
       <HoverCardContent>
         <Peek>
           <PeekLead
-            action={
-              sourceUrl === null ? undefined : (
-                <PeekOpen ariaLabel={t`Open in ${tool}`} href={sourceUrl} />
-              )
-            }
             media={
               <PeekTile>
                 <HomeSourceMark scale="xs" source={source} />

@@ -130,10 +130,13 @@ export const TuneStatus = ({
   const undo = async (rule: string, preferences: HomePreferences) => {
     const saved = await run(
       async (session) =>
-        await session.home.savePreferences({
-          ...preferences,
-          muteRules: preferences.muteRules.filter((each) => each !== rule),
-        }),
+        await session.home.savePreferences(
+          {
+            ...preferences,
+            muteRules: preferences.muteRules.filter((each) => each !== rule),
+          },
+          preferences
+        ),
       tune.failed
     );
     if (saved !== undefined) {

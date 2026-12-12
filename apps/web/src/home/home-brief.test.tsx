@@ -103,19 +103,15 @@ describe("Home's brief", () => {
       tools: ["Ask in chat", "Remind me later", "Mark done", "Useful"].map(
         (name) => buttonIn(notice, name) !== undefined
       ),
-      source: notice
-        .querySelector('a[aria-label="Open in Custom CRM"]')
-        ?.getAttribute("href"),
-      read: document.body.textContent.includes(
-        "I checked Custom CRM and Ticket Desk."
-      ),
+      source:
+        buttonIn(notice, "Custom CRM: Renewal waits on a signature") !==
+        undefined,
       counts: counts(),
     }).toStrictEqual({
       folded: { head: true, summary: false, mark: "C" },
       opened: true,
       tools: [true, true, true, true],
-      source: "https://crm.example.test/deals/7",
-      read: true,
+      source: true,
       counts: { home: 2, sidebar: 2 },
     });
   });
@@ -227,6 +223,22 @@ describe("Home's brief", () => {
     });
   });
 
+  it("lets the person look again after losing contact during a refresh", async () => {
+    const { briefAsked } = await openHome({
+      items: [],
+      brief: { readInterrupted: true },
+    });
+    await press(buttonIn(document.body, "Look again"));
+    await vi.waitFor(
+      () => {
+        expect(toasts()).toHaveLength(1);
+      },
+      { timeout: 5000 }
+    );
+    await press(buttonIn(document.body, "Look again"));
+    expect(briefAsked.refresh).toBe(2);
+  });
+
   it("says calmly why it can't look again yet, in a toast beside Home", async () => {
     await openHome({ items: [], brief: { cooldown: true } });
     await press(buttonIn(document.body, "Look again"));
@@ -241,7 +253,7 @@ describe("Home's brief", () => {
       ?.parentElement?.textContent;
 
     expect({
-      intro: intro?.includes("Everything is done for today."),
+      intro: intro?.includes("No cards are waiting for you."),
       said: intro?.includes(why),
     }).toStrictEqual({ intro: true, said: false });
   });
@@ -264,7 +276,7 @@ describe("Home's brief", () => {
         : buttonIn(dialog, "Remove prep for my meetings");
     await press(
       dialog?.querySelector<HTMLElement>(
-        '[role="switch"][aria-label="Ticket Desk"]'
+        '[role="switch"][aria-label="Custom CRM (sales@acme.test)"]'
       ) ?? undefined
     );
     await press(dialog === null ? undefined : buttonIn(dialog, "Save"));
