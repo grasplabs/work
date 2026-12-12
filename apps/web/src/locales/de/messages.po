@@ -40,11 +40,6 @@ msgstr "{0, plural, one {{names} folgt später, an einem Tag, den Sie mit dem Gr
 msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
 msgstr "{0, plural, one {{names} folgt am {on}.} other {{names} folgen am {on}.}}"
 
-#. placeholder {0}: edits.readers.length
-#: src/workflows/step-inspector.tsx
-msgid "{0, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
-msgstr "{0, plural, one {{readers} liest, was er zurückgibt: Löschst du ihn, ist dieser Schritt fehlerhaft, bis er geändert wird.} other {{readers} lesen, was er zurückgibt: Löschst du ihn, sind sie fehlerhaft, bis sie geändert werden.}}"
-
 #. placeholder {0}: people.length
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {# found} other {# found}}"
@@ -331,6 +326,10 @@ msgstr "{connection}, {resource} ({tool})"
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Keine Quellen} one {# Quelle} other {# Quellen}}"
 
+#: src/workflows/step-inspector.tsx
+msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
+msgstr "{count, plural, one {{readers} liest, was er zurückgibt: Löschst du ihn, ist dieser Schritt fehlerhaft, bis er geändert wird.} other {{readers} lesen, was er zurückgibt: Löschst du ihn, sind sie fehlerhaft, bis sie geändert werden.}}"
+
 #: src/agents/own-agents-admin.tsx
 msgid "{count, plural, one {# agent} other {# agents}}"
 msgstr "{count, plural, one {# Agent} other {# Agenten}}"
@@ -595,6 +594,10 @@ msgstr "{count, plural, one {Lese # Tätigkeit} other {Lese # Tätigkeiten}}"
 #: src/workflows/runs-panel.tsx
 msgid "{count, plural, one {Runs, # thing waiting for you} other {Runs, # things waiting for you}}"
 msgstr "{count, plural, one {Ausführungen, # Sache wartet auf Sie} other {Ausführungen, # Sachen warten auf Sie}}"
+
+#: src/workflows/step-inspector.tsx
+msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
+msgstr "{count, plural, one {Wenn du speicherst, funktioniert {readers} erst nach einer Änderung wieder.} other {Wenn du speicherst, funktionieren {readers} erst nach einer Änderung wieder.}}"
 
 #: src/brain/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
@@ -10528,6 +10531,7 @@ msgid "Keep each meeting to a few lines."
 msgstr "Fassen Sie jedes Meeting in wenigen Zeilen zusammen."
 
 #: src/agents/new-agent.tsx
+#: src/workflows/step-inspector.tsx
 msgid "Keep editing"
 msgstr "Weiter bearbeiten"
 
@@ -14155,6 +14159,10 @@ msgid "Other files"
 msgstr "Andere Dateien"
 
 #: src/workflows/step-inspector.tsx
+msgid "Other steps read {fields}"
+msgstr "Andere Schritte lesen {fields}"
+
+#: src/workflows/step-inspector.tsx
 msgid "Other steps read this one"
 msgstr "Andere Schritte lesen diesen"
 
@@ -16409,6 +16417,10 @@ msgstr "{name} als Blueprint speichern"
 #: src/apps/access-view.tsx
 msgid "Save access"
 msgstr "Zugriff speichern"
+
+#: src/workflows/step-inspector.tsx
+msgid "Save anyway"
+msgstr "Trotzdem speichern"
 
 #: src/apps/blueprints.tsx
 msgid "Save as blueprint"

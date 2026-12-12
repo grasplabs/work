@@ -1,6 +1,6 @@
 import { isRecord } from "@grasp-os/shared/json";
 
-import { documentOf, stepListPaths } from "./workflow-edit.ts";
+import { documentOf, listPathsOf } from "./workflow-edit.ts";
 
 // What a step's fields may read where it stands, for its builders' Insert
 // data: what the run started with (`args`), the settings that aren't
@@ -66,10 +66,8 @@ const fieldsOf = (descriptor: unknown): [string, unknown][] => {
 /** The lists `step` holds, each with whether it is a loop's or a catch's. */
 const listsOf = (
   step: JsonRecord
-): { steps: unknown[]; item: boolean; error: boolean }[] => {
-  const paths =
-    typeof step.type === "string" ? (stepListPaths[step.type] ?? []) : [];
-  return paths.flatMap((path) => {
+): { steps: unknown[]; item: boolean; error: boolean }[] =>
+  listPathsOf(step.type).flatMap((path) => {
     const [first = "", second] = path.split("/");
     const holder = second === undefined ? step : step[first];
     const steps = isRecord(holder) ? holder[second ?? first] : undefined;
@@ -77,7 +75,6 @@ const listsOf = (
       ? [{ steps, item: path === "do", error: path === "catch/do" }]
       : [];
   });
-};
 
 /** Where a step stands: the steps with a result that ran before it, and whether it is in a loop or a catch. */
 interface Place {

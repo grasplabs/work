@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { isConflict } from "../drafts/publish-errors.ts";
+import type { Settled } from "../drafts/publish-errors.ts";
 
 // A builder's own changes to a workflow's draft, from its canvas and its
 // step's panel: each a change of the draft's whole text
@@ -41,9 +42,6 @@ export interface DraftStore {
   /** The draft as it now is. */
   read: () => Promise<WorkflowDraft>;
 }
-
-/** How a call went: its answer, or why it didn't. */
-type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
 /** `run`'s answer, or why it failed. Outside the hook, as the React Compiler can't compile `try`. */
 const settle = async <T>(run: () => Promise<T>): Promise<Settled<T>> => {

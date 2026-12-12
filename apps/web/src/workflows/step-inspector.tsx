@@ -2089,6 +2089,8 @@ export interface StepEdits {
   confirming: boolean;
   /** Asks for that yes, or stops asking. */
   onConfirming: (asking: boolean) => void;
+  /** The steps that read its result's field `field` by name, which renaming or removing it would break. */
+  fieldReaders: (field: string) => readonly string[];
 }
 
 /** The model the workflow's AI steps use, as its permission names it. */
@@ -2098,15 +2100,25 @@ const modelOf = (source: string): string | undefined => {
   return typeof ai?.title === "string" ? ai.title : undefined;
 };
 
-/** What the panel keeps typed, made afresh as the draft holds a new revision. */
-const useTyped = (revision: number) => {
+/**
+ * What the panel keeps typed, by field. `held` is what each field holds
+ * in the draft at `revision`, as text. At a new revision a field keeps
+ * what was typed in it while what it holds is unchanged (someone wrote
+ * another field), so a value not yet written (JSON still being typed)
+ * stays; where it changed, the field shows the draft's again.
+ */
+const useTyped = (revision: number, held: Readonly<Record<string, string>>) => {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [invalid, setInvalid] = useState<Record<string, string>>({});
-  const [seen, setSeen] = useState(revision);
-  if (seen !== revision) {
-    setSeen(revision);
-    setEdits({});
-    setInvalid({});
+  const [seen, setSeen] = useState({ revision, held });
+  if (seen.revision !== revision) {
+    const unchanged = (typed: Record<string, string>) =>
+      Object.fromEntries(
+        Object.entries(typed).filter(([key]) => held[key] === seen.held[key])
+      );
+    setSeen({ revision, held });
+    setEdits(unchanged(edits));
+    setInvalid(unchanged(invalid));
   }
   return { edits, setEdits, invalid, setInvalid };
 };
@@ -2175,11 +2187,12 @@ const ConfirmDelete = ({ edits }: { edits: StepEdits }) => {
     return null;
   }
   const readers = formatList([...edits.readers]);
+  const count = edits.readers.length;
   return (
     <Alert variant="warning">
       <AlertTitle>{t`Other steps read this one`}</AlertTitle>
       <AlertDescription>
-        {plural(edits.readers.length, {
+        {plural(count, {
           one: `${readers} reads what it gives: deleting it leaves that step broken until it's changed.`,
           other: `${readers} read what it gives: deleting it leaves them broken until they're changed.`,
         })}
@@ -2209,6 +2222,55 @@ const ConfirmDelete = ({ edits }: { edits: StepEdits }) => {
   );
 };
 
+/** A save that renames or removes output fields other steps read: what it saves, the fields, and who reads them, by name. */
+interface Breaking {
+  readonly also: Readonly<Record<string, string>>;
+  readonly fields: readonly string[];
+  readonly readers: readonly string[];
+}
+
+/** Asks for a yes before output fields that others read are renamed or removed. */
+const ConfirmFields = ({
+  breaking,
+  locked,
+  onAnyway,
+  onKeep,
+}: {
+  breaking: Breaking;
+  locked: boolean;
+  onAnyway: () => void;
+  onKeep: () => void;
+}) => {
+  const { t } = useLingui();
+  const fields = formatList([...breaking.fields]);
+  const readers = formatList([...breaking.readers]);
+  const count = breaking.readers.length;
+  return (
+    <Alert variant="warning">
+      <AlertTitle>{t`Other steps read ${fields}`}</AlertTitle>
+      <AlertDescription>
+        {plural(count, {
+          one: `Saving leaves ${readers} broken until it's changed.`,
+          other: `Saving leaves ${readers} broken until they're changed.`,
+        })}
+      </AlertDescription>
+      <AlertAction>
+        <Button
+          disabled={locked}
+          onClick={onAnyway}
+          size="xs"
+          variant="destructive"
+        >
+          {t`Save anyway`}
+        </Button>
+        <Button onClick={onKeep} size="xs" variant="outline">
+          {t`Keep editing`}
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+};
+
 /**
  * The panel of a step open on the canvas, for its builders: its kind,
  * menu and Close; its title to rename; its problems; what defines it; and
@@ -2231,7 +2293,7 @@ export const StepInspector = ({
   source: string;
   problems: readonly Problem[];
   catalog: StepCatalog;
-  /** The draft's revision: what is typed shows afresh at the next. */
+  /** The draft's revision: at the next, a field whose value it changed shows the draft's again. */
   revision: number;
   edits: StepEdits;
   onClose: () => void;
@@ -2239,7 +2301,6 @@ export const StepInspector = ({
   const { t } = useLingui();
   const kindOf = useStepKind();
   const partsOf = useKindParts();
-  const { edits, setEdits, invalid, setInvalid } = useTyped(revision);
   const app = stepAppOf(task.app, catalog);
   const kind = typeof step.type === "string" ? step.type : task.kind;
   const id = String(step.id);
@@ -2273,11 +2334,24 @@ export const StepInspector = ({
     ...fieldsIn(parts.essentials),
     ...rows.flatMap((row) => fieldsIn(row.parts)),
   ];
+  const { edits, setEdits, invalid, setInvalid } = useTyped(
+    revision,
+    Object.fromEntries(all.map((field) => [field.key, field.read(step)]))
+  );
   const dirty = Object.keys(edits).length > 0;
 
-  /** Saves every field changed (and `also`): none while one doesn't read. */
+  // A save that would rename or remove output fields other steps read,
+  // waiting for a yes as a delete does.
+  const [breaking, setBreaking] = useState<Breaking | null>(null);
+
+  /**
+   * Saves every field changed (and `also`): none while one doesn't read,
+   * nor, unless `anyway`, while it renames or removes an output field
+   * other steps read.
+   */
   const save = async (
-    also: Readonly<Record<string, string>> = {}
+    also: Readonly<Record<string, string>> = {},
+    anyway = false
   ): Promise<void> => {
     const typed = { ...edits, ...also };
     if (Object.keys(typed).length === 0 || doing.locked) {
@@ -2303,6 +2377,23 @@ export const StepInspector = ({
     if (Object.keys(wrong).length > 0) {
       return;
     }
+    const kept = new Set(
+      "returns" in patch
+        ? (outputRowsOf(patch.returns) ?? []).map((row) => row.name)
+        : undefined
+    );
+    const gone =
+      "returns" in patch
+        ? (outputRowsOf(step.returns) ?? [])
+            .map((row) => row.name)
+            .filter((name) => !kept.has(name))
+        : [];
+    const readers = [...new Set(gone.flatMap(doing.fieldReaders))];
+    if (!anyway && readers.length > 0) {
+      setBreaking({ also, fields: gone, readers });
+      return;
+    }
+    setBreaking(null);
     if (await doing.save(patch)) {
       setEdits({});
     }
@@ -2366,6 +2457,18 @@ export const StepInspector = ({
       alerts={
         <>
           <ConfirmDelete edits={doing} />
+          {breaking === null ? null : (
+            <ConfirmFields
+              breaking={breaking}
+              locked={doing.locked}
+              onAnyway={() => {
+                void save(breaking.also, true);
+              }}
+              onKeep={() => {
+                setBreaking(null);
+              }}
+            />
+          )}
           <Problems problems={problems} />
         </>
       }
@@ -2381,6 +2484,7 @@ export const StepInspector = ({
             onDiscard={() => {
               setEdits({});
               setInvalid({});
+              setBreaking(null);
             }}
             onSave={() => {
               void save();
@@ -2569,7 +2673,7 @@ export const EndInspector = ({
   source: string;
   problems: readonly Problem[];
   locked: boolean;
-  /** The draft's revision: what is typed shows afresh at the next. */
+  /** The draft's revision: at the next, a field whose value it changed shows the draft's again. */
   revision: number;
   /** Saves these top fields of the workflow: whether it went through. */
   onSave: (fields: EndFields) => Promise<boolean>;
@@ -2578,8 +2682,10 @@ export const EndInspector = ({
   const { t } = useLingui();
   const words = useWords();
   const endingOf = useEndingWords();
-  const { edits, setEdits, invalid, setInvalid } = useTyped(revision);
   const document = documentOf(source);
+  const { edits, setEdits, invalid, setInvalid } = useTyped(revision, {
+    result: textOf(document?.result),
+  });
   const returns = shapeOf(document?.returns, words.kindOf);
   const form = resultFormOf(document?.result);
   const text = edits.result;
