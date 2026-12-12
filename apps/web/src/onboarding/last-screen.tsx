@@ -1,6 +1,6 @@
 import type { SetupStepId } from "@grasp-os/shared/onboarding-flow";
 import { useLingui } from "@lingui/react/macro";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
@@ -30,9 +30,12 @@ const oneAtATime = async (
 /**
  * The setup's last screen going on (`finish`): one finish at a time, so a
  * second press, or one while a try again runs, does nothing; then `in`,
- * or `wait` for Grasp's go (`pastLastScreen`). Where core didn't keep the
- * finish, `failed` says so on `step`, the screen it was pressed on, until
- * they try again, put it away (`dismiss`) or move to another screen.
+ * or `wait` for Grasp's go (`pastLastScreen`). Only while `step` is the
+ * last of `screens`: once staff add a screen after it, going on is a step
+ * forward, the setup's own. A finish that comes back after they moved to
+ * another screen, or left the setup, does nothing more. Where core didn't
+ * keep it, `failed` says so on that screen, until they try again, put it
+ * away (`dismiss`), or it is no longer the last one shown.
  */
 export const useFinish = ({
   core,
@@ -51,18 +54,37 @@ export const useFinish = ({
   wait: () => Promise<void>;
   goIn: () => Promise<void>;
 }) => {
+  const lastShown = screens.at(-1) === step ? step : null;
   const [failedOn, setFailedOn] = useState<SetupStepId | null>(null);
-  // Moved on, the failure stays with the screen it was on.
-  if (failedOn !== null && failedOn !== step) {
+  // Moved on, or a screen added after it, the failure goes with the screen.
+  if (failedOn !== null && failedOn !== lastShown) {
     setFailedOn(null);
   }
+  // This visit of the last screen: another, or none, once it is left.
+  const visit = useRef<{ on: SetupStepId } | null>(null);
+  useEffect(() => {
+    const here = lastShown === null ? null : { on: lastShown };
+    visit.current = here;
+    return () => {
+      if (visit.current === here) {
+        visit.current = null;
+      }
+    };
+  }, [lastShown]);
   const running = useRef(false);
   const finish = async (): Promise<void> => {
+    const here = visit.current;
+    if (here === null) {
+      return;
+    }
     await oneAtATime(running, async () => {
       setFailedOn(null);
       const past = await pastLastScreen(core, { onGo, staff, screens });
+      if (visit.current !== here) {
+        return;
+      }
       if (past === "not_kept") {
-        setFailedOn(step);
+        setFailedOn(here.on);
       } else if (past === "wait") {
         await wait();
       } else {
@@ -72,7 +94,7 @@ export const useFinish = ({
   };
   return {
     finish,
-    failed: failedOn === step,
+    failed: failedOn !== null && failedOn === lastShown,
     dismiss: () => {
       setFailedOn(null);
     },

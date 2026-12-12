@@ -325,6 +325,7 @@ export const StepFoot = ({
   end,
   endRef,
   share,
+  inert = false,
 }: {
   /** What the start is named, so it is found as one. */
   label: string;
@@ -334,10 +335,12 @@ export const StepFoot = ({
   endRef?: (slot: HTMLElement | null) => void;
   /** How much of the whole is done, from 0 to 1; no line without it. */
   share?: number;
+  /** Under a screen over the whole window: out of reach, as the bar is. */
+  inert?: boolean;
 }) => {
   const enter = useEnterGoesOn();
   return (
-    <footer {...stylex.props(styles.foot)}>
+    <footer inert={inert} {...stylex.props(styles.foot)}>
       <nav aria-label={label} {...stylex.props(styles.footStart)}>
         {start}
       </nav>
@@ -367,10 +370,13 @@ const Track = ({
   onBack,
   progress,
   setSlot,
+  covered,
 }: {
   onBack: (() => void) | undefined;
   progress: SetupProgress | undefined;
   setSlot: (slot: HTMLElement | null) => void;
+  /** Under a screen of a step's own: its way back is that screen's. */
+  covered: boolean;
 }) => {
   const { t } = useLingui();
   const part = progress?.at ?? 0;
@@ -379,6 +385,7 @@ const Track = ({
   return (
     <StepFoot
       endRef={setSlot}
+      inert={covered}
       label={t`Steps`}
       share={progress?.share}
       start={
@@ -551,6 +558,7 @@ export const CalmFrame = ({
             </main>
             {tracked ? (
               <Track
+                covered={covered}
                 onBack={ways?.onBack}
                 progress={progress}
                 setSlot={setSlot}

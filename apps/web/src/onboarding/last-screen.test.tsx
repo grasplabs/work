@@ -15,7 +15,7 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -30,10 +30,12 @@ import type { SetupData } from "./step-parts.ts";
 
 // Going on past the setup's last screen where the company's Grasp opens
 // only on Grasp's go (last-screen.tsx), as the setup wires it
-// (routes/setup.tsx): one finish at a time; where core didn't keep it,
-// the admin stays, told so with Try again, which finishes again, until
-// they move to another screen; and on the plan's story, which covers the
-// frame, that is said over the story, whose ways come back.
+// (routes/setup.tsx): one finish at a time, and only from the screen
+// that is last now; where core didn't keep it, the admin stays, told so
+// with Try again, which finishes again, until they move to another screen
+// or staff add one after it; a finish that comes back after they moved or
+// left does nothing more; and on the plan's story, which covers the frame,
+// that is said over the story, whose ways come back.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // happy-dom loads no fonts; the story waits on the page's being ready.
@@ -44,8 +46,32 @@ Object.defineProperty(document, "fonts", {
 
 const notKept = "I couldn’t save that you’ve finished. Try again in a moment.";
 
-/** The screens of a flow ending on the plan's story. */
-const path: SetupStepId[] = ["welcome", "about"];
+/**
+ * The company's flow as the setup has it loaded: its screens, which a test
+ * changes as a reload of the flow would after staff changed it.
+ */
+const flow: { screens: SetupStepId[]; heard: Set<() => void> } = {
+  screens: ["welcome", "about"],
+  heard: new Set(),
+};
+
+const reloadFlow = (screens: SetupStepId[]): void => {
+  act(() => {
+    flow.screens = screens;
+    for (const told of flow.heard) {
+      told();
+    }
+  });
+};
+
+const hearFlow = (told: () => void) => {
+  flow.heard.add(told);
+  return () => {
+    flow.heard.delete(told);
+  };
+};
+
+const screensNow = () => flow.screens;
 
 const view: OnboardingView = {
   roster: null,
@@ -102,17 +128,18 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The setup at `/setup?step=…`: the step's way on is the finish, as on the last screen. */
+/** The setup at `/setup?step=…`, its way on a step forward or, on the last screen, the finish. */
 const Setup = () => {
-  const { step = "welcome" } = useSearch({ strict: false });
+  const { step: asked } = useSearch({ strict: false });
+  const screens = useSyncExternalStore(hearFlow, screensNow);
+  const step = screens.find((each) => each === asked) ?? "welcome";
   const navigate = useNavigate();
-  const shownStep = step === "about" ? "about" : "welcome";
   const last = useFinish({
     core: useCore(),
     onGo: true,
     staff: false,
-    screens: path,
-    step: shownStep,
+    screens,
+    step,
     wait: async () => {
       await navigate({ to: "/waiting" });
     },
@@ -120,21 +147,32 @@ const Setup = () => {
       await navigate({ to: "/" });
     },
   });
+  const onward = async (): Promise<void> => {
+    const next = screens[screens.indexOf(step) + 1];
+    if (next === undefined) {
+      await last.finish();
+      return;
+    }
+    await navigate({ to: "/setup", search: { step: next } });
+  };
   return (
     // The setup's frame, which the plan's story covers.
-    <CalmFrame covered={shownStep === "about"} userId="ada">
+    <CalmFrame covered={step === "about"} userId="ada">
       <NotKept last={last} />
-      {shownStep === "about" ? (
-        <PlanStory data={data} onward={last.finish} path={path} />
+      {step === "about" ? (
+        <PlanStory data={data} onward={onward} path={screens} />
       ) : (
-        <button
-          onClick={() => {
-            void last.finish();
-          }}
-          type="button"
-        >
-          Finish
-        </button>
+        <>
+          <p>On the {step} screen</p>
+          <button
+            onClick={() => {
+              void onward();
+            }}
+            type="button"
+          >
+            Go on
+          </button>
+        </>
       )}
     </CalmFrame>
   );
@@ -145,13 +183,22 @@ const Setup = () => {
  * (a failure, or a promise the test settles), and saying the go wasn't
  * given: how often it was asked to keep one, and where the page is.
  */
-const opened = async (at: string, keeps: (() => Promise<void>)[]) => {
-  const asked = { finishes: 0 };
+const opened = async (
+  at: string,
+  shown: SetupStepId[],
+  keeps: (() => Promise<void>)[]
+) => {
+  flow.screens = shown;
+  const asked: { finishes: number; screens: SetupStepId[][] } = {
+    finishes: 0,
+    screens: [],
+  };
   const core = tabOn({
     onboarding: {
       finishSteps: async (screens: SetupStepId[]) => {
         const answer = keeps[asked.finishes];
         asked.finishes += 1;
+        asked.screens.push(screens);
         await answer?.();
         return { done: screens };
       },
@@ -205,10 +252,16 @@ const opened = async (at: string, keeps: (() => Promise<void>)[]) => {
   await settled();
   return {
     asked,
-    at: () => router.state.location.pathname,
-    moveTo: async (step: "about" | "welcome") => {
+    at: () => router.state.location.href,
+    moveTo: async (step: "about" | "ai" | "welcome") => {
       await act(async () => {
         await router.navigate({ to: "/setup", search: { step } });
+      });
+      await settled();
+    },
+    leave: async () => {
+      await act(async () => {
+        await router.navigate({ to: "/" });
       });
       await settled();
     },
@@ -258,14 +311,18 @@ describe("the setup's last screen where Grasp opens on its go", () => {
 
   it("finishes once however often it is pressed while a finish is on its way", async () => {
     const answer = Promise.withResolvers<boolean>();
-    const page = await opened("/setup?step=welcome", [
-      async () => {
-        await answer.promise;
-      },
-    ]);
-    await press("Finish");
-    await press("Finish");
-    await press("Finish");
+    const page = await opened(
+      "/setup?step=welcome",
+      ["welcome"],
+      [
+        async () => {
+          await answer.promise;
+        },
+      ]
+    );
+    await press("Go on");
+    await press("Go on");
+    await press("Go on");
     const meanwhile = page.asked.finishes;
     await act(async () => {
       answer.resolve(true);
@@ -280,8 +337,12 @@ describe("the setup's last screen where Grasp opens on its go", () => {
   });
 
   it("says a finish core didn't keep, finishes again on Try again, and leaves the words behind on another screen", async () => {
-    const page = await opened("/setup?step=welcome", [outOfReach, outOfReach]);
-    await press("Finish");
+    const page = await opened(
+      "/setup?step=ai",
+      ["welcome", "ai"],
+      [outOfReach, outOfReach]
+    );
+    await press("Go on");
     const failed = { said: saysNotKept(), at: page.at() };
     await press("Try again");
     const again = {
@@ -289,9 +350,9 @@ describe("the setup's last screen where Grasp opens on its go", () => {
       finishes: page.asked.finishes,
       at: page.at(),
     };
-    await page.moveTo("about");
-    const elsewhere = saysNotKept();
     await page.moveTo("welcome");
+    const elsewhere = saysNotKept();
+    await page.moveTo("ai");
 
     expect({
       failed,
@@ -299,16 +360,95 @@ describe("the setup's last screen where Grasp opens on its go", () => {
       elsewhere,
       back: saysNotKept(),
     }).toStrictEqual({
-      failed: { said: true, at: "/setup" },
+      failed: { said: true, at: "/setup?step=ai" },
       // Tried again, a finish again, failed again: still here, told so.
-      again: { said: true, finishes: 2, at: "/setup" },
+      again: { said: true, finishes: 2, at: "/setup?step=ai" },
       elsewhere: false,
       back: false,
     });
   });
 
+  it("goes a step forward, finishing nothing, once staff add a screen after the one whose finish wasn't kept", async () => {
+    const page = await opened("/setup?step=welcome", ["welcome"], [outOfReach]);
+    await press("Go on");
+    const failed = saysNotKept();
+    reloadFlow(["welcome", "ai"]);
+    await settled();
+    const reloaded = {
+      said: saysNotKept(),
+      tryAgain: button("Try again")?.closest("[inert]") === null,
+    };
+    await press("Go on");
+
+    expect({
+      failed,
+      reloaded,
+      finished: page.asked.screens,
+      at: page.at(),
+    }).toStrictEqual({
+      failed: true,
+      reloaded: { said: false, tryAgain: false },
+      finished: [["welcome"]],
+      at: "/setup?step=ai",
+    });
+  });
+
+  it("does nothing more with a finish that comes back after they moved to another screen", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const page = await opened(
+      "/setup?step=ai",
+      ["welcome", "ai"],
+      [
+        async () => {
+          await answer.promise;
+        },
+      ]
+    );
+    await press("Go on");
+    await page.moveTo("welcome");
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ finishes: page.asked.finishes, at: page.at() }).toStrictEqual({
+      finishes: 1,
+      at: "/setup?step=welcome",
+    });
+  });
+
+  it("does nothing more with a finish that comes back after they left the setup", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const page = await opened(
+      "/setup?step=welcome",
+      ["welcome"],
+      [
+        async () => {
+          await answer.promise;
+        },
+      ]
+    );
+    await press("Go on");
+    await page.leave();
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ finishes: page.asked.finishes, at: page.at() }).toStrictEqual({
+      finishes: 1,
+      at: "/",
+    });
+  });
+
   it("says a finish core didn't keep over the plan's story, whose ways come back, and goes on once Try again finishes", async () => {
-    const page = await opened("/setup?step=about", [outOfReach, outOfReach]);
+    const page = await opened(
+      "/setup?step=about",
+      ["welcome", "about"],
+      [outOfReach, outOfReach]
+    );
     await press("Skip", stage());
     await press("Continue", stage());
     const failed = {
@@ -331,7 +471,7 @@ describe("the setup's last screen where Grasp opens on its go", () => {
       finishes: page.asked.finishes,
       at: page.at(),
     }).toStrictEqual({
-      failed: { said: true, times: 1, ways: false, at: "/setup" },
+      failed: { said: true, times: 1, ways: false, at: "/setup?step=about" },
       pressedAgain: 2,
       finishes: 3,
       at: "/waiting",

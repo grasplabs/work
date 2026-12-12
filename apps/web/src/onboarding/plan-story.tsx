@@ -590,10 +590,11 @@ export const PlanStory = ({
     stopSpeaking();
     // Where Grasp opens only on its go, there is no platform to go into yet.
     if (data.onGo) {
-      await onward();
-      // Still here: the finish didn't go through, which the bar above
-      // says, and the story comes back to try again.
-      setEntering(false);
+      // Still here after it, the finish didn't go through, which the bar
+      // above says, and the story comes back to try again.
+      await onward().finally(() => {
+        setEntering(false);
+      });
       return;
     }
     await enterPlatform({
