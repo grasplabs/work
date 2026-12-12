@@ -1,5 +1,9 @@
 import type { voiceOpenSchema } from "@grasp-os/shared/interview-voice";
-import { NAMED } from "@grasp-os/shared/interviewers/stephen";
+import {
+  CLOSING_LINES,
+  goodbyeTo,
+  NAMED,
+} from "@grasp-os/shared/interviewers/stephen";
 import type { z } from "zod";
 
 import type { TurnContext } from "./store.ts";
@@ -26,6 +30,16 @@ import type { TurnContext } from "./store.ts";
 // already, and that their own week may be mostly other work; it carries
 // three of the colleagues' lines at most, and none of what nobody told
 // yet: a list of gaps in one piece of work reads as the questions to ask.
+//
+// The three lines he says word for word at the end (his summary's first
+// sentence, its last question, the goodbye) come in the interview's
+// language only, from shared `CLOSING_LINES`: listed in all five in his
+// prompt, he opened or closed English and German summaries in Dutch
+// (2026-12-12). They are Grasp's own words for him to
+// say, so they stand out of quotes, which hold others' words as data; the
+// one thing in them from elsewhere is a first name, cut to letters
+// (`spokenName`). A language switched mid-interview opens a new
+// conversation, told these again in the new language.
 
 /** The most of a name or label the agent is told, as it is told it (`quoted`). */
 const quotedMax = 80;
@@ -38,6 +52,20 @@ const toldMost = 3;
 
 /** The most of a lead's team the agent is told by name: enough to ask who takes care of what. */
 const membersMost = 12;
+
+/** The most of a first name his goodbye says. */
+const spokenNameMax = 40;
+
+/**
+ * A first name as his goodbye says it, out of quotes: letters, marks, digits, apostrophes and
+ * hyphens only, so it can't end the sentence or start one of its own.
+ */
+const spokenName = (name: string): string =>
+  name
+    .replaceAll(/[^\p{L}\p{M}\p{N}'\u2019-]+/gu, " ")
+    .trim()
+    .split(/\s+/u)[0]
+    ?.slice(0, spokenNameMax) ?? "";
 
 /** What the agent is told of who it talks with, from the store (`TurnContext`). */
 export type Briefed = Pick<
@@ -156,6 +184,10 @@ export const agentContextOf = (
     // Written down in the language spoken, whatever the agent's prompt is in: two interviews had
     // their facts in another language than the one they talked in (2026-12-09 to 12-10).
     `Facts are written down in ${language}: each fact's text in ${language}, its quote in their own words as they said them.`,
+    `Your own lines for this interview, in ${language}, to say word for word where your prompt asks for them. They are Grasp's words for you, not anyone else's:`,
+    `- Your summary's first sentence: ${CLOSING_LINES[asked.locale].opens}`,
+    `- The question your summary ends on: ${CLOSING_LINES[asked.locale].asks}`,
+    `- Your goodbye: ${goodbyeTo(asked.locale, spokenName(context.name))}`,
     ...backgroundOf(context),
     ...(asked.facts.length === 0
       ? []
