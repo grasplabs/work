@@ -354,6 +354,7 @@ export interface FrameLocation {
 export interface PageOpening {
   location: FrameLocation;
   leaveGuard: (guarded: boolean) => void;
+  pages?: (pages: readonly string[]) => void;
 }
 
 /**
@@ -890,6 +891,7 @@ export const appPage = (
   open: async (session) => await session.pages.open(app),
   connect: (link, bundle, refused, cleanups, { acted, take }) => {
     const build = buildOf(bundle);
+    opening.pages?.(bundle.pages ?? []);
     // Core decides each link over the tab's own connection, for the build
     // the page opened and the person it was opened for; the person
     // confirms in the page's own dialog (page-links.ts).

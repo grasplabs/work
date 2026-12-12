@@ -157,6 +157,8 @@ export interface PageBundle {
   artifact: string;
   /** Where the frame opens that build, once (`PageFrameOpen`). */
   frame: PageFrameOpen;
+  /** The addresses of the pages in this release (`ReleaseManifest.pages`). */
+  pages?: readonly string[];
 }
 
 /**

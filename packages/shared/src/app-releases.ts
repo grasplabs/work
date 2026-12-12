@@ -149,6 +149,8 @@ export const releaseManifestSchema = z.strictObject({
   verificationReportHash: sha256Schema,
   /** One per explicit migration the App declares, in its order. */
   migrationEvidence: z.array(migrationEvidenceSchema).max(16),
+  /** Addresses of the pages built in this release, in routeTree order. */
+  pages: z.array(z.string()).default([]),
   // Always `unreviewed` as sealed: trust is never the manifest's to say
   // (revocation is the host's record).
   artifactTrust: z.literal("unreviewed"),

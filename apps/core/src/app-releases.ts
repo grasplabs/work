@@ -1155,7 +1155,7 @@ export const sealedPages = async (
     }
     return kept;
   };
-  return { artifact, read, kitFile, generation };
+  return { artifact, pages: manifest.pages, read, kitFile, generation };
 };
 
 /** A draft release as its sealed entry keeps it (draft-seals.ts). */
@@ -1810,6 +1810,7 @@ const packageRelease = async (
   const releaseManifest: ReleaseManifest = releaseManifestSchema.parse({
     ...identity,
     artifacts: named,
+    pages: pages === null ? [] : [...pages.pages],
     verificationReportHash: reportEntry?.entry.sha256,
   });
   const text = canonicalText(releaseManifest);

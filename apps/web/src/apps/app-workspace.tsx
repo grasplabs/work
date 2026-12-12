@@ -976,6 +976,7 @@ const LivePreview = ({
   at,
   width,
   onMoved,
+  onPages,
   onStatus,
   frame,
 }: {
@@ -985,6 +986,8 @@ const LivePreview = ({
   width: PreviewWidth;
   /** Told where the App's router went, for the bar to say. */
   onMoved: (href: string) => void;
+  /** Told the pages of the published release the frame opened. */
+  onPages: (pages: readonly string[]) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
   /** Its frame's guard, which Reload asks before it starts the frame afresh (`FrameGuard`). */
@@ -1008,6 +1011,7 @@ const LivePreview = ({
         bare
         embedded
         onMoved={onMoved}
+        onPages={onPages}
         onStatus={onStatus}
       />
     </PreviewCanvas>
@@ -1349,6 +1353,25 @@ const usePageLinked = (app: string): string | undefined => {
  * The workspace with the App's chat (`chatId`, once found) beside it, and
  * the App's draft previewed.
  */
+const isPagelessDraft = ({
+  app,
+  theirs,
+  settingUp,
+  shown,
+  draft,
+}: {
+  app: ViewedApp;
+  theirs: boolean;
+  settingUp: boolean;
+  shown: ReadOnlyShown | undefined;
+  draft: Draft | undefined;
+}): boolean =>
+  !theirs &&
+  !settingUp &&
+  shown === undefined &&
+  draft !== undefined &&
+  hasNoPage(app, draft);
+
 const Building = ({
   app,
   back,
@@ -1400,14 +1423,21 @@ const Building = ({
   // The frame of the team's version, while it shows: Reload asks it first.
   const frame = useRef<FrameGuard>(null);
   const start = usePageLinked(app.id);
-  const pageless =
-    !settingUp &&
-    shown === undefined &&
-    previewed !== undefined &&
-    hasNoPage(app, previewed);
   const { controls, width, at, onMoved, onPages, reloads } = usePreviewControls(
     app,
-    { theirs, shown, start, resets, pageless }
+    {
+      theirs,
+      shown,
+      start,
+      resets,
+      pageless: isPagelessDraft({
+        app,
+        theirs,
+        settingUp,
+        shown,
+        draft: previewed,
+      }),
+    }
   );
   const { startWhy, cameBack, focusTaken } = usePreviewStarts({
     theirs,
@@ -1481,6 +1511,7 @@ const Building = ({
               frame={frame}
               key={`live/${reloads}`}
               onMoved={onMoved}
+              onPages={onPages}
               onStatus={setStatus}
               width={width}
             />

@@ -169,7 +169,7 @@ const openPage = async (
   if (sealed === undefined) {
     throw pageErrors.create("page.not_found");
   }
-  const { artifact } = sealed;
+  const { artifact, pages } = sealed;
   const build = { artifact, version };
   await requireDelivery(env, by, id, build, {
     operation: "open",
@@ -180,6 +180,7 @@ const openPage = async (
     name: appName,
     version,
     artifact,
+    pages,
     frame: await openFrame(env, by, {
       app: id,
       kind: "published",

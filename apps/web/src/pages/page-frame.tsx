@@ -277,6 +277,7 @@ const start = (
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
         location,
         leaveGuard,
+        ...(listeners.pages === undefined ? {} : { pages: listeners.pages }),
       })
     : runPreview(
         frame,
@@ -997,6 +998,8 @@ interface PageFrameProps {
   onEnded?: PageEnded;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Told the pages of the build the frame opened. */
+  onPages?: (pages: readonly string[]) => void;
   /** What the page around it does that would drop it (`FrameGuard`). */
   ref?: Ref<FrameGuard> | undefined;
 }
@@ -1024,6 +1027,7 @@ export const PageFrame = ({
   onReload,
   onEnded,
   onStatus,
+  onPages,
   ref,
 }: PageFrameProps) => {
   const { t } = useLingui();
@@ -1041,6 +1045,7 @@ export const PageFrame = ({
       {...(onReload === undefined ? {} : { onReload })}
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onStatus === undefined ? {} : { onStatus })}
+      {...(onPages === undefined ? {} : { onPages })}
     />
   );
 };

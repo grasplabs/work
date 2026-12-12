@@ -990,7 +990,7 @@ const previewLosing = async (readOnly: boolean) => {
     link,
     readOnly
       ? { ...bundle, revision: 1, pages: ["/"] }
-      : { ...bundle, revision: 1, refresh: pagesAt(1) },
+      : { ...bundle, pages: undefined, revision: 1, refresh: pagesAt(1) },
     (reason) => {
       stopped.push(reason);
     },

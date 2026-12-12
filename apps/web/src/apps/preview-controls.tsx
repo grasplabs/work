@@ -254,8 +254,9 @@ export const usePreviewControls = (
   const [reloads, setReloads] = useState(0);
   // Of the build shown when the frame said them: cleared whenever the
   // preview switches view, reloads, resets, or becomes pageless.
-  const of =
-    theirs || pageless ? "none" : `${shownKey(shown)}/${resets}/${reloads}`;
+  const of = pageless
+    ? "none"
+    : `${theirs ? "live" : shownKey(shown)}/${resets}/${reloads}`;
   const [seenOf, setSeenOf] = useState(of);
   const [told, setTold] = useState<{
     of: string;
@@ -265,7 +266,7 @@ export const usePreviewControls = (
     setSeenOf(of);
     setTold(undefined);
   }
-  const pages = !theirs && !pageless && told?.of === of ? told.pages : [];
+  const pages = !pageless && told?.of === of ? told.pages : [];
   const controls: PreviewControlsProps = {
     opens: opensOf(app.id, theirs, shown),
     pages,

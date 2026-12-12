@@ -400,7 +400,7 @@ export const shownAt = ({
 export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
 
 /** What every open of a preview answers (`PreviewBundle`). */
-interface PreviewOpened extends Omit<PageBundle, "version"> {
+interface PreviewOpened extends Omit<PageBundle, "version" | "pages"> {
   /**
    * The draft's revision the build it opens on is of, which may be behind
    * the draft's newest while that one builds (the frame takes it as an
