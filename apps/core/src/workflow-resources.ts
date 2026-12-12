@@ -46,7 +46,9 @@ import {
   bindingsOf as documentBindings,
   definitionFormat,
   eachStep,
+  formatLimits,
   isSensitive,
+  workflowSchemaUrl,
 } from "@grasp-os/workflow-schema/format";
 import type {
   Binding,
@@ -109,6 +111,7 @@ import {
   reviewedTasksOf,
   releaseBuild,
   requireManifestFormat,
+  requireSeal,
   workflowManifestFormat,
   storeBuild,
 } from "./workflow-builds.ts";
@@ -1230,7 +1233,8 @@ interface Inspection {
 }
 
 /**
- * `definition` checked for publication by `by`: it is grasp-workflow/2
+ * `definition` checked for publication by `by`: it is at most a
+ * definition's bytes (`formatLimits.bytes`), grasp-workflow/2
  * (`checkWorkflow`), and its bindings resolve against the host's catalog
  * (`bindingProblems`); with `requireSteps`, last, it has a step. Returns
  * it with what each binding resolved to, or its problems.
@@ -1242,16 +1246,28 @@ const inspectDefinition = async (
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
-  {
-    parsed = parsedJson(definition),
-    read,
-    requireSteps = false,
-  }: Inspection = {}
+  { parsed, read, requireSteps = false }: Inspection = {}
 ): Promise<
   | { ok: true; checked: CheckedWorkflow; bindings: PinnedBinding[] }
   | { ok: false; problems: WorkflowDefinitionProblem[] }
 > => {
-  if (parsed === undefined) {
+  // Measured as text, before it is parsed: a definition saved some other
+  // way than its draft's edits (a blueprint's) is held to it too.
+  if (bytesOf(definition) > formatLimits.bytes) {
+    return {
+      ok: false,
+      problems: [
+        {
+          code: "workflow.too_large",
+          message: "A workflow is at most 1 MiB of UTF-8.",
+          pointer: "",
+          remedy: "Make the workflow smaller: move large constants into data.",
+        },
+      ],
+    };
+  }
+  const json = parsed ?? parsedJson(definition);
+  if (json === undefined) {
     return {
       ok: false,
       problems: [
@@ -1264,7 +1280,7 @@ const inspectDefinition = async (
       ],
     };
   }
-  const result = checkWorkflow(parsed);
+  const result = checkWorkflow(json);
   if (!result.ok) {
     return { ok: false, problems: problemsOf(result.problems) };
   }
@@ -1568,16 +1584,25 @@ const versionTasksOf = async (
 };
 
 /**
- * Why version `row` is refused as one to publish again, if its manifest is
- * of another format (`requireManifestFormat`): a listing shows it so,
- * where its run, start, review and export are refused.
+ * Version `row`'s build, read once, or why it is refused as one to
+ * publish again: sealed before seals (`requireSeal`), or its manifest of
+ * another format or generator (`buildOf`), what an earlier platform
+ * release published. A listing shows it so, where its run, start,
+ * review and export are refused.
  */
 const formatRefusalOf = (
-  row: typeof workflowResourceVersions.$inferSelect
-): WorkflowResourceVersion["refused"] => {
+  row: Pick<
+    typeof workflowResourceVersions.$inferSelect,
+    "workflowResourceId" | "version" | "sealId" | "manifest"
+  >
+):
+  | { build: SealedBuild; refused?: undefined }
+  | { refused: NonNullable<WorkflowResourceVersion["refused"]> } => {
   try {
-    requireManifestFormat(parsedJson(row.manifest));
-    return undefined;
+    requireSeal(row.sealId);
+    return {
+      build: sealedBuildOf(row.workflowResourceId, row.version, row.manifest),
+    };
   } catch (error) {
     if (
       workflowResourceErrors.codeOf(error) !== "workflow.format_unsupported"
@@ -1585,10 +1610,44 @@ const formatRefusalOf = (
       throw error;
     }
     return {
-      code: "workflow.format_unsupported",
-      message: error instanceof Error ? error.message : String(error),
+      refused: {
+        code: "workflow.format_unsupported",
+        message: error instanceof Error ? error.message : String(error),
+      },
     };
   }
+};
+
+/**
+ * Whether version `version` of workflow `id` is refused as one to publish
+ * again (`formatRefusalOf`): its draft is then published unchanged, the
+ * same definition sealed as a new version on this release
+ * (`PublishSteps.outdated`).
+ */
+export const versionOutdated = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<boolean> => {
+  const row = await drizzle(env.DB)
+    .select({
+      workflowResourceId: workflowResourceVersions.workflowResourceId,
+      version: workflowResourceVersions.version,
+      sealId: workflowResourceVersions.sealId,
+      manifest: workflowResourceVersions.manifest,
+    })
+    .from(workflowResourceVersions)
+    .where(
+      and(
+        eq(workflowResourceVersions.workflowResourceId, id),
+        eq(workflowResourceVersions.version, version)
+      )
+    )
+    .get();
+  if (row === undefined) {
+    throw workflowResourceErrors.create("workflow.version_not_found");
+  }
+  return formatRefusalOf(row).refused !== undefined;
 };
 
 /**
@@ -1604,8 +1663,8 @@ const versionOf = async (
   if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
     throw corrupt(row.workflowResourceId, row.version);
   }
-  const refused = formatRefusalOf(row);
-  if (refused !== undefined) {
+  const read = formatRefusalOf(row);
+  if (read.refused !== undefined) {
     return {
       kind: "workflow",
       resourceId: row.workflowResourceId,
@@ -1619,7 +1678,7 @@ const versionOf = async (
       bindings,
       modelSteeredWrites: [],
       build: null,
-      refused,
+      refused: read.refused,
       author: row.authorId,
       createdAt: row.createdAt.toISOString(),
     };
@@ -1642,9 +1701,7 @@ const versionOf = async (
     manifestHash: row.manifestHash,
     bindings,
     modelSteeredWrites,
-    build: buildSummary(
-      sealedBuildOf(row.workflowResourceId, row.version, row.manifest)
-    ),
+    build: buildSummary(read.build),
     author: row.authorId,
     createdAt: row.createdAt.toISOString(),
   };
@@ -1803,7 +1860,7 @@ const buildVersion = async (
         code: "manifest.too_large",
         message: "What the version pins is larger than a version may hold.",
         pointer: "/permissions",
-        remedy: "Bind fewer workflows.",
+        remedy: "Declare fewer permissions.",
       },
     ]);
   }
@@ -1903,15 +1960,20 @@ const buildVersion = async (
 /**
  * Builds `definition` as workflow `workflow`'s next version for `by`:
  * checked by the profile and the catalog, with a step
- * (`workflow.definition_invalid` with its problems), compiled once, here (no start or resume compiles
- * anything), and written, not live (`buildVersion`). Another version
- * built at once takes the number: `draft.conflict`.
+ * (`workflow.definition_invalid` with its problems), then by `admit`, of
+ * what it binds and listens for, compiled once, here (no start or resume
+ * compiles anything), and written, not live (`buildVersion`). Another
+ * version built at once takes the number: `draft.conflict`.
  */
 export const buildWorkflowVersion = async (
   env: Env,
   by: Acting,
   workflow: Live,
-  definition: string
+  definition: string,
+  admit: (built: {
+    bindings: PinnedBinding[];
+    listens: StoredContract["listens"];
+  }) => Promise<void>
 ): Promise<WorkflowResourceVersion> => {
   const { checked, bindings } = await checkDefinition(
     env,
@@ -1920,6 +1982,7 @@ export const buildWorkflowVersion = async (
     workflow.id,
     { requireSteps: true }
   );
+  await admit({ bindings, listens: contractOf(checked).listens });
   // Of its canonical JSON: whitespace and key order make no other version.
   const definitionHash = await definitionHashOf(checked.document);
   const compiled = await compileWorkflow(env, checked, definition, workflow.id);
@@ -1953,6 +2016,25 @@ export const buildWorkflowVersion = async (
 
 /** The file a workflow's draft and versions are: its one file. */
 export const workflowFile = "workflow.json";
+
+/**
+ * The draft of a workflow with no version that nobody wrote yet: one that
+ * passes, with no steps.
+ */
+const starterDefinition = `${JSON.stringify(
+  { $schema: workflowSchemaUrl, steps: [] },
+  null,
+  2
+)}\n`;
+
+/**
+ * The text of a workflow's draft, its `files`: its `workflow.json`, or the
+ * starter definition while nobody wrote one, as its editor shows it and
+ * publishing checks it.
+ */
+export const workflowTextOf = (
+  files: Readonly<Record<string, string>>
+): string => files[workflowFile] ?? starterDefinition;
 
 /**
  * What a test run of a workflow's draft runs (workflows/candidate-runs.ts),

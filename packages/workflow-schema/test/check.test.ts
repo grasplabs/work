@@ -79,6 +79,10 @@ const raise = (id: string, message: string) => ({
 const nested = (levels: number): unknown =>
   levels === 0 ? "x" : [nested(levels - 1)];
 
+/** `nested` as an expression's array literal. */
+const deep = (levels: number): string =>
+  `${"[".repeat(levels)}"x"${"]".repeat(levels)}`;
+
 /** A call of the mail connection's `action`, as step `id`. */
 const sending = (id: string, action: string) => ({
   id,
@@ -636,6 +640,39 @@ describe("checking a workflow", () => {
         )
       )
     ).toStrictEqual({ "/steps/6/action": "workflow.duplicate" });
+  });
+
+  it("passes two actions of a connection that nest only without their contract's group, each read by its whole name", () => {
+    // Of `composio.mail@1`, group `mail`: `notes` and `notes.add` without
+    // it, `mail.notes` and `notes.add` whole.
+    expect(
+      codesOf(
+        followedBy(
+          sending("listed", "mail.notes"),
+          sending("added", "notes.add")
+        )
+      )
+    ).toBe("ok");
+  });
+
+  it("refuses a decision's input and a state value nested deeper than a value the host takes", () => {
+    expect({
+      input: codesOf(withDecisions(decision({ input: nested(32) }))),
+      inputTooDeep: codesAt(withDecisions(decision({ input: nested(33) }))),
+      state: codesOf(
+        followedBy(keeping({ state: { kept: { $expr: deep(32) } } }))
+      ),
+      stateTooDeep: codesAt(
+        followedBy(keeping({ state: { kept: { $expr: deep(33) } } }))
+      ),
+    }).toStrictEqual({
+      input: "ok",
+      inputTooDeep: { "/steps/5/input": "workflow.arguments_too_deep" },
+      state: "ok",
+      stateTooDeep: {
+        "/steps/5/state/kept": "workflow.arguments_too_deep",
+      },
+    });
   });
 
   it("refuses a duration longer than a year", () => {

@@ -243,7 +243,7 @@ describe("what a function may use", () => {
 });
 
 describe("permissions", () => {
-  test("are frozen all the way down, so nothing checked can change before registration", () => {
+  test("are frozen all the way down, and the config read once as it is defined, so nothing checked can change before registration", () => {
     const brain = permission.brain({ operations: ["recall"] });
     const connection = permission.connection("mail", {
       contract: "microsoft-365.users@1",
@@ -266,6 +266,21 @@ describe("permissions", () => {
       ["sendMail"],
       "ai",
     ]);
+
+    const config = {
+      name: "Notes",
+      answers: [{ table: "notes", field: "rank", value: 0 }],
+    };
+    const defined = defineApp(config);
+    Object.assign(config, {
+      name: "Changed",
+      answers: [{ table: "notes", field: "colour", value: 1 }],
+    });
+    const { manifest } = inspectApp(registerParts(defined, notesModules));
+    expect({ name: manifest.name, answers: manifest.answers }).toStrictEqual({
+      name: "Notes",
+      answers: [{ table: "notes", field: "rank", value: 0 }],
+    });
   });
 
   test("a manifest read back refuses a Brain declaration with no operations or one it can't have, never reading it as all", () => {

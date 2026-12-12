@@ -8,11 +8,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { appKind } from "../src/apps.ts";
+import { appKind, findVersion, readStored } from "../src/apps.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
 import { setObjectEnv } from "./agent-chat.ts";
-import { sourceParts, testApp } from "./app-definitions.ts";
+import { definedWith, sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { appVersionOf, appVersionsOf, commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -314,6 +314,43 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
+  it("publishes a draft that changes only code with none of its base's answers, as its review showed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const notes = testApp(
+      { name: "Desk", tables: { notes: { fields: { title: "v.string()" } } } },
+      deskSaying("Approve")
+    );
+    await publishing(builder, app, notes);
+    // Version 2, live: a category the notes lack, answered as it went live.
+    await publishing(
+      builder,
+      app,
+      definedWith(notes, {
+        op: "addField",
+        table: "notes",
+        name: "category",
+        type: "v.string()",
+        answer: "general",
+      })
+    );
+    await writeDraft(builder, app, deskSaying("Sign"));
+
+    const review = await builder.api.apps.review(app);
+    const { version } = await builder.api.drafts.publish(
+      { kind: "app", id: app },
+      review.revision
+    );
+    const { definition } = await readStored(
+      await findVersion(env, app, version)
+    );
+
+    expect({
+      reviewed: review.plan?.checks,
+      answers: definition.answers,
+    }).toStrictEqual({ reviewed: [], answers: [] });
+  });
+
   it("publishes nothing that fails its check, and keeps the draft", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);
@@ -581,25 +618,6 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       files: await builder.api.drafts.files(subject),
       preview: await outcome(builder.api.apps.preview.open(app)),
     }).toStrictEqual({ files, preview: "ok" });
-  });
-
-  it("keeps a blueprint App on its first version once the built-in it came from is removed", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await fromBlueprint(builder);
-    const subject = { kind: "app", id: app } as const;
-    const files = await builder.api.drafts.files(subject);
-    // As removing the built-in detaches its copies.
-    await env.DB.prepare("DELETE FROM app_origins WHERE app_id = ?")
-      .bind(app)
-      .run();
-    const after = await builder.api.drafts.files(subject);
-    const { revision } = await builder.api.drafts.get(subject);
-    const made = await builder.api.drafts.publish(subject, revision);
-
-    expect({ files: after, made: made.version }).toStrictEqual({
-      files,
-      made: 1,
-    });
   });
 
   it("discards back to the base the draft stores, never onto a version a publish built and never made live", async () => {

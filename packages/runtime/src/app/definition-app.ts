@@ -3,6 +3,7 @@ import { readDescriptor } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
+import { refuseClashingPaths } from "./app-functions.ts";
 import type { App, AppManifest, AppPermissions } from "./app-types.ts";
 import { defineApp, inspectApp, registerApp } from "./app.ts";
 import { defineSchema } from "./define-schema.ts";
@@ -225,6 +226,7 @@ const definitionApp = (
     }
     named.add(name);
   }
+  refuseClashingPaths(named);
   requireDeclaredBindings(definition);
   const tables: Record<string, AnyTable> = {};
   for (const table of definition.tables) {

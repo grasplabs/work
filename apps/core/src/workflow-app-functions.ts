@@ -1,6 +1,7 @@
 import type { FunctionManifest } from "@grasp-os/runtime/host";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
+import { formatLimits } from "@grasp-os/workflow-schema/format";
 import type { Permissions } from "@grasp-os/workflow-schema/format";
 
 import { loadRelease } from "./app-releases.ts";
@@ -104,9 +105,10 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * what is called stays its ID. The text as given when nothing changed, or
  * when it isn't a document with App permissions. When a name changed, the
  * document is written again as `JSON.stringify` writes it, two spaces
- * deep: drafts are written by the chat, never kept for their layout,
- * and JSON keeps every value (a number as it reads back), so only the
- * layout of the text changes, and only on a rename.
+ * deep, or compact where that would take it past a definition's bound
+ * (`formatLimits.bytes`): drafts are written by the chat, never kept for
+ * their layout, and JSON keeps every value (a number as it reads back),
+ * so only the layout of the text changes, and only on a rename.
  *
  * Only a document that passes the format's check is read for its Apps:
  * one of another shape, or past its limits (64 permissions and App
@@ -162,8 +164,15 @@ export const withCurrentFunctionNames = async (
       }
     }
   }
+  if (!renamed) {
+    return { source, permitted };
+  }
+  const pretty = JSON.stringify(parsed, null, 2);
   return {
-    source: renamed ? JSON.stringify(parsed, null, 2) : source,
+    source:
+      new TextEncoder().encode(pretty).byteLength <= formatLimits.bytes
+        ? pretty
+        : JSON.stringify(parsed),
     permitted,
   };
 };

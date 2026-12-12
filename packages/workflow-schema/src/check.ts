@@ -180,6 +180,8 @@ export interface CheckedWorkflow {
   readonly state: ReadonlyMap<string, ValueDescriptor>;
   /** Every root its expressions read: what the generated handler binds. */
   readonly roots: ReadonlySet<string>;
+  /** The roots each expression reads, by the pointer of its `{ $expr }`. */
+  readonly reads: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export type CheckResult =
@@ -629,6 +631,8 @@ interface Walk {
   readonly literals: Map<string, number>;
   /** Every root an expression reads, anywhere. */
   readonly roots: Set<string>;
+  /** The roots each expression reads, by pointer. */
+  readonly reads: Map<string, ReadonlySet<string>>;
   /** Each declared key of the state, by its compiled schema. */
   readonly state: Map<string, ValueSchema<unknown, unknown>>;
   count: number;
@@ -748,9 +752,12 @@ const checkExpressionAt = (
     return;
   }
   walk.literals.set(pointer, checked.literalDepth);
+  const readRoots = new Set<string>();
   for (const read of checked.reads) {
     walk.roots.add(read.root);
+    readRoots.add(read.root);
   }
+  walk.reads.set(pointer, readRoots);
   const refusals = new Map(
     checked.reads.flatMap((read) => {
       const refusal = refusalOf(walk, read, place);
@@ -846,8 +853,10 @@ const nestingOf = (walk: Walk, value: Value, pointer: string): number => {
 
 /**
  * Refuses a call's part `value` at `pointer`, inside `around` objects
- * of the call, nested deeper than the host takes a call's arguments.
- * After its expressions are checked, whose literals it counts.
+ * of the call, nested deeper than the host takes a call's arguments; with
+ * `around` 2, a value nested deeper than the host takes one (`valueDepth`):
+ * a decision's input, a state value. After its expressions are checked,
+ * whose literals it counts.
  */
 const checkCallDepth = (
   walk: Walk,
@@ -1080,6 +1089,8 @@ const checkState = (
       continue;
     }
     checkValue(walk, value, at, { ...place, output: true }, false);
+    // Held as a value is: no deeper than one the host takes.
+    checkCallDepth(walk, value, at, 2);
   }
 };
 
@@ -1450,6 +1461,8 @@ const checkStep = (
       for (const field of ["recipients", "prompt", "input"] as const) {
         checkValue(walk, step[field], join(pointer, field), place, false);
       }
+      // Held as a value is: no deeper than one the host takes.
+      checkCallDepth(walk, step.input, join(pointer, "input"), 2);
       checkDuration(walk, step.timeout, join(pointer, "timeout"));
       break;
     }
@@ -1690,6 +1703,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     answers: new Map(),
     literals: new Map(),
     roots: new Set(),
+    reads: new Map(),
     state: new Map(),
     count: 0,
   };
@@ -1791,6 +1805,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
         [...walk.state].map(([key, schema]) => [key, schema.descriptor])
       ),
       roots: walk.roots,
+      reads: walk.reads,
     },
   };
 };

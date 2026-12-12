@@ -248,9 +248,16 @@ describe("an App and the workflow it binds, changing", () => {
     });
   });
 
-  it("drops what an App relies on only once it no longer declares it, naming the App and what it uses until then", async () => {
+  it("drops what an App relies on only once it no longer declares it, naming the App and what it uses until then, and leaves no version of a refused publish", async () => {
     const { builder, events, flow, app, publish, rebound } =
       await contractSetUp();
+    const versions = async () => {
+      const listed = await builder.api.versions.list({
+        kind: "workflow",
+        id: flow.id,
+      });
+      return listed.map(({ version }) => version);
+    };
     await publish(jobWaitingOf(events, { more: ["laterEvents"] }));
     await publishApp(
       builder.api,
@@ -261,6 +268,8 @@ describe("an App and the workflow it binds, changing", () => {
     await rebound();
 
     const whileDeclared = await publish(jobWaitingOf(events));
+    // Refused before its build was stored: a version is never deleted.
+    const kept = await versions();
     // Its draft leaves the event and its task out, and goes live.
     const undeclared = await rebound({
       events: ["jobEvents"],
@@ -273,8 +282,10 @@ describe("an App and the workflow it binds, changing", () => {
         whileDeclared,
         "Requests uses event `laterEvents`, listen task `laterEvents`"
       ),
+      kept,
       undeclared,
       dropped,
+      versions: await versions(),
     }).toStrictEqual({
       whileDeclared: {
         code: "workflow.app_binding_contract_changed",
@@ -289,8 +300,10 @@ describe("an App and the workflow it binds, changing", () => {
         },
         says: true,
       },
+      kept: [1],
       undeclared: "ok",
       dropped: "ok",
+      versions: [2, 1],
     });
   });
 

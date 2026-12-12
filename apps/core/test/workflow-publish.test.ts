@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   triggerIdSchema,
   workflowResourceIdSchema,
@@ -78,6 +79,33 @@ const activates = (statements: readonly D1PreparedStatement[]): boolean =>
     )
   );
 
+/**
+ * Has version 1 of workflow `id` sealed as an earlier generator built it:
+ * a build this release no longer runs.
+ */
+const builtByEarlierGenerator = async (id: string): Promise<void> => {
+  const row = await env.DB.prepare(
+    "SELECT manifest FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
+  )
+    .bind(id)
+    .first<{ manifest: string }>();
+  const manifest = (row?.manifest ?? "").replace(
+    /"generator":"[^"]+"/u,
+    '"generator":"grasp-workflow-ts/0"'
+  );
+  expect(manifest).not.toBe(row?.manifest);
+  await env.DB.batch([
+    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
+    env.DB.prepare(
+      "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
+    ).bind(manifest, await sha256Hex(manifest), id),
+    env.DB.prepare(
+      // As migration 0310 left it: only a version's label changes.
+      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, definition_version, definition, definition_json_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+    ),
+  ]);
+};
+
 /** The versions trigger `id` was audited starting from, oldest first. */
 const followedBy = async (id: string): Promise<unknown[]> => {
   const events = await allEvents();
@@ -150,6 +178,8 @@ describe("a workflow's draft", () => {
   it("with only its start is saved, but its check and its publish refuse it until it has a step", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    // Never written: checked as the starter definition its editor shows.
+    const unwritten = await check(env, workflowKind, ada, workflow.id);
     const startOnly = await saved(
       ada,
       workflow.id,
@@ -162,12 +192,20 @@ describe("a workflow's draft", () => {
     const live = await published(ada, workflow.id);
 
     expect({
+      unwritten: unwritten.problems,
       saved: startOnly.problems,
       checked: { passed: checked.passed, problems: checked.problems },
       refused,
       passing: passing.passed,
       live: live.version,
     }).toStrictEqual({
+      unwritten: [
+        {
+          at: "/steps",
+          line: null,
+          message: "The workflow has no steps after its start.",
+        },
+      ],
       // A draft may have no steps while it is written.
       saved: [],
       checked: {
@@ -376,6 +414,43 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
       source: greetingOf(undefined, "Mine"),
       newest: { base: 2, touched: ["workflow.json"] },
       carried: 1,
+    });
+  });
+
+  it("whose live version an earlier generator built lists it as refused, and publishes its draft again unchanged", async () => {
+    const ada = await person("builder");
+    const first = greetingOf(undefined, "v1");
+    const workflow = await publishedWorkflow(ada, first);
+    await builtByEarlierGenerator(workflow.id);
+    const listed = await workflowVersions(env, ada, workflow.id);
+    const again = await published(ada, workflow.id);
+    const after = await workflowVersions(env, ada, workflow.id);
+    const { source } = await workflowDraft(env, ada, workflow.id);
+
+    expect({
+      listed: listed.map(({ version, build, refused }) => ({
+        version,
+        built: build !== null,
+        refused: refused?.code,
+      })),
+      again: again.version,
+      after: after.map(({ version, build, refused }) => ({
+        version,
+        built: build !== null,
+        refused: refused?.code,
+      })),
+      source,
+    }).toStrictEqual({
+      listed: [
+        { version: 1, built: false, refused: "workflow.format_unsupported" },
+      ],
+      again: 2,
+      after: [
+        { version: 2, built: true, refused: undefined },
+        { version: 1, built: false, refused: "workflow.format_unsupported" },
+      ],
+      // The same definition, sealed again on this release.
+      source: first,
     });
   });
 

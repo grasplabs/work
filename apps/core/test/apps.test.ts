@@ -14,18 +14,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { definitionRefusal } from "../src/app-definition.ts";
+import { definitionRefusal, operationDetail } from "../src/app-definition.ts";
 import { reviewDraft } from "../src/app-review.ts";
-import { findApp } from "../src/apps.ts";
+import { appKind, findApp, findVersion, readStored } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
   appOf,
   definitionInput,
   definitionOf,
   publishApp,
-  sourceParts,
   testApp,
   withFiles,
+  withoutDefinition,
 } from "./app-definitions.ts";
 import {
   appVersionOf,
@@ -215,8 +215,8 @@ export const Route = createFileRoute("/")({ component: Page });
       "AGENTS.md": "# Second\n",
       "src/routes/index.tsx": null,
     });
-    // What is already there, deleting what isn't, and deleting the
-    // schema its definition generates back, change nothing.
+    // What is already there, and deleting what isn't, change nothing;
+    // deleting a generated file is refused.
     const nothing: string[] = [];
     const unchanging: Record<string, string | null>[] = [
       { "AGENTS.md": "# Second\n" },
@@ -241,12 +241,12 @@ export const Route = createFileRoute("/")({ component: Page });
       afterFirst: first.files,
       latest: withFiles(defined, { "AGENTS.md": "# Second\n" }).files,
       one: first.files,
-      nothing: ["draft.empty", "draft.empty", "draft.empty"],
+      nothing: ["draft.empty", "draft.empty", "app.generated_file"],
       versions: 2,
     });
   });
 
-  it("gives an App a definition with its first version, and keeps its config and schema as the definition generates them", async () => {
+  it("gives an App a definition with its first version, and refuses handwritten config and schema", async () => {
     const { api, versions } = await appsApi("builder");
     const app = await newApp(api.apps);
     const subject = subjectOf(app.id);
@@ -260,12 +260,14 @@ export const Route = createFileRoute("/")({ component: Page });
     // the App is, and the config and schema generated from it.
     await publishApp(api, app.id, { "src/routes/index.tsx": page });
     const pagesOnly = await api.drafts.files(subject);
-    // A config written by hand is generated over, whatever it held.
-    await publishApp(api, app.id, {
-      "grasp.config.ts": 'export default { name: "Mine" };\n',
-      "AGENTS.md": "# Mine\n",
-    });
-    const handwritten = await api.drafts.files(subject);
+    // A config written by hand is refused, leaving the draft unchanged.
+    const handwritten = await outcome(
+      publishApp(api, app.id, {
+        "grasp.config.ts": 'export default { name: "Mine" };\n',
+        "AGENTS.md": "# Mine\n",
+      })
+    );
+    const afterHandwritten = await api.drafts.files(subject);
     // A definition that isn't one: refused, nothing of it kept.
     const { revision } = await api.drafts.get(subject);
     const invalid = await api.apps.define(app.id, revision, {
@@ -275,14 +277,16 @@ export const Route = createFileRoute("/")({ component: Page });
     const listed = await versions.list(subject);
     expect({
       pagesOnly,
-      config: handwritten["grasp.config.ts"],
+      handwritten,
+      config: afterHandwritten["grasp.config.ts"],
       invalid: invalid.ok,
-      versions: listed.map(({ version }) => version),
+      versions: listed.length,
     }).toStrictEqual({
       pagesOnly: withFiles(defined, { "src/routes/index.tsx": page }).files,
+      handwritten: "app.generated_file",
       config: defined.files["grasp.config.ts"],
       invalid: false,
-      versions: [2, 1],
+      versions: 1,
     });
   });
 
@@ -446,6 +450,75 @@ export const Route = createFileRoute("/")({ component: Page });
       issues: "The App's version holds no definition.",
       seal: "app.definition_invalid",
       versions: [1],
+    });
+  });
+
+  it("refuses corrupt stored definitions as outdated with a matching hash, invalid without one, and internal on hash mismatch", async () => {
+    const { api, userId } = await appsApi("builder");
+    const app = await newApp(api.apps);
+    await storedUnchecked(app.id, userId, first.files, "{not-json");
+    const outdatedRow = await findVersion(env, app.id, 1);
+    if (outdatedRow === undefined) {
+      throw new Error("Expected version 1 row");
+    }
+    const outdated = await outcome(readStored(outdatedRow));
+    const kindOutdated = await appKind.versionDefinition(env, app.id, 1);
+
+    const { tree } = outdatedRow;
+    await env.DB.prepare(
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 2, ?, ?, NULL, 1, ?, 0)"
+    )
+      .bind(app.id, tree, "{not-json", userId)
+      .run();
+    const invalidRow = await findVersion(env, app.id, 2);
+    if (invalidRow === undefined) {
+      throw new Error("Expected version 2 row");
+    }
+    const invalid = await outcome(readStored(invalidRow));
+
+    await env.DB.prepare(
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 3, ?, ?, ?, 1, ?, 0)"
+    )
+      .bind(app.id, tree, "{not-json", "0".repeat(64), userId)
+      .run();
+    const tampered = await outcome(appKind.versionDefinition(env, app.id, 3));
+
+    expect({ outdated, kindOutdated, invalid, tampered }).toStrictEqual({
+      outdated: "app.definition_outdated",
+      kindOutdated: null,
+      invalid: "app.definition_invalid",
+      tampered: "Error: A stored definition doesn't match its hash",
+    });
+  });
+
+  it("records only known permission kinds or aliases in addPermission audit detail, never raw code or unknown kinds", () => {
+    expect({
+      connection: operationDetail({
+        op: "addPermission",
+        permission: 'permission.connection("mail", { secret: "x" })',
+      }),
+      ai: operationDetail({
+        op: "addPermission",
+        permission: "permission.ai({ maxOutputTokens: 100 })",
+      }),
+      people: operationDetail({
+        op: "addPermission",
+        permission: "  people  ",
+      }),
+      unknownKind: operationDetail({
+        op: "addPermission",
+        permission: `permission.${"a".repeat(300)}()`,
+      }),
+      rawCode: operationDetail({
+        op: "addPermission",
+        permission: "(() => secret)()",
+      }),
+    }).toStrictEqual({
+      connection: { op: "addPermission", table: null, alias: "mail" },
+      ai: { op: "addPermission", table: null, alias: "ai" },
+      people: { op: "addPermission", table: null, alias: "people" },
+      unknownKind: { op: "addPermission", table: null, alias: null },
+      rawCode: { op: "addPermission", table: null, alias: null },
     });
   });
 
@@ -686,7 +759,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
     const recorded = await auditedDuring(async () => {
       const app = await newApp(apps);
       await publishApp(api, app.id, {
-        ...sourceParts(first).files,
+        ...withoutDefinition(first),
         "AGENTS.md": "# Secret plans\n",
       });
     });

@@ -567,45 +567,6 @@ export interface CreatedFromBlueprint {
   permissions: Permission[];
 }
 
-/**
- * A built-in blueprint's newer code, offered to an App created from it
- * (`AppBlueprintsApi.update`): merged, file by file, over the App's latest
- * version (`over`), from the blueprint's code the App last took (`from`)
- * to the blueprint's code now (`to`). A file only the blueprint changed
- * takes its change; one only the App's builders changed keeps theirs; one
- * both changed keeps theirs and is listed in `conflicts`. The App's
- * definition merges as a whole the same way (`definition`, the SHA-256 of
- * the blueprint's now; `definitionConflict` when both changed it), and
- * its config and schema follow it. Nothing is written until a builder
- * accepts it.
- */
-export interface BlueprintUpdate {
-  blueprint: string;
-  from: string;
-  to: string;
-  /** The SHA-256 of the blueprint's definition now, which `to` goes with. */
-  definition: string;
-  over: number;
-  /** How the merged files differ from version `over`'s. */
-  changes: FileDiff[];
-  /** Paths both changed, kept as the App has them, sorted. */
-  conflicts: string[];
-  /**
-   * Whether both changed the definition, each otherwise: the App's is
-   * kept, whether or not the code generated from the two differs (a
-   * change of stable IDs alone changes none).
-   */
-  definitionConflict: boolean;
-}
-
-/** What a builder accepts of a `BlueprintUpdate`: exactly what they saw. */
-export const acceptedUpdateSchema = z.strictObject({
-  to: z.string().regex(/^[0-9a-f]{64}$/u),
-  definition: z.string().regex(/^[0-9a-f]{64}$/u),
-  over: appVersionSchema,
-});
-export type AcceptedUpdate = z.input<typeof acceptedUpdateSchema>;
-
 /** Blueprints: code to create Apps from. */
 export interface AppBlueprintsApi {
   /**
@@ -622,17 +583,6 @@ export interface AppBlueprintsApi {
     blueprint: string,
     input: FromBlueprint
   ) => Promise<CreatedFromBlueprint>;
-  /**
-   * The newer code of the built-in the App was created from, merged over
-   * its latest version; null when there is none. Its builders.
-   */
-  update: (app: string) => Promise<BlueprintUpdate | null>;
-  /**
-   * Commits the update the builder saw as the App's next version, never
-   * live: a builder restores it from History as the draft
-   * (`VersionsApi.restore`) and publishes it. Its builders.
-   */
-  acceptUpdate: (app: string, accepted: AcceptedUpdate) => Promise<AppVersion>;
 }
 
 /**
@@ -822,7 +772,7 @@ export const appErrors = defineErrorFamily({
   "app.no_workflows":
     "An App holds no workflows of its own, nor code under workflows/. Build an independent workflow with tools.workflowBuild, add it to the App's permissions with addPermission (permission.workflow) and bind it under that alias with bindWorkflow.",
   "app.generated_file":
-    "grasp.config.ts and server/schema.ts are the code Grasp generates from the App's definition, which is no file: change it with the definition tools (addTable, addField, changeField, renameField, renameTable, setAccess, addIndex, addPermission, renameFunction and their remove counterparts), never by writing them.",
+    "grasp.config.ts, server/schema.ts and server/_generated/ are the code Grasp generates from the App's definition, which is no file: change it with the definition tools, never by writing them.",
   "app.definition_invalid":
     "The App's definition, from which its grasp.config.ts and server/schema.ts are generated, isn't valid.",
   "app.definition_outdated":

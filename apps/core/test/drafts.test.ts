@@ -1094,6 +1094,47 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
+  it("refuses a write over a base that moved between the write's compare and its commit, never landing it on the other base", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const { id } = await owner.api.apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    // What is live of the App as read before its version 1 was committed:
+    // a draft never written reads as no version.
+    const { live: before } = await appDraftedAt(env, app);
+    await commitApp(owner.api, app, deskFiles("One"));
+    const writer = await agentWriting(owner, crypto.randomUUID());
+    const gate: FilesGate = { reached: false, released: false };
+    let written = "";
+    await gatedFilesDuring(
+      (key) => key.startsWith(`apps/${app}/trees/`),
+      gate,
+      async () => {
+        // The page as version 1 has it, compared against version 1's files
+        // as they are read: no change over them.
+        const writing = outcome(
+          saveDraft(env, app, 0, { changes: deskPage("One") }, writer)
+        );
+        await vi.waitFor(
+          () => {
+            expect(gate.reached).toBeTruthy();
+          },
+          { timeout: 15_000, interval: 20 }
+        );
+        // A call that read what is live before follows it meanwhile: the
+        // draft, never written, is over no version again.
+        const drafted = await appDraftedAt(env, app);
+        await drafted.object().activated(before);
+        gate.released = true;
+        written = await writing;
+      }
+    );
+
+    expect({ written, draft: await draftOf(env, app) }).toStrictEqual({
+      written: "draft.conflict",
+      draft: { base: 1, changes: {}, definition: null, revision: 0 },
+    });
+  });
+
   it("is erased with its App, and no write lands on it after", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await deskOf(builder);

@@ -333,11 +333,11 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     const drafts = [await builder.api.drafts.get({ kind: "app", id: app.id })];
     expect({
       docs: docs?.text.includes("# @grasp-os/sdk/server"),
-      // The generated config is never written by hand: the refusal names
-      // the tools.
+      // The generated config is never written by hand: the refusal points
+      // to the definition tools.
       handwritten: {
         isError: handwrittenConfig?.isError,
-        tools: handwrittenConfig?.text.includes("addTable"),
+        tools: handwrittenConfig?.text.includes("the definition tools"),
       },
       // A type that isn't one: the problem in words, nothing saved.
       guess: {

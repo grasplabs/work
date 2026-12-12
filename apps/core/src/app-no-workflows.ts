@@ -5,7 +5,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 // is a binding of its validated definition that an admin approves. So no
 // version of an App holds code under
 // `workflows/`: every write that makes one (a commit, a chat's proposed
-// draft, an App created or updated from a blueprint) refuses such files,
+// draft, an App created from a blueprint) refuses such files,
 // naming them, and nothing in an App is code that runs outside the
 // review of what it declares.
 

@@ -13,9 +13,8 @@ import {
 import type { HostFileSystem } from "@tsrs/wasm/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { baseline, versionIn } from "./build-harness.ts";
+import { baselineKitTypes } from "./build-harness.ts";
 import { NodeModule } from "./pinned-wasm.ts";
-import { compilerAssets } from "./src/kit.ts";
 import {
   appCodeTarget,
   checkFileSystem,
@@ -23,11 +22,7 @@ import {
   pageTarget,
   tsrsEnvironment,
 } from "./src/type-check.ts";
-import type {
-  CompilerOptions,
-  KitTypes,
-  KitTypesIndex,
-} from "./src/type-check.ts";
+import type { CompilerOptions, KitTypes } from "./src/type-check.ts";
 import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 
 // The two ways the type check is faster than tsrs's defaults, each held to
@@ -292,20 +287,7 @@ describe(
   { timeout: 300_000 },
   () => {
     beforeAll(() => {
-      const { assets, versionModule } = baseline();
-      const release = path.join(
-        assets,
-        compilerAssets.directory(versionIn(versionModule))
-      );
-      const index: unknown = JSON.parse(
-        readFileSync(path.join(release, compilerAssets.typesIndex), "utf-8")
-      );
-      kit = {
-        // SAFETY: the release's own index, as build.ts writes it.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        ...(index as KitTypesIndex),
-        blob: readFileSync(path.join(release, compilerAssets.types)),
-      };
+      kit = baselineKitTypes();
     }, 300_000);
 
     describe("its files", () => {

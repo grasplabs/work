@@ -26,7 +26,7 @@ import type { z } from "zod";
 // - A step changed under someone. The edit names the draft revision it
 //   read, and the draft saves it only over that revision.
 
-type StepEdit = z.infer<typeof workflowStepEditSchema>["edit"];
+export type StepEdit = z.infer<typeof workflowStepEditSchema>["edit"];
 
 const notFound = () => workflowResourceErrors.create("workflow.step_not_found");
 

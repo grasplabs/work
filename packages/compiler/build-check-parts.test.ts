@@ -1,16 +1,14 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { baseline, versionIn } from "./build-harness.ts";
+import { baselineKitTypes } from "./build-harness.ts";
 import { oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { checkParts, partCharacters } from "./src/check-parts.ts";
 import type { CheckPart } from "./src/check-parts.ts";
 import { withTypeCheck } from "./src/checked-build.ts";
 import type { Diagnostic } from "./src/diagnostic.ts";
 import { routeTreePath } from "./src/inputs.ts";
-import { compilerAssets } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
 import { routeTree } from "./src/route-tree.ts";
 import {
@@ -19,7 +17,7 @@ import {
   typeCheck,
   typeCheckRequest,
 } from "./src/type-check.ts";
-import type { KitTypes, KitTypesIndex, TypeTarget } from "./src/type-check.ts";
+import type { KitTypes, TypeTarget } from "./src/type-check.ts";
 import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 
 // An App's pages checked in parts (src/check-parts.ts) find what its
@@ -392,20 +390,7 @@ export const Route = createFileRoute("/links/")({ component: Links });
 
 describe("an App's pages checked in parts", { timeout: 300_000 }, () => {
   beforeAll(() => {
-    const { assets, versionModule } = baseline();
-    const release = path.join(
-      assets,
-      compilerAssets.directory(versionIn(versionModule))
-    );
-    const index: unknown = JSON.parse(
-      readFileSync(path.join(release, compilerAssets.typesIndex), "utf-8")
-    );
-    kit = {
-      // SAFETY: the release's own index, as build.ts writes it.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      ...(index as KitTypesIndex),
-      blob: readFileSync(path.join(release, compilerAssets.types)),
-    };
+    kit = baselineKitTypes();
     allowed = new Set(Object.keys(kit.resolved));
     target = pageTarget(allowed);
   }, 300_000);

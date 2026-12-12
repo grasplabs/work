@@ -13,12 +13,14 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { boundEventsOf } from "./bound-workflow-events.ts";
-import type { PinnedEventBinding } from "./bound-workflow-events.ts";
+import type {
+  PinnedEventBinding,
+  RecordedListen,
+} from "./bound-workflow-events.ts";
 import {
   sdkResourceBindings,
   workflowResourceVersions,
 } from "./db/core/schema.ts";
-import { inList } from "./db/d1.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 
@@ -136,44 +138,43 @@ export interface VersionEventContract extends WorkflowEventContract {
   readonly complete: boolean;
 }
 
+/** A binding a version pins: its alias, kind, contract key and fingerprint. */
+export interface PinnedContract {
+  readonly alias: string;
+  readonly kind: string;
+  readonly contractId: string | null;
+  readonly fingerprint: string;
+}
+
 /**
- * The events, listen tasks and decisions version `version` of workflow
- * `workflow` has, as a page may send and answer them: its decisions and
- * its browser-callable events by their binding's alias, with the listen
- * tasks waiting on those events. One its pinned catalog contract no
- * longer resolves is left out, logged; corrupt data (a contract the
- * catalog refuses, a stored contract that no longer hashes) leaves its
- * events out, logged too, so it differs from any declaration naming them.
- * Either makes it not `complete`.
+ * The events, listen tasks and decisions a version of workflow
+ * `workflow` has, as a page may send and answer them: of its pinned
+ * bindings (`pinned`), its decisions and its browser-callable events by
+ * their binding's alias, with the listen tasks (`listens`, read only when
+ * it binds an event) waiting on those events. One its pinned catalog
+ * contract no longer resolves is left out, logged; corrupt data (a
+ * contract the catalog refuses, a stored contract that no longer hashes)
+ * leaves its events out, logged too, so it differs from any declaration
+ * naming them. Either makes it not `complete`. `version` is the version's
+ * number for the logs, while it has one: a build not yet stored has none.
  */
-export const versionEventContract = async (
+export const eventContractOf = async (
   env: Env,
   workflow: string,
-  version: number
+  version: number | undefined,
+  pinned: readonly PinnedContract[],
+  listens: () => Promise<Readonly<Record<string, RecordedListen>>>
 ): Promise<VersionEventContract> => {
-  const pinned = await drizzle(env.DB)
-    .select({
-      alias: sdkResourceBindings.alias,
-      kind: sdkResourceBindings.kind,
-      contractId: sdkResourceBindings.contractId,
-      fingerprint: sdkResourceBindings.schemaHash,
-    })
-    .from(sdkResourceBindings)
-    .where(
-      and(
-        eq(sdkResourceBindings.resourceId, workflow),
-        eq(sdkResourceBindings.resourceVersion, version),
-        inList(sdkResourceBindings.kind, ["decision", "event"])
-      )
-    )
-    .orderBy(asc(sdkResourceBindings.alias));
+  const rows = pinned.filter(
+    ({ kind }) => kind === "decision" || kind === "event"
+  );
   const contracts = await resolveCatalogKeys(env, [
-    ...new Set(pinned.flatMap(({ contractId }) => contractId ?? [])),
+    ...new Set(rows.flatMap(({ contractId }) => contractId ?? [])),
   ]);
   const decisions: Record<string, BoundWorkflowDecision> = {};
   const eventBindings: PinnedEventBinding[] = [];
   let complete = true;
-  for (const row of pinned) {
+  for (const row of rows) {
     if (!aliasPattern.test(row.alias)) {
       // No reference can name it: the App can't declare it.
       complete = false;
@@ -222,11 +223,8 @@ export const versionEventContract = async (
     return { events: {}, listens: {}, decisions, complete };
   }
   try {
-    const { events, listens } = boundEventsOf(
-      eventBindings,
-      await recordedListens(env, workflow, version)
-    );
-    return { events, listens, decisions, complete };
+    const sent = boundEventsOf(eventBindings, await listens());
+    return { events: sent.events, listens: sent.listens, decisions, complete };
   } catch (error) {
     log.error("app.workflow_events_unreadable", {
       workflowId: workflow,
@@ -235,6 +233,40 @@ export const versionEventContract = async (
     });
     return { events: {}, listens: {}, decisions, complete: false };
   }
+};
+
+/**
+ * What version `version` of workflow `workflow` has (`eventContractOf`),
+ * of the bindings it stored and the listen tasks its stored contract
+ * records.
+ */
+export const versionEventContract = async (
+  env: Env,
+  workflow: string,
+  version: number
+): Promise<VersionEventContract> => {
+  const pinned = await drizzle(env.DB)
+    .select({
+      alias: sdkResourceBindings.alias,
+      kind: sdkResourceBindings.kind,
+      contractId: sdkResourceBindings.contractId,
+      fingerprint: sdkResourceBindings.schemaHash,
+    })
+    .from(sdkResourceBindings)
+    .where(
+      and(
+        eq(sdkResourceBindings.resourceId, workflow),
+        eq(sdkResourceBindings.resourceVersion, version)
+      )
+    )
+    .orderBy(asc(sdkResourceBindings.alias));
+  return await eventContractOf(
+    env,
+    workflow,
+    version,
+    pinned,
+    async () => await recordedListens(env, workflow, version)
+  );
 };
 
 /**

@@ -109,12 +109,13 @@ const refusedArgument = "TS2345";
 /**
  * The SDK's value types (runtime/src/common/values.ts), as a scope's types
  * name them (`valueTypeOf` writes a file as `FileValue`, say): declared
- * here, since the module imports nothing.
+ * here, since the module imports nothing, and held to the SDK's own by a
+ * test (expression-types.test.ts).
  */
-const sdkValueTypes = `type Id<TableName extends string = string> = string & { readonly __tableName: TableName };
-interface FileValue { readonly id: string }
-interface MoneyValue { readonly currency: string; readonly minorUnits: number }
-interface ScheduleValue { readonly cron: string; readonly timeZone: string }
+export const sdkValueTypes = `type Id<TableName extends string = string> = string & { readonly __tableName: TableName };
+interface FileValue { id: string }
+interface MoneyValue { currency: string; minorUnits: number }
+interface ScheduleValue { cron: string; timeZone: string }
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 `;
 

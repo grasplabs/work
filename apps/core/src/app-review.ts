@@ -36,6 +36,7 @@ import {
   dataModelOf,
   definitionPlan,
   operationDetail,
+  refuseGeneratedFiles,
   usesOf,
 } from "./app-definition.ts";
 import { draftOf } from "./app-drafted.ts";
@@ -47,6 +48,7 @@ import {
   definitionToBuildOn,
   diffFiles,
   draftDefinition,
+  draftOwnDefinition,
   editableApp,
   versionFiles,
 } from "./apps.ts";
@@ -331,8 +333,8 @@ const manifestReviewOf = async (
  * live version's (none while none is), and what publishing it does to the
  * App's records (`plan`, the store's plan of the move from the live
  * version's): null when the definition can't be read. A draft that holds
- * its base's starts with none of its answers: an answer belongs to the
- * version it was committed with (agent-builds.ts, `draftDefinitions`).
+ * its base's starts with none of its answers, as publishing it commits it
+ * (apps.ts, `draftOwnDefinition`).
  */
 const definitionReviewOf = async (
   env: Env,
@@ -346,11 +348,13 @@ const definitionReviewOf = async (
     if (own === null) {
       return { changed, plan: null };
     }
-    const moved =
-      draft.definition === null
-        ? { ...own.definition, answers: [] }
-        : own.definition;
-    return { changed, plan: definitionPlan(live?.definition ?? null, moved) };
+    return {
+      changed,
+      plan: definitionPlan(
+        live?.definition ?? null,
+        draftOwnDefinition(draft, own.definition)
+      ),
+    };
   } catch (error) {
     log.warn("version_review.definition_unread", errorFields(error));
     return { changed: draft.definition !== null, plan: null };
@@ -546,7 +550,8 @@ export const draftDataModel = async (
  * refused as a chat's agent's write is (agent-builds.ts,
  * `saveDraftChanges`): TypeScript fixed and formatted as the lint does
  * safely (`drafts.write`). Its definition changes only through
- * `defineDraft`. Answers the App's ID.
+ * `defineDraft`: a write of a file generated from it is refused
+ * (`app.generated_file`). Answers the App's ID.
  */
 export const writeAppDraft = async (
   env: Env,
@@ -557,6 +562,7 @@ export const writeAppDraft = async (
 ): Promise<Draft> => {
   const found = await editableApp(env, by, app);
   const changes = appErrors.parse("app.invalid", fileChangesSchema, input);
+  refuseGeneratedFiles(Object.keys(changes));
   const draft = await draftOf(env, found.id);
   if (draft.revision !== revision) {
     throw draftErrors.create("draft.conflict");
@@ -608,7 +614,7 @@ export const defineDraft = async (
       );
       return left;
     },
-    { revision: read }
+    { revision: read, whole: true }
   );
   return defined.ok
     ? {

@@ -399,7 +399,7 @@ export interface LoadedBuild {
  * Refuses a build published before seals (`seal` null): of another
  * format, to publish again.
  */
-const requireSeal = (seal: string | null): void => {
+export const requireSeal = (seal: string | null): void => {
   if (seal === null) {
     throw workflowResourceErrors.create("workflow.format_unsupported");
   }

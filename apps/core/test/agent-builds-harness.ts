@@ -74,6 +74,18 @@ export default workflow("intake", { params: {}, input: v.object({ invoice: v.str
 /** Code that finds the App the agent builds, by its name, as `app`. */
 export const findApp = `const [app] = (await tools.appsList()).filter(({ name }) => name === ${JSON.stringify(appName)});`;
 
+/**
+ * Code that gives a step `define(...changes)`: `app`'s definition changed
+ * by `tools.buildDefine`, each over the revision the one before made, as
+ * the agent's code chains them. Its answer.
+ */
+export const defineInOrder = `let { revision } = await tools.buildFiles({ app: app.id });
+const define = async (...changes) => {
+  const answered = await tools.buildDefine({ app: app.id, changes, revision });
+  if (answered.ok) ({ revision } = answered);
+  return answered;
+};`;
+
 /** What a code step returned, as JSON. */
 export const returned = (text: string | undefined): unknown =>
   z.unknown().parse(returnedOf(text));
