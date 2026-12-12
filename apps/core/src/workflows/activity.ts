@@ -75,7 +75,7 @@ const dayNumber = (run: Runs): SQL<number> =>
  * which nobody answers.
  */
 const decisionBucketOf = (run: Runs, now: Date): SQL<string> => sql<string>`CASE
-  WHEN ${workflowDecisions.status} <> 'open' THEN ${workflowDecisions.status}
+  WHEN ${workflowDecisions.status} IN ('approved', 'rejected', 'timed_out') THEN ${workflowDecisions.status}
   WHEN ${resourceDecisionPending(now)} THEN 'open'
   ELSE 'closed'
 END`;

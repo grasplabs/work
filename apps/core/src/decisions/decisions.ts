@@ -234,8 +234,14 @@ interface DecisionColumns {
  */
 const databaseNow = sql`CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`;
 
-/** Only a committed ask is visible, including in historical projections. */
-export const publishedDecision = sql`${workflowDecisions.status} NOT IN ('prepared', 'refused')`;
+/**
+ * Only a committed ask is visible, including in historical projections.
+ * Keep SQLite on the run or decision index instead of scanning the
+ * organization's decisions by status.
+ */
+export const publishedDecision = sql`+${workflowDecisions.status} IN (
+  'open', 'approved', 'rejected', 'timed_out', 'binding_withdrawn', 'evidence_withdrawn'
+)`;
 
 /**
  * That a decision can still be answered at `now`, as a condition on
@@ -699,6 +705,26 @@ const tellInTheirChats = async (
 };
 
 /**
+ * A lost reply can outlive the access change that caused the refusal.
+ * Throw the reason recorded with the receipt, even if access changed again.
+ */
+const checkAskRefusal = async (
+  env: Env,
+  runId: string,
+  status: DecisionRow["status"]
+): Promise<void> => {
+  if (status === "binding_withdrawn" || status === "evidence_withdrawn") {
+    await tellDecisionFollowers(env, runId);
+  }
+  if (status === "binding_refused" || status === "binding_withdrawn") {
+    throw workflowResourceErrors.create("workflow.call_denied");
+  }
+  if (status === "evidence_refused" || status === "evidence_withdrawn") {
+    throw workflowResourceErrors.create("brain.revoked");
+  }
+};
+
+/**
  * Publishes a private decision under the current authority and lease.
  * An expired preparation stays private and the run takes its timeout.
  * List and message up to {@link maxDeciders} people. Larger groups get
@@ -716,14 +742,7 @@ export const askDecision = async (
   requireLease: () => void
 ): Promise<void> => {
   const row = await runDecision(env, run, decision);
-  // A replay after losing the refusal reply must still fail the ask.
-  if (row.status === "refused") {
-    throw workflowResourceErrors.create(authority.code);
-  }
-  if (row.status === "closed") {
-    await tellDecisionFollowers(env, run.runId);
-    throw workflowResourceErrors.create(authority.code);
-  }
+  await checkAskRefusal(env, run.runId, row.status);
   if (
     (row.status !== "prepared" && row.status !== "open") ||
     row.expiresAt.getTime() <= Date.now()
@@ -755,6 +774,7 @@ export const askDecision = async (
     inArray(workflowDecisions.status, ["prepared", "open"]),
     sql`NOT (${authority.allowed})`
   );
+  const evidenceRevoked = authority.code === "brain.revoked";
   // Only the transition records an ask. If the host restarts after commit,
   // replay still refreshes inboxes and delivers the same keyed chat message.
   requireLease();
@@ -782,7 +802,9 @@ export const askDecision = async (
     db
       .update(workflowDecisions)
       .set({
-        status: sql`CASE WHEN ${workflowDecisions.status} = 'prepared' THEN 'refused' ELSE 'closed' END`,
+        status: sql`CASE WHEN ${workflowDecisions.status} = 'prepared'
+          THEN ${evidenceRevoked ? "evidence_refused" : "binding_refused"}
+          ELSE ${evidenceRevoked ? "evidence_withdrawn" : "binding_withdrawn"} END`,
       })
       .where(denied),
     outboxedIfChanged(db, {
@@ -800,13 +822,7 @@ export const askDecision = async (
   if (!current) {
     throw executionErrors.create("execution.stale_attempt");
   }
-  if (current.status === "closed") {
-    await tellDecisionFollowers(env, run.runId);
-    throw workflowResourceErrors.create(authority.code);
-  }
-  if (current.status === "refused") {
-    throw workflowResourceErrors.create(authority.code);
-  }
+  await checkAskRefusal(env, run.runId, current.status);
   if (current.timely && current.status === "open") {
     await tellDecisionFollowers(env, run.runId);
     if (whom !== undefined) {
@@ -1079,11 +1095,12 @@ const statusOf = ({
   decision,
   goesOn,
 }: DecisionWithRun): DecisionView["status"] =>
-  decision.status === "prepared" ||
-  decision.status === "refused" ||
-  (decision.status === "open" && !goesOn)
-    ? "closed"
-    : decision.status;
+  decision.status === "approved" ||
+  decision.status === "rejected" ||
+  decision.status === "timed_out" ||
+  (decision.status === "open" && goesOn)
+    ? decision.status
+    : "closed";
 
 /** Where the decision's run is, as its page names it. */
 const sourceOf = ({

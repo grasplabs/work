@@ -1490,6 +1490,14 @@ describe("durability of a JSON workflow's decision", () => {
             approval.id
           ));
       await expect(replay(losingAskReply())).rejects.toThrow("Lost ask reply");
+      // Change which refusal the current authority check would give.
+      await env.DB.prepare(
+        code === "brain.revoked"
+          ? "DELETE FROM run_chat_sources WHERE run_id = ?"
+          : pinUnreadableChat("?")
+      )
+        .bind(runId)
+        .run();
       await expect(replay(env)).rejects.toMatchObject({
         code,
       });
@@ -1558,6 +1566,7 @@ describe("durability of a JSON workflow's decision", () => {
     await expect(replay(losingAskReply())).rejects.toThrow("Lost ask reply");
     const receipts = ["prepared", "workflow.call_denied"];
     await expect(receiptsOf(runId)).resolves.toStrictEqual(receipts);
+    await env.DB.prepare(pinUnreadableChat("?")).bind(runId).run();
     await expect(replay(env)).rejects.toMatchObject({
       code: "workflow.call_denied",
     });
