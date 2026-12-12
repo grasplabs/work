@@ -162,12 +162,13 @@ const styles = stylex.create({
   },
   // The banner: 12px all round (long forms, as the alert's own, which a short `padding` would not
   // replace), the system's soft edge, the smaller icon, 8px to the words; its corner the system's,
-  // or none as a shell's band (alertVars).
+  // or none as a shell's band, and its end inset where the shell's corner buttons stand (alertVars).
   banner: {
     [iconVars.size]: size.iconSm,
     columnGap: 0,
     paddingBlock: space["3"],
-    paddingInline: space["3"],
+    paddingInlineStart: space["3"],
+    paddingInlineEnd: alertVars.bannerInsetEnd,
     borderRadius: alertVars.bannerCorner,
     cornerShape: radius.shape,
     boxShadow: size.borderStrong,

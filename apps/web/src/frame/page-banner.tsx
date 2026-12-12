@@ -4,7 +4,15 @@ import { createContext, use } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-const BannerSlotContext = createContext<HTMLElement | null>(null);
+import { closeBanner, useBannerClosed } from "./closed-banners.ts";
+
+/**
+ * The top-of-card banner container inside `AppFrame`: `null` until it has
+ * mounted, `undefined` outside `AppFrame` (tests).
+ */
+const BannerSlotContext = createContext<HTMLElement | null | undefined>(
+  undefined
+);
 
 /** Provides the top-of-card banner container inside `AppFrame` so any page can render into it. */
 export const PageBannerProvider = ({
@@ -15,24 +23,42 @@ export const PageBannerProvider = ({
   children: ReactNode;
 }) => <BannerSlotContext value={slot}>{children}</BannerSlotContext>;
 
-const dismiss = (): void => {
-  // Handled by Damsko Alert's own closed state until the page mounts again.
+/** Every prop a PageBanner takes: an Alert's, but its look and its close, and its cause. */
+export type PageBannerProps = Omit<AlertProps, "appearance" | "onClose"> & {
+  /**
+   * What the banner is about, stable across languages and reloads (which
+   * notice; for a failure, which one): closed, it stays closed for this
+   * person in this browser until a banner with another cause shows.
+   */
+  cause: string;
 };
 
 /**
  * A page-level notice rendered edge-to-edge in `AppShellCard`'s top banner bar
  * (using Damsko's `Alert appearance="banner"`), above the page content and
- * corner controls. Dismissible by default so every page banner shares the same
- * quiet `×` close button. Falls back to rendering in place outside `AppFrame` (tests).
+ * corner controls, with a close button that keeps it closed
+ * (closed-banners.ts). Inside `AppFrame` it renders only once the bar's
+ * container exists (the frame's commit, before the first paint), so it
+ * mounts there once rather than in place and then again in the bar.
+ * Renders in place outside `AppFrame` (tests).
  */
-export const PageBanner = ({
-  appearance: _appearance,
-  dismissible = true,
-  onClose,
-  ...props
-}: AlertProps & { dismissible?: boolean }) => {
+export const PageBanner = ({ cause, ...props }: PageBannerProps) => {
   const slot = use(BannerSlotContext);
-  const close = dismissible ? (onClose ?? dismiss) : undefined;
-  const banner = <Alert {...props} appearance="banner" onClose={close} />;
-  return slot === null ? banner : createPortal(banner, slot);
+  const closed = useBannerClosed(cause);
+  if (closed) {
+    return null;
+  }
+  const banner = (
+    <Alert
+      {...props}
+      appearance="banner"
+      onClose={() => {
+        closeBanner(cause);
+      }}
+    />
+  );
+  if (slot === undefined) {
+    return banner;
+  }
+  return slot === null ? null : createPortal(banner, slot);
 };

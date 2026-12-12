@@ -110,7 +110,7 @@ const RefreshFailed = ({
     return null;
   }
   return (
-    <PageBanner variant="warning">
+    <PageBanner cause="app-refresh-failed" variant="warning">
       <AlertTitle>{t`Couldn't refresh. This may be out of date.`}</AlertTitle>
       <AlertAction>
         <Button

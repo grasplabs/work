@@ -68,19 +68,19 @@ const MailHeldNotice = ({ held }: { held: MailHeld }) => {
   const { t } = useLingui();
   if (held.kind === "stopped") {
     return (
-      <PageBanner variant="warning">
+      <PageBanner cause="interviews-mail-stopped" variant="warning">
         {t`Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this.`}
       </PageBanner>
     );
   }
   if (held.limit === null) {
     return (
-      <PageBanner>{t`Today’s email limit is reached. The rest go out over the coming days.`}</PageBanner>
+      <PageBanner cause="interviews-mail-limit">{t`Today’s email limit is reached. The rest go out over the coming days.`}</PageBanner>
     );
   }
   const limit = formatNumber(held.limit);
   return (
-    <PageBanner>
+    <PageBanner cause="interviews-mail-limit">
       {t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out over the coming days.`}
     </PageBanner>
   );
@@ -94,17 +94,17 @@ const Notices = ({ view }: { view: OnboardingView }) => {
     <>
       {view.mailHeld === null ? null : <MailHeldNotice held={view.mailHeld} />}
       {view.paused ? (
-        <PageBanner variant="warning">
+        <PageBanner cause="interviews-paused" variant="warning">
           {t`Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again.`}
         </PageBanner>
       ) : null}
       {view.agreed ? null : (
-        <PageBanner>
+        <PageBanner cause="interviews-agreements">
           {t`Grasp is still putting the agreements in place. Your people’s links go out once that is done.`}
         </PageBanner>
       )}
       {waiting > 0 ? (
-        <PageBanner variant="warning">
+        <PageBanner cause={`interviews-waiting:${waiting}`} variant="warning">
           {plural(waiting, {
             one: "# person waits for you to confirm the organization before their link can go out.",
             other:

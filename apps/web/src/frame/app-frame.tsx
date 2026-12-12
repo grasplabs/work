@@ -40,13 +40,22 @@ import {
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
 
+/**
+ * How far in from the card's end its corner buttons stand (the chat's):
+ * their icon on the page's edge, their empty rim hanging out past it.
+ */
+const cornerInsetEnd = `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`;
+
 const styles = stylex.create({
   // The dock fades out under a panel gone full screen, as the card's page
   // does, and back a beat after the panel starts to leave.
   covered: { opacity: 0, transitionDelay: "0s" },
-  // Edge-to-edge top banner stack across the card's top edge, with square inner corners.
+  // Edge-to-edge top banner stack across the card's top edge, with square
+  // inner corners, each close button (an icon-xs Button, as the chat's)
+  // on the line of the chat's button under it.
   banners: {
     [alertVars.bannerCorner]: "0px",
+    [alertVars.bannerInsetEnd]: cornerInsetEnd,
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
@@ -57,7 +66,7 @@ const styles = stylex.create({
   chatToggle: {
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
-    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
+    insetInlineEnd: cornerInsetEnd,
     zIndex: 25,
   },
   // On a phone the menu's button is #2503's Menu button, a ghost Button:

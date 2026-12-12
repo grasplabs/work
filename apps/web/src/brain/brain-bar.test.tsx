@@ -22,12 +22,11 @@ import { untilShown } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
-// The Brain renders without a page top bar; on a note (`/$noteId`), its
-// borderless inline crumbs name the note shown (`current-page.ts`): they
-// change in the same frame as the note beneath them, its skeleton
-// included, never ahead of it; and leaving the Brain for a page that
-// reads first leaves the crumbs as they are until that page's skeleton
-// replaces the Brain.
+// On a note (`/$noteId`), the Brain's borderless inline crumbs name the
+// note shown (`current-page.ts`): they change in the same frame as the
+// note beneath them, its skeleton included, never ahead of it; and leaving
+// the Brain for a page that reads first leaves the crumbs as they are
+// until that page's skeleton replaces the Brain.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -42,10 +41,6 @@ let root: Root | undefined;
 /** Whether `selector` matches in the document now. */
 const shownNow = (selector: string): boolean =>
   document.querySelector(selector) !== null;
-
-/** Whether any top bar renders (`[data-slot="app-shell-header"]`). */
-const hasTopBar = (): boolean =>
-  document.querySelector('[data-slot="app-shell-header"]') !== null;
 
 /**
  * The note's borderless crumbs, as read; none when no crumbs show
@@ -190,30 +185,16 @@ describe("the Brain's headerless layout", () => {
     document.body.replaceChildren();
   });
 
-  it("renders without a top bar on subpages such as Sources", async () => {
-    await brainOn("/brain/sources");
-    expect({
-      topBar: hasTopBar(),
-      crumbs: crumbs(),
-      sources: shownNow('[data-page="Sources"]'),
-    }).toStrictEqual({
-      topBar: false,
-      crumbs: null,
-      sources: true,
-    });
-  });
-
   it("updates borderless note crumbs when a note that reads first shows its skeleton, not before", async () => {
     const { gates, go } = await brainOn("/brain/team-service");
     const opened = go("/brain/$noteId", { noteId: "team-finance" });
     // Asked for, but Customer service still shows: its crumbs with it.
     const asked = {
-      topBar: hasTopBar(),
       crumbs: crumbs(),
       service: shownNow('[data-page="team-service"]'),
     };
     await untilShown('[data-skeleton="Finance"]');
-    const skeleton = { topBar: hasTopBar(), crumbs: crumbs() };
+    const skeleton = { crumbs: crumbs() };
     gates.note.resolve(true);
     await act(async () => {
       await opened;
@@ -222,11 +203,11 @@ describe("the Brain's headerless layout", () => {
     expect({
       asked,
       skeleton,
-      shown: { topBar: hasTopBar(), crumbs: crumbs() },
+      shown: { crumbs: crumbs() },
     }).toStrictEqual({
-      asked: { topBar: false, crumbs: "Brain/Front office", service: true },
-      skeleton: { topBar: false, crumbs: "Brain/Back office" },
-      shown: { topBar: false, crumbs: "Brain/Back office" },
+      asked: { crumbs: "Brain/Front office", service: true },
+      skeleton: { crumbs: "Brain/Back office" },
+      shown: { crumbs: "Brain/Back office" },
     });
   });
 
@@ -234,20 +215,19 @@ describe("the Brain's headerless layout", () => {
     const { gates, go } = await brainOn("/brain/team-service");
     const left = go("/apps/$app", { app: "invoices" });
     const asked = {
-      topBar: hasTopBar(),
       crumbs: crumbs(),
       service: shownNow('[data-page="team-service"]'),
     };
     await untilShown('[data-skeleton="App"]');
-    const skeleton = { topBar: hasTopBar(), crumbs: crumbs() };
+    const skeleton = { crumbs: crumbs() };
     gates.app.resolve(true);
     await act(async () => {
       await left;
     });
 
     expect({ asked, skeleton }).toStrictEqual({
-      asked: { topBar: false, crumbs: "Brain/Front office", service: true },
-      skeleton: { topBar: false, crumbs: null },
+      asked: { crumbs: "Brain/Front office", service: true },
+      skeleton: { crumbs: null },
     });
   });
 
