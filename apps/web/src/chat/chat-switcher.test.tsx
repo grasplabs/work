@@ -374,11 +374,12 @@ describe("the chats window", () => {
 
     // By title at once, before core has looked through what was said,
     // the words typed marked in it.
-    await type("lease");
+    await type("lea ease");
     expect({
       rows: rows(),
       marked: dialog()?.querySelector("mark")?.textContent,
     }).toStrictEqual({ rows: ["Lease of the office"], marked: "Lease" });
+    await type("lease");
     await vi.waitFor(() => {
       expect(asked).toStrictEqual(["lease"]);
     });

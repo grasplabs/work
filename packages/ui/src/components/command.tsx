@@ -1511,7 +1511,7 @@ const CommandRoot = ({
   const scope: Scope = {
     fills,
     large,
-    typed: filter ? "" : (inputValue ?? ""),
+    typed: large && !filter ? query : "",
     dialogLabel,
     placeholder,
     loading,
