@@ -33,12 +33,13 @@ const encoder = new TextEncoder();
  * tree's module, by address, the App's modules it loads, the kit's files
  * its import map names, its packages' files by the name its import map
  * points each at (`packages`), its CSS with its packages' stylesheets
- * (`css`), both as `stagedPreview` answers them, and the App's version it
- * is of, when it shows one (`PreviewRefresh.appVersion`).
+ * (`css`), both as `stagedPreview` answers them, its pages' addresses,
+ * and the App's version it is of, when it shows one
+ * (`PreviewRefresh.appVersion`).
  */
 export const refreshOf = (
   revision: number,
-  { code }: Pick<BuiltPage, "code">,
+  { code, pages }: Pick<BuiltPage, "code" | "pages">,
   appVersion: number | undefined,
   { packages, css }: { packages: Readonly<Record<string, string>>; css: string }
 ): PreviewRefresh => ({
@@ -62,6 +63,7 @@ export const refreshOf = (
   // points its address at, which carries its SHA-256, the map's integrity
   // for it (page-frame.ts `pageFrameResponse`).
   packages: { ...packages },
+  pages: [...pages],
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 

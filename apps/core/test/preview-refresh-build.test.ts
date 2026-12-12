@@ -37,6 +37,13 @@ export const Route = createFileRoute("/")({ component: Small });
   }
 );
 
+/** A page at `path` that draws nothing. */
+const route = (path: string): string =>
+  `import { createFileRoute } from "@tanstack/react-router";
+
+export const Route = createFileRoute("${path}")({ component: () => null });
+`;
+
 /** What only React Fast Refresh, its runtime or its instrumentation has. */
 const refreshMarkers = [
   "__graspRefresh",
@@ -145,6 +152,28 @@ describe("a chat's preview of its draft", { timeout: 60_000 }, () => {
         ],
       },
       sameArtifact: false,
+    });
+  });
+
+  it("lists its pages as their route tree names them, and a version's read-only", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Orders" });
+    const app = appIdSchema.parse(id);
+    await release(builder, app, files);
+    await chatWithDraft(builder, app, {
+      "src/routes/orders/route.tsx": route("/orders"),
+      "src/routes/orders/$id.tsx": route("/orders/$id"),
+      "src/routes/-parts.tsx": "export const parts = [];\n",
+    });
+    const draft = await builder.api.apps.preview.open(app);
+    const version = await builder.api.apps.preview.open(app, undefined, 1);
+
+    expect({
+      draft: draft.refresh?.pages,
+      version: { refresh: version.refresh, pages: version.pages },
+    }).toStrictEqual({
+      draft: ["/", "/orders", "/orders/$id"],
+      version: { refresh: undefined, pages: ["/"] },
     });
   });
 });

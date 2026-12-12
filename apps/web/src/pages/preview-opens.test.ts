@@ -24,6 +24,7 @@ const bundleOf = (app: string, point?: number): PreviewBundle => ({
   artifact: `artifact-${point ?? "now"}`,
   frame: { address: "https://app.example", code: "code", key: "key" },
   revision: point ?? 3,
+  pages: ["/"],
 });
 
 /** The tab's connection to core as Ada, whose opens `open` answers, counted. */

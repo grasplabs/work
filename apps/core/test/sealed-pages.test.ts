@@ -1,3 +1,4 @@
+import { releaseManifestSchema } from "@grasp-os/shared/app-releases";
 import {
   sha256Hex,
   sha256HexOfBytes,
@@ -5,6 +6,7 @@ import {
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { canonicalText } from "@grasp-os/shared/json";
 import { packageAssetAddress } from "@grasp-os/shared/packages";
 import type { PackageAssetType } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
@@ -24,7 +26,7 @@ import {
 } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { appVersions } from "../src/db/core/schema.ts";
+import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -1527,6 +1529,43 @@ export const Route = createFileRoute("/")({ component: Desk });
       refused: "page.build_failed",
       current: 1,
       status: "failed",
+    });
+  });
+
+  it("returns compiled pages from newly sealed releases and keeps loading pre-existing manifests without pages", async () => {
+    const { builder, app, id } = await published();
+    const opened = await builder.api.pages.open(app);
+    const [row] = await drizzle(env.DB)
+      .select()
+      .from(sdkReleaseManifests)
+      .where(eq(sdkReleaseManifests.appId, id));
+    if (row === undefined) {
+      throw new Error("Expected sealed release manifest");
+    }
+    const { pages: _pages, ...legacy } = releaseManifestSchema.parse(
+      JSON.parse(row.manifest)
+    );
+    const legacyText = canonicalText(legacy);
+    const legacyHash = await sha256Hex(legacyText);
+    await drizzle(env.DB)
+      .update(sdkReleaseManifests)
+      .set({ manifest: legacyText, manifestHash: legacyHash })
+      .where(eq(sdkReleaseManifests.appId, id));
+
+    const loaded = await loadRelease(env, id, 1);
+    const legacySealed = await sealedPages(env, id, 1);
+    const legacyOpened = await builder.api.pages.open(app);
+
+    expect({
+      sealedPages: opened.pages,
+      legacyLoaded: loaded.manifest.resourceVersion,
+      legacySealedPages: legacySealed?.pages,
+      legacyOpenedPages: legacyOpened.pages,
+    }).toStrictEqual({
+      sealedPages: ["/", "/inbox"],
+      legacyLoaded: 1,
+      legacySealedPages: [],
+      legacyOpenedPages: [],
     });
   });
 });

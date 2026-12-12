@@ -90,7 +90,11 @@ import { DraftPreview, DraftPreviewLoading } from "./draft-preview.tsx";
 import { fixQuestion } from "./fix-with-grasp.ts";
 import { dismissMadeTip, showsMadeTip } from "./made-tip.ts";
 import { PreviewCanvas } from "./preview-canvas.tsx";
-import { PreviewControls, usePreviewControls } from "./preview-controls.tsx";
+import {
+  PreviewControls,
+  shownKey,
+  usePreviewControls,
+} from "./preview-controls.tsx";
 import type {
   PreviewControlsProps,
   PreviewWidth,
@@ -160,14 +164,6 @@ export type WorkspaceEnv = "draft" | "live";
 
 /** A checkpoint of the draft, or a version, the preview shows read-only. */
 export type ReadOnlyShown = { point: number } | { version: number };
-
-/** What the preview shows, as a key: another starts it afresh. */
-const shownKey = (shown: ReadOnlyShown | undefined): string => {
-  if (shown === undefined) {
-    return "draft";
-  }
-  return "point" in shown ? `point:${shown.point}` : `version:${shown.version}`;
-};
 
 const styles = stylex.create({
   // A state in place of the preview, on the page's soft ground.
@@ -811,6 +807,7 @@ const PreviewArea = ({
   onRunning,
   onChanged,
   onMoved,
+  onPages,
   onStatus,
 }: {
   app: App;
@@ -842,6 +839,8 @@ const PreviewArea = ({
   onChanged: () => void;
   /** Told where the App's router went, for the bar to say. */
   onMoved: (href: string) => void;
+  /** Told the pages of the build its frame shows, for the bar to list. */
+  onPages: (pages: readonly string[]) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
@@ -947,6 +946,7 @@ const PreviewArea = ({
             }}
             onFix={fix}
             onMoved={onMoved}
+            onPages={onPages}
             onReload={() => {
               setStartFailed(false);
             }}
@@ -976,6 +976,7 @@ const LivePreview = ({
   at,
   width,
   onMoved,
+  onPages,
   onStatus,
   frame,
 }: {
@@ -985,6 +986,8 @@ const LivePreview = ({
   width: PreviewWidth;
   /** Told where the App's router went, for the bar to say. */
   onMoved: (href: string) => void;
+  /** Told the pages of the published release the frame opened. */
+  onPages: (pages: readonly string[]) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
   /** Its frame's guard, which Reload asks before it starts the frame afresh (`FrameGuard`). */
@@ -1008,6 +1011,7 @@ const LivePreview = ({
         bare
         embedded
         onMoved={onMoved}
+        onPages={onPages}
         onStatus={onStatus}
       />
     </PreviewCanvas>
@@ -1349,6 +1353,26 @@ const usePageLinked = (app: string): string | undefined => {
  * The workspace with the App's chat (`chatId`, once found) beside it, and
  * the App's draft previewed.
  */
+const isPagelessDraft = ({
+  app,
+  theirs,
+  settingUp,
+  shown,
+  draft,
+}: {
+  app: ViewedApp;
+  theirs: boolean;
+  settingUp: boolean;
+  shown: ReadOnlyShown | undefined;
+  draft: Draft | undefined;
+}): boolean =>
+  theirs
+    ? app.currentVersion === null
+    : !settingUp &&
+      shown === undefined &&
+      draft !== undefined &&
+      hasNoPage(app, draft);
+
 const Building = ({
   app,
   back,
@@ -1400,12 +1424,22 @@ const Building = ({
   // The frame of the team's version, while it shows: Reload asks it first.
   const frame = useRef<FrameGuard>(null);
   const start = usePageLinked(app.id);
-  const { controls, width, at, onMoved, reloads } = usePreviewControls(app, {
-    theirs,
-    draft,
-    shown,
-    start,
-  });
+  const { controls, width, at, onMoved, onPages, reloads } = usePreviewControls(
+    app,
+    {
+      theirs,
+      shown,
+      start,
+      resets,
+      pageless: isPagelessDraft({
+        app,
+        theirs,
+        settingUp,
+        shown,
+        draft: previewed,
+      }),
+    }
+  );
   const { startWhy, cameBack, focusTaken } = usePreviewStarts({
     theirs,
     reloads,
@@ -1478,6 +1512,7 @@ const Building = ({
               frame={frame}
               key={`live/${reloads}`}
               onMoved={onMoved}
+              onPages={onPages}
               onStatus={setStatus}
               width={width}
             />
@@ -1495,6 +1530,7 @@ const Building = ({
               onChanged={reread}
               onRunning={onRunning}
               onMoved={onMoved}
+              onPages={onPages}
               onStatus={setStatus}
               running={running}
               settingUp={settingUp}

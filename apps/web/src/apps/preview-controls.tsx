@@ -48,7 +48,6 @@ import { useState } from "react";
 
 import { pageHref, pathEnd } from "../pages/app-address.ts";
 import type { ReadOnlyShown } from "./app-workspace.tsx";
-import { useCoreRead } from "./use-core-read.ts";
 
 // The preview's own controls while the App's preview shows, as one group
 // in the middle of the App's bar (app-workspace.tsx): how wide the App is
@@ -59,18 +58,15 @@ import { useCoreRead } from "./use-core-read.ts";
 // preview is as wide as the phone.
 //
 // Who builds an App needn't know what a route is, so a page is named in
-// words first, its path quiet under the name. Core names no pages of an
-// App (its contents say only whether it has any), so the pages are read
-// from its route files, as TanStack Router's file routes name them, and
-// named from their paths: `src/routes/index.tsx` is "/", Home;
-// `orders.tsx` and `orders/index.tsx` are "/orders", Orders. A layout
-// (`_layout`, `__root`) is no page of its own, and an excluded file
-// (`-parts.tsx`) is no route: neither is listed. A pathless segment
-// (`_layout/`) and a group (`(admin)/`) add nothing to the path. A page
-// with a parameter (`orders/$orderId.tsx`, one order) is listed by its
-// path with the value left out (`/orders/…`): picked, the person types
-// which order. Any address of the App typed is offered by its page's
-// name, and the orders the preview went to are listed to go back to.
+// words first, its path quiet under the name. The pages are those of the
+// build the preview shows, as its route tree names them
+// (`PreviewRefresh.pages`, the compiler's route-tree.ts): the draft's
+// newest build it took, or a checkpoint's or a version's while one shows,
+// each named from its path: `/` is Home, `/orders` Orders. A page with a
+// parameter (`/orders/$orderId`, one order) is listed by its path with
+// the value left out (`/orders/…`): picked, the person types which order.
+// Any address of the App typed is offered by its page's name, and the
+// orders the preview went to are listed to go back to.
 
 /** How wide the preview is drawn. */
 export type PreviewWidth = "desktop" | "tablet" | "phone";
@@ -81,30 +77,6 @@ const previewWidthOrder: readonly PreviewWidth[] = [
   "tablet",
   "phone",
 ];
-
-const routeFile = /^src\/routes\/(?<route>.+)\.(?:tsx|ts|jsx|js)$/u;
-
-/** The path a route file serves, or undefined for one that is no page. */
-export const pathOfRoute = (file: string): string | undefined => {
-  const route = routeFile.exec(file)?.groups?.route;
-  if (route === undefined) {
-    return undefined;
-  }
-  const segments = route.split(/[/.]/u);
-  const last = segments.at(-1) ?? "";
-  if (last.startsWith("_") || segments.some((each) => each.startsWith("-"))) {
-    return undefined;
-  }
-  const kept = segments
-    .filter(
-      (segment, at) =>
-        !segment.startsWith("_") &&
-        !(segment.startsWith("(") && segment.endsWith(")")) &&
-        !(segment === "index" && at === segments.length - 1)
-    )
-    .map((segment) => (segment.endsWith("_") ? segment.slice(0, -1) : segment));
-  return `/${kept.join("/")}`;
-};
 
 /** Whether `segment` of a page's path is a parameter (`$id`, `{-$lang}`, the splat `$`). */
 const isParameter = (segment: string): boolean =>
@@ -176,53 +148,6 @@ export const pageName = (page: string): string | undefined => {
     : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
 };
 
-/** The first route first, then the rest by path. */
-const byPage = (a: string, b: string): number => {
-  if (a === "/" || b === "/") {
-    return a === "/" ? -1 : 1;
-  }
-  return a.localeCompare(b);
-};
-
-/** The pages of `files`, by path, the first route first. */
-export const pagesOf = (files: readonly string[]): string[] =>
-  [
-    ...new Set(
-      files.flatMap((file) => {
-        const path = pathOfRoute(file);
-        return path === undefined ? [] : [path];
-      })
-    ),
-  ].toSorted(byPage);
-
-/**
- * The pages of what the preview shows: the draft's files while it changes
- * the App (`revision`), else the live version's. None while they are read.
- */
-const useAppPages = (
-  app: string,
-  draft: { revision: number } | undefined,
-  version: number | null
-): string[] => {
-  const read = useCoreRead(
-    `${app}/${draft === undefined ? `v${version ?? ""}` : `r${draft.revision}`}`,
-    async (session) => {
-      if (draft !== undefined) {
-        return Object.keys(
-          await session.drafts.files({ kind: "app", id: app })
-        );
-      }
-      return version === null
-        ? []
-        : Object.keys(
-            await session.versions.files({ kind: "app", id: app }, version)
-          );
-    },
-    app
-  );
-  return read?.state === "ready" ? pagesOf(read.data) : [];
-};
-
 // The App's bar (item-shell.tsx), as wide as the shell.
 const BAR = "@container bar";
 
@@ -265,6 +190,14 @@ export const usePreviewWidth = (): PreviewWidth =>
     select: (search) => search.width,
   }) ?? "desktop";
 
+/** What the preview shows, as a key: the draft, or a checkpoint or a version read-only. */
+export const shownKey = (shown: ReadOnlyShown | undefined): string => {
+  if (shown === undefined) {
+    return "draft";
+  }
+  return "point" in shown ? `point:${shown.point}` : `version:${shown.version}`;
+};
+
 /**
  * Where Open in a new tab goes: the team's version, or the builders'
  * draft; nowhere for a checkpoint or a version shown read-only, which no
@@ -284,25 +217,29 @@ const opensOf = (
 /**
  * The preview's controls as the workspace holds them: how wide it is
  * drawn, where in the App it is (`at`, which the frame follows and tells
- * of its own moves through `onMoved`), and each Reload, which starts it
- * afresh where it was (`reloads`, a key). `theirs` when it shows what the
- * team sees, else the builders' draft, or a checkpoint or a version
- * read-only (`shown`), which has no page of its own to open in a new tab.
- * It starts at `start`, the route a link to one of the App's pages names,
- * else the App's `/`.
+ * of its own moves through `onMoved`), the pages of the build its frame
+ * shows (`onPages`, as the frame opens and takes each build), and each
+ * Reload, which starts it afresh where it was (`reloads`, a key).
+ * `theirs` when it shows what the team sees, else the builders' draft, or
+ * a checkpoint or a version read-only (`shown`), which has no page of its
+ * own to open in a new tab: another lists no page until its frame says its
+ * build's. It starts at `start`, the route a link to one of the App's
+ * pages names, else the App's `/`.
  */
 export const usePreviewControls = (
-  app: { id: string; currentVersion: number | null },
+  app: { id: string },
   {
     theirs,
-    draft,
     shown,
     start,
+    resets = 0,
+    pageless = false,
   }: {
     theirs: boolean;
-    draft: { revision: number } | undefined;
     shown: ReadOnlyShown | undefined;
     start: string | undefined;
+    resets?: number;
+    pageless?: boolean;
   }
 ) => {
   const width = usePreviewWidth();
@@ -315,11 +252,21 @@ export const usePreviewControls = (
     }
   }
   const [reloads, setReloads] = useState(0);
-  const pages = useAppPages(
-    app.id,
-    theirs ? undefined : draft,
-    app.currentVersion
-  );
+  // Of the build shown when the frame said them: cleared whenever the
+  // preview switches view, reloads, resets, or becomes pageless.
+  const of = pageless
+    ? "none"
+    : `${theirs ? "live" : shownKey(shown)}/${resets}/${reloads}`;
+  const [seenOf, setSeenOf] = useState(of);
+  const [told, setTold] = useState<{
+    of: string;
+    pages: readonly string[];
+  }>();
+  if (of !== seenOf) {
+    setSeenOf(of);
+    setTold(undefined);
+  }
+  const pages = !pageless && told?.of === of ? told.pages : [];
   const controls: PreviewControlsProps = {
     opens: opensOf(app.id, theirs, shown),
     pages,
@@ -330,7 +277,16 @@ export const usePreviewControls = (
       setReloads((before) => before + 1);
     },
   };
-  return { controls, width, at, onMoved: setAt, reloads };
+  return {
+    controls,
+    width,
+    at,
+    onMoved: setAt,
+    onPages: (built: readonly string[]) => {
+      setTold({ of, pages: built });
+    },
+    reloads,
+  };
 };
 
 /** The preview's controls, as the workspace holds them. */

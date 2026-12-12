@@ -40,7 +40,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-const previewResultFormat = 10;
+const previewResultFormat = 11;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -103,10 +103,13 @@ export interface PreviewResult {
   readonly kitEntries: number;
 }
 
-/** A build kept, in whichever format: one before the 10th names no `assets`. */
-type StoredResult = Omit<PreviewResult, "format" | "assets"> & {
+/** A build kept, in whichever format: earlier formats lack `assets` or `refresh.pages`. */
+type StoredResult = Omit<PreviewResult, "format" | "assets" | "refresh"> & {
   readonly format: number;
   readonly assets?: readonly string[];
+  readonly refresh: Omit<PreviewRefresh, "pages"> & {
+    readonly pages?: readonly string[];
+  };
 };
 
 /** Whether `kept` is of this format: only then is it handed out. */

@@ -46,6 +46,56 @@ describe("an App's route tree", () => {
     }).toStrictEqual({ diagnostics: [], generated: true });
   });
 
+  it("lists each page by the address the generator names its route", async () => {
+    const tree = await routeTree({
+      "src/routes/__root.tsx": root,
+      "src/routes/index.tsx": route("/"),
+      // A directory's route is the page at its path, once beside its index.
+      "src/routes/orders/route.tsx": route("/orders"),
+      "src/routes/orders/index.tsx": route("/orders/"),
+      "src/routes/orders/$id.tsx": route("/orders/$id"),
+      // Excluded from routing: no page.
+      "src/routes/-parts.tsx": "export const parts = [];\n",
+      // An escaped dot is part of its segment.
+      "src/routes/v1[.]0.tsx": route("/v1[.]0"),
+      // A pathless layout is no page: its pages are at their own paths.
+      "src/routes/_auth.tsx": route("/_auth"),
+      "src/routes/_auth/login.tsx": route("/_auth/login"),
+      "src/routes/(admin)/settings.tsx": route("/(admin)/settings"),
+      "src/routes/tasks_.new.tsx": route("/tasks_/new"),
+      "src/routes/files/$.tsx": route("/files/$"),
+    });
+    expect({ diagnostics: tree.diagnostics, pages: tree.pages }).toStrictEqual({
+      diagnostics: [],
+      pages: [
+        "/",
+        "/files/$",
+        "/login",
+        "/orders",
+        "/orders/$id",
+        "/settings",
+        "/tasks/new",
+        "/v1.0",
+      ],
+    });
+  });
+
+  it("lists no page where the generator refuses the tree", async () => {
+    const tree = await routeTree({
+      "src/routes/__root.tsx": root,
+      "src/routes/about.tsx": route("/about"),
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const path = "/";
+export const Route = createFileRoute(path)({});
+`,
+    });
+    expect({
+      generated: tree.source !== undefined,
+      pages: tree.pages,
+    }).toStrictEqual({ generated: false, pages: [] });
+  });
+
   it("builds a page as the generator corrects it: its route's path as its file names it", async () => {
     const tree = await routeTree({
       "src/routes/__root.tsx": root,
@@ -108,5 +158,17 @@ export const Route = createFileRoute(path)({});
     });
     expect(tree.source).toBeUndefined();
     expect(tree.diagnostics[0]?.message ?? "").not.toContain("routes-");
+  });
+
+  it("leaves a route-group layout out of the page list", async () => {
+    const tree = await routeTree({
+      "src/routes/__root.tsx": root,
+      "src/routes/(group)/route.tsx": route("/(group)"),
+      "src/routes/(group)/about.tsx": route("/(group)/about"),
+    });
+    expect({
+      diagnostics: tree.diagnostics,
+      pages: tree.pages,
+    }).toStrictEqual({ diagnostics: [], pages: ["/about"] });
   });
 });

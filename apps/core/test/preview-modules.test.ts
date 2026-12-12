@@ -1043,13 +1043,23 @@ describe(
       const letGo = await stagedPreview(
         env,
         app,
-        { code, artifact: "1".repeat(64), packagesManifest: null },
+        {
+          code,
+          pages: ["/"],
+          artifact: "1".repeat(64),
+          packagesManifest: null,
+        },
         { updates: true, staging }
       );
       const kept = await stagedPreview(
         env,
         app,
-        { code: keptCode, artifact: "2".repeat(64), packagesManifest: null },
+        {
+          code: keptCode,
+          pages: ["/"],
+          artifact: "2".repeat(64),
+          packagesManifest: null,
+        },
         { updates: true, staging }
       );
       // As the App's object keeps the one and lets go of the other, past
@@ -1068,7 +1078,12 @@ describe(
             {
               revision: 1,
               artifact: kept.artifact,
-              refresh: refreshOf(1, { code: keptCode }, undefined, kept),
+              refresh: refreshOf(
+                1,
+                { code: keptCode, pages: ["/"] },
+                undefined,
+                kept
+              ),
               assets: packageAssetNames(keptCode.packages),
               graphs: [],
               kitEntries: 0,

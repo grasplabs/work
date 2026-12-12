@@ -400,7 +400,7 @@ export const shownAt = ({
 export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
 
 /** What every open of a preview answers (`PreviewBundle`). */
-interface PreviewOpened extends Omit<PageBundle, "version"> {
+interface PreviewOpened extends Omit<PageBundle, "version" | "pages"> {
   /**
    * The draft's revision the build it opens on is of, which may be behind
    * the draft's newest while that one builds (the frame takes it as an
@@ -436,14 +436,18 @@ interface PreviewOpened extends Omit<PageBundle, "version"> {
 interface PreviewFollowing {
   /**
    * The pages' modules, as the frame opened them: what later builds
-   * are measured against (`PreviewBuilt`).
+   * are measured against (`PreviewBuilt`). Its pages' addresses with them
+   * (`PreviewRefresh.pages`).
    */
   refresh: PreviewRefresh;
+  pages?: never;
 }
 
 /** An open of a checkpoint or a version, read-only: it never updates (`PreviewBundle`). */
 interface PreviewFixed {
   refresh?: never;
+  /** Its pages' addresses, as its build's route tree names them (`PreviewRefresh.pages`). */
+  pages: string[];
 }
 
 /**
@@ -479,6 +483,12 @@ export interface PreviewRefresh {
    * browser would load that file unchecked, or not at all.
    */
   packages: Record<string, string>;
+  /**
+   * The address of each of its pages, as its route tree names it
+   * (`orders/route.tsx` and `orders/index.tsx` are `/orders`), `/` first:
+   * the pages the preview lists to go to, of the build it shows.
+   */
+  pages: string[];
   /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
