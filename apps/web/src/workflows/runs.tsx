@@ -23,11 +23,13 @@ import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { formatSince } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
+import type { OpenedRun } from "./run-panel.tsx";
 import { runStatusLabels } from "./run-status.ts";
 import { durationWords, ranWhen, tookMs } from "./runs-view.ts";
 import { exactlyWhen } from "./when-words.ts";
@@ -38,9 +40,13 @@ import { exactlyWhen } from "./when-words.ts";
 // failed, amber where it waits for someone, the words in the mark for a
 // screen reader), then its workflow, who it ran for, how long it took and
 // when it started, the figures set to the end in quiet ink. The row is its
-// run's link: under the pointer it fills at once and lets go in a short
-// fade, as a sidebar row does, and nothing in it moves. A run waiting for a
-// decision the reader may answer has Decide beside its name, its own press.
+// run's link, which opens the run over the list (run-panel.tsx): under
+// the pointer it fills at once and lets go in a short fade, as a sidebar
+// row does, and nothing in it moves; the open run's row stays filled. The
+// arrow keys go from row to row.
+// A run waiting for a decision the reader may answer has Decide beside its
+// name, its own press. Narrower than 36rem (beside the chat, on a phone),
+// a row is its mark, its name and when.
 
 /** A run's status, in words, in the page's language. */
 const runStatusLabel = (status: RunStatus): string =>
@@ -78,7 +84,12 @@ export const WaitingForAiProvider = ({ wait }: { wait: RunAiProviderWait }) => {
 export const starterOf = (names: Names, userId: string): string =>
   userId === names.me ? i18n._(msg`You`) : personOf(names, userId);
 
+/** Under this width of the list, a row is its mark, its name and when. */
+const narrow = "@container (width < 36rem)";
+
 const look = stylex.create({
+  // The list's width, which its columns follow.
+  box: { containerType: "inline-size" },
   // The rows' columns, shared by every row (subgrid), so the figures line up:
   // the mark, the name, who it ran for, how long it took, when it started. On
   // a phone, the mark, the name and when.
@@ -86,7 +97,7 @@ const look = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "auto minmax(0, 1fr) minmax(0, 12rem) auto auto",
-      [media.maxSm]: "auto minmax(0, 1fr) auto",
+      [narrow]: "auto minmax(0, 1fr) auto",
     },
     margin: 0,
     padding: 0,
@@ -124,6 +135,10 @@ const look = stylex.create({
     outlineWidth: size.ringWidth,
     outlineColor: colors.ring,
     outlineOffset: 0,
+  },
+  // The run open beside the list.
+  opened: {
+    backgroundColor: `color-mix(in oklab, ${colors.foreground} 6%, transparent)`,
   },
   // The run's name, and Decide beside it where the reader may answer.
   name: {
@@ -163,7 +178,7 @@ const look = stylex.create({
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
   },
-  wide: { display: { default: null, [media.maxSm]: "none" } },
+  wide: { display: { default: null, [narrow]: "none" } },
   // The status mark: a small dot, filled where the run has ended, a ring
   // while it goes on or was stopped.
   mark: {
@@ -255,26 +270,32 @@ const RunRow = ({
   names,
   workflows,
   now,
+  open,
 }: {
   run: ListedRun;
   names: Names;
   workflows: ReadonlyMap<string, string>;
   now: Date;
+  /** Whether it is the run open beside the list. */
+  open: boolean;
 }) => {
   const { t } = useLingui();
   const took = tookMs(run);
   const status = runStatusLabel(run.status);
   return (
-    <li {...stylex.props(look.row)}>
+    <li {...stylex.props(look.row, open && look.opened)}>
       <span
         aria-hidden="true"
         {...stylex.props(look.mark, look[marks[run.status]])}
       />
       <span {...stylex.props(look.name)}>
         <Link
+          aria-current={open ? "true" : undefined}
           data-row-target=""
-          params={{ workflow: run.workflowId, run: run.id }}
-          to="/workflows/$workflow/runs/$run"
+          from="/workflows/runs"
+          replace
+          search={(before) => ({ ...before, run: run.id, of: run.workflowId })}
+          to="/workflows/runs"
           {...stylex.props(look.link)}
         >
           {workflows.get(run.workflowId) ?? run.name}
@@ -316,21 +337,26 @@ const RunRow = ({
 export const RunsListLoading = () => {
   const { t } = useLingui();
   return (
-    <output
-      aria-busy="true"
-      aria-label={t`Loading…`}
-      {...stylex.props(look.list)}
-    >
-      {Array.from({ length: 6 }, (_, row) => (
-        <span key={row} {...stylex.props(look.waitingRow)}>
-          <span aria-hidden="true" {...stylex.props(look.mark, look.stopped)} />
-          <Skeleton animation={false} style={look.waitingName} />
-          <span {...stylex.props(look.wide)} />
-          <span {...stylex.props(look.wide)} />
-          <Skeleton animation={false} style={look.waitingWhen} />
-        </span>
-      ))}
-    </output>
+    <div {...stylex.props(look.box)}>
+      <output
+        aria-busy="true"
+        aria-label={t`Loading…`}
+        {...stylex.props(look.list)}
+      >
+        {Array.from({ length: 6 }, (_, row) => (
+          <span key={row} {...stylex.props(look.waitingRow)}>
+            <span
+              aria-hidden="true"
+              {...stylex.props(look.mark, look.stopped)}
+            />
+            <Skeleton animation={false} style={look.waitingName} />
+            <span {...stylex.props(look.wide)} />
+            <span {...stylex.props(look.wide)} />
+            <Skeleton animation={false} style={look.waitingWhen} />
+          </span>
+        ))}
+      </output>
+    </div>
   );
 };
 
@@ -346,15 +372,48 @@ export const RunsList = ({
   names,
   workflows,
   empty,
+  opened,
 }: {
   runs: readonly ListedRun[];
   more: boolean;
   names: Names;
   workflows: ReadonlyMap<string, string>;
   empty: string;
+  /** The run open beside the list, if one is. */
+  opened: OpenedRun | undefined;
 }) => {
   const { t } = useLingui();
   const now = useMinute();
+  // The arrows go from row to row, on the list's own element: it is no
+  // control of its own.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const box = list.current;
+    const step = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+        return;
+      }
+      const rows = [
+        ...(box?.querySelectorAll<HTMLAnchorElement>("a[data-row-target]") ??
+          []),
+      ];
+      const at =
+        event.target instanceof HTMLAnchorElement
+          ? rows.indexOf(event.target)
+          : -1;
+      const next =
+        at === -1 ? undefined : rows[at + (event.key === "ArrowDown" ? 1 : -1)];
+      if (next === undefined) {
+        return;
+      }
+      event.preventDefault();
+      next.focus();
+    };
+    box?.addEventListener("keydown", step);
+    return () => {
+      box?.removeEventListener("keydown", step);
+    };
+  }, []);
   if (runs.length === 0) {
     return (
       <Text color="muted" size="sm">
@@ -363,13 +422,14 @@ export const RunsList = ({
     );
   }
   return (
-    <div>
-      <ul aria-label={t`Runs`} {...stylex.props(look.list)}>
+    <div {...stylex.props(look.box)}>
+      <ul ref={list} aria-label={t`Runs`} {...stylex.props(look.list)}>
         {runs.map((run) => (
           <RunRow
             key={run.id}
             names={names}
             now={now}
+            open={opened?.run === run.id}
             run={run}
             workflows={workflows}
           />

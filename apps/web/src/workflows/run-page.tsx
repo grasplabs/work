@@ -147,7 +147,7 @@ const useUpdates = (names: Names) => {
 };
 
 /** The files it finished writing, for who may download them. */
-const RunFiles = ({
+export const RunFiles = ({
   workflow,
   run,
 }: {

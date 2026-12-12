@@ -27,7 +27,7 @@ import { Route } from "../routes/_shell.workflows.runs.tsx";
 // the session: the status chosen in its pills goes into the address, the
 // runs are read again for it, and a filter nothing matches says so; the
 // last days' runs are one line under the title, and each row opens its
-// run. Core
+// run beside the list, named in the address. Core
 // filters the runs by status (apps/core/test/workflow-overview.test.ts);
 // what the address may hold is page-search.test.ts.
 
@@ -262,9 +262,9 @@ describe("Workflows › Runs, filtered by status", () => {
     }).toStrictEqual({
       summary: true,
       rows: [
-        "/workflows/invoices/runs/run-1",
-        "/workflows/quotes/runs/run-2",
-        "/workflows/invoices/runs/run-3",
+        "/workflows/runs?run=run-1&of=invoices",
+        "/workflows/runs?run=run-2&of=quotes",
+        "/workflows/runs?run=run-3&of=invoices",
       ],
     });
   });

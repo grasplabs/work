@@ -7,6 +7,11 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: fr\n"
 
+#: src/workflows/run-panel.tsx
+msgctxt "a step of a run"
+msgid ", it failed here"
+msgstr ", il a échoué ici"
+
 #. A statement, quoted. Use the quotation marks of your language.
 #: src/brain/brain.ts
 msgid "“{text}”"
@@ -2077,6 +2082,10 @@ msgstr "Un SKILL.md : un nom en minuscules, chiffres et tirets, et une descripti
 #: src/onboarding/people-add.tsx
 msgid "A staff list as a CSV or Excel file, a row per person"
 msgstr "Une liste du personnel en fichier CSV ou Excel, une ligne par personne"
+
+#: src/workflows/run-panel.tsx
+msgid "A step"
+msgstr "Une étape"
 
 #: src/error-words.ts
 msgid "A step of this workflow failed."
@@ -4667,6 +4676,10 @@ msgstr "Points de contrôle"
 msgid "Checks"
 msgstr "Vérifications"
 
+#: src/workflows/run-panel.tsx
+msgid "Checks a condition"
+msgstr "Vérifie une condition"
+
 #: src/drafts/share-with-team.tsx
 msgid "Checks pass"
 msgstr "Les vérifications passent"
@@ -5889,6 +5902,10 @@ msgstr "Décidé"
 #: src/activity/audit-words.ts
 msgid "Decided on a held action"
 msgstr "A statué sur une action en attente"
+
+#: src/workflows/run-panel.tsx
+msgid "Decides"
+msgstr "Décide"
 
 #: src/activity/type-labels.ts
 #: src/routes/decisions.$decision.tsx
@@ -7943,6 +7960,10 @@ msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne 
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Who in the company can answer it, so he knows it from now on?"
 msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne savait pas. Qui dans l’entreprise peut y répondre, pour qu’il le sache désormais ?"
 
+#: src/workflows/run-panel.tsx
+msgid "Fix it in the workflow"
+msgstr "Corriger dans le workflow"
+
 #: src/drafts/share-with-team.tsx
 msgid "Fix these problems the check found, so it can be published:"
 msgstr "Corrigez ces problèmes trouvés par la vérification pour pouvoir le publier :"
@@ -8367,6 +8388,10 @@ msgstr "Objectifs"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Goes one way or the other on a rule."
 msgstr "Prend un chemin ou l'autre selon une règle."
+
+#: src/workflows/run-panel.tsx
+msgid "Goes through each item"
+msgstr "Parcourt chaque élément"
 
 #: src/interview/rating.tsx
 msgid "Good"
@@ -9790,6 +9815,14 @@ msgstr "Ce n'est pas arrivé : {who}"
 msgid "It didn't run on {when}"
 msgstr "Non exécuté le {when}"
 
+#: src/workflows/run-panel.tsx
+msgid "It finished in {took}."
+msgstr "Il s’est terminé en {took}."
+
+#: src/workflows/run-panel.tsx
+msgid "It finished right away."
+msgstr "Il s’est terminé aussitôt."
+
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "C'est arrivé"
@@ -9834,6 +9867,10 @@ msgstr "Ce n’est aucune d’elles"
 msgctxt "a webhook event: the App was published"
 msgid "It is published"
 msgstr "Elle est publiée"
+
+#: src/workflows/run-panel.tsx
+msgid "It is running now."
+msgstr "Il est en cours."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered any more, so no one can connect it again."
@@ -9920,6 +9957,14 @@ msgstr "Il reste ici pour que vous puissiez le lire."
 msgid "It stays here for you to read. You can still delete it."
 msgstr "Il reste ici pour que vous puissiez le lire. Vous pouvez toujours le supprimer."
 
+#: src/workflows/run-panel.tsx
+msgid "It stopped before it finished."
+msgstr "Il s’est arrêté avant la fin."
+
+#: src/workflows/run-panel.tsx
+msgid "It stopped before its first step."
+msgstr "Il s’est arrêté avant sa première étape."
+
 #: src/workflows/run-page.tsx
 msgid "It stopped here"
 msgstr "Il s'est arrêté ici"
@@ -9944,6 +9989,14 @@ msgstr "L’ouverture a pris trop de temps, peut-être parce que votre connexion
 msgid "It uses {used} KB of {cap} KB."
 msgstr "Il utilise {used} Ko sur {cap} Ko."
 
+#: src/workflows/run-panel.tsx
+msgid "It waits for someone or something before it goes on."
+msgstr "Il attend quelqu’un ou quelque chose avant de continuer."
+
+#: src/workflows/run-panel.tsx
+msgid "It waits for your answer."
+msgstr "Il attend votre réponse."
+
 #: src/workflows/today-lanes.tsx
 msgid "It waits on you since {since}."
 msgstr "Il vous attend depuis {since}."
@@ -9959,6 +10012,10 @@ msgstr "Il attend votre équipe, {team}, depuis {since}."
 #: src/connections/revocations-by-hand.tsx
 msgid "It was a former member's account: remove Grasp's access in {app}'s admin settings."
 msgstr "C’était le compte d’un ancien membre : retirez l’accès de Grasp dans les réglages d’administration de {app}."
+
+#: src/workflows/run-panel.tsx
+msgid "It was stopped before it finished."
+msgstr "Il a été arrêté avant la fin."
 
 #: src/settings/ai-providers.tsx
 msgid "It was too busy and asked to wait."
@@ -10561,6 +10618,10 @@ msgstr "Les laisser utiliser {label} ?"
 #: src/activity/audit-words.ts
 msgid "Let webhook events no run waited for expire"
 msgstr "A laissé expirer des événements de webhook qu’aucune exécution n’attendait"
+
+#: src/workflows/run-panel.tsx
+msgid "Let whoever builds this workflow know: they can see where it stopped and change it."
+msgstr "Prévenez la personne qui crée ce workflow : elle voit où il s’est arrêté et peut le modifier."
 
 #: src/interview/start.tsx
 msgid "Let’s start"
@@ -11809,6 +11870,10 @@ msgstr "Personne suivante"
 msgid "Next report {inDays, plural, one {tomorrow} other {in # days}}"
 msgstr "Prochain rapport {inDays, plural, one {demain} other {dans # jours}}"
 
+#: src/workflows/run-panel.tsx
+msgid "Next run"
+msgstr "Exécution suivante"
+
 #: src/agents/agent-overview.tsx
 msgid "Next run {when}"
 msgstr "Prochaine exécution : {when}"
@@ -12207,6 +12272,10 @@ msgstr "Aucune étape"
 #: src/workflows/workflow-diagram.tsx
 msgid "No steps to draw: it works out its result in one go."
 msgstr "Aucune étape à dessiner : il calcule son résultat d’un coup."
+
+#: src/workflows/run-panel.tsx
+msgid "No steps were recorded for this run."
+msgstr "Aucune étape n’a été enregistrée pour cette exécution."
 
 #: src/apps/app-data.tsx
 msgid "No tables"
@@ -13579,6 +13648,10 @@ msgstr "Ouverte jusqu’au"
 msgid "Open version {version}"
 msgstr "Ouvrir la version {version}"
 
+#: src/workflows/run-panel.tsx
+msgid "Open workflow"
+msgstr "Ouvrir le workflow"
+
 #: src/settings/ai-providers.tsx
 msgid "OpenAI-compatible endpoint"
 msgstr "Point de terminaison compatible OpenAI"
@@ -14393,6 +14466,10 @@ msgstr "Mois précédent"
 #: src/frame/ui-words.tsx
 msgid "Previous page"
 msgstr "Page précédente"
+
+#: src/workflows/run-panel.tsx
+msgid "Previous run"
+msgstr "Exécution précédente"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -15674,6 +15751,11 @@ msgstr "exécution"
 msgid "Run"
 msgstr "Exécution"
 
+#: src/workflows/run-panel.tsx
+msgctxt "one workflow run, beside the list"
+msgid "Run"
+msgstr "Exécution"
+
 #: src/workflows/start-run.tsx
 msgctxt "start a workflow's run by hand"
 msgid "Run"
@@ -15706,6 +15788,7 @@ msgid "Run logs"
 msgstr "Journaux d’exécution"
 
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
+#: src/workflows/run-panel.tsx
 msgid "Run not found"
 msgstr "Exécution introuvable"
 
@@ -15758,7 +15841,6 @@ msgstr "exécutions"
 
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.index.tsx
-#: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs.tsx
 msgid "Runs"
@@ -17492,6 +17574,11 @@ msgctxt "a workflow run's update"
 msgid "Started"
 msgstr "Démarrée"
 
+#: src/workflows/run-panel.tsx
+msgctxt "when a workflow run started, and who started it"
+msgid "Started {started} by {who}"
+msgstr "Démarrée {started} par {who}"
+
 #: src/activity/audit-words.ts
 msgid "Started a chat"
 msgstr "A commencé une discussion"
@@ -17652,6 +17739,7 @@ msgstr "Stephen s’est arrêté, car cette conversation est destinée à {name}
 
 #: src/agents/agent-brief.ts
 #: src/onboarding/calm-frame.tsx
+#: src/workflows/run-panel.tsx
 msgid "Steps"
 msgstr "Étapes"
 
@@ -17662,6 +17750,11 @@ msgstr "Étapes"
 
 #: src/frame/ui-words.tsx
 msgctxt "how an answer was thought out"
+msgid "Steps"
+msgstr "Étapes"
+
+#: src/workflows/run-panel.tsx
+msgctxt "the steps of one run"
 msgid "Steps"
 msgstr "Étapes"
 
@@ -17783,6 +17876,10 @@ msgstr "Ne fonctionne plus"
 #: src/chat/chat-markdown.ts
 msgid "Stopped."
 msgstr "Arrêté."
+
+#: src/workflows/run-panel.tsx
+msgid "Stops the run"
+msgstr "Arrête l’exécution"
 
 #: src/workflows/workflow-flow.tsx
 msgid "Stops with"
@@ -18751,6 +18848,7 @@ msgstr "Celui par défaut"
 msgid "The default model's provider was removed. Choose a new default."
 msgstr "Le fournisseur du modèle par défaut a été supprimé. Choisissez un nouveau modèle par défaut."
 
+#: src/workflows/run-panel.tsx
 #: src/workflows/traces.tsx
 msgid "The details of this run were removed when its retention ended."
 msgstr "Les détails de cette exécution ont été supprimés à la fin de sa durée de conservation."
@@ -20917,6 +21015,10 @@ msgstr "Transcription"
 msgid "Triangle"
 msgstr "Triangle"
 
+#: src/workflows/run-panel.tsx
+msgid "Tries a step"
+msgstr "Tente une étape"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Trigger"
@@ -21376,6 +21478,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Uses"
 msgstr "Utilise"
 
+#: src/workflows/run-panel.tsx
+msgid "Uses an app"
+msgstr "Utilise une app"
+
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgstr "Utilise les Apps et workflows partagés avec eux, et discute avec Grasp."
@@ -21720,6 +21826,10 @@ msgctxt "a filter of runs"
 msgid "Waiting on someone"
 msgstr "En attente de quelqu’un"
 
+#: src/workflows/run-panel.tsx
+msgid "Waits"
+msgstr "Attend"
+
 #: src/workflows/workflow-flow.tsx
 msgid "Waits for"
 msgstr "Attend"
@@ -21736,6 +21846,10 @@ msgstr "Attend qu’un administrateur l’accorde"
 msgctxt "a workflow run's update"
 msgid "Waits for an answer"
 msgstr "Attend une réponse"
+
+#: src/workflows/run-panel.tsx
+msgid "Waits for something to happen"
+msgstr "Attend qu’il se passe quelque chose"
 
 #: src/workflows/today-lanes.tsx
 msgid "waits on someone"
@@ -22116,6 +22230,7 @@ msgid "What it may do"
 msgstr "Ce qu’il peut faire"
 
 #: src/workflows/run-page.tsx
+#: src/workflows/run-panel.tsx
 msgid "What it returned"
 msgstr "Ce qu’elle a renvoyé"
 
@@ -22911,6 +23026,11 @@ msgstr "Exécution de workflow"
 msgid "Workflow run details"
 msgstr "Détails des exécutions de workflow"
 
+#: src/routes/_shell.workflows.runs.tsx
+msgctxt "a page's title"
+msgid "Workflow runs"
+msgstr "Exécutions des workflows"
+
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
 msgid "Workflow start"
@@ -22924,7 +23044,6 @@ msgstr "Lancement de workflow"
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
-#: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx
@@ -23039,6 +23158,10 @@ msgstr "Rédiger le rapport hebdomadaire"
 #: src/workflows/workflow-settings.tsx
 msgid "Writes a model may steer:"
 msgstr "Écritures qu’un modèle peut orienter :"
+
+#: src/workflows/run-panel.tsx
+msgid "Writes with AI"
+msgstr "Rédige avec l’IA"
 
 #: src/chat/thread.tsx
 msgid "Writing"

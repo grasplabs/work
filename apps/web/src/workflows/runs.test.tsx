@@ -48,6 +48,7 @@ const shown = async (
         empty="Nothing has run yet."
         more={false}
         names={{ people: new Map(), me: "user-ada" }}
+        opened={undefined}
         {...log}
       />
     ),

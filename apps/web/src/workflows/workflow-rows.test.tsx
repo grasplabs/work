@@ -83,7 +83,14 @@ const shown = async ({
   const index = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <WorkflowRows admin={admin} builds rows={list} />,
+    component: () => (
+      <WorkflowRows
+        admin={admin}
+        aside={<a href="/workflows/runs">Every run</a>}
+        builds
+        rows={list}
+      />
+    ),
   });
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -131,6 +138,11 @@ const sectionOf = (title: string): HTMLElement | null =>
         `[id="${section.getAttribute("aria-labelledby") ?? ""}"]`
       )?.textContent === title
   ) ?? null;
+
+/** Whether the section headed `title` holds the way to every run. */
+const asideIn = (title: string): boolean =>
+  (sectionOf(title)?.querySelector('a[href="/workflows/runs"]') ?? null) !==
+  null;
 
 describe("the Workflows page", () => {
   afterEach(() => {
@@ -228,6 +240,28 @@ describe("the Workflows page", () => {
     expect(sectionOf("Live")).not.toBeNull();
     expect(sectionOf("Needs your attention")).toBeNull();
     expect(sectionOf("Paused & drafts")).toBeNull();
+  });
+
+  it("keeps the way to every run on the line of whichever heading shows first, and over an empty page", async () => {
+    await shown();
+    const first = asideIn("Needs your attention");
+    act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+        .find((tab) => tab.textContent === "Paused")
+        ?.click();
+    });
+    const filtered = asideIn("Paused & drafts");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown({ list: [] });
+
+    expect({
+      first,
+      filtered,
+      ways: document.querySelectorAll('a[href="/workflows/runs"]').length,
+    }).toStrictEqual({ first: true, filtered: true, ways: 1 });
   });
 
   it("shows no filters where every workflow stands in one phase", async () => {

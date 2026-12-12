@@ -39,6 +39,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ScopeTabs } from "../brain/scope-tabs.tsx";
 import type { ScopeTab } from "../brain/scope-tabs.tsx";
@@ -55,7 +56,8 @@ import { whenOf } from "./when-words.ts";
 // The Workflows page, composed from Damsko's own parts: the workflows in
 // three Sections (needs you, live, paused and drafts), each a plain heading
 // over a Card of Items that open their workflow, under the pills that keep
-// one phase, each with its phase's dot of standing. A row's mark is its
+// one phase, each with its phase's dot of standing. The page's aside (every
+// run) stands at the end of the first heading shown, over its card's end. A row's mark is its
 // trigger's icon in the Item's square; what it asks of the reader is a
 // status Badge at its end, inside the link and never a control of its own.
 // Every run is a page of its own (Workflows › Runs), the page header's
@@ -363,18 +365,21 @@ const PhaseSection = ({
   label,
   rows,
   admin,
+  actions,
 }: {
   phase: Phase;
   label: string;
   rows: readonly OverviewRow[];
   admin: boolean;
+  /** At the end of its heading's line, over the card's end. */
+  actions?: ReactNode;
 }) => {
   const id = useId();
   // Paused and drafts: the card's edge alone, no lift.
   const quiet = phase === "building";
   return (
     <Section aria-labelledby={id}>
-      <SectionHeader id={id} title={label} variant="group" />
+      <SectionHeader actions={actions} id={id} title={label} variant="group" />
       <Card padding="none" variant={quiet ? "outline" : "default"}>
         <ItemGroup separated>
           {rows.map((row) => (
@@ -394,6 +399,8 @@ const page = stylex.create({
   },
   // The filters sit close over what they filter.
   filters: { marginBlockEnd: space["4"] },
+  // With no heading to stand on, the page's aside at the end of its own line.
+  aside: { display: "flex", justifyContent: "flex-end" },
 });
 
 /**
@@ -404,7 +411,13 @@ export const WorkflowRows = ({
   rows,
   builds,
   admin,
+  aside,
 }: {
+  /**
+   * The page's one quiet way elsewhere (every run): at the end of the first heading's line, over
+   * its card's end, whichever phase is shown; on a line of its own over the empty state.
+   */
+  aside: ReactNode;
   /** Whether the reader may make a workflow; else they are told who does. */
   builds: boolean;
   /** Whether the reader is an admin, who allows a trigger. */
@@ -417,26 +430,29 @@ export const WorkflowRows = ({
 
   if (rows.length === 0) {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia icon={WorkflowIcon} />
-          <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
-          <EmptyDescription>
-            {builds
-              ? t`Workflows are made in chat: describe what should run on its own, and Grasp builds it.`
-              : t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
-          </EmptyDescription>
-        </EmptyHeader>
-        {builds ? (
-          <EmptyContent>
-            <Button asChild variant="outline">
-              <Link search={{}} to="/">
-                {t`Open Chat`}
-              </Link>
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
+      <>
+        <div {...stylex.props(page.aside)}>{aside}</div>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia icon={WorkflowIcon} />
+            <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
+            <EmptyDescription>
+              {builds
+                ? t`Workflows are made in chat: describe what should run on its own, and Grasp builds it.`
+                : t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
+            </EmptyDescription>
+          </EmptyHeader>
+          {builds ? (
+            <EmptyContent>
+              <Button asChild variant="outline">
+                <Link search={{}} to="/">
+                  {t`Open Chat`}
+                </Link>
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      </>
     );
   }
 
@@ -469,8 +485,9 @@ export const WorkflowRows = ({
     <div {...stylex.props(page.sections)}>
       {groups
         .filter((group) => kept === "all" || group.phase === kept)
-        .map((group) => (
+        .map((group, at) => (
           <PhaseSection
+            actions={at === 0 ? aside : undefined}
             admin={admin}
             key={group.phase}
             label={group.label}

@@ -1,3 +1,4 @@
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { RunFilterStatus } from "@grasp-os/shared/run-filter";
 import { runActivityDefaultDays } from "@grasp-os/shared/workflows";
 import type {
@@ -39,17 +40,21 @@ import {
   readActivity,
   readWorkflowNames,
 } from "../workflows/reads.ts";
+import { RunPanel } from "../workflows/run-panel.tsx";
+import type { OpenedRun } from "../workflows/run-panel.tsx";
 import { RunsList, RunsListLoading } from "../workflows/runs.tsx";
 import { TodayLanes } from "../workflows/today-lanes.tsx";
 import type { LaneProcesses } from "../workflows/today-lanes.tsx";
 
-// Workflows › Runs: the runs of every workflow the person has a role in.
-// Under the title one quiet line of what core counted over the last days;
-// then today's runs in time, where any ran; then every run, one calm row
-// each (workflows/runs.tsx), under the pills the Workflows page filters
+// Workflow runs: the runs of every workflow the person has a role in, its
+// title alone in the bar's place (no crumbs: the sidebar names where it
+// is). Under the title one quiet line of what core counted over the last
+// days; then today's runs in time, where any ran; then every run, one calm
+// row each (workflows/runs.tsx), under the pills the Workflows page filters
 // with: their status (in the address, so a link can open the runs it
 // means, and core reads them for it), and a workflow to show the runs of,
-// which narrows those core listed.
+// which narrows those core listed. A row opens its run over the list
+// (workflows/run-panel.tsx), named in the address too.
 
 const styles = stylex.create({
   log: { display: "grid", gap: space["3"] },
@@ -178,7 +183,7 @@ const RunsLogRead = ({
   const core = useCore();
   const { t, i18n } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { status } = Route.useSearch();
+  const { status, run: openRun, of } = Route.useSearch();
   const navigate = useNavigate({ from: "/workflows/runs" });
   const headingId = useId();
   const [workflow, setWorkflow] = useState<string>();
@@ -231,6 +236,34 @@ const RunsLogRead = ({
       label: t({ message: "Done", context: "a filter of runs" }),
     },
   ];
+  const shown =
+    read?.runs.state === "ready"
+      ? read.runs.data.runs.filter(
+          (run) => workflow === undefined || run.workflowId === workflow
+        )
+      : [];
+  const opened: OpenedRun | undefined =
+    openRun === undefined || of === undefined
+      ? undefined
+      : { run: openRun, workflow: of };
+  const at = shown.findIndex(({ id }) => id === opened?.run);
+  /** The run at `place` in the list, as the address names it. */
+  const placed = (place: number): OpenedRun | undefined => {
+    const neighbour = at === -1 ? undefined : shown[place];
+    return neighbour === undefined
+      ? undefined
+      : { run: neighbour.id, workflow: neighbour.workflowId };
+  };
+  const show = (next?: OpenedRun) => {
+    void navigate({
+      search: (before) => ({
+        ...before,
+        run: next?.run,
+        of: next?.workflow,
+      }),
+      replace: true,
+    });
+  };
   // Read for another filter than the one now chosen: the filter stays, and
   // the list is loading rather than showing runs the filter doesn't say.
   const current = read !== undefined && read.key === key;
@@ -272,7 +305,11 @@ const RunsLogRead = ({
         label={t`Status`}
         onChange={(chosen) => {
           void navigate({
-            search: { status: isRunFilterStatus(chosen) ? chosen : undefined },
+            // The run open beside the list stays open.
+            search: (before) => ({
+              ...before,
+              status: isRunFilterStatus(chosen) ? chosen : undefined,
+            }),
           });
         }}
         style={styles.pills}
@@ -287,13 +324,8 @@ const RunsLogRead = ({
             }
             more={read.runs.data.more}
             names={{ people: named.people, me: identity.userId }}
-            runs={
-              workflow === undefined
-                ? read.runs.data.runs
-                : read.runs.data.runs.filter(
-                    (run) => run.workflowId === workflow
-                  )
-            }
+            opened={opened}
+            runs={shown}
             workflows={named.workflows}
           />
         ) : null}
@@ -301,24 +333,41 @@ const RunsLogRead = ({
           <NotLoadedState page={read.runs} />
         ) : null}
       </ScopeTabs>
+      {opened === undefined ? null : (
+        <RunPanel
+          admin={isAdmin(identity.role)}
+          names={{ people: named.people, me: identity.userId }}
+          next={placed(at + 1)}
+          onClose={() => {
+            show();
+          }}
+          onOpen={show}
+          opened={opened}
+          previous={placed(at - 1)}
+          workflows={named.workflows}
+        />
+      )}
     </section>
   );
 };
 
-const WorkflowRuns = () => {
+/** The page's title, its bar's and its tab's. */
+const useTitle = (): string => {
   const { t } = useLingui();
+  return t({ message: "Workflow runs", context: "a page's title" });
+};
+
+const WorkflowRuns = () => {
   const page = Route.useLoaderData();
   const activity = useSettled(page.activity);
   const summary =
     activity?.state === "ready" && activity.data !== null ? (
       <RunsSummary activity={activity.data} />
     ) : undefined;
-  const title = t`Runs`;
+  const title = useTitle();
   return (
     <>
-      <SiteHeader
-        crumbs={[{ label: t`Workflows`, to: "/workflows" }, { label: title }]}
-      />
+      <SiteHeader crumbs={[{ label: title }]} />
       <AppShellPage>
         <PageHeader description={summary} title={title} />
         {page.today.state === "ready" ? (
@@ -341,13 +390,10 @@ const WorkflowRuns = () => {
  * parts waiting as lines under them.
  */
 const RunsPending = () => {
-  const { t } = useLingui();
-  const title = t`Runs`;
+  const title = useTitle();
   return (
     <>
-      <SiteHeader
-        crumbs={[{ label: t`Workflows`, to: "/workflows" }, { label: title }]}
-      />
+      <SiteHeader crumbs={[{ label: title }]} />
       <AppShellPage>
         <PageHeader title={title} />
         <LoadingLines lines={6} />
@@ -358,6 +404,11 @@ const RunsPending = () => {
 
 export const Route = createFileRoute("/_shell/workflows/runs")({
   validateSearch: runsSearchOf,
+  // Not read again while it stays: a run opened or closed beside the list,
+  // or a status chosen, which reads the list alone (RunsLogRead). As it is
+  // entered, and on an `invalidate` (Try again, an answer given), the
+  // router's own rules: it is read again.
+  shouldReload: ({ cause }) => (cause === "stay" ? false : undefined),
   pendingComponent: RunsPending,
   // Nothing of the address: a status changed on the page reads the list on
   // its own (RunsLogRead), never today's lanes again. A refresh runs the
