@@ -5,6 +5,12 @@ import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
+import {
+  countedStep,
+  keyMarkerOf,
+  waitKeyOf,
+  waitStep,
+} from "../src/workflows/host.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
 import { admittedFreely } from "./runs.ts";
@@ -61,6 +67,30 @@ const retrySteps = (tries: Tries, part: "decide" | "run"): number =>
       key.includes(`:retry:`) &&
       key.endsWith(`:${part}`)
   ).length;
+
+// The engine permits repeated names. Exercise the quota boundary directly
+// because sealed workflows reject a repeated name before admission.
+describe("workflow step quotas", () => {
+  it("resumes the second occurrence of a step at its own quota position", async () => {
+    const step = countedStep(retryingEngine().step, 2);
+    const attempts: unknown[] = [];
+    const record = async (context?: unknown) => {
+      attempts.push(context);
+      return await Promise.resolve(null);
+    };
+    await step.do("fetch", {}, record);
+    const second = step.roundsOf("fetch", {}, record);
+    const busy = waitStep(await waitKeyOf("fetch"), "busy", 1);
+    await second();
+    await step.sleep(busy, 1000);
+    await second(`${busy}:run`);
+    expect(attempts).toMatchObject([
+      { stepOrdinal: 1 },
+      { stepOrdinal: 2 },
+      { stepOrdinal: 2 },
+    ]);
+  });
+});
 
 // The ways a catch, a raise, a retry or a sleep can fail a sealed run's
 // security, each refused or held by the host: code going on past a
@@ -376,6 +406,73 @@ try {
         "A call sends its operation and JSON arguments within a step's size and the depth its build allows."
       ),
     });
+  });
+
+  it("keeps a retry's quota position through repeated busy holds", async () => {
+    const engine = retryingEngine();
+    const ordinals: (number | undefined)[] = [];
+    const ran = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(`
+let rounds = 0;
+return ${taskStep("fetch", '(() => { rounds += 1; if (rounds < 2) throw new Error("not yet"); return { output: rounds }; })()', retryWhen(true))};`),
+      {
+        engine,
+        on: { ...serving, TEST_QUOTA_LIMITS: { workflowSteps: 4 } },
+        admitAttempt:
+          () =>
+          async ({ ordinal }) => {
+            ordinals.push(ordinal);
+            if (ordinals.length === 2 || ordinals.length === 3) {
+              throw workflowErrors.create("workflow.queued", {
+                retryAfterSeconds: 1,
+                maxWaitMs: 60_000,
+              });
+            }
+            return await admittedFreely();
+          },
+      }
+    );
+    // The catch's decision and backoff take positions two and three.
+    expect({ ran, ordinals }).toStrictEqual({
+      ran: { ended: { output: 2 }, tampered: [] },
+      ordinals: [1, 4, 4, 4],
+    });
+  });
+
+  it("keeps the original quota position when replaying provider and connector holds", async () => {
+    for (const marker of [
+      keyMarkerOf(1_700_000_000_000, { provider: "test", trouble: "refused" }),
+      { "$grasp:throttled": 1000 },
+    ]) {
+      const journal = new Map<string, Journaled>([
+        ["fetch:task", { ok: true, value: marker }],
+      ]);
+      const ordinals: (number | undefined)[] = [];
+      // oxlint-disable-next-line no-await-in-loop -- one journal per run
+      const runId = await waitingRun(sealed);
+      // oxlint-disable-next-line no-await-in-loop -- one journal per run
+      const ran = await ranAs(
+        runId,
+        moduleOf(
+          `return ${taskStep("fetch", "{ output: 1 }", retryWhen(false))};`
+        ),
+        {
+          engine: journalingEngine(journal, []),
+          on: { ...serving, TEST_QUOTA_LIMITS: { workflowSteps: 1 } },
+          admitAttempt:
+            () =>
+            async ({ ordinal }) => {
+              ordinals.push(ordinal);
+              return await admittedFreely();
+            },
+        }
+      );
+      expect({ ran, ordinals }).toStrictEqual({
+        ran: { ended: { output: 1 }, tampered: [] },
+        ordinals: [1],
+      });
+    }
   });
 
   it("runs a step again under its catch's retry policy, held to its rounds and its attempts' duration", async () => {

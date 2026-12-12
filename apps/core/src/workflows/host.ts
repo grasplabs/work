@@ -805,13 +805,6 @@ const uncountedWaitStep =
   /^\$grasp:wait:[0-9a-f]{16}:(?:busy:\d+(?::|$)|key:\d+(?::|$)|throttled:\d+(?::|$)|again:[1-9]\d*$|woken:\d+$)/u;
 
 /**
- * A wait's step that runs the step it holds again (`#waitBefore`), of any
- * kind: its key names that step (`waitKeyOf`).
- */
-const waitRunStep =
-  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?:busy|key|throttled):\d+:run$/u;
-
-/**
  * A short, stable key for the step `name` a wait holds, as the wait's own
  * step names take it: a step's name can be as long as a step name may be.
  */
@@ -991,7 +984,7 @@ const attemptTimedOut = (): Error => {
  * step is held to them again as it is admitted (quotas.ts,
  * `admitAttempt`).
  */
-export const stepLimitOf = (env: Env): number => quotaLimits(env).workflowSteps;
+const stepLimitOf = (env: Env): number => quotaLimits(env).workflowSteps;
 
 /**
  * The model calls a run may make, as the quota limits have them
@@ -1012,40 +1005,15 @@ export const modelCallLimitOf = (env: Env): number =>
  * (`uncountedWaitStep`),
  * and a step run again after one has no place of its own: it is the step
  * that already took its place, which its attempts are told
- * (`placeOfRunAgain`), so the policy's steps hold every round of it. A
+ * (`roundsOf`), so the policy's steps hold every round of it. A
  * catch's retry of a step (`#retried`) is the run's own, as its workflow
  * chose it: three steps a round (its decision, its sleep and the step's
  * run again), each a place of its own. Counted over every replay, so each
  * step keeps its place.
  */
-export const countedStep = (step: RunStep, stepLimit: number): RunStep => {
+export const countedStep = (step: RunStep, stepLimit: number) => {
   let own = 0;
   let params = false;
-  /** Each of the run's own steps' place, by name, over every replay. */
-  const places = new Map<string, number>();
-  /** Each own step's wait key (`waitKeyOf`), worked out once. */
-  const keys = new Map<string, string>();
-  /**
-   * The place of the step a wait's run again (`waitRunStep`) runs, which
-   * takes none of its own: the step's own, as its first attempt had it,
-   * so every round's attempt is admitted against the policy's steps as
-   * it is then, whatever limit this activation counts by.
-   */
-  const placeOfRunAgain = async (name: string): Promise<number | undefined> => {
-    const key = waitRunStep.exec(name)?.groups?.key;
-    if (key === undefined) {
-      return undefined;
-    }
-    for (const [ownName, place] of places) {
-      // oxlint-disable-next-line no-await-in-loop -- each key once, cached
-      const ownKey = keys.get(ownName) ?? (await waitKeyOf(ownName));
-      keys.set(ownName, ownKey);
-      if (ownKey === key) {
-        return place;
-      }
-    }
-    return undefined;
-  };
   /** The step's place among the run's own steps; none for core's own. */
   const take = (name: string): number | undefined => {
     const core =
@@ -1060,30 +1028,29 @@ export const countedStep = (step: RunStep, stepLimit: number): RunStep => {
     if (own > stepLimit) {
       throw workflowErrors.create("workflow.too_many_steps");
     }
-    if (!places.has(name)) {
-      places.set(name, own);
-    }
     return own;
   };
-  return {
-    do: async (name, config, fn) => {
-      const ordinal = take(name) ?? (await placeOfRunAgain(name));
-      if (ordinal === undefined) {
-        return await step.do(name, config, fn);
-      }
-      // Each attempt is told its step's place, for its admission against
-      // the limits as they are then (quotas.ts, `admitAttempt`).
-      return await step.do(
+  // One place per occurrence, even on replay when the first callback
+  // is skipped. A hold resumes this occurrence under a new journal name.
+  const roundsOf = (...[base, config, fn]: Parameters<RunStep["do"]>) => {
+    const ordinal = take(base);
+    return async (name = base) =>
+      await step.do(
         name,
         config,
         async (context) =>
           await fn(
-            typeof context === "object" && context !== null
+            ordinal !== undefined &&
+              typeof context === "object" &&
+              context !== null
               ? { ...context, stepOrdinal: ordinal }
               : context
           )
       );
-    },
+  };
+  return {
+    roundsOf,
+    do: async (...args) => await roundsOf(...args)(),
     sleep: async (name, duration) => {
       take(name);
       await step.sleep(name, duration);
@@ -1101,7 +1068,7 @@ export const countedStep = (step: RunStep, stepLimit: number): RunStep => {
       return await step.waitForMatch(name, options);
     },
     ...(step.busy === undefined ? {} : { busy: step.busy }),
-  };
+  } satisfies RunStep & { roundsOf: typeof roundsOf };
 };
 
 /**
@@ -1573,7 +1540,7 @@ interface Refusal {
  */
 export class RunHost extends RpcTarget {
   readonly #env: Env;
-  readonly #step: RunStep;
+  readonly #step: ReturnType<typeof countedStep>;
   readonly #run: HostedRun;
   /** What the run, as its kind, may do (`RunKind`). */
   readonly #kind: RunKind;
@@ -1619,7 +1586,7 @@ export class RunHost extends RpcTarget {
   ) {
     super();
     this.#env = env;
-    this.#step = step;
+    this.#step = countedStep(step, stepLimitOf(env));
     this.#hooks = hooks;
     this.#kind = kind({
       requireUntampered: () => {
@@ -2011,7 +1978,8 @@ export class RunHost extends RpcTarget {
       const rounds = async (base: string): Promise<unknown> => {
         load = loadWaitStart;
         failed = undefined;
-        let value = await this.#step.do(base, config, attemptStep);
+        const run = this.#step.roundsOf(base, config, attemptStep);
+        let value = await run();
         let round = 0;
         for (
           let marker = markerOf(value);
@@ -2037,9 +2005,10 @@ export class RunHost extends RpcTarget {
             failed = queueTimedOut(step, marker.maxWaitMs);
             throw toStepError(failed);
           }
+          let prefix: string;
           if (marker.kind === "key") {
             // oxlint-disable-next-line no-await-in-loop -- one round at a time
-            const prefix = waitStep(await waitKeyOf(base), "key", round);
+            prefix = waitStep(await waitKeyOf(base), "key", round);
             // oxlint-disable-next-line no-await-in-loop -- one round at a time
             const ended = await keyRound(
               this.#step,
@@ -2068,18 +2037,16 @@ export class RunHost extends RpcTarget {
               );
               throw toStepError(waitedOut);
             }
+          } else {
             // oxlint-disable-next-line no-await-in-loop -- one round at a time
-            value = await this.#step.do(`${prefix}:run`, config, attemptStep);
-            continue;
+            prefix = await this.#waitBefore(step, base, marker, {
+              round,
+              sleepMs:
+                marker.kind === "throttled" ? marker.sleepMs : load.sleepMs,
+            });
           }
           // oxlint-disable-next-line no-await-in-loop -- one round at a time
-          const prefix = await this.#waitBefore(step, base, marker, {
-            round,
-            sleepMs:
-              marker.kind === "throttled" ? marker.sleepMs : load.sleepMs,
-          });
-          // oxlint-disable-next-line no-await-in-loop -- one round at a time
-          value = await this.#step.do(`${prefix}:run`, config, attemptStep);
+          value = await run(`${prefix}:run`);
         }
         if (keyWait.since !== undefined) {
           await this.#keyWaitEnded(step, keyWait);

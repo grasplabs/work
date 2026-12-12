@@ -69,13 +69,11 @@ import {
 } from "./engine.ts";
 import type { PinnedResourceRun } from "./engine.ts";
 import {
-  countedStep,
   forIsolate,
   fromIsolate,
   modelCallLimitOf,
   RunHost,
   settle,
-  stepLimitOf,
   unadmitted,
 } from "./host.ts";
 import type { RunStep } from "./host.ts";
@@ -1099,13 +1097,12 @@ export const sealedActivation = async (
   if (sentCalls === undefined || modelCalls === undefined) {
     throw new Error(`Run ${runId} has no object to keep its calls with`);
   }
-  const step = countedStep(engineStep, stepLimitOf(env));
   const calls: AttemptCall[] = [];
   let tampered: StepError | undefined;
   let kind: SealedRunKind | undefined;
   const host = new RunHost(
     env,
-    step,
+    engineStep,
     (controls) => {
       kind = sealedRun(env, run, { sentCalls, modelCalls })(controls);
       return kind;

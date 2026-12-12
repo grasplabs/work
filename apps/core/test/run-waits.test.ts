@@ -133,9 +133,15 @@ describe("the waits a page is shown of a run on the run host", () => {
 
   it("shows a catch's retry backing off, and its round's run again, as retries of the task whose step has the key", async () => {
     const journal = ["linger:task", "fetch:task", "nap:task@3"];
-    const keyed = await tasksByKey(journal, sealedContext.tasks);
-    const fetch = waitStep(await waitKeyOf("fetch:task"), "retry", 2);
-    const nap = waitStep(await waitKeyOf("nap:task@3"), "retry", 1);
+    const fetchKey = await waitKeyOf("fetch:task");
+    const napKey = await waitKeyOf("nap:task@3");
+    const keyed = await tasksByKey(
+      journal,
+      sealedContext.tasks,
+      new Set([fetchKey, napKey])
+    );
+    const fetch = waitStep(fetchKey, "retry", 2);
+    const nap = waitStep(napKey, "retry", 1);
     const unknown = waitStep("f".repeat(16), "retry", 2);
     expect(
       shownWaits(
@@ -183,6 +189,7 @@ describe("the waits a page is shown of a run on the run host", () => {
   it("shows a decision's wait, and its wait again, by the ID its event names, as the key the release sealed", async () => {
     const decision = crypto.randomUUID();
     const answer = "approve:task#answer";
+    const answerKey = await waitKeyOf(answer);
     const keyed = await tasksByKey(
       [
         "approve:enter",
@@ -191,9 +198,10 @@ describe("the waits a page is shown of a run on the run host", () => {
         "approve:task#asked",
         answer,
       ],
-      sealedContext.tasks
+      sealedContext.tasks,
+      new Set([answerKey])
     );
-    const again = `$grasp:wait:${await waitKeyOf(answer)}:again:1`;
+    const again = `$grasp:wait:${answerKey}:again:1`;
     const event = decisionEventType(decision);
     const shown = {
       id: decision,
@@ -261,8 +269,12 @@ describe("the waits a page is shown of a run on the run host", () => {
     const fetch = await waitKeyOf("fetch:task");
     // Its catch's retry's run again, whose own holds go by its own key.
     const again = `${waitStep(fetch, "retry", 2)}:run`;
-    const keyed = await tasksByKey(["fetch:task", again], sealedContext.tasks);
     const retried = await waitKeyOf(again);
+    const keyed = await tasksByKey(
+      ["fetch:task", again],
+      sealedContext.tasks,
+      new Set([retried])
+    );
     expect(
       shownWaits(
         [
@@ -284,8 +296,12 @@ describe("the waits a page is shown of a run on the run host", () => {
   });
 
   it("shows a busy step's hold as the run's when no step has its key", async () => {
-    const keyed = await tasksByKey(["fetch:task"], sealedContext.tasks);
     const unknown = "f".repeat(16);
+    const keyed = await tasksByKey(
+      ["fetch:task"],
+      sealedContext.tasks,
+      new Set([unknown])
+    );
     expect(
       shownWaits([pendingOf(43, waitStep(unknown, "busy", 1))], {
         ...sealedContext,
@@ -300,7 +316,11 @@ describe("the waits a page is shown of a run on the run host", () => {
 
   it("shows a step sleeping out the time its call's outside system asked for as a hold for that quota, and its run again", async () => {
     const fetch = await waitKeyOf("fetch:task");
-    const keyed = await tasksByKey(["fetch:task"], sealedContext.tasks);
+    const keyed = await tasksByKey(
+      ["fetch:task"],
+      sealedContext.tasks,
+      new Set([fetch])
+    );
     expect(
       shownWaits(
         [

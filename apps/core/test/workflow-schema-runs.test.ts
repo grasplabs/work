@@ -3,7 +3,6 @@ import { workflowErrors } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { countedStep } from "../src/workflows/host.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { answeringProvider, connectModels } from "./model-provider.ts";
@@ -23,6 +22,7 @@ import {
   retryingEngine,
   reviewRun,
   sealedWorkflow,
+  serving,
   waitingRun,
 } from "./sealed-run-harness.ts";
 import type {
@@ -662,7 +662,8 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
     const ran = await ranAs(await waitingRun(sealed), source, {
       // A ceiling of 3 steps in place of the platform's: three items'
       // mail fit, the fourth item's doesn't.
-      engine: { ...engine, step: countedStep(engine.step, 3) },
+      engine,
+      on: { ...serving, TEST_QUOTA_LIMITS: { workflowSteps: 3 } },
       sealed: (run) =>
         withTable({ ...run, input: { rows: ["a", "b", "c", "d"] } }),
     });
