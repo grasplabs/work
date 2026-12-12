@@ -251,10 +251,10 @@ export class WorkflowBuildApi extends RunApi {
   }
 
   /**
-   * Writes the draft's whole `workflow.json`, `source`, over
+   * Writes the draft's whole definition, `source`, over
    * `over.revision`, checked against the profile, as this turn's
    * checkpoint: the draft as saved, with what it found. Mirrors the App's
-   * `build.write`, with the one file a workflow has as its text.
+   * `build.write`, with the workflow's definition as its text.
    */
   async write(
     workflow: unknown,
@@ -639,11 +639,14 @@ export const workflowBuildApi: AgentApi = {
       name: "editWorkflow",
       callers: ["model", "code"],
       description:
-        "Saves a workflow's draft (its whole workflow.json, `source`) over the revision you read (`tools.workflowBuildDraft`), and returns the draft as saved, with its problems. Refused with `draft.conflict` if anyone saved since: read the draft again, redo your change on what it has now, and write over its revision. The person publishes it in Grasp.",
+        "Saves a workflow's draft (the workflow's whole definition, `source`) over the revision you read (`tools.workflowBuildDraft`), and returns the draft as saved, with its problems. Refused with `draft.conflict` if anyone saved since: read the draft again, redo your change on what it has now, and write over its revision. The person publishes it in Grasp.",
       parameters: obj({
         workflow: workflowParameter,
         revision: revisionParameter,
-        source: str({ minLength: 1, description: "The whole workflow.json." }),
+        source: str({
+          minLength: 1,
+          description: "The workflow's whole definition.",
+        }),
       }),
       returns: draftAnswer,
       run: async ({ env, scope }, { workflow, revision, source }) =>

@@ -29,6 +29,9 @@ import {
 import {
   workflowKind,
   createWorkflowResource,
+  getWorkflowResource,
+  listWorkflowResources,
+  starterDefinition,
   workflowVersions,
 } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -101,7 +104,7 @@ const builtByEarlierGenerator = async (id: string): Promise<void> => {
     ).bind(manifest, await sha256Hex(manifest), id),
     env.DB.prepare(
       // As migration 0310 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, definition_version, definition, definition_json_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
     ),
   ]);
 };
@@ -180,6 +183,7 @@ describe("a workflow's draft", () => {
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     // Never written: checked as the starter definition its editor shows.
     const unwritten = await check(env, workflowKind, ada, workflow.id);
+    const { source: shown } = await workflowDraft(env, ada, workflow.id);
     const startOnly = await saved(
       ada,
       workflow.id,
@@ -193,6 +197,7 @@ describe("a workflow's draft", () => {
 
     expect({
       unwritten: unwritten.problems,
+      shown,
       saved: startOnly.problems,
       checked: { passed: checked.passed, problems: checked.problems },
       refused,
@@ -206,6 +211,7 @@ describe("a workflow's draft", () => {
           message: "The workflow has no steps after its start.",
         },
       ],
+      shown: starterDefinition,
       // A draft may have no steps while it is written.
       saved: [],
       checked: {
@@ -273,8 +279,8 @@ describe("a workflow's draft", () => {
     }).toStrictEqual({
       stale: "draft.conflict",
       kept: [
-        { number: 2, touched: ["workflow.json"], personId: ada.userId },
-        { number: 1, touched: ["workflow.json"], personId: ada.userId },
+        { number: 2, touched: ["definition"], personId: ada.userId },
+        { number: 1, touched: ["definition"], personId: ada.userId },
       ],
       restored: { number: 3, restoredFrom: 1 },
       now: { revision: 3, source: first },
@@ -303,6 +309,32 @@ describe("a workflow's draft", () => {
 });
 
 describe("publishing a workflow", { timeout: 60_000 }, () => {
+  it("reads the label of the version live as the workflow's, as an App's, none before one is", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    await saved(ada, workflow.id, greetingOf(undefined, "v1"));
+    const one = await published(ada, workflow.id);
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const two = await published(ada, workflow.id);
+    const all = await listWorkflowResources(env, ada);
+    const listed = all.find(({ id }) => id === workflow.id);
+    const read = await getWorkflowResource(env, ada, workflow.id);
+
+    expect({
+      before: workflow.liveLabel,
+      labels: [one.label, two.label].map((label) =>
+        /^\d{2}\.\d{2}\.\d+$/u.test(label ?? "")
+      ),
+      read: read.liveLabel,
+      listed: listed?.liveLabel,
+    }).toStrictEqual({
+      before: null,
+      labels: [true, true],
+      read: two.label,
+      listed: two.label,
+    });
+  });
+
   it("has its triggers start the version it makes live, a disabled one too, leaves a running run where it was, and labels the version", async () => {
     const admin = await person("admin");
     const workflow = await publishedWorkflow(
@@ -399,7 +431,11 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
 
     expect({
       live: live.version,
-      draft: { base: draft.base, changed: draft.changed },
+      draft: {
+        base: draft.base,
+        changed: draft.changed,
+        definition: draft.definitionChanged,
+      },
       source,
       newest: { base: newest?.base, touched: newest?.touched },
       carried: events.filter(
@@ -410,9 +446,9 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
       ).length,
     }).toStrictEqual({
       live: 2,
-      draft: { base: 2, changed: ["workflow.json"] },
+      draft: { base: 2, changed: [], definition: true },
       source: greetingOf(undefined, "Mine"),
-      newest: { base: 2, touched: ["workflow.json"] },
+      newest: { base: 2, touched: ["definition"] },
       carried: 1,
     });
   });
@@ -441,13 +477,11 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
       })),
       source,
     }).toStrictEqual({
-      listed: [
-        { version: 1, built: false, refused: "workflow.format_unsupported" },
-      ],
+      listed: [{ version: 1, built: false, refused: "version.outdated" }],
       again: 2,
       after: [
         { version: 2, built: true, refused: undefined },
-        { version: 1, built: false, refused: "workflow.format_unsupported" },
+        { version: 1, built: false, refused: "version.outdated" },
       ],
       // The same definition, sealed again on this release.
       source: first,

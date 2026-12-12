@@ -18,9 +18,10 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { VersionSource } from "./version-source.tsx";
 
 // Any published version's source, in Settings' History, against core's
-// workflowResources as the page reaches them over RPC, faked: the builder
-// reads exactly the version they picked, each source file to download;
-// anyone who doesn't build the workflow is offered nothing.
+// versions and workflowResources as the page reaches them over RPC, faked:
+// the builder reads exactly the version they picked, its definition and
+// each source file to download; anyone who doesn't build the workflow is
+// offered nothing.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -60,19 +61,24 @@ const shown = async (builder: boolean): Promise<unknown[]> => {
       await Promise.resolve();
       asked.push({ source: id, version });
       return {
-        files: {
-          "workflow.json": "{}",
-          "code/workflow.ts": "export default {};",
-        },
+        files: { "code/workflow.ts": "export default {};" },
       };
+    },
+  };
+  const versions = {
+    definition: async (subject: unknown, version: number) => {
+      await Promise.resolve();
+      asked.push({ definition: subject, version });
+      return "{}";
     },
   };
   const core = {
     withSession: async <T,>(
       action: (session: {
         workflowResources: typeof workflowResources;
+        versions: typeof versions;
       }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources }),
+    ): Promise<T> => await action({ workflowResources, versions }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -125,7 +131,7 @@ describe("a version's source", () => {
     document.body.replaceChildren();
   });
 
-  it("names each version as its page does, v2, and lists the source files of exactly the version picked to download", async () => {
+  it("names each version by its label, as its page does, and lists the definition and source files of exactly the version picked to download", async () => {
     const asked = await shown(true);
     const choice = document.querySelector<HTMLElement>(
       '[role="combobox"][aria-label="Version"]'
@@ -141,7 +147,7 @@ describe("a version's source", () => {
     // Each version by its label.
     const options = offered.map((each) => each.textContent.trim());
     await act(async () => {
-      offered.find((each) => each.textContent.trim() === "v1")?.click();
+      offered.find((each) => each.textContent.trim() === "26.11.1")?.click();
       await settled();
     });
     await press("Its source files");
@@ -155,10 +161,13 @@ describe("a version's source", () => {
         .filter((label) => label?.startsWith("Download") === true),
     }).toStrictEqual({
       // The latest, until another is picked.
-      latest: "v2",
-      options: ["v1", "v2"],
-      asked: [{ source: "workflow-1", version: 1 }],
-      downloads: ["Download workflow.json", "Download code/workflow.ts"],
+      latest: "26.11.2",
+      options: ["26.11.1", "26.11.2"],
+      asked: [
+        { definition: { kind: "workflow", id: "workflow-1" }, version: 1 },
+        { source: "workflow-1", version: 1 },
+      ],
+      downloads: ["Download definition.json", "Download code/workflow.ts"],
     });
   });
 

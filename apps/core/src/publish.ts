@@ -10,8 +10,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
-import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import { appDrafted } from "./app-drafted.ts";
@@ -28,7 +26,7 @@ import { changesAnything } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
 import { callObject } from "./durable-objects.ts";
 import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
-import type { Drafted, Publishable } from "./object-drafts.ts";
+import type { Drafted, MadeLive } from "./object-drafts.ts";
 import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
 import { workflowKind } from "./workflow-resources.ts";
@@ -67,7 +65,10 @@ import { workflowKind } from "./workflow-resources.ts";
 //   one builds.
 // - A batch whose answer was lost, tried again (`retriedBatch`): the
 //   statement that records who published holds only while the version is
-//   the one live, so the retry writes nothing twice.
+//   the one live, so the retry writes nothing twice. One whose answer is
+//   lost for good is answered as live when its event is still in the
+//   outbox, or the version is live with the revision it recorded
+//   (object-drafts.ts, `landedLive`), for both kinds.
 
 /** How a kind publishes a draft (`steps`). */
 export interface PublishSteps {
@@ -97,10 +98,13 @@ export interface PublishSteps {
   ) => Promise<number>;
   /**
    * Makes `version` live over `basedOn` (null for none), audited as
-   * `version.published`, with `alongside` in the batch that does and only if it
-   * does, building it first if it never was: its label. A version live
-   * already is answered as it is. `draft.conflict` once another version
-   * went live since `basedOn`.
+   * `version.published`, recording `made` (none for a version no draft
+   * was published to: a blueprint's) in the batch that does and only if
+   * it does (object-drafts.ts, `madeLiveStatement`), building it first if
+   * it never was: its label. A version live already is answered as it
+   * is, and so is one whose batch landed though its answer was lost
+   * (`landedLive`). `draft.conflict` once another version went live since
+   * `basedOn`.
    */
   activate: (
     env: Env,
@@ -109,7 +113,7 @@ export interface PublishSteps {
     activated: {
       version: number;
       basedOn: number | null;
-      alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
+      made: MadeLive | null;
     }
   ) => Promise<string>;
   /**
@@ -167,7 +171,7 @@ type LetIn<D extends Drafted> = (
  * (app-drafted.ts), a workflow's (workflow-editor.ts). To change it
  * (`writes`), an App must not be archived.
  */
-const publishable: Readonly<Record<PublishedKind, LetIn<Publishable>>> = {
+const publishable: Readonly<Record<PublishedKind, LetIn<Drafted>>> = {
   app: appDrafted,
   workflow: async (env, by, input) => await workflowDrafted(env, by, input),
 };
@@ -199,7 +203,7 @@ const publishableDrafted = async (
   kind: SubjectKind,
   input: unknown,
   access: { writes: boolean }
-): Promise<Publishable> =>
+): Promise<Drafted> =>
   await publishable[published(kind)](env, by, input, access);
 
 /** A draft read whole from its object, as publishing takes it. */
@@ -292,7 +296,7 @@ export const outdatedLive = async (
 const publishedAsIs = async (
   env: Env,
   by: Identity,
-  drafted: Publishable,
+  drafted: Drafted,
   revision: number,
   version: number
 ): Promise<LiveVersion> => {
@@ -310,10 +314,7 @@ const publishedAsIs = async (
   const label = await steps.activate(env, by, subject.id, {
     version,
     basedOn: claimed ? null : version,
-    alongside: async (made) =>
-      await Promise.resolve([
-        drafted.madeLive(version, revision + 1, whoOf(by), made),
-      ]),
+    made: { revision: revision + 1, by: whoOf(by) },
   });
   await followLive(env, by, drafted);
   return { subject, version, label };
@@ -371,10 +372,7 @@ export const publish = async (
   const label = await steps.activate(env, by, id, {
     version,
     basedOn,
-    alongside: async (live) =>
-      await Promise.resolve([
-        drafted.madeLive(version, revision, whoOf(by), live),
-      ]),
+    made: { revision, by: whoOf(by) },
   });
   await followLive(env, by, drafted);
   return { subject, version, label };

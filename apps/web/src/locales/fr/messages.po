@@ -19591,7 +19591,6 @@ msgstr "Cette App n'a pas encore de pages. Dites à Grasp dans le chat quand vou
 msgid "This App has nothing to open yet."
 msgstr "Cette App n'a encore rien à ouvrir."
 
-#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "This App has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Cette application doit être republiée après une mise à jour de Grasp. Une personne qui la crée peut le faire."
@@ -19998,6 +19997,10 @@ msgstr "Ce dossier ou ce fichier n’est plus là."
 #: src/error-words.ts
 msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
 msgstr "Ceci contient les mêmes modifications qu’une version désactivée : elle ne peut donc pas être publiée. Demandez à Grasp dans le chat de la modifier."
+
+#: src/error-words.ts
+msgid "This has to be published again after a Grasp update. Someone who builds it can do that."
+msgstr "Ceci doit être republié après une mise à jour de Grasp. Une personne qui le crée peut le faire."
 
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
@@ -20621,10 +20624,6 @@ msgstr "Ce workflow a un problème dans son code et a été arrêté. Demandez �
 #: src/error-words.ts
 msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
 msgstr "Ce workflow contient des erreurs. Demandez à Grasp dans le chat de les corriger, puis publiez."
-
-#: src/error-words.ts
-msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
-msgstr "Ce workflow doit être republié après une mise à jour de Grasp. Une personne qui le crée peut le faire."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
@@ -21414,7 +21413,6 @@ msgstr "Utilise les Apps et workflows partagés avec eux, et discute avec Grasp.
 msgid "UTC"
 msgstr "UTC"
 
-#: src/drafts/draft-history.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "v{version}"

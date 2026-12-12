@@ -1451,7 +1451,7 @@ export const Route = createFileRoute("/")({ component: Desk });
         open: await failure(async () => await builder.api.pages.open(app)),
         hello: await hello(await builder.api.whoami(), app),
       }).toStrictEqual({
-        open: "version.format_unsupported",
+        open: "version.outdated",
         hello: { ok: true, value: "hello" },
       });
     }
@@ -1524,11 +1524,12 @@ export const Route = createFileRoute("/")({ component: Desk });
     expect({
       refused,
       current: currentVersion,
-      status: versions.find((row) => row.version === version)?.status,
+      published: versions.find((row) => row.version === version)
+        ?.publishedManifestHash,
     }).toStrictEqual({
       refused: "page.build_failed",
       current: 1,
-      status: "failed",
+      published: null,
     });
   });
 

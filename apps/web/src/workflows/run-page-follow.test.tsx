@@ -1,7 +1,7 @@
+import { versionErrors } from "@grasp-os/shared/app-releases";
 // @vitest-environment happy-dom
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
-import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowResourceRun,
   WorkflowRunTold,
@@ -562,7 +562,7 @@ describe("a run's page, following its run", () => {
     role = "builder";
     now = ended;
     // As a failed run of a version from before a format change.
-    stepsRefusal = workflowResourceErrors.create("workflow.format_unsupported");
+    stepsRefusal = versionErrors.create("version.outdated");
     await opened(ended);
 
     await openSteps();

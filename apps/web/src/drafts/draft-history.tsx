@@ -116,16 +116,9 @@ const checkpointsShown = 5;
 /** Most files a checkpoint's line names before it counts the rest. */
 const namedFiles = 3;
 
-/**
- * What people call a version once it was live: an App's by its label, a
- * workflow's as everywhere else on its page ("v3"); null while never live.
- */
-const labelOf = ({ label, kind, version }: Version): string | null =>
-  label === null || kind !== "workflow" ? label : i18n._(msg`v${version}`);
-
-/** What a version is called: `labelOf`, or, never live, that it wasn't. */
+/** What a version is called: its label, or, never live, that it wasn't. */
 const VersionName = ({ version }: { version: Version }) =>
-  labelOf(version) ?? <Trans>Not shared yet</Trans>;
+  version.label ?? <Trans>Not shared yet</Trans>;
 
 /**
  * The version `version` was made from, to compare it with: an App's
@@ -764,7 +757,7 @@ const VersionMenu = ({
   onAsk: (action: ReleaseAction) => void;
 }) => {
   const { t } = useLingui();
-  const label = labelOf(version);
+  const { label } = version;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

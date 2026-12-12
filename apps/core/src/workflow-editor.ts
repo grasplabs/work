@@ -15,24 +15,22 @@ import type {
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
 import { draftWatch } from "./durable-objects.ts";
-import { filesOfObject, writeToObject } from "./object-drafts.ts";
-import type { Drafted, Publishable } from "./object-drafts.ts";
+import { stateOfObject, writeToObject } from "./object-drafts.ts";
+import type { Drafted } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
-import { madeLiveOf } from "./workflow-publish.ts";
 import {
   definitionProblems,
   requireWorkflowRole,
-  workflowFile,
-  workflowTextOf,
+  workflowDraftDefinition,
 } from "./workflow-resources.ts";
 import { applyStepEdit } from "./workflow-steps.ts";
 import type { StepEdit } from "./workflow-steps.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
 
 // A workflow's draft as its editor and its builders' agents write it
-// (platform specification 13.10 and 22.7): one file, `workflow.json`,
-// kept in the workflow's own draft object (draft-watch.ts, the store
+// (platform specification 13.10 and 22.7): its definition, the draft's
+// own as an App's is (draft-store.ts), kept in the workflow's own draft object (draft-watch.ts, the store
 // draft-store.ts), whose revisions, conflicts, checkpoints and audit are
 // the store's. Every call is let in here first (`workflowDrafted`), with
 // what is live of the workflow as that check read it. Nothing runs a
@@ -102,16 +100,11 @@ export const liveOf = (workflow: {
 });
 
 /** Workflow `id`'s draft object, with `live` read of it. */
-export const draftedAt = (env: Env, id: string, live: Live): Publishable => {
-  const subject = { kind: "workflow" as const, id };
-  return {
-    subject,
-    live,
-    object: () => draftWatch(env, subject.id),
-    madeLive: (version, revision, by, made) =>
-      madeLiveOf(env, id, version, revision, by, made),
-  };
-};
+export const draftedAt = (env: Env, id: string, live: Live): Drafted => ({
+  subject: { kind: "workflow", id },
+  live,
+  object: () => draftWatch(env, id),
+});
 
 /**
  * The workflow `input` names, whose draft `by` may read and write: one
@@ -123,17 +116,24 @@ export const workflowDrafted = async (
   env: Env,
   by: Acting,
   input: unknown
-): Promise<Publishable> => {
+): Promise<Drafted> => {
   const workflow = await requireWorkflowRole(env, by, input, "builder");
   return draftedAt(env, workflow.id, liveOf(workflow));
 };
 
-/** The draft of `drafted` and its text. */
+/**
+ * The draft of `drafted` and its text: its definition
+ * (`workflowDraftDefinition`).
+ */
 const readText = async (
+  env: Env,
   drafted: Drafted
 ): Promise<{ revision: number; source: string }> => {
-  const { revision, files } = await filesOfObject(drafted);
-  return { revision, source: workflowTextOf(files) };
+  const draft = await stateOfObject(drafted);
+  return {
+    revision: draft.revision,
+    source: await workflowDraftDefinition(env, drafted.subject.id, draft),
+  };
 };
 
 /** What a draft whose check couldn't run is answered with (`shown`). */
@@ -199,7 +199,10 @@ export const draftText = async (
   workflow: Parameters<typeof liveOf>[0] & { id: string },
   revision: number
 ): Promise<string> => {
-  const read = await readText(draftedAt(env, workflow.id, liveOf(workflow)));
+  const read = await readText(
+    env,
+    draftedAt(env, workflow.id, liveOf(workflow))
+  );
   if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
@@ -213,7 +216,7 @@ export const workflowDraft = async (
   input: unknown
 ): Promise<WorkflowDraft> => {
   const drafted = await workflowDrafted(env, by, input);
-  const { revision, source } = await readText(drafted);
+  const { revision, source } = await readText(env, drafted);
   return await shown(env, by, drafted.subject.id, revision, source);
 };
 
@@ -262,7 +265,8 @@ const saveText = async (
   await admit?.();
   const draft = await writeToObject(drafted, by, {
     revision,
-    changes: { [workflowFile]: source },
+    changes: {},
+    definition: source,
     ...(writer === undefined ? {} : { chat: writer }),
   });
   return await shown(env, by, input, draft.revision, source, named.permitted);
@@ -310,7 +314,7 @@ export const editWorkflowStep = async (
     workflowStepEditSchema,
     input
   );
-  const read = await readText(drafted);
+  const read = await readText(env, drafted);
   if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }

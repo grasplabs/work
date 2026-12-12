@@ -161,9 +161,9 @@ describe("a workflow's draft in its own object", () => {
       // Its definition went back as the draft changed it: what is live
       // stays, the draft's own set aside.
       draft: { base: 1, changed: [] },
-      carried: { base: 1, personId: null, setAside: ["workflow.json"] },
+      carried: { base: 1, personId: null, setAside: ["definition"] },
       source: greetingOf(undefined, "v1"),
-      saved: [["system", "workflow.json"]],
+      saved: [["system", "definition"]],
       restored: mine,
     });
   });
@@ -313,7 +313,8 @@ describe("a workflow's draft in its own object", () => {
         {
           over: 0,
           key: crypto.randomUUID(),
-          changes: { "workflow.json": greetingOf(undefined, "Late") },
+          changes: {},
+          definition: greetingOf(undefined, "Late"),
         }
       )
     );
@@ -366,7 +367,7 @@ describe("a workflow's draft in its own object", () => {
         )
         .map(({ detail }) => detail.version),
     }).toStrictEqual({
-      restored: { base: 2, touched: ["workflow.json"] },
+      restored: { base: 2, touched: ["definition"] },
       live: 2,
       again: 3,
       source: first,
@@ -445,7 +446,8 @@ describe("a workflow's draft in its own object", () => {
     const change: DraftChange = {
       over: 0,
       key: crypto.randomUUID(),
-      changes: { "workflow.json": greetingOf(undefined, "Once") },
+      changes: {},
+      definition: greetingOf(undefined, "Once"),
     };
     const made: Writer = {
       ...writer,
@@ -491,7 +493,8 @@ describe("a workflow's draft in its own object", () => {
       outcome(
         writeToObject(before, ada, {
           revision: after.revision,
-          changes: { "workflow.json": greetingOf(undefined, "Late") },
+          changes: {},
+          definition: greetingOf(undefined, "Late"),
         })
       )
     ).resolves.toBe("draft.conflict");
@@ -506,14 +509,16 @@ describe("a workflow's draft in its own object", () => {
     const change: DraftChange = {
       over: 0,
       key: crypto.randomUUID(),
-      changes: { "workflow.json": greetingOf(undefined, "Once") },
+      changes: {},
+      definition: greetingOf(undefined, "Once"),
     };
     await object.write(live, writer, change);
     const again = await object.write(live, writer, change);
     const other = await outcome(
       object.write(live, writer, {
         ...change,
-        changes: { "workflow.json": greetingOf(undefined, "Other") },
+        changes: {},
+        definition: greetingOf(undefined, "Other"),
       })
     );
     const events = await allEvents(subject);
@@ -564,7 +569,7 @@ describe("a workflow's draft in its own object", () => {
         .filter((action) => action.startsWith("draft.")),
     }).toStrictEqual({
       stale: "draft.conflict",
-      discarded: { changes: 0, touched: ["workflow.json"] },
+      discarded: { changes: 0, touched: ["definition"] },
       restored: kept,
       audited: ["draft.saved", "draft.discarded", "draft.restored"],
     });
@@ -583,7 +588,8 @@ describe("a workflow's draft in its own object", () => {
     const drafted = await workflowDrafted(env, ada, workflow.id);
     const first = await writeToObject(drafted, ada, {
       revision: 0,
-      changes: { "workflow.json": greetingOf(undefined, "First") },
+      changes: {},
+      definition: greetingOf(undefined, "First"),
       chat,
     });
     await runInDurableObject(
@@ -596,7 +602,8 @@ describe("a workflow's draft in its own object", () => {
     });
     await writeToObject(drafted, ada, {
       revision: first.revision,
-      changes: { "workflow.json": greetingOf(undefined, "Second") },
+      changes: {},
+      definition: greetingOf(undefined, "Second"),
       chat: { ...chat, callId: "call-2" },
     });
 
@@ -624,7 +631,8 @@ describe("a workflow's draft in its own object", () => {
     const late = await outcome(
       writeToObject(before, ada, {
         revision: 1,
-        changes: { "workflow.json": greetingOf(undefined, "Late") },
+        changes: {},
+        definition: greetingOf(undefined, "Late"),
       })
     );
 
@@ -942,7 +950,8 @@ describe("a workflow's draft in its own object", () => {
         {
           over: 0,
           key: crypto.randomUUID(),
-          changes: { "workflow.json": greetingOf(undefined, "Late") },
+          changes: {},
+          definition: greetingOf(undefined, "Late"),
         }
       )
     );
@@ -1045,6 +1054,134 @@ describe("a workflow's draft in its own object", () => {
       draft: { base: 2, changed: [] },
       emptied: { base: 2, changes: 0 },
       published: 2,
+    });
+  });
+
+  it("answers a publish whose batch landed and whose answer was lost after the outbox drained as made, with its label", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const { revision } = await workflowDraft(env, ada, workflow.id);
+    let lost = false;
+    const lossy: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (target, name): unknown => {
+          if (name !== "batch") {
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function" ? value.bind(target) : value;
+          }
+          return async (statements: D1PreparedStatement[]) => {
+            const result = await target.batch(statements);
+            if (!lost && activates(statements)) {
+              lost = true;
+              // Delivered to the log before the publish asks: its event
+              // no longer in the outbox.
+              await target.prepare("DELETE FROM audit_outbox").run();
+              throw new Error("Network connection lost.");
+            }
+            return result;
+          };
+        },
+      }),
+    };
+
+    const live = await publish(lossy, workflowKind, ada, workflow.id, revision);
+    const row = await env.DB.prepare(
+      "SELECT label FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 2"
+    )
+      .bind(workflow.id)
+      .first<{ label: string }>();
+
+    expect({
+      lost,
+      live: { version: live.version, label: live.label },
+      label: typeof row?.label,
+    }).toStrictEqual({
+      lost: true,
+      live: { version: 2, label: row?.label },
+      label: "string",
+    });
+  });
+
+  it("reads a draft whose checkpoint holds a workflow.json from before as its definition alone, unchanged", async () => {
+    const ada = await person("builder");
+    const first = greetingOf(undefined, "v1");
+    const workflow = await publishedWorkflow(ada, first);
+    // Its object follows the publish: its draft empty over version 1.
+    await workflowDraft(env, ada, workflow.id);
+    // As a release before kept a draft: its definition as a file.
+    await runInDurableObject(draftWatch(env, workflow.id), (_object, state) => {
+      const { sql } = state.storage;
+      const [head] = sql
+        .exec<{ head: number }>("SELECT head FROM draft")
+        .toArray();
+      const content = greetingOf(undefined, "Old");
+      sql.exec(
+        "INSERT OR IGNORE INTO blobs (sha256, content) VALUES (?, ?)",
+        "old",
+        content
+      );
+      sql.exec(
+        "UPDATE checkpoints SET files = ? WHERE number = ?",
+        JSON.stringify({ "workflow.json": "old" }),
+        head?.head ?? 0
+      );
+    });
+
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const draft = await draftOfObject(drafted);
+    const [newest] = await checkpointsOfObject(drafted);
+    const { revision, source } = await workflowDraft(env, ada, workflow.id);
+
+    expect({
+      draft: {
+        changed: draft.changed,
+        definition: draft.definitionChanged,
+      },
+      newest: { touched: newest?.touched, changes: newest?.changes },
+      source,
+      published: await outcome(
+        publish(env, workflowKind, ada, workflow.id, revision)
+      ),
+    }).toStrictEqual({
+      draft: { changed: [], definition: false },
+      newest: { touched: [], changes: 0 },
+      source: first,
+      published: "draft.empty",
+    });
+  });
+
+  it("refuses a file change, holding its definition alone, which it writes and reads as an App's", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const definition = greetingOf(undefined, "Mine");
+    const asFile = await outcome(
+      writeToObject(drafted, ada, {
+        revision: 0,
+        changes: { "workflow.json": definition },
+      })
+    );
+    const written = await writeToObject(drafted, ada, {
+      revision: 0,
+      changes: {},
+      definition,
+    });
+    const { source } = await workflowDraft(env, ada, workflow.id);
+
+    expect({
+      asFile,
+      written: {
+        revision: written.revision,
+        changed: written.changed,
+        definition: written.definitionChanged,
+      },
+      source,
+    }).toStrictEqual({
+      asFile: "draft.invalid",
+      written: { revision: 1, changed: [], definition: true },
+      source: definition,
     });
   });
 });

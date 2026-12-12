@@ -58,6 +58,7 @@ const workflow = (
   title: null,
   owner: "user-owner",
   currentVersion,
+  liveLabel: currentVersion === null ? null : `26.12.${currentVersion}`,
   role: "builder",
   process: null,
   paused: false,

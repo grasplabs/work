@@ -2053,7 +2053,7 @@ describe("a run an earlier release started", () => {
           sender: "test",
         })
       )
-    ).resolves.toBe("workflow.format_unsupported");
+    ).resolves.toBe("version.outdated");
   });
 });
 

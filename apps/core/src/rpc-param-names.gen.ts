@@ -484,6 +484,7 @@ export const rpcParamNames: ParamNames = {
     "resolve": ["key","choice","claim"],
   },
   "VersionsRpc": {
+    "definition": ["subject","version"],
     "diff": ["subject","from","to"],
     "files": ["subject","version"],
     "get": ["subject","version"],

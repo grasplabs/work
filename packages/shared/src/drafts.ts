@@ -11,7 +11,8 @@ import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 // (`draft.conflict`) and rereads; each agent turn and each person's edit
 // keeps a checkpoint to step back to. Only a person publishes a draft as
 // the subject's next version (core's publish.ts); a version is rolled
-// back to the same way. A workflow's draft is one file, `workflow.json`.
+// back to the same way. A workflow's draft is its definition alone, as
+// an App's definition is beside its files.
 
 /** A subject's draft as it is now (`DraftsApi.get`). */
 export interface Draft {
@@ -23,9 +24,10 @@ export interface Draft {
   /** Those of `changed` it deletes, sorted: nothing to open or preview. */
   deleted: string[];
   /**
-   * Whether it changes an App's definition: a change of its stable IDs
-   * alone changes no file, yet is a change of the App all the same.
-   * Always false for a workflow.
+   * Whether it changes the definition: an App's or a workflow's, which is
+   * beside its files, not one of them. A change of an App's stable IDs
+   * alone changes no file, yet is a change of the App all the same; a
+   * workflow's draft holds no files, its definition only.
    */
   definitionChanged: boolean;
   /** Which write of the draft this is (0: none yet): anything read at an earlier one is out of date. */
@@ -129,11 +131,14 @@ export interface DraftCheckpoint {
   setAside: string[];
   /** When it was written (ISO 8601). */
   createdAt: string;
-  /** The paths it changed against the checkpoint before it, sorted. */
+  /**
+   * The paths it changed against the checkpoint before it, sorted, after
+   * `definition` where it changed the definition.
+   */
   touched: string[];
   /**
-   * How many paths it changes over its base: none for the draft as a
-   * publish left it, the version it is over.
+   * How many paths it changes over its base, its own definition counted as
+   * one: none for the draft as a publish left it, the version it is over.
    */
   changes: number;
 }
@@ -303,7 +308,15 @@ export interface VersionsApi {
   get: (subject: Subject, version: number) => Promise<Version>;
   /** Every file of `version`, exactly as published. */
   files: (subject: Subject, version: number) => Promise<Record<string, string>>;
-  /** How the files of version `to` differ from those of `from`, by path. */
+  /**
+   * `version`'s own definition, exactly as published; null for one Grasp
+   * no longer reads, or a kind without one. For builders.
+   */
+  definition: (subject: Subject, version: number) => Promise<string | null>;
+  /**
+   * How version `to` differs from `from`: its files by path, and its
+   * definition as one entry named `definition`.
+   */
   diff: (subject: Subject, from: number, to: number) => Promise<FileDiff[]>;
   /**
    * Makes `version` the draft again, a forward restore: a new checkpoint

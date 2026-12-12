@@ -2,8 +2,6 @@ import { createAuditEvent } from "@grasp-os/shared/audit";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { requireBoundAppsDeclare } from "./app-workflow-bindings.ts";
@@ -15,22 +13,21 @@ import {
 import type { Acting } from "./auth/identity.ts";
 import { eventContractOf, versionEventContract } from "./bound-workflows.ts";
 import {
-  auditOutbox,
   workflowResources,
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
-import type { Who } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
+import { landedLive, madeLiveStatement } from "./object-drafts.ts";
+import type { MadeLive } from "./object-drafts.ts";
 import type { PublishSteps } from "./publish.ts";
 import { triggersFollowing } from "./trigger-resources.ts";
 import {
   buildWorkflowVersion,
   definitionProblems,
-  liveWorkflow,
   requireWorkflowRole,
   versionOutdated,
-  workflowTextOf,
+  workflowDraftDefinition,
 } from "./workflow-resources.ts";
 import {
   bindingConnectionsSql,
@@ -40,8 +37,8 @@ import {
 
 // Publishing an independent workflow (GRA-1665): its steps of
 // publish.ts's publish (`workflowSteps`); nothing else changes what it
-// runs. Its draft is one
-// file, `workflow.json`; building it checks it as the profile and the catalog
+// runs. Its draft is its definition (workflow-resources.ts,
+// `workflowDraftDefinition`); building it checks it as the profile and the catalog
 // do and compiles it once into the version's sealed build
 // (workflow-resources.ts, `buildWorkflowVersion`); activating a version
 // makes it the one the workflow runs: what a start by hand, an agent's,
@@ -79,14 +76,16 @@ import {
 // - A batch whose answer was lost, tried again (`retriedBatch`): its event
 //   is stored by the try that landed, and found by the one after; every
 //   other statement holds only once, so the retry is answered as the
-//   publish it is.
+//   publish it is, and so is one found landed after the outbox drained
+//   (object-drafts.ts, `landedLive`), as an App's is.
 
 /**
  * Makes `version` of workflow `id` live for `by`, who builds it, over
  * `basedOn`, the version live when the publish began, audited as
- * `version.published`, with `alongside` in the batch (`PublishSteps.activate`): its
- * label, given now the first time it goes live; its triggers' owners
- * told. A version live already is answered its label.
+ * `version.published`, recording `made` in the batch
+ * (`PublishSteps.activate`): its label, given now the first time it goes
+ * live; its triggers' owners told. A version live already is answered
+ * its label.
  */
 const activate = async (
   env: Env,
@@ -95,11 +94,11 @@ const activate = async (
   {
     version,
     basedOn,
-    alongside,
+    made,
   }: {
     version: number;
     basedOn: number | null;
-    alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
+    made: MadeLive | null;
   }
 ): Promise<string> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
@@ -175,7 +174,15 @@ const activate = async (
         )
       ),
     ...triggers,
-    ...(await alongside(live)),
+    ...(made === null
+      ? []
+      : [
+          madeLiveStatement(env, "workflow", workflow.id, {
+            version,
+            made,
+            live,
+          }),
+        ]),
     // A personal connection's events kept under its owner's consent to
     // the version live before, no run of which is still under way: that
     // consent is to that version alone (kept-events.ts `consented`).
@@ -196,19 +203,16 @@ const activate = async (
     return label;
   }
   // Only this call's batch stores its event, and only if it made the
-  // version live: found stored, an earlier try landed and its answer was
-  // lost. Once the outbox drained it, the version found live is answered
-  // as made live all the same: what was asked holds.
-  const ours = await db
-    .select({ id: auditOutbox.id })
-    .from(auditOutbox)
-    .where(eq(auditOutbox.id, event.id))
-    .get();
-  const now = await liveWorkflow(env, workflow.id);
-  if (now === undefined) {
-    throw workflowResourceErrors.create("workflow.resource_unavailable");
-  }
-  if (ours !== undefined || now.currentVersion === version) {
+  // version live: an earlier try whose answer was lost landed when its
+  // event is found, or, once the outbox drained it, the version is live
+  // with this publish's revision (`landedLive`).
+  if (
+    await landedLive(env, "workflow", workflow.id, {
+      version,
+      made,
+      eventId: event.id,
+    })
+  ) {
     const kept = await db
       .select({ label: workflowResourceVersions.label })
       .from(workflowResourceVersions)
@@ -227,44 +231,18 @@ const activate = async (
 };
 
 /**
- * The statement that records who published version `version` of
- * workflow `id`, `by`, and from which draft revision, in the batch that
- * makes it live, after the statement that did (whose trigger cleared
- * both): only while `version` is the one live, so a retry after another
- * publish never writes over that one's, and only if `live` holds. What
- * its draft's object follows (draft-store.ts, the fence).
- */
-export const madeLiveOf = (
-  env: Env,
-  id: string,
-  version: number,
-  revision: number,
-  by: Who,
-  live: SQL
-): BatchItem<"sqlite"> =>
-  drizzle(env.DB)
-    .update(workflowResources)
-    .set({ draftFromRevision: revision, draftMadeLiveBy: by })
-    .where(
-      and(
-        eq(workflowResources.id, id),
-        eq(workflowResources.currentVersion, version),
-        live
-      )
-    );
-
-/**
- * How a workflow's draft is published (publish.ts): its one file,
- * `workflow.json`, checked as the profile and the catalog take it, with a
+ * How a workflow's draft is published (publish.ts): its definition
+ * (`workflowDraftDefinition`, the starter for a draft never written),
+ * checked as the profile and the catalog take it, with a
  * step after its start (`definitionProblems`, `requireSteps`), built as its next version
  * (`buildWorkflowVersion`), made live by `activate`.
  */
 export const workflowSteps: PublishSteps = {
-  check: async (env, by, id, { files }) => {
+  check: async (env, by, id, { draft }) => {
     const problems = await definitionProblems(
       env,
       by,
-      workflowTextOf(Object.fromEntries(files)),
+      await workflowDraftDefinition(env, id, draft),
       id,
       { requireSteps: true }
     );
@@ -277,13 +255,13 @@ export const workflowSteps: PublishSteps = {
       })),
     };
   },
-  build: async (env, by, id, { files }) => {
+  build: async (env, by, id, { draft }) => {
     const workflow = await requireWorkflowRole(env, by, id, "builder");
     const built = await buildWorkflowVersion(
       env,
       by,
       workflow,
-      workflowTextOf(Object.fromEntries(files)),
+      await workflowDraftDefinition(env, id, draft),
       // Before it is stored: a version no App bound to the workflow could
       // follow would never go live, and a version is never deleted.
       async ({ bindings, listens }) => {
@@ -304,8 +282,8 @@ export const workflowSteps: PublishSteps = {
     return built.version;
   },
   activate,
-  // Sealed before seals, or by an earlier generator or manifest format
-  // (`workflow.format_unsupported`): it no longer runs, and nothing but a
-  // new version of the same definition makes it run again.
+  // Stored by an earlier Grasp (versions.ts, `version.outdated`): it no
+  // longer runs, and nothing but a new version of the same definition
+  // makes it run again.
   outdated: versionOutdated,
 };

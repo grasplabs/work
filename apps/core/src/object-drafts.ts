@@ -2,10 +2,13 @@ import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import type { Draft, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
+import { and, eq } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
+import { apps, auditOutbox, workflowResources } from "./db/core/schema.ts";
 import type {
   ChatWriter,
   DraftChange,
@@ -71,24 +74,76 @@ export interface Drafted {
   object: () => DraftObject;
 }
 
+/** The kinds that publish (publish.ts `kinds`), by the row each keeps what is live in. */
+const liveRows = { app: apps, workflow: workflowResources } as const;
+
 /**
- * A subject of a kind that publishes (publish.ts `kinds`), as its kind let
- * the caller in.
+ * What a publish records as it makes a version live: who published it,
+ * and from which revision of the draft (`draft_from_revision`), which
+ * its draft's object follows (draft-store.ts, the fence).
  */
-export interface Publishable extends Drafted {
-  /**
-   * The statement that records who published version `version`, `by`,
-   * and from which draft revision, in the batch that makes it live, after
-   * it did, only while it is the one live and only if `live` holds: what
-   * its object follows (draft-store.ts, the fence).
-   */
-  madeLive: (
-    version: number,
-    revision: number,
-    by: Who,
-    live: SQL
-  ) => BatchItem<"sqlite">;
+export interface MadeLive {
+  revision: number;
+  by: Who;
 }
+
+/**
+ * The statement that records `made` for version `version` of subject `id`
+ * of kind `kind`, in the batch that makes it live, after the statement
+ * that did (whose trigger cleared both): only while `version` is the one
+ * live, so a retry after another publish never writes over that one's,
+ * and only if `live` holds.
+ */
+export const madeLiveStatement = (
+  env: Env,
+  kind: keyof typeof liveRows,
+  id: string,
+  { version, made, live }: { version: number; made: MadeLive; live: SQL }
+): BatchItem<"sqlite"> => {
+  const row = liveRows[kind];
+  return drizzle(env.DB)
+    .update(row)
+    .set({ draftFromRevision: made.revision, draftMadeLiveBy: made.by })
+    .where(and(eq(row.id, id), eq(row.currentVersion, version), live));
+};
+
+/**
+ * Whether the batch that made version `version` of subject `id` live, its
+ * answer lost, landed: its event `eventId` is still in the outbox, or,
+ * once the outbox drained it, the version is live with the revision this
+ * publish recorded (`made`, `madeLiveStatement`). Answered as live then,
+ * whatever happened to the subject since, for both kinds.
+ */
+export const landedLive = async (
+  env: Env,
+  kind: keyof typeof liveRows,
+  id: string,
+  {
+    version,
+    made,
+    eventId,
+  }: { version: number; made: MadeLive | null; eventId: string }
+): Promise<boolean> => {
+  const db = drizzle(env.DB);
+  const ours = await db
+    .select({ id: auditOutbox.id })
+    .from(auditOutbox)
+    .where(eq(auditOutbox.id, eventId))
+    .get();
+  if (ours !== undefined) {
+    return true;
+  }
+  if (made === null) {
+    return false;
+  }
+  const row = liveRows[kind];
+  const now = await db
+    .select({ version: row.currentVersion, revision: row.draftFromRevision })
+    .from(row)
+    .where(eq(row.id, id))
+    .get();
+  return now?.version === version && now.revision === made.revision;
+};
 
 /** `by` as a draft's object names who calls (`Who`). */
 export const whoOf = (by: Pick<Acting, "userId" | "staff" | "actor">): Who => ({

@@ -85,6 +85,28 @@ import { followedVersion, openRpc, signedInApi } from "./sign-in.ts";
 
 mockIdpWith(idp);
 
+/**
+ * Makes `version` of `app` current with no release its publish tested, as
+ * a release before let it: past the trigger that otherwise refuses it
+ * (`apps_current_published`), which is made again as it was.
+ */
+const forcedLive = async (app: string, version: number): Promise<void> => {
+  const trigger = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
+  ).first<{ sql: string }>();
+  if (trigger === null) {
+    throw new Error("No trigger apps_current_published");
+  }
+  await env.DB.batch([
+    env.DB.prepare("DROP TRIGGER apps_current_published"),
+    env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+      version,
+      app
+    ),
+    env.DB.prepare(trigger.sql),
+  ]);
+};
+
 describe("previewing an App's draft", { timeout: 120_000 }, () => {
   it("shows the App's latest version, its functions running, while nobody has written the draft, then takes its first write", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -1064,15 +1086,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     // Version 2 goes live with no write of the draft, and the draft's
     // object follows it, as after a publish (publish.ts `followLive`): the
     // draft over it, one revision on.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
-      ).bind(app, version),
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        version,
-        app
-      ),
-    ]);
+    await forcedLive(app, version);
     const drafted = await appDraftedAt(env, app);
     await drafted.object().activated(drafted.live);
     await previewOf(app).prepare();
@@ -1800,15 +1814,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       "src/routes/index.tsx": "export default function Desk( {",
     });
     // Gone live as a release before let it, whose gate took that page.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
-      ).bind(app, version),
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        version,
-        app
-      ),
-    ]);
+    await forcedLive(app, version);
     await writeDraft(
       builder,
       app,
@@ -1852,15 +1858,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       withFiles(notesFiles("released"), { "src/routes/index.tsx": desk })
     );
     // Gone live as a release before let it, whose gate took that page.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
-      ).bind(app, version),
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        version,
-        app
-      ),
-    ]);
+    await forcedLive(app, version);
     // The deploy kept nothing of the App's preview.
     await runInDurableObject(previewOf(app), (_instance, state) => {
       state.storage.kv.delete("built");
@@ -1916,15 +1914,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       })
     );
     // Gone live as a release before let it, whose gate took that code.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
-      ).bind(app, version),
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        version,
-        app
-      ),
-    ]);
+    await forcedLive(app, version);
 
     await expect(answer(apps.preview.open(app))).resolves.toBe(
       "page.build_failed"
@@ -2615,15 +2605,7 @@ const Desk = () => <main>Released {count}</main>;
 export const Route = createFileRoute("/")({ component: Desk });
 `,
     });
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
-      ).bind(app, version),
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        version,
-        app
-      ),
-    ]);
+    await forcedLive(app, version);
     const drafted = await appDraftedAt(env, app);
     await drafted.object().activated(drafted.live);
     await previewOf(app).prepare();
@@ -2651,15 +2633,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const { version } = await commitApp(builder.api, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
-      ).bind(app, version),
-      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
-        version,
-        app
-      ),
-    ]);
+    await forcedLive(app, version);
     const drafted = await appDraftedAt(env, app);
     await drafted.object().activated(drafted.live);
     await previewOf(app).prepare();

@@ -1,3 +1,4 @@
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import {
   appIdSchema,
   runIdSchema,
@@ -96,7 +97,7 @@ const frozenBindingsSchema = z.array(catalogBindingSchema);
 
 /**
  * The catalog bindings a start froze (its receipt's `bindings`), by alias.
- * `workflow.format_unsupported` for a receipt an earlier platform release
+ * `version.outdated` for a receipt an earlier platform release
  * froze, such as one with a binding of a kind there is no more
  * (`knowledge`): a receipt never changes, so such a run is refused as its
  * version is (workflow-builds.ts), never read as this release's.
@@ -106,7 +107,7 @@ export const frozenBindingsOf = (
 ): ReadonlyMap<string, FrozenCatalogBinding> => {
   const frozen = frozenBindingsSchema.safeParse(JSON.parse(text));
   if (!frozen.success) {
-    throw workflowResourceErrors.create("workflow.format_unsupported");
+    throw versionErrors.create("version.outdated");
   }
   // And the Brain's reads by default, unless the start froze a binding
   // under its alias, which always wins.

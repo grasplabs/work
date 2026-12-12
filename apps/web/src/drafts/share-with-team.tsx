@@ -434,6 +434,8 @@ interface Shared {
   owner: string;
   /** The version live now; null before the first. */
   live: number | null;
+  /** The live version's label (`YY.MM.N`); null before the first. */
+  liveLabel: string | null;
 }
 
 /**
@@ -557,8 +559,8 @@ const StateLine = ({
   outdated = false,
 }: {
   live: number | null;
-  /** The live version's label, where the page has it (an App's). */
-  label: string | undefined;
+  /** The live version's label (`YY.MM.N`). */
+  label: string | null;
   changing: boolean;
   /** Whether the version live no longer opens after a Grasp update. */
   outdated?: boolean;
@@ -646,7 +648,7 @@ const PublishDialog = ({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   shared: Shared;
-  /** The App, for its address and live version's label; none for a workflow. */
+  /** The App, for its address; none for a workflow. */
   app: App | undefined;
   members: readonly SubjectMember[];
   publishable: ReturnType<typeof usePublishable>;
@@ -662,7 +664,7 @@ const PublishDialog = ({
   onPublish: () => void;
 }) => {
   const { t } = useLingui();
-  const { name, live } = shared;
+  const { name, live, liveLabel } = shared;
   const who = memberNames(members);
   const check = useCheckState({ publishable, running, asIs });
   let says = t`Nothing changed since the live version.`;
@@ -681,7 +683,7 @@ const PublishDialog = ({
       value: (
         <StateLine
           changing={publishable.changing}
-          label={app?.liveLabel ?? undefined}
+          label={liveLabel}
           live={live}
           outdated={asIs && live !== null}
         />
@@ -881,7 +883,7 @@ export const ShareWithTeam = ({
   /** Publish alone in the bar, where the page offers Share elsewhere (a workflow's sidebar). */
   alone?: boolean;
   shared: Shared;
-  /** The App, on an App's page: its address and live version's label. */
+  /** The App, on an App's page: its address. */
   app?: App;
   /** Its draft, as read last; none while it is read. */
   draft: DraftRead | undefined;
@@ -1027,8 +1029,8 @@ export const showsUnpublishedChanges = (
 
 /**
  * Under the bar, once it is shared and has changes only its builders
- * see: how many and of what (of a workflow's, one file, that it has
- * some), that the page shows them, the way to what the team sees where
+ * see: how many and of what (of a workflow's, its definition, that it
+ * has some), that the page shows them, the way to what the team sees where
  * the page gives one (`teamView`), and Undo, which discards them once the
  * person confirms. Publishing them is the bar's (`ShareWithTeam`).
  */

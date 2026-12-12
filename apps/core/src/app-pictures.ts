@@ -24,7 +24,6 @@ import {
   appFor,
   appKind,
   changeEntry,
-  findVersion,
   isPublished,
   pictureKey,
   picturesPrefix,
@@ -41,6 +40,7 @@ import {
   imageHeaderOf,
 } from "./files/image-header.ts";
 import { routeMember } from "./staff-audit.ts";
+import { findVersion } from "./versions.ts";
 
 // One picture of each App's published version, for its card, taken once.
 // While a builder has the workspace open and the current version has none,

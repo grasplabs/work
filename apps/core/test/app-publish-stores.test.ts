@@ -693,7 +693,7 @@ describe("a store's definitions", { timeout: 120_000 }, () => {
     const [recorded] = await defaultStores(app);
     const store = recorded?.storeId ?? "";
     const definitions = await env.DB.prepare(
-      "SELECT version, schema_hash AS schemaHash, operation_manifest_hash AS functions, source_tree_hash AS tree FROM business_store_versions WHERE store_id = ? ORDER BY version"
+      "SELECT version, schema_hash AS schemaHash, function_manifest_hash AS functions, source_tree_hash AS tree FROM business_store_versions WHERE store_id = ? ORDER BY version"
     )
       .bind(store)
       .all<{

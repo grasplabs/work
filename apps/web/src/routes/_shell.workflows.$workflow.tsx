@@ -349,6 +349,7 @@ const WorkflowBar = ({
                 name: label,
                 owner: resource.owner,
                 live,
+                liveLabel: resource.liveLabel,
               }}
             />
           ) : null}

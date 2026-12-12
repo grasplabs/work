@@ -15,7 +15,7 @@ import {
 import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { isExpectedError } from "@grasp-os/shared/errors";
+import { isExpectedError, messageOf } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, requireBuilder, roleErrors } from "@grasp-os/shared/roles";
@@ -95,29 +95,35 @@ import {
 } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { eraseDraft } from "./draft-erasures.ts";
+import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
+import {
+  definitionHashOf,
+  isOutdated,
+  readWorkflowDefinition,
+  readWorkflowRow,
+  readWorkflowVersion,
+} from "./versions.ts";
+import type { WorkflowVersionRead } from "./versions.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
-  buildOf,
   buildSummary,
   compiledTasksOf,
   compileWorkflow,
   loadWorkflowBuild,
   reviewedTasksOf,
   releaseBuild,
-  requireManifestFormat,
-  requireSeal,
-  workflowManifestFormat,
   storeBuild,
 } from "./workflow-builds.ts";
-import type { CompiledBuild, SealedBuild } from "./workflow-builds.ts";
+import type { CompiledBuild } from "./workflow-builds.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
+import { workflowManifestFormat } from "./workflow-manifests.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
 
@@ -234,6 +240,8 @@ interface Live {
   title: string | null;
   owner: string;
   currentVersion: number | null;
+  /** The live version's label (`YY.MM.N`), or null while none is live. */
+  liveLabel: string | null;
   createdAt: Date;
 }
 
@@ -249,10 +257,6 @@ const corrupt = (id: string, version: number) => {
   return workflowResourceErrors.create("workflow.version_corrupt");
 };
 
-/** The hash a definition is published under: of its canonical JSON. */
-const definitionHashOf = async (definition: unknown): Promise<string> =>
-  await sha256Hex(canonicalJson(z.json().parse(definition)));
-
 /** What a read of live workflows selects: `Live`'s columns. */
 const liveColumns = {
   id: workflowResources.id,
@@ -260,6 +264,10 @@ const liveColumns = {
   title: workflowResources.title,
   owner: workflowResources.ownerId,
   currentVersion: workflowResources.currentVersion,
+  liveLabel: sql<string | null>`(SELECT live.label
+    FROM workflow_resource_versions AS live
+    WHERE live.workflow_resource_id = ${workflowResources.id}
+      AND live.version = ${workflowResources.currentVersion})`,
   createdAt: workflowResources.createdAt,
 };
 
@@ -402,6 +410,7 @@ const resourceOf = (
   title: workflow.title,
   owner: workflow.owner,
   currentVersion: workflow.currentVersion,
+  liveLabel: workflow.liveLabel,
   role,
   process,
   paused,
@@ -566,6 +575,7 @@ export const createWorkflowResource = async (
       title: given,
       owner: by.userId,
       currentVersion: null,
+      liveLabel: null,
       createdAt,
     },
     ceilingOf(by),
@@ -1372,25 +1382,6 @@ const checkDefinition = async (
   return { checked: inspected.checked, bindings: inspected.bindings };
 };
 
-/**
- * The build version `version` of workflow `id` seals, from its manifest
- * text (`workflow.version_corrupt` for one that seals none it can read).
- */
-const sealedBuildOf = (
-  id: string,
-  version: number,
-  manifest: string
-): SealedBuild => {
-  try {
-    return buildOf(manifest);
-  } catch (error) {
-    if (isExpectedError(error)) {
-      throw error;
-    }
-    throw corrupt(id, version);
-  }
-};
-
 /** What a review reads of a version's binding: which contract it pinned. */
 type PinnedContract = Pick<
   WorkflowVersionBinding,
@@ -1420,8 +1411,8 @@ const manifestBindingsSchema = z.object({
 const sealedBindingsOf = (
   row: typeof workflowResourceVersions.$inferSelect
 ): PinnedContract[] => {
-  // A version of another format never gets here: its review
-  // lists it as refused (`formatRefusalOf`).
+  // An outdated version never gets here: its review lists it as
+  // refused (`versionOf`).
   const parsed = manifestBindingsSchema.safeParse(JSON.parse(row.manifest));
   if (!parsed.success) {
     throw corrupt(row.workflowResourceId, row.version);
@@ -1583,44 +1574,9 @@ const versionTasksOf = async (
 };
 
 /**
- * Version `row`'s build, read once, or why it is refused as one to
- * publish again: sealed before seals (`requireSeal`), or its manifest of
- * another format or generator (`buildOf`), what an earlier platform
- * release published. A listing shows it so, where its run, start,
- * review and export are refused.
- */
-const formatRefusalOf = (
-  row: Pick<
-    typeof workflowResourceVersions.$inferSelect,
-    "workflowResourceId" | "version" | "sealId" | "manifest"
-  >
-):
-  | { build: SealedBuild; refused?: undefined }
-  | { refused: NonNullable<WorkflowResourceVersion["refused"]> } => {
-  try {
-    requireSeal(row.sealId);
-    return {
-      build: sealedBuildOf(row.workflowResourceId, row.version, row.manifest),
-    };
-  } catch (error) {
-    if (
-      workflowResourceErrors.codeOf(error) !== "workflow.format_unsupported"
-    ) {
-      throw error;
-    }
-    return {
-      refused: {
-        code: "workflow.format_unsupported",
-        message: error instanceof Error ? error.message : String(error),
-      },
-    };
-  }
-};
-
-/**
- * Whether version `version` of workflow `id` is refused as one to publish
- * again (`formatRefusalOf`): its draft is then published unchanged, the
- * same definition sealed as a new version on this release
+ * Whether version `version` of workflow `id` is outdated
+ * (versions.ts, `readWorkflowVersion`): its draft is then published
+ * unchanged, the same definition sealed as a new version on this release
  * (`PublishSteps.outdated`).
  */
 export const versionOutdated = async (
@@ -1628,30 +1584,22 @@ export const versionOutdated = async (
   id: string,
   version: number
 ): Promise<boolean> => {
-  const row = await drizzle(env.DB)
-    .select({
-      workflowResourceId: workflowResourceVersions.workflowResourceId,
-      version: workflowResourceVersions.version,
-      sealId: workflowResourceVersions.sealId,
-      manifest: workflowResourceVersions.manifest,
-    })
-    .from(workflowResourceVersions)
-    .where(
-      and(
-        eq(workflowResourceVersions.workflowResourceId, id),
-        eq(workflowResourceVersions.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
+  try {
+    await readWorkflowVersion(env, id, version);
+    return false;
+  } catch (error) {
+    if (isOutdated(error)) {
+      return true;
+    }
+    throw error;
   }
-  return formatRefusalOf(row).refused !== undefined;
 };
 
 /**
- * A version's row, as the registry answers it: only once its manifest
- * still hashes to what was sealed, since its build is read from it (`workflow.version_corrupt` otherwise).
+ * A version's row, as the registry answers it, read (versions.ts,
+ * `readWorkflowRow`): one an earlier Grasp stored is listed as refused
+ * (`version.outdated`), with nothing of its build, where its run, start,
+ * review and export are refused.
  */
 const versionOf = async (
   env: Env,
@@ -1659,27 +1607,32 @@ const versionOf = async (
   row: typeof workflowResourceVersions.$inferSelect,
   bindings: WorkflowVersionBinding[]
 ): Promise<WorkflowResourceVersion> => {
-  if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
-    throw corrupt(row.workflowResourceId, row.version);
-  }
-  const read = formatRefusalOf(row);
-  if (read.refused !== undefined) {
+  const listed = {
+    kind: "workflow" as const,
+    resourceId: row.workflowResourceId,
+    version: row.version,
+    contractVersion: row.contractVersion,
+    label: row.label,
+    profile: row.profileVersion,
+    definitionHash: row.definitionHash,
+    contractHash: row.contractHash,
+    manifestHash: row.manifestHash,
+    bindings,
+    author: row.authorId,
+    createdAt: row.createdAt.toISOString(),
+  };
+  let read: WorkflowVersionRead;
+  try {
+    read = await readWorkflowRow(row);
+  } catch (error) {
+    if (!isOutdated(error)) {
+      throw error;
+    }
     return {
-      kind: "workflow",
-      resourceId: row.workflowResourceId,
-      version: row.version,
-      contractVersion: row.contractVersion,
-      label: row.label,
-      profile: row.profileVersion,
-      definitionHash: row.definitionJsonHash,
-      contractHash: row.contractHash,
-      manifestHash: row.manifestHash,
-      bindings,
+      ...listed,
       modelSteeredWrites: [],
       build: null,
-      refused: read.refused,
-      author: row.authorId,
-      createdAt: row.createdAt.toISOString(),
+      refused: { code: "version.outdated", message: messageOf(error) },
     };
   }
   const sealedBindings = sealedBindingsOf(row);
@@ -1688,22 +1641,7 @@ const versionOf = async (
     sealedBindings,
     await versionTasksOf(env, row, sealedBindings)
   );
-  return {
-    kind: "workflow",
-    resourceId: row.workflowResourceId,
-    version: row.version,
-    contractVersion: row.contractVersion,
-    label: row.label,
-    profile: row.profileVersion,
-    definitionHash: row.definitionJsonHash,
-    contractHash: row.contractHash,
-    manifestHash: row.manifestHash,
-    bindings,
-    modelSteeredWrites,
-    build: buildSummary(read.build),
-    author: row.authorId,
-    createdAt: row.createdAt.toISOString(),
-  };
+  return { ...listed, modelSteeredWrites, build: buildSummary(read.build) };
 };
 
 /** The bindings of the versions of `id` (only `version`'s, if given), by version. */
@@ -1749,58 +1687,38 @@ export const bindingsOf = async (
 export type VersionContract = StoredContract;
 
 /**
- * The contract of version `version` of workflow `id`, from its stored
- * `row`: read once its manifest hashes to what was sealed and is of this
- * host's format (`workflow.format_unsupported` otherwise), and checked
- * against its hash (`workflow.version_corrupt` otherwise).
+ * The contract of `read`, a version read (versions.ts), checked against
+ * its hash (`workflow.version_corrupt` otherwise).
  */
-export const checkedContract = async (
-  id: string,
-  version: number,
-  row: {
-    contract: string;
-    contractHash: string;
-    manifest: string;
-    manifestHash: string;
-  }
-): Promise<VersionContract> => {
-  if ((await sha256Hex(row.manifest)) !== row.manifestHash) {
-    throw corrupt(id, version);
-  }
-  requireManifestFormat(parsedJson(row.manifest));
+export const checkedContract = async ({
+  row,
+}: WorkflowVersionRead): Promise<VersionContract> => {
   if ((await sha256Hex(row.contract)) !== row.contractHash) {
-    throw corrupt(id, version);
+    throw corrupt(row.workflowResourceId, row.version);
   }
   return storedContractSchema.parse(JSON.parse(row.contract));
 };
 
 /**
- * The contract of version `version` of workflow `id`, checked
- * (`checkedContract`); undefined for a version it never published.
+ * The contract of version `version` of workflow `id`, read
+ * (`readWorkflowVersion`) and checked (`checkedContract`); undefined for
+ * a version it never published.
  */
 export const versionContract = async (
   env: Env,
   id: string,
   version: number
 ): Promise<VersionContract | undefined> => {
-  const row = await drizzle(env.DB)
-    .select({
-      contract: workflowResourceVersions.contract,
-      contractHash: workflowResourceVersions.contractHash,
-      manifest: workflowResourceVersions.manifest,
-      manifestHash: workflowResourceVersions.manifestHash,
-    })
-    .from(workflowResourceVersions)
-    .where(
-      and(
-        eq(workflowResourceVersions.workflowResourceId, id),
-        eq(workflowResourceVersions.version, version)
-      )
-    )
-    .get();
-  return row === undefined
-    ? undefined
-    : await checkedContract(id, version, row);
+  let read: WorkflowVersionRead;
+  try {
+    read = await readWorkflowVersion(env, id, version);
+  } catch (error) {
+    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
+      return undefined;
+    }
+    throw error;
+  }
+  return await checkedContract(read);
 };
 
 /** The number of workflow `id`'s latest version; 0 while it has none. */
@@ -1904,7 +1822,7 @@ const buildVersion = async (
         version,
         contractVersion,
         definition,
-        definitionJsonHash: definitionHash,
+        definitionHash,
         profileVersion: definitionFormat,
         contract: contractText,
         contractHash,
@@ -2028,27 +1946,52 @@ export const buildWorkflowVersion = async (
   }
 };
 
-/** The file a workflow's draft and versions are: its one file. */
-export const workflowFile = "workflow.json";
-
 /**
  * The draft of a workflow with no version that nobody wrote yet: one that
  * passes, with no steps.
  */
-const starterDefinition = `${JSON.stringify(
+export const starterDefinition = `${JSON.stringify(
   { $schema: workflowSchemaUrl, steps: [] },
   null,
   2
 )}\n`;
 
 /**
- * The text of a workflow's draft, its `files`: its `workflow.json`, or the
- * starter definition while nobody wrote one, as its editor shows it and
- * publishing checks it.
+ * Version `version` of workflow `id`'s definition, as a draft builds on
+ * it, whatever release sealed its build: null for a definition an earlier
+ * Grasp stored (versions.ts, `version.outdated`), whose draft starts from
+ * the starter.
  */
-export const workflowTextOf = (
-  files: Readonly<Record<string, string>>
-): string => files[workflowFile] ?? starterDefinition;
+export const baseDefinitionOf = async (
+  env: Env,
+  id: string,
+  version: number
+): Promise<string | null> => {
+  try {
+    return await readWorkflowDefinition(env, id, version);
+  } catch (error) {
+    if (isOutdated(error)) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/**
+ * The definition of workflow `id`'s draft (`draft`), as its editor and its
+ * builders' agents read it, a test run runs it, and its check and publish
+ * take it: its own (draft-store.ts, `definition`), else its base
+ * version's (`baseDefinitionOf`), else the starter, which passes with no
+ * steps.
+ */
+export const workflowDraftDefinition = async (
+  env: Env,
+  id: string,
+  { base, definition }: Pick<DraftState, "base" | "definition">
+): Promise<string> =>
+  definition ??
+  (base === null ? null : await baseDefinitionOf(env, id, base)) ??
+  starterDefinition;
 
 /**
  * What a test run of a workflow's draft runs (workflows/candidate-runs.ts),
@@ -2189,44 +2132,16 @@ export const workflowVersion = async (
 
 /**
  * The definition of version `version` of workflow `id`, exactly as
- * published: text that no longer hashes to what was published is
- * refused (`workflow.version_corrupt`), never handed out.
+ * published, read (versions.ts, `readWorkflowDefinition`): text that no
+ * longer hashes to what was published is refused
+ * (`workflow.version_corrupt`), never handed out, and one an earlier
+ * Grasp stored is `version.outdated`.
  */
 export const publishedDefinition = async (
   env: Env,
   id: string,
   version: unknown
-): Promise<string> => {
-  if (typeof version !== "number" || !Number.isSafeInteger(version)) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
-  const row = await drizzle(env.DB)
-    .select({
-      definition: workflowResourceVersions.definition,
-      definitionHash: workflowResourceVersions.definitionJsonHash,
-    })
-    .from(workflowResourceVersions)
-    .where(
-      and(
-        eq(workflowResourceVersions.workflowResourceId, id),
-        eq(workflowResourceVersions.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
-  let hash: string | undefined;
-  try {
-    hash = await definitionHashOf(JSON.parse(row.definition));
-  } catch {
-    hash = undefined;
-  }
-  if (hash !== row.definitionHash) {
-    throw corrupt(id, version);
-  }
-  return row.definition;
-};
+): Promise<string> => await readWorkflowDefinition(env, id, version);
 
 /**
  * The definition of version `version` of workflow `id`, exactly as
@@ -2317,9 +2232,10 @@ export type ExportedWorkflowVersion =
 
 /**
  * Version `version` of workflow `id`, for a definition export by `by`, who
- * must build the workflow, as for its source (`workflowSource`): its
- * definition and sealed build read back with every hash checked
- * (`workflow.version_corrupt` otherwise), and what its manifest pins of its
+ * must build the workflow, as for its source (`workflowSource`): read
+ * (versions.ts, `readWorkflowVersion`), its sealed build read back with
+ * every hash checked (`workflow.version_corrupt` otherwise), and what its
+ * manifest pins of its
  * bindings. Never its parameters' values, its bindings' approvals or its
  * runs: none of them is read.
  */
@@ -2336,37 +2252,14 @@ export const exportedWorkflowVersion = async (
   if ((await roleIn(env, by, workflow)) !== "builder") {
     return { status: "forbidden" };
   }
-  const row = await drizzle(env.DB)
-    .select({
-      contractVersion: workflowResourceVersions.contractVersion,
-      definition: workflowResourceVersions.definition,
-      definitionHash: workflowResourceVersions.definitionJsonHash,
-      profile: workflowResourceVersions.profileVersion,
-      manifest: workflowResourceVersions.manifest,
-      manifestHash: workflowResourceVersions.manifestHash,
-    })
-    .from(workflowResourceVersions)
-    .where(
-      and(
-        eq(workflowResourceVersions.workflowResourceId, workflow.id),
-        eq(workflowResourceVersions.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    return { status: "missing" };
-  }
-  let definitionHash: string | undefined;
+  let row: typeof workflowResourceVersions.$inferSelect;
   try {
-    definitionHash = await definitionHashOf(JSON.parse(row.definition));
-  } catch {
-    definitionHash = undefined;
-  }
-  if (
-    definitionHash !== row.definitionHash ||
-    (await sha256Hex(row.manifest)) !== row.manifestHash
-  ) {
-    throw corrupt(workflow.id, version);
+    ({ row } = await readWorkflowVersion(env, workflow.id, version));
+  } catch (error) {
+    if (workflowResourceErrors.codeOf(error) === "workflow.version_not_found") {
+      return { status: "missing" };
+    }
+    throw error;
   }
   const loaded = await loadWorkflowBuild(
     env,
@@ -2383,7 +2276,7 @@ export const exportedWorkflowVersion = async (
     status: "found",
     name: workflow.name,
     contractVersion: row.contractVersion,
-    profile: row.profile,
+    profile: row.profileVersion,
     manifestHash: row.manifestHash,
     definitionHash: row.definitionHash,
     buildHash: loaded.hash,
@@ -2939,9 +2832,9 @@ export const releaseWorkflowName = async (
 
 /**
  * A workflow as drafts and versions see it (drafts.ts, publish.ts): its
- * draft is one file, `workflow.json`, written by its builders while it
- * isn't deleted, over its live version. How it is published is
- * workflow-publish.ts' `workflowSteps`.
+ * draft holds no files, only its definition (draft-store.ts), written by
+ * its builders while it isn't deleted, over its live version. How it is
+ * published is workflow-publish.ts' `workflowSteps`.
  */
 export const workflowKind: DraftKind = {
   kind: "workflow",
@@ -2957,9 +2850,29 @@ export const workflowKind: DraftKind = {
     const workflow = await liveWorkflow(env, id);
     return workflow?.currentVersion ?? null;
   },
-  versionFiles: async (env, id, version) =>
-    new Map([[workflowFile, await publishedDefinition(env, id, version)]]),
-  versionDefinition: async () => await Promise.resolve(null),
+  // None: a version's definition is its own (`versionDefinition`). A
+  // version it never published is refused all the same.
+  versionFiles: async (env, id, version) => {
+    const found =
+      typeof version === "number" && Number.isSafeInteger(version)
+        ? await drizzle(env.DB)
+            .select({ version: workflowResourceVersions.version })
+            .from(workflowResourceVersions)
+            .where(
+              and(
+                eq(workflowResourceVersions.workflowResourceId, id),
+                eq(workflowResourceVersions.version, version)
+              )
+            )
+            .get()
+        : undefined;
+    if (found === undefined) {
+      throw workflowResourceErrors.create("workflow.version_not_found");
+    }
+    return new Map();
+  },
+  versionDefinition: async (env, id, version) =>
+    await baseDefinitionOf(env, id, version),
   versions: {
     list: async (env, by, id, before) =>
       await workflowVersions(env, by, id, before),

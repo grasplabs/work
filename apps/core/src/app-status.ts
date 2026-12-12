@@ -8,7 +8,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
-import { appFor, toApp } from "./apps.ts";
+import { appColumns, appFor, toApp } from "./apps.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -205,7 +205,7 @@ export const setArchived = async (
           archived ? undefined : sql`NOT ${stopsUnsettledSql(found.id)}`
         )
       )
-      .returning(),
+      .returning(appColumns),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     // Everyone loses an archived App, its builders included.
     revocationsOf(db, eq(apps.id, found.id), null, done),

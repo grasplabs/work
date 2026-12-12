@@ -251,13 +251,21 @@ export const published = async (app: string): Promise<void> => {
  * binding of a live App reads the declarations of its release.
  */
 export const standInLive = async (app: string): Promise<void> => {
+  // Past the trigger that wants a release its publish tested
+  // (`apps_current_published`), which a stand-in has none of, made again
+  // as it was.
+  const trigger = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
+  ).first<{ sql: string }>();
+  if (trigger === null) {
+    throw new Error("No trigger apps_current_published");
+  }
   await env.DB.batch([
-    env.DB.prepare(
-      "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = 1"
-    ).bind(app),
+    env.DB.prepare("DROP TRIGGER apps_current_published"),
     env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(
       app
     ),
+    env.DB.prepare(trigger.sql),
   ]);
 };
 
@@ -507,7 +515,7 @@ export const markPublished = async (
   version: number
 ): Promise<void> => {
   await env.DB.prepare(
-    `UPDATE app_versions SET status = 'published', published_manifest_hash =
+    `UPDATE app_versions SET published_manifest_hash =
       (SELECT manifest_hash FROM sdk_release_manifests WHERE app_id = ?1 AND version = ?2)
     WHERE app_id = ?1 AND version = ?2`
   )

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { findVersion, readStored } from "../src/apps.ts";
+import { findVersion, readStored } from "../src/versions.ts";
 import { boundIn, publishApp } from "./app-definitions.ts";
 import { rewrite } from "./app-releases-harness.ts";
 import { allEvents } from "./audit-events.ts";
@@ -254,8 +254,8 @@ describe(
         bound: await boundOf(builder, app),
       }).toStrictEqual({
         refused: {
-          release: "version.format_unsupported",
-          definition: "app.definition_outdated",
+          release: "version.outdated",
+          definition: "version.outdated",
         },
         draftBase: 1,
         version: 2,

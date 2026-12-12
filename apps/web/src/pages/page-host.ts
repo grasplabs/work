@@ -196,7 +196,7 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "version.manifest_corrupt": "corrupt",
   "version.not_sealed": "not-sealed",
   "version.revoked": "version-revoked",
-  "version.format_unsupported": "outdated",
+  "version.outdated": "outdated",
 };
 
 /** Why opening a page failed, as the page says it. */

@@ -775,8 +775,6 @@ export const appErrors = defineErrorFamily({
     "grasp.config.ts, server/schema.ts and server/_generated/ are the code Grasp generates from the App's definition, which is no file: change it with the definition tools, never by writing them.",
   "app.definition_invalid":
     "The App's definition, from which its grasp.config.ts and server/schema.ts are generated, isn't valid.",
-  "app.definition_outdated":
-    "This App has to be published again after a Grasp update. Someone who builds it can do that.",
   "app.draft_failed":
     "The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish.",
   "app.preview_outdated":

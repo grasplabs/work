@@ -244,7 +244,6 @@ export const removeApp = async (
         removedBy: by.userId,
         // Retention reaps its releases, but those an admin holds or revoked.
         currentVersion: null,
-        liveLabel: null,
         // Its link (app-own-links.ts) is free for another App: a tombstone
         // opens nothing.
         link: null,

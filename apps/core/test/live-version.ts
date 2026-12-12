@@ -29,7 +29,7 @@ export const makeLive = async (
   const label = await kinds.app.activate(env, by, app, {
     version,
     basedOn,
-    alongside: async () => await Promise.resolve([]),
+    made: null,
   });
   // The draft's object follows the version made live, as after a publish.
   const drafted = await appDraftedAt(env, appIdSchema.parse(app));

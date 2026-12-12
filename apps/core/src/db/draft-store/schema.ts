@@ -43,7 +43,7 @@ export const checkpoints = sqliteTable(
     number: integer().primaryKey(),
     revision: integer().notNull(),
     base: integer(),
-    /** The SHA-256 of an App's own definition (`blobs`); null for its base's. */
+    /** The SHA-256 of its own definition, an App's or a workflow's (`blobs`); null for its base's. */
     definition: text(),
     files: text({ mode: "json" })
       .$type<Record<string, string | null>>()
