@@ -7925,12 +7925,12 @@ msgid "First what your team handles overall, then who takes care of what. In a f
 msgstr "Erst, was Ihr Team insgesamt macht, dann, wer sich um was kümmert. Was macht Ihr Team, in ein paar Worten?"
 
 #: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
-msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. {name}, was gehört zu Ihrer Arbeit, in ein, zwei Sätzen?"
+msgid "First your work as a whole, then we zoom in on one part of it. {name}, what kind of work fills a normal week for you?"
+msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. {name}, womit sind Sie in einer normalen Woche beschäftigt?"
 
 #: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?"
-msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. Was gehört zu Ihrer Arbeit, in ein, zwei Sätzen?"
+msgid "First your work as a whole, then we zoom in on one part of it. What kind of work fills a normal week for you?"
+msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. Womit sind Sie in einer normalen Woche beschäftigt?"
 
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."

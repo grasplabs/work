@@ -60,15 +60,18 @@ export const useLoopWords = (locale: Locale): LoopWords => {
     locale,
     yes: t`Yes, that’s correct.`,
     notStarted: t`The interview could not start. Try again.`,
+    // One question about a normal week, never "what do you do here": in Dutch that was heard as
+    // "what are you doing in this interview" (2026-12-10, 12-11), and the week's work, not a job
+    // title, is what the interview maps first.
     opening: (name, lead) => {
       if (name === "") {
         return lead
           ? t`First what your team handles overall, then who takes care of what. In a few words, what does your team do?`
-          : t`First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?`;
+          : t`First your work as a whole, then we zoom in on one part of it. What kind of work fills a normal week for you?`;
       }
       return lead
         ? t`First what your team handles overall, then who takes care of what. ${name}, in a few words, what does your team do?`
-        : t`First your work as a whole, then we zoom in on one part of it. ${name}, in a sentence or two, what do you do here?`;
+        : t`First your work as a whole, then we zoom in on one part of it. ${name}, what kind of work fills a normal week for you?`;
     },
     welcomeBack: t`Welcome back. Ready to continue?`,
     welcomeBackTo: (question) => t`Welcome back. ${question}`,
