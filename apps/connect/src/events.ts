@@ -2,6 +2,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   brainSourcesSchema,
   connectErrors,
+  connectionErrors,
   connectorEventDayMs,
   connectorEventsAckSchema,
   connectorEventsTakeMax,
@@ -26,6 +27,7 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -98,6 +100,7 @@ import {
   maxWaitMs,
   readMaxItems,
   requestBudget,
+  sourceErrorOf,
 } from "./event-kinds.ts";
 import type {
   EventKind,
@@ -278,6 +281,17 @@ const isSyncSql = (): SQL =>
 const sourceOfEventSql = sql<string>`json_extract(${connectorEvents.key}, '$[0]')`;
 
 /**
+ * A sync's source with a page core hasn't taken yet, as SQL: its pages
+ * reach core one at a time, in order (declared-syncs.ts); one whose
+ * triggers core started (`triggered_at`) is taken.
+ */
+const pageWaitingSql = (): SQL =>
+  sql`(${isSyncSql()} AND ${eventSources.id} IN (
+    SELECT ${sourceOfEventSql} FROM ${connectorEvents}
+      WHERE ${connectorEvents.triggeredAt} IS NULL
+  ))`;
+
+/**
  * That an outboxed event is `consumer`'s, as SQL: read by a source of the
  * Brain's, or, for the workflows, by any other, or by a source that ended
  * since (one of connect's own types leaves its events behind; a sync's,
@@ -369,7 +383,7 @@ const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
 export const inactiveWaitMs = 15 * 60_000;
 /** Most sources one sync reads. */
-const readsPerSync = 25;
+export const readsPerSync = 25;
 /**
  * Requests one sync sends out, at most, priming and reading together,
  * whichever the provider, each access token too (it may be refreshed):
@@ -1880,7 +1894,7 @@ const failRead = async (
   maxWait = maxWaitMs
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  const sourceError = error instanceof SourceError ? error : undefined;
+  const sourceError = sourceErrorOf(error);
   const held = heldBy(source);
   const failures = source.failures + 1;
   const refused = refusedAt(sourceError, failures);
@@ -2044,11 +2058,15 @@ const waitedOutLimit = async (
 /**
  * A failed read of the daily relist (`began`, at `now`): the source is
  * due again after the poll interval, or as long as the vendor asked
- * (`retryAfterMs`) if longer, its failures, wait, told mark and
- * quiet polls untouched, as they are its changes' (declared-syncs.ts
- * `syncPositionOf`), and the failure is counted against the relist alone
- * (declared-syncs.ts `countRelistFailure`). Only while the read holds its
- * lease (`leased`): one that outlived it counts nothing.
+ * (`retryAfterMs`) if longer, or after `maxWaitMs` for a failure no
+ * change to the connection fixes (`noConnectionFixes`: a service not
+ * switched on for Grasp, or the company's own settings refusing it, its
+ * token too: `sourceErrorOf`), as its changes wait (`failedWait`); its
+ * failures, wait, told mark and quiet polls untouched, as they are its
+ * changes' (declared-syncs.ts `syncPositionOf`), and the failure is
+ * counted against the relist alone (declared-syncs.ts
+ * `countRelistFailure`). Only while the read holds its lease (`leased`):
+ * one that outlived it counts nothing.
  */
 const failRelistRead = async (
   env: Env,
@@ -2062,12 +2080,16 @@ const failRelistRead = async (
     type: source.type,
     ...errorFields(error),
   });
-  const retryAfterMs =
-    error instanceof SourceError ? (error.retryAfterMs ?? 0) : 0;
+  const sourceError = sourceErrorOf(error);
+  const wait = Math.max(
+    pollIntervalMs,
+    sourceError?.retryAfterMs ?? 0,
+    sourceError?.noConnectionFixes === true ? maxWaitMs : 0
+  );
   const held = await drizzle(env.DB)
     .update(eventSources)
     .set({
-      pollAt: new Date(Date.now() + Math.max(pollIntervalMs, retryAfterMs)),
+      pollAt: new Date(Date.now() + wait),
       updatedAt: new Date(),
     })
     .where(leased)
@@ -2138,7 +2160,7 @@ const failSyncRead = async (
     await failRelistRead(env, source, error, leased, began, readAt);
     return false;
   }
-  const sourceError = error instanceof SourceError ? error : undefined;
+  const sourceError = sourceErrorOf(error);
   const now = Date.now();
   const failures = failuresAfter(source, sourceError);
   const failing = failures >= syncFailedLimit;
@@ -2302,14 +2324,61 @@ const markIfRefusedForRights = async (
 };
 
 /**
+ * Moves the connection's other sources, in every lane (its sign-in is
+ * theirs too), out to the hour the block makes `source` wait
+ * (`failedWait`), in one statement, their cursors and failures untouched:
+ * those due now, and those due later within that hour. Never a due time
+ * earlier, and not one that may be a read's lease, due within a lease and
+ * a poll interval from now (`readLeaseMs`, `pollIntervalMs`), nor a sync's
+ * source with a page core hasn't taken (`pageWaitingSql`), which its
+ * commit makes due: each of those may meet the block, and ask the provider
+ * for a renewal, once more. A failure is logged: each source then meets
+ * the block in its own turn.
+ */
+const waitedOutBlock = async (env: Env, source: EventSource): Promise<void> => {
+  const now = Date.now();
+  const until = now + maxWaitMs;
+  await drizzle(env.DB)
+    .update(eventSources)
+    .set({ pollAt: new Date(until) })
+    .where(
+      and(
+        eq(eventSources.connectionId, source.connectionId),
+        ne(eventSources.id, source.id),
+        or(
+          lte(eventSources.pollAt, new Date(now)),
+          and(
+            gt(
+              eventSources.pollAt,
+              new Date(now + readLeaseMs + pollIntervalMs)
+            ),
+            lt(eventSources.pollAt, new Date(until))
+          )
+        ),
+        not(pageWaitingSql())
+      )
+    )
+    .catch((error: unknown) => {
+      log.error("events.block_wait_unset", {
+        type: source.type,
+        ...errorFields(error),
+      });
+    });
+};
+
+/**
  * What a sync weighs a refused poll by: the classes core says are on
- * (`markIfRefusedForRights`), and the connections this sync found
- * stopped, by a refusal it marked or a read refused as inactive
- * (`waitedForConnection`), whose other sources it no longer reads.
+ * (`markIfRefusedForRights`); the connections this sync found stopped,
+ * by a refusal it marked or a read refused as inactive
+ * (`waitedForConnection`), whose other sources it no longer reads; and
+ * the connections whose company's own settings at the provider refuse
+ * Grasp a token (`blocked`), which stay active, their other sources
+ * neither read nor given a place of the sync (`pollDue`).
  */
 interface Refusals {
   classesOn: readonly CompanyToolClass[];
   stopped: Set<string>;
+  blocked: Set<string>;
 }
 
 /** Whether `connection` is active, as this sync last found it. */
@@ -2327,6 +2396,13 @@ const activeNow = ({ id, status }: Connection, { stopped }: Refusals) =>
  * of it: a failure would wait the connection out longer than connecting
  * again takes, and tell of it as the source's. The connection's other
  * sources due in this sync wait with it, unread (`Refusals.stopped`).
+ * The block of the connection's company's own settings on its token
+ * (`connection.org_blocked`) fails the source as its own (an hour's wait,
+ * `failRead`), and its connection's other sources, in every lane, wait
+ * until then with it, unread (`waitedOutBlock`), as the connection stays
+ * active: the provider is asked for a renewal once in that hour, and once
+ * more for each source due within the next few minutes, not once a
+ * source a minute.
  */
 const waitedForConnection = async (
   env: Env,
@@ -2342,6 +2418,10 @@ const waitedForConnection = async (
     connectErrors.codeOf(error) === "connect.connection_inactive" ||
     (await markIfRefusedForRights(env, polled, error, refusals.classesOn));
   if (!stopped) {
+    if (connectionErrors.codeOf(error) === "connection.org_blocked") {
+      refusals.blocked.add(polled.connection.id);
+      await waitedOutBlock(env, polled.source);
+    }
     return false;
   }
   refusals.stopped.add(polled.connection.id);
@@ -2876,16 +2956,28 @@ const connectorShares = () => {
 type Places = Record<"prime" | "read", number>;
 
 /**
+ * Whether a poll gives the places of the sync left to the sources due
+ * after: its connector's polls took their share of the sync (`spent`), or
+ * it found its connection's company's settings refuse Grasp a token
+ * (`Refusals.blocked` grew past `blockedBefore`).
+ */
+const placesFreed = (
+  spent: boolean,
+  { blocked }: Refusals,
+  blockedBefore: number
+): boolean => spent || blocked.size > blockedBefore;
+
+/**
  * The sources due, in the order they fell due, each with its connection
  * and the kind of place it takes: the longest due `places.prime` of those
  * with no position yet, on active connections, and, while `reading`, the
  * longest due `places.read` of the rest. None this sync `polled` already,
- * and none of a connector whose polls took their share of it (`spent`):
- * those keep their place for the next sync, and give the places of this
- * one to the sources due after them. Nor a sync's source with a page core
- * hasn't taken yet: its pages reach core one at a time, in order
- * (declared-syncs.ts); one whose triggers core started (`triggered_at`)
- * is taken, its routing to waiting runs put off.
+ * none of a connector whose polls took their share of it
+ * (`spent.connectors`), and none of a connection whose company's settings
+ * refuse Grasp a token (`spent.connections`, `Refusals.blocked`): those
+ * keep their place, and give the places of this sync to the sources due
+ * after them. Nor a sync's source with a page core hasn't taken yet
+ * (`pageWaitingSql`), its routing to waiting runs put off.
  */
 const dueSources = async (
   db: D1Database,
@@ -2893,18 +2985,18 @@ const dueSources = async (
   places: Places,
   reading: boolean,
   polled: readonly string[],
-  spent: readonly string[]
+  spent: { connectors: readonly string[]; connections: readonly string[] }
 ) => {
   // A declared event's type starts with its connector's name and the
   // separator; connect's own types have no separator, so nothing.
-  const prefixes = spent.map((name) => `${name}${declaredTypeSeparator}`);
+  const prefixes = spent.connectors.map(
+    (name) => `${name}${declaredTypeSeparator}`
+  );
   const eligible = sql`substr(${eventSources.type}, 1, instr(${eventSources.type}, ${declaredTypeSeparator}))
     NOT IN (SELECT value FROM json_each(${JSON.stringify(prefixes)}))
     AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))
-    AND NOT (${isSyncSql()} AND ${eventSources.id} IN (
-      SELECT ${sourceOfEventSql} FROM ${connectorEvents}
-        WHERE ${connectorEvents.triggeredAt} IS NULL
-    ))`;
+    AND ${eventSources.connectionId} NOT IN (SELECT value FROM json_each(${JSON.stringify(spent.connections)}))
+    AND NOT ${pageWaitingSql()}`;
   const dueOf = async (
     where: SQL | undefined,
     limit: number,
@@ -2968,6 +3060,10 @@ const dueSources = async (
  * `classesOn`, the classes core says are on (`markIfRefusedForRights`);
  * once a read finds its connection stopped, the connection's other
  * sources wait as an inactive connection's do (`waitedForConnection`).
+ * Once a read finds its connection's company's settings refuse Grasp a
+ * token, its other sources wait an hour with it (`waitedOutBlock`), and
+ * the places they held go to the sources due after them, as a spent
+ * connector's do.
  */
 const pollDue = async (
   env: Env,
@@ -2986,8 +3082,23 @@ const pollDue = async (
   const shares = connectorShares();
   const places: Places = { prime: primesPerSync, read: readsPerSync };
   const polled: string[] = [...skipped];
-  const refusals: Refusals = { classesOn, stopped: new Set() };
-  let due = await dueSources(env.DB, consumer, places, reading, polled, []);
+  const refusals: Refusals = {
+    classesOn,
+    stopped: new Set(),
+    blocked: new Set(),
+  };
+  const spent = () => ({
+    connectors: shares.spent(),
+    connections: [...refusals.blocked],
+  });
+  let due = await dueSources(
+    env.DB,
+    consumer,
+    places,
+    reading,
+    polled,
+    spent()
+  );
   for (let next = due.shift(); next !== undefined; next = due.shift()) {
     const { source, connection, place } = next;
     if (budget.left < requestsPerPrime) {
@@ -3002,6 +3113,7 @@ const pollDue = async (
     places[place] -= 1;
     polled.push(source.id);
     const started = Date.now();
+    const blocked = refusals.blocked.size;
     try {
       if (listened === undefined || !activeNow(connection, refusals)) {
         // Only while it is as this sync found it, as `takeSource` takes
@@ -3079,15 +3191,17 @@ const pollDue = async (
         ...errorFields(error),
       });
     }
-    if (shares.count(listened?.connector, started)) {
-      // oxlint-disable-next-line no-await-in-loop -- once a connector, bounded
+    if (
+      placesFreed(shares.count(listened?.connector, started), refusals, blocked)
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- once a connector or connection, bounded
       due = await dueSources(
         env.DB,
         consumer,
         places,
         reading,
         polled,
-        shares.spent()
+        spent()
       );
     }
   }

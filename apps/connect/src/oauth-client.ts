@@ -18,8 +18,10 @@ import type {
 // account lookup. Every request refuses redirects (a followed 307 would
 // post the client secret and the code, or the token, somewhere else),
 // times out, and reads at most a small answer. Errors carry the HTTP
-// status and the provider's OAuth error code, never its description or
-// anything it sent back: those can echo tokens, and errors end up in logs.
+// status, the provider's OAuth error code and the numbers of its
+// `error_codes` (Entra's, "STS-specific error codes that can help in
+// diagnostics"), never its description or anything else it sent back:
+// those can echo tokens, and errors end up in logs.
 
 const timeoutMs = 10_000;
 const maxResponseBytes = 64 * 1024;
@@ -28,24 +30,45 @@ const defaultLifetimeSeconds = 3600;
 /** RFC 6749 §5.2: `error` is printable ASCII without `"` and `\`. */
 const oauthErrorPattern = /^[\u0020\u0021\u0023-\u005B\u005D-\u007E]{1,64}$/u;
 
+/** Most `error_codes` numbers an error keeps. */
+const maxErrorCodes = 8;
+
 /** A token or revocation endpoint turned a request down, or answered badly. */
 export class OAuthResponseError extends Error {
   readonly httpStatus: number;
   readonly oauthError: string | undefined;
+  /** The numbers of the answer's `error_codes`, where it lists any. */
+  readonly errorCodes: readonly number[];
 
-  constructor(httpStatus: number, oauthError?: string) {
+  constructor(
+    httpStatus: number,
+    oauthError?: string,
+    errorCodes: readonly number[] = []
+  ) {
     const code =
       oauthError !== undefined && oauthErrorPattern.test(oauthError)
         ? oauthError
         : undefined;
+    const codes = errorCodes.slice(0, maxErrorCodes);
+    const named = [...(code === undefined ? [] : [code]), ...codes.map(String)];
     super(
-      `The provider refused the OAuth request (HTTP ${httpStatus}${code === undefined ? "" : `, ${code}`})`
+      `The provider refused the OAuth request (HTTP ${httpStatus}${named.map((each) => `, ${each}`).join("")})`
     );
     this.name = "OAuthResponseError";
     this.httpStatus = httpStatus;
     this.oauthError = code;
+    this.errorCodes = codes;
   }
 }
+
+/** The numbers of a token endpoint's `error_codes`: whole ones only. */
+const errorCodesOf = (value: unknown): number[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (each): each is number =>
+          typeof each === "number" && Number.isSafeInteger(each) && each > 0
+      )
+    : [];
 
 /**
  * Whether a refresh failed because the grant is gone for good (revoked,
@@ -57,6 +80,23 @@ export const isInvalidGrant = (error: unknown): boolean =>
   error.oauthError === "invalid_grant" &&
   error.httpStatus < 500 &&
   error.httpStatus !== 429;
+
+/**
+ * Whether a token request failed because the company's own settings at
+ * the provider refuse Grasp a token (its app disabled, a Conditional
+ * Access rule): one of the `orgBlockedCodes` its sign-in declares among
+ * the answer's `error_codes`, whatever OAuth error comes with it, which
+ * the provider doesn't document. Connecting again never fixes that. A 5xx
+ * or a 429 never is one.
+ */
+export const isOrgBlocked = (
+  { orgBlockedCodes = [] }: Pick<OAuthProviderConfig, "orgBlockedCodes">,
+  error: unknown
+): boolean =>
+  error instanceof OAuthResponseError &&
+  error.httpStatus < 500 &&
+  error.httpStatus !== 429 &&
+  error.errorCodes.some((each) => orgBlockedCodes.includes(each));
 
 /** What a token endpoint gave. */
 export interface TokenSet {
@@ -174,7 +214,11 @@ const post = async (
   const body = jsonObject(await readCapped(response));
   const error = typeof body.error === "string" ? body.error : undefined;
   if (!response.ok || error !== undefined) {
-    throw new OAuthResponseError(response.status, error);
+    throw new OAuthResponseError(
+      response.status,
+      error,
+      errorCodesOf(body.error_codes)
+    );
   }
   return body;
 };

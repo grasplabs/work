@@ -148,6 +148,11 @@ describe("a step's failure, as a catch sees it", () => {
         task
       ),
       denied: retries({ name: "Error", code: "permission.denied" }, task),
+      // The company's own settings at the provider refuse Grasp a token.
+      tenantBlocked: retries(
+        { name: "Error", code: "connection.org_blocked" },
+        task
+      ),
       invalid: retries(
         { name: "Error", code: "workflow.task_data_invalid" },
         task
@@ -170,6 +175,7 @@ describe("a step's failure, as a catch sees it", () => {
       conflict: false,
       formatNoLongerRun: false,
       denied: false,
+      tenantBlocked: false,
       invalid: false,
       modelTimedOut: false,
       modelRateLimited: true,

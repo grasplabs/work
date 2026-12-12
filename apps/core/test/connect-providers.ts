@@ -200,6 +200,14 @@ export const graphLoseUrl = "https://graph-control.test/lose";
 export const graphThrottleUrl = "https://graph-control.test/throttle";
 
 /**
+ * Where tests have the company's own settings at Microsoft refuse Grasp
+ * the renewals of an account's grant: POST `{ subject, blocked }`. While
+ * blocked, Entra answers each renewal as a Conditional Access rule does
+ * (AADSTS53003).
+ */
+export const entraBlockUrl = "https://entra-control.test/block";
+
+/**
  * Where Stephen's eval sets a mailbox's calendar and mail, or a workbook's
  * table, and reads the writes that reached them (test/stephen-graph-fake.ts).
  */
@@ -656,6 +664,8 @@ const graphThrottled = new Map();
 const graphDrafts = new Map();
 const graphAttachments = new Map();
 const graphAttachmentReads = new Map();
+/** The accounts whose renewals Entra refuses for the company's settings (\`entraBlockUrl\`). */
+const entraBlocked = new Set();
 /** Whether Graph loses this write's answer (\`graphLoseUrl\`). */
 const losesAnswer = (mailbox) => {
   const losing = graphLosing.get(mailbox) ?? 0;
@@ -1103,6 +1113,15 @@ const handler = {
       graphThrottled.set(mailbox, { requests, retryAfter });
       return new Response(null, { status: 204 });
     }
+    if (request.method === "POST" && url.href === ${JSON.stringify(entraBlockUrl)}) {
+      const { subject, blocked } = await request.json();
+      if (blocked) {
+        entraBlocked.add(subject);
+      } else {
+        entraBlocked.delete(subject);
+      }
+      return new Response(null, { status: 204 });
+    }
     if (request.method === "POST" && url.href === ${JSON.stringify(graphLoseUrl)}) {
       const { mailbox, writes } = await request.json();
       graphLosing.set(mailbox, (graphLosing.get(mailbox) ?? 0) + writes);
@@ -1346,6 +1365,15 @@ const handler = {
       });
     }
     const form = new URLSearchParams(await request.text());
+    // A renewal the company's own settings refuse (\`entraBlockUrl\`), as
+    // Entra answers it: AADSTS53003, a Conditional Access rule.
+    if (form.get("grant_type") === "refresh_token" && entraBlocked.has((form.get("refresh_token") ?? "").replace(/^refresh./u, ""))) {
+      return Response.json({
+        error: "invalid_grant",
+        error_description: "AADSTS53003: Access has been blocked by Conditional Access policies.",
+        error_codes: [53003],
+      }, { status: 400 });
+    }
     // The directory's app renewing its tokens, as Entra does: granted what
     // \`{ granted }\` says (\`directoryControlUrl\`), in the tenant of the URL.
     if (form.get("grant_type") === "refresh_token" && form.get("client_id") === ${JSON.stringify(directoryClient.id)}) {

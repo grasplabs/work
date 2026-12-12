@@ -23579,6 +23579,10 @@ msgstr "Le nom de votre entreprise"
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "Les paramètres de votre entreprise pour ce service n’autorisent pas Grasp à le lire. Le reconnecter n’y changera rien. Demandez à la personne qui le gère dans votre entreprise d’autoriser Grasp."
 
+#: src/error-words.ts
+msgid "Your company's settings for this service don't allow Grasp to use it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
+msgstr "Les paramètres de votre entreprise pour ce service n’autorisent pas Grasp à l’utiliser. Le reconnecter n’y changera rien. Demandez à la personne qui le gère dans votre entreprise d’autoriser Grasp."
+
 #: src/sign-in-errors.ts
 msgid "Your company's sign-in asked you to sign in first. Sign in again."
 msgstr "La connexion de votre entreprise vous a demandé de vous connecter d’abord. Connectez-vous à nouveau."

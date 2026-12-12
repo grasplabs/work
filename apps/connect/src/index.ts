@@ -110,6 +110,7 @@ import {
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
 import {
+  answeredCodeOf,
   carryOut,
   connectionFor,
   endTakenUnknown,
@@ -265,7 +266,11 @@ const signingKeys = (env: Env): string[] =>
     (key): key is string => typeof key === "string" && key !== ""
   );
 
-/** How a call that threw ended, for the audit log. */
+/**
+ * How a call that threw ended, for the audit log. A renewal of its
+ * credential that failed for now (`connection.refresh_failed`), or a
+ * provider that didn't answer, failed it.
+ */
 const outcomeOf = (code: string | undefined): CallOutcome => {
   switch (code) {
     case "connect.outcome_unknown": {
@@ -274,6 +279,8 @@ const outcomeOf = (code: string | undefined): CallOutcome => {
     case "connect.action_failed":
     case "connect.answer_too_large":
     case "connect.server_unavailable":
+    case "connection.refresh_failed":
+    case "connection.provider_unavailable":
     case undefined: {
       return "failed";
     }
@@ -353,8 +360,9 @@ const detailsOf = (error: unknown): ErrorPayload["details"] =>
 const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
   connectErrors.create("connect.outcome_unknown", details);
 
+/** Why a call ended, as its audit event and its caller read it. */
 const codeOf = (error: unknown): string | undefined =>
-  connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
+  answeredCodeOf(error) ?? capabilityErrors.codeOf(error);
 
 /**
  * The connector layer. Every external call from agents, Apps and the

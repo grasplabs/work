@@ -200,6 +200,13 @@ export interface OAuthProviderConfig {
    */
   renewalRequires?: readonly string[];
   /**
+   * The codes of a token answer's `error_codes` by which the company's own
+   * settings at the provider refuse Grasp a token (its sign-in's
+   * `orgBlockedCodes`): a sign-in or renewal refused so is
+   * `connection.org_blocked` (oauth-client.ts `isOrgBlocked`).
+   */
+  orgBlockedCodes?: readonly number[];
+  /**
    * Only shared connections, never a person's own (the directory's, the
    * documents').
    */
@@ -713,6 +720,9 @@ export const appProvider = ({
     ...(signIn.renewalRequires === undefined
       ? {}
       : { renewalRequires: signIn.renewalRequires }),
+    ...(signIn.orgBlockedCodes === undefined
+      ? {}
+      : { orgBlockedCodes: signIn.orgBlockedCodes }),
     authorizationParams: (each) =>
       Object.fromEntries(
         Object.entries(signIn.authorizationParams).map(([name, value]) => [

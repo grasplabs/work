@@ -2058,7 +2058,9 @@ const namedWaitOf = (error: unknown): number => {
  * about less and less often, and pauses the connection for the person's
  * own calls (connect's egress, on each refused read) a minute an hour
  * rather than all day. A read that gets through sets the count back to 0
- * (`commit`, `listPlaces`).
+ * (`commit`, `listPlaces`). A block nobody on Grasp's side can lift (the
+ * company's own settings, or the service not switched on for Grasp's app)
+ * waits the longest of those, an hour, as connect's own readers wait it.
  */
 const retryOf = (
   source: Pick<Source, "throttled">,
@@ -2066,6 +2068,9 @@ const retryOf = (
   code: string | undefined,
   now: number
 ): { at: number; set: { throttled?: number } } => {
+  if (code === "sync.org_blocked" || code === "sync.service_off") {
+    return { at: now + throttledMostMs, set: {} };
+  }
   if (code !== "sync.throttled") {
     return { at: now + pollMs, set: {} };
   }
@@ -4364,7 +4369,9 @@ const applyTaken = async (
     }
     return outcome;
   } catch (error) {
-    // Given up, never left held until its lease runs out.
+    // Given up, never left held until its lease runs out, with why, as a
+    // read's failure keeps it (`syncPage`): a content read the company's
+    // own settings refused is `sync.org_blocked`, not a failure of ours.
     await pageWritesOf(db, source, leaseId).update(
       brainSyncSources,
       {
@@ -4372,7 +4379,10 @@ const applyTaken = async (
         leaseUntil: null,
         ...(stoppedFor(error, "budget")
           ? {}
-          : { lastError: "sync.failed", lastErrorAt: new Date() }),
+          : {
+              lastError: syncErrors.codeOf(error) ?? "sync.failed",
+              lastErrorAt: new Date(),
+            }),
       },
       brainSourceOf(page)
     );

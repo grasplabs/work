@@ -3,6 +3,7 @@ import type {
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { syncErrors } from "@grasp-os/shared/sync";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -152,6 +153,7 @@ const outbox = (texts: Record<string, string>) => {
   let afterAnswer: (() => Promise<void>) | undefined;
   let nativeSyncs = true;
   let afterListing: (() => Promise<void>) | undefined;
+  let refusal: Error | undefined;
   /** The version the pages offered name `id` at: what connect's read answers it read. */
   const versionOf = (id: string): string | undefined =>
     [...offered.values()]
@@ -196,6 +198,11 @@ const outbox = (texts: Record<string, string>) => {
     },
     readSyncContent: async (request) => {
       contentReads += 1;
+      if (refusal !== undefined) {
+        const refused = refusal;
+        refusal = undefined;
+        throw refused;
+      }
       const { ids } = z.object({ ids: z.array(z.string()) }).parse(request);
       return await Promise.resolve({
         contents: ids.flatMap((id) => {
@@ -244,6 +251,10 @@ const outbox = (texts: Record<string, string>) => {
     /** Runs `meanwhile` at the next take, before core applies what it took. */
     beforeNextTake: (meanwhile: () => Promise<void>) => {
       beforeTake = meanwhile;
+    },
+    /** Connect refuses the next content read with `error`. */
+    refuseNextRead: (error: Error) => {
+      refusal = error;
     },
     /** The next ack fails, as a run that dies after its batch and before its ack. */
     failNextAck: () => {
@@ -857,6 +868,41 @@ describe("a person's own calendar in the Brain", () => {
         found: await finds(at.owner.userId, at.marker),
       }).toStrictEqual({
         held: { items: [], contentReads: 0, failed: true },
+        done: [page.id],
+        found: true,
+      });
+    }
+  );
+
+  it(
+    "keeps why a page's content read was refused for the company's own settings, and applies the page once they allow it",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      const page = pageEvent(
+        { connectionId: at.connectionId, sequence: 1, source: at.source },
+        { owner: at.owner.userId },
+        [at.record]
+      );
+      at.box.offer(page);
+      at.box.refuseNextRead(syncErrors.create("sync.org_blocked"));
+      await run(at.box);
+      const refused = await env.DB.prepare(
+        "SELECT last_error AS lastError FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
+      )
+        .bind(at.connectionId, feed)
+        .all();
+      const failedFirst = at.box.acks.failed.includes(page.id);
+      await run(at.box);
+
+      expect({
+        refused: refused.results,
+        failedFirst,
+        done: at.box.acks.done,
+        found: await finds(at.owner.userId, at.marker),
+      }).toStrictEqual({
+        refused: [{ lastError: "sync.org_blocked" }],
+        failedFirst: true,
         done: [page.id],
         found: true,
       });
