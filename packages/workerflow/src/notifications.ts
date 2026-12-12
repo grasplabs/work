@@ -42,11 +42,11 @@ export interface RunNotification {
    * deletions, as long as the clock doesn't go back between them.
    */
   readonly createdAt: number;
-  /** The run's execution, from 1: one more at each restart. */
+  /** The run's execution, from 1. */
   readonly generation: number;
   /**
-   * From 1, one more at each status change of the run, across its
-   * restarts: the greater is the newer, and the same is the same change.
+   * From 1, one more at each status change of the run: the greater is the
+   * newer, and the same is the same change.
    */
   readonly sequence: number;
   readonly status: InstanceStatus["status"];

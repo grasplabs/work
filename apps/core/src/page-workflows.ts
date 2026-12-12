@@ -174,10 +174,7 @@ import { unended } from "./workflows/runs.ts";
 //   (the run's inbox keeps every key it took, consumed or not, for as long
 //   as it keeps the event, and answers for it even once the run ended or
 //   the grant it was sent on went), and a key reused for other data is
-//   refused (`workflow.event_conflict`). A run restarted from an earlier
-//   step forgets the events nothing had taken (@grasp-os/workerflow,
-//   `forgetIn`), keys and all: a resend of one of those after the restart
-//   is admitted again, as the event the restart forgot. A send
+//   refused (`workflow.event_conflict`). A send
 //   resumes no paused run (the event waits for the run's resume), and
 //   answers no decision, which only `decide` does.
 // - Controls that undo one another: a pause or resume delivered late
@@ -200,9 +197,6 @@ import { unended } from "./workflows/runs.ts";
 //   Every receipt is applied again by the repair while it stays admitted
 //   (`repairResourceTerminations`), and settled once, by the run's end at
 //   the latest.
-// - Controls while the run rolls back: none is offered or admitted while
-//   the engine says the run is rolling back (spec 10.7.3: during a
-//   compensation nothing may be paused, resumed or cancelled from an App).
 
 const mutationPath =
   /^workflows\.(?<alias>[A-Za-z][A-Za-z0-9_]{0,63})\.mutations\.(?<name>[A-Za-z]{1,32})$/u;
@@ -493,23 +487,6 @@ const runAndPending = async (
   ];
 };
 
-/** Why a run compensates, as its row keeps it (resource-runs.ts). */
-const compensationSchema = z.object({
-  cause: z.enum(["failure", "cancellation"]),
-  code: z.string().nullable(),
-});
-
-/**
- * Run `row`'s compensation while the engine rolls it back (spec 10.7.3):
- * why, from its row; none once it ended, or while it doesn't.
- */
-const compensationOf = (
-  row: RunRow
-): z.infer<typeof compensationSchema> | undefined =>
-  row.status === "running" && row.compensation !== null
-    ? compensationSchema.safeParse(JSON.parse(row.compensation)).data
-    : undefined;
-
 /** A run's status, as a page sees it. */
 const statusOf = {
   starting: "queued",
@@ -656,26 +633,6 @@ export const failureOf = (
 };
 
 /**
- * A compensating run's snapshot's compensation (spec 10.7.3): its cause,
- * its cleanup's activity (the engine reports it running), and, after a
- * failure, what it failed with, as a failed run says it; none otherwise.
- */
-const compensationShown = (
-  compensation: z.infer<typeof compensationSchema> | undefined
-): { compensation?: Json } =>
-  compensation === undefined
-    ? {}
-    : {
-        compensation: {
-          cause: compensation.cause,
-          activity: "running",
-          ...(compensation.cause === "failure"
-            ? { originalError: failureOf({ code: compensation.code }) }
-            : {}),
-        },
-      };
-
-/**
  * What a completed run returned, projected by the `returns` the App declared:
  * `contract.invalid_return` for anything else, `workflow.run_details_removed`
  * past its retention.
@@ -783,34 +740,28 @@ const snapshotWaits = async (
 };
 
 /**
- * What a page may ask of run `row` now: nothing that pauses, resumes or
- * cuts its compensation short (spec 10.7.3), nor what the person may no
- * longer start (`mayStart`), nor anything past a control applying.
+ * What a page may ask of run `row` now: nothing the person may no longer
+ * start (`mayStart`), nor anything past a control applying.
  */
 const controlOf = (
   row: RunRow,
   {
     pending,
     mayStart,
-    compensating,
   }: {
     pending: ResourceControlRow["kind"] | undefined;
     mayStart: boolean;
-    compensating: boolean;
   }
-): Json => {
-  const free = mayStart && !compensating;
-  return {
-    canPause:
-      free &&
-      pending === undefined &&
-      (row.status === "starting" || row.status === "running"),
-    canResume: free && pending === undefined && row.status === "paused",
-    canCancel: free && !isEnded(row.status) && pending !== "cancel",
-    pendingControl:
-      pending === undefined ? null : { kind: pending, stage: "applying" },
-  };
-};
+): Json => ({
+  canPause:
+    mayStart &&
+    pending === undefined &&
+    (row.status === "starting" || row.status === "running"),
+  canResume: mayStart && pending === undefined && row.status === "paused",
+  canCancel: mayStart && !isEnded(row.status) && pending !== "cancel",
+  pendingControl:
+    pending === undefined ? null : { kind: pending, stage: "applying" },
+});
 
 /**
  * Refuses (`workflow.run_unavailable`) run `row` to a reviewer once it has
@@ -881,12 +832,8 @@ const runSnapshot = async (
   // of it.
   const [row, pending] = await runAndPending(env, seen.row);
   requireWatchable(row, requester);
-  const compensation = compensationOf(row);
   const waits = await snapshotWaits(env, requester, resolved, row);
-  const status =
-    compensation === undefined
-      ? await shownStatus(env, row, waits.length)
-      : "compensating";
+  const status = await shownStatus(env, row, waits.length);
   if (row.principalId !== requester.by.userId) {
     return watchedSnapshot(row, waits, pending);
   }
@@ -894,10 +841,7 @@ const runSnapshot = async (
     env,
     mayStartSql(env, requester, resolved.alias, workflowId)
   );
-  const returned =
-    row.status === "completed" ||
-    row.status === "failed" ||
-    compensation?.cause === "failure";
+  const returned = row.status === "completed" || row.status === "failed";
   const result = returned ? await resultOf(env, row) : {};
   const completed =
     row.status === "completed"
@@ -912,16 +856,9 @@ const runSnapshot = async (
     startedAt: row.status === "starting" ? null : row.createdAt.getTime(),
     finishedAt: row.endedAt === null ? null : row.endedAt.getTime(),
     waits,
-    control: controlOf(row, {
-      pending,
-      mayStart,
-      compensating: compensation !== undefined,
-    }),
+    control: controlOf(row, { pending, mayStart }),
     ...(completed === undefined ? {} : { result: completed }),
     ...(row.status === "failed" ? { error: failureOf(result.error) } : {}),
-    // Compensating after a failure: what it failed with, as a failed run
-    // says it; its cleanup's activity, which the engine reports as running.
-    ...compensationShown(compensation),
   };
 };
 
@@ -1050,10 +987,7 @@ type Admission =
   | { type: "join"; receipt: ResourceControlRow }
   | {
       type: "refused";
-      code:
-        | "workflow.control_conflict"
-        | "workflow.control_refused"
-        | "workflow.control_rolling_back";
+      code: "workflow.control_conflict" | "workflow.control_refused";
     };
 
 /**
@@ -1080,9 +1014,6 @@ const admissionOf = (
   const joined = unresolved.find((receipt) => receipt.kind === kind);
   if (joined !== undefined) {
     return { type: "join", receipt: joined };
-  }
-  if (live?.status === "rollingBack") {
-    return { type: "refused", code: "workflow.control_rolling_back" };
   }
   if (kind === "cancel") {
     if (!isEnded(row.status)) {
@@ -1260,7 +1191,6 @@ type ControlDecision =
       code:
         | "workflow.control_conflict"
         | "workflow.control_refused"
-        | "workflow.control_rolling_back"
         | "workflow.start_denied";
     };
 
@@ -1433,7 +1363,7 @@ const controlRun = async (
       receipt = settled.find(({ id }) => id === receiptId) ?? receipt;
     } catch (error) {
       // Admitted all the same, which is what the page is answered: the
-      // repair applies it again (resource-runs.ts, `repairAdmittedCancels`).
+      // repair applies it again (resource-runs.ts, `repairAdmittedControls`).
       log.error("workflow.resource_run_control_failed", {
         runId: row.id,
         kind: receipt.kind,

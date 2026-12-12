@@ -24,11 +24,12 @@ import { waitKeyOf, waitStepPrefix } from "./host.ts";
 // in the order it happened; this module only decides what of it a person
 // sees, and in what words.
 //
-// Who may read it: anyone the run's status is shown to (a role in its
-// App), checked again on every page, so a person whose role is taken
-// away reads no further. Someone with no role in the run's App finds it
-// as the App isn't there (`app.not_found`), whatever they may do in
-// other Apps; a run the engine has no record of has no history.
+// Who may read it: its caller decides, before anything of it is read
+// (workflow-reference-queries.ts, `history`: a run an App's page started
+// for the person, of the workflow its release binds), checked again on
+// every page; any other run is refused as one that doesn't exist
+// (`workflow.run_unavailable`). A run the engine has no record of has no
+// history.
 //
 // What it holds: metadata only. The engine hands core no params, output,
 // step result or event payload for it, so none can reach a page: no
@@ -161,10 +162,10 @@ const errorShown = (
   };
 };
 
-type LifecycleStatus = Exclude<
-  Extract<RunHistoryEntry, { kind: "lifecycle" }>["status"],
-  "compensating"
->;
+type LifecycleStatus = Extract<
+  RunHistoryEntry,
+  { kind: "lifecycle" }
+>["status"];
 
 /** The engine's events of the run's status, as the run's status. */
 const lifecycleStatuses: Partial<
@@ -186,15 +187,6 @@ const attemptStates: Partial<
   attempt_started: "started",
   attempt_completed: "completed",
   attempt_errored: "retrying",
-};
-
-/** What a rollback attempt's event tells of its compensation. */
-const compensationStates: Partial<
-  Record<ReadableHistoryRecord["type"], "started" | "completed" | "retrying">
-> = {
-  rollback_attempt_started: "started",
-  rollback_attempt_completed: "completed",
-  rollback_attempt_errored: "retrying",
 };
 
 /** What a sleep's or an event wait's event tells of the wait. */
@@ -220,16 +212,6 @@ const commonOf = (record: HistoryRecord, taskId: string | null) => ({
 const lifecycleOf = (
   record: ReadableHistoryRecord
 ): RunHistoryEntry | undefined => {
-  if (record.type === "rollback_started") {
-    return {
-      ...commonOf(record, null),
-      kind: "lifecycle",
-      status: "compensating",
-      // How the run ends once it rolled back, as journaled when it began.
-      cause: record.rollbackEnd === "terminated" ? "cancellation" : "failure",
-      activity: "running",
-    };
-  }
   const status = lifecycleStatuses[record.type];
   return status === undefined
     ? undefined
@@ -286,30 +268,6 @@ const stepOf = (
     return undefined;
   }
   return { ...common, state, attempt };
-};
-
-/** The entry an event of a rollback step gives, if any. */
-const compensationOf = (
-  record: ReadableHistoryRecord,
-  as: Told,
-  context: Context
-): RunHistoryEntry | undefined => {
-  const common = {
-    ...commonOf(record, as.taskId),
-    kind: "compensation" as const,
-    stepId: as.stepId,
-    attempt: Math.max(1, record.attempt ?? 1),
-  };
-  if (record.type === "rollback_step_errored") {
-    return {
-      ...common,
-      state: "failed",
-      error: errorShown(record.error, context),
-    };
-  }
-  const state = compensationStates[record.type];
-  // A rollback's last failure is told once, as the rollback's.
-  return state === undefined || record.final ? undefined : { ...common, state };
 };
 
 type WaitKind = Extract<RunHistoryEntry, { kind: "wait" }>["waitKind"];
@@ -470,8 +428,10 @@ const entryOf = (
       context
     );
   }
+  // No workflow core runs registers a rollback (GRA-984): a rollback
+  // step's events, should the engine have any, tell nothing.
   if (step.kind === "rollback") {
-    return compensationOf(record, told, context);
+    return undefined;
   }
   const decision =
     step.eventType === null ? undefined : decisionOfEventType(step.eventType);

@@ -501,6 +501,8 @@ const runHostCase = async (env: StandInEnv, name: string) => {
       }
     },
     sleep: async () => await Promise.resolve({ ok: true, value: null }),
+    sleepUntil: async () => await Promise.resolve({ ok: true, value: null }),
+    listen: async () => await Promise.resolve({ ok: true, value: null }),
     waitForDecision: async () =>
       await Promise.resolve({ ok: true, value: null }),
   };
@@ -631,6 +633,8 @@ const attemptLiveness = async () => {
   const runHost: IsolateHostCalls = {
     do: async (_name, _options, fn) => ({ ok: true, value: await fn(attempt) }),
     sleep: async () => await Promise.resolve({ ok: true, value: null }),
+    sleepUntil: async () => await Promise.resolve({ ok: true, value: null }),
+    listen: async () => await Promise.resolve({ ok: true, value: null }),
     waitForDecision: async () =>
       await Promise.resolve({ ok: true, value: null }),
   };

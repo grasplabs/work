@@ -17,13 +17,6 @@ export interface Instance {
   readonly pause: () => Promise<void>;
   readonly resume: () => Promise<void>;
   readonly terminate: (options?: { rollback?: boolean }) => Promise<void>;
-  readonly restart: (options?: {
-    from?: {
-      name: string;
-      count?: number;
-      type?: "do" | "sleep" | "waitForEvent";
-    };
-  }) => Promise<void>;
   readonly delete: () => Promise<void>;
   readonly sendEvent: (event: {
     type: string;

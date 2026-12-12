@@ -261,27 +261,13 @@ export class BoundedRunHost<Attempt extends object>
   }
 
   async sleepUntil(name: unknown, until: unknown): Promise<Settled<null>> {
-    const { sleepUntil } = this.#host;
-    if (sleepUntil === undefined) {
-      return {
-        ok: false,
-        error: { name: "Error", message: "This run has no sleep until." },
-      };
-    }
     return await this.#bounded(
-      async () => await sleepUntil.call(this.#host, name, until)
+      async () => await this.#host.sleepUntil(name, until)
     );
   }
 
   async listen(name: unknown): Promise<Settled<unknown>> {
-    const { listen } = this.#host;
-    if (listen === undefined) {
-      return {
-        ok: false,
-        error: { name: "Error", message: "This run has no listen tasks." },
-      };
-    }
-    return await this.#bounded(async () => await listen.call(this.#host, name));
+    return await this.#bounded(async () => await this.#host.listen(name));
   }
 
   async waitForDecision(

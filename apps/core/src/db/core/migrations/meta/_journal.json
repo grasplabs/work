@@ -2437,6 +2437,13 @@
       "when": 1797078820286,
       "tag": "0347_binding_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "6",
+      "when": 1797086359937,
+      "tag": "0348_drop_run_compensation",
+      "breakpoints": true
     }
   ]
 }

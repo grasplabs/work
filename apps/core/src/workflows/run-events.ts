@@ -75,10 +75,7 @@ import { markOutsideData } from "./run-evidence.ts";
 //   went, is still the event it was: answered with its ID
 //   (`acceptedEvent`), never refused as if it were lost, and the same key
 //   with another event is a conflict there too. The inbox keeps a key as
-//   long as it keeps its event: a run restarted from an earlier step
-//   forgets the events nothing had taken (@grasp-os/workerflow,
-//   `forgetIn`), and a delivery of one sent again after that is admitted
-//   anew, as the event the restart forgot.
+//   long as it keeps its event.
 // - A wait answered twice. An event that answers a wait (`answers`, a
 //   match wait's own key, event-waits.ts) is kept under that key, not its
 //   own, so the inbox takes one event a wait: the same event again is

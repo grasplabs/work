@@ -114,6 +114,8 @@ describe("a run's step calls once its activation is over", () => {
     const host = {
       do: suspended,
       sleep: suspended,
+      sleepUntil: suspended,
+      listen: suspended,
       waitForDecision: suspended,
     };
     const activation = new AbortController();
