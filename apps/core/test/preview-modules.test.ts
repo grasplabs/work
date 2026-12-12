@@ -1364,11 +1364,20 @@ describe(
       expect([...new Set(statuses)]).toStrictEqual([200]);
     });
 
-    it("loads a frame's modules all asked at once, before any check of its asker is kept, without counting them among the person's requests", async () => {
+    it("loads a frame's modules all asked at once, before any check of its asker is kept, even with the request budget already spent", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
       const frame = await framed(await builder.api.apps.preview.open(app));
       const own = modulePartsOf(pageModuleOf(frame));
+      // Spend every request the person may make before the cold burst so
+      // even a single upfront charge would return 429.
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
       // Nothing kept: each ask reads who asks, all at once, as an App's
       // chunks are asked for as its frame opens.
       pastModuleChecks();
@@ -1379,12 +1388,7 @@ describe(
         )
       );
 
-      expect({
-        answers: [...new Set(statuses)],
-        mayAskMore: await appHost(env, appIdSchema.parse(app)).admitRequest(
-          builder.userId
-        ),
-      }).toStrictEqual({ answers: [200], mayAskMore: true });
+      expect([...new Set(statuses)]).toStrictEqual([200]);
     });
 
     it("loads the modules a frame asks for once it entered on the read of who asks its entry made, counting none", async () => {
@@ -1418,12 +1422,18 @@ describe(
       expect(response.status).toBe(200);
     });
 
-    it("reads who asks for a refused session's modules asked all at once no more often than its requests allow, then reads nothing at all", async () => {
+    it("bounds a cold refused burst, gates subsequent retries with zero D1 reads across sessions of the same user, and throttles bogus module paths up front", async () => {
       const builder = await signedInApi(idp, "builder");
+      const otherSession = await signedIn(idp, "microsoft", builder.person);
+      const otherRpc = await openRpc(otherSession);
       const { app } = await deskDraft(builder);
       const frame = await framed(await builder.api.apps.preview.open(app));
+      const otherFrame = await framed(
+        await otherRpc.core.authenticate().apps.preview.open(app)
+      );
       const own = modulePartsOf(pageModuleOf(frame));
       await callAuth("/sign-out", builder.session, {});
+      await callAuth("/sign-out", otherSession, {});
       pastModuleChecks();
       let files = 0;
       let batches = 0;
@@ -1446,14 +1456,21 @@ describe(
         }
       );
       try {
+        const count = 2 * platformLimits.browserRequestBurst;
         const atOnce = await Promise.all(
-          Array.from(
-            { length: 2 * platformLimits.browserRequestBurst },
-            async () => await asked(frame, own)
-          )
+          Array.from({ length: count }, async () => await asked(frame, own))
         );
         const readAtOnce = batches;
+        // Same session and a second signed-out session of the same user
+        // share one per-user refused gate and hit 429 with zero D1 reads.
         const again = await asked(frame, own);
+        const fromOtherSession = await asked(otherFrame, own);
+        // Bogus `/_app/*` path charges up front and hits 429 with zero D1 reads.
+        const bogusResponse = await fromFrame(
+          `${new URL(frame.page.entry).origin}/_app/not-a-module`,
+          frame.cookie
+        );
+        await bogusResponse.body?.cancel();
 
         expect({
           files,
@@ -1461,14 +1478,20 @@ describe(
           refusedWithinBurst:
             atOnce.filter((status) => status === 403).length <=
             platformLimits.browserRequestBurst,
+          readAtOnceBounded: readAtOnce <= count,
           again,
-          readAgain: batches - readAtOnce,
+          fromOtherSession,
+          bogus: bogusResponse.status,
+          readAfter: batches - readAtOnce,
         }).toStrictEqual({
           files: 0,
           answers: [403, 429],
           refusedWithinBurst: true,
+          readAtOnceBounded: true,
           again: 429,
-          readAgain: 0,
+          fromOtherSession: 429,
+          bogus: 429,
+          readAfter: 0,
         });
       } finally {
         Reflect.set(env.FILES, "get", get);

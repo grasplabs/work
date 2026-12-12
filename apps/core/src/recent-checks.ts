@@ -43,6 +43,11 @@ export class RecentChecks {
     }
   }
 
+  /** Drops the check `key` names, if kept. */
+  delete(key: string): void {
+    this.#passed.delete(key);
+  }
+
   /** How many checks it keeps now. */
   get size(): number {
     return this.#passed.size;

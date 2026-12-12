@@ -885,25 +885,44 @@ const enterResponse = async (
 // each counted as one of the person's requests of the App's pages
 // (`AppHost.admitRequest`, a burst of `browserRequestBurst`), those past
 // it would be refused as asking too much, and the App break as it opens.
-// So a session not known to be refused reads who asks uncounted, up to
-// `callerCheckConcurrency` reads at once in this isolate. A session found refused is kept so (`callerRefusedKeyOf`) for
-// `moduleCheckMs`, that refusal counted: from then each of its asks is
-// counted before anything is read, and one past its requests reads nothing,
-// so a signed-out or revoked session asking over and over reads D1 no more
-// often than its requests allow. A file found gone letting go of its
-// build's manifest counts as a request too. A published build's asset is
-// named with no MAC, so uncached asset reads are bounded in concurrency per
-// caller and any unserved miss charges `admitRequest` and gates further
-// uncached asset reads for that caller up front for the next check window,
-// while a frame's valid asset loads spend no request budget.
+// So a user not known to be refused on this host reads who asks uncounted,
+// up to `callerCheckConcurrency` concurrent reads in this isolate (without
+// cross-request promise coalescing in workerd, a single cold burst with a
+// valid saved module URL can run up to `callerCheckConcurrency` reads
+// before the first D1 refusal returns). Once a user is found refused at an
+// address, that refusal is kept in its own store (`callerRefusals`) for
+// `callerRefusalMs` (60 s, matching `browserRequestsPerMinute`), across
+// every session cookie of that user on that host, and counted: from then
+// each of their uncached asks is counted before anything is read, and one
+// past their requests reads nothing. Unrecognized `/_app/*` paths
+// (`admittedNotFound`) always charge up front. A file found gone letting
+// go of its build's manifest counts as a request too. A published build's
+// asset is named with no MAC, so uncached asset reads are bounded in
+// concurrency per caller and any unserved miss charges `admitRequest` and
+// gates further uncached asset reads for that caller up front for the next
+// check window, while a frame's valid asset loads spend no request budget.
 
 /** How long a module GET's check that passed stands in this isolate. */
 export const moduleCheckMs = 10_000;
+
+/**
+ * How long a refused caller's upfront-throttle marker stands in this
+ * isolate (matches `browserRequestsPerMinute`, never denies access by
+ * itself, cleared immediately once a check passes).
+ */
+const callerRefusalMs = 60_000;
 
 /** The most checks kept: about as many as a few hundred people's opens at once. */
 const moduleChecksMax = 2000;
 
 const moduleChecks = new RecentChecks(moduleChecksMax, moduleCheckMs);
+
+/**
+ * Users recently found refused at an App's address, apart from
+ * `moduleChecks` so normal module traffic can't evict them and a 10 s
+ * pause can't reset them.
+ */
+const callerRefusals = new RecentChecks(moduleChecksMax, callerRefusalMs);
 
 /** Max concurrent uncached published-asset D1 checks per `(app, userId)` without upfront throttling. */
 const assetCheckConcurrency = 6;
@@ -967,24 +986,17 @@ const callerKeyOf = (
   canonicalJson(["caller", host, app, draft, caller.userId, caller.sessionId]);
 
 /**
- * Where that `caller` was found refused at App `app`'s address `host` is
- * kept (`moduleChecks`): never an answer, only that their next asks are
- * counted before anything is read.
+ * Where that `userId` was found refused at App `app`'s address `host` is
+ * kept (`callerRefusals`): keyed per user (not per session) so multiple
+ * signed-out cookies share one refused flag and one concurrency cap; never
+ * an answer, only that their next uncached asks are counted before D1.
  */
 const callerRefusedKeyOf = (
   host: string,
   app: AppId,
   draft: boolean,
-  caller: ModuleCaller
-): string =>
-  canonicalJson([
-    "caller-refused",
-    host,
-    app,
-    draft,
-    caller.userId,
-    caller.sessionId,
-  ]);
+  userId: string
+): string => canonicalJson(["caller-refused", host, app, draft, userId]);
 
 /**
  * Keeps that `caller` was let in at App `app`'s address `host` as of
@@ -997,6 +1009,7 @@ const keepCallerCheck = (
   caller: ModuleCaller
 ): void => {
   moduleChecks.passed(callerKeyOf(host, app, draft, caller), now);
+  callerRefusals.delete(callerRefusedKeyOf(host, app, draft, caller.userId));
 };
 
 /**
@@ -1684,14 +1697,22 @@ const readGateStatus = async (
   return fileStatusOf(read);
 };
 
-/** Records passing caller/file checks and flags callers who probed an unserved published asset. */
+/** Records passing caller/file checks, clears any caller refusal marker, and flags unserved published-asset probes. */
 const recordGateChecks = (
   now: number,
-  keys: { caller?: string; file?: string; assetProbe?: string },
+  keys: {
+    caller?: string;
+    callerRefused?: string;
+    file?: string;
+    assetProbe?: string;
+  },
   status: FileStatus
 ): boolean => {
   if (keys.caller !== undefined) {
     moduleChecks.passed(keys.caller, now);
+  }
+  if (keys.callerRefused !== undefined) {
+    callerRefusals.delete(keys.callerRefused);
   }
   if (keys.file !== undefined && status === "served") {
     moduleChecks.passed(keys.file, now);
@@ -1713,15 +1734,28 @@ const recordGateChecks = (
 const upfrontAdmit = (
   callerRefusedKey: string | undefined,
   assetProbeKey: string | undefined,
+  admitFirst: boolean,
   now: number
-): { admitting: boolean; held: string[] } => {
-  const held = [callerRefusedKey, assetProbeKey].filter(
-    (key): key is string => key !== undefined && moduleChecks.holds(key, now)
-  );
+): { admitting: boolean; refresh: () => void } => {
+  const refused =
+    callerRefusedKey !== undefined &&
+    callerRefusals.holds(callerRefusedKey, now);
+  const probed =
+    assetProbeKey !== undefined && moduleChecks.holds(assetProbeKey, now);
   const busy =
     isFull(callerInFlight, callerRefusedKey, callerCheckConcurrency) ||
     isFull(assetInFlight, assetProbeKey, assetCheckConcurrency);
-  return { admitting: held.length > 0 || busy, held };
+  return {
+    admitting: admitFirst || refused || probed || busy,
+    refresh: () => {
+      if (refused) {
+        callerRefusals.passed(callerRefusedKey, now);
+      }
+      if (probed) {
+        moduleChecks.passed(assetProbeKey, now);
+      }
+    },
+  };
 };
 
 /**
@@ -1730,9 +1764,9 @@ const upfrontAdmit = (
  * stands (`ModuleGate`), each kept a moment once it passed
  * (`moduleChecks`): read in one batch, so one round trip at most, as
  * `callerAt` decides it and as `fileStatusRead` says. A read of who
- * asks is counted (`AppHost.admitRequest`) only for a session found
- * refused a moment ago, first, or once it is found so; each drop, and an
- * unserved asset, always.
+ * asks is counted (`AppHost.admitRequest`) only for a user found
+ * refused recently, for unrecognized `/_app/*` paths (`admitFirst`), or
+ * once it is found refused; each drop, and an unserved asset, always.
  */
 const moduleGate = (
   env: Env,
@@ -1743,7 +1777,7 @@ const moduleGate = (
     await appHost(env, app).admitRequest(caller.userId);
   return {
     mayDrop: admit,
-    ask: async (from) => {
+    ask: async (from, options) => {
       const now = Date.now();
       const callerKey = callerKeyOf(host, app, draft, caller);
       const fileKey =
@@ -1763,23 +1797,22 @@ const moduleGate = (
         from?.asset !== undefined && !fileKnown
           ? canonicalJson(["asset-probe", app, caller.userId])
           : undefined;
-      // Who asks is read uncounted unless their session was found refused
-      // a moment ago (`callerRefusedKeyOf`): a frame's modules, all asked
-      // at once before any read of who asks is kept, spend none of the
-      // person's requests of the App's pages.
+      // Who asks is read uncounted unless this user was found refused on
+      // this host recently (`callerRefusedKeyOf`): a frame's modules, all
+      // asked at once before any read of who asks is kept, spend none of
+      // the person's requests of the App's pages.
       const callerRefusedKey = callerKnown
         ? undefined
-        : callerRefusedKeyOf(host, app, draft, caller);
-      const { admitting, held } = upfrontAdmit(
+        : callerRefusedKeyOf(host, app, draft, caller.userId);
+      const { admitting, refresh } = upfrontAdmit(
         callerRefusedKey,
         assetProbeKey,
+        options?.admitFirst === true,
         now
       );
       if (admitting && !(await admit())) {
         // Kept refused, or probing, while it goes on asking past its requests.
-        for (const key of held) {
-          moduleChecks.passed(key, now);
-        }
+        refresh();
         return "limited";
       }
       const status = await withInFlight(
@@ -1799,7 +1832,10 @@ const moduleGate = (
       if (status === "refused") {
         // Counted, if it wasn't before the read: its next asks are counted
         // first, and one past its requests reads nothing.
-        moduleChecks.passed(callerRefusedKeyOf(host, app, draft, caller), now);
+        callerRefusals.passed(
+          callerRefusedKeyOf(host, app, draft, caller.userId),
+          now
+        );
         return admitting || (await admit()) ? "refused" : "limited";
       }
       // Each kept from when it was read, never from a pass of the other: a
@@ -1809,6 +1845,7 @@ const moduleGate = (
         now,
         {
           caller: callerKnown ? undefined : callerKey,
+          callerRefused: callerRefusedKey,
           file: fileKnown ? undefined : fileKey,
           assetProbe: assetProbeKey,
         },

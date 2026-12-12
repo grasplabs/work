@@ -1995,7 +1995,8 @@ const moduleHeaders = {
  */
 export interface ModuleGate {
   readonly ask: (
-    from?: ServedFrom
+    from?: ServedFrom,
+    options?: { readonly admitFirst?: boolean }
   ) => Promise<FileStatus | "refused" | "limited">;
   readonly mayDrop: () => Promise<boolean>;
 }
@@ -2010,17 +2011,25 @@ const gateRefusal = (verdict: "refused" | "limited"): Response =>
  */
 const whenAdmitted = async (
   gate: ModuleGate,
-  answer: () => Promise<Response>
+  answer: () => Promise<Response>,
+  options?: { readonly admitFirst?: boolean }
 ): Promise<Response> => {
-  const verdict = await gate.ask();
+  const verdict = await gate.ask(undefined, options);
   return verdict === "refused" || verdict === "limited"
     ? gateRefusal(verdict)
     : await answer();
 };
 
-/** A 404, once `gate` lets its asker in (`whenAdmitted`): nothing is read for a path that names nothing core serves. */
+/**
+ * A 404, once `gate` lets its asker in (`whenAdmitted`): nothing is read
+ * for a path that names nothing core serves, and an uncached caller is
+ * charged up front so bogus `/_app/*` probes never use the uncounted
+ * module-burst lane.
+ */
 const admittedNotFound = async (gate: ModuleGate): Promise<Response> =>
-  await whenAdmitted(gate, async () => await Promise.resolve(refused(404)));
+  await whenAdmitted(gate, async () => await Promise.resolve(refused(404)), {
+    admitFirst: true,
+  });
 
 /** Runs `drop`, letting go of what stands for a file gone, when `gate` lets one more go now (`mayDrop`). */
 const dropIfAllowed = async (
