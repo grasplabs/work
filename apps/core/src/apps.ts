@@ -256,8 +256,7 @@ export const changeEntry = (
     | "app.version.unfinished"
     | "app.version.picture_set"
     | "app.blueprint.marked"
-    | "app.blueprint.unmarked"
-    | "app.blueprint.updated",
+    | "app.blueprint.unmarked",
   app: AppId,
   detail: Record<string, AuditDetailValue>
 ): AuditEntry => ({
@@ -478,7 +477,7 @@ const latestFiles = async (env: Env, app: AppId) => {
  * count, as with the limits, so an App whose files already collide can
  * still be changed, and fixed.
  */
-export const checkPaths = (
+const checkPaths = (
   paths: Iterable<string>,
   added: ReadonlySet<string>
 ): void => {
@@ -678,7 +677,7 @@ export interface StoredVersion extends Tree {
  * whose IDs workflows are bound by, so a function a commit in between
  * left out comes back with its ID.
  */
-export const carriedDefinitions = async (
+const carriedDefinitions = async (
   env: Env,
   app: AppId,
   latest: VersionRow | undefined
@@ -827,7 +826,7 @@ export const storedVersion = async (
 };
 
 /** Whether `stored` is exactly the version `row`: its code and its definition. */
-export const sameVersion = (
+const sameVersion = (
   stored: StoredVersion,
   row: Pick<VersionRow, "tree" | "definitionHash"> | undefined
 ): boolean =>

@@ -20,8 +20,6 @@ import { z } from "zod";
 import type { BuiltinBlueprint } from "#blueprints";
 
 import {
-  acceptBlueprintUpdate,
-  blueprintUpdate,
   createFromBlueprint,
   installBuiltinBlueprint,
   removeBuiltinBlueprint,
@@ -137,9 +135,6 @@ const releaseWith = (change: Partial<BuiltinBlueprint>): Release =>
 /** Where `hello` keeps its greeting, a function of its release. */
 const greetings = "server/greetings.ts";
 
-/** A file a later release of the built-in adds. */
-const helperPath = "values.ts";
-
 /** A release whose `hello` greets differently. */
 const changedHello = (): Release =>
   releaseWith({
@@ -172,22 +167,6 @@ const helloRow = async () =>
     definition: string;
     permissions: string;
   }>();
-
-/** The SHA-256 of a stored definition's text, as an update names it. */
-const definitionHash = (text = ""): string =>
-  createHash("sha256").update(text).digest("hex");
-
-/**
- * `hello`'s definition with its one field's stable ID `id`: the same
- * names and types, so the same code.
- */
-const helloReIded = (id: string): string => {
-  const text = hello().definition.replace('"id2"', `"${id}"`);
-  if (text === hello().definition) {
-    throw new Error("hello's field is no longer id2");
-  }
-  return text;
-};
 
 /** The actions of the audit events of `hello` in `events`. */
 const helloActions = (
@@ -615,27 +594,19 @@ describe("the built-in blueprints", () => {
     await expect(helloTrees()).resolves.toStrictEqual([before?.tree]);
   });
 
-  it("are removed by the first release that no longer ships them, once, detaching Apps created from them, leaving marked blueprints as they are, and installed again by one that ships them", async () => {
+  it("are removed by the first release that no longer ships them, once, leaving Apps created from them working and marked blueprints as they are, and installed again by one that ships them", async () => {
     await reinstall();
     const builder = await signedInApi(idp, "builder");
     const copy = await builder.api.apps.blueprints.create("hello", {
       name: "Kept",
     });
     await makeLive(env, await builder.api.whoami(), copy.app.id, 1);
-    // A blueprint a builder marked, which no release ships either, and an
-    // App created from it.
+    // A blueprint a builder marked, which no release ships either.
     const { id: marked } = await builder.api.apps.blueprints.mark(
       copy.app.id,
       1
     );
-    const ofMarked = await builder.api.apps.blueprints.create(marked, {
-      name: "Of the marked",
-    });
 
-    // Every App created from it so far, this file's earlier tests' too.
-    const copies = await env.DB.prepare(
-      "SELECT count(*) AS count FROM app_origins WHERE blueprint_id = 'hello'"
-    ).first<{ count: number }>();
     const events = await auditedDuring(async () => {
       await expect(install(withoutHello())).resolves.toBeTruthy();
       // Installed again: nothing more is removed, or recorded.
@@ -648,20 +619,13 @@ describe("the built-in blueprints", () => {
     const fromMarked = await outcome(
       builder.api.apps.blueprints.create(marked, { name: "From the marked" })
     );
-    const { results: origins } = await env.DB.prepare(
-      "SELECT app_id AS app FROM app_origins WHERE app_id IN (?, ?)"
-    )
-      .bind(copy.app.id, ofMarked.app.id)
-      .all<{ app: string }>();
     const label = await env.DB.prepare(
       "SELECT blueprint FROM apps WHERE id = ?"
     )
       .bind(copy.app.id)
       .first<{ blueprint: string }>();
     const removed = {
-      audited: events
-        .filter(({ target }) => target?.id === "hello")
-        .map(({ action, detail }) => ({ action, detached: detail.detached })),
+      audited: helloActions(events),
       markedAudited: events.filter(({ target }) => target?.id === marked),
       listed: listed
         .map(({ id }) => id)
@@ -669,40 +633,39 @@ describe("the built-in blueprints", () => {
       created,
       fromMarked,
       trees: await helloTrees(),
-      origins: origins.map(({ app }) => app),
       label: label?.blueprint,
       kept: await builder.api.versions.files(
         { kind: "app", id: copy.app.id },
         1
       ),
+      greeting: await calledAs(
+        await builder.api.whoami(),
+        copy.app.id,
+        { name: "greetings.hello", kind: "mutation" },
+        { name: "Ann" }
+      ),
     };
 
     const again = await auditedDuring(reinstall);
     const relisted = await builder.api.apps.blueprints.list();
-    // A later release changes it: the detached App is offered none of it.
-    await expect(install(changedHello())).resolves.toBeTruthy();
-    const update = await builder.api.apps.blueprints.update(copy.app.id);
     expect({
       removed,
       again: helloActions(again),
       listed: relisted.some(({ id }) => id === "hello"),
-      update,
     }).toStrictEqual({
       removed: {
-        audited: [{ action: "blueprint.removed", detached: copies?.count }],
+        audited: ["blueprint.removed"],
         markedAudited: [],
         listed: [marked],
         created: "app.blueprint_not_found",
         fromMarked: "ok",
         trees: [],
-        // The marked blueprint's copy keeps its origin.
-        origins: [ofMarked.app.id],
         label: "hello",
         kept: committed(hello()),
+        greeting: { ok: true, value: "Hello, Ann: greeting 1" },
       },
       again: ["blueprint.installed"],
       listed: true,
-      update: null,
     });
 
     await reinstall();
@@ -830,88 +793,6 @@ describe("the built-in blueprints", () => {
     }
   });
 
-  it("offer no update, and commit none, for one removed while an update is accepted or worked out", async () => {
-    await reinstall();
-    const builder = await signedInApi(idp, "builder");
-    const by = await builder.api.whoami();
-    const hellos = blueprintIdSchema.parse("hello");
-    /** An App created from `hello`, offered the changed release's update. */
-    const offeredCopy = async () => {
-      const { app } = await builder.api.apps.blueprints.create("hello", {
-        name: `Raced ${unique()}`,
-      });
-      await expect(install(changedHello())).resolves.toBeTruthy();
-      const offered = await builder.api.apps.blueprints.update(app.id);
-      if (!offered) {
-        throw new Error("No update was offered");
-      }
-      return { app: app.id, offered };
-    };
-    try {
-      // Removed, its copies' origins with it, just before the accept's
-      // batch lands.
-      const accepting = await offeredCopy();
-      const removingOnAccept = racingDb(async () => {
-        await removeBuiltinBlueprint(env, hellos);
-      }, /^insert into "app_origins"/iu);
-      const events = await auditedDuring(async () => {
-        const accepted = await outcome(
-          acceptBlueprintUpdate(
-            { ...env, DB: removingOnAccept },
-            by,
-            accepting.app,
-            {
-              to: accepting.offered.to,
-              definition: accepting.offered.definition,
-              over: accepting.offered.over,
-            }
-          )
-        );
-        expect(accepted).toBe("app.conflict");
-      });
-      const versions = await builder.api.versions.list({
-        kind: "app",
-        id: accepting.app,
-      });
-
-      // Removed between reading the built-in's row and its code.
-      await reinstall();
-      const working = await offeredCopy();
-      const removingOnRead: R2Bucket = new Proxy(env.FILES, {
-        get: (target, key) => {
-          if (key === "get") {
-            return async (...args: Parameters<R2Bucket["get"]>) => {
-              if (args[0].startsWith("blueprints/hello/")) {
-                await removeBuiltinBlueprint(env, hellos);
-              }
-              return await target.get(...args);
-            };
-          }
-          const value: unknown = Reflect.get(target, key);
-          return typeof value === "function"
-            ? (...args: unknown[]): unknown =>
-                Reflect.apply(value, target, args)
-            : value;
-        },
-      });
-      const worked = await blueprintUpdate(
-        { ...env, FILES: removingOnRead },
-        by,
-        working.app
-      );
-      expect({
-        committed: events.filter(
-          ({ action }) =>
-            action === "app.blueprint.updated" || action === "app.committed"
-        ),
-        versions: versions.map(({ version }) => version),
-        worked,
-      }).toStrictEqual({ committed: [], versions: [1], worked: null });
-    } finally {
-      await reinstall();
-    }
-  });
-
   it("ask, in each App created from them, for what their release declares, and stop when it no longer does", async () => {
     await reinstall();
     const admin = await signedInApi(idp, "admin");
@@ -1018,244 +899,6 @@ describe("the built-in blueprints", () => {
     }).toStrictEqual({
       audited: [],
       after: [granted],
-    });
-
-    await reinstall();
-  });
-
-  it("offer a copy their newer code as an update its builders take or leave, merged over their edits, and made current only as any version", async () => {
-    await reinstall();
-    const builder = await signedInApi(idp, "builder");
-    const stranger = await signedInApi(idp, "builder");
-    const { app } = await builder.api.apps.blueprints.create("hello", {
-      name: "Edited",
-    });
-    const { app: untouched } = await builder.api.apps.blueprints.create(
-      "hello",
-      { name: "Untouched" }
-    );
-    const unchanged = await builder.api.apps.blueprints.update(app.id);
-    const released = await helloRow();
-
-    // The builder's own greeting, made current.
-    const mine = `${hello().files[greetings]}\n// Mine.\n`;
-    const { version: edited } = await commitApp(builder.api, app.id, {
-      [greetings]: mine,
-    });
-    await makeLive(env, await builder.api.whoami(), app.id, edited);
-
-    // A release that changes the greeting too, and adds a helper.
-    const helper =
-      "export const shout = (text: string) => text.toUpperCase();\n";
-    const next = releaseWith({
-      files: {
-        ...hello().files,
-        [greetings]: `${hello().files[greetings]}\n// Release 2.\n`,
-        [helperPath]: helper,
-      },
-    });
-    await expect(install(next)).resolves.toBeTruthy();
-    const installed = await helloRow();
-    const offered = await builder.api.apps.blueprints.update(app.id);
-    if (!offered) {
-      throw new Error("No update was offered");
-    }
-    // Offered, not applied: the copy is as its builder left it.
-    const before = await builder.api.drafts.files({ kind: "app", id: app.id });
-    const stale = await outcome(
-      builder.api.apps.blueprints.acceptUpdate(app.id, {
-        to: offered.to,
-        definition: offered.definition,
-        over: 1,
-      })
-    );
-    const forStranger = await outcome(
-      stranger.api.apps.blueprints.update(app.id)
-    );
-
-    const accepted: { version: number }[] = [];
-    const events = await auditedDuring(async () => {
-      accepted.push(
-        await builder.api.apps.blueprints.acceptUpdate(app.id, {
-          to: offered.to,
-          definition: offered.definition,
-          over: edited,
-        })
-      );
-    });
-    const [taken] = accepted;
-    if (!taken) {
-      throw new Error("Nothing was accepted");
-    }
-    const again = await outcome(
-      builder.api.apps.blueprints.acceptUpdate(app.id, {
-        to: offered.to,
-        definition: offered.definition,
-        over: edited,
-      })
-    );
-    const afterwards = await builder.api.apps.blueprints.update(app.id);
-    const { currentVersion: currentBefore } = await builder.api.apps.get(
-      app.id
-    );
-    await makeLive(env, await builder.api.whoami(), app.id, taken.version);
-    const { currentVersion: current } = await builder.api.apps.get(app.id);
-
-    // A copy nobody edited takes the newer code whole; a copy of a marked
-    // version of it is offered nothing, as a marked version never changes.
-    const whole = await builder.api.apps.blueprints.update(untouched.id);
-    const { version: wholeVersion } =
-      await builder.api.apps.blueprints.acceptUpdate(untouched.id, {
-        to: offered.to,
-        definition: offered.definition,
-        over: 1,
-      });
-    const { id: marked } = await builder.api.apps.blueprints.mark(
-      untouched.id,
-      1
-    );
-    const { app: ofMarked } = await builder.api.apps.blueprints.create(marked, {
-      name: "Of a marked one",
-    });
-
-    expect({
-      unchanged,
-      offered: {
-        ...offered,
-        changes: offered.changes.map(({ path, change }) => [path, change]),
-      },
-      before: before[greetings],
-      stale,
-      forStranger,
-      audited: events.map(({ action, detail }) => [
-        action,
-        detail.version ?? null,
-      ]),
-      files: await builder.api.versions.files(
-        { kind: "app", id: app.id },
-        taken.version
-      ),
-      again,
-      afterwards,
-      currentBefore,
-      current,
-      whole: whole?.conflicts,
-      wholeFiles: await builder.api.versions.files(
-        { kind: "app", id: untouched.id },
-        wholeVersion
-      ),
-      ofMarked: await builder.api.apps.blueprints.update(ofMarked.id),
-    }).toStrictEqual({
-      unchanged: null,
-      offered: {
-        blueprint: "hello",
-        from: released?.tree,
-        to: installed?.tree,
-        definition: definitionHash(installed?.definition),
-        over: edited,
-        changes: [[helperPath, "added"]],
-        conflicts: [greetings],
-        definitionConflict: false,
-      },
-      before: mine,
-      stale: "app.conflict",
-      forStranger: "app.not_found",
-      audited: [
-        ["app.committed", taken.version],
-        ["app.blueprint.updated", taken.version],
-      ],
-      files: committed({
-        definition: hello().definition,
-        files: { ...hello().files, [greetings]: mine, [helperPath]: helper },
-      }),
-      again: "app.conflict",
-      afterwards: null,
-      currentBefore: edited,
-      current: taken.version,
-      whole: [],
-      wholeFiles: committed(next.blueprints.find(({ id }) => id === "hello")),
-      ofMarked: null,
-    });
-
-    await reinstall();
-  });
-
-  it("refuse an update whose blueprint's definition changed after it was offered, though its code didn't", async () => {
-    await reinstall();
-    const builder = await signedInApi(idp, "builder");
-    const { app } = await builder.api.apps.blueprints.create("hello", {
-      name: "Offered",
-    });
-    const changed = changedHello();
-    await install(changed);
-    const offered = await builder.api.apps.blueprints.update(app.id);
-    if (!offered) {
-      throw new Error("No update was offered");
-    }
-    // The blueprint's field takes another stable ID: no file changes.
-    const changedFiles = changed.blueprints.find(
-      ({ id }) => id === "hello"
-    )?.files;
-    await install(
-      releaseWith({ files: changedFiles, definition: helloReIded("id9") })
-    );
-    const now = await builder.api.apps.blueprints.update(app.id);
-
-    expect({
-      sameCode: now?.to === offered.to,
-      stale: await outcome(
-        builder.api.apps.blueprints.acceptUpdate(app.id, {
-          to: offered.to,
-          definition: offered.definition,
-          over: offered.over,
-        })
-      ),
-    }).toStrictEqual({ sameCode: true, stale: "app.conflict" });
-
-    await reinstall();
-  });
-
-  it("say a definition both a copy and its blueprint changed is a conflict, though the code each generates is the same", async () => {
-    await reinstall();
-    const builder = await signedInApi(idp, "builder");
-    const { app } = await builder.api.apps.blueprints.create("hello", {
-      name: "Re-IDed",
-    });
-    // Each side gives the one field another stable ID: the same code.
-    const created = await builder.api.drafts.files({ kind: "app", id: app.id });
-    const subject = { kind: "app", id: app.id } as const;
-    const { revision } = await builder.api.drafts.get(subject);
-    const reIded: unknown = JSON.parse(helloReIded("id7"));
-    await builder.api.apps.define(app.id, revision, {
-      op: "setDefinition",
-      definition: reIded,
-    });
-    await builder.api.drafts.write(subject, revision + 1, {
-      "AGENTS.md": created["AGENTS.md"] ?? "",
-    });
-    const { version } = await builder.api.drafts.publish(subject, revision + 2);
-    await install(releaseWith({ definition: helloReIded("id8") }));
-    const offered = await builder.api.apps.blueprints.update(app.id);
-    const taken =
-      offered === null
-        ? null
-        : await builder.api.apps.blueprints.acceptUpdate(app.id, {
-            to: offered.to,
-            definition: offered.definition,
-            over: offered.over,
-          });
-
-    expect({
-      changes: offered?.changes,
-      conflicts: offered?.conflicts,
-      definitionConflict: offered?.definitionConflict,
-      // The copy's definition stays: nothing to publish.
-      taken: taken?.version,
-    }).toStrictEqual({
-      changes: [],
-      conflicts: [],
-      definitionConflict: true,
-      taken: version,
     });
 
     await reinstall();

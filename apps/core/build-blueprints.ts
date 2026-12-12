@@ -38,14 +38,11 @@
  * `"shipped"` while its folder is here, `"retired"` once it is gone, and
  * the build of the release fails until both hold, so neither can be
  * forgotten. A retired id never takes new, unrelated code: Apps created
- * from the built-in keep its id as their origin (`app_origins`), and a
- * deployment that skips the release that removed it (releases reach
- * clients channel by channel) never detached them, so another built-in
- * under the id would be offered to them as an update of code they never
- * came from. Shipping that same built-in again is safe, and right for
- * those Apps, whose origin it is: mark its id `"shipped"` again, which
- * the build refuses until someone does, so it is a decision a review
- * sees. A list in the repo, not a record the install keeps: a rollback to
+ * from the built-in keep its id as their label (`apps.blueprint`), so
+ * another built-in under the id would claim Apps that never came from
+ * it. Shipping that same built-in again is safe, and right for those
+ * Apps, which came from it: mark its id `"shipped"` again, which the
+ * build refuses until someone does, so it is a decision a review sees. A list in the repo, not a record the install keeps: a rollback to
  * a release that ships a removed built-in installs it again, as it
  * should.
  *
