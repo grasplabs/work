@@ -1,10 +1,14 @@
+import { appErrors } from "@grasp-os/shared/apps";
+import { draftCheckMaxProblems } from "@grasp-os/shared/drafts";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf } from "../src/app-drafted.ts";
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
+import { appSteps } from "../src/app-publish.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import { activateVersion, appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -596,5 +600,53 @@ export const hello = query({
       replaced: replaced.includes("apps are made current"),
       current: await currentOf(app),
     }).toStrictEqual({ inserted: true, replaced: true, current: 1 });
+  });
+
+  it("treats non-outdated expected release errors as not outdated", async () => {
+    const { owner, app } = await appWith(helloFiles());
+    const unsealed = await appSteps.outdated(env, app, 1);
+    await makeLive(env, owner, app, 1);
+    const admin = await person("admin");
+    await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
+    const revoked = await appSteps.outdated(env, app, 1);
+
+    expect({ unsealed, revoked }).toStrictEqual({
+      unsealed: false,
+      revoked: false,
+    });
+  });
+
+  it("caps app.draft_failed problems to draftCheckMaxProblems", async () => {
+    const { owner, app } = await appWith(helloFiles());
+    const before = await draftOf(env, app);
+    const errors = Array.from(
+      { length: draftCheckMaxProblems + 5 },
+      (_, index) => `export const bad${index}: number = "x";`
+    ).join("\n");
+    const { revision } = await saveDraft(
+      env,
+      app,
+      before.revision,
+      { changes: { "server/broken.ts": errors } },
+      { by: owner, detail: {} }
+    );
+
+    let caught: unknown;
+    try {
+      await publish(env, appKind, owner, app, revision);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect({
+      code: appErrors.codeOf(caught),
+      problems:
+        isExpectedError(caught) && Array.isArray(caught.details?.problems)
+          ? caught.details.problems.length
+          : null,
+    }).toStrictEqual({
+      code: "app.draft_failed",
+      problems: draftCheckMaxProblems,
+    });
   });
 });

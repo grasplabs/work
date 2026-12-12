@@ -93,9 +93,9 @@ const resourceAs = (role: WorkflowResource["role"]): WorkflowResource => ({
 const sharedAt = (revision: number): DraftRead => ({
   subject: { kind: "workflow", id: workflow },
   base: null,
-  changed: revision === 0 ? [] : ["workflow.json"],
+  changed: [],
   deleted: [],
-  definitionChanged: false,
+  definitionChanged: revision !== 0,
   revision,
   updatedAt: revision === 0 ? null : "2026-10-20T08:00:30.000Z",
   updatedBy: revision === 0 ? null : "user-1",

@@ -3,6 +3,7 @@ import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import type { App } from "@grasp-os/shared/apps";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
+import { draftCheckMaxProblems } from "@grasp-os/shared/drafts";
 import type { DraftProblem } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -370,7 +371,9 @@ export const appSteps: PublishSteps = {
     if (!check.passed) {
       // What its check lists, as a workflow's refusal lists its problems.
       throw appErrors.create("app.draft_failed", {
-        problems: problemsOf(check).map((problem) => ({ ...problem })),
+        problems: problemsOf(check)
+          .slice(0, draftCheckMaxProblems)
+          .map((problem) => ({ ...problem })),
       });
     }
     // Checked without the App's package types, which couldn't be had now:
@@ -421,6 +424,13 @@ export const appSteps: PublishSteps = {
     } catch (error) {
       if (isOutdated(error)) {
         return true;
+      }
+      // Other expected refusals (`version.revoked`, `version.not_sealed`, …)
+      // aren't an older format: a republish of the same source wouldn't fix
+      // them, and `drafts.get` / `drafts.publish` shouldn't treat them as
+      // unreadable. Unexpected errors (corrupt hashes, outages) still surface.
+      if (isExpectedError(error)) {
+        return false;
       }
       throw error;
     }

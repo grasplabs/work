@@ -1772,7 +1772,19 @@ export const activateVersion = async (
         waitUntil(tellBindingChanged(env, appId));
       }
       waitUntil(versionMadeCurrent(env, appId));
-      return await findApp(env, appId);
+      const [current, recorded] = await Promise.all([
+        findApp(env, appId),
+        db
+          .select({ label: appVersions.label })
+          .from(appVersions)
+          .where(
+            and(eq(appVersions.appId, appId), eq(appVersions.version, number))
+          )
+          .get(),
+      ]);
+      // Carry this version's own label even if a newer version went live
+      // before the outbox drained.
+      return { ...current, liveLabel: recorded?.label ?? label };
     }
     if (applied !== null) {
       await unfinishedPublish(env, by, appId, number, applied.appliedAt);
