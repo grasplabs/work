@@ -1082,6 +1082,17 @@ return { status: line };`);
       ended: { status: "done" },
     });
   });
+
+  it("fails a step whose error has a code only on `Object.prototype` without that code", async () => {
+    // A code the host keeps, were it the error's own.
+    const planted = await ranAs(
+      await waitingRun(sealed),
+      moduleOf(
+        `return ${taskStep("send", '(() => { Object.defineProperty(Object.prototype, "code", { value: "workflow.task_data_invalid", configurable: true, writable: true }); throw new Error("x"); })()')};`
+      )
+    );
+    expect(planted).toStrictEqual(failedWith("internal.unexpected"));
+  });
 });
 
 describe("a sealed run's decisions on the run host", () => {

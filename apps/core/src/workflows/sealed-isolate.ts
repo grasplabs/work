@@ -6,6 +6,7 @@ import { workflowErrors } from "@grasp-os/shared/workflows";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import type { RpcTarget } from "cloudflare:workers";
 
+import { envelopeModule, envelopeSource } from "../isolate-envelope.ts";
 import {
   capability,
   noPlaceOf,
@@ -103,31 +104,13 @@ const codesVerdicts: ReadonlySet<string> = new Set([
 export const sealedMainModule = "grasp-run.js";
 
 /**
- * The shared part of every main module (`mainSource`):
- * settling a call into plain data and back.
- */
-export const settling = `
-const described = (error) => ({
-  name: String(error?.name ?? "Error"),
-  message: String(error?.message ?? error),
-  ...(typeof error?.code === "string" ? { code: error.code } : {}),
-});
-const settled = async (run) => {
-  try {
-    return { ok: true, value: await run() };
-  } catch (error) {
-    return { ok: false, error: described(error) };
-  }
-};
-`;
-
-/**
  * What a run's main module builds its bindings with, as a module of its
  * own that the main module imports before the workflow's. A module's
  * imports load in the order written, so this one has run before any of
  * the build's code has: the built-ins it keeps here (`Proxy`, `Error`,
  * `Object.hasOwn`) are the runtime's, whatever the workflow's module
- * puts in their place as it loads, and it builds with nothing else a
+ * puts in their place as it loads, as are the envelope's it rebuilds
+ * failures with (isolate-envelope.ts), and it builds with nothing else a
  * module could replace (no array or object method, and no assignment a
  * setter on `Object.prototype` would see). So nothing the build's code does
  * at load is handed the bindings as they are wrapped. It is the isolate's
@@ -146,6 +129,7 @@ const bindingsModule = "grasp-run-bindings.js";
 /** What a binding called outside any step fails with, in the isolate. */
 const outsideStep = workflowErrors.create("workflow.outside_step");
 const bindingsSource = `import { AsyncLocalStorage } from "node:async_hooks";
+import { rebuilt } from ${JSON.stringify(envelopeModule)};
 
 const ProxyOf = Proxy;
 const ErrorOf = Error;
@@ -164,18 +148,6 @@ export const currentAttempt = () => {
     throw error;
   }
   return attempt;
-};
-
-export const unwrapped = (result) => {
-  if (result.ok) {
-    return result.value;
-  }
-  const error = new ErrorOf(result.error.message);
-  error.name = result.error.name;
-  if (result.error.code !== undefined) {
-    error.code = result.error.code;
-  }
-  throw error;
 };
 
 const guarded = (env) =>
@@ -197,7 +169,7 @@ export const bindings = (connections) => {
     const name = connections[index];
     all[name] = {
       call: async (action, input, options) =>
-        unwrapped(await currentAttempt().callConnection(name, [action, input, options])),
+        rebuilt(await currentAttempt().callConnection(name, [action, input, options])),
     };
   }
   return guarded(all);
@@ -220,7 +192,9 @@ interface RunDefinition {
  * The main module of a run of the workflow `definition` names: the engine
  * the SDK runs on,
  * each of its calls sent to core's host (host.ts), and each error in plain
- * data both ways. Every binding (each a connection by its alias), and
+ * data both ways (isolate-envelope.ts), its code read only where it is
+ * its own; core keeps only a code the audit log may name
+ * (`auditableCode`). Every binding (each a connection by its alias), and
  * what the SDK does inside a step (a decision), goes through the host of
  * the attempt whose code makes it, which core hands each attempt's
  * function. A binding the run doesn't have fails with a permission error,
@@ -234,10 +208,20 @@ const mainSource = ({
   module,
   refusal,
 }: RunDefinition): string => `import { WorkerEntrypoint } from "cloudflare:workers";
-import { bindings, currentAttempt, inAttempt, unwrapped } from ${JSON.stringify(bindingsModule)};
+import { own, rebuilt, settler } from ${JSON.stringify(envelopeModule)};
+import { bindings, currentAttempt, inAttempt } from ${JSON.stringify(bindingsModule)};
 import ${JSON.stringify(kitModuleName("@grasp-os/runtime/workflow"))};
 import definition from ${JSON.stringify(module)};
-${settling}
+
+const described = (error) => {
+  const code = own(error, "code");
+  return {
+    name: String(error?.name ?? "Error"),
+    message: String(error?.message ?? error),
+    ...(typeof code === "string" ? { code } : {}),
+  };
+};
+const settled = settler(described);
 
 export class Run extends WorkerEntrypoint {
   async run(host, { runId, startedAt, inbox, params, input, state, connections }) {
@@ -252,13 +236,13 @@ export class Run extends WorkerEntrypoint {
         params,
         state,
         env: bindings(connections),
-        do: async (name, options, fn, retry) => unwrapped(await host.do(name, options, async (attempt) => await inAttempt(attempt, async () => await settled(fn)), ...(typeof retry === "function" ? [async (error) => await settled(async () => await retry(error))] : []))),
-        sleep: async (name, milliseconds) => unwrapped(await host.sleep(name, milliseconds)),
-        sleepUntil: async (name, until) => unwrapped(await host.sleepUntil(name, until)),
-        listen: async (name) => unwrapped(await host.listen(name)),
-        openDecision: async (request) => unwrapped(await currentAttempt().openDecision(request)),
-        askDecision: async (decision) => { unwrapped(await currentAttempt().askDecision(decision)); },
-        waitForDecision: async (name, options) => unwrapped(await host.waitForDecision(name, options)),
+        do: async (name, options, fn, retry) => rebuilt(await host.do(name, options, async (attempt) => await inAttempt(attempt, async () => await settled(fn)), ...(typeof retry === "function" ? [async (error) => await settled(async () => await retry(error))] : []))),
+        sleep: async (name, milliseconds) => rebuilt(await host.sleep(name, milliseconds)),
+        sleepUntil: async (name, until) => rebuilt(await host.sleepUntil(name, until)),
+        listen: async (name) => rebuilt(await host.listen(name)),
+        openDecision: async (request) => rebuilt(await currentAttempt().openDecision(request)),
+        askDecision: async (decision) => { rebuilt(await currentAttempt().askDecision(decision)); },
+        waitForDecision: async (name, options) => rebuilt(await host.waitForDecision(name, options)),
       };
       return await definition.run(engine, input);
     });
@@ -268,12 +252,14 @@ export class Run extends WorkerEntrypoint {
 
 /**
  * The modules a run's isolate loads besides its workflow's and the SDK's:
- * its main module (`sealedMainModule`, `mainSource`) and what builds its bindings
- * (`bindingsSource`).
+ * its main module (`sealedMainModule`, `mainSource`), what builds its bindings
+ * (`bindingsSource`) and the envelope both settle and rebuild with
+ * (isolate-envelope.ts).
  */
 export const sealedMainModules = (
   definition: RunDefinition
 ): Record<string, string> => ({
+  [envelopeModule]: envelopeSource,
   [bindingsModule]: bindingsSource,
   [sealedMainModule]: mainSource(definition),
 });
