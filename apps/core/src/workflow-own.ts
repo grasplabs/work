@@ -52,13 +52,14 @@ const pageSize = workflowOwnListed;
 export const workflowFiles = async (
   env: Env,
   by: Acting,
-  id: unknown
+  id: unknown,
+  now?: number
 ): Promise<WorkflowFile[]> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const files = workflowRunFiles;
   const runs = workflowResourceRuns;
   const db = drizzle(env.DB);
-  const cutoff = retentionCutoff();
+  const cutoff = retentionCutoff(now);
   /** A page of the files after `after` (by when finished, then ID), newest first. */
   const pageAfter = async (after?: { at: Date; id: string }) =>
     await db

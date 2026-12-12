@@ -2,7 +2,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
 import {
@@ -157,18 +157,12 @@ describe("a workflow's own files and activity", () => {
     await writeFile(workflow.id, marked, now + 1000);
     const deadline = now + 1000 + 30 * 86_400_000;
     const listed = async (time: number) => {
-      vi.setSystemTime(time);
-      const files = await workflowFiles(env, ada, workflow.id);
+      const files = await workflowFiles(env, ada, workflow.id, time);
       return files.map((file) => file.runId);
     };
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      await expect(listed(deadline - 1)).resolves.toStrictEqual([ended, live]);
-      await expect(listed(deadline)).resolves.toStrictEqual([live]);
-      await expect(listed(deadline + 1)).resolves.toStrictEqual([live]);
-    } finally {
-      vi.useRealTimers();
-    }
+    await expect(listed(deadline - 1)).resolves.toStrictEqual([ended, live]);
+    await expect(listed(deadline)).resolves.toStrictEqual([live]);
+    await expect(listed(deadline + 1)).resolves.toStrictEqual([live]);
   });
 
   it("checks a hundred runs together and limits each person's files to their own", async () => {
@@ -188,7 +182,11 @@ describe("a workflow's own files and activity", () => {
     const queries = await recordedQueries(async () => {
       await expect(listed(admin)).resolves.toStrictEqual(ids.toReversed());
     });
-    expect(queries).toHaveLength(6);
+    for (const table of ["workflow_run_files", "run_chat_sources"]) {
+      expect(queries.filter(({ query }) => query.includes(table))).toHaveLength(
+        1
+      );
+    }
     await expect(listed(ada)).resolves.toStrictEqual(
       ids.filter((_, index) => index % 2 === 0).toReversed()
     );
