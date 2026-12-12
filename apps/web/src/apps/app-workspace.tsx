@@ -1366,11 +1366,12 @@ const isPagelessDraft = ({
   shown: ReadOnlyShown | undefined;
   draft: Draft | undefined;
 }): boolean =>
-  !theirs &&
-  !settingUp &&
-  shown === undefined &&
-  draft !== undefined &&
-  hasNoPage(app, draft);
+  theirs
+    ? app.currentVersion === null
+    : !settingUp &&
+      shown === undefined &&
+      draft !== undefined &&
+      hasNoPage(app, draft);
 
 const Building = ({
   app,

@@ -220,11 +220,11 @@ const opensOf = (
  * of its own moves through `onMoved`), the pages of the build its frame
  * shows (`onPages`, as the frame opens and takes each build), and each
  * Reload, which starts it afresh where it was (`reloads`, a key).
- * `theirs` when it shows what the team sees, whose release names no pages
- * yet, else the builders' draft, or a checkpoint or a version read-only
- * (`shown`), which has no page of its own to open in a new tab: another
- * lists no page until its frame says its build's. It starts at `start`,
- * the route a link to one of the App's pages names, else the App's `/`.
+ * `theirs` when it shows what the team sees, else the builders' draft, or
+ * a checkpoint or a version read-only (`shown`), which has no page of its
+ * own to open in a new tab: another lists no page until its frame says its
+ * build's. It starts at `start`, the route a link to one of the App's
+ * pages names, else the App's `/`.
  */
 export const usePreviewControls = (
   app: { id: string },

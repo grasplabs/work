@@ -1155,7 +1155,7 @@ export const sealedPages = async (
     }
     return kept;
   };
-  return { artifact, pages: manifest.pages, read, kitFile, generation };
+  return { artifact, pages: manifest.pages ?? [], read, kitFile, generation };
 };
 
 /** A draft release as its sealed entry keeps it (draft-seals.ts). */
