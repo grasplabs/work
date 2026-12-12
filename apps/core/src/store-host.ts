@@ -868,18 +868,24 @@ export interface HeldTable {
   readonly audience: Audience;
 }
 
-/** What starting a migration answers (`StoreHost.beginMigration`). */
-export interface MigrationStart {
-  readonly migrationId: string;
-  /** The schema in force, which its migrations must transform from. */
+/** The schema a store holds now (`StoreHost.schemaState`). */
+export interface SchemaState {
+  /** The schema in force, which migrations must transform from. */
   readonly schemaHash: string | null;
+  /** The App version whose schema is in force (null: none or unversioned). */
+  readonly schemaVersion: number | null;
   /**
    * When the schema in force was applied (null: none was): what the
-   * apply after the migration goes only over (`onlyIfAppliedAt`).
+   * apply or reset after reading it goes only over (`onlyIfAppliedAt`).
    */
   readonly appliedAt: number | null;
   /** Each table the store holds, by stable ID. */
   readonly tables: Readonly<Record<string, HeldTable>>;
+}
+
+/** What starting a migration answers (`StoreHost.beginMigration`). */
+export interface MigrationStart extends SchemaState {
+  readonly migrationId: string;
 }
 
 /** A reset of the store's data (`StoreHost.resetData`). */
@@ -963,7 +969,7 @@ const summaryOf = (
  * applied after the publish began is refused by its `onlyIfAppliedAt`,
  * however long its migration took.
  */
-const publishSettleMs = 60_000;
+export const publishSettleMs = 60_000;
 
 /** Records a schema change rewrites per page, inside its one transaction. */
 const rewritePage = 500;
@@ -1281,12 +1287,13 @@ export class StoreHost {
   #applyIn(
     storeId: StoreId,
     change: z.output<typeof schemaApplySchema>,
-    target: SchemaTarget
+    target: SchemaTarget,
+    previousAppliedAt?: number | null
   ): AppliedSchema {
     const { manifest, schemaHash } = target;
     this.#bind(storeId);
     const { version } = change;
-    const now = this.#requireApplicable(change);
+    const now = this.#requireApplicable(change, previousAppliedAt);
     const held = this.#held();
     const { migration } = change;
     if (migration !== undefined && migration.from !== held?.hash) {
@@ -1540,13 +1547,13 @@ export class StoreHost {
    * (`#requireAppliedAt`): another publish that applied since answers for
    * the store now.
    */
-  #requireApplicable({
-    version,
-    onlyIfAppliedAt,
-  }: Pick<
-    z.output<typeof schemaApplySchema>,
-    "version" | "onlyIfAppliedAt"
-  >): number {
+  #requireApplicable(
+    {
+      version,
+      onlyIfAppliedAt,
+    }: Pick<z.output<typeof schemaApplySchema>, "version" | "onlyIfAppliedAt">,
+    previousAppliedAt?: number | null
+  ): number {
     const stored = this.#db
       .select({
         version: store.schemaVersion,
@@ -1554,7 +1561,11 @@ export class StoreHost {
       })
       .from(store)
       .get();
-    const now = Math.max(Date.now(), (stored?.appliedAt ?? 0) + 1);
+    const now = Math.max(
+      Date.now(),
+      (stored?.appliedAt ?? 0) + 1,
+      (previousAppliedAt ?? 0) + 1
+    );
     if (version !== undefined) {
       this.#requireBase(version, now);
     } else if (stored?.version !== null && stored?.version !== undefined) {
@@ -1857,6 +1868,9 @@ export class StoreHost {
       this.#bind(storeId);
       this.#requireResettable(applying?.change.version);
       this.#requireAppliedAt(onlyIfAppliedAt);
+      const previousAppliedAt =
+        this.#db.select({ appliedAt: store.schemaAppliedAt }).from(store).get()
+          ?.appliedAt ?? null;
       const held = this.ctx.storage.sql
         .exec<{ name: string; records: number; generation: number }>(
           `SELECT t.name AS name, count(r.record_id) AS records,
@@ -1896,10 +1910,16 @@ export class StoreHost {
           historyBytes: 0,
         })
         .run();
+      this.#heldNow = undefined;
       const done =
         applying === undefined
           ? null
-          : this.#applyIn(storeId, applying.change, applying.target);
+          : this.#applyIn(
+              storeId,
+              applying.change,
+              applying.target,
+              previousAppliedAt
+            );
       // Every table past every generation a read saw before, the ones it
       // brings back included, so each read of the old records is stale.
       const generation =
@@ -1971,7 +1991,19 @@ export class StoreHost {
     );
     const held = this.ctx.storage.transactionSync(() => {
       this.#bind(storeId);
-      this.#requireAppliedAt(appliedAt);
+      const stored = this.#db
+        .select({
+          version: store.schemaVersion,
+          appliedAt: store.schemaAppliedAt,
+        })
+        .from(store)
+        .get();
+      if (
+        stored?.version !== version.number ||
+        stored.appliedAt !== appliedAt
+      ) {
+        throw migrationErrors.create("migration.busy");
+      }
       const { n } = this.ctx.storage.sql
         .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_records")
         .one();
@@ -1995,6 +2027,7 @@ export class StoreHost {
           schemaAppliedAt: null,
         })
         .run();
+      this.#heldNow = undefined;
       this.#keepEvent(actor, "app.schema.cleared", {
         target: { type: "app", id: version.app },
         detail: {
@@ -2011,6 +2044,23 @@ export class StoreHost {
       Object.fromEntries(
         held.map(({ name, generation }) => [name, generation + 1])
       )
+    );
+  }
+
+  /**
+   * Reads the store's schema state without touching staged migration rows:
+   * its schema hash, its version, when it was applied (`onlyIfAppliedAt`),
+   * and each table by stable ID. With `version`, refused if another
+   * version's schema hasn't stood `publishSettleMs` yet (`#requireBase`).
+   */
+  schemaState(storeId: StoreId, version?: SchemaApply["version"]): SchemaState {
+    const publishing = dataErrors.parse(
+      "data.invalid",
+      schemaApplySchema.shape.version,
+      version
+    );
+    return this.ctx.storage.transactionSync(() =>
+      this.#readSchemaState(storeId, publishing)
     );
   }
 
@@ -2033,37 +2083,52 @@ export class StoreHost {
       version
     );
     return this.ctx.storage.transactionSync(() => {
-      this.#bind(storeId);
-      if (publishing !== undefined) {
-        this.#requireBase(publishing, Date.now());
-      }
+      const state = this.#readSchemaState(storeId, publishing);
       this.#db.delete(migrationRows).run();
-      const held = this.#held();
-      const heldTables: Record<string, HeldTable> = {};
-      for (const [tableId, table] of Object.entries(held?.catalog ?? {})) {
-        const declared =
-          table.kept === true ? undefined : held?.manifest.tables[table.name];
-        heldTables[tableId] = {
-          names: Object.fromEntries(
-            Object.entries(table.fields).map(([id, field]) => [id, field.name])
-          ),
-          audience:
-            declared === undefined
-              ? { owner: false, fields: [] }
-              : audienceOf(declared),
-        };
-      }
-      const { appliedAt } = this.#db
-        .select({ appliedAt: store.schemaAppliedAt })
-        .from(store)
-        .get() ?? { appliedAt: null };
       return {
         migrationId: crypto.randomUUID(),
-        schemaHash: held?.hash ?? null,
-        appliedAt,
-        tables: heldTables,
+        ...state,
       };
     });
+  }
+
+  /** Reads the store's schema state inside a transaction (read-only). */
+  #readSchemaState(
+    storeId: StoreId,
+    publishing: z.output<typeof schemaApplySchema.shape.version>
+  ): SchemaState {
+    this.#bind(storeId);
+    if (publishing !== undefined) {
+      this.#requireBase(publishing, Date.now());
+    }
+    const held = this.#held();
+    const heldTables: Record<string, HeldTable> = {};
+    for (const [tableId, table] of Object.entries(held?.catalog ?? {})) {
+      const declared =
+        table.kept === true ? undefined : held?.manifest.tables[table.name];
+      heldTables[tableId] = {
+        names: Object.fromEntries(
+          Object.entries(table.fields).map(([id, field]) => [id, field.name])
+        ),
+        audience:
+          declared === undefined
+            ? { owner: false, fields: [] }
+            : audienceOf(declared),
+      };
+    }
+    const row = this.#db
+      .select({
+        schemaVersion: store.schemaVersion,
+        appliedAt: store.schemaAppliedAt,
+      })
+      .from(store)
+      .get();
+    return {
+      schemaHash: held?.hash ?? null,
+      schemaVersion: row?.schemaVersion ?? null,
+      appliedAt: row?.appliedAt ?? null,
+      tables: heldTables,
+    };
   }
 
   /**
@@ -2175,6 +2240,7 @@ export class StoreHost {
       .from(store)
       .get();
     if (row?.hash === null || row?.hash === undefined) {
+      this.#heldNow = undefined;
       return undefined;
     }
     // Written with the hash, always (`applySchema`), and cleared with it.

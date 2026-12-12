@@ -1332,6 +1332,7 @@ export const noStore = (): OpenStore => ({
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   id: "none" as OpenStore["id"],
   applySchema: unbound,
+  schemaState: unbound,
   beginMigration: unbound,
   clearSchema: unbound,
   migrationRows: unbound,

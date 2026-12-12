@@ -33,6 +33,7 @@ import type {
   MigrationStart,
   SchemaApply,
   SchemaClear,
+  SchemaState,
   StoreReset,
   TableFacts,
 } from "./store-host.ts";
@@ -126,6 +127,11 @@ export class DataStore extends CoreObject {
   async clearSchema(storeId: StoreId, clear: SchemaClear): Promise<void> {
     this.#live().clearSchema(storeId, clear);
     await this.#afterFiles();
+  }
+
+  /** `StoreHost.schemaState`. */
+  schemaState(storeId: StoreId, version?: SchemaApply["version"]): SchemaState {
+    return this.#live().schemaState(storeId, version);
   }
 
   /** `StoreHost.beginMigration`. */

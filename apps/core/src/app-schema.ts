@@ -16,6 +16,7 @@ import { changeEntry, editableApp, findApp, releaseIdsOf } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { liveStoreOf, openStore, resetAppStore } from "./data-stores.ts";
 import { runMigrations } from "./migration-run.ts";
+import { publishSettleMs } from "./store-host.ts";
 import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 
 // A version's schema applied to its App's store as the version is made
@@ -122,8 +123,8 @@ export const applyVersionSchema = async (
   }
   const change = await schemaApplyOf(env, by, release, basedOn);
   const store = await openStore(env, storeId);
-  const started = await store.beginMigration(change.version);
-  if (appliedAt !== undefined && started.appliedAt !== appliedAt) {
+  const state = await store.schemaState(change.version);
+  if (appliedAt !== undefined && state.appliedAt !== appliedAt) {
     throw migrationErrors.create("migration.busy");
   }
   // Read after the store's state, so a version made current before that
@@ -135,6 +136,21 @@ export const applyVersionSchema = async (
     (appliedAt === undefined ? basedOn : release.manifest.resourceVersion)
   ) {
     throw draftErrors.create("draft.conflict");
+  }
+  const hasDueMigration =
+    state.schemaHash !== null &&
+    Object.values(release.app.migrations).some(
+      ({ fromSchema }) => fromSchema === state.schemaHash
+    );
+  if (!hasDueMigration) {
+    return await store.applySchema({
+      ...change,
+      onlyIfAppliedAt: state.appliedAt,
+    });
+  }
+  const started = await store.beginMigration(change.version);
+  if (started.appliedAt !== state.appliedAt) {
+    throw migrationErrors.create("migration.busy");
   }
   const migration = await runMigrations(
     env,
@@ -281,11 +297,22 @@ export const unfinishedPublish = async (
  */
 const resetWith = async (env: Env, by: Identity, found: App): Promise<void> => {
   const storeId = await liveStoreOf(env, found.id);
-  // The store's state as it stands: what a migration begins from, and
-  // what is staged goes with the reset anyway.
+  // Read the store's state without clearing any active migration's staged
+  // rows, then read core's current version after it.
   const store = storeId === null ? null : await openStore(env, storeId);
-  const read = await store?.beginMigration();
+  const read = await store?.schemaState();
   const { currentVersion } = await findApp(env, found.id);
+  // Refuse an unsettled publish before reading the release or erasing
+  // memories: another version applied less than `publishSettleMs` ago may
+  // still be committing to D1.
+  if (
+    read !== undefined &&
+    read.schemaVersion !== null &&
+    read.schemaVersion !== currentVersion &&
+    Date.now() - (read.appliedAt ?? 0) < publishSettleMs
+  ) {
+    throw migrationErrors.create("migration.busy");
+  }
   // Imported here, not at the top: releases reach back into apps.ts.
   const { readBackRelease } = await import("./app-releases.ts");
   // A version with no tables applies its schema (none) all the same,
@@ -300,6 +327,7 @@ const resetWith = async (env: Env, by: Identity, found: App): Promise<void> => {
           currentVersion
         );
   await resetAppStore(env, by, found.id, {
+    store: storeId,
     ...(apply === undefined ? {} : { apply }),
     ...(read === undefined ? {} : { onlyIfAppliedAt: read.appliedAt }),
   });

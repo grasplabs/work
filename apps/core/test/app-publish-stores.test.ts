@@ -18,7 +18,11 @@ import {
   sealRelease,
 } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
-import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
+import {
+  applyVersionSchema,
+  resetAppData,
+  unfinishedPublish,
+} from "../src/app-schema.ts";
 import { appKind, createApp, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
@@ -1670,7 +1674,7 @@ describe(
       const refused = await failure(
         async () =>
           await makeLive(
-            storesWhere("beginMigration", async () => {
+            storesWhere("schemaState", async () => {
               await makeLive(env, owner, app, codeOnly);
               await aMinuteLater(app);
             }),
@@ -1760,6 +1764,36 @@ describe(
         cleared: [{ store: own?.storeId, tables: 1, version: 1 }],
         current: retyped,
         writes: "ok",
+      });
+    });
+
+    it("audits app.version.unfinished and throws app.publish_unfinished when clearing a failed first publish is refused", async () => {
+      const { owner, app } = await appWith(
+        evolvingFiles({ category: "v.string()" })
+      );
+      await makeLive(
+        { ...env, DB: failingDb(/update "apps"/iu) },
+        owner,
+        app,
+        1
+      ).catch(() => {});
+      // With no version current, passing a stale appliedAt makes clearSchema
+      // refuse with migration.busy, which unfinishedPublish must audit and report.
+      const refused = await failure(async () => {
+        await unfinishedPublish(env, owner, app, 1, 1);
+      });
+      const events = await allEvents();
+      expect({
+        refused,
+        unfinished: events
+          .filter(
+            ({ action, target }) =>
+              action === "app.version.unfinished" && target?.id === app
+          )
+          .map(({ detail }) => detail),
+      }).toStrictEqual({
+        refused: "app.publish_unfinished",
+        unfinished: [{ version: 1, current: null, code: "migration.busy" }],
       });
     });
 
@@ -1928,6 +1962,39 @@ describe("resetting an App's data", { timeout: 120_000 }, () => {
         "Notes"
       );
     });
+
+    expect({
+      refused,
+      current: await currentOf(app),
+      rows: await valueOf(owner, app, "notes.rows"),
+    }).toStrictEqual({
+      refused: "migration.busy",
+      current: codeOnly,
+      rows: [{ title: "Launch", category: "news" }],
+    });
+  });
+
+  it("refuses a reset when an unsettled publish has already applied a newer version to the store", async () => {
+    const { owner, app, codeOnly } = await raced();
+    const admin = await person("admin");
+    let refused = "not-run";
+
+    // While codeOnly has applied its schema to the store and is about to
+    // commit current_version = 2 in D1, resetAppData must refuse immediately
+    // with migration.busy and leave v2's data untouched.
+    await makeLive(
+      {
+        ...env,
+        DB: racingDb(async () => {
+          refused = await failure(async () => {
+            await resetAppData(env, admin, app, "Notes");
+          });
+        }, /^update "apps"/iu),
+      },
+      owner,
+      app,
+      codeOnly
+    );
 
     expect({
       refused,
