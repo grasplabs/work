@@ -836,37 +836,70 @@ const joinedOf = (text: string): string =>
 const isWhose = (word: string): boolean =>
   boundaryWords.has(word) || identityWords.has(word);
 
+/** What follows one word of a name (`followingOf`). */
+interface Following {
+  /** A word for whose account a connection acts as (`isWhose`). */
+  whose: boolean;
+  /** An `active` or `current` word right before such a word. */
+  currentWhose: boolean;
+  /** Nothing but session words and whose words, or nothing. */
+  onlyWhom: boolean;
+}
+
+/**
+ * What follows each word of `words` (`Following`), read once from the end,
+ * so a session act is found in one pass however long the name.
+ */
+const followingOf = (words: readonly string[]): Following[] => {
+  const following: Following[] = [];
+  let whose = false;
+  let currentWhose = false;
+  let onlyWhom = true;
+  for (let at = words.length - 1; at >= 0; at -= 1) {
+    following[at] = { whose, currentWhose, onlyWhom };
+    const word = words[at] ?? "";
+    currentWhose ||= currentWords.has(word) && isWhose(words[at + 1] ?? "");
+    whose ||= isWhose(word);
+    onlyWhom &&= sessionWords.has(word) || isWhose(word);
+  }
+  return following;
+};
+
 /**
  * Whether the pair of `words` at `index` (`sessionPairs`) is the whole
  * act: one that signs out, or one that signs in followed by nothing but
  * whom (`log_in`, `log_in_user`), not a thing named after it
  * (`log_in_sheet`, `log_on_issue`).
  */
-const signsWhole = (words: readonly string[], index: number): boolean =>
+const signsWhole = (
+  words: readonly string[],
+  index: number,
+  following: readonly Following[]
+): boolean =>
   sessionPairs.get(words[index] ?? "")?.has(words[index + 1] ?? "") === true &&
   (!["in", "on"].includes(words[index + 1] ?? "") ||
-    words
-      .slice(index + 2)
-      .every((word) => sessionWords.has(word) || isWhose(word)));
+    following[index + 1]?.onlyWhom === true);
 
 /**
  * Whether the word of `words` at `index` starts a session act: it signs
  * in or out or impersonates (`logout`, `sign_out`, `impersonate_user`),
  * switches to a workspace, account or person after it (`switch_workspace`,
  * `switchUser`), or makes one the active or current one
- * (`set_active_workspace`, `set_current_user`).
+ * (`set_active_workspace`, `set_current_user`). What follows is read from
+ * `following`, not again for each word.
  */
-const startsSessionAct = (words: readonly string[], index: number): boolean => {
+const startsSessionAct = (
+  words: readonly string[],
+  index: number,
+  following: readonly Following[]
+): boolean => {
   const word = words[index] ?? "";
-  const after = words.slice(index + 1);
+  const after = following[index];
   return (
     sessionWords.has(word) ||
-    signsWhole(words, index) ||
-    (word === "switch" && after.some((each) => isWhose(each))) ||
-    (switchingVerbs.has(word) &&
-      after.some(
-        (each, at) => currentWords.has(each) && isWhose(after[at + 1] ?? "")
-      ))
+    signsWhole(words, index, following) ||
+    (word === "switch" && after?.whose === true) ||
+    (switchingVerbs.has(word) && after?.currentWhose === true)
   );
 };
 
@@ -878,7 +911,10 @@ const startsSessionAct = (words: readonly string[], index: number): boolean => {
  * (`update_active_account`, `select_account_fields`).
  */
 const isSessionAct = (words: readonly string[]): boolean => {
-  const at = words.findIndex((_, index) => startsSessionAct(words, index));
+  const following = followingOf(words);
+  const at = words.findIndex((_, index) =>
+    startsSessionAct(words, index, following)
+  );
   return at !== -1 && !words.slice(0, at).some((word) => readVerbs.has(word));
 };
 
@@ -1844,18 +1880,21 @@ const decodedPath = (path: string): string =>
   );
 
 /**
- * The path a passed route names: its pathname, for a full `http` or
- * `https` URL, with either slash as URL parsers read them
- * (`https://api.example.com/v1/payments?x=1`,
- * `https:\\api.example.com\v1`), or one relative to its scheme
- * (`//api.example.com/v1/items`); else as passed.
+ * The path a passed route names: for an `http` or `https` URL with an
+ * authority, two slashes of either kind after its scheme, as URL parsers
+ * read them (`https://api.example.com/v1/payments?x=1`,
+ * `https:\\api.example.com\v1`), its pathname; for a scheme and one
+ * slash, what follows it, a path whole (`http:/payments/123`). Any other
+ * value, one led by two slashes too (`//payments/123`), is a path as a
+ * request takes it, never a host: a client joining it to its base asks
+ * for `/payments/123`.
  */
 const routePathOf = (route: string): string => {
-  if (!/^(?:https?:[/\\]|[/\\]{2})/iu.test(route)) {
-    return route;
+  if (!/^https?:[/\\]{2}/iu.test(route)) {
+    return route.replace(/^https?:(?=[/\\])/iu, "");
   }
   try {
-    return new URL(route, "https://route.invalid").pathname;
+    return new URL(route).pathname;
   } catch {
     return route;
   }
@@ -1872,12 +1911,18 @@ const routePathOf = (route: string): string => {
  * (`/v1/{payments}`); and `filter` only beside a word for
  * mail, as in a dispatch's value (`nameOnlyParts`): Jira's
  * `/rest/api/3/filter` is a saved search, Gmail's
- * `/gmail/v1/users/me/settings/filters` is refused.
+ * `/gmail/v1/users/me/settings/filters` is refused. A segment longer than
+ * `maxActionLength` isn't read, and is refused: a whole path may be long
+ * (a folder path, an encoded id), but no name or id a vendor takes runs
+ * that long in one segment (stores cap a file's name at 255 characters).
  */
 const isNeverRunPath = (path: string): boolean => {
   const pieces = decodedPath(routePathOf(path).replace(/[?#].*$/su, "")).split(
     /[/\\]/u
   );
+  if (pieces.some((piece) => piece.length > maxActionLength)) {
+    return true;
+  }
   const mail = pieces.some((piece) =>
     allWordsOf(piece).some((word) => mailWords.has(word))
   );
@@ -2036,10 +2081,10 @@ const maxResolvedEntries = 100_000;
  * as a set); and how many it read, each time it was reached.
  */
 const schemasOf = (
-  root: Json,
+  parse: (schema: JsonRecord) => Parsed,
   nodes: readonly Json[]
-): { found: JsonRecord[]; read: number } => {
-  const found: JsonRecord[] = [];
+): { found: Parsed[]; read: number } => {
+  const found: Parsed[] = [];
   const seen = new Set<Json>();
   const pending: [Json | undefined, number][] = nodes.map((node) => [node, 0]);
   for (const [node, depth] of pending) {
@@ -2047,14 +2092,10 @@ const schemasOf = (
       continue;
     }
     seen.add(node);
-    found.push(node);
-    pending.push([referenced(root, node.$ref), depth + 1]);
-    for (const list of [node.anyOf, node.oneOf, node.allOf]) {
-      if (isJsonArray(list)) {
-        for (const each of list) {
-          pending.push([each, depth + 1]);
-        }
-      }
+    const parsed = parse(node);
+    found.push(parsed);
+    for (const each of parsed.within) {
+      pending.push([each, depth + 1]);
     }
   }
   return { found, read: pending.length };
@@ -2066,6 +2107,54 @@ const schemaList = (list: Json | undefined): readonly Json[] => {
     return list;
   }
   return list === undefined ? [] : [list];
+};
+
+/** Each key of `keys`, an object of schemas, its words run together. */
+const joinedKeysOf = (
+  keys: Json | undefined
+): (readonly [string, Json | undefined])[] =>
+  isRecord(keys)
+    ? Object.entries(keys).map(([key, inner]) => [joinedOf(key), inner])
+    : [];
+
+/**
+ * What one schema object declares, read once in a call (`parsedOf`,
+ * `levelsOf`): what it is made of, and its keys' names, their words run
+ * together, with their schemas.
+ */
+interface Parsed {
+  /**
+   * What its `$ref` names (`referenced`), and its `anyOf`, `oneOf` and
+   * `allOf`.
+   */
+  within: readonly (Json | undefined)[];
+  /** Each property's name, its words run together, and its schema. */
+  properties: readonly (readonly [string, Json | undefined])[];
+  /** Each pattern, its words run together, and its schema. */
+  patterns: readonly (readonly [string, Json | undefined])[];
+  /** Its `additionalProperties`, if an object schema. */
+  additional: Json | undefined;
+  /** Its `items` and `prefixItems`. */
+  items: readonly Json[];
+}
+
+/** What `schema`, within `root`, declares (`Parsed`). */
+const parsedOf = (root: Json, schema: JsonRecord): Parsed => {
+  const { properties, patternProperties, additionalProperties } = schema;
+  return {
+    within: [
+      referenced(root, schema.$ref),
+      ...[schema.anyOf, schema.oneOf, schema.allOf].flatMap((list) =>
+        isJsonArray(list) ? list : []
+      ),
+    ],
+    properties: joinedKeysOf(properties),
+    patterns: joinedKeysOf(patternProperties),
+    additional: isRecord(additionalProperties)
+      ? additionalProperties
+      : undefined,
+    items: [...schemaList(schema.items), ...schemaList(schema.prefixItems)],
+  };
 };
 
 /** What one level of a call's schema declares (`levelOf`). */
@@ -2096,19 +2185,18 @@ interface Level {
  * `true`, absent, or not an object schema) are the caller's data, and
  * nothing under them is declared.
  */
-const levelOf = (root: Json, nodes: readonly Json[]): Level => {
+const levelOf = (
+  parse: (schema: JsonRecord) => Parsed,
+  nodes: readonly Json[]
+): Level => {
   const named = new Map<string, Json[]>();
   const patternNames = new Set<string>();
   const others: Json[] = [];
   const items: Json[] = [];
-  const { found, read } = schemasOf(root, nodes);
+  const { found, read } = schemasOf(parse, nodes);
   let entries = read;
   for (const schema of found) {
-    const { properties, patternProperties, additionalProperties } = schema;
-    for (const [property, inner] of isRecord(properties)
-      ? Object.entries(properties)
-      : []) {
-      const joined = joinedOf(property);
+    for (const [joined, inner] of schema.properties) {
       entries += 1;
       if (inner !== undefined && joined !== "") {
         const list = named.get(joined) ?? [];
@@ -2116,26 +2204,21 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
         named.set(joined, list);
       }
     }
-    for (const [pattern, inner] of isRecord(patternProperties)
-      ? Object.entries(patternProperties)
-      : []) {
+    for (const [joined, inner] of schema.patterns) {
       entries += 1;
       // A pattern of symbols alone (`^.*$`) names no key by its words.
-      if (joinedOf(pattern) !== "") {
-        patternNames.add(joinedOf(pattern));
+      if (joined !== "") {
+        patternNames.add(joined);
       }
       if (inner !== undefined) {
         others.push(inner);
       }
     }
-    if (isRecord(additionalProperties)) {
+    if (schema.additional !== undefined) {
       entries += 1;
-      others.push(additionalProperties);
+      others.push(schema.additional);
     }
-    for (const each of [
-      ...schemaList(schema.items),
-      ...schemaList(schema.prefixItems),
-    ]) {
+    for (const each of schema.items) {
       entries += 1;
       items.push(each);
     }
@@ -2143,15 +2226,26 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
   return { named, patternNames, others, items, entries };
 };
 
+/** The level of no schema: nothing declared. */
+const emptyLevel: Level = {
+  named: new Map(),
+  patternNames: new Set(),
+  others: [],
+  items: [],
+  entries: 0,
+};
+
 /**
  * `levelOf` for one call: each set of schema objects resolved once,
  * however many values stand at it, keyed by the schemas themselves (one
- * by itself, several by their ids in this call, sorted), not by the list
- * that holds them, as each level makes lists of its own. So a few
- * thousand items of a list whose schema has a wide `anyOf` resolve it
- * once, and a tree of a few thousand objects under a schema that refers
- * to itself (`{ $ref: "#" }`) resolves as many levels as the schema has
- * nodes, not one per object.
+ * by itself, several by their ids in this call, sorted), as each level
+ * makes lists of its own; a list a level handed out is found by itself
+ * first, so a value under it costs no key, and no schema at all is one
+ * shared level. Each schema object is read once in the call (`Parsed`).
+ * So a few thousand items of a list whose schema has a wide `anyOf`
+ * resolve it once, and a tree of a few thousand objects under a schema
+ * that refers to itself (`{ $ref: "#" }`) resolves as many levels as the
+ * schema has nodes, not one per object.
  */
 const levelsOf = (
   root: Json
@@ -2165,6 +2259,17 @@ const levelsOf = (
     ids.set(node, ids.size);
     return ids.size - 1;
   };
+  const parsed = new Map<JsonRecord, Parsed>();
+  const parse = (schema: JsonRecord): Parsed => {
+    const known = parsed.get(schema);
+    if (known !== undefined) {
+      return known;
+    }
+    const read = parsedOf(root, schema);
+    parsed.set(schema, read);
+    return read;
+  };
+  const byList = new Map<readonly Json[], Level>();
   const single = new Map<Json, Level>();
   const several = new Map<string, Level>();
   let combined = 0;
@@ -2184,7 +2289,7 @@ const levelsOf = (
         return undefined;
       }
     }
-    const level = levelOf(root, nodes);
+    const level = levelOf(parse, nodes);
     entries += level.entries;
     if (entries > maxResolvedEntries) {
       return undefined;
@@ -2193,14 +2298,26 @@ const levelsOf = (
     return level;
   };
   return (nodes) => {
+    if (nodes.length === 0) {
+      return emptyLevel;
+    }
+    const listed = byList.get(nodes);
+    if (listed !== undefined) {
+      return listed;
+    }
     const [only] = nodes;
-    return nodes.length === 1 && only !== undefined
-      ? cached(single, only, nodes)
-      : cached(
-          several,
-          [...new Set(nodes.map(idOf))].toSorted((a, b) => a - b).join(","),
-          nodes
-        );
+    const level =
+      nodes.length === 1 && only !== undefined
+        ? cached(single, only, nodes)
+        : cached(
+            several,
+            [...new Set(nodes.map(idOf))].toSorted((a, b) => a - b).join(","),
+            nodes
+          );
+    if (level !== undefined) {
+      byList.set(nodes, level);
+    }
+    return level;
   };
 };
 
@@ -2264,31 +2381,38 @@ const identifier = /^[A-Za-z][A-Za-z0-9_.-]*$/u;
 
 /**
  * Whether an object, `at`, whose dispatch keys hold `dispatched`, names
- * a never-act together with a sibling, trimmed: an HTTP write method with
- * its `path`, `endpoint`, `route`, `url` or `uri` (a full URL's pathname), read as a path a call passes
- * (`isNeverRunPath`: `method: "POST", path: "/v1/payments"`); a single verb that changes
+ * a never-act together with a sibling, trimmed, each verb and sibling
+ * read once: an HTTP write method with its `path`, `endpoint`, `route`,
+ * `url` or `uri`, read as a path a call passes (`isNeverRunPath`:
+ * `method: "POST", path: "/v1/payments"`); a single verb that changes
  * with its `resource` or `entity`, an identifier, read as one value
  * (`action: "create", resource: "webhook"`). Not a read verb with what it
  * reads (`action: "get", resource: "payments"`).
  */
 const pairsNever = (at: JsonRecord, dispatched: readonly string[]): boolean => {
-  const siblings = (keys: ReadonlySet<string>): string[] =>
-    Object.entries(at).flatMap(([key, value]) =>
-      keys.has(joinedOf(key)) && typeof value === "string" ? [value.trim()] : []
-    );
-  const verbs = dispatched.map((value) => value.trim());
+  const siblings = (keys: ReadonlySet<string>): string[] => [
+    ...new Set(
+      Object.entries(at).flatMap(([key, value]) =>
+        keys.has(joinedOf(key)) && typeof value === "string"
+          ? [value.trim()]
+          : []
+      )
+    ),
+  ];
+  const verbs = [...new Set(dispatched.map((value) => value.trim()))];
+  const entities = siblings(entityKeys).filter((entity) =>
+    identifier.test(entity)
+  );
   return (
     (verbs.some((verb) => writeMethods.has(verb.toUpperCase())) &&
       siblings(routeKeys).some(isNeverRunPath)) ||
-    verbs.some(
-      (verb) =>
-        /^[A-Za-z]+$/u.test(verb) &&
-        isOneOf(dispatchVerbs, verb.toLowerCase()) &&
-        siblings(entityKeys).some(
-          (entity) =>
-            identifier.test(entity) && isNeverValue(`${verb}_${entity}`)
-        )
-    )
+    (entities.length > 0 &&
+      verbs.some(
+        (verb) =>
+          /^[A-Za-z]+$/u.test(verb) &&
+          isOneOf(dispatchVerbs, verb.toLowerCase()) &&
+          entities.some((entity) => isNeverValue(`${verb}_${entity}`))
+      ))
   );
 };
 

@@ -699,9 +699,21 @@ describe("a dispatch's value, both ways", () => {
         },
         true,
       ],
-      [{ method: "POST", url: "//pay.example.com/v1/items" }, false],
       [{ method: "POST", url: "https:\\\\pay.example.com\\v1\\items" }, false],
       [{ method: "POST", path: "/v1\\items\\123" }, false],
+      // A path is never a host: two slashes of either kind lead a path, and
+      // a scheme with one slash is followed by its path.
+      [{ action: "POST //payments/123" }, true],
+      [{ action: "POST //set_admin" }, true],
+      [{ method: "POST", path: "//payments/123" }, true],
+      [{ method: "POST", path: "/\\payments/123" }, true],
+      [{ method: "POST", path: "\\/set_admin" }, true],
+      [{ method: "POST", path: "//gmail/v1/users/me/settings/filters" }, true],
+      [{ method: "POST", url: "http:/payments/123" }, true],
+      [{ method: "POST", url: "http:\\payments\\123" }, true],
+      // A path's segment too long to read, and a long path of short ones.
+      [{ method: "POST", path: `/v1/${"a".repeat(257)}` }, true],
+      [{ method: "POST", path: `/${"ab/".repeat(200)}items` }, false],
     ];
     expect(
       rows.filter(([input, refused]) => isNeverCall(write, input) !== refused)
@@ -783,6 +795,68 @@ const nested = (levels: number, inner: Json, key = "child"): Json => {
   return at;
 };
 
+/**
+ * A walk of a call under a schema of twelve levels: `one` is the next or a
+ * schema of its own that refers to itself, `zero` the next, each with a
+ * wide object of `fields` properties, so every object of the tree below
+ * has a set of schemas of its own; and how often the wide object's
+ * properties were read.
+ */
+const walkMultiplying = (fields: number) => {
+  let read = 0;
+  // Counts each time the wide object's properties are read.
+  const wide: Json = new Proxy(
+    {
+      properties: Object.fromEntries(
+        Array.from({ length: fields }, (_, index) => [`field${index}`, text])
+      ),
+    },
+    {
+      get: (target, key) => {
+        if (key === "properties") {
+          read += 1;
+        }
+        const value: unknown = Reflect.get(target, key);
+        return value;
+      },
+    }
+  );
+  const defs: Record<string, Json> = { wide };
+  for (let at = 0; at <= 12; at += 1) {
+    const withWide = { allOf: [{ $ref: "#/$defs/wide" }] };
+    defs[`c${at}`] =
+      at === 12
+        ? withWide
+        : {
+            ...withWide,
+            properties: {
+              one: {
+                anyOf: [
+                  { $ref: `#/$defs/c${at + 1}` },
+                  { $ref: `#/$defs/s${at}` },
+                ],
+              },
+              zero: { $ref: `#/$defs/c${at + 1}` },
+            },
+          };
+    defs[`s${at}`] = {
+      ...withWide,
+      properties: {
+        one: { $ref: `#/$defs/s${at}` },
+        zero: { $ref: `#/$defs/s${at}` },
+      },
+    };
+  }
+  const tool = writeTaking({ $ref: "#/$defs/c0", $defs: defs });
+  const tree = (depth: number): Json =>
+    depth === 0 ? {} : { one: tree(depth - 1), zero: tree(depth - 1) };
+  const input = tree(12);
+  const never = isNeverCall(tool, input);
+  const readByNever = read;
+  const access = passesAccess(tool, input);
+  return { never, access, readByNever, readByAccess: read - readByNever };
+};
+
 describe("a call's input, however deep", () => {
   it("is read to the depth JSON's parsers allow, and refused or held past it", () => {
     let deepList: Json = "share";
@@ -835,13 +909,12 @@ describe("a call's input, however deep", () => {
     }).toStrictEqual({ never: false, access: false, resolved: 2 });
   });
 
-  it("resolves a schema that refers to itself once per schema node, however many objects nest under it", () => {
+  it("reads a schema that refers to itself once a call, however many objects nest under it", () => {
     let resolved = 0;
     const wide = Object.fromEntries(
       Array.from({ length: 200 }, (_, index) => [`field${index}`, text])
     );
-    // Counts each time the walk reads the schema's properties to resolve
-    // a level.
+    // Counts each time the walk reads the schema's properties.
     const inputSchema: Json = new Proxy(
       {
         type: "object",
@@ -873,74 +946,18 @@ describe("a call's input, however deep", () => {
     }).toStrictEqual({
       never: false,
       access: false,
-      levelsByNever: 3,
-      levelsByAccess: 3,
+      levelsByNever: 1,
+      levelsByAccess: 1,
     });
   });
 
-  it("refuses or holds a call whose schema's levels multiply past its budget", () => {
-    let resolved = 0;
-    // Counts each time a level reads the wide object's properties.
-    const wide: Json = new Proxy(
-      {
-        properties: Object.fromEntries(
-          Array.from({ length: 200 }, (_, index) => [`field${index}`, text])
-        ),
-      },
-      {
-        get: (target, key) => {
-          if (key === "properties") {
-            resolved += 1;
-          }
-          const value: unknown = Reflect.get(target, key);
-          return value;
-        },
-      }
-    );
-    // Twelve levels: `one` is the next or a schema of its own that refers
-    // to itself, `zero` the next, each with the wide object, so every
-    // object of the tree below has a set of schemas of its own.
-    const defs: Record<string, Json> = { wide };
-    for (let at = 0; at <= 12; at += 1) {
-      const withWide = { allOf: [{ $ref: "#/$defs/wide" }] };
-      defs[`c${at}`] =
-        at === 12
-          ? withWide
-          : {
-              ...withWide,
-              properties: {
-                one: {
-                  anyOf: [
-                    { $ref: `#/$defs/c${at + 1}` },
-                    { $ref: `#/$defs/s${at}` },
-                  ],
-                },
-                zero: { $ref: `#/$defs/c${at + 1}` },
-              },
-            };
-      defs[`s${at}`] = {
-        ...withWide,
-        properties: {
-          one: { $ref: `#/$defs/s${at}` },
-          zero: { $ref: `#/$defs/s${at}` },
-        },
-      };
-    }
-    const tool = writeTaking({ $ref: "#/$defs/c0", $defs: defs });
-    const tree = (depth: number): Json =>
-      depth === 0 ? {} : { one: tree(depth - 1), zero: tree(depth - 1) };
-    const input = tree(12);
-    const never = isNeverCall(tool, input);
-    const byNever = resolved;
-    const access = passesAccess(tool, input);
-    // The budget reads 100,000 entries, the wide object 200 of them each
-    // time: no more than 500 times a walk, not once for each of its 8,191
-    // objects.
-    expect({
-      never,
-      access,
-      withinBudget: byNever <= 500 && resolved - byNever <= 500,
-    }).toStrictEqual({ never: true, access: true, withinBudget: true });
+  it("refuses or holds a call whose schema's levels multiply past its budget, reading each schema object once", () => {
+    // With a wide object of 200 properties, the entries the budget reads
+    // run out first; with one, the levels of more than one schema do.
+    expect([walkMultiplying(200), walkMultiplying(1)]).toStrictEqual([
+      { never: true, access: true, readByNever: 1, readByAccess: 1 },
+      { never: true, access: true, readByNever: 1, readByAccess: 1 },
+    ]);
   });
 
   it("finds a key declared at the same depth whichever order a property lists its schemas", () => {
