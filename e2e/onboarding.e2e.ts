@@ -19,7 +19,7 @@ import { stateDir } from "./stack.ts";
 // A client's onboarding, end to end (GRA-320): Grasp's staff put the
 // agreements in place from Grasp's admin (e2e/admin-steering.ts), and the
 // links that waited for them go out, on the plan the people after it read;
-// a member sees the programme's week in their Inbox, from that plan, and
+// a member sees the programme's week on Home, from that plan, and
 // saves its report; and last, with interviews seeded, the admin sees what
 // happens while Stephen talks to the team. Its own Playwright project,
 // after all the others (playwright.config.ts). Where an interview stands
@@ -122,7 +122,7 @@ test("staff put the agreements in place, and the links that waited go out", asyn
   expect(cspViolations).toStrictEqual([]);
 });
 
-test("the Inbox shows the programme's week so far, and saves its report", async ({
+test("Home shows the programme's week so far, and saves its report", async ({
   page,
   cspViolations,
 }) => {

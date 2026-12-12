@@ -29,11 +29,19 @@ export const toItem = async (
   card: RegExp
 ): Promise<Locator> => {
   await showAll(page);
-  await inboxList(page)
-    .getByRole("link")
+  // The asker is the row's description, beside the linked question.
+  // Exclude the list item that wraps the folded rows under Show all.
+  const link = inboxList(page)
+    .getByRole("listitem")
+    .filter({ hasNot: page.getByRole("list") })
     .filter({ has: page.getByText(row) })
-    .first()
-    .click({ timeout: 20_000 });
+    .getByRole("link", { name: card });
+  await link.click({ timeout: 20_000 });
+  const href = await link.getAttribute("href");
+  if (href === null) {
+    throw new Error("Missing Home card address");
+  }
+  await expect(page).toHaveURL(href);
   const opened = page.getByRole("region", { name: card });
   await expect(opened).toBeVisible();
   return opened;

@@ -20,12 +20,12 @@ import { origin } from "./stack.ts";
 // e2e/model-scripts.ts); the builder publishes it with Publish in its
 // bar; an admin names who answers its decision in its Settings'
 // Files and apps; the builder starts a run with Run, naming the
-// approver, who decides from their inbox, on the decision's own page,
+// approver, who opens the decision from Home and answers on its own page,
 // confirmed in Grasp's own dialog: its link, which anyone
 // else who opens it only sees isn't for them; and the run ends with their
 // answer. Then a webhook: an admin adds a source in Settings, the builder
 // starts the workflow on its events, the admin grants that request from
-// the inbox, and an event signed with the source's secret starts a run.
+// Home, and an event signed with the source's secret starts a run.
 
 /** A turn of the agent's, its model's calls and the tools they call. */
 const agentTurn = { timeout: 30_000 };
@@ -49,7 +49,7 @@ const planned = "Invoice approval";
 
 /**
  * A new workflow's name, as Build it makes one from the plan: what the
- * inbox still calls it by.
+ * Home still calls it by.
  */
 const newName = String.raw`[a-z\d-]+-[\da-f]{6}`;
 
@@ -62,8 +62,8 @@ const pick = async (page: Page, person: Person): Promise<void> => {
 };
 
 /**
- * Opens, in `page`'s inbox, the decision a run of workflow `name` asks:
- * read again until it is there, as the inbox reads once and the run asks
+ * Opens on Home the decision a run of workflow `name` asks:
+ * read again until it is there, as Home reads once and the run asks
  * on its own time, after its start or delivery was answered.
  */
 const decisionIn = async (page: Page, name: string): Promise<void> => {
@@ -193,7 +193,7 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await start.getByRole("button", { name: "Close" }).first().click();
   await expect(start).toHaveCount(0);
 
-  // The approver decides from their inbox.
+  // The approver finds the decision on Home.
   const asDecider = await pageOf(decider);
   await decisionIn(asDecider, name);
   // Opened beside the list, to be answered there: what it asks.
@@ -295,7 +295,7 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     pageRead
   );
 
-  // Its start waits for an admin, who allows it from their inbox. The
+  // Its start waits for an admin, who allows it from Home. The
   // request names the trigger by its kind and source, and asks to let the
   // workflow start.
   await asAdmin.goto("/inbox");
