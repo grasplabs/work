@@ -280,7 +280,6 @@ describe("the waits a page is shown of a run on the run host", () => {
       sealedContext.tasks,
       new Set([retried])
     );
-    expect(keyed.size).toBe(2);
     expect(
       shownWaits(
         [

@@ -96,9 +96,7 @@ export interface RunStep {
   do: (
     name: string,
     config: WorkflowStepConfig,
-    fn: (context?: unknown) => Promise<unknown>,
-    /** Core alone supplies the original step when resuming after a hold. */
-    resumedFrom?: string
+    fn: (context?: unknown) => Promise<unknown>
   ) => Promise<unknown>;
   sleep: (name: string, duration: number) => Promise<void>;
   /** Sleeps until `timestamp`, in ms since the epoch: at once once past. */
@@ -986,7 +984,7 @@ const attemptTimedOut = (): Error => {
  * step is held to them again as it is admitted (quotas.ts,
  * `admitAttempt`).
  */
-export const stepLimitOf = (env: Env): number => quotaLimits(env).workflowSteps;
+const stepLimitOf = (env: Env): number => quotaLimits(env).workflowSteps;
 
 /**
  * The model calls a run may make, as the quota limits have them
@@ -1007,17 +1005,15 @@ export const modelCallLimitOf = (env: Env): number =>
  * (`uncountedWaitStep`),
  * and a step run again after one has no place of its own: it is the step
  * that already took its place, which its attempts are told
- * (`resumedFrom`), so the policy's steps hold every round of it. A
+ * (`roundsOf`), so the policy's steps hold every round of it. A
  * catch's retry of a step (`#retried`) is the run's own, as its workflow
  * chose it: three steps a round (its decision, its sleep and the step's
  * run again), each a place of its own. Counted over every replay, so each
  * step keeps its place.
  */
-export const countedStep = (step: RunStep, stepLimit: number): RunStep => {
+const countedStep = (step: RunStep, stepLimit: number) => {
   let own = 0;
   let params = false;
-  /** Each of the run's own steps' place, by name, over every replay. */
-  const places = new Map<string, number>();
   /** The step's place among the run's own steps; none for core's own. */
   const take = (name: string): number | undefined => {
     const core =
@@ -1032,32 +1028,29 @@ export const countedStep = (step: RunStep, stepLimit: number): RunStep => {
     if (own > stepLimit) {
       throw workflowErrors.create("workflow.too_many_steps");
     }
-    if (!places.has(name)) {
-      places.set(name, own);
-    }
     return own;
   };
-  return {
-    do: async (name, config, fn, resumedFrom) => {
-      const ordinal =
-        take(name) ??
-        (resumedFrom === undefined ? undefined : places.get(resumedFrom));
-      if (ordinal === undefined) {
-        return await step.do(name, config, fn);
-      }
-      // Each attempt is told its step's place, for its admission against
-      // the limits as they are then (quotas.ts, `admitAttempt`).
-      return await step.do(
+  // One place per occurrence, even on replay when the first callback
+  // is skipped. A hold resumes this occurrence under a new journal name.
+  const roundsOf = (...[base, config, fn]: Parameters<RunStep["do"]>) => {
+    const ordinal = take(base);
+    return async (name = base) =>
+      await step.do(
         name,
         config,
         async (context) =>
           await fn(
-            typeof context === "object" && context !== null
+            ordinal !== undefined &&
+              typeof context === "object" &&
+              context !== null
               ? { ...context, stepOrdinal: ordinal }
               : context
           )
       );
-    },
+  };
+  return {
+    roundsOf,
+    do: async (...args) => await roundsOf(...args)(),
     sleep: async (name, duration) => {
       take(name);
       await step.sleep(name, duration);
@@ -1075,7 +1068,7 @@ export const countedStep = (step: RunStep, stepLimit: number): RunStep => {
       return await step.waitForMatch(name, options);
     },
     ...(step.busy === undefined ? {} : { busy: step.busy }),
-  };
+  } satisfies RunStep & { roundsOf: typeof roundsOf };
 };
 
 /**
@@ -1547,7 +1540,7 @@ interface Refusal {
  */
 export class RunHost extends RpcTarget {
   readonly #env: Env;
-  readonly #step: RunStep;
+  readonly #step: ReturnType<typeof countedStep>;
   readonly #run: HostedRun;
   /** What the run, as its kind, may do (`RunKind`). */
   readonly #kind: RunKind;
@@ -1593,7 +1586,7 @@ export class RunHost extends RpcTarget {
   ) {
     super();
     this.#env = env;
-    this.#step = step;
+    this.#step = countedStep(step, stepLimitOf(env));
     this.#hooks = hooks;
     this.#kind = kind({
       requireUntampered: () => {
@@ -1985,7 +1978,8 @@ export class RunHost extends RpcTarget {
       const rounds = async (base: string): Promise<unknown> => {
         load = loadWaitStart;
         failed = undefined;
-        let value = await this.#step.do(base, config, attemptStep);
+        const run = this.#step.roundsOf(base, config, attemptStep);
+        let value = await run();
         let round = 0;
         for (
           let marker = markerOf(value);
@@ -2052,12 +2046,7 @@ export class RunHost extends RpcTarget {
             });
           }
           // oxlint-disable-next-line no-await-in-loop -- one round at a time
-          value = await this.#step.do(
-            `${prefix}:run`,
-            config,
-            attemptStep,
-            base
-          );
+          value = await run(`${prefix}:run`);
         }
         if (keyWait.since !== undefined) {
           await this.#keyWaitEnded(step, keyWait);
