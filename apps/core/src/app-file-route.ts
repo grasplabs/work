@@ -423,18 +423,19 @@ const filesAccess = async (
  * to its release `release` of version `version`: their roles now, its
  * schema. Asked again for each chunk of a download: refused once the
  * session ended or is someone else's, or another release is current, or
- * this one was revoked.
+ * this one was revoked. The schema's hash is the pinned release's, so it
+ * is hashed once.
  */
-const readerOf =
-  (
-    env: Env,
-    read: () => Promise<Identity | undefined>,
-    person: Identity,
-    app: AppId,
-    release: Release,
-    version: number
-  ) =>
-  async (): Promise<FileReader> => {
+const readerOf = (
+  env: Env,
+  read: () => Promise<Identity | undefined>,
+  person: Identity,
+  app: AppId,
+  release: Release,
+  version: number
+): (() => Promise<FileReader>) => {
+  const hashed = schemaHash(release.app.schema);
+  return async (): Promise<FileReader> => {
     // The session, as it is now: a sign-out or a revoked session ends
     // a download between chunks.
     const now = await read();
@@ -451,9 +452,10 @@ const readerOf =
     return {
       principal: now.userId,
       roles: await functionRoles(env, now, app),
-      schemaHash: await schemaHash(release.app.schema),
+      schemaHash: await hashed,
     };
   };
+};
 
 /**
  * Refuses, as a download of it would be, unless `person` may read file

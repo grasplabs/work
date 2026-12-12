@@ -274,6 +274,21 @@ const assertMany = mutation({
   },
 });
 
+/** Asks who calls twice, then reads `reads` times. */
+const whoThenReads = query({
+  args: { reads: v.number() },
+  returns: v.object({ same: v.boolean(), id: v.string() }),
+  handler: async (ctx, args) => {
+    const first = await ctx.auth.getUser();
+    const second = await ctx.auth.getUser();
+    for (let index = 0; index < args.reads; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one read after the other
+      await ctx.db.query("notes").first();
+    }
+    return { same: first === second, id: second.id };
+  },
+});
+
 const secret = internalQuery({
   args: {},
   returns: v.string(),
@@ -536,6 +551,20 @@ const misusing = (
   };
   return run;
 };
+
+/** `invocation`, answering who calls with the person it is for. */
+const withUser = (invocation: Invocation): Invocation => ({
+  ...invocation,
+  people: {
+    user: async () =>
+      await Promise.resolve({
+        id: invocation.principal,
+        name: "Person",
+        email: null,
+        roles: ["builder", "user"],
+      }),
+  },
+});
 
 /** An object whose `_id` getter throws an error with `code`. */
 const getter = (code: string, message: string) =>
@@ -1188,6 +1217,51 @@ describe("audit follow-ups", () => {
         await call(fixture, owner, "mutation", "notes.assertMany", { ids })
       ),
     }).toStrictEqual({ within: "ok", past: "function.call_limit" });
+  });
+
+  it("counts each read of who calls as a host call", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const result = await hostFunctionCall(
+      hosted(
+        misusing(async (channel) => {
+          for (
+            let index = 0;
+            index <= platformLimits.invocationHostCalls;
+            index += 1
+          ) {
+            // oxlint-disable-next-line no-await-in-loop -- one read after the other
+            await channel.people("user", {});
+          }
+        })
+      ),
+      withUser(invocationOf(fixture, owner)),
+      { path: "notes.list", kind: "query" },
+      { pagination: {} }
+    );
+    expect(codeOf(result)).toBe("function.call_limit");
+  });
+
+  it("reads who calls once for an invocation, as one host call", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const code = notesAppOf({ ...notesFunctions, whoThenReads });
+    const run = async (reads: number) =>
+      await hostFunctionCall(
+        hosted(undefined, code),
+        withUser(invocationOf(fixture, owner)),
+        { path: "notes.whoThenReads", kind: "query" },
+        { reads }
+      );
+    // Asked twice, who calls takes one of the invocation's host calls.
+    const within = await run(platformLimits.invocationHostCalls - 1);
+    expect({
+      within: valueOf(within),
+      past: codeOf(await run(platformLimits.invocationHostCalls)),
+    }).toStrictEqual({
+      within: { same: true, id: owner.userId },
+      past: "function.call_limit",
+    });
   });
 });
 

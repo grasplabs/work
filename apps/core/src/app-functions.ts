@@ -512,15 +512,32 @@ interface FunctionCallOptions {
   readonly refusalsKept?: Set<string>;
 }
 
+/** A call's request as `readCall` read it: the call, or why it isn't one. */
+type CallRead =
+  | { readonly call: FunctionRequest }
+  | { readonly refusal: unknown };
+
+/** `request` read once (`readFunctionRequest`), its refusal kept. */
+const readCall = (request: unknown): CallRead => {
+  try {
+    return { call: readFunctionRequest(request) };
+  } catch (error) {
+    return { refusal: error };
+  }
+};
+
 /**
- * The call `request`, refused as `contract.invalid_request` when it isn't
- * of `kind` (when given).
+ * The call `read` read, refused as it was refused, or as
+ * `contract.invalid_request` when it isn't of `kind` (when given).
  */
 const callAllowed = (
-  request: unknown,
+  read: CallRead,
   kind?: FunctionRequest["reference"]["kind"]
 ): FunctionRequest => {
-  const call = readFunctionRequest(request);
+  if ("refusal" in read) {
+    throw read.refusal;
+  }
+  const { call } = read;
   if (kind !== undefined && call.reference.kind !== kind) {
     throw functionErrors.create("contract.invalid_request");
   }
@@ -878,7 +895,7 @@ const callFunction = async (
   by: Pick<Identity, "userId" | "role" | "teams"> &
     Partial<Pick<Identity, "staff">>,
   of: CallOf,
-  request: unknown,
+  read: CallRead,
   options: FunctionCallOptions
 ): Promise<FunctionAnswer> => {
   const { deadline, stillAllowed, kind, agent } = options;
@@ -891,7 +908,7 @@ const callFunction = async (
   });
   let call: FunctionRequest;
   try {
-    call = callAllowed(request, kind);
+    call = callAllowed(read, kind);
   } catch (error) {
     return refused(error);
   }
@@ -1097,27 +1114,13 @@ export const callAppFunction = async (
   /** The agent whose call this is (`FunctionCaller.agent`). */
   agent?: CallingAgent
 ): Promise<FunctionAnswer> =>
-  await callFunction(env, by, { app }, request, {
+  await callFunction(env, by, { app }, readCall(request), {
     deadline,
     origin,
     ...(stillAllowed === undefined ? {} : { stillAllowed }),
     ...(parentSession === undefined ? {} : { parentSession }),
     ...(agent === undefined ? {} : { agent }),
   });
-
-/**
- * The call `request` is, if it calls one of a workflow reference's
- * mutations (page-workflows.ts): core answers those itself, and only for
- * a page.
- */
-const workflowMutationOf = (request: unknown): FunctionRequest | undefined => {
-  try {
-    const call = readFunctionRequest(request);
-    return isWorkflowMutationPath(call.reference.name) ? call : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 /**
  * A page's call of a workflow reference's mutation (page-workflows.ts),
@@ -1166,14 +1169,16 @@ export const callPageFunction = async (
   deadline: number,
   options: Pick<FunctionCallOptions, "tellsForm"> = {}
 ): Promise<FunctionAnswer> => {
-  const mutation = workflowMutationOf(request);
-  return mutation === undefined
-    ? await callFunction(env, by, { admitted }, request, {
+  // Read once: a workflow reference's mutation is core's to answer, and
+  // only for a page (page-workflows.ts); anything else is a call.
+  const read = readCall(request);
+  return "call" in read && isWorkflowMutationPath(read.call.reference.name)
+    ? await workflowMutationAnswer(env, by, admitted, read.call)
+    : await callFunction(env, by, { admitted }, read, {
         deadline,
         origin: "page",
         ...options,
-      })
-    : await workflowMutationAnswer(env, by, admitted, mutation);
+      });
 };
 
 /**
@@ -1235,7 +1240,7 @@ export const evaluateAppQuery = async (
   refusalsKept?: Set<string>
 ): Promise<EvaluatedQuery> => {
   let reads: EvaluatedQuery["reads"];
-  const answer = await callFunction(env, by, of, request, {
+  const answer = await callFunction(env, by, of, readCall(request), {
     deadline,
     kind: "query",
     origin: "page",

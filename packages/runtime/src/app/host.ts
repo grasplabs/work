@@ -22,8 +22,9 @@ export type {
   RowRules,
   TableAccess,
 } from "./table-access.ts";
-// The descriptor format a manifest names, for a host that writes one.
-export { descriptorVersion } from "../common/value-descriptor.ts";
+// The descriptor format a manifest names, for a host that writes one, and
+// the bounds of one check against it.
+export { descriptorVersion, valueLimits } from "../common/value-descriptor.ts";
 
 // `ctx.db` over a host's own read and write executors.
 export { databaseReader } from "./database-reader.ts";

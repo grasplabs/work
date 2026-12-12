@@ -34,9 +34,9 @@ import {
 //   reads anything short of a whole commit. Nor are a streaming action's
 //   progress snapshots (`emit`), which have a budget of their own
 //   (`streamMaxEmits`, function-host.ts): a run that streams 1000 of them
-//   still has its 100 calls. Nor is the runner's one read of who calls
-//   (`people`), which it makes the first time App code asks. This holds
-//   an App's functions (queries, mutations, actions); Code Mode counts its
+//   still has its 100 calls. The runner's read of who calls (`people`),
+//   made once, the first time App code asks, counts as one. This holds an
+//   App's functions (queries, mutations, actions); Code Mode counts its
 //   own;
 // - its methods take only what a request is (no scope, principal, role,
 //   schema hash or receipt): who the invocation is for was resolved by
@@ -198,12 +198,10 @@ class Channel extends ChannelTarget implements FunctionChannel {
   async #use(name: CapabilityName, args: unknown[]): Promise<unknown> {
     const capability = this.#capabilities[name];
     try {
-      // The runner reads who calls once, the first time App code asks:
-      // that read takes none of the function's own calls.
-      const counted =
-        name !== "write" &&
-        name !== "emit" &&
-        !(name === "people" && args[0] === "user");
+      // Staged writes and progress snapshots have budgets of their own;
+      // everything else, the runner's one read of who calls included,
+      // counts.
+      const counted = name !== "write" && name !== "emit";
       if (counted) {
         this.#state.uses += 1;
       }
