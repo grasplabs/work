@@ -10,6 +10,7 @@ import { z } from "zod";
 import { keepAuditEvent } from "../audit-outbox.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
+import { value } from "../db/insert-where.ts";
 import { mailFlowOf, sendMail } from "../mail.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
@@ -190,12 +191,22 @@ const sendGuestCode = async (
   const counted = await db
     .insert(verifications)
     .select(
-      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + guestCodeWindowMs}, ${now}, ${now}
-        FROM ${users}
-        WHERE ${users.email} = ${address} AND ${guestNow(users.id)}
+      db
+        .select({
+          id: sql<string>`${uuidSql}`.as("id"),
+          identifier: sql<string>`${sendsOf(users.id)}`.as("identifier"),
+          value: users.id,
+          expiresAt: value(now + guestCodeWindowMs, "expires_at"),
+          createdAt: value(now, "created_at"),
+          updatedAt: value(now, "updated_at"),
+        })
+        .from(users)
+        .where(
+          sql`${users.email} = ${address} AND ${guestNow(users.id)}
           AND (SELECT count(*) FROM ${verifications}
             WHERE ${verifications.identifier} = ${sendsOf(users.id)}
               AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerWindow}`
+        )
     )
     .returning({ userId: verifications.value });
   const guest = counted[0]?.userId;

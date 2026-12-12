@@ -52,6 +52,8 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type {
+  QueryBuilder,
+  SQLiteInsertSelectQueryBuilder,
   SQLiteTable,
   SQLiteUpdateSetSource,
 } from "drizzle-orm/sqlite-core";
@@ -86,6 +88,8 @@ import {
   connectionBrainErasures,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
+import type { InsertedRow } from "./db/insert-where.ts";
 import { localExtractor } from "./files/extract.ts";
 import { nativeBrainSyncs, nativeSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
@@ -321,12 +325,22 @@ const writesOf = (work: Work) => {
         .where(sql`(${where}) AND ${fence}`),
     delete: <T extends SQLiteTable>(table: T, where: SQL) =>
       db.delete(table).where(sql`(${where}) AND ${fence}`),
-    /** `INSERT INTO table select WHERE (where) AND fence`: `select` has no WHERE of its own. */
+    /** `row` into `table`, `WHERE (where) AND fence` (`insertWhere`). */
     insert: <T extends SQLiteTable>(
       table: T,
-      select: SQL,
+      row: InsertedRow<T>,
       where: SQL = sql`1 = 1`
-    ) => db.insert(table).select(sql`${select} WHERE (${where}) AND ${fence}`),
+    ) => insertWhere(db, table, row, sql`(${where}) AND ${fence}`),
+    /** The rows `select` reads into `table`, `WHERE (where) AND fence`: the select's WHERE. */
+    insertFrom: <T extends SQLiteTable>(
+      table: T,
+      select: (
+        qb: QueryBuilder,
+        where: SQL
+      ) => SQLiteInsertSelectQueryBuilder<T>,
+      where: SQL = sql`1 = 1`
+    ) =>
+      db.insert(table).select((qb) => select(qb, sql`(${where}) AND ${fence}`)),
   };
 };
 
@@ -1183,7 +1197,23 @@ const claim = async (
   const [claimed] = await write
     .insert(
       brainSyncItems,
-      sql`SELECT ${source.connectionId}, ${source.feed}, ${itemId}, ${source.place}, ${key}, ${generation}, ${plan.store}, NULL, NULL, NULL, ${item.partOf}, ${source.listing}, NULL, NULL, NULL`,
+      {
+        connectionId: source.connectionId,
+        feed: source.feed,
+        itemId,
+        place: source.place,
+        key,
+        generation,
+        store: plan.store,
+        change: null,
+        version: null,
+        marker: null,
+        partOf: item.partOf,
+        listing: source.listing,
+        leaving: null,
+        leavingStore: null,
+        savedAt: null,
+      },
       sql`NOT ${closed(source.connectionId)} AND ${mayKeep(source)}`
     )
     .onConflictDoUpdate({
@@ -1482,9 +1512,16 @@ const noteCatchUps = async (
   // thousand. Its WHERE (the fence, `writesOf`) is SQLite's too: without
   // one, its parser takes the conflict clause for a join's.
   await write
-    .insert(
-      brainSyncCatchUps,
-      sql`SELECT ${source.connectionId}, ${source.feed}, ${source.place}, value FROM json_each(${JSON.stringify(wanted)})`
+    .insertFrom(brainSyncCatchUps, (qb, where) =>
+      qb
+        .select({
+          connectionId: value(source.connectionId, "connection_id"),
+          feed: value(source.feed, "feed"),
+          place: value(source.place, "place"),
+          itemId: sql<string>`value`.as("item_id"),
+        })
+        .from(sql`json_each(${JSON.stringify(wanted)})`)
+        .where(where)
     )
     .onConflictDoNothing();
 };
@@ -1822,10 +1859,13 @@ const sequenceWrite = (
   }
 ) =>
   write
-    .insert(
-      brainSyncSequences,
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${page.sequence}, ${page.source}`
-    )
+    .insert(brainSyncSequences, {
+      connectionId: page.connectionId,
+      feed: page.feed,
+      place: page.place,
+      sequence: page.sequence,
+      source: page.source,
+    })
     .onConflictDoUpdate({
       target: [
         brainSyncSequences.connectionId,
@@ -2405,6 +2445,48 @@ const syncPage = async (
 };
 
 /**
+ * A source's row as it is first written: `fields`, on its first listing,
+ * with nothing leased, counted, relisted, dropped or owed.
+ */
+const newSourceRow = (
+  fields: Pick<
+    Source,
+    | "connectionId"
+    | "feed"
+    | "place"
+    | "personId"
+    | "provider"
+    | "tenant"
+    | "account"
+    | "listingOpen"
+    | "dueAt"
+    | "relistAt"
+    | "kind"
+    | "seenIn"
+  >
+): InsertedRow<typeof brainSyncSources> => ({
+  ...fields,
+  cursor: null,
+  listing: 1,
+  leaseId: null,
+  leaseUntil: null,
+  lastSuccessAt: null,
+  lastError: null,
+  added: 0,
+  changed: 0,
+  removed: 0,
+  relistCursor: null,
+  relisting: false,
+  relistSince: null,
+  leavesOwed: false,
+  dropped: false,
+  relistCatchUp: false,
+  lastErrorAt: null,
+  picksVersion: null,
+  throttled: 0,
+});
+
+/**
  * The statement that keeps the source of `place` for the sync `of` names
  * (its connection's person, none for a shared connection, provider,
  * tenant, account and kind), unless a disconnect closed its connection
@@ -2433,7 +2515,20 @@ const sourceStatement = (
 ) =>
   insert(
     brainSyncSources,
-    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL, 0`,
+    newSourceRow({
+      connectionId: of.connectionId,
+      feed: of.feed,
+      place,
+      personId: of.personId,
+      provider: of.provider,
+      tenant: of.tenant,
+      account: of.account,
+      listingOpen: true,
+      dueAt: new Date(now),
+      relistAt: new Date(relistAt),
+      kind: of.kind,
+      seenIn,
+    }),
     of.personId === null
       ? sql`NOT ${closed(of.connectionId)}`
       : sql`NOT ${closed(of.connectionId)} AND NOT ${erasureBegan(of.personId)}`
@@ -2474,8 +2569,8 @@ const refreshSources = async (
 ): Promise<void> => {
   // What connect lists is the registry of work, which taking a page of
   // it fences (`writesOf`): kept as it comes, not fenced by a token.
-  const registered: Writes["insert"] = (table, select, where) =>
-    db.insert(table).select(sql`${select} WHERE (${where ?? sql`1 = 1`})`);
+  const registered: Writes["insert"] = (table, row, where) =>
+    insertWhere(db, table, row, sql`(${where ?? sql`1 = 1`})`);
   let after: string | null = null;
   do {
     spend(budget, 1);
@@ -2767,17 +2862,16 @@ export const hideUnpickedPlaces = async (
   const newest = sql`EXISTS (SELECT 1 FROM ${brainSyncPicks} WHERE ${brainSyncPicks.connectionId} = ${connectionId} AND ${brainSyncPicks.feed} = ${feed} AND ${brainSyncPicks.version} = ${version} AND ${brainSyncPicks.places} = ${kept})`;
   await db.batch([
     // The picks, unless a newer save's are here already.
-    db
-      .insert(brainSyncPicks)
-      .select(
-        sql`SELECT ${connectionId}, ${feed}, ${version}, ${kept}, ${personId}
-          WHERE NOT ${closed(connectionId)} AND ${personId === null ? sql`1 = 1` : sql`NOT ${erasureBegan(personId)}`}`
-      )
-      .onConflictDoUpdate({
-        target: [brainSyncPicks.connectionId, brainSyncPicks.feed],
-        set: { version, places: kept },
-        setWhere: sql`${brainSyncPicks.version} < ${version}`,
-      }),
+    insertWhere(
+      db,
+      brainSyncPicks,
+      { connectionId, feed, version, places: kept, personId },
+      sql`NOT ${closed(connectionId)} AND ${personId === null ? sql`1 = 1` : sql`NOT ${erasureBegan(personId)}`}`
+    ).onConflictDoUpdate({
+      target: [brainSyncPicks.connectionId, brainSyncPicks.feed],
+      set: { version, places: kept },
+      setWhere: sql`${brainSyncPicks.version} < ${version}`,
+    }),
     // A declared sync's places they no longer name, only for the newest
     // picks: no page applies to them from now on (`takeBrainSource`).
     db
@@ -3751,13 +3845,25 @@ const addBrainSource = async (
       return "refused";
     }
     spend(budget, 1);
-    await db
-      .insert(brainSyncSources)
-      .select(
-        sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
-          WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)} AND ${placeNamed(page)}`
-      )
-      .onConflictDoNothing();
+    await insertWhere(
+      db,
+      brainSyncSources,
+      newSourceRow({
+        connectionId: page.connectionId,
+        feed: page.feed,
+        place: page.place,
+        personId: null,
+        provider: owner.provider,
+        tenant: null,
+        account: null,
+        listingOpen: false,
+        dueAt: never,
+        relistAt: never,
+        kind: null,
+        seenIn: null,
+      }),
+      sql`NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)} AND ${placeNamed(page)}`
+    ).onConflictDoNothing();
     return "added";
   }
   if ((page.place === "") === listed) {
@@ -3768,13 +3874,25 @@ const addBrainSource = async (
   const { tenant, account } =
     known?.ownerUserId === person ? known : { tenant: null, account: null };
   spend(budget, 1);
-  await db
-    .insert(brainSyncSources)
-    .select(
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, ${tenant}, ${account}, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
-        WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)} AND ${listed ? placeNamed(page) : sql`1 = 1`}`
-    )
-    .onConflictDoNothing();
+  await insertWhere(
+    db,
+    brainSyncSources,
+    newSourceRow({
+      connectionId: page.connectionId,
+      feed: page.feed,
+      place: page.place,
+      personId: person,
+      provider: owner.provider,
+      tenant,
+      account,
+      listingOpen: false,
+      dueAt: never,
+      relistAt: never,
+      kind: null,
+      seenIn: null,
+    }),
+    sql`NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)} AND ${listed ? placeNamed(page) : sql`1 = 1`}`
+  ).onConflictDoNothing();
   return "added";
 };
 

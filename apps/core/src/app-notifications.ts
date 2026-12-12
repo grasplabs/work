@@ -51,6 +51,8 @@ import {
   teams,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
+import { notificationWhere } from "./notifications.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import { requireInForce } from "./release-in-force.ts";
@@ -376,12 +378,19 @@ const deliver = async (
   const mine = sql`(SELECT count(*) FROM ${notifications} WHERE ${inList(notifications.id, ids)} AND ${notifications.createdAt} = ${now})`;
   const { title, body } = send.notification;
   const [first, ...rest] = rows.map(({ id, userId }) =>
-    db
-      .insert(notifications)
-      .select(
-        sql`SELECT ${id}, ${userId}, 'app_message', ${send.app}, NULL, NULL, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ${title}, ${body ?? null} WHERE ${activeMember(env, userId)} AND ${limit}`
-      )
-      .onConflictDoNothing({ target: notifications.id })
+    notificationWhere(
+      db,
+      {
+        id,
+        personId: userId,
+        type: "app_message",
+        appId: send.app,
+        createdAt: new Date(now),
+        title,
+        body: body ?? null,
+      },
+      sql`${activeMember(env, userId)} AND ${limit}`
+    ).onConflictDoNothing({ target: notifications.id })
   );
   if (first === undefined) {
     throw new Error("A send with people to tell has no statement");
@@ -397,11 +406,16 @@ const deliver = async (
   const results = await auditedBatch(env, db, [
     first,
     ...rest,
-    db
-      .insert(auditOutbox)
-      .select(
-        sql`SELECT ${sent.id}, json_set(${JSON.stringify(sent)}, '$.detail.told', ${mine}, '$.detail.skipped', ${named.length} - ${mine}), ${Date.now()} WHERE ${mine} > 0`
-      ),
+    insertWhere(
+      db,
+      auditOutbox,
+      {
+        id: sent.id,
+        event: sql`json_set(${JSON.stringify(sent)}, '$.detail.told', ${mine}, '$.detail.skipped', ${named.length} - ${mine})`,
+        createdAt: new Date(),
+      },
+      sql`${mine} > 0`
+    ),
     outboxedWhere(
       db,
       sendEntry(send, "app.notification.refused", {

@@ -39,11 +39,11 @@ import {
 } from "./connections.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { callObject, chatSession } from "./durable-objects.ts";
 import {
   changeEntry,
   findRow,
-  insertWhere,
   noBindingClash,
   permissionEntry,
   requireNoBindingClash,
@@ -499,6 +499,7 @@ export const askInChat = async (
   const db = drizzle(env.DB);
   const insert = insertWhere(
     db,
+    permissions,
     row,
     sql`(SELECT count(*) FROM ${permissions} WHERE ${ofChat(permissions, scope)} AND status = 'requested') < ${maxWaitingRequests}
       AND NOT EXISTS (SELECT 1 FROM ${permissions} WHERE ${ofChat(permissions, scope)} AND status = 'revoked' AND object_id = ${row.objectId} AND resource IS ${row.resource} AND actions = ${row.actions})

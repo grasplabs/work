@@ -153,6 +153,7 @@ import { handOverProducers } from "../brain-hand-overs.ts";
 import { companyNameIn } from "../company-name.ts";
 import { organizations, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
 import {
@@ -7069,7 +7070,13 @@ export class Onboarding extends CoreObject {
       this.#db
         .insert(leftAddresses)
         .select(
-          sql`SELECT ${to}, ${leftAddresses.hash} FROM ${leftAddresses} WHERE ${leftAddresses.userId} = ${from}`
+          this.#db
+            .select({
+              userId: sql`${to}`.as("user_id"),
+              hash: leftAddresses.hash,
+            })
+            .from(leftAddresses)
+            .where(sql`${leftAddresses.userId} = ${from}`)
         )
         .onConflictDoNothing()
         .run();
@@ -9401,11 +9408,18 @@ export class Onboarding extends CoreObject {
                 AND ${interviewStates.toldIn} = ${teamId})`
               )
             );
-            this.#db
-              .insert(checkedDifferences)
-              .select(
-                sql`SELECT ${work.id}, ${shown.drawnAt}, ${shown.way}, ${shown.other}, ${shown.at} WHERE ${standing}`
-              )
+            insertWhere(
+              this.#db,
+              checkedDifferences,
+              {
+                work: work.id,
+                drawnAt: shown.drawnAt,
+                way: shown.way,
+                other: shown.other,
+                at: shown.at,
+              },
+              standing
+            )
               .onConflictDoUpdate({
                 target: checkedDifferences.work,
                 set: shown,

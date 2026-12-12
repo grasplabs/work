@@ -18,6 +18,7 @@ import {
   sourceReaderTokens,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { entra } from "./directory-ties.ts";
 
@@ -227,12 +228,12 @@ export const keepSignInAddress = async (
   userId: string,
   address: string
 ): Promise<void> => {
-  await drizzle(env.DB)
-    .insert(signInAddresses)
-    .select(
-      sql`SELECT ${userId}, ${address.toLowerCase()} WHERE NOT ${erasureBegan(userId)}`
-    )
-    .onConflictDoNothing();
+  await insertWhere(
+    drizzle(env.DB),
+    signInAddresses,
+    { userId, address: address.toLowerCase() },
+    sql`NOT ${erasureBegan(userId)}`
+  ).onConflictDoNothing();
 };
 
 /**
@@ -261,7 +262,14 @@ export const readerPrincipalsOf = async (
   const nameGroups = db
     .insert(sourceReaderGroups)
     .select(
-      sql`SELECT value, NULL, NULL FROM json_each(${JSON.stringify(named)}) WHERE true`
+      db
+        .select({
+          name: sql<string>`value`.as("name"),
+          directoryReadAt: sql<null>`NULL`.as("directory_read_at"),
+          directoryTriedAt: sql<null>`NULL`.as("directory_tried_at"),
+        })
+        .from(sql`json_each(${JSON.stringify(named)})`)
+        .where(sql`true`)
     )
     .onConflictDoNothing();
   if (keys.length === 0) {
@@ -275,8 +283,15 @@ export const readerPrincipalsOf = async (
     db
       .insert(sourceReaderTokens)
       .select(
-        sql`SELECT json_extract(value, '$[0]'), NULL, json_extract(value, '$[1]'), ${Date.now()}
-          FROM json_each(${minted}) WHERE true`
+        db
+          .select({
+            key: sql<string>`json_extract(value, '$[0]')`.as("key"),
+            person: sql<null>`NULL`.as("person"),
+            token: sql<string>`json_extract(value, '$[1]')`.as("token"),
+            createdAt: value(Date.now(), "created_at"),
+          })
+          .from(sql`json_each(${minted})`)
+          .where(sql`true`)
       )
       .onConflictDoNothing(),
     db
@@ -583,11 +598,19 @@ export const claimConnectedTokens = async (
     return;
   }
   const claimed = JSON.stringify(keys.map((key) => [key, crypto.randomUUID()]));
-  await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  await db
     .insert(sourceReaderTokens)
     .select(
-      sql`SELECT json_extract(value, '$[0]'), ${userId}, json_extract(value, '$[1]'), ${Date.now()}
-        FROM json_each(${claimed}) WHERE NOT ${erasureBegan(userId)}`
+      db
+        .select({
+          key: sql<string>`json_extract(value, '$[0]')`.as("key"),
+          person: value(userId, "person"),
+          token: sql<string>`json_extract(value, '$[1]')`.as("token"),
+          createdAt: value(Date.now(), "created_at"),
+        })
+        .from(sql`json_each(${claimed})`)
+        .where(sql`NOT ${erasureBegan(userId)}`)
     )
     .onConflictDoUpdate({
       target: sourceReaderTokens.key,

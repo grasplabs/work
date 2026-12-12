@@ -14,6 +14,7 @@ import {
   pagePolicies,
 } from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
+import { value } from "./db/insert-where.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
 // data-policy): calls that carry no mark of a build core made, which the gate
@@ -102,12 +103,11 @@ export const reachWidened = (
       condition
     ),
     // Each event's ID is made once, then read twice.
-    db.insert(auditOutbox).select(sql`WITH
-      flipped AS MATERIALIZED (
-        SELECT ${uuidSql} AS id, ${pagePolicies.appId} AS app_id
-        FROM ${pagePolicies} WHERE ${ordinary}
-      )
-      SELECT id, json_object(
+    db.insert(auditOutbox).select(
+      db
+        .select({
+          id: sql<string>`id`.as("id"),
+          event: sql<string>`json_object(
         'id', id,
         'at', ${now.toISOString()},
         'source', 'core',
@@ -116,14 +116,30 @@ export const reachWidened = (
         'target', json_object('type', 'app', 'id', app_id),
         'provenance', json('[]'),
         'detail', json(${detail})
-      ), ${now.getTime()}
-      FROM flipped`),
+      )`.as("event"),
+          createdAt: value(now.getTime(), "created_at"),
+        })
+        .from(
+          sql`(WITH
+      flipped AS MATERIALIZED (
+        SELECT ${uuidSql} AS id, ${pagePolicies.appId} AS app_id
+        FROM ${pagePolicies} WHERE ${ordinary}
+      )
+      SELECT id, app_id FROM flipped)`
+        )
+    ),
     db.update(pagePolicies).set({ output: "sensitive" }).where(ordinary),
     db
       .insert(pagePolicies)
-      // The table's columns, in its order.
       .select(
-        sql`${holding} SELECT id, 'sensitive', 1 FROM (${live}) WHERE ${condition}`
+        db
+          .select({
+            appId: sql<string>`id`.as("app_id"),
+            output: sql<"sensitive">`'sensitive'`.as("output"),
+            generation: sql<number>`1`.as("generation"),
+          })
+          .from(sql`(${holding} ${live})`)
+          .where(condition)
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,

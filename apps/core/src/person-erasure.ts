@@ -83,6 +83,7 @@ import {
   workflowState,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import { forgetDirectoryPeople } from "./directory-ties.ts";
 import {
   appPreview,
@@ -488,10 +489,17 @@ const runs: ErasureStep = {
       db
         .insert(runChatSources)
         .select(
-          sql`SELECT DISTINCT ${runChatSources.runId}, ${erasedChatPin.sourceId},
-              ${erasedChatPin.workspaceId}, ${erasedChatPin.chatId},
-              ${erasedChatPin.agentId}, ${erasedChatPin.personId}
-            FROM ${runChatSources} WHERE ${runChatSources.personId} = ${userId}`
+          db
+            .selectDistinct({
+              runId: runChatSources.runId,
+              sourceId: value(erasedChatPin.sourceId, "source_id"),
+              workspaceId: value(erasedChatPin.workspaceId, "workspace_id"),
+              chatId: value(erasedChatPin.chatId, "chat_id"),
+              agentId: value(erasedChatPin.agentId, "agent_id"),
+              personId: value(erasedChatPin.personId, "person_id"),
+            })
+            .from(runChatSources)
+            .where(sql`${runChatSources.personId} = ${userId}`)
         )
         .onConflictDoNothing(),
       db.delete(runChatSources).where(eq(runChatSources.personId, userId)),
@@ -1290,26 +1298,38 @@ export const erasePerson = async (
     },
   };
   await auditedBatch(env, db, [
-    db
-      .insert(personErasures)
-      .select(
-        sql`SELECT ${target}, ${person.name}, ${emailHash}, ${emailKeyVersion}, ${by.userId}, ${now.getTime()}, NULL
-          WHERE ${asked}`
-      )
-      .onConflictDoNothing(),
+    insertWhere(
+      db,
+      personErasures,
+      {
+        userId: target,
+        name: person.name,
+        emailHash,
+        emailKeyVersion,
+        requestedBy: by.userId,
+        requestedAt: now,
+        completedAt: null,
+      },
+      asked
+    ).onConflictDoNothing(),
     outboxedIfChanged(db, requested),
     ...steps.map(({ area }) =>
-      db
-        .insert(personErasureAreas)
-        .select(
-          sql`SELECT ${target}, ${area}, 'pending', 0, ${now.getTime()}
-            WHERE EXISTS (
+      insertWhere(
+        db,
+        personErasureAreas,
+        {
+          userId: target,
+          area,
+          state: "pending",
+          attempts: 0,
+          updatedAt: now,
+        },
+        sql`EXISTS (
               SELECT 1 FROM ${personErasures}
               WHERE ${personErasures.userId} = ${target}
                 AND ${personErasures.requestedAt} = ${now.getTime()}
             )`
-        )
-        .onConflictDoNothing()
+      ).onConflictDoNothing()
     ),
   ]);
   const erasure = await erasureOf(env, target);

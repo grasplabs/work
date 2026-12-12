@@ -24,6 +24,7 @@ import {
   teams,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import { appHost } from "./durable-objects.ts";
 
 // Telling an App's open pages that someone's access to it may have
@@ -153,39 +154,28 @@ export const versionMadeCurrent = async (
 /** A revocation kept in the table, told until its host takes it. */
 export type KeptRevocation = typeof accessRevocations.$inferSelect;
 
-/**
- * Keeps, in a change's batch, a revocation for each App `reached` (a
- * condition on `apps`) once `changed` holds when the statement runs, for
- * `userIds` (everyone, when `null`): so the change and what it must tell
- * commit together, and a database away after the commit loses nothing.
- * The Apps are read at that point of the batch, so put it before anything
- * there that takes away what found them (a removal's team memberships).
- * Only Apps that exist are kept: an App deleted meanwhile gives no row,
- * and never fails the change. Every App, when `reached` is undefined: one
- * row for all of them, however many there are, expanded later
- * (`expandPage`).
- *
- * Returns the rows kept, for `tellKept` to tell straight away.
- */
-export const revocationsOf = (
+/** The insert of a revocation of `userIds`' access to each App `where` finds. */
+const appsRevoked = (
   db: DrizzleD1Database,
-  reached: SQL | undefined,
   userIds: readonly string[] | null,
-  changed: SQL
-) => {
-  const people = userIds === null ? null : JSON.stringify(userIds);
-  return (
+  where: SQL | undefined
+) =>
+  db.insert(accessRevocations).select(
     db
-      .insert(accessRevocations)
-      // The table's columns, in its order.
-      .select(
-        reached === undefined
-          ? sql`SELECT lower(hex(randomblob(16))), NULL, ${people}, 0, ${Date.now()}, NULL WHERE ${changed}`
-          : sql`SELECT lower(hex(randomblob(16))), ${apps.id}, ${people}, 0, ${Date.now()}, NULL FROM ${apps} WHERE ${and(reached, changed)}`
-      )
-      .returning()
+      .select({
+        id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
+        appId: apps.id,
+        userIds: value(
+          userIds === null ? null : JSON.stringify(userIds),
+          "user_ids"
+        ),
+        attempts: sql<number>`0`.as("attempts"),
+        createdAt: value(Date.now(), "created_at"),
+        afterAppId: sql<null>`NULL`.as("after_app_id"),
+      })
+      .from(apps)
+      .where(where)
   );
-};
 
 /** How many Apps one page of an every-App revocation expands to. */
 const expandedAtOnce = 200;
@@ -251,14 +241,12 @@ const expandPage = async (
     await moved;
     return { rows: [], cursor: after, done: true };
   }
-  const people = row.userIds === null ? null : JSON.stringify(row.userIds);
   const [expanded] = await db.batch([
-    db
-      .insert(accessRevocations)
-      .select(
-        sql`SELECT lower(hex(randomblob(16))), ${apps.id}, ${people}, 0, ${Date.now()}, NULL FROM ${apps} WHERE ${inList(apps.id, ids)} AND EXISTS (SELECT 1 FROM ${accessRevocations} WHERE ${stillAt})`
-      )
-      .returning(),
+    appsRevoked(
+      db,
+      row.userIds,
+      sql`${inList(apps.id, ids)} AND EXISTS (SELECT 1 FROM ${accessRevocations} WHERE ${stillAt})`
+    ).returning(),
     moved,
   ]);
   return {
@@ -267,6 +255,45 @@ const expandPage = async (
     // Nothing written: another expansion moved the row on first.
     done: expanded.length === 0 || ids.length < expandedAtOnce,
   };
+};
+
+/**
+ * Keeps, in a change's batch, a revocation for each App `reached` (a
+ * condition on `apps`) once `changed` holds when the statement runs, for
+ * `userIds` (everyone, when `null`): so the change and what it must tell
+ * commit together, and a database away after the commit loses nothing.
+ * The Apps are read at that point of the batch, so put it before anything
+ * there that takes away what found them (a removal's team memberships).
+ * Only Apps that exist are kept: an App deleted meanwhile gives no row,
+ * and never fails the change. Every App, when `reached` is undefined: one
+ * row for all of them, however many there are, expanded later
+ * (`expandPage`).
+ *
+ * Returns the rows kept, for `tellKept` to tell straight away.
+ */
+export const revocationsOf = (
+  db: DrizzleD1Database,
+  reached: SQL | undefined,
+  userIds: readonly string[] | null,
+  changed: SQL
+) => {
+  const insert =
+    reached === undefined
+      ? insertWhere(
+          db,
+          accessRevocations,
+          {
+            id: sql`lower(hex(randomblob(16)))`,
+            appId: null,
+            userIds: userIds === null ? null : [...userIds],
+            attempts: 0,
+            createdAt: new Date(),
+            afterAppId: null,
+          },
+          changed
+        )
+      : appsRevoked(db, userIds, and(reached, changed));
+  return insert.returning();
 };
 
 /**

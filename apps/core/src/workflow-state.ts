@@ -29,6 +29,7 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { copiesEvidence } from "./workflows/resource-reads.ts";
 import type { EvidenceState } from "./workflows/resource-reads.ts";
@@ -261,22 +262,36 @@ export const writeWorkflowState = async (
   const step = stepKey.slice(stepKey.indexOf(":") + 1);
   try {
     await auditedBatch(env, db, [
-      db
-        .insert(workflowStateWrites)
-        .select(
-          sql`SELECT ${stepKey}, ${workflowId}, ${runId}, ${writeId}, 0, ${now}
-            WHERE NOT EXISTS (SELECT 1 FROM workflow_state_writes WHERE step_key = ${stepKey})
+      insertWhere(
+        db,
+        workflowStateWrites,
+        {
+          stepKey,
+          workflowResourceId: workflowId,
+          runId,
+          writeId,
+          bytes: 0,
+          writtenAt: new Date(now),
+        },
+        sql`NOT EXISTS (SELECT 1 FROM workflow_state_writes WHERE step_key = ${stepKey})
               AND EXISTS (SELECT 1 FROM workflow_resource_runs WHERE id = ${runId}
                 AND workflow_resource_id = ${workflowId} AND ended_at IS NULL)
               AND EXISTS (SELECT 1 FROM workflow_resources WHERE id = ${workflowId}
                 AND deleted_at IS NULL)`
-        )
-        .onConflictDoNothing(),
+      ).onConflictDoNothing(),
       db
         .insert(workflowState)
         .select(
-          sql`SELECT ${workflowId}, key, value, ${runId}, ${now}
-            FROM json_each(${texts}) WHERE ${mine}`
+          db
+            .select({
+              workflowResourceId: sql`${workflowId}`.as("workflow_resource_id"),
+              key: sql<string>`key`.as("key"),
+              value: sql<string>`value`.as("value"),
+              runId: sql`${runId}`.as("run_id"),
+              updatedAt: sql`${now}`.as("updated_at"),
+            })
+            .from(sql`json_each(${texts})`)
+            .where(mine)
         )
         .onConflictDoUpdate({
           target: [workflowState.workflowResourceId, workflowState.key],

@@ -39,17 +39,7 @@ import {
   triggerEventsRequest,
   triggerStartRequest,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  getTableColumns,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
@@ -77,6 +67,7 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import {
   appHost,
   callObject,
@@ -738,31 +729,6 @@ const requireTriggerPins = async (
   }
 };
 
-/**
- * Inserts `row` only while `condition` holds as the statement runs: one
- * statement, so nothing lands between the check and the insert. Each
- * column's value as the table stores it, in the order an insert from a
- * select names them (every column, as defined). `outboxedIfChanged`
- * after it records it only if it landed.
- */
-export const insertWhere = (
-  db: ReturnType<typeof drizzle>,
-  row: Row,
-  condition: SQL
-) => {
-  const values = Object.entries(getTableColumns(permissions)).map(
-    ([key, column]) => {
-      const value: unknown = Reflect.get(row, key);
-      return value === null
-        ? sql`NULL`
-        : sql`${column.mapToDriverValue(value)}`;
-    }
-  );
-  return db
-    .insert(permissions)
-    .select(sql`SELECT ${sql.join(values, sql`, `)} WHERE ${condition}`);
-};
-
 /** A stored JSON list of strings, joined by spaces, as SQL. */
 const joined = (list: typeof permissions.actions): SQL =>
   sql`(SELECT group_concat(value, ' ') FROM json_each(${list}))`;
@@ -826,11 +792,16 @@ const revokedWhere = (
     )
   )`;
   return [
-    db
-      .insert(auditOutbox)
-      .select(
-        sql`SELECT ${eventId}, ${event}, ${now.getTime()} FROM ${permissions} WHERE ${held}`
-      ),
+    db.insert(auditOutbox).select(
+      db
+        .select({
+          id: sql<string>`${eventId}`.as("id"),
+          event: sql<string>`${event}`.as("event"),
+          createdAt: value(now.getTime(), "created_at"),
+        })
+        .from(permissions)
+        .where(held)
+    ),
     db
       .update(permissions)
       .set({ status: "revoked", revokedBy: by.userId, revokedAt: now })
@@ -1021,6 +992,7 @@ export const requestPermission = async (
     await auditedBatch(env, db, [
       insertWhere(
         db,
+        permissions,
         row,
         sql`NOT EXISTS (SELECT 1 FROM ${permissions} WHERE subject_type = ${subjectType} AND subject_id = ${subjectId} AND binding = ${binding} AND chat_id IS NOT NULL AND status <> 'revoked')${live}${sql.join(
           guards.map(({ holds }) => sql` AND ${holds}`)

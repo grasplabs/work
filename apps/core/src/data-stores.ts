@@ -34,6 +34,7 @@ import { mayReadBrainTeamsOf } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
@@ -311,9 +312,19 @@ export const appStoreFor = async (
     // Listed only while the App's record names it, so a store that lost
     // the race above is never listed: every store in the inventory is
     // exactly one App's.
-    db.insert(businessStores).select(
-      sql`SELECT ${id}, ${by.userId}, 'data_store', ${now.getTime()}, NULL, NULL, NULL
-        WHERE EXISTS (SELECT 1 FROM app_default_stores
+    insertWhere(
+      db,
+      businessStores,
+      {
+        id,
+        ownerId: by.userId,
+        physicalNamespaceRole: "data_store",
+        createdAt: now,
+        deletedAt: null,
+        closingAt: null,
+        closingOwner: null,
+      },
+      sql`EXISTS (SELECT 1 FROM app_default_stores
           WHERE app_id = ${app} AND store_id = ${id})`
     ),
     outboxedIfChanged(db, storeEntry(by, "store.created", id, { app })),

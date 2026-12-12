@@ -39,6 +39,7 @@ import { appResourceBindings, apps, permissions } from "./db/core/schema.ts";
 // Each list bound as one parameter: a review may name more permissions
 // than D1's 100 bound parameters.
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import type { BoundResource, ResourceBindings } from "./function-host.ts";
 import { bindingKey, bindingSpendOf } from "./model-spend.ts";
 import { modelSettings, usableAnswerTokens } from "./models.ts";
@@ -356,11 +357,27 @@ export const approveResourceBinding = async (
           replacedBy: row.id,
         })
       ),
-      db
-        .insert(appResourceBindings)
-        .select(
-          sql`SELECT ${row.id}, ${row.appId}, ${row.alias}, ${row.kind}, ${row.target}, ${row.declarationHash}, ${row.contractId}, ${row.fingerprint}, ${row.reviewedVersion}, 'active', ${row.approvedBy}, ${now.getTime()}, NULL, NULL WHERE ${allowed}`
-        ),
+      insertWhere(
+        db,
+        appResourceBindings,
+        {
+          id: row.id,
+          appId: row.appId,
+          alias: row.alias,
+          kind: row.kind,
+          target: row.target,
+          declarationHash: row.declarationHash,
+          contractId: row.contractId,
+          fingerprint: row.fingerprint,
+          reviewedVersion: row.reviewedVersion,
+          status: "active",
+          approvedBy: row.approvedBy,
+          approvedAt: now,
+          revokedBy: null,
+          revokedAt: null,
+        },
+        allowed
+      ),
       outboxedIfChanged(
         db,
         bindingEntry(by, "app.resource_binding.approved", row, {

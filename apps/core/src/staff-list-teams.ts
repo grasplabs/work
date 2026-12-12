@@ -9,6 +9,7 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { retiredTeamIds, staffListSynced, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // One list of teams with one id (GRA-2055): the onboarding's staff list
@@ -199,13 +200,20 @@ export const syncTeams = async (
       known.has(id) || id === noTeamId
         ? []
         : [
-            db
-              .insert(teams)
-              .select(
-                sql`SELECT ${id}, ${name}, 0, ${organizationId}, ${now}, ${now}
-                  WHERE ${holds}
+            insertWhere(
+              db,
+              teams,
+              {
+                id,
+                name,
+                memberCount: 0,
+                organizationId,
+                createdAt: new Date(now),
+                updatedAt: new Date(now),
+              },
+              sql`${holds}
                     AND NOT EXISTS (SELECT 1 FROM ${retiredTeamIds} WHERE ${retiredTeamIds.id} = ${id})`
-              )
+            )
               .onConflictDoNothing()
               .returning({ id: teams.id }),
             outboxedIfChanged(db, entry("team.created", id)),

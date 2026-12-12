@@ -31,6 +31,7 @@ import { outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { versionEventContract } from "./bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { appHost } from "./durable-objects.ts";
 import { liveWorkflow, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
@@ -586,9 +587,23 @@ export const bindingChangeStatements = (
         ...(change.replacing === undefined ? [] : [ended(change.replacing)]),
         // Only once the alias binds nothing: the binding it was checked
         // against ended just above, or none there to begin with.
-        db.insert(appWorkflowBindings).select(
-          sql`SELECT ${id}, ${app}, ${change.alias}, ${change.workflowId}, ${change.version}, 'active', ${by.userId}, ${now.getTime()}, NULL, NULL, ${change.contract}
-              WHERE ${landed} AND ${unboundSql(app, change.alias)}
+        insertWhere(
+          db,
+          appWorkflowBindings,
+          {
+            id,
+            appId: app,
+            alias: change.alias,
+            workflowResourceId: change.workflowId,
+            workflowResourceVersion: change.version,
+            status: "active",
+            boundBy: by.userId,
+            boundAt: now,
+            removedBy: null,
+            removedAt: null,
+            contract: change.contract,
+          },
+          sql`${landed} AND ${unboundSql(app, change.alias)}
                 AND NOT EXISTS (SELECT 1 FROM app_workflow_bindings WHERE id = ${id})`
         ),
         outboxedWhere(

@@ -9,6 +9,7 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { auditedBatch } from "../audit-outbox.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
+import { value } from "../db/insert-where.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
 import { mayAct, organizationId } from "./auth.ts";
 import { directoryProviderId, signInConfig } from "./config.ts";
@@ -105,24 +106,63 @@ export const madeMemberStatements = (
     db
       .insert(madeUsers)
       .select(
-        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, ${now}, ${now}
-          FROM json_each(${made}) WHERE ${makeable}`
+        db
+          .select({
+            id: sql<string>`value ->> 1`.as("id"),
+            name: sql<string>`value ->> 2`.as("name"),
+            email: sql<string>`lower(value ->> 0) || ${placeholderDomain}`.as(
+              "email"
+            ),
+            emailVerified: sql<number>`0`.as("email_verified"),
+            createdAt: value(now, "created_at"),
+            updatedAt: value(now, "updated_at"),
+          })
+          .from(sql`json_each(${made})`)
+          .where(makeable)
       )
       .onConflictDoNothing(),
     db
       .insert(accounts)
       .select(
-        sql`SELECT ${uuidSql}, value ->> 0, ${directoryProviderId}, value ->> 1,
-          NULL, NULL, NULL, NULL, NULL, NULL, NULL, value ->> 0, NULL, NULL, ${tenant},
-          ${now}, ${now}
-          FROM json_each(${made}) WHERE ${madeNow}`
+        db
+          .select({
+            id: sql<string>`${uuidSql}`.as("id"),
+            accountId: sql<string>`value ->> 0`.as("account_id"),
+            providerId: value(directoryProviderId, "provider_id"),
+            userId: sql<string>`value ->> 1`.as("user_id"),
+            accessToken: sql<null>`NULL`.as("access_token"),
+            refreshToken: sql<null>`NULL`.as("refresh_token"),
+            idToken: sql<null>`NULL`.as("id_token"),
+            accessTokenExpiresAt: sql<null>`NULL`.as("access_token_expires_at"),
+            refreshTokenExpiresAt: sql<null>`NULL`.as(
+              "refresh_token_expires_at"
+            ),
+            scope: sql<null>`NULL`.as("scope"),
+            password: sql<null>`NULL`.as("password"),
+            oid: sql<string>`value ->> 0`.as("oid"),
+            verifiedEmail: sql<null>`NULL`.as("verified_email"),
+            verifiedEmailAt: sql<null>`NULL`.as("verified_email_at"),
+            verifiedTenant: value(tenant, "verified_tenant"),
+            createdAt: value(now, "created_at"),
+            updatedAt: value(now, "updated_at"),
+          })
+          .from(sql`json_each(${made})`)
+          .where(madeNow)
       )
       .onConflictDoNothing(),
     db
       .insert(members)
       .select(
-        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}
-          FROM json_each(${made}) WHERE ${madeNow} AND ${mayAct(sql`value ->> 1`)}`
+        db
+          .select({
+            id: sql<string>`${uuidSql}`.as("id"),
+            organizationId: value(organizationId, "organization_id"),
+            userId: sql<string>`value ->> 1`.as("user_id"),
+            role: sql<"user">`'user'`.as("role"),
+            createdAt: value(now, "created_at"),
+          })
+          .from(sql`json_each(${made})`)
+          .where(sql`${madeNow} AND ${mayAct(sql`value ->> 1`)}`)
       )
       .onConflictDoNothing(),
   ] as const;
@@ -148,11 +188,21 @@ export const madeMembersRecorded = (
     )
   );
   return db.insert(auditOutbox).select(
-    sql`SELECT id, json_set(${entry}, '$.id', id, '$.target.id', user_id), ${now}
-      FROM (
+    db
+      .select({
+        id: sql<string>`id`.as("id"),
+        event:
+          sql<string>`json_set(${entry}, '$.id', id, '$.target.id', user_id)`.as(
+            "event"
+          ),
+        createdAt: value(now, "created_at"),
+      })
+      .from(
+        sql`(
         SELECT ${uuidSql} AS id, value ->> 1 AS user_id FROM json_each(${made})
         WHERE ${madeNow}
       )`
+      )
   );
 };
 

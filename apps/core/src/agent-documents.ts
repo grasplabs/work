@@ -11,6 +11,7 @@ import { changeableAgent, firstAgentId } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { readChatFile } from "./chat-files.ts";
 import { agentDocuments, agents } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import type { LocalExtractorEnv } from "./files/extract.ts";
 
 // An agent's documents: files the company's admins give an agent to
@@ -218,10 +219,20 @@ export const addAgentDocument = async (
     AND (${id} = ${firstAgentId} OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${id} AND ${agents.ownerId} IS ${ownerId}))`;
   try {
     await auditedBatch(env, db, [
-      db.insert(agentDocuments).select(
-        sql`SELECT ${document.id}, ${id}, ${document.name}, ${document.type},
-            ${document.bytes}, ${read.text}, ${identity.userId},
-            ${document.addedAt.getTime()} WHERE ${holds}`
+      insertWhere(
+        db,
+        agentDocuments,
+        {
+          id: document.id,
+          agentId: id,
+          name: document.name,
+          type: document.type,
+          bytes: document.bytes,
+          text: read.text,
+          addedBy: identity.userId,
+          addedAt: document.addedAt,
+        },
+        holds
       ),
       outboxedIfChanged(db, {
         actor: actorOf(identity),

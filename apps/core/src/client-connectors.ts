@@ -31,6 +31,7 @@ import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { targetTypes } from "./draft-store.ts";
 import type { ChatWriter, Live } from "./draft-store.ts";
@@ -274,12 +275,22 @@ const inserted = async (
   const createdAt = new Date();
   const db = drizzle(env.DB);
   const [added] = await auditedBatch(env, db, [
-    db
-      .insert(clientConnectors)
-      .select(
-        sql`SELECT ${id}, ${title}, ${by.userId}, ${createdAt.getTime()}, NULL, NULL, 0, NULL, NULL WHERE ${activeMember(env, by.userId, ["admin", "builder"])}`
-      )
-      .returning({ id: clientConnectors.id }),
+    insertWhere(
+      db,
+      clientConnectors,
+      {
+        id,
+        title,
+        createdBy: by.userId,
+        createdAt,
+        deletedAt: null,
+        deletedBy: null,
+        draftGeneration: 0,
+        draftErasedAt: null,
+        draftEraseTriedAt: null,
+      },
+      activeMember(env, by.userId, ["admin", "builder"])
+    ).returning({ id: clientConnectors.id }),
     outboxedIfChanged(
       db,
       entryOf(by, "client_connector.created", id, { title })

@@ -34,6 +34,7 @@ import {
   connectionBrainReads,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 
 // The records the Brain kept from what agents read through a shared
 // connection (GRA-1831; the threat model and the decisions are on the
@@ -128,13 +129,18 @@ export const claimSharedRead = async (
   const connection = brainConnectionIdSchema.parse(connectionId);
   const hashed = hashSchema.parse(hash);
   const generation = sql`COALESCE((SELECT ${connectionBrainErasures.generation} FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${connection}), 0)`;
-  const [named] = await drizzle(env.DB)
-    .insert(connectionBrainReads)
-    .select(
-      sql`SELECT ${connection} || '/' || ${generation} || '/' || ${hashed}, ${connection}, ${generation}, ${readAt.getTime()}
-        WHERE EXISTS (SELECT 1 FROM ${connectionAudiences} WHERE ${connectionAudiences.connectionId} = ${connection})
+  const [named] = await insertWhere(
+    drizzle(env.DB),
+    connectionBrainReads,
+    {
+      sourceId: sql`${connection} || '/' || ${generation} || '/' || ${hashed}`,
+      connectionId: connection,
+      generation,
+      readAt,
+    },
+    sql`EXISTS (SELECT 1 FROM ${connectionAudiences} WHERE ${connectionAudiences.connectionId} = ${connection})
           AND NOT EXISTS (SELECT 1 FROM ${connectionBrainErasures} WHERE ${connectionBrainErasures.connectionId} = ${connection} AND (${connectionBrainErasures.erasing} = 1 OR ${connectionBrainErasures.closed} = 1))`
-    )
+  )
     // Named already: the same source, as it was first named, read last
     // at the later of its reads (claims of one record may land in any
     // order).

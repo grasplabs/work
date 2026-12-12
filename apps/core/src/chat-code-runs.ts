@@ -609,7 +609,14 @@ export class ChatCodeRuns {
       this.#db
         .insert(runSources)
         .select(
-          sql`SELECT ${runId}, ${runSources.sourceId}, NULL FROM ${runSources} WHERE ${runSources.runId} = ${held.runId}`
+          this.#db
+            .select({
+              runId: sql`${runId}`.as("run_id"),
+              sourceId: runSources.sourceId,
+              withheldAt: sql<null>`NULL`.as("withheld_at"),
+            })
+            .from(runSources)
+            .where(sql`${runSources.runId} = ${held.runId}`)
         )
         .onConflictDoNothing()
         .run();
@@ -709,7 +716,14 @@ export class ChatCodeRuns {
     this.#db
       .insert(runSources)
       .select(
-        sql`SELECT ${runId}, value, NULL FROM json_each(${JSON.stringify(reads)}) WHERE true`
+        this.#db
+          .select({
+            runId: sql`${runId}`.as("run_id"),
+            sourceId: sql<string>`value`.as("source_id"),
+            withheldAt: sql<null>`NULL`.as("withheld_at"),
+          })
+          .from(sql`json_each(${JSON.stringify(reads)})`)
+          .where(sql`true`)
       )
       .onConflictDoNothing()
       .run();
@@ -742,7 +756,13 @@ export class ChatCodeRuns {
     this.#db
       .insert(chatSources)
       .select(
-        sql`SELECT value, ${Date.now()} FROM json_each(${JSON.stringify(kept)}) WHERE true`
+        this.#db
+          .select({
+            sourceId: sql<string>`value`.as("source_id"),
+            createdAt: sql`${Date.now()}`.as("created_at"),
+          })
+          .from(sql`json_each(${JSON.stringify(kept)})`)
+          .where(sql`true`)
       )
       .onConflictDoNothing()
       .run();

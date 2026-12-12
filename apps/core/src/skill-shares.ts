@@ -59,6 +59,7 @@ import {
   teams,
   users,
 } from "./db/core/schema.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
@@ -648,12 +649,12 @@ export const removeOwnSkill = async (
   await db.batch([
     // Only for someone still here: a deletion that waited while they were
     // removed and erased leaves nothing of theirs behind.
-    db
-      .insert(skillDeletions)
-      .select(
-        sql`SELECT ${by.userId}, ${named} WHERE ${stillHere(env, by.userId)}`
-      )
-      .onConflictDoNothing(),
+    insertWhere(
+      db,
+      skillDeletions,
+      { personId: by.userId, name: named },
+      stillHere(env, by.userId)
+    ).onConflictDoNothing(),
     db
       .delete(skillShares)
       .where(
@@ -722,9 +723,21 @@ export const shareOwnSkill = async (
           askable
         )
       ),
-    db.insert(skillShares).select(
-      sql`SELECT ${id}, ${read.name}, ${read.text}, ${by.userId}, ${Date.now()}, 'pending', NULL, NULL, ${key}
-          WHERE ${askable}`
+    insertWhere(
+      db,
+      skillShares,
+      {
+        id,
+        name: read.name,
+        text: read.text,
+        requestedBy: by.userId,
+        requestedAt: new Date(),
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        audience: key,
+      },
+      askable
     ),
     outboxedIfChanged(db, shareEntry(actorOf(by), "requested", id)),
   ]);
@@ -978,18 +991,32 @@ export const approveShare = async (
   const decisionId = crypto.randomUUID();
   const db = drizzle(env.DB);
   const now = Date.now();
+  const seq = sql`(SELECT COALESCE(MAX(${skillDecisions.seq}), 0) + 1 FROM ${skillDecisions}
+            WHERE ${skillDecisions.audience} = ${skillShares.audience}
+              AND ${skillDecisions.name} = ${skillShares.name})`;
   await auditedBatch(env, db, [
     db.insert(skillDecisions).select(
-      sql`SELECT ${decisionId}, ${skillShares.name},
-          (SELECT COALESCE(MAX(${skillDecisions.seq}), 0) + 1 FROM ${skillDecisions}
-            WHERE ${skillDecisions.audience} = ${skillShares.audience}
-              AND ${skillDecisions.name} = ${skillShares.name}),
-          ${skillShares.id}, ${skillShares.text}, ${by.userId}, ${now}, NULL, NULL,
-          ${skillShares.audience}
-        FROM ${skillShares}
-        WHERE ${skillShares.id} = ${shareId}
+      db
+        .select({
+          id: value(decisionId, "id"),
+          name: skillShares.name,
+          // Nested, so its columns keep their tables' names: the share's
+          // audience and name, not the decision's.
+          seq: sql<number>`${seq}`.as("seq"),
+          shareId: skillShares.id,
+          text: skillShares.text,
+          decidedBy: value(by.userId, "decided_by"),
+          decidedAt: value(now, "decided_at"),
+          outcome: sql<null>`NULL`.as("outcome"),
+          version: sql<null>`NULL`.as("version"),
+          audience: skillShares.audience,
+        })
+        .from(skillShares)
+        .where(
+          sql`${skillShares.id} = ${shareId}
           AND ${decidable()}
           AND ${deciding(env, by)}`
+        )
     ),
     db
       .update(skillShares)
@@ -1076,14 +1103,27 @@ export const retireSkill = async (
     WHERE ${skillDecisions.audience} = ${key} AND ${skillDecisions.name} = ${named})`;
   await auditedBatch(env, db, [
     db.insert(skillDecisions).select(
-      sql`SELECT ${decisionId}, ${named}, ${skillDecisions.seq} + 1, NULL,
-          ${skillDecisions.text}, ${by.userId}, ${Date.now()}, NULL, NULL, ${key}
-        FROM ${skillDecisions}
-        WHERE ${skillDecisions.audience} = ${key}
+      db
+        .select({
+          id: value(decisionId, "id"),
+          name: value(named, "name"),
+          seq: sql<number>`${skillDecisions.seq} + 1`.as("seq"),
+          shareId: sql<null>`NULL`.as("share_id"),
+          text: skillDecisions.text,
+          decidedBy: value(by.userId, "decided_by"),
+          decidedAt: value(Date.now(), "decided_at"),
+          outcome: sql<null>`NULL`.as("outcome"),
+          version: sql<null>`NULL`.as("version"),
+          audience: value(key, "audience"),
+        })
+        .from(skillDecisions)
+        .where(
+          sql`${skillDecisions.audience} = ${key}
           AND ${skillDecisions.name} = ${named}
           AND ${skillDecisions.seq} = ${latest}
           AND ${skillDecisions.shareId} IS NOT NULL
           AND ${deciding(env, by)}`
+        )
     ),
     outboxedIfChanged(
       db,

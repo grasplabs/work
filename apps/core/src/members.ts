@@ -73,6 +73,7 @@ import {
   verifications,
 } from "./db/core/schema.ts";
 import { inList, isLastAdminRefusal, retriedBatch } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { directoryPlacementOf } from "./directory-placement.ts";
 import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
@@ -957,18 +958,26 @@ const inviteMember = async (
   const now = new Date();
   const expiresAt = new Date(now.getTime() + invitationLifetimeMs);
   const [inserted] = await auditedBatch(env, db, [
-    db
-      .insert(invitations)
-      .select(
-        sql`SELECT ${id}, ${organizationId}, ${address.data}, ${parsedRole.data},
-          NULL, 'pending', ${expiresAt.getTime()}, ${now.getTime()}, ${by.userId}
-          WHERE NOT ${isMemberEmail(address.data)}
+    insertWhere(
+      db,
+      invitations,
+      {
+        id,
+        organizationId,
+        email: address.data,
+        role: parsedRole.data,
+        teamId: null,
+        status: "pending",
+        expiresAt,
+        createdAt: now,
+        inviterId: by.userId,
+      },
+      sql`NOT ${isMemberEmail(address.data)}
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
             AND NOT ${isInvitedEmail(env, address.data, now)}
             AND ${isActiveAdmin(env, by.userId)}`
-      )
-      .returning({ id: invitations.id }),
+    ).returning({ id: invitations.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "member.invited",

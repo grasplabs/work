@@ -16,6 +16,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
+import { value } from "./db/insert-where.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
 
 // A member suspended once a complete read of the directory lists their
@@ -144,11 +145,21 @@ export const suspensionStatements = (
   const disabled = tiedTo(kind, user, false);
   const recorded = (action: string, which: SQL) =>
     db.insert(auditOutbox).select(
-      sql`SELECT id, json_set(${systemEntry(action)}, '$.id', id, '$.target.id', member_id, '$.detail.userId', user_id), ${now.getTime()}
-        FROM (
+      db
+        .select({
+          id: sql<string>`id`.as("id"),
+          event:
+            sql<string>`json_set(${systemEntry(action)}, '$.id', id, '$.target.id', member_id, '$.detail.userId', user_id)`.as(
+              "event"
+            ),
+          createdAt: value(now.getTime(), "created_at"),
+        })
+        .from(
+          sql`(
           SELECT ${uuidSql} AS id, ${members.id} AS member_id, ${members.userId} AS user_id
           FROM ${members} WHERE ${and(ours, which)}
         )`
+        )
     );
   // Listed turned on: one account each, since accounts are never linked.
   // Missing from the read lifts nobody.

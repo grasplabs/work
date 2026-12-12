@@ -30,6 +30,7 @@ import {
   connectionBrainErasures,
   teams,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 
 // A shared connection's one audience (GRA-1831, GRA-2322; the threat
 // models and the decisions are on the issues). An admin connects a system
@@ -507,12 +508,17 @@ export const setConnectionAudience = async (
     if (wanted === undefined) {
       write = db.delete(connectionAudiences).where(asRead);
     } else if (held === undefined) {
-      write = db
-        .insert(connectionAudiences)
-        .select(
-          sql`SELECT ${id.data}, ${wanted}, ${identity.userId}, ${changedAt.getTime()} WHERE ${openable(id.data)}`
-        )
-        .onConflictDoNothing();
+      write = insertWhere(
+        db,
+        connectionAudiences,
+        {
+          connectionId: id.data,
+          teamId: wanted,
+          changedBy: identity.userId,
+          changedAt,
+        },
+        openable(id.data)
+      ).onConflictDoNothing();
     } else {
       write = db
         .update(connectionAudiences)

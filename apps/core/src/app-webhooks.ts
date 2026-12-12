@@ -34,6 +34,7 @@ import {
   appWebhookDeliveries,
   appWebhooks,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import {
   backoffMs,
@@ -233,13 +234,22 @@ export const addWebhook = async (
   const db = drizzle(env.DB);
   const count = sql`(SELECT count(*) FROM ${appWebhooks} WHERE ${appWebhooks.appId} = ${found.id})`;
   const [inserted] = await auditedBatch(env, db, [
-    db
-      .insert(appWebhooks)
-      .select(
-        sql`SELECT ${id}, ${found.id}, ${target.url}, ${JSON.stringify(events)}, ${by.userId}, ${now}, NULL, NULL, 0
-          WHERE ${count} < ${appWebhookLimits.perApp}`
-      )
-      .returning(),
+    insertWhere(
+      db,
+      appWebhooks,
+      {
+        id,
+        appId: found.id,
+        url: target.url,
+        events,
+        createdBy: by.userId,
+        createdAt: new Date(now),
+        approvedBy: null,
+        approvedAt: null,
+        dropped: 0,
+      },
+      sql`${count} < ${appWebhookLimits.perApp}`
+    ).returning(),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "app.webhook.added",

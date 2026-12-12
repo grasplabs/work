@@ -30,6 +30,7 @@ import { forgetChatApps } from "../channel-threads.ts";
 import type { Swept } from "../cleanup.ts";
 import { personOf } from "../connections.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
+import { value } from "../db/insert-where.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
 import { normalizedEmail } from "../erased-people.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
@@ -348,10 +349,20 @@ export class ChannelAccountsRpc
         db
           .insert(channelAccounts)
           .select(
-            sql`SELECT ${id}, ${channelLinks.platform}, ${channelLinks.platformUserId},
-              ${person.userId}, ${channelLinks.name}, ${now.getTime()}, 'sign_in_link'
-              FROM ${channelLinks}
-              WHERE ${channelLinks.secretHash} = ${secretHash} AND changes() > 0`
+            db
+              .select({
+                id: value(id, "id"),
+                platform: channelLinks.platform,
+                platformUserId: channelLinks.platformUserId,
+                userId: value(person.userId, "user_id"),
+                name: channelLinks.name,
+                linkedAt: value(now.getTime(), "linked_at"),
+                linkedHow: sql<"sign_in_link">`'sign_in_link'`.as("linked_how"),
+              })
+              .from(channelLinks)
+              .where(
+                sql`${channelLinks.secretHash} = ${secretHash} AND changes() > 0`
+              )
           )
           .onConflictDoNothing(),
         // Never the platform's id.

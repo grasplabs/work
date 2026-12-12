@@ -472,9 +472,18 @@ const apply = async (
     db
       .insert(directoryPeople)
       .select(
-        sql`SELECT ${kind.provider}, ${listed.tenant}, value ->> 0, value ->> 1, value ->> 2, value ->> 4, NULL
-          FROM json_each(${json})
-          WHERE NOT ${erased} AND ${claimed}`
+        db
+          .select({
+            provider: sql`${kind.provider}`.as("provider"),
+            tenant: sql`${listed.tenant}`.as("tenant"),
+            accountId: sql<string>`value ->> 0`.as("account_id"),
+            department: sql<string>`value ->> 1`.as("department"),
+            enabled: sql<number>`value ->> 2`.as("enabled"),
+            deleted: sql<number>`value ->> 4`.as("deleted"),
+            userId: sql<null>`NULL`.as("user_id"),
+          })
+          .from(sql`json_each(${json})`)
+          .where(sql`NOT ${erased} AND ${claimed}`)
       )
       .onConflictDoUpdate({
         target: [

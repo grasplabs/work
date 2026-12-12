@@ -34,6 +34,7 @@ import {
   workflowBindingApprovals,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { modelSettings } from "./models.ts";
 import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
@@ -728,13 +729,7 @@ export const approveWorkflowBinding = async (
   const landed = sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`;
   const replaced = [
     ...previousRevoked(db, by, previous, row, holds),
-    db.insert(workflowBindingApprovals).select(
-      sql`SELECT ${row.id}, ${row.workflowResourceId}, ${row.alias}, ${row.kind},
-        ${row.contractId}, ${row.fingerprint}, ${row.target}, ${row.reviewedVersion},
-        'active', ${row.approvedBy}, ${row.approvedAt.getTime()}, NULL, NULL,
-        ${row.eventListen}, ${row.ownerConsentedBy}, ${row.ownerConsentedAt?.getTime() ?? null}
-        WHERE ${holds}`
-    ),
+    insertWhere(db, workflowBindingApprovals, row, holds),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "workflow.binding.approved",

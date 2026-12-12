@@ -13,6 +13,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { runInboxes } from "../db/core/schema.ts";
+import { value } from "../db/insert-where.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
 import { mailInbox } from "../mail.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
@@ -232,9 +233,20 @@ export const inboxesAdmitted = async (
       db
         .insert(runInboxes)
         .select(
-          sql`SELECT json_extract(value, '$.tokenHash'), ${run.runId}, ${run.workflowId},
-            json_extract(value, '$.binding'), ${Date.now()}
-            FROM json_each(${JSON.stringify(rows)}) WHERE ${admitted}`
+          db
+            .select({
+              tokenHash: sql<string>`json_extract(value, '$.tokenHash')`.as(
+                "token_hash"
+              ),
+              runId: value(run.runId, "run_id"),
+              workflowId: value(run.workflowId, "workflow_id"),
+              binding: sql<string>`json_extract(value, '$.binding')`.as(
+                "binding"
+              ),
+              createdAt: value(Date.now(), "created_at"),
+            })
+            .from(sql`json_each(${JSON.stringify(rows)})`)
+            .where(admitted)
         )
         .onConflictDoNothing(),
     ];

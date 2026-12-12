@@ -1,11 +1,12 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import { asc, eq, lte, sql } from "drizzle-orm";
+import { asc, eq, lte } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { keepAuditEvent } from "../audit-outbox.ts";
 import { workflowRunWakes } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { runEngine } from "./engine.ts";
 
 // The wakes core owes runs that wait: on an answer to one of their
@@ -74,12 +75,19 @@ export const oweWake = (
   when: SQL,
   { now = Date.now() }: { now?: number } = {}
 ) =>
-  db
-    .insert(workflowRunWakes)
-    .select(
-      sql`SELECT ${wake.id}, ${wake.runId}, ${wake.type}, ${now}, ${now + repairAfterMs}, 0 WHERE ${when}`
-    )
-    .onConflictDoNothing();
+  insertWhere(
+    db,
+    workflowRunWakes,
+    {
+      id: wake.id,
+      resourceRunId: wake.runId,
+      type: wake.type,
+      createdAt: new Date(now),
+      retryAt: new Date(now + repairAfterMs),
+      retries: 0,
+    },
+    when
+  ).onConflictDoNothing();
 
 /** Settles the wake `id`: nothing is owed by it any more. */
 const settle = async (db: DrizzleD1Database, id: string): Promise<void> => {

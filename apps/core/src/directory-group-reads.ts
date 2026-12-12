@@ -16,6 +16,7 @@ import {
   directoryPeople,
   sourceReaderGroups,
 } from "./db/core/schema.ts";
+import { value } from "./db/insert-where.ts";
 import { jsonValuesOf } from "./directory-teams.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
 import { entraGroupPrefix } from "./source-readers.ts";
@@ -276,13 +277,21 @@ export const groupStatements = (
         claimed
       )
     ),
-    ...pairs.map((value) =>
+    ...pairs.map((pair) =>
       db
         .insert(directoryGroupMembers)
         .select(
-          sql`SELECT ${kind.provider}, ${tenant}, value ->> 0, value ->> 1, value ->> 2
-            FROM json_each(${value})
-            WHERE ${claimed}
+          db
+            .select({
+              provider: value(kind.provider, "provider"),
+              tenant: value(tenant, "tenant"),
+              groupId: sql<string>`value ->> 0`.as("group_id"),
+              accountId: sql<string>`value ->> 1`.as("account_id"),
+              readAt: sql<number>`value ->> 2`.as("read_at"),
+            })
+            .from(sql`json_each(${pair})`)
+            .where(
+              sql`${claimed}
               AND NOT ${newerReadKept(sql`value ->> 3`, sql`value ->> 2`)}
               AND EXISTS (
                 SELECT 1 FROM ${directoryPeople}
@@ -291,6 +300,7 @@ export const groupStatements = (
                   AND ${directoryPeople.accountId} = value ->> 1
               )
               AND ${stillMapped(sql`value ->> 0`)}`
+            )
         )
         .onConflictDoNothing()
     ),

@@ -9,6 +9,7 @@ import { offeredApps } from "./agent-apps-offered.ts";
 import { changeableAgent, firstAgentId } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { agentApps, agents } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 
 // The apps an agent may use (GRA-1852): each a catalog entry the company
 // offers, by `<source>:<id>`. Whoever manages an agent adds and removes
@@ -84,16 +85,23 @@ export const setAgentApp = async (
   // checked: nothing of one deleted, or erased with its owner, meanwhile.
   const stillThere = sql`EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agent.id} AND ${agents.state} IS NOT 'deleted' AND ${agents.ownerId} IS ${agent.ownerId})`;
   await auditedBatch(env, db, [
-    db
-      .insert(agentApps)
-      .select(
-        sql`SELECT ${agent.id}, ${app}, ${offered?.name ?? app}, ${state}, 'person', ${identity.userId}, ${by.changedAt.getTime()} WHERE ${stillThere}`
-      )
-      .onConflictDoUpdate({
-        target: [agentApps.agentId, agentApps.app],
-        set: { state, source: "person", ...by },
-        setWhere: sql`${agentApps.state} IS NOT ${state} AND ${stillThere}`,
-      }),
+    insertWhere(
+      db,
+      agentApps,
+      {
+        agentId: agent.id,
+        app,
+        name: offered?.name ?? app,
+        state,
+        source: "person",
+        ...by,
+      },
+      stillThere
+    ).onConflictDoUpdate({
+      target: [agentApps.agentId, agentApps.app],
+      set: { state, source: "person", ...by },
+      setWhere: sql`${agentApps.state} IS NOT ${state} AND ${stillThere}`,
+    }),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
       action: "agent.app.changed",

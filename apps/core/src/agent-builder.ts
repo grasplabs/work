@@ -48,6 +48,7 @@ import {
   agentToolClasses,
   agentWakes,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { modelSettings } from "./models.ts";
 import { ownAgentsOn, ownAgentsOnSql } from "./own-agents-switch.ts";
 import {
@@ -357,11 +358,26 @@ export const makeOwnAgent = async (
   // never kept past the erasure that dropped their agents.
   const member = activeMember(env, ownerId);
   await auditedBatch(env, db, [
-    db.insert(agents).select(
-      sql`SELECT ${id}, ${made.name}, NULL, ${made.face}, ${made.job},
-          ${made.modelRole}, ${made.model}, 'on',
-          ${ownerId}, NULL, ${ownerId}, ${now.getTime()}, ${ownerId},
-          ${now.getTime()} WHERE ${room} AND ${member} AND ${ownAgentsOnSql}`
+    insertWhere(
+      db,
+      agents,
+      {
+        id,
+        name: made.name,
+        nameKey: null,
+        face: made.face,
+        job: made.job,
+        modelRole: made.modelRole,
+        model: made.model,
+        state: "on",
+        ownerId,
+        offeredAt: null,
+        madeBy: ownerId,
+        madeAt: now,
+        changedBy: ownerId,
+        changedAt: now,
+      },
+      sql`${room} AND ${member} AND ${ownAgentsOnSql}`
     ),
     outboxedIfChanged(db, {
       actor: actorOf(identity),
@@ -1007,26 +1023,33 @@ export const adoptAgent = async (
     async () =>
       await auditedBatch(env, db, [
         // Reaching nobody, every class for nobody: as a new agent starts.
-        db
-          .insert(agentReach)
-          .select(
-            sql`SELECT ${agent.id}, 1, 'nobody', '[]', ${identity.userId}, ${now.getTime()} WHERE ${isCompanys}`
-          )
+        insertWhere(
+          db,
+          agentReach,
+          { agentId: agent.id, on: true, who: "nobody", teams: "[]", ...by },
+          isCompanys
+        )
           // Nobody, whatever a row under its ID said before.
           .onConflictDoUpdate({
             target: agentReach.agentId,
             set: { on: true, who: "nobody", teams: "[]", ...by },
           }),
         ...companyToolClasses.map((toolClass) =>
-          db
-            .insert(agentToolClasses)
-            .select(
-              sql`SELECT ${agent.id}, ${toolClass}, 'nobody', '[]', ${identity.userId}, ${now.getTime()} WHERE ${isCompanys}`
-            )
-            .onConflictDoUpdate({
-              target: [agentToolClasses.agentId, agentToolClasses.toolClass],
-              set: { who: "nobody", teams: "[]", ...by },
-            })
+          insertWhere(
+            db,
+            agentToolClasses,
+            {
+              agentId: agent.id,
+              toolClass,
+              who: "nobody",
+              teams: "[]",
+              ...by,
+            },
+            isCompanys
+          ).onConflictDoUpdate({
+            target: [agentToolClasses.agentId, agentToolClasses.toolClass],
+            set: { who: "nobody", teams: "[]", ...by },
+          })
         ),
         // On, as the company's agents start: an owner's pause is theirs.
         db
