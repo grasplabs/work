@@ -227,7 +227,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     start: { who: true, language: true },
     answer: "I check it in Exact, then I send it to Sam.",
     noted:
-      "Written down: [f1] system: You check the invoice in Exact. [f2] handoff: You send it to Sam. Left out: 1. A fact needs a known tag, a text, and a quote of their own words from their last answers.",
+      'Written down: [f1] system: You check the invoice in Exact. [f2] handoff: You send it to Sam. Left out: system "You approve it in SAP.": its quote is not in their last answers as they said them; a quote copies a stretch of their words exactly, never in other words. Do not send it again. Carry on talking with them now.',
     back: { left: true, written: true, said: true },
     changed: "Nothing new written down. Changed: 1.",
     yes: "Yes, that’s correct.",

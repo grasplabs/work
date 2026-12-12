@@ -7875,22 +7875,6 @@ msgstr "Primer día"
 msgid "First run {when}"
 msgstr "Primera ejecución: {when}"
 
-#: src/interview/words.ts
-msgid "First what your team handles overall, then who takes care of what. {name}, in a few words, what does your team do?"
-msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. {name}, en pocas palabras, ¿qué hace tu equipo?"
-
-#: src/interview/words.ts
-msgid "First what your team handles overall, then who takes care of what. In a few words, what does your team do?"
-msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. En pocas palabras, ¿qué hace tu equipo?"
-
-#: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
-msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. {name}, en una o dos frases, ¿a qué te dedicas aquí?"
-
-#: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?"
-msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. En una o dos frases, ¿a qué te dedicas aquí?"
-
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Primero te enseño muy rápido cómo funciona todo. Puedes hablarme con total naturalidad, como lo harías con un compañero."
@@ -9304,6 +9288,22 @@ msgstr "Eliminaré la conversación y todo lo que aprendí de ella, incluido lo 
 #: src/routes/waiting.tsx
 msgid "I’m almost ready for you"
 msgstr "Ya casi estoy listo para ti"
+
+#: src/interview/words.ts
+msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. {name}, what does your team mainly take care of?"
+msgstr "Soy una IA y todavía estoy aprendiendo, así que si me quedo callado o se me escapa algo, interrúmpeme sin problema. {name}, ¿de qué se encarga sobre todo tu equipo?"
+
+#: src/interview/words.ts
+msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. {name}, what kind of work fills a normal week for you?"
+msgstr "Soy una IA y todavía estoy aprendiendo, así que si me quedo callado o se me escapa algo, interrúmpeme sin problema. {name}, ¿a qué dedicas tu tiempo en una semana normal?"
+
+#: src/interview/words.ts
+msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. What does your team mainly take care of?"
+msgstr "Soy una IA y todavía estoy aprendiendo, así que si me quedo callado o se me escapa algo, interrúmpeme sin problema. ¿De qué se encarga sobre todo tu equipo?"
+
+#: src/interview/words.ts
+msgid "I’m an AI and still learning, so if I pause or miss something, just cut in. What kind of work fills a normal week for you?"
+msgstr "Soy una IA y todavía estoy aprendiendo, así que si me quedo callado o se me escapa algo, interrúmpeme sin problema. ¿A qué dedicas tu tiempo en una semana normal?"
 
 #: src/interview/start.tsx
 msgid "I’m done"

@@ -1,3 +1,4 @@
+import { CLOSING_LINES } from "@grasp-os/shared/interviewers/stephen";
 import { describe, expect, it } from "vite-plus/test";
 
 import { summaryIn, summaryPoints } from "./summary.tsx";
@@ -37,11 +38,58 @@ describe(summaryPoints, () => {
     ]);
   });
 
+  it("keeps a thanks before the lead-in out of the points", () => {
+    const thanked =
+      "Thanks Sam, that was a really clear picture of your week. Here's your summary. You plan the routes. You check the orders.";
+    const { lead, points } = summaryPoints(thanked);
+    const said = (from: { start: number; end: number }) =>
+      thanked.slice(from.start, from.end).trim();
+    expect(lead === null ? null : said(lead)).toBe(
+      "Thanks Sam, that was a really clear picture of your week. Here's your summary."
+    );
+    expect(points.map(said)).toStrictEqual([
+      "You plan the routes.",
+      "You check the orders.",
+    ]);
+  });
+
+  it("takes a point that says what someone does together with someone for no lead-in", () => {
+    const { lead, points } = summaryPoints(
+      "Du planst die Touren zusammen mit Sam. Du prüfst die Aufträge."
+    );
+    expect(lead).toBeNull();
+    expect(points).toHaveLength(2);
+  });
+
   it("makes every sentence a point when none only leads in", () => {
     const { lead, points } = summaryPoints(
       "You plan the routes. You check the orders."
     );
     expect(lead).toBeNull();
     expect(points).toHaveLength(2);
+  });
+
+  it("stands the opening sentence core gives him apart in every language, and leaves out his question", () => {
+    const read = Object.entries(CLOSING_LINES).map(
+      ([locale, { opens, asks }]) => {
+        const line = `${opens} Sam plans the routes for the drivers every day. ${asks}`;
+        const { from, to } = summaryIn(line);
+        const { lead, points } = summaryPoints(line.slice(0, to));
+        return {
+          locale,
+          lead: lead === null ? null : line.slice(lead.start, lead.end).trim(),
+          points: points.map(({ start, end }) => line.slice(start, end).trim()),
+          summary: line.slice(from, to).trim(),
+        };
+      }
+    );
+    expect(read).toStrictEqual(
+      Object.entries(CLOSING_LINES).map(([locale, { opens }]) => ({
+        locale,
+        lead: opens,
+        points: ["Sam plans the routes for the drivers every day."],
+        summary: "Sam plans the routes for the drivers every day.",
+      }))
+    );
   });
 });

@@ -9,7 +9,6 @@ import type {
   VoiceSessionJoin,
   voiceOpenSchema,
 } from "@grasp-os/shared/interview-voice";
-import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { companyNameOf } from "@grasp-os/shared/organization";
@@ -20,8 +19,9 @@ import { models } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
+import { agentContextOf } from "./agent-context.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { LinkCaller, ListeningRefusal, TurnContext } from "./store.ts";
+import type { LinkCaller, ListeningRefusal } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
@@ -69,8 +69,18 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   length, which the agent caps. Its prompt, voice and flow are its
 //   dashboard's alone. What core knows of the person goes as a contextual update
 //   (`agentContextOf`), worded as what is known of them, never as an
-//   instruction; what others set (names, teams, the company, the work
-//   the team's map has them on) goes in quotes, on one line and cut short.
+//   instruction; what others set (names, job titles, teams, the company,
+//   the work the team's map has them on, what the team told of it) goes
+//   in quotes, on one line and cut short.
+// - Tell the person what they may not read. What the agent is told goes
+//   through their page, where they can read every word, and a page they
+//   changed can tell it anything else: it is a hint about their own
+//   interview, never something core relies on. So it holds only what is
+//   theirs to read: who they are and their team as the admin set them, a
+//   lead's own team, and what the team told of their work once two
+//   others did (told-work.ts), which every member reads in the Brain.
+//   What the kickoff brought, what staff said to leave alone and the
+//   documents (the store's `known`) never go this way.
 //
 // Its audio goes between the browser and ElevenLabs, never through
 // connect: a Worker can't relay a live call. That exception to "every
@@ -120,9 +130,6 @@ const chargedAtLeast = 60;
  */
 const conversationsRoom =
   2 * platformAi.agent.maxConversationSeconds + maxSessionSeconds;
-
-/** The most of a name or label the agent is told, as it is told it (`quoted`). */
-const quotedMax = 80;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -247,83 +254,6 @@ const notHeld = {
   closing: "interview.voice_closing",
   spent: "interview.voice_spent",
 } as const satisfies Record<ListeningRefusal, InterviewErrorCode>;
-
-/**
- * A name or label someone else set (the person's name, their team, the
- * company, the work their team's map has them on), as the agent is told
- * it: data in quotes, on one line and cut short, never words that read as
- * its own.
- */
-const quoted = (text: string): string =>
-  `"${text
-    .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu, " ")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .slice(0, quotedMax)
-    .trim()}"`;
-
-/**
- * What Grasp's ElevenLabs agent is told as a conversation begins, as a
- * contextual update: what is known of who it talks with, the language
- * they chose, what was written down so far and, on a resume, what was
- * said before. Its prompt, its first line and its flow are the agent's
- * own, as its dashboard sets them: this is what is known of them, never
- * an instruction to it.
- */
-const agentContextOf = (
-  context: TurnContext,
-  company: string,
-  asked: z.output<typeof voiceOpenSchema>,
-  before: readonly { from: "person" | "stephen"; text: string }[]
-): string => {
-  const team = context.team.trim();
-  const work = context.work.trim();
-  return [
-    context.kind === "lead"
-      ? "This is an interview with a team lead about the work of their whole team."
-      : "This is an interview with an employee about their own work.",
-    `Their name: ${quoted(context.name)}`,
-    ...(team === ""
-      ? []
-      : [
-          context.kind === "lead"
-            ? `The team they lead: ${quoted(team)}`
-            : `Their team: ${quoted(team)}`,
-        ]),
-    ...(company === "" ? [] : [`Their company: ${quoted(company)}`]),
-    `They chose to talk in ${NAMED[asked.locale]}.`,
-    // Known as a question, never as a fact: the work is theirs by the team's map, which also
-    // spreads people over work the lead never tied to them ("I understand you handle the container
-    // tracker", said to road planners in a simulated run, 2026-11-29).
-    ...(context.kind === "own" && work !== ""
-      ? [
-          `The work their team's map has them on, which nobody checked with them yet: ${quoted(work)}`,
-        ]
-      : []),
-    ...(asked.facts.length === 0
-      ? []
-      : [
-          "Written down so far:",
-          ...asked.facts.map(
-            ({ id, tag, text }) => `- [${id}] ${tag}: ${text}`
-          ),
-        ]),
-    ...(before.length === 0
-      ? []
-      : [
-          asked.event === "add"
-            ? "They agreed to the summary before and came back to add or correct something."
-            : "They are back to an interview they left.",
-          "The conversation before:",
-          ...before
-            .slice(-40)
-            .map(
-              (line) =>
-                `${line.from === "stephen" ? "Stephen" : "Them"}: ${line.text}`
-            ),
-        ]),
-  ].join("\n");
-};
 
 /**
  * A typed conversation's signed address, at the host it was asked at: ElevenLabs answers its usual

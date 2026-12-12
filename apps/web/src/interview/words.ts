@@ -35,7 +35,10 @@ export interface LoopWords {
   openQuestionNote: (question: string) => string;
   /** His first line asked that open question again. */
   askedAgainNote: string;
-  /** It opens again as they switched the language on screen: the conversation before was in another. */
+  /**
+   * It opens again as they switched the language on screen: the conversation before was in another.
+   * Core's context it follows names the new language and gives his closing lines in it.
+   */
   languageNote: string;
   /** It opens again as they asked to type from now on: typed, without sound. */
   typedNote: string;
@@ -60,15 +63,21 @@ export const useLoopWords = (locale: Locale): LoopWords => {
     locale,
     yes: t`Yes, that’s correct.`,
     notStarted: t`The interview could not start. Try again.`,
+    // A short, candid line that he is an AI still learning, so a pause or a miss is forgiven and
+    // cutting in feels allowed; who he is the guide said a minute before, so not again (Ruben). Then
+    // one question, the line's last sentence and the only one the screen shows large and a return
+    // after a break asks again: never the heads-up twice. The question is about a normal week, never
+    // "what do you do here": in Dutch that was heard as "what are you doing in this interview"
+    // (2026-12-10, 12-11), and the week's work, not a job title, is what the interview maps first.
     opening: (name, lead) => {
       if (name === "") {
         return lead
-          ? t`First what your team handles overall, then who takes care of what. In a few words, what does your team do?`
-          : t`First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?`;
+          ? t`I’m an AI and still learning, so if I pause or miss something, just cut in. What does your team mainly take care of?`
+          : t`I’m an AI and still learning, so if I pause or miss something, just cut in. What kind of work fills a normal week for you?`;
       }
       return lead
-        ? t`First what your team handles overall, then who takes care of what. ${name}, in a few words, what does your team do?`
-        : t`First your work as a whole, then we zoom in on one part of it. ${name}, in a sentence or two, what do you do here?`;
+        ? t`I’m an AI and still learning, so if I pause or miss something, just cut in. ${name}, what does your team mainly take care of?`
+        : t`I’m an AI and still learning, so if I pause or miss something, just cut in. ${name}, what kind of work fills a normal week for you?`;
     },
     welcomeBack: t`Welcome back. Ready to continue?`,
     welcomeBackTo: (question) => t`Welcome back. ${question}`,
@@ -81,7 +90,7 @@ export const useLoopWords = (locale: Locale): LoopWords => {
       `Your question that was open when the conversation before ended: "${question}"`,
     askedAgainNote: "Your first line asked that question again.",
     languageNote:
-      "They just switched the language on screen, to the one named above. The conversation before was in another language.",
+      "They just switched the language on screen, to the one named above, and your own lines above are in it. The conversation before was in another language.",
     typedNote:
       "They asked to type from now on: they now type their answers and read yours.",
     timeUpNote: "The time for this interview is up.",
