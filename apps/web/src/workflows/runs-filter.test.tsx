@@ -124,7 +124,41 @@ const shown = async ({
   const reads: RunFilter[] = [];
   const session = {
     members: { list: async () => await Promise.resolve([]) },
-    workflowResources: { list: async () => await Promise.resolve([]) },
+    decisions: { waiting: async () => await Promise.resolve([]) },
+    workflowResources: {
+      list: async () => await Promise.resolve([]),
+      get: async () => await Promise.resolve({ role: "builder" }),
+      runFiles: async () => await Promise.resolve(null),
+      run: async (workflowId: string, id: string) =>
+        await Promise.resolve({
+          ...running,
+          workflowId,
+          id,
+          status: "failed",
+          principal: "another",
+          endedAt: "2026-12-05T09:00:01.000Z",
+        }),
+      runTrace: async () =>
+        await Promise.resolve({
+          runId: "run-3",
+          version: 1,
+          status: "failed",
+          diagram: {
+            tasks: [
+              {
+                id: "read",
+                kind: "call",
+                label: "Read <b>mail</b>",
+                scopes: [],
+              },
+            ],
+          },
+          tasks: [{ task: "read", state: "reached" }],
+          steps: [],
+          truncated: true,
+          detailsRemoved: false,
+        }),
+    },
     workflows: {
       overview: async () => await Promise.resolve([]),
       activity: async () => await Promise.resolve(activity),
@@ -267,5 +301,12 @@ describe("Workflows › Runs, filtered by status", () => {
         "/workflows/runs?run=run-3&of=invoices",
       ],
     });
+
+    await press(document.querySelector('a[data-row-target][href*="run-3"]'));
+    await turns(10);
+    const panel = document.querySelector('[role="dialog"]');
+    expect(panel?.textContent).toContain("Read <b>mail</b>");
+    expect(panel?.textContent).toContain("Showing the first part of this run");
+    expect(panel?.textContent).toContain("Only the person it ran for");
   });
 });

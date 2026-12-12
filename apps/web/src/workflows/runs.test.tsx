@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, createContext, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -40,34 +40,46 @@ const runOf = (id: string, fields: Partial<ListedRun>): ListedRun => ({
 
 /** Shows the list of `runs`, the workflows `workflows` known. */
 const shown = async (
-  log: Pick<Parameters<typeof RunsList>[0], "runs" | "workflows">
-): Promise<void> => {
-  const rootRoute = createRootRoute({
-    component: () => (
+  log: Pick<Parameters<typeof RunsList>[0], "runs" | "workflows"> &
+    Partial<Pick<Parameters<typeof RunsList>[0], "more" | "opened">>
+) => {
+  const Page = createContext(log);
+  const List = () => {
+    const page = useContext(Page);
+    return (
       <RunsList
         empty="Nothing has run yet."
         more={false}
         names={{ people: new Map(), me: "user-ada" }}
         opened={undefined}
-        {...log}
+        {...page}
       />
-    ),
-  });
+    );
+  };
+  const rootRoute = createRootRoute({ component: List });
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory(),
   });
   const host = document.createElement("div");
   document.body.append(host);
+  const render = (page: typeof log) => (
+    <I18nProvider i18n={i18n}>
+      <Page value={page}>
+        <RouterProvider router={router} />
+      </Page>
+    </I18nProvider>
+  );
   await act(async () => {
     root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
+    root.render(render(log));
     await router.load();
   });
+  return (next: typeof log) => {
+    act(() => {
+      root?.render(render(next));
+    });
+  };
 };
 
 /** The words each row opens its run by: its workflow's name, and how it stands. */
@@ -83,6 +95,30 @@ describe("the runs list", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+  });
+
+  it("limits the filter summary to the page and follows the arrows when rows return", async () => {
+    const page = { workflows: new Map<string, string>(), more: true };
+    const update = await shown({ ...page, runs: [] });
+    expect(document.body.textContent).toContain(
+      "No matches in the first 100 runs."
+    );
+    update({
+      ...page,
+      runs: [runOf("first", {}), runOf("second", {})],
+      opened: { run: "first", workflow: "other" },
+    });
+    expect(document.body.textContent).toContain(
+      "Only the first 100 runs are included."
+    );
+    const [first, second] =
+      document.querySelectorAll<HTMLAnchorElement>("a[data-row-target]");
+    expect(first?.getAttribute("aria-current")).toBeNull();
+    first?.focus();
+    first?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+    );
+    expect(document.activeElement).toBe(second);
   });
 
   it("leads from an independent workflow's run to the decision it waits for, where the reader may answer it", async () => {

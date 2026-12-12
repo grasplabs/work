@@ -363,7 +363,7 @@ export const RunsListLoading = () => {
 /**
  * The runs, in the order core lists them (waiting runs first, then the
  * newest), every one core sent; `more` says core had more than it sends,
- * and the list says it shows its newest. `empty` is what to say when there
+ * and a workflow filter narrows only that page. `empty` is what to say when there
  * are none.
  */
 export const RunsList = ({
@@ -387,8 +387,9 @@ export const RunsList = ({
   // The arrows go from row to row, on the list's own element: it is no
   // control of its own.
   const list = useRef<HTMLUListElement>(null);
+  const hasRows = runs.length > 0;
   useEffect(() => {
-    const box = list.current;
+    const box = hasRows ? list.current : null;
     const step = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
         return;
@@ -413,11 +414,11 @@ export const RunsList = ({
     return () => {
       box?.removeEventListener("keydown", step);
     };
-  }, []);
-  if (runs.length === 0) {
+  }, [hasRows]);
+  if (!hasRows) {
     return (
       <Text color="muted" size="sm">
-        {empty}
+        {more ? t`No matches in the first ${runsPageSize} runs.` : empty}
       </Text>
     );
   }
@@ -429,7 +430,7 @@ export const RunsList = ({
             key={run.id}
             names={names}
             now={now}
-            open={opened?.run === run.id}
+            open={opened?.run === run.id && opened.workflow === run.workflowId}
             run={run}
             workflows={workflows}
           />
@@ -438,7 +439,7 @@ export const RunsList = ({
       {more ? (
         <div {...stylex.props(look.more)}>
           <Text color="muted" size="sm">
-            {t`Showing the first ${runsPageSize} runs of more.`}
+            {t`Only the first ${runsPageSize} runs are included.`}
           </Text>
         </div>
       ) : null}

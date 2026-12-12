@@ -21,8 +21,11 @@ export const ranWhen = (at: string, now: Date, locale: string): string => {
       numeric: "auto",
       style: "short",
     });
+    if (ago < minuteMs) {
+      return relative.format(0, "second");
+    }
     return ago < hourMs
-      ? relative.format(-Math.max(0, Math.floor(ago / minuteMs)), "minute")
+      ? relative.format(-Math.floor(ago / minuteMs), "minute")
       : relative.format(-Math.floor(ago / hourMs), "hour");
   }
   return new Intl.DateTimeFormat(locale, {

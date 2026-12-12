@@ -12,12 +12,14 @@ describe("when a run started", () => {
   it("is how long ago within the last day, and its date before that, with the year only where it isn't this one's", () => {
     expect([
       ranWhen("2026-12-12T11:59:40.000Z", now, "en"),
+      ranWhen("2026-12-12T11:59:00.000Z", now, "en"),
       ranWhen("2026-12-12T11:55:00.000Z", now, "en"),
       ranWhen("2026-12-12T09:00:00.000Z", now, "en"),
       ranWhen("2026-12-09T11:15:00.000Z", now, "en"),
       ranWhen("2025-11-30T08:00:00.000Z", now, "en"),
     ]).toStrictEqual([
       "now",
+      "1 min. ago",
       "5 min. ago",
       "3 hr. ago",
       "Dec 9",

@@ -404,6 +404,11 @@ const Steps = ({
         <LoadingLines lines={3} />
       ) : null}
       {trace === undefined ? null : <StepRail failed={failed} trace={trace} />}
+      {trace?.truncated === true ? (
+        <Text color="muted" size="sm">
+          {t`Showing the first part of this run`}
+        </Text>
+      ) : null}
     </section>
   );
 };

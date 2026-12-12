@@ -12146,6 +12146,10 @@ msgstr "No longer waits for you"
 msgid "No matches"
 msgstr "No matches"
 
+#: src/workflows/runs.tsx
+msgid "No matches in the first {runsPageSize} runs."
+msgstr "No matches in the first {runsPageSize} runs."
+
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "No microphone was found."
@@ -13417,6 +13421,10 @@ msgstr "Only the App's builders"
 #: src/error-words.ts
 msgid "Only the App's owner or an admin can remove this App."
 msgstr "Only the App's owner or an admin can remove this App."
+
+#: src/workflows/runs.tsx
+msgid "Only the first {runsPageSize} runs are included."
+msgstr "Only the first {runsPageSize} runs are included."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -16932,10 +16940,7 @@ msgstr "Show what {name} received"
 msgid "Showing {first} – {last} of {total} {unit}"
 msgstr "Showing {first} – {last} of {total} {unit}"
 
-#: src/workflows/runs.tsx
-msgid "Showing the first {runsPageSize} runs of more."
-msgstr "Showing the first {runsPageSize} runs of more."
-
+#: src/workflows/run-panel.tsx
 #: src/workflows/traces.tsx
 msgid "Showing the first part of this run"
 msgstr "Showing the first part of this run"

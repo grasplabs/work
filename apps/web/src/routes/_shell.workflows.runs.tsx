@@ -246,7 +246,9 @@ const RunsLogRead = ({
     openRun === undefined || of === undefined
       ? undefined
       : { run: openRun, workflow: of };
-  const at = shown.findIndex(({ id }) => id === opened?.run);
+  const at = shown.findIndex(
+    ({ id, workflowId }) => id === opened?.run && workflowId === opened.workflow
+  );
   /** The run at `place` in the list, as the address names it. */
   const placed = (place: number): OpenedRun | undefined => {
     const neighbour = at === -1 ? undefined : shown[place];

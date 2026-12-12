@@ -12146,6 +12146,10 @@ msgstr "Wacht niet meer op je"
 msgid "No matches"
 msgstr "Geen overeenkomsten"
 
+#: src/workflows/runs.tsx
+msgid "No matches in the first {runsPageSize} runs."
+msgstr "Geen resultaten in de eerste {runsPageSize} runs."
+
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "Er is geen microfoon gevonden."
@@ -13417,6 +13421,10 @@ msgstr "Alleen de bouwers van de App"
 #: src/error-words.ts
 msgid "Only the App's owner or an admin can remove this App."
 msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen."
+
+#: src/workflows/runs.tsx
+msgid "Only the first {runsPageSize} runs are included."
+msgstr "Alleen de eerste {runsPageSize} runs tellen mee."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -16932,10 +16940,7 @@ msgstr "Tonen wat {name} heeft ontvangen"
 msgid "Showing {first} – {last} of {total} {unit}"
 msgstr "{first} – {last} van {total} {unit}"
 
-#: src/workflows/runs.tsx
-msgid "Showing the first {runsPageSize} runs of more."
-msgstr "De eerste {runsPageSize} van meer runs worden getoond."
-
+#: src/workflows/run-panel.tsx
 #: src/workflows/traces.tsx
 msgid "Showing the first part of this run"
 msgstr "Het eerste deel van deze run wordt getoond"
