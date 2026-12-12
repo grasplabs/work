@@ -1,7 +1,8 @@
 import { checkedTurn, notesSchema } from "@grasp-os/shared/interview-turn";
 import type {
   InterviewPhase,
-  NotesDropped,
+  LeftOutFact,
+  LeftOutWhy,
   SaidAnswer,
   StephenTurn,
 } from "@grasp-os/shared/interview-turn";
@@ -55,8 +56,8 @@ const itemsOf = <T>(value: unknown, schema: z.ZodType<T>): T[] =>
 /**
  * What of `noted`, as the agent sent it, may be kept: checked against
  * `said`, the conversation as the page heard it, with the IDs of the facts
- * there (`known`) and the part the interview is in. How many facts were
- * left out, and why, comes with it.
+ * there (`known`) and the part the interview is in. The facts left out,
+ * and why, come with it.
  */
 export const checkedNotes = (
   noted: unknown,
@@ -65,10 +66,10 @@ export const checkedNotes = (
   phase: InterviewPhase
 ): {
   turn: Pick<StephenTurn, "facts" | "changes" | "phase">;
-  dropped: NotesDropped;
+  left: LeftOutFact[];
 } => {
   const body = z.record(z.string(), z.unknown()).safeParse(noted).data ?? {};
-  const { turn, dropped } = checkedTurn(
+  const { turn, left } = checkedTurn(
     {
       facts: itemsOf(body.facts, notesSchema.shape.facts.element),
       changes: itemsOf(body.changes, notesSchema.shape.changes.element),
@@ -77,29 +78,46 @@ export const checkedNotes = (
   );
   return {
     turn: { facts: turn.facts, changes: turn.changes, phase: turn.phase },
-    dropped,
+    left,
   };
 };
 
 /**
+ * Why a fact was left out, as the agent is told it: the one reason, so it
+ * neither guesses nor sends the same again. A quote not found is most of
+ * them, and the agent sent one again and again in silence while someone
+ * waited (2026-12-11).
+ */
+const whyTold: Record<LeftOutWhy, (tag: string) => string> = {
+  unknownTag: (tag) => `"${tag}" is not one of the note tool's tags`,
+  noText: () => "it has no text",
+  noQuote: () => "it has no quote of their own words",
+  notSaid: () =>
+    "its quote is not in their last answers as they said them; a quote copies a stretch of their words exactly, never in other words",
+};
+
+/**
  * What the agent is told back: the facts kept, by the ID it puts one right
- * by later, how many changes were made, and how many facts were left out.
+ * by later, how many changes were made, and each fact left out with why,
+ * and that it goes on talking rather than send it again.
  */
 export const toldBack = (
   added: readonly { id: string; tag: string; text: string }[],
   changes: number,
-  dropped: NotesDropped
-): string => {
-  const left = dropped.unknownTag + dropped.noText + dropped.notSaid;
-  return [
+  left: readonly LeftOutFact[]
+): string =>
+  [
     added.length === 0
       ? "Nothing new written down."
       : `Written down: ${added.map(({ id, tag, text }) => `[${id}] ${tag}: ${text}`).join(" ")}`,
     ...(changes === 0 ? [] : [`Changed: ${changes}.`]),
-    ...(left === 0
+    ...left.map(
+      ({ why, tag, text }) =>
+        `Left out: ${tag}${text === "" ? "" : ` "${text}"`}: ${whyTold[why](tag)}.`
+    ),
+    ...(left.length === 0
       ? []
       : [
-          `Left out: ${left}. A fact needs a known tag, a text, and a quote of their own words from their last answers.`,
+          `Do not send ${left.length === 1 ? "it" : "them"} again. Carry on talking with them now.`,
         ]),
   ].join(" ");
-};

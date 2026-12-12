@@ -19,7 +19,7 @@ const said = [
 
 describe("the agent's notes, as the page keeps them", () => {
   it("keeps only facts whose words they said, also across a pause, and changes to facts that are there", () => {
-    const { turn, dropped } = checkedNotes(
+    const { turn, left } = checkedNotes(
       {
         facts: [
           {
@@ -59,7 +59,7 @@ describe("the agent's notes, as the page keeps them", () => {
       ["f1"],
       "week"
     );
-    expect({ turn, dropped }).toStrictEqual({
+    expect({ turn, left }).toStrictEqual({
       turn: {
         facts: [
           {
@@ -80,7 +80,10 @@ describe("the agent's notes, as the page keeps them", () => {
         ],
         phase: "week",
       },
-      dropped: { unknownTag: 1, noText: 0, notSaid: 1 },
+      left: [
+        { why: "notSaid", tag: "number", text: "You handle 200 a week." },
+        { why: "unknownTag", tag: "secret", text: "Anything." },
+      ],
     });
   });
 
@@ -115,7 +118,7 @@ describe("the agent's notes, as the page keeps them", () => {
     );
   });
 
-  it("tells the agent what it kept, by ID, and how many it left out", () => {
+  it("tells the agent what it kept, by ID, each fact it left out with the one reason why, and to go on talking", () => {
     expect([
       toldBack(
         [
@@ -123,11 +126,16 @@ describe("the agent's notes, as the page keeps them", () => {
           { id: "f3", tag: "wait", text: "It waits." },
         ],
         1,
-        { unknownTag: 1, noText: 0, notSaid: 1 }
+        [
+          { why: "notSaid", tag: "number", text: "You handle 200 a week." },
+          { why: "unknownTag", tag: "mood", text: "You like it." },
+        ]
       ),
-      toldBack([], 0, { unknownTag: 0, noText: 0, notSaid: 0 }),
+      toldBack([], 0, [{ why: "noQuote", tag: "step", text: "You scan it." }]),
+      toldBack([], 0, []),
     ]).toStrictEqual([
-      "Written down: [f2] step: You check it. [f3] wait: It waits. Changed: 1. Left out: 2. A fact needs a known tag, a text, and a quote of their own words from their last answers.",
+      'Written down: [f2] step: You check it. [f3] wait: It waits. Changed: 1. Left out: number "You handle 200 a week.": its quote is not in their last answers as they said them; a quote copies a stretch of their words exactly, never in other words. Left out: mood "You like it.": "mood" is not one of the note tool\'s tags. Do not send them again. Carry on talking with them now.',
+      'Nothing new written down. Left out: step "You scan it.": it has no quote of their own words. Do not send it again. Carry on talking with them now.',
       "Nothing new written down.",
     ]);
   });

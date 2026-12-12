@@ -112,6 +112,13 @@ export const ticked = (
 /** The interview's one budget, in minutes, said the same everywhere. */
 export const budgetMinutes = 20;
 
+/**
+ * The seconds of the budget left as Stephen is told the time is up (loop.ts `timeIsUp`), well
+ * before its end: his summary took 80 to 110 seconds to say in December's interviews, and one told
+ * only at the end was cut off in the middle of it by the agent's own limit (2026-12-11).
+ */
+export const timeUpSecondsLeft = 150;
+
 /** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
 const mostMinutes = 240;
 

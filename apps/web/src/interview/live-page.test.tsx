@@ -455,13 +455,16 @@ describe("the interview page in its live conversation", () => {
   });
 
   describe("its clock", () => {
-    it("counts a conversation that never pauses all the way, and tells him once that the time is up", async () => {
+    it("counts a conversation that never pauses all the way, and tells him once that the time is up, with the minutes his summary takes still left", async () => {
       await opened(underWay);
       await twoMinutesTimes(6);
       const atTwelve = countdown();
-      await twoMinutesTimes(5);
-      expect({ atTwelve, timeUp: toldTimeUp() }).toStrictEqual({
+      await twoMinutesTimes(3);
+      const atEighteen = { left: countdown(), timeUp: toldTimeUp() };
+      await twoMinutesTimes(2);
+      expect({ atTwelve, atEighteen, timeUp: toldTimeUp() }).toStrictEqual({
         atTwelve: "7:58",
+        atEighteen: { left: "1:58", timeUp: 1 },
         timeUp: 1,
       });
     });
@@ -564,6 +567,38 @@ describe("the interview page in its live conversation", () => {
         ],
         rejoined: true,
         timeUp: 1,
+      });
+    });
+
+    it("tells him plainly that nothing is written down once three answers went by without a note, and not once he wrote one down", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(3);
+      await turn("I check the invoices in Exact.");
+      await calls(noteFunction, {
+        facts: [
+          {
+            tag: "task",
+            text: "You check the invoices in Exact.",
+            record: "Check the invoices in Exact.",
+            quote: "check the invoices in Exact",
+          },
+        ],
+        changes: [],
+      });
+      await twoMinutesTimes(2);
+      const [atSix, atTen] = checkIns();
+      expect({
+        told: minutesTold(),
+        atSix: atSix?.split("\n")[1],
+        atTen: atTen?.includes("Nothing is written down"),
+      }).toStrictEqual({
+        told: [
+          "Check-in: 6 of 20 minutes used (14 minutes left).",
+          "Check-in: 10 of 20 minutes used (10 minutes left).",
+        ],
+        atSix:
+          "Nothing is written down from their last 3 answers. Write down what they told you with the note tool now, then go on.",
+        atTen: false,
       });
     });
 

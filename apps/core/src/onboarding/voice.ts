@@ -292,6 +292,9 @@ const agentContextOf = (
         ]),
     ...(company === "" ? [] : [`Their company: ${quoted(company)}`]),
     `They chose to talk in ${NAMED[asked.locale]}.`,
+    // Written down in the language spoken, whatever the agent's prompt is in: two interviews had
+    // their facts in another language than the one they talked in (2026-12-09 to 12-10).
+    `Facts are written down in ${NAMED[asked.locale]}: each fact's text in ${NAMED[asked.locale]}, its quote in their own words as they said them.`,
     // Known as a question, never as a fact: the work is theirs by the team's map, which also
     // spreads people over work the lead never tied to them ("I understand you handle the container
     // tracker", said to road planners in a simulated run, 2026-11-29).

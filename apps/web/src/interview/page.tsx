@@ -79,6 +79,7 @@ import {
   rated,
   reopened,
   resumed,
+  timeUpSecondsLeft,
 } from "./progress.ts";
 import {
   prepareSentences,
@@ -768,7 +769,7 @@ const useClock = (progress: InterviewProgress, talkingNow: boolean) => {
   const now = useNow(asking);
   const left = secondsLeft(progress, now);
   useCountdownMarks(left, asking);
-  return { left, timeUp: asking && left <= 0 };
+  return { left, timeUp: asking && left <= timeUpSecondsLeft };
 };
 
 /** The transcript goes with the conversation, beside the stage or in its place; Escape puts it away. */
@@ -961,7 +962,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   }, [session.name, session.kind, session.company]);
   // The conversation runs while it is on screen; a moment after, so a screen that only flashes by asks nothing.
   const running = talking && !guiding;
-  // The minutes are over: he finishes his point and sums it up, in the conversation.
+  // The minutes are nearly over (`timeUpSecondsLeft`), with time for his summary: he finishes his
+  // point and sums it up, in the conversation.
   useEffect(() => {
     if (timeUp) {
       timeIsUp();

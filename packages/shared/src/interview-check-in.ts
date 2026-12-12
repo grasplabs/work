@@ -42,10 +42,14 @@ export const checkInParts = [
 ] as const;
 export type CheckInPart = InterviewPhase | "others";
 
-/** An area of their work, by the name Stephen gave it, with how many facts he wrote down for it. */
+/**
+ * An area of their work, by the name Stephen gave it, with how many facts he wrote down for it,
+ * and how many of them are numbers.
+ */
 export interface WorkArea {
   name: string;
   facts: number;
+  numbers: number;
 }
 
 /** What a check-in knows besides the kinds: the areas of their work, the most written down first. */
@@ -58,8 +62,8 @@ interface Known {
 const areaFacts = 3;
 
 interface Open {
-  /** What is missing, as Stephen is told it. */
-  ask: string;
+  /** What is missing, as Stephen is told it: for some, with the areas of their work it is missing for. */
+  ask: string | ((known: Known) => string);
   missing: (known: Known) => boolean;
   /**
    * The part it is asked in, and the last it is open in. Once the
@@ -81,6 +85,12 @@ const none = (count: Counted, ...tags: FactTag[]): boolean =>
 const storySteps = 3;
 /** The two numbers he never leaves without: how many, and how long. */
 const neededNumbers = 2;
+
+/** The areas of their work without the two numbers yet, by name. */
+const uncounted = (areas: readonly WorkArea[]): string[] =>
+  areas
+    .filter(({ numbers }) => numbers < neededNumbers)
+    .map(({ name }) => name);
 
 /** An employee's interview, in the order of its parts (`partsOf`). */
 const own: readonly Open[] = [
@@ -114,8 +124,10 @@ const own: readonly Open[] = [
     missing: ({ count }) => none(count, "wait"),
     until: "steps",
   },
+  // The last time, not how often out of ten: "nothing goes wrong" or "can't say" was the answer
+  // to that in six of thirteen interviews (2026-12-04 to 12-11).
   {
-    ask: "when it does not go like that, how many out of ten",
+    ask: "the last time it went differently from usual, and what happened then",
     missing: ({ count }) => none(count, "exception"),
     until: "exceptions",
   },
@@ -124,18 +136,30 @@ const own: readonly Open[] = [
     missing: ({ count }) => none(count, "judgment", "rule"),
     until: "exceptions",
   },
+  // For each area of their work, through the pass over the others: any two numbers closed it for
+  // the whole interview, and other areas went into the summary without how often or how long.
   {
-    ask: "how many in a normal week, and how long one takes",
-    missing: ({ count }) => count("number") < neededNumbers,
-    until: "numbers",
+    ask: ({ areas }) => {
+      const names = uncounted(areas);
+      return names.length === 0
+        ? "how many in a normal week, and how long one takes"
+        : `how many in a normal week, and how long one takes, for each area of their work (still missing for ${names.map((name) => `"${name}"`).join(", ")})`;
+    },
+    missing: ({ count, areas }) =>
+      areas.length === 0
+        ? count("number") < neededNumbers
+        : uncounted(areas).length > 0,
+    until: "others",
   },
   {
     ask: "how they know it is done right",
     missing: ({ count }) => none(count, "done"),
     until: "result",
   },
+  // Who else checks it, not when they would ask a colleague: someone who owns their work alone
+  // heard that as doubting them (2026-12-10).
   {
-    ask: "when they would stop and ask someone",
+    ask: "who else checks it or decides on it, if anyone (skip it when they said they own it alone)",
     missing: ({ count }) => none(count, "stop"),
     until: "result",
   },
@@ -157,9 +181,10 @@ const own: readonly Open[] = [
     once: true,
   },
   // Open until a line of his was in the part that asks it, or a fact says
-  // what they use.
+  // what they use. No tool named for them: someone who had named theirs
+  // was asked about others (2026-12-04 to 12-11).
   {
-    ask: "whether they use AI for any of this (one short question)",
+    ask: "which AI tools they use for this, if any, without naming any yourself (one short question; not again once they named theirs)",
     missing: ({ count }) => none(count, "ai"),
     until: "you",
     once: true,
@@ -235,7 +260,7 @@ const notInName = /[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu;
  */
 export const workAreas = (facts: readonly CheckedFact[]): WorkArea[] => {
   const areas = new Map<string, WorkArea>();
-  for (const { area } of facts) {
+  for (const { tag, area } of facts) {
     const name =
       area?.replaceAll(notInName, " ").replaceAll(/\s+/gu, " ").trim() ?? "";
     if (name === "") {
@@ -246,6 +271,7 @@ export const workAreas = (facts: readonly CheckedFact[]): WorkArea[] => {
     areas.set(key, {
       name: known?.name ?? name,
       facts: (known?.facts ?? 0) + 1,
+      numbers: (known?.numbers ?? 0) + (tag === "number" ? 1 : 0),
     });
   }
   return [...areas.values()].toSorted((a, b) => b.facts - a.facts);
@@ -272,21 +298,60 @@ export const stillOpen = (
       const part = checkInParts.indexOf(until);
       return missing(known) && (once === true ? at < part : at <= part);
     })
-    .map(({ ask }) => ask)
+    .map(({ ask }) => (typeof ask === "string" ? ask : ask(known)))
     .slice(0, stillOpenMost);
 };
 
-/** The minutes into the interview at which Stephen is told where it stands. */
-export const checkInMinutes = [5, 10, 15] as const;
+/**
+ * With this many minutes left or fewer, there is no more room to dig deeper: what matters most of
+ * what is still open, then the summary. At 15 of 20 minutes he was still told there was plenty of
+ * time, and one interview was cut off at the agent's limit in the middle of its summary
+ * (2026-12-11).
+ */
+const wrapUpMinutes = 5;
 
-/** Aim to finish with roughly 1 to 3 minutes left; above this there is still room to dig deeper. */
-const wrapUpMinutes = 3;
+/**
+ * With this many minutes left or fewer, he starts his summary: it took 80 to 110 seconds to say in
+ * the interviews of December, and the conversation ends at its limit, said or not.
+ */
+export const summaryMinutes = 4;
+
+/**
+ * Their answers with something in them, since the last fact he wrote down, after which a check-in
+ * says plainly that nothing is written down: one interview of twenty minutes ended with none, its
+ * check-ins saying only "none by name" (2026-12-11).
+ */
+export const unnotedMost = 3;
+
+/**
+ * The minutes into an interview of `budget` minutes at which Stephen is told where it stands: two
+ * along the way, one as there is no more room to dig deeper, and one as his summary must start.
+ */
+export const checkInMinutes = (budget: number): number[] => [
+  5,
+  10,
+  budget - wrapUpMinutes,
+  budget - summaryMinutes,
+];
+
+/** How the time stands, as a check-in says it: room to dig deeper, time to finish, or the summary now. */
+const timeNote = (left: number): string => {
+  if (left <= summaryMinutes) {
+    return `Time remaining: ${left} ${left === 1 ? "minute" : "minutes"}. Start your summary now: it takes about two minutes to say, and the conversation ends when the time is over, whether you finished it or not.`;
+  }
+  if (left <= wrapUpMinutes) {
+    return `Time remaining: ${left} minutes, no longer enough to dig deeper. Ask only what matters most of what is still open, then start your summary with ${summaryMinutes} minutes left.`;
+  }
+  return `Time remaining: ${left} minutes left — plenty of time to dig deeper with follow-up questions (concrete steps, edge cases, other work areas mentioned, and other recurring work) before you start your summary with ${summaryMinutes} minutes left, unless they ask to wrap up earlier.`;
+};
 
 /**
  * A check-in, as Stephen is told it in the conversation, in English as his
- * prompt is. The minutes used and left of `budget`, the areas of their work
- * so far, what is still open of his checklist, and when plenty of time
- * remains, a reminder to keep digging deeper before wrapping up.
+ * prompt is. The minutes used and left of `budget`; that nothing is written
+ * down when `unnoted` answers of theirs went by without a fact; the areas
+ * of their work so far; what is still open of his checklist, until his
+ * summary is due; and how the time stands: room to dig deeper, time to
+ * finish, or the summary now.
  */
 export const checkInNote = ({
   kind,
@@ -294,20 +359,29 @@ export const checkInNote = ({
   phase,
   minutes,
   budget,
+  unnoted,
 }: {
   kind: InterviewKind;
   facts: readonly CheckedFact[];
   phase: CheckInPart;
   minutes: number;
   budget: number;
+  /** Their answers with something in them since the last fact he wrote down. */
+  unnoted: number;
 }): string => {
   const areas = workAreas(facts);
   const open = stillOpen(kind, facts, phase);
   const used = Math.min(budget, Math.max(0, Math.round(minutes)));
   const left = budget - used;
   const minuteWord = left === 1 ? "minute" : "minutes";
+  const summing = phase === "readback";
   return [
     `Check-in: ${used} of ${budget} minutes used (${left} ${minuteWord} left).`,
+    ...(unnoted >= unnotedMost && !summing
+      ? [
+          `Nothing is written down from their last ${unnoted} answers. Write down what they told you with the note tool now, then go on.`,
+        ]
+      : []),
     areas.length === 0
       ? "Work areas written down so far: none by name."
       : `Work areas written down so far: ${areas
@@ -316,13 +390,13 @@ export const checkInNote = ({
               `"${name}" (${n} ${n === 1 ? "fact" : "facts"})`
           )
           .join(", ")}.`,
-    open.length === 0
-      ? "Still open on your checklist: nothing."
-      : `Still open on your checklist: ${open.join("; ")}.`,
-    ...(phase !== "readback" && left > wrapUpMinutes
-      ? [
-          `Time remaining: ${left} minutes left — plenty of time to dig deeper with follow-up questions (concrete steps, edge cases, other work areas mentioned, and other recurring work) so you finish with roughly 1 to 3 minutes left unless they ask to wrap up earlier.`,
-        ]
-      : []),
+    ...(left <= summaryMinutes && !summing
+      ? []
+      : [
+          open.length === 0
+            ? "Still open on your checklist: nothing."
+            : `Still open on your checklist: ${open.join("; ")}.`,
+        ]),
+    ...(summing ? [] : [timeNote(left)]),
   ].join("\n");
 };

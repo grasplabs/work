@@ -284,6 +284,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
           'Their team: "Ops"',
           'Their company: "Acme"',
           "They chose to talk in English.",
+          "Facts are written down in English: each fact's text in English, its quote in their own words as they said them.",
         ],
         pass: "string",
       },
