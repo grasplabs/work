@@ -19,7 +19,7 @@ import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
 import {
   askDecision,
   decisionAsks,
-  openDecision,
+  prepareDecision,
 } from "../decisions/decisions.ts";
 import type { DecisionOutcome, DecisionRun } from "../decisions/decisions.ts";
 import { takesPageAnswers } from "./exact-values.ts";
@@ -409,7 +409,7 @@ export const timeoutOf = (
  * takes. Its ID and deadline; the same step gets the same decision, and
  * deadline, again.
  */
-export const openRunDecision = async (
+export const prepareRunDecision = async (
   env: Env,
   run: CallingRun & { createdAt: number },
   task: string,
@@ -436,7 +436,7 @@ export const openRunDecision = async (
     // Decided again last, nothing awaited of the call after it.
     await requireCallAuthority(env, run, binding);
     const decisionRun = decisionRunOf(run);
-    const opened = await openDecision(env, decisionRun, {
+    const prepared = await prepareDecision(env, decisionRun, {
       step,
       from: recipient,
       ...(recipients.length > 1 ? { recipients } : {}),
@@ -451,10 +451,10 @@ export const openRunDecision = async (
       response,
     });
     // A step run again after a crash finds the decision its first attempt
-    // opened, as that attempt built it: the run goes on only if it asks
+    // prepared, as that attempt built it: the run goes on only if it asks
     // exactly what this attempt built, so what its reviewer answers is
     // what the run asked.
-    const asks = await decisionAsks(env, decisionRun, opened.decision);
+    const asks = await decisionAsks(env, decisionRun, prepared.decision);
     if (
       asks.deciders !== recipient ||
       !sameRecipients(asks.recipients, recipients) ||
@@ -462,10 +462,10 @@ export const openRunDecision = async (
       canonicalJson(asks.input) !== canonicalJson(input)
     ) {
       throw callInvalid(
-        "input: The decision this step opened before asks something else."
+        "input: The decision this step prepared before asks something else."
       );
     }
-    return opened;
+    return prepared;
   });
 };
 

@@ -1424,7 +1424,7 @@ describe("a sealed run's decisions on the run host", () => {
     });
   });
 
-  it("opens a decision only as its enter step recorded it, tells its code nobody's address, and refuses a step recording one it didn't open or a wait for another decision", async () => {
+  it("prepares only the recorded decision, hides recipient addresses and refuses a forged decision or wait", async () => {
     const { reviewer } = reviewed;
     const forReviewer = `person:${reviewer.userId}`;
     // The engine itself, as code past the SDK has it, once task `review`
@@ -1460,7 +1460,7 @@ describe("a sealed run's decisions on the run host", () => {
       ),
     }).toStrictEqual({
       otherFrom: refusedAs(
-        'Task "review" opens its decision as its enter step recorded it.'
+        'Task "review" prepares its decision as its enter step recorded it.'
       ),
       unopened: refusedPastTheSdk("review:task"),
       told: { ended: undefined, tampered: [], refused: [] },

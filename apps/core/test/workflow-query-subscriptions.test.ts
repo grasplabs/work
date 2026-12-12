@@ -18,7 +18,7 @@ import {
   askDecision,
   decisionFor,
   decisionOutcome,
-  openDecision,
+  prepareDecision,
 } from "../src/decisions/decisions.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
@@ -525,8 +525,8 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       starterExcluded: false,
       input: { who: "Ada" },
     };
-    const opened = await openDecision(env, run, request);
-    const { decision } = opened;
+    const prepared = await prepareDecision(env, run, request);
+    const { decision } = prepared;
     // Abort the transaction between publication and its audit entry.
     const trigger = `interrupt_ask_${decision.replaceAll("-", "_")}`;
     await env.DB.prepare(
@@ -545,8 +545,8 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       decisionFor(env, admin.acting, decision)
     ).rejects.toMatchObject({ code: "decision.not_found" });
     // The host can restart after preparation, or lose the committed ask's reply.
-    await expect(openDecision(env, run, request)).resolves.toStrictEqual(
-      opened
+    await expect(prepareDecision(env, run, request)).resolves.toStrictEqual(
+      prepared
     );
     await expect(
       askDecision(losingAskReply(), run, decision, sql`1`, vi.fn<() => void>())
@@ -670,7 +670,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       workflow: workflow.id,
       version: 1,
     } as const;
-    const { decision } = await openDecision(env, run, {
+    const { decision } = await prepareDecision(env, run, {
       step: "ask:task",
       from: `team:${team}`,
       description: "Approve this request?",

@@ -303,7 +303,7 @@ const recipientsStored = (
  * Privately prepares one decision per run and step. After a crash the
  * step finds the same decision with its original deadline.
  */
-export const openDecision = async (
+export const prepareDecision = async (
   env: Env,
   run: DecisionRun,
   request: {
@@ -376,7 +376,7 @@ export const openDecision = async (
   if (live.live === 0) {
     throw executionErrors.create("execution.stale_attempt");
   }
-  const opened = await db
+  const prepared = await db
     .select({
       id: workflowDecisions.id,
       expiresAt: workflowDecisions.expiresAt,
@@ -384,10 +384,10 @@ export const openDecision = async (
     .from(workflowDecisions)
     .where(and(ofRun(run), eq(workflowDecisions.step, request.step)))
     .get();
-  if (!opened) {
+  if (!prepared) {
     throw new Error(`Decision ${request.step} of run ${run.runId} is missing`);
   }
-  return { decision: opened.id, deadline: opened.expiresAt.getTime() };
+  return { decision: prepared.id, deadline: prepared.expiresAt.getTime() };
 };
 
 /** Apply the sweep's redaction even if cleanup has yet to reach the run. */

@@ -39,7 +39,7 @@ import { listAllRuns } from "../src/workflows/overview.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import {
   askDeciders,
-  openRunDecision,
+  prepareRunDecision,
 } from "../src/workflows/resource-decisions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { removedText } from "../src/workflows/retention.ts";
@@ -1170,7 +1170,7 @@ describe("authority behind a JSON workflow's decision", () => {
     if (!prepared) {
       throw new Error("Expected the private decision");
     }
-    const opened = prepared.id;
+    const { id: decisionId } = prepared;
     const { reviewer } = opens;
     const inbox = await inboxOf(reviewer);
     expect({
@@ -1178,20 +1178,20 @@ describe("authority behind a JSON workflow's decision", () => {
       opens: {
         end: endOf(refused),
         receipts: await receiptsOf(opening),
-        preparations: await preparations(opened),
-        asks: await asksOf(opened),
-        read: await outcome(decisionFor(env, reviewer, opened)),
+        preparations: await preparations(decisionId),
+        asks: await asksOf(decisionId),
+        read: await outcome(decisionFor(env, reviewer, decisionId)),
         review: await outcome(
-          reviewDecision(env, reviewer, opened, { approved: true })
+          reviewDecision(env, reviewer, decisionId, { approved: true })
         ),
         answer: await outcome(
-          answerDecision(env, reviewer, opened, { approved: true }, "")
+          answerDecision(env, reviewer, decisionId, { approved: true }, "")
         ),
-        listed: inbox.includes(opened),
+        listed: inbox.includes(decisionId),
         waits: await withRespond(
           env,
           opening,
-          [{ kind: "decision", id: opened }],
+          [{ kind: "decision", id: decisionId }],
           reviewer
         ),
       },
@@ -1435,7 +1435,7 @@ describe("durability of a JSON workflow's decision", () => {
       throw new Error("Expected a live run");
     }
     const conversation = await teamsChatOf(other, "en");
-    const { decision } = await openRunDecision(
+    const { decision } = await prepareRunDecision(
       env,
       { ...run, createdAt: Date.now() },
       "second",
