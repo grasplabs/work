@@ -388,7 +388,13 @@ describe("refreshing", () => {
     });
   });
 
-  it("that hears the grant is gone as its tokens are sealed again with a new key marks the connection at once", async () => {
+  it("that hears the grant is gone as its tokens are sealed again with a new key lets go of its lease, and the next try marks the connection", async () => {
+    // A lease never runs out on a clock that stands still: only letting
+    // go of it lets the next try take it.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const connectionId = await connected("microsoft");
     await expire(connectionId);
     const rotating = {
@@ -401,19 +407,38 @@ describe("refreshing", () => {
       await resealed.promise;
       return providers.oauthError("invalid_grant");
     };
-    const refreshing = outcome(accessTokenFor(rotating, connectionId));
+    // Each try to take the lease; a third would mean the first was never
+    // let go, and ends the call at once rather than wait on it.
+    let takes = 0;
+    const refreshing = outcome(
+      accessTokenFor(
+        {
+          ...rotating,
+          DB: steeredDb(leaseTaken, async (run) => {
+            takes += 1;
+            if (takes > 2) {
+              throw new Error("The lease was taken a third time");
+            }
+            return await run();
+          }),
+        },
+        connectionId
+      )
+    );
     await refreshSent();
     await resealTokens(rotating);
     resealed.resolve(true);
 
     expect({
       answer: await refreshing,
+      takes,
       status: await statusOf(connectionId),
       tokens: await tokenRow(connectionId),
       // The same refused refresh token, asked again of the row as sealed now.
       refreshes: providers.tokenRequests("refresh_token").length,
     }).toStrictEqual({
       answer: "connect.connection_inactive",
+      takes: 2,
       status: "needs_reauth",
       tokens: undefined,
       refreshes: 2,
