@@ -384,6 +384,27 @@ const described: Readonly<Record<AppCodeKind, string>> = {
   test: "Tests (tests/) import each other, server/schema.ts, values.ts, @grasp-os/sdk, @grasp-os/sdk/testing, vitest (for its expect) and @server/_generated/api: they reach the App through its references, as its callers do",
 };
 
+/**
+ * The path a relative `specifier` names from `importer`'s folder, before
+ * any extension is tried; undefined when it climbs past the App's root.
+ */
+export const joinRelative = (
+  importer: string,
+  specifier: string
+): string | undefined => {
+  const parts = importer.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (part === "..") {
+      if (parts.pop() === undefined) {
+        return undefined;
+      }
+    } else if (part !== ".") {
+      parts.push(part);
+    }
+  }
+  return parts.join("/");
+};
+
 const javascriptExtension = /\.js$/u;
 const importSuffixes = ["", ".ts", "/index.ts"];
 
@@ -393,20 +414,15 @@ const resolveRelative = (
   specifier: string,
   files: ReadonlySet<string>
 ): string | undefined => {
-  const parts = importer.split("/").slice(0, -1);
-  for (const part of specifier.replace(javascriptExtension, ".ts").split("/")) {
-    if (part === "..") {
-      if (parts.pop() === undefined) {
-        return undefined;
-      }
-    } else if (part !== ".") {
-      parts.push(part);
-    }
-  }
-  const path = parts.join("/");
-  return importSuffixes
-    .map((suffix) => `${path}${suffix}`)
-    .find((candidate) => files.has(candidate));
+  const path = joinRelative(
+    importer,
+    specifier.replace(javascriptExtension, ".ts")
+  );
+  return path === undefined
+    ? undefined
+    : importSuffixes
+        .map((suffix) => `${path}${suffix}`)
+        .find((candidate) => files.has(candidate));
 };
 
 /**

@@ -254,13 +254,25 @@ describe(
       };
 
       // What the platform's check refuses, each in a file of its own: a
-      // type error in a page and in server code; server code reaching the
-      // DOM, which its isolate lacks; and server code importing what its
-      // kind may not.
+      // type error in a page, in server code and in a migration; server
+      // code reaching the DOM, which its isolate lacks; and server code
+      // importing what its kind may not.
       const mistyped: Record<string, string> = {
         "app/src/components/typo.tsx": 'export const count: number = "none";\n',
         "app/server/typo.ts":
           "export const half = (value: number): string => value / 2;\n",
+        "app/server/migrations/retitle.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+
+export default defineMigration({
+  name: "retitle",
+  table: "notes",
+  fromSchema: "${"a".repeat(64)}",
+  toSchema: "${"b".repeat(64)}",
+  output: v.object({ title: v.string() }),
+  fixtures: [{ row: { title: "Plan" } }],
+  handler: () => ({ title: 1 }),
+});
+`,
         "app/server/document.ts":
           "export const title = (): string => document.title;\n",
         "app/server/kit.ts":
@@ -359,6 +371,7 @@ describe(
             "app/src/components/late.tsx": ["imports"],
             "app/src/components/typo.tsx": ["TS2322"],
             "app/server/kit.ts": ["TS2307"],
+            "app/server/migrations/retitle.ts": ["TS2322"],
             "app/server/typo.ts": ["TS2322"],
           },
         },

@@ -45,7 +45,7 @@ const kit = kitTypesOf(
 const given = pageTarget(new Set(["given"]));
 
 /** `given` without the bound: every module of the kit resolves by name. */
-const unbounded: TypeTarget = { options: given.options, mapped: given.mapped };
+const unbounded: TypeTarget = { options: given.options };
 
 /** `files` checked for `target`, as `file:line:column rule`. */
 const checked = (files: Record<string, string>, target: TypeTarget): string[] =>
@@ -181,7 +181,7 @@ describe("what a check counts", () => {
         kit,
         typeCheckRequest(
           { "fine.ts": "export const fine = 1;\n" },
-          { options: { ...given.options, strict: "yes" }, mapped: new Set() }
+          { options: { ...given.options, strict: "yes" } }
         )
       ).diagnostics.map(({ file, rule, severity }) => ({
         file,

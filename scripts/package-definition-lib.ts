@@ -756,7 +756,7 @@ const planTypeCheck = (project: Plan): void => {
       "pages",
       // Pages resolve whatever the kit holds: the kit's list is the
       // compiler's build output, not a module this can read.
-      { options: compilerOptions, mapped: new Set() },
+      { options: compilerOptions },
       {
         include: [
           `${sourceFolder}**/*.ts`,

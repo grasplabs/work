@@ -1804,12 +1804,11 @@ export const compiledPreview = async (
       if (stop !== undefined) {
         // What the compile and the parts checked found, as the check puts
         // them together (`withTypeCheck`), answered beside the stop.
-        const { failing: _failing, ...plain } = plan;
         const { diagnostics: soFar = [] } = withTypeCheck<{
           ok: boolean;
           diagnostics?: Diagnostic[];
         }>(
-          { built: { ok: true }, typeCheck: { ...plain, carries: true } },
+          { built: { ok: true }, typeCheck: { ...plan, carries: true } },
           found
         );
         const stopped = stoppedBuild(stop, manifest);

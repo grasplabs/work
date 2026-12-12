@@ -428,7 +428,7 @@ const routeStub = (path: string, source: string): string | undefined => {
     .join("\n")}\n`;
 };
 
-/** An App's files as the parts read them: what each names, resolved, and each page's route stub. */
+/** An App's files as the parts read them: what each names, resolved. */
 interface Graph {
   readonly sizes: ReadonlyMap<string, number>;
   /** Each file's modules of the kit it names by name. */
@@ -436,12 +436,16 @@ interface Graph {
   /** Each file's App files it names, resolved as TypeScript resolves them. */
   readonly names: ReadonlyMap<string, readonly string[]>;
   readonly globals: ReadonlySet<string>;
-  /** The pages the route tree imports, each with its stub and what that names, where it has one. */
-  readonly stubs: ReadonlyMap<
-    string,
-    { readonly text: string; readonly names: readonly string[] }
-  >;
 }
+
+/** The pages the route tree imports, each with its stub and what that names, where it has one. */
+type Stubs = ReadonlyMap<
+  string,
+  { readonly text: string; readonly names: readonly string[] }
+>;
+
+/** No page read as its stub: every page whole, as one part reads them. */
+const noStubs: Stubs = new Map();
 
 /**
  * The App file `specifier` names from `importer`, as TypeScript resolves
@@ -476,22 +480,26 @@ const mappedFiles = (paths: unknown): Record<string, string> =>
       )
     : {};
 
+/** The App files `specifiers` name from `importer` (`resolvedFile`), each once. */
+const resolvedFiles = (
+  importer: string,
+  specifiers: readonly string[],
+  files: ReadonlySet<string>,
+  paths: Readonly<Record<string, string>>
+): string[] => [
+  ...new Set(
+    specifiers.flatMap(
+      (specifier) => resolvedFile(importer, specifier, files, paths) ?? []
+    )
+  ),
+];
+
 const graphOf = (
   app: Readonly<Record<string, string>>,
   paths: Readonly<Record<string, string>>,
   allowed: ReadonlySet<string>
 ): Graph => {
   const files = new Set(Object.keys(app));
-  const resolved = (
-    importer: string,
-    specifiers: readonly string[]
-  ): string[] => [
-    ...new Set(
-      specifiers.flatMap(
-        (specifier) => resolvedFile(importer, specifier, files, paths) ?? []
-      )
-    ),
-  ];
   const sizes = new Map<string, number>();
   const kit = new Map<string, readonly string[]>();
   const names = new Map<string, readonly string[]>();
@@ -503,24 +511,39 @@ const graphOf = (
       path,
       specifiers.filter((specifier) => allowed.has(specifier))
     );
-    names.set(path, resolved(path, specifiers));
+    names.set(path, resolvedFiles(path, specifiers, files, paths));
     if (global) {
       globals.add(path);
     }
   }
+  return { sizes, kit, names, globals };
+};
+
+/** The stubs (`routeStub`) of the pages the route tree names in `graph`. */
+const routeStubs = (
+  app: Readonly<Record<string, string>>,
+  paths: Readonly<Record<string, string>>,
+  graph: Graph
+): Stubs => {
+  const files = new Set(Object.keys(app));
   const stubs = new Map<string, { text: string; names: readonly string[] }>();
-  for (const page of names.get(routeTreePath) ?? []) {
+  for (const page of graph.names.get(routeTreePath) ?? []) {
     const text = page.startsWith(pagesFolder)
       ? routeStub(page, app[page] ?? "")
       : undefined;
     if (text !== undefined) {
       stubs.set(page, {
         text,
-        names: resolved(page, scanned(page, text).specifiers),
+        names: resolvedFiles(
+          page,
+          scanned(page, text).specifiers,
+          files,
+          paths
+        ),
       });
     }
   }
-  return { sizes, kit, names, globals, stubs };
+  return stubs;
 };
 
 /** What one part reads: its files as they are, its other parts' pages as their stubs, and the characters in all. */
@@ -536,13 +559,17 @@ interface Closure {
  * (`routeStub`); one any other file names is the page itself, as that
  * file reads more of it than its `Route`.
  */
-const closureOf = (graph: Graph, roots: Iterable<string>): Closure => {
+const closureOf = (
+  graph: Graph,
+  stubs: Stubs,
+  roots: Iterable<string>
+): Closure => {
   const real = new Set<string>();
   const stubbed = new Set<string>();
   const pending: [string, boolean][] = [...roots].map((root) => [root, false]);
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [file, fromTree] = next;
-    const stub = graph.stubs.get(file);
+    const stub = stubs.get(file);
     if (real.has(file) || (fromTree && stubbed.has(file))) {
       continue;
     }
@@ -568,7 +595,7 @@ const closureOf = (graph: Graph, roots: Iterable<string>): Closure => {
     size += graph.sizes.get(file) ?? 0;
   }
   for (const file of stubbed) {
-    size += graph.stubs.get(file)?.text.length ?? 0;
+    size += stubs.get(file)?.text.length ?? 0;
   }
   return { real, stubbed, size };
 };
@@ -679,8 +706,10 @@ export const checkParts = (
     .toSorted();
   const declarations = roots.filter((path) => isAppDeclaration(path));
   const checked = roots.filter((path) => !isAppDeclaration(path));
-  const graph = graphOf(app, mappedFiles(paths), allowed);
-  const all = closureOf(graph, roots);
+  const mapped = mappedFiles(paths);
+  const graph = graphOf(app, mapped, allowed);
+  // Every file a root: a page is read whole, never as its stub.
+  const all = closureOf(graph, noStubs, roots);
   // In every part: a package's declarations can declare globals (redux's
   // `Symbol.observable`) that the App's whole check gives every file.
   const kit = [
@@ -696,13 +725,17 @@ export const checkParts = (
   const globals = [...graph.globals]
     .filter((path) => !typesOnly.has(path))
     .toSorted();
+  // Only a split or a separate declarations part reads another part's
+  // pages as their stubs: a plain single-part check never makes them.
+  const split = all.size > bound;
+  const stubs =
+    split || declarations.length > 0 ? routeStubs(app, mapped, graph) : noStubs;
   const closure = (files: readonly string[]): Closure =>
-    closureOf(graph, [...files, ...globals]);
+    closureOf(graph, stubs, [...files, ...globals]);
   const size = (files: readonly string[]): number => closure(files).size;
-  const pageParts =
-    all.size <= bound
-      ? [checked]
-      : grouped([...graph.stubs.keys()].toSorted(), size, bound);
+  const pageParts = split
+    ? grouped([...stubs.keys()].toSorted(), size, bound)
+    : [checked];
   const reached = new Set(
     pageParts.flatMap((files) => [...closure(files).real])
   );
@@ -718,7 +751,7 @@ export const checkParts = (
           read.map((path) => [
             path,
             stubbed.has(path)
-              ? (graph.stubs.get(path)?.text ?? "")
+              ? (stubs.get(path)?.text ?? "")
               : (app[path] ?? ""),
           ])
         ),

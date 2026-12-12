@@ -1,6 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
-import { isRelative } from "./app-code.ts";
+import { isRelative, joinRelative } from "./app-code.ts";
 import type { ClassSite, KitComponent, StyleSite } from "./classes.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { resolveRelative, resolveTypeFile } from "./imports.ts";
@@ -218,25 +218,6 @@ const noPackage: readonly (string | boolean | null)[] = [
 /** A specifier's `.js` or `.jsx`, which a type import names its file's `.ts` by (imports.ts `resolveTypeFile`). */
 const scriptExtension = /\.(?:js|jsx)$/u;
 
-/**
- * The path a relative `specifier` names from `importer`'s folder, as
- * imports.ts resolves one before it tries each suffix; undefined when it
- * climbs past the App's root.
- */
-const joined = (importer: string, specifier: string): string | undefined => {
-  const parts = importer.split("/").slice(0, -1);
-  for (const part of specifier.split("/")) {
-    if (part === "..") {
-      if (parts.pop() === undefined) {
-        return undefined;
-      }
-    } else if (part !== ".") {
-      parts.push(part);
-    }
-  }
-  return parts.join("/");
-};
-
 /** `resolved` (`base` and a suffix) as that suffix; null for none. */
 const suffixOf = (
   resolved: string | undefined,
@@ -265,13 +246,13 @@ const resolutionOf = (
   }
   if (isRelative(name)) {
     // Each the suffix after the path the name joins to from `path`'s
-    // folder (`joined`), which the two answer among: `.ts` for
+    // folder (`joinRelative`), which the two answer among: `.ts` for
     // `./card` as `card.ts`, `/index.tsx` for a folder's index.
     const module = suffixOf(
       resolveRelative(path, name, known),
-      joined(path, name)
+      joinRelative(path, name)
     );
-    const asType = joined(path, name.replace(scriptExtension, ""));
+    const asType = joinRelative(path, name.replace(scriptExtension, ""));
     const type = suffixOf(resolveTypeFile(path, name, typeFiles), asType);
     const value = suffixOf(resolveTypeFile(path, name, values), asType);
     // One suffix for all three, as it mostly is, said once.

@@ -21,12 +21,6 @@ export interface TypeCheckPlan {
   /** The files the parser refused, and those whose JSX runtime was refused (`mergeDiagnostics`). */
   readonly unparsed?: readonly string[];
   readonly untyped?: readonly string[];
-  /** Only these files' diagnostics count, and the program's own. */
-  readonly reported?: readonly string[];
-  /** Only errors count. */
-  readonly errorsOnly?: boolean;
-  /** Said last when the build fails. */
-  readonly failing?: Diagnostic;
   /**
    * Where an implicit `any` is a callback's parameter over a stand-in
    * typed `any` (`file:line:column`, symbolic-modules.ts
@@ -90,8 +84,6 @@ export const withTypeCheck = <Build extends { ok: boolean }>(
   }
   const diagnostics = uniqueDiagnostics(found);
   const lenient = new Set(typeCheck.lenient);
-  const reported =
-    typeCheck.reported === undefined ? undefined : new Set(typeCheck.reported);
   const checked = diagnostics.filter(
     (diagnostic) =>
       !(
@@ -99,10 +91,7 @@ export const withTypeCheck = <Build extends { ok: boolean }>(
         lenient.has(
           `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}`
         )
-      ) &&
-      (diagnostic.file === undefined ||
-        (reported?.has(diagnostic.file) ?? true)) &&
-      (typeCheck.errorsOnly !== true || isError(diagnostic))
+      )
   );
   const all = mergeDiagnostics(
     typeCheck.found ?? [],
@@ -113,9 +102,5 @@ export const withTypeCheck = <Build extends { ok: boolean }>(
   if (!all.some((diagnostic) => isError(diagnostic))) {
     return typeCheck.carries === true ? { ...built, diagnostics: all } : built;
   }
-  return {
-    ok: false,
-    diagnostics:
-      typeCheck.failing === undefined ? all : [...all, typeCheck.failing],
-  };
+  return { ok: false, diagnostics: all };
 };
