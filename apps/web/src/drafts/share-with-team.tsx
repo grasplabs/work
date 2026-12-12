@@ -33,12 +33,14 @@ import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
+import { useAction } from "@grasp-os/ui/hooks/use-action";
 import {
   DatabaseIcon,
   Icon,
   KeyIcon,
   LinkIcon,
   SparklesIcon,
+  TriangleAlertIcon,
   UploadIcon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -75,7 +77,7 @@ import { memberNames, ShareMembersAccess } from "./sharing.tsx";
 import { hasChanges } from "./use-draft.ts";
 
 // The end of the bar of an App's workspace and of a workflow's page alike
-// (`ShareWithTeam`): Share, then Publish, the page's one ink action. A
+// (`ShareWithTeam`): Share, then Publish, highlighted when there are changes. A
 // workflow's bar keeps Publish alone: its sidebar has Sharing.
 //
 // Share opens a dialog of whom it is shared with, as its Sharing settings
@@ -173,6 +175,7 @@ const useReview = (
      * before it replaces it.
      */
     asked: number;
+    revision: number;
     /** None once Try again dropped it, until the read it asked for lands. */
     read?: ReviewRead;
   }>();
@@ -195,18 +198,19 @@ const useReview = (
       setRead((before) =>
         before?.key === `${kind}:${id}` && before.asked > asked
           ? before
-          : { key: `${kind}:${id}`, asked, read: landed }
+          : { key: `${kind}:${id}`, revision, asked, read: landed }
       );
     };
     void load();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` and `reads` say when to read again
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `reads` says when to read again
   }, [core, kind, id, revision, reads, reading]);
   return {
-    read: read?.key === key ? read.read : undefined,
+    read:
+      read?.key === key && read.revision === revision ? read.read : undefined,
     // The dialog says it is checking until the new read lands, which is
     // the next asked for: none asked for before it may replace it.
     again: () => {
-      setRead({ key, asked: asks.current + 1 });
+      setRead({ key, revision, asked: asks.current + 1 });
       setReads((before) => before + 1);
     },
   };
@@ -458,47 +462,41 @@ const usePublishing = (
   const { t } = useLingui();
   const core = useCore();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const version = versionToPublish(live, draft);
-  const publish = async (review: Review | undefined): Promise<boolean> => {
-    setBusy(true);
-    setFailure(undefined);
-    const before = live;
-    const published = await settled(core, async (session) => {
-      // A version as it is (`versionToPublish`): core makes it live, the
-      // draft changing nothing over it.
-      if (version !== undefined) {
-        const made = await session.drafts.publish(
-          subject,
-          draft?.revision ?? 0
-        );
-        return made.version;
-      }
-      if (review !== undefined) {
-        const made = await session.drafts.publish(subject, review.revision);
-        return made.version;
-      }
-      return before;
-    });
-    setBusy(false);
-    if (!published.ok) {
-      setFailure(publishFailureText(published.error));
-      // It moved: what changes is read again, to look at.
-      if (isConflict(published.error)) {
-        again();
-      }
-      return false;
+  const action = useAction(
+    async (revision: number) => {
+      await core.withSession(
+        async (session) => await session.drafts.publish(subject, revision)
+      );
+      onPublished();
+      await router.invalidate({ sync: true });
+      toast.success(t`${name} is live`);
+    },
+    {
+      // A new draft can arrive while the previous publish still shows its tick.
+      runWhileShown: true,
+      onError: (error) => {
+        setFailure(publishFailureText(error));
+        if (isConflict(error)) {
+          again();
+        }
+      },
     }
-    onPublished();
-    await router.invalidate({ sync: true });
-    toast.success(t`${name} is live`);
-    return true;
-  };
+  );
   return {
-    busy,
+    status: action.status,
     failure,
-    publish,
+    publish: async (review: Review | undefined): Promise<boolean> => {
+      const revision =
+        version === undefined ? review?.revision : draft?.revision;
+      if (revision === undefined) {
+        return false;
+      }
+      setFailure(undefined);
+      const result = await action.run(revision);
+      return result.ok;
+    },
     clear: () => {
       setFailure(undefined);
     },
@@ -861,9 +859,20 @@ const ShareDialog = ({
   );
 };
 
+// A fresh review supersedes the canvas's check of the same draft. The
+// button still opens the review when it explains why publishing has to wait.
+const publishBlocked = (
+  { read, review }: ReturnType<typeof usePublishable>,
+  running: boolean,
+  draftBlocked: boolean
+): boolean =>
+  running ||
+  read?.state === "failed" ||
+  (review === undefined ? draftBlocked : !review.passed);
+
 /**
  * The end of the bar of an App's workspace and of a workflow's page:
- * Share, then Publish, the page's one ink action. Share opens its dialog,
+ * Share, then Publish, highlighted when there are changes. Share opens its dialog,
  * whom it is shared with. Publish opens its dialog, which says where it
  * stands, an App's address, who can open it and whether its changes pass
  * their check, and publishes them: the changes only its builders see
@@ -879,6 +888,7 @@ export const ShareWithTeam = ({
   running,
   onShared,
   alone = false,
+  draftBlocked = false,
 }: {
   /** Publish alone in the bar, where the page offers Share elsewhere (a workflow's sidebar). */
   alone?: boolean;
@@ -891,11 +901,8 @@ export const ShareWithTeam = ({
   members: readonly SubjectMember[];
   /** Whether Grasp is working on it, or checking it. */
   running: boolean;
-  /**
-   * Whether it is shared and has changes only its builders see. Taken for
-   * the pages that pass it; Publish's dialog says so in its Status.
-   */
-  pending?: boolean;
+  /** A workflow's canvas already knows this revision failed its check. */
+  draftBlocked?: boolean;
   /** Told once it was shared or published from here. */
   onShared?: () => void;
 }) => {
@@ -919,20 +926,33 @@ export const ShareWithTeam = ({
     running,
     publishing || (heading !== undefined && heading === draft?.revision)
   );
-  const { busy, failure, publish, clear } = usePublishing(shared, draft, {
+  const { status, failure, publish, clear } = usePublishing(shared, draft, {
     onPublished: told,
     again: publishable.again,
   });
   const asIs = versionToPublish(shared.live, draft) !== undefined;
+  const changed = publishable.changing || asIs;
   const canPublish =
-    (publishable.changing || asIs) && publishable.ready && !busy && !running;
+    changed && publishable.ready && status !== "loading" && !running;
   const openPublish = (): void => {
     clear();
     setPublishing(true);
   };
-  // Publish rests while there is nothing new to publish; its dialog still
-  // says where it stands.
-  const publishLook = publishable.changing || asIs ? "default" : "outline";
+  const blocked = changed && publishBlocked(publishable, running, draftBlocked);
+  const publishButton = {
+    "aria-haspopup": "dialog",
+    disabled: draft === undefined,
+    onClick: openPublish,
+    onFocus: headFor,
+    onPointerEnter: headFor,
+    status,
+    variant:
+      status === "loading" || status === "success" || (changed && !blocked)
+        ? "success"
+        : "outline",
+    tooltip: blocked ? t`Open Publish to see what’s holding it up.` : undefined,
+  } as const;
+  const icon = blocked ? TriangleAlertIcon : UploadIcon;
   return (
     <>
       <span {...stylex.props(styles.wide)}>
@@ -948,28 +968,14 @@ export const ShareWithTeam = ({
             {t`Share`}
           </Button>
         )}
-        <Button
-          disabled={draft === undefined}
-          onClick={openPublish}
-          onFocus={headFor}
-          onPointerEnter={headFor}
-          size="sm"
-          variant={publishLook}
-        >
+        <Button {...publishButton} size="sm">
+          <Icon icon={icon} />
           {t`Publish`}
         </Button>
       </span>
       <span {...stylex.props(styles.narrow)}>
-        <Button
-          aria-label={t`Publish`}
-          disabled={draft === undefined}
-          onClick={openPublish}
-          onFocus={headFor}
-          onPointerEnter={headFor}
-          size="icon-sm"
-          variant={publishLook}
-        >
-          <Icon icon={UploadIcon} />
+        <Button {...publishButton} aria-label={t`Publish`} size="icon-sm">
+          <Icon icon={icon} />
         </Button>
       </span>
       <PublishDialog

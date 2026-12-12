@@ -18,8 +18,6 @@ import {
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
-import { HistoryIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -30,8 +28,8 @@ import { useRef, useState } from "react";
 import { useAnswersPause } from "../answer-pause.tsx";
 import { failureText } from "../error-words.ts";
 import { useFocusLanding } from "../focus-landing.ts";
-import { formatNumber, formatSince } from "../format.ts";
-import { PagePanel, usePagePanelShown } from "../frame/page-panel.tsx";
+import { formatSince } from "../format.ts";
+import { PagePanel } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -45,7 +43,7 @@ import { runStatusLabels, runToneOf } from "./run-status.ts";
 // reader in the one approval shape (inbox/decision-card.tsx), then its
 // runs, newest first, each opening its own page (run-page.tsx). For its
 // builders, All runs opens Runs and tests, where the draft is tested too.
-// The page's bar holds the button that shows and hides it (`RunsToggle`),
+// The page's bar holds the menu that shows and hides it (`WorkflowMenu`),
 // for anyone, as it is a sheet where the card is too narrow for it; the
 // button says how many answers wait, as the panel may be closed. Whether it
 // shows is the frame's to keep (frame/page-panel.tsx), so the button and
@@ -57,19 +55,7 @@ import { runStatusLabels, runToneOf } from "./run-status.ts";
 // its answers are held, else to the runs. The runs and what
 // waits follow the runs that go on (live-runs.ts).
 
-/** The bar's width (frame/item-shell.tsx) below which Runs is its icon alone, as Publish is (drafts/share-with-team.tsx). */
-const narrowBar = "@container bar (width < 36rem)";
-
 const styles = stylex.create({
-  // Runs with its word where the bar has room; where it is narrow, its
-  // icon alone, named in the kit's own tooltip, so the workflow's name
-  // keeps its room on a phone. Either says how many wait in its name.
-  wide: { display: { default: "contents", [narrowBar]: "none" } },
-  narrow: {
-    display: { default: "none", [narrowBar]: "inline-flex" },
-    alignItems: "center",
-    gap: space["1"],
-  },
   // One element round the panel's content, to find where focus goes on
   // in, laid out as the content's own.
   content: { display: "contents" },
@@ -221,58 +207,6 @@ const Runs = ({
 };
 
 /**
- * The bar's button that shows and hides the runs beside the canvas, with
- * how many answers wait for the reader: the panel may be closed (a
- * phone's, or beside the docked chat).
- */
-export const RunsToggle = ({ waiting }: { waiting: number }) => {
-  const { t } = useLingui();
-  const count = waiting;
-  const { shown, show } = usePagePanelShown();
-  // Its name, with how many wait where any do: what the kit's tooltip
-  // shows of the icon alone, too.
-  const named =
-    waiting > 0
-      ? t`${plural(count, { one: "Runs, # thing waiting for you", other: "Runs, # things waiting for you" })}`
-      : t({ message: "Runs", context: "a workflow's runs" });
-  const toggle = {
-    "aria-label": named,
-    "aria-expanded": shown,
-    // Pressed while its panel shows, as a button whose popover is open.
-    "data-open": shown ? "" : undefined,
-    onClick: () => {
-      show(!shown);
-    },
-    variant: "ghost",
-  } as const;
-  // The number shown, the words said.
-  const number =
-    waiting > 0 ? (
-      <Badge aria-hidden size="sm">
-        {formatNumber(waiting)}
-      </Badge>
-    ) : null;
-  return (
-    <>
-      <span {...stylex.props(styles.wide)}>
-        <Button {...toggle} size="sm">
-          <Icon icon={HistoryIcon} />
-          {t({ message: "Runs", context: "a workflow's runs" })}
-          {number}
-        </Button>
-      </span>
-      <span {...stylex.props(styles.narrow)}>
-        {/* Named in the kit's own tooltip, from its name; the count beside it. */}
-        <Button {...toggle} size="icon-sm">
-          <Icon icon={HistoryIcon} />
-        </Button>
-        {number}
-      </span>
-    </>
-  );
-};
-
-/**
  * A workflow's runs beside its canvas, and the answers they wait for from
  * the reader; for its builders, a way to all of its runs and its tests.
  */
@@ -350,7 +284,7 @@ export const WorkflowRunsPanel = ({
   return (
     <PagePanel label={label}>
       <SidePanel aria-label={label}>
-        {/* Its title only: beside the canvas Runs in the bar closes it, and
+        {/* Its title only: on the canvas Recent runs in the menu closes it, and
           in its sheet the sheet's own close does, on the row the head keeps. */}
         <SidePanelHeader title={label} />
         <SidePanelContent>

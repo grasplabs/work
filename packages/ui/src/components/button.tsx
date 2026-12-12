@@ -229,6 +229,11 @@ const FOOTERS =
   "[data-slot=dialog-footer], [data-slot=alert-dialog-footer], [data-slot=sheet-footer], [data-slot=drawer-footer]";
 const FOOTER_ACTION = `:is(:is(${FOOTERS}) > *)`;
 
+// Standalone actions in the app bar have round ends. A group owns its
+// outside corners and the straight joins between its buttons.
+const BAR_ACTION =
+  ":is([data-slot=app-shell-header] *:not([data-slot=button-group] > *))";
+
 const styles = stylex.create({
   base: {
     // The icon inside follows these (lib/vars.stylex.ts).
@@ -440,8 +445,11 @@ const sizeStyles = stylex.create({
     minWidth: sizes.controlSm,
     paddingBlock: `calc((${sizes.controlSm} - ${font.textSmLine}) / 2)`,
     paddingInline: space["3"],
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: {
+      default: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
+      [BAR_ACTION]: radius.full,
+    },
+    cornerShape: { default: radius.shape, [BAR_ACTION]: "round" },
   },
   default: {
     minHeight: sizes.controlDefault,
@@ -474,16 +482,22 @@ const sizeStyles = stylex.create({
     width: sizes.controlSm,
     paddingBlock: `calc((${sizes.controlSm} - ${font.textSmLine}) / 2)`,
     paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: {
+      default: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
+      [BAR_ACTION]: radius.full,
+    },
+    cornerShape: { default: radius.shape, [BAR_ACTION]: "round" },
   },
   icon: {
     minHeight: sizes.controlDefault,
     width: sizes.controlDefault,
     paddingBlock: `calc((${sizes.controlDefault} - ${font.textSmLine}) / 2)`,
     paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: {
+      default: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
+      [BAR_ACTION]: radius.full,
+    },
+    cornerShape: { default: radius.shape, [BAR_ACTION]: "round" },
   },
   "icon-lg": {
     [iconVars.size]: sizes.iconDefault,

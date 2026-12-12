@@ -355,7 +355,6 @@ const WorkspaceBar = ({
   draft,
   members,
   running = false,
-  pending = false,
   settingUp = false,
   onShared,
   preview,
@@ -380,8 +379,6 @@ const WorkspaceBar = ({
   members: readonly SubjectMember[] | undefined;
   /** Whether the chat's agent is at work on it, or checking it. */
   running?: boolean;
-  /** Whether it is shared and has changes only its builders see. */
-  pending?: boolean;
   /** Whether Grasp sets up a new App still (`useSettingUp`): its name alone, and Share off. */
   settingUp?: boolean;
   /** Told once it was shared or published from here. */
@@ -407,7 +404,6 @@ const WorkspaceBar = ({
               app={app}
               draft={draft}
               members={members ?? []}
-              pending={pending}
               running={running}
               shared={{
                 subject: { kind: "app", id: app.id },
@@ -1463,7 +1459,6 @@ const Building = ({
             reread();
             setShares((before) => before + 1);
           }}
-          pending={changesLine}
           preview={{
             ...controls,
             // The team's version asks first while its page holds edits;

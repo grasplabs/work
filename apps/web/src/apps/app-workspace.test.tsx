@@ -683,8 +683,8 @@ const shareWith = async (name: string): Promise<void> => {
 };
 
 /** Whether `element` is the page's main action. */
-const lime = (element: HTMLElement): boolean =>
-  element.dataset.variant === "default";
+const highlighted = (element: HTMLElement): boolean =>
+  element.dataset.variant === "success";
 
 /** Share, in the bar. */
 const shareButton = (): HTMLButtonElement => button("Share");
@@ -2750,7 +2750,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const before = {
-      lime: lime(publishButton()),
+      highlighted: highlighted(publishButton()),
       asked: [...asked],
     };
 
@@ -2780,7 +2780,7 @@ describe(AppWorkspace, () => {
       after: { panel: panel() !== null, toasts: toasts() },
     }).toStrictEqual({
       // Nobody looks at the check as the workspace opens: core runs none.
-      before: { lime: true, asked: [] },
+      before: { highlighted: true, asked: [] },
       // Publish waits for the check its dialog asked for.
       checking: {
         facts: ["None yet", "Only its builders", "Checking it…"],
@@ -3037,7 +3037,7 @@ describe(AppWorkspace, () => {
         )
     );
     await settled();
-    const before = { lime: lime(shareButton()) };
+    const before = { highlighted: highlighted(shareButton()) };
 
     await press(shareButton());
     const shown = {
@@ -3053,7 +3053,7 @@ describe(AppWorkspace, () => {
       calls: fake.calls,
     }).toStrictEqual({
       // Publish is the page's main action, never Share.
-      before: { lime: false },
+      before: { highlighted: false },
       shown: { title: "Share Invoices", sees: true },
       published: [],
       calls: ["share team:t-fin as user"],
@@ -3463,7 +3463,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const line = changesLine()?.textContent ?? "";
-    const main = lime(publishButton());
+    const main = highlighted(publishButton());
 
     await press(publishButton());
     await press(panelButton("Publish"));

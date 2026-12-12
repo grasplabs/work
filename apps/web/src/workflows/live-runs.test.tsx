@@ -37,13 +37,14 @@ import {
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useLiveRuns } from "./live-runs.ts";
-import { RunsToggle, WorkflowRunsPanel } from "./runs-panel.tsx";
+import { WorkflowRunsPanel } from "./runs-panel.tsx";
+import { WorkflowMenu } from "./workflow-menu.tsx";
 
 // A workflow's runs beside its canvas as they go, against core's
 // workflowResources and decisions faked as core answers them: a run the
 // page read going is followed (`watchRun`), and when core tells it
 // changed, the runs and what waits on the reader are read again. A
-// decision it raises shows under Waiting for you and on Runs's count, and
+// decision it raises shows under Waiting for you and in the menu's count, and
 // once it ends the panel shows it done, with no reload of the page; then
 // nothing is followed any more. A run started on the page stays followed
 // however many start after it, and a read that failed says so only while
@@ -155,7 +156,7 @@ let opening: AnyRouter | undefined;
 const isRead = (value: unknown): value is PageRead =>
   typeof value === "object" && value !== null && "runs" in value;
 
-/** The workflow's canvas: Runs in its bar and the runs beside it, as they go. */
+/** The workflow's canvas: the menu in its bar and the runs beside it, as they go. */
 const WorkflowPage = () => {
   const loaded: unknown = useRouterState<AnyRouter>({
     select: ({ matches }) => matches.at(-1)?.loaderData,
@@ -168,7 +169,13 @@ const WorkflowPage = () => {
   );
   return (
     <>
-      <RunsToggle
+      <WorkflowMenu
+        workflow="wf-invoices"
+        view={undefined}
+        admin={false}
+        builder={true}
+        paused={false}
+        blocked={null}
         waiting={
           live.decisions.state === "ready" ? live.decisions.data.length : 0
         }
@@ -273,7 +280,7 @@ const told = async (runId: string): Promise<void> => {
   await settled();
 };
 
-/** What the panel shows: the cards that wait, each recent run's status, and Runs's words. */
+/** What the panel shows: the cards that wait, each recent run's status, and the menu's name. */
 const shown = () => ({
   waiting: [...document.querySelectorAll('aside[aria-label="Runs"] h4')].map(
     (heading) => heading.textContent
@@ -283,8 +290,8 @@ const shown = () => ({
       'aside[aria-label="Runs"] [aria-label="Recent runs"] [data-slot=badge]'
     ),
   ].map((status) => status.textContent),
-  toggle: [...document.querySelectorAll("button")]
-    .find((each) => each.textContent.trim().startsWith("Runs"))
+  toggle: document
+    .querySelector('button[aria-label^="Workflow menu"]')
     ?.getAttribute("aria-label"),
 });
 
@@ -356,17 +363,17 @@ describe("a workflow's runs beside its canvas, as they go", () => {
       first: {
         waiting: [],
         runs: ["Running"],
-        toggle: "Runs",
+        toggle: "Workflow menu",
       },
       asked: {
         waiting: [raised.description],
         runs: ["Waiting"],
-        toggle: "Runs, 1 thing waiting for you",
+        toggle: "Workflow menu, 1 thing waiting for you",
       },
       ended: {
         waiting: [],
         runs: ["Done"],
-        toggle: "Runs",
+        toggle: "Workflow menu",
       },
       pageReads: 1,
       followed: [],

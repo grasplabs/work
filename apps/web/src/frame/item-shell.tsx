@@ -9,8 +9,7 @@ import type { Crumb } from "./site-header.tsx";
 // One shell for an App and a workflow alike, from the moment it is started
 // to every day after: one bar, the site's own (site-header.tsx), with the
 // way back to their list, the item's name and where it stands on the
-// left, and on the right its views, Share and the page's one lime
-// action; under it, the thing itself, with
+// left, and on the right its views, Share and Publish; under it, the thing itself, with
 // Grasp's chat about it docked beside (chat/chat-subject.ts). An App with
 // no page yet asks one question in its main area (`ItemStart`).
 
@@ -33,16 +32,10 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  // Where it stands gives way to its actions where the bar is narrow; a
-  // compact one keeps its place down to a bar a phone's width (a phone, or
-  // beside the docked chat on a window of 1024px).
   state: {
     display: { default: "inline-flex", [`${BAR} (width < 48rem)`]: "none" },
     flexShrink: 0,
     alignItems: "center",
-  },
-  stateCompact: {
-    display: { default: "inline-flex", [`${BAR} (width < 30rem)`]: "none" },
   },
   // Named for a screen reader, which the trail shows as its last step.
   unseen: {
@@ -105,7 +98,6 @@ export const ItemBar = ({
   name,
   crumbs,
   state,
-  compactState = false,
   status,
   middle,
   actions,
@@ -117,11 +109,6 @@ export const ItemBar = ({
   /** Where it stands: Draft, Live and its label, or its version. */
   state?: ReactNode;
   /**
-   * Whether where it stands is short and must be seen (a workflow paused):
-   * it gives way only on a phone's bar, not beside the docked chat.
-   */
-  compactState?: boolean;
-  /**
    * What it is doing now, after where it stands: in the room the bar has
    * free, up against its actions, never taking the name's.
    */
@@ -131,7 +118,7 @@ export const ItemBar = ({
    * room the bar has free; `status` then stands after them.
    */
   middle?: ReactNode;
-  /** Share, then the page's one lime action, in that order. */
+  /** The page's actions, ending with Publish. */
   actions?: ReactNode;
 }) => (
   <>
@@ -144,14 +131,7 @@ export const ItemBar = ({
       trailing={
         <>
           {state === undefined ? null : (
-            <span
-              {...stylex.props(
-                styles.state,
-                compactState && styles.stateCompact
-              )}
-            >
-              {state}
-            </span>
+            <span {...stylex.props(styles.state)}>{state}</span>
           )}
           {middle === undefined ? (
             status
