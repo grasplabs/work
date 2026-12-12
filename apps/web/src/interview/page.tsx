@@ -547,6 +547,7 @@ const carryOn = (): void => {
     seenAt: at,
     awayMs: (was.awayMs ?? 0) + Math.max(0, at - (was.seenAt ?? at)),
   }));
+  carryOnAfterStop();
 };
 
 /** His thanks, once they agreed to the read-back; only that once the link's 7 days are over. */
@@ -698,7 +699,6 @@ const Gone = ({
       onCarryOn={() => {
         pressedToTalk();
         carryOn();
-        carryOnAfterStop();
       }}
       {...(wrote
         ? {

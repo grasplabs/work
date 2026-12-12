@@ -476,23 +476,31 @@ describe("the interview page in its live conversation", () => {
         facts: [{ tag: "step", text, record: text, quote: text }],
       });
     };
+    await answer("I reconcile the accounts.");
+    await calls(stopFunction, {});
+    await says("Come back later.");
+    await after(10_000);
+    const earlier = progressNow();
+    await press("Continue");
+    await says("Welcome back. Ready to continue?");
     await answer("I run the weekly reports.");
     await dropsAndOpensAgain();
     await answer("I also send the invoices.");
     expect({
       joins: sockets.length,
       notes: progressNow().facts.length,
-    }).toStrictEqual({ joins: 2, notes: 2 });
+    }).toStrictEqual({ joins: 3, notes: 3 });
     await calls(notThemFunction, {});
     // The page can leave before the goodbye. Both connections belong
     // to the stranger, but the earlier visit belongs to the recipient.
     expect(progressNow().facts).toStrictEqual([
-      { id: "f1", tag: "step", text: "", record: "", out: true },
+      ...earlier.facts,
       { id: "f2", tag: "step", text: "", record: "", out: true },
+      { id: "f3", tag: "step", text: "", record: "", out: true },
     ]);
     const { lines } = progressNow();
     expect(lines).toStrictEqual([
-      ...underWay.lines,
+      ...earlier.lines,
       { from: "stephen", text: "", removed: true },
       { from: "person", text: "", removed: true },
       { from: "stephen", text: "", removed: true },
@@ -510,7 +518,7 @@ describe("the interview page in its live conversation", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     await opened(kept);
-    expect(sockets).toHaveLength(3);
+    expect(sockets).toHaveLength(4);
   });
 
   describe("its clock", () => {

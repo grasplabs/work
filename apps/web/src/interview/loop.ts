@@ -1220,8 +1220,15 @@ export const pausedAtEnd = (): void => {
   setStoppedNow(true);
 };
 
+// A visit can span many connections. If the speaker is wrong, discard
+// the whole visit, including what was saved before a drop or a switch.
+let visitStart: InterviewProgress | null = null;
+
 /** They carry on after stopping for now: the conversation opens again where it was. */
 export const carryOnAfterStop = (): void => {
+  // A deliberate pause protects the earlier answers just as reopening
+  // the link does. A dropped connection or a switch stays in this visit.
+  visitStart = progressNow();
   setStoppedNow(false);
 };
 
@@ -1436,10 +1443,6 @@ const further = {
     // Set below, once the loop's start and stop are.
   },
 };
-
-// A visit can span many connections. If the speaker is wrong, discard
-// the whole visit, including what was saved before a drop or a switch.
-let visitStart: InterviewProgress | null = null;
 
 const discard = (): void => {
   const before = visitStart;
