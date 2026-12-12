@@ -122,8 +122,8 @@ export const modelSendsIn = (sql: SqlStorage): RunModelSends => {
         : 0,
     sent: (key) => {
       // Runs with the old attempt counter cannot prove which steps sent.
-      // Remove this guard with the release that bumps the Workerflow
-      // journal after this format ships and retires all earlier runs.
+      // Remove this guard in the Workerflow journal v16 release. Both v14
+      // and v15 runs can predate the change to per-step send records.
       oldFormat ??= present("grasp_action_model_calls");
       if (oldFormat) {
         throw workflowResourceErrors.create("workflow.run_format_unsupported");
