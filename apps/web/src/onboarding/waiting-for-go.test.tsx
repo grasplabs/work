@@ -86,7 +86,7 @@ const waiting = async (
     }),
     createRoute({
       getParentRoute: () => top,
-      path: "/brain/interviews",
+      path: "/onboarding/interviews",
       component: () => <p>The interviews</p>,
     }),
   ];
@@ -200,8 +200,8 @@ describe("an admin waiting for Grasp's go", () => {
     await nextLook();
 
     expect({ left, after: page.at(), looks: page.looks.asked }).toStrictEqual({
-      left: "/brain/interviews",
-      after: "/brain/interviews",
+      left: "/onboarding/interviews",
+      after: "/onboarding/interviews",
       looks: 1,
     });
   });

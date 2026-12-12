@@ -1,4 +1,4 @@
-import { flowSteps } from "@grasp-os/shared/onboarding-flow";
+import { flowScreens, flowSteps } from "@grasp-os/shared/onboarding-flow";
 import type {
   FlowStep,
   OnboardingFlow,
@@ -125,6 +125,64 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, waits si
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
     await readOnto(page, "/", 2 * lookAgainMs);
     await expect(waiting).toHaveCount(0);
+  } finally {
+    await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
+    await adminCommand({ type: "onboarding.gate.open", payload: {} });
+  }
+});
+
+test("an admin waiting for Grasp's go follows the interviews on their page alone, in the setup's frame, and goes back to the wait", async ({
+  page,
+}) => {
+  const admin = await signInConfiguredAdmin();
+  await adminCommand({ type: "onboarding.gate.close", payload: {} });
+  const flow: OnboardingFlow = {
+    ...flowWithOnly(["welcome", "interviews"]),
+    opens: "go",
+  };
+  await adminCommand({ type: "onboarding.flow", payload: { flow } });
+  // Every screen finished, as the admin's last press does: they wait.
+  const { core, api } = apiOf(admin);
+  try {
+    await api.onboarding.finishSteps(flowScreens(flow));
+  } finally {
+    core[Symbol.dispose]();
+  }
+  try {
+    await signInTo(page.context(), admin);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/setup");
+    const waiting = page.getByRole("heading", {
+      name: "Your setup is finished",
+    });
+    await expect(waiting).toBeVisible();
+
+    // The interviews, a click away, on a page of their own in the
+    // setup's frame: its way back and its way out, and the page's own
+    // way to the onboarding while nobody is interviewed yet.
+    await page
+      .getByRole("button", { name: "See how the interviews are going" })
+      .click();
+    await page.waitForURL((url) => url.pathname === "/onboarding/interviews");
+    await expect(
+      page.getByRole("heading", { name: "Interviews", level: 1 })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "No interviews yet" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Leave for now" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.waitForURL((url) => url.pathname === "/setup");
+    await expect(waiting).toBeVisible();
+
+    // The Brain's address for them leads to the same page alone.
+    await page.goto("/brain/interviews");
+    await page.waitForURL((url) => url.pathname === "/onboarding/interviews");
+    await page.getByRole("link", { name: "Open the onboarding" }).click();
+    await page.waitForURL((url) => url.pathname === "/setup");
+    await expect(waiting).toBeVisible();
   } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
     await adminCommand({ type: "onboarding.gate.open", payload: {} });

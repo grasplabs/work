@@ -94,6 +94,8 @@ const styles = stylex.create({
   },
   // One column for every step, the welcome too: centred on the page, its words on the start edge.
   column: { width: "100%", maxWidth: "40rem" },
+  // A page of wide tables (the interviews' alone): the room's width, the page's own Container its measure.
+  columnWide: { maxWidth: "none" },
   // How far the column stands down the room, so it sits in its middle (useMiddle).
   lowered: (top: number) => ({ marginBlockStart: `${top}px` }),
   // One track as wide as the column: a part that stands out past it (the team step's, side by side) leaves the rest at its width.
@@ -502,6 +504,7 @@ export const CalmFrame = ({
   pose = fromTheTop,
   screen,
   covered = false,
+  wide = false,
   children,
 }: {
   /** Whose light or dark the bar's icon keeps. */
@@ -522,6 +525,8 @@ export const CalmFrame = ({
   covered?: boolean;
   /** Where Stephen's light rests on this screen and how it moves there. */
   pose?: Pose;
+  /** A page of wide tables, not a step: the column takes the room's width. */
+  wide?: boolean;
   children: ReactNode;
 }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -551,7 +556,11 @@ export const CalmFrame = ({
             <main key={screen} ref={setRoom} {...stylex.props(styles.main)}>
               <div
                 ref={setBlock}
-                {...stylex.props(styles.column, styles.lowered(top))}
+                {...stylex.props(
+                  styles.column,
+                  wide && styles.columnWide,
+                  styles.lowered(top)
+                )}
               >
                 {children}
               </div>

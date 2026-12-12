@@ -7,8 +7,8 @@ import type { CoreConnection } from "./core-connection.ts";
 // Where someone signed in is held while their company's onboarding isn't
 // behind it (`onboardingBehind`, @grasp-os/shared/onboarding-flow, as core
 // answers it): its admins in the onboarding (/setup), which is all of
-// theirs to finish, and everyone else on a page that asks them to wait
-// (/waiting). Asked on the way to every page of the platform, so nobody
+// theirs to finish, with its interviews' page alone beside it; everyone
+// else on a page that asks them to wait (/waiting). Asked on the way to every page of the platform, so nobody
 // finds it by an address before it is ready. Core decides who may read or
 // do what, as ever; this only keeps the pages closed until then.
 
@@ -52,9 +52,17 @@ export const onboardingIsBehind = async (
 const interviewsPage = "/brain/interviews";
 
 /**
+ * The same page while the onboarding isn't behind the company: alone, in
+ * the onboarding's own frame (routes/onboarding.interviews.tsx), with
+ * nothing of the platform drawn or read around it.
+ */
+export const heldInterviewsPage = "/onboarding/interviews";
+
+/**
  * Where someone on their way to `path` goes instead while the onboarding
- * isn't behind the company: `/setup` for its admins, `/waiting` for
- * everyone else; null to go on, once it is behind them.
+ * isn't behind the company: `/setup` for its admins, or the interviews'
+ * page alone for one on their way to it; `/waiting` for everyone else;
+ * null to go on, once it is behind them.
  */
 export const heldWhileOnboarding = ({
   path,
@@ -65,7 +73,7 @@ export const heldWhileOnboarding = ({
   identity: Pick<Identity, "role">;
   /** Whether the onboarding is behind the company, as core says. */
   behind: boolean;
-}): "/setup" | "/waiting" | null => {
+}): "/setup" | typeof heldInterviewsPage | "/waiting" | null => {
   if (behind) {
     return null;
   }
@@ -73,7 +81,8 @@ export const heldWhileOnboarding = ({
     return "/waiting";
   }
   // As the router matches it: in any case, with or without a trailing slash.
-  return path.toLowerCase().replace(/\/+$/u, "") === interviewsPage
-    ? null
+  const at = path.toLowerCase().replace(/\/+$/u, "");
+  return at === interviewsPage || at === heldInterviewsPage
+    ? heldInterviewsPage
     : "/setup";
 };

@@ -22,6 +22,7 @@ import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.conne
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
 import { Route as DecisionsDecisionRouteImport } from './routes/decisions.$decision'
+import { Route as OnboardingInterviewsRouteImport } from './routes/onboarding.interviews'
 import { Route as ShellAgentsIndexRouteImport } from './routes/_shell.agents.index'
 import { Route as ShellAgentsAgentRouteImport } from './routes/_shell.agents.$agent'
 import { Route as ShellAgentsNewRouteImport } from './routes/_shell.agents.new'
@@ -123,6 +124,11 @@ const ShellSettingsRoute = ShellSettingsRouteImport.update({
 const DecisionsDecisionRoute = DecisionsDecisionRouteImport.update({
   id: '/decisions/$decision',
   path: '/decisions/$decision',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnboardingInterviewsRoute = OnboardingInterviewsRouteImport.update({
+  id: '/onboarding/interviews',
+  path: '/onboarding/interviews',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShellAgentsIndexRoute = ShellAgentsIndexRouteImport.update({
@@ -334,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
+  '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/agents/$agent': typeof ShellAgentsAgentRoute
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
@@ -383,6 +390,7 @@ export interface FileRoutesByTo {
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
+  '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/': typeof ShellIndexRoute
   '/agents/$agent': typeof ShellAgentsAgentRoute
   '/agents/new': typeof ShellAgentsNewRoute
@@ -437,6 +445,7 @@ export interface FileRoutesById {
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
+  '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/_shell/': typeof ShellIndexRoute
   '/_shell/agents/$agent': typeof ShellAgentsAgentRoute
   '/_shell/agents/new': typeof ShellAgentsNewRoute
@@ -492,6 +501,7 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/settings'
     | '/decisions/$decision'
+    | '/onboarding/interviews'
     | '/agents/$agent'
     | '/agents/new'
     | '/apps/$app'
@@ -541,6 +551,7 @@ export interface FileRouteTypes {
     | '/connect-microsoft'
     | '/inbox'
     | '/decisions/$decision'
+    | '/onboarding/interviews'
     | '/'
     | '/agents/$agent'
     | '/agents/new'
@@ -594,6 +605,7 @@ export interface FileRouteTypes {
     | '/_shell/inbox'
     | '/_shell/settings'
     | '/decisions/$decision'
+    | '/onboarding/interviews'
     | '/_shell/'
     | '/_shell/agents/$agent'
     | '/_shell/agents/new'
@@ -643,6 +655,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   WaitingRoute: typeof WaitingRoute
   DecisionsDecisionRoute: typeof DecisionsDecisionRoute
+  OnboardingInterviewsRoute: typeof OnboardingInterviewsRoute
   AppsAppDraftRoute: typeof AppsAppDraftRouteWithChildren
   AppsAppFullRoute: typeof AppsAppFullRouteWithChildren
 }
@@ -738,6 +751,13 @@ declare module '@tanstack/react-router' {
       path: '/decisions/$decision'
       fullPath: '/decisions/$decision'
       preLoaderRoute: typeof DecisionsDecisionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onboarding/interviews': {
+      id: '/onboarding/interviews'
+      path: '/onboarding/interviews'
+      fullPath: '/onboarding/interviews'
+      preLoaderRoute: typeof OnboardingInterviewsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell/agents/': {
@@ -1159,6 +1179,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   WaitingRoute: WaitingRoute,
   DecisionsDecisionRoute: DecisionsDecisionRoute,
+  OnboardingInterviewsRoute: OnboardingInterviewsRoute,
   AppsAppDraftRoute: AppsAppDraftRouteWithChildren,
   AppsAppFullRoute: AppsAppFullRouteWithChildren,
 }
