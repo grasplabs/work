@@ -1092,7 +1092,7 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
       rows: results,
     }).toStrictEqual({
       auth: "key",
-      refused: "connection.provider_refused",
+      refused: "connection.key_rejected",
       classes: { list_notes: "read-own" },
       started: "connection.provider_unavailable",
       rows: [
