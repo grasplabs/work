@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeAiWaits } from "../src/workflows/ai-waits.ts";
-import { modelCallsIn } from "../src/workflows/run-object.ts";
+import { modelSendsIn } from "../src/workflows/run-object.ts";
 import { mockIdp } from "./idp.ts";
 import {
   askedModel,
@@ -19,14 +19,14 @@ import {
   startedBy,
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, testModel } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { withQuotas } from "./quota-limits.ts";
 import { runObject } from "./runs.ts";
 
 // A JSON workflow's model call when the organization's own AI provider
-// fails it: it refuses the key (401/403), it isn't answering (5xx, an
-// outage), or it is limiting requests (429, a rate or spending limit). A
+// fails it: it refuses the key (401/403), it explicitly refuses
+// for overload, or it limits requests (429, a rate or spending limit). A
 // call bound to its model never falls back to another, so the run must
 // neither fail nor spend its tries on a provider that may come back. The
 // ways it can fail come first: it waits for good, unseen; it waits on
@@ -38,9 +38,8 @@ import { runObject } from "./runs.ts";
 // waits and wakes.
 //
 // A run held while the key is refused and going on once an admin replaces
-// it, and one held through an outage going on by itself, are
-// workflow-calls' "waits while the provider refuses the key…" and "waits
-// while the provider fails its call with a 5xx…".
+// it, and one held through overload going on by itself, are covered in
+// workflow-model-calls.test.ts.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);
@@ -54,7 +53,7 @@ const failures: Readonly<Record<ProviderTrouble, ProviderReply>> = {
       error: { type: "authentication_error", message: "invalid api key" },
     },
   },
-  not_answering: { status: 503, errorType: "overloaded_error" },
+  not_answering: { status: 529, errorType: "overloaded_error" },
   // An account at its spending limit: never waited out as a rate limit,
   // which the gateway retries within the attempt when its wait fits.
   limiting: {
@@ -93,20 +92,15 @@ const heldWorkflow = async (
 ) => {
   const admin = await signedIn("admin");
   const builder = await signedIn("builder");
+  const model = shows === "not_answering" ? testModel : askedModel;
   const fake = await answeringProvider(
     () => {
       provider.asked += 1;
       return provider.working ? answer : failures[shows];
     },
-    { models: [askedModel] }
+    { models: [model] }
   );
-  const { id } = await askingWorkflow(
-    admin,
-    builder,
-    tasks,
-    askedModel,
-    status
-  );
+  const { id } = await askingWorkflow(admin, builder, tasks, model, status);
   return { admin, builder, fake, id };
 };
 
@@ -296,18 +290,18 @@ describe(
             const { builder, id } = await heldWorkflow(provider, "refused");
             const runId = await startedBy(builder, id);
             const run = await endedRun(builder, id, runId);
-            const modelCalls = await runInDurableObject(
+            const modelSends = await runInDurableObject(
               runObject(runId),
-              (_object, state) => modelCallsIn(state.storage.sql).count()
+              (_object, state) => modelSendsIn(state.storage.sql).count()
             );
-            return { status: run.status, asked: provider.asked, modelCalls };
+            return { status: run.status, asked: provider.asked, modelSends };
           })
       );
 
       expect(result).toStrictEqual({
         status: "completed",
         asked: 6,
-        modelCalls: 1,
+        modelSends: 1,
       });
     });
 

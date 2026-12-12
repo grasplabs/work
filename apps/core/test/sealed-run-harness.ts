@@ -493,34 +493,31 @@ export const settledSchema = z.union([
   }),
 ]);
 
-/** Memory of a run's tried-once calls and model calls, this test's own. */
+/** The run object's model sends, in memory for host tests. */
 export const memoryOfTest = (): SealedRunMemory => {
-  const sent = new Set<string>();
-  const failures = new Map<string, StepError>();
-  const models: string[] = [];
+  const calls = new Map<
+    string,
+    { lease: string; failure: StepError | undefined }
+  >();
   return {
-    sentCalls: {
-      markSent: (key, attempt) => {
-        sent.add(`${attempt}:${key}`);
+    modelSends: {
+      count: () => calls.size,
+      sent: (key) => calls.get(key),
+      keep: (key, lease) => {
+        if (calls.has(key)) {
+          throw new Error("The run already sent this model call.");
+        }
+        calls.set(key, { lease, failure: undefined });
       },
-      unmarkSent: (key, attempt) => {
-        sent.delete(`${attempt}:${key}`);
+      keepFailure: (key, lease, error) => {
+        const call = calls.get(key);
+        if (call?.lease === lease) {
+          call.failure = error;
+        }
       },
-      sent: (key, attempt) => sent.has(`${attempt}:${key}`),
-      keepFailure: (key, attempt, error) => {
-        failures.set(`${attempt}:${key}`, error);
-      },
-      failureOf: (key, attempt) => failures.get(`${attempt}:${key}`),
-    },
-    modelCalls: {
-      count: () => models.length,
-      keep: (key) => {
-        models.push(key);
-      },
-      release: (key) => {
-        const at = models.indexOf(key);
-        if (at !== -1) {
-          models.splice(at, 1);
+      release: (key, lease) => {
+        if (calls.get(key)?.lease === lease) {
+          calls.delete(key);
         }
       },
     },
@@ -707,6 +704,7 @@ export const ranAs = async (
   {
     admitAttempt,
     engine = newerEngine(),
+    memory,
     maxModelCalls,
     calling,
     maxSleepMs,
@@ -718,6 +716,7 @@ export const ranAs = async (
       run: HostedSealedRun
     ) => NonNullable<HostHooks["admitAttempt"]>;
     engine?: Engine;
+    memory?: SealedRunMemory;
     /** Its model calls' ceiling, in place of the host's. */
     maxModelCalls?: number;
     /** What its calls go by, from what its start froze. */
@@ -744,7 +743,7 @@ export const ranAs = async (
     on,
     step,
     (controls) => {
-      kind = sealedRun(on, run, memoryOfTest())(controls);
+      kind = sealedRun(on, run, memory ?? memoryOfTest())(controls);
       return kind;
     },
     {

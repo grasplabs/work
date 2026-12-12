@@ -31,10 +31,10 @@ import type { FrameRead } from "./frame-read.ts";
 // only, never a guess at why (`ProviderTrouble`, from the gateway's
 // provider health through `aiProviders.list`): it refuses the key, it
 // isn't answering (an outage, most often), or it is limiting requests. No
-// call has worked since. Chats fall back to the organization's backup
-// model where it has one; workflow runs wait. The banner goes once a call
-// works again, or the key is replaced. Members never see it: only the
-// organization's admins can change a key or a provider.
+// call has worked since. A workflow waits only on a confirmed refusal
+// that can be retried safely. An outage may have left a billable request
+// behind. The banner clears after a successful call or a key replacement.
+// Only the organization's admins can change a key or a provider.
 
 /** How often the banner asks again how the providers fare, in ms. */
 const refreshMs = 60_000;
@@ -125,14 +125,7 @@ const FailingLine = ({ failing }: { failing: FailingProvider }) => {
     );
   } else if (failing.trouble === "not_answering") {
     title = t`${label} isn't answering since ${since}.`;
-    description = (
-      <>
-        <Trans>
-          This is usually an outage on their side; Grasp keeps retrying.
-        </Trans>{" "}
-        <IfItLasts statusPage={failing.statusPage} />
-      </>
-    );
+    description = <IfItLasts statusPage={failing.statusPage} />;
   }
   return (
     <Alert appearance="banner" live="polite" variant="warning">

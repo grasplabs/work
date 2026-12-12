@@ -780,9 +780,9 @@ interface Request extends Route {
 }
 
 /**
- * Whether a provider request sent may have been billed: a refusal before
- * the provider took it on can't have been; a server error, no answer or
- * an answer may have.
+ * A request may have been billed unless the provider refused it.
+ * HTTP 408 and 409 are ambiguous. Among server errors, only Anthropic's
+ * explicit 529 overload counts as a refusal (`requestFateOf`).
  */
 type RequestFate = "refused" | "maybe_billed";
 
@@ -830,6 +830,8 @@ interface ProviderRefusal {
    * kept as this flag alone, never the message.
    */
   outOfCredit: boolean;
+  /** An explicit refusal for overload, never inferred from a message. */
+  overloaded: boolean;
   /**
    * Whether it says the provider's content policy turned the prompt away
    * (`declinedOf`): kept as this flag alone, never what it quotes.
@@ -939,8 +941,27 @@ const refusalOf = (text: string): ProviderRefusal => {
       names,
       isRecord(error) ? error.message : parsed?.message
     ),
+    overloaded: nestedOf(error, "type") === "overloaded_error",
     declined: declinedOf(names, error),
   };
+};
+
+/**
+ * Only Anthropic's own overload response establishes a refusal among
+ * server errors. Other endpoints can return the same body.
+ */
+const requestFateOf = (
+  { provider }: Way,
+  status: number,
+  refusal: ProviderRefusal
+): RequestFate => {
+  if (provider === "anthropic" && status === 529 && refusal.overloaded) {
+    return "refused";
+  }
+  // Timeouts and conflicts may describe work already in progress.
+  return status >= 400 && status < 500 && status !== 408 && status !== 409
+    ? "refused"
+    : "maybe_billed";
 };
 
 /** A `retry-after` in whole seconds, as opposed to a date. */
@@ -1083,10 +1104,13 @@ const open = async (
     // The caller's last word, with nothing awaited after it before the
     // request is sent: refused or cancelled, it is never sent.
     await route.reauthorize?.();
-    route.beforeSend?.();
     signal.throwIfAborted();
+    route.beforeSend?.();
     const id = crypto.randomUUID();
     response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
+    // Until a refusal is read, even a broken error body leaves this
+    // request's fate unknown.
+    const request = response.requests.push("maybe_billed") - 1;
     let answered;
     try {
       // Only this request's own answer says whether it was rate-limited.
@@ -1099,7 +1123,6 @@ const open = async (
       response.failure = signal.aborted
         ? undefined
         : { kind: "provider_down", status: undefined };
-      response.requests.push("maybe_billed");
       throw error;
     }
     response.refusal = undefined;
@@ -1119,16 +1142,15 @@ const open = async (
       // too, at OpenAI) fails the same way however long it waits.
       response.rateLimited =
         failure.kind === "rate_limited" ? failure.retryAfterSeconds : undefined;
-      // A refusal before the provider took the request on costs nothing;
-      // a server error may have come after it did.
-      response.requests.push(
-        answered.status < 500 ? "refused" : "maybe_billed"
+      response.requests[request] = requestFateOf(
+        route.way,
+        answered.status,
+        refusal
       );
       response.refusal = refusal;
       return answered;
     }
     response.failure = undefined;
-    response.requests.push("maybe_billed");
     response.answering = id;
     return onBytes === undefined ? answered : watchedBody(answered, onBytes);
   };
@@ -2260,37 +2282,18 @@ const troubleCodes = {
   limiting: "model.rate_limited",
 } as const satisfies Record<ProviderTrouble, ModelErrorCode>;
 
-/**
- * Whether the call failed provably before anything of it could be billed,
- * from what the gateway saw of its requests, never a guess: the provider
- * answered its last request with an error and no part of an answer (a
- * refusal: the key, a rate or spending limit; or a 5xx, which streams
- * nothing), and every request before it was refused or never sent. Not a
- * request that got no answer at all (connect couldn't reach the provider,
- * or the deadline passed with it out: it may have been taken on), not an
- * answer begun, and not a call cut off here or with a request of it
- * already billed. Whether running the call again is safe is this rule's,
- * which an exactly-once caller keeps to (workflows/sealed-run.ts, a
- * tried-once call).
- */
+/** A workflow may send again only if every request was refused. */
 const provablyUnbilled = (
   route: Route,
   response: GatewayResponse,
   stopped: Stopped | undefined
-): boolean => {
-  const { failure, answering, requests } = response;
-  if (
-    stopped !== undefined ||
-    route.billed === true ||
-    answering !== undefined ||
-    failure === undefined
-  ) {
-    return false;
-  }
-  const answeredAnError =
-    failure.kind !== "provider_down" || failure.status !== undefined;
-  return answeredAnError && !mayHaveBilled({ requests: requests.slice(0, -1) });
-};
+): boolean =>
+  stopped === undefined &&
+  route.billed !== true &&
+  response.answering === undefined &&
+  response.failure !== undefined &&
+  response.requests.length > 0 &&
+  !mayHaveBilled(response);
 
 /**
  * The failure of a call whose provider showed `trouble`, naming it and

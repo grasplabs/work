@@ -1,5 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { workflowErrors } from "@grasp-os/shared/workflows";
 import { generatorVersion } from "@grasp-os/workflow-schema/generate";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -10,6 +11,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vite-plus/test";
 import { z } from "zod";
 
@@ -25,7 +27,7 @@ import { runObjectOf } from "../src/workflows/engine.ts";
 import { cpuLimitKill } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { sealedActivation } from "../src/workflows/resource-runs.ts";
-import { modelCallsIn, sentCallsIn } from "../src/workflows/run-object.ts";
+import { modelSendsIn } from "../src/workflows/run-object.ts";
 import {
   sealedRunFrom,
   sealedRunModules,
@@ -254,8 +256,7 @@ const activated = async (
         engine.step,
         {
           leaseOf: engine.leaseOf,
-          sentCalls: sentCallsIn(state.storage.sql),
-          modelCalls: modelCallsIn(state.storage.sql),
+          modelSends: modelSendsIn(state.storage.sql),
         },
         { ...activation, run },
         () => modulesOfTest(run, source)
@@ -290,6 +291,11 @@ const reviewAsks =
 const decideReview = (from = "entered.recipients[0]"): string => `
 const decided = await step.decision("review", { key: "task", description: entered.prompt, from: ${from}, timeout: "365 days" });
 return { decided };`;
+
+const auditedModelCalls = async (): Promise<number> => {
+  const events = await allEvents();
+  return events.filter(({ action }) => action === "model.call").length;
+};
 
 /** How many times run `runId` asked the people of a decision, as audited. */
 const asksAudited = async (runId: string): Promise<number> => {
@@ -347,7 +353,7 @@ describe("a sealed build's run on the run host", () => {
     sealed = await sealedWorkflow();
   });
 
-  afterAll(endLiveResourceRuns);
+  afterEach(endLiveResourceRuns);
 
   it("makes the call whose holes the isolate filled, its sensitive value put in by the host, audited as sent", async () => {
     const runId = await waitingRun(sealed);
@@ -587,6 +593,127 @@ describe("a sealed build's run on the run host", () => {
     });
   });
 
+  const retryingGreeting = moduleOf(
+    `return await step.do("greet", { key: "task", description: "Its task", retries: { limit: 2 } }, async () => await env.ai.call("grasp.model", ${greeting}));`
+  );
+
+  it("leaves the send to the next attempt when the first loses its lease after preflight", async () => {
+    const provider = await answeringProvider(() => hello, {
+      models: [allowedModel],
+    });
+    const runId = await waitingRun(sealed);
+    await runInDurableObject(
+      runObjectOf(env, runId),
+      async (_object, state) => {
+        const memory = { modelSends: modelSendsIn(state.storage.sql) };
+        const { step, leaseOf } = newerEngine();
+        // The engine withdraws the lease while the host checks authority.
+        const prepare = serving.DB.prepare.bind(serving.DB);
+        let stale = false;
+        const read = vi
+          .spyOn(serving.DB, "prepare")
+          .mockImplementation((statement) => {
+            if (statement.includes("binding_approvals AS approval")) {
+              stale = true;
+            }
+            return prepare(statement);
+          });
+        try {
+          const first = await ranAs(runId, retryingGreeting, {
+            memory,
+            engine: {
+              step,
+              leaseOf: (key, attempt) =>
+                stale ? undefined : leaseOf(key, attempt),
+            },
+          });
+          expect(first).toStrictEqual(failedWith("execution.stale_attempt"));
+          expect(provider.requests).toHaveLength(0);
+          expect(memory.modelSends.count()).toBe(0);
+        } finally {
+          read.mockRestore();
+        }
+        const next = await ranAs(runId, retryingGreeting, {
+          memory,
+          maxModelCalls: 1,
+        });
+        expect(next).toStrictEqual({
+          ended: { line: "Hello Ada" },
+          tampered: [],
+        });
+        expect(provider.requests).toHaveLength(1);
+        expect(memory.modelSends.count()).toBe(1);
+      }
+    );
+  });
+
+  it("keeps a timed-out send across a busy wait that restarts attempt numbering", async () => {
+    const provider = await answeringProvider(() => hello, {
+      models: [allowedModel],
+    });
+    let admissions = 0;
+    let timedOut = false;
+    const ran = await ranAs(await waitingRun(sealed), retryingGreeting, {
+      engine: retryingEngine(new Map(), new Map(), () => {
+        if (timedOut || provider.requests.length === 0) {
+          return false;
+        }
+        timedOut = true;
+        return true;
+      }),
+      admitAttempt: () => async () => {
+        admissions += 1;
+        if (admissions === 2) {
+          throw workflowErrors.create("workflow.queued");
+        }
+        return await admittedFreely();
+      },
+    });
+    expect({ ran, admissions, sent: provider.requests.length }).toStrictEqual({
+      ran: failedWith("function.deadline_exceeded"),
+      admissions: 3,
+      sent: 1,
+    });
+  });
+
+  it("spends its only request after a failed binding read", async () => {
+    const provider = await answeringProvider(() => hello, {
+      models: [allowedModel],
+    });
+    const run = await waitingRun(sealed);
+    const prepare = serving.DB.prepare.bind(serving.DB);
+    let interrupted = false;
+    const read = vi
+      .spyOn(serving.DB, "prepare")
+      .mockImplementation((statement) => {
+        if (
+          !interrupted &&
+          statement.includes("binding_approvals AS approval")
+        ) {
+          interrupted = true;
+          throw new Error("Binding read interrupted");
+        }
+        return prepare(statement);
+      });
+    try {
+      const ran = await ranAs(run, retryingGreeting, {
+        engine: retryingEngine(),
+        maxModelCalls: 1,
+      });
+      expect({
+        ran,
+        interrupted,
+        sent: provider.requests.length,
+      }).toStrictEqual({
+        ran: { ended: { line: "Hello Ada" }, tampered: [] },
+        interrupted: true,
+        sent: 1,
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("makes a model call once: a later attempt of its step fails as the one that sent it, unless it provably billed nothing", async () => {
     const replies: ProviderReply[] = [hello];
     const provider = await answeringProvider(() => replies.shift(), {
@@ -602,13 +729,10 @@ describe("a sealed build's run on the run host", () => {
     // go out again; the next attempt fails as left open, for good.
     replies.push(hello, hello);
     const tries: Tries = new Map();
-    const retried = await ranAs(
-      await waitingRun(sealed),
-      moduleOf(
-        `return await step.do("greet", { key: "task", description: "Its task", retries: { limit: 2 } }, async () => await env.ai.call("grasp.model", ${greeting}));`
-      ),
-      { engine: retryingEngine(tries, new Map(), (attempt) => attempt === 1) }
-    );
+    const retried = await ranAs(await waitingRun(sealed), retryingGreeting, {
+      engine: retryingEngine(tries, new Map(), (attempt) => attempt === 1),
+      maxModelCalls: 1,
+    });
     const afterRetried = provider.requests.length;
     // Refused for the key, billing nothing: the step waits for a working
     // one, then asks again.
@@ -617,7 +741,7 @@ describe("a sealed build's run on the run host", () => {
     const unbilled = await ranAs(
       await waitingRun(sealed),
       moduleOf(greet(greeting)),
-      { engine: retryingEngine() }
+      { engine: retryingEngine(), maxModelCalls: 1 }
     );
     expect({
       answered,
@@ -644,30 +768,25 @@ describe("a sealed build's run on the run host", () => {
       models: [allowedModel],
     });
     let admissions = 0;
-    const ran = await ranAs(
-      await waitingRun(sealed),
-      moduleOf(
-        `return await step.do("greet", { key: "task", description: "Its task", retries: { limit: 2 } }, async () => await env.ai.call("grasp.model", ${greeting}));`
-      ),
-      {
-        engine: retryingEngine(),
-        admitAttempt: () => async () => {
-          admissions += 1;
-          // Cut off as it was admitted, as an activation evicted then.
-          if (admissions === 1) {
-            throw cpuLimitKill();
-          }
-          return await admittedFreely();
-        },
-      }
-    );
+    const ran = await ranAs(await waitingRun(sealed), retryingGreeting, {
+      engine: retryingEngine(),
+      admitAttempt: () => async () => {
+        admissions += 1;
+        // Cut off as it was admitted, as an activation evicted then.
+        if (admissions === 1) {
+          throw cpuLimitKill();
+        }
+        return await admittedFreely();
+      },
+    });
     expect({ ran, sent: provider.requests.length }).toStrictEqual({
       ran: { ended: { line: "Hello Ada" }, tampered: [] },
       sent: 1,
     });
   });
 
-  it("stops at the run's model-call ceiling", async () => {
+  it("stops at the run's model-call ceiling before the gateway audits another call", async () => {
+    const before = await auditedModelCalls();
     await answeringProvider(() => hello, { models: [allowedModel] });
     const ran = await ranAs(
       await waitingRun(sealed),
@@ -678,6 +797,7 @@ ${greet(greeting, "again")}
       { maxModelCalls: 1 }
     );
     expect(ran).toStrictEqual(failedWith("workflow.model_call_limit"));
+    await expect(auditedModelCalls()).resolves.toBe(before + 1);
   });
 
   it("refuses an answer that echoes the sensitive value, which never reaches the isolate", async () => {
@@ -957,6 +1077,25 @@ describe("a sealed run's activations", () => {
 
   afterEach(endLiveResourceRuns);
 
+  it("stops an old run without retrying or letting its code swallow the refusal", async () => {
+    const runId = await waitingRun(sealed);
+    await runInDurableObject(runObjectOf(env, runId), (_object, state) => {
+      state.storage.sql.exec(
+        "CREATE TABLE grasp_action_model_calls (key TEXT PRIMARY KEY)"
+      );
+    });
+    const tries: Tries = new Map();
+    const ended = await activated(
+      runId,
+      moduleOf(
+        `try { ${greet(greeting)} } catch {} return { status: "done" };`
+      ),
+      retryingEngine(tries)
+    );
+    expect(ended).toStrictEqual({ failed: "workflow.run_format_unsupported" });
+    expect(tries.get("key:greet:task")).toBe(1);
+  });
+
   it("sends a call tried once only once, though the activation that sent it was evicted before its step was journaled", async () => {
     const provider = await answeringProvider(() => hello, {
       models: [allowedModel],
@@ -979,6 +1118,26 @@ describe("a sealed run's activations", () => {
       source,
       activationEngine(journal, { attempt: 2 })
     );
+    let admissions = 0;
+    const afterBusy = await runInDurableObject(
+      runObjectOf(env, runId),
+      async (_object, state) =>
+        await ranAs(runId, source, {
+          engine: retryingEngine(),
+          memory: { modelSends: modelSendsIn(state.storage.sql) },
+          admitAttempt: () => async () => {
+            admissions += 1;
+            if (admissions === 1) {
+              throw workflowErrors.create("workflow.queued");
+            }
+            return await admittedFreely();
+          },
+        })
+    );
+    expect({ afterBusy, admissions }).toStrictEqual({
+      afterBusy: failedWith("function.deadline_exceeded"),
+      admissions: 2,
+    });
     expect({
       evicted,
       sentBefore,

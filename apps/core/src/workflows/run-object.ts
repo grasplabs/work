@@ -1,4 +1,5 @@
 import { errorFields, log } from "@grasp-os/shared/log";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type {
   DefinitionIdentity,
   WorkflowDefinition,
@@ -17,7 +18,7 @@ import { sharesReleased } from "./quotas.ts";
 import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
 import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
 import type { StepError } from "./sealed-isolate.ts";
-import type { RunModelCalls, SentCalls } from "./sealed-run.ts";
+import type { RunModelSends } from "./sealed-run.ts";
 
 /** Whether the run's own table is there: a run removed keeps nothing. */
 const runIsThere = (sql: SqlStorage): boolean =>
@@ -94,135 +95,88 @@ const keptFailureOf = (failure: string): StepError | undefined => {
 };
 
 /**
- * Where a sealed build's run keeps the attempts of its steps that sent a
- * call tried once, and what each failed with (sealed-run.ts, `SentCalls`):
- * a table of its object's SQLite beside the engine's journal, dropped with
- * it by the engine's removal of the run. Only the host writes it, never the run's
- * code. Marked before the call goes out: the object's output gate holds
- * the call until the write is durable, so an activation that dies after
- * the call left, and every one after it, finds the mark.
+ * One row per logical model request. The object's output gate commits it
+ * before the request leaves. The same row counts against the run's limit
+ * and stops a resend, even when a busy wait changes the engine step key.
  */
-const sentCallsTable = "grasp_sent_calls";
+const modelSendsTable = "grasp_model_sends";
 
-/** One row of `sentCallsTable`, if the table and the row are there. */
-const sentCallRow = (
-  sql: SqlStorage,
-  key: string,
-  attempt: number
-): { sent: number; failure: string | null } | undefined => {
-  const there =
+export const modelSendsIn = (sql: SqlStorage): RunModelSends => {
+  // The format is fixed for the activation. Check it on first use only.
+  let oldFormat: boolean | undefined;
+  const present = (table = modelSendsTable) =>
     sql
       .exec(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-        sentCallsTable
+        table
       )
       .toArray().length > 0;
-  if (!there) {
-    return undefined;
-  }
-  const [row] = sql
-    .exec<{ sent: number; failure: string | null }>(
-      `SELECT sent, failure FROM ${sentCallsTable} WHERE key = ? AND attempt = ?`,
-      key,
-      attempt
-    )
-    .toArray();
-  return row;
+  return {
+    count: () =>
+      present()
+        ? sql
+            .exec<{ made: number }>(
+              `SELECT count(*) AS made FROM ${modelSendsTable}`
+            )
+            .one().made
+        : 0,
+    sent: (key) => {
+      // Runs with the old attempt counter cannot prove which steps sent.
+      // Remove this guard in the Workerflow journal v16 release. Both v14
+      // and v15 runs can predate the change to per-step send records.
+      oldFormat ??= present("grasp_action_model_calls");
+      if (oldFormat) {
+        throw workflowResourceErrors.create("workflow.run_format_unsupported");
+      }
+      const [row] = present()
+        ? sql
+            .exec<{ failure: string | null }>(
+              `SELECT failure FROM ${modelSendsTable} WHERE key = ?`,
+              key
+            )
+            .toArray()
+        : [];
+      return (
+        row && {
+          failure:
+            row.failure === null ? undefined : keptFailureOf(row.failure),
+        }
+      );
+    },
+    keep: (key, lease) => {
+      if (!runIsThere(sql)) {
+        return;
+      }
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS ${modelSendsTable} (key TEXT PRIMARY KEY, lease TEXT NOT NULL, failure TEXT)`
+      );
+      sql.exec(
+        `INSERT INTO ${modelSendsTable} (key, lease) VALUES (?, ?)`,
+        key,
+        lease
+      );
+    },
+    keepFailure: (key, lease, error) => {
+      if (present()) {
+        sql.exec(
+          `UPDATE ${modelSendsTable} SET failure = ? WHERE key = ? AND lease = ?`,
+          JSON.stringify(error),
+          key,
+          lease
+        );
+      }
+    },
+    release: (key, lease) => {
+      if (present()) {
+        sql.exec(
+          `DELETE FROM ${modelSendsTable} WHERE key = ? AND lease = ?`,
+          key,
+          lease
+        );
+      }
+    },
+  };
 };
-
-/** Writes an attempt's row of `sentCallsTable`, while the run is there. */
-const writeSentCall = (
-  sql: SqlStorage,
-  key: string,
-  attempt: number,
-  values: { sent: 0 | 1 } | { failure: string }
-): void => {
-  if (!runIsThere(sql)) {
-    return;
-  }
-  sql.exec(
-    `CREATE TABLE IF NOT EXISTS ${sentCallsTable} (key TEXT NOT NULL, attempt INTEGER NOT NULL, sent INTEGER NOT NULL DEFAULT 0, failure TEXT, PRIMARY KEY (key, attempt))`
-  );
-  if ("sent" in values) {
-    sql.exec(
-      `INSERT INTO ${sentCallsTable} (key, attempt, sent) VALUES (?, ?, ?) ON CONFLICT (key, attempt) DO UPDATE SET sent = excluded.sent`,
-      key,
-      attempt,
-      values.sent
-    );
-    return;
-  }
-  sql.exec(
-    `INSERT INTO ${sentCallsTable} (key, attempt, failure) VALUES (?, ?, ?) ON CONFLICT (key, attempt) DO UPDATE SET failure = excluded.failure`,
-    key,
-    attempt,
-    values.failure
-  );
-};
-
-/** A sealed run's sent calls, kept with it (`sentCallsTable`). */
-export const sentCallsIn = (sql: SqlStorage): SentCalls => ({
-  markSent: (key, attempt) => {
-    writeSentCall(sql, key, attempt, { sent: 1 });
-  },
-  unmarkSent: (key, attempt) => {
-    writeSentCall(sql, key, attempt, { sent: 0 });
-  },
-  sent: (key, attempt) => sentCallRow(sql, key, attempt)?.sent === 1,
-  keepFailure: (key, attempt, error) => {
-    writeSentCall(sql, key, attempt, { failure: JSON.stringify(error) });
-  },
-  failureOf: (key, attempt) => {
-    const failure = sentCallRow(sql, key, attempt)?.failure ?? null;
-    return failure === null ? undefined : keptFailureOf(failure);
-  },
-});
-
-/**
- * Where a run keeps the model calls it made (sealed-run.ts, `RunModelCalls`; GRA-700): a table of its object's
- * SQLite beside the engine's journal, dropped with it by the engine's
- * removal of the run. Only the host writes it, never the run's code. Written before the
- * call goes out: the object's output gate holds the call until the write
- * is durable, so a call made always counts.
- */
-const modelCallsTable = "grasp_action_model_calls";
-
-/** Whether `modelCallsTable` is there: none before the run's first call. */
-const modelCallsThere = (sql: SqlStorage): boolean =>
-  sql
-    .exec(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-      modelCallsTable
-    )
-    .toArray().length > 0;
-
-/** The model calls the run made, kept with it (`modelCallsTable`). */
-export const modelCallsIn = (sql: SqlStorage): RunModelCalls => ({
-  count: () => {
-    if (!modelCallsThere(sql)) {
-      return 0;
-    }
-    const [row] = sql
-      .exec<{ made: number }>(`SELECT count(*) AS made FROM ${modelCallsTable}`)
-      .toArray();
-    return row?.made ?? 0;
-  },
-  keep: (key) => {
-    if (!runIsThere(sql)) {
-      return;
-    }
-    // A row each time, never merged: a call kept twice was made twice.
-    sql.exec(
-      `CREATE TABLE IF NOT EXISTS ${modelCallsTable} (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL)`
-    );
-    sql.exec(`INSERT INTO ${modelCallsTable} (key) VALUES (?)`, key);
-  },
-  release: (key) => {
-    if (modelCallsThere(sql)) {
-      sql.exec(`DELETE FROM ${modelCallsTable} WHERE key = ?`, key);
-    }
-  },
-});
 
 /**
  * Where a run's object keeps that the run was stopped (`markStopped`):
@@ -367,8 +321,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           event,
           step,
           {
-            modelCalls: modelCallsIn(this.ctx.storage.sql),
-            sentCalls: sentCallsIn(this.ctx.storage.sql),
+            modelSends: modelSendsIn(this.ctx.storage.sql),
             keepFailedTask: (task) => {
               keepFailedTaskIn(this.ctx.storage.sql, task);
             },

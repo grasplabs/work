@@ -101,10 +101,7 @@ const invalidData: ReadonlySet<string> = new Set([
   "workflow.output_invalid",
 ]);
 
-/**
- * The calls whose step runs its effect once (sealed-run.ts,
- * `triedOnceCalls`): a model request.
- */
+/** Calls guarded against another send (sealed-run.ts, `#requireModelSend`). */
 const onceCalls: ReadonlySet<string> = new Set(["grasp.model"]);
 
 /**

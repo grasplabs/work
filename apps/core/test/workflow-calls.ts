@@ -438,7 +438,11 @@ export const greetStep = (id = "greet", timeout?: string) => ({
 export const greetingWorkflow = async (
   by: Identity,
   admin: Identity,
-  { before = [], after = [] }: { before?: unknown[]; after?: unknown[] } = {}
+  {
+    before = [],
+    after = [],
+    model = allowedModel,
+  }: { before?: unknown[]; after?: unknown[]; model?: string } = {}
 ) => {
   const key = `summary-${unique()}`;
   await publishCatalogContract(env, admin, { key, kind: "model" });
@@ -453,7 +457,7 @@ export const greetingWorkflow = async (
     { type: "workflow", id: workflow.id },
     {
       alias: "ai",
-      target: { kind: "model", model: allowedModel },
+      target: { kind: "model", model },
       reviewed: { version: 1 },
     }
   );

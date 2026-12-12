@@ -28,7 +28,6 @@ import {
   sealedMainModule,
   sealedMainModules,
 } from "../src/workflows/sealed-isolate.ts";
-import type { StepError } from "../src/workflows/sealed-isolate.ts";
 import {
   sealedRun,
   sealedRunFrom,
@@ -37,12 +36,14 @@ import {
 import type {
   HostedSealedRun,
   SealedRunKind,
-  SealedRunMemory,
 } from "../src/workflows/sealed-run.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
-import { moduleOf as harnessModuleOf } from "./sealed-run-harness.ts";
+import {
+  memoryOfTest,
+  moduleOf as harnessModuleOf,
+} from "./sealed-run-harness.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -366,28 +367,6 @@ const inboxEngine = (
           .parse(await replayed(name, async () => await taking(name, options)));
       },
     },
-  };
-};
-
-/** Memory of a run's tried-once calls and model calls, this test's own. */
-const memoryOfTest = (): SealedRunMemory => {
-  const sent = new Set<string>();
-  const failures = new Map<string, StepError>();
-  return {
-    sentCalls: {
-      markSent: (key, attempt) => {
-        sent.add(`${attempt}:${key}`);
-      },
-      unmarkSent: (key, attempt) => {
-        sent.delete(`${attempt}:${key}`);
-      },
-      sent: (key, attempt) => sent.has(`${attempt}:${key}`),
-      keepFailure: (key, attempt, error) => {
-        failures.set(`${attempt}:${key}`, error);
-      },
-      failureOf: (key, attempt) => failures.get(`${attempt}:${key}`),
-    },
-    modelCalls: { count: () => 0, keep: () => {}, release: () => {} },
   };
 };
 

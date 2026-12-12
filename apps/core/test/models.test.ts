@@ -1639,7 +1639,7 @@ describe("model gateway for agents", () => {
   );
 
   it.each([
-    ["fails", { status: 503, errorType: "overloaded_error" }],
+    ["is overloaded", { status: 529, errorType: "overloaded_error" }],
     ["breaks off its answer", { ...answer("Half an answer"), cut: 4 }],
   ])(
     "ends a stream whose provider %s as its provider not answering",
@@ -1732,6 +1732,25 @@ describe("model gateway for agents", () => {
       requests: 2,
     });
   });
+
+  it.each([408, 409])(
+    "never falls back after HTTP %i even if the body claims a quota refusal",
+    async (status) => {
+      const { provider, providerEnv } = await withProvider(
+        [{ status, errorType: "insufficient_quota" }, answer("Never sent.")],
+        { models: [openai, mistral] }
+      );
+      const agent = await models(providerEnv).agent({
+        model: openai,
+        purpose: "chat.turn",
+        trigger: newPerson(),
+        work: work(),
+      });
+      const final = await agent.stream(agent.model, withTool("Hi.")).result();
+      expect(final.stopReason).toBe("error");
+      expect(provider.requests).toHaveLength(1);
+    }
+  );
 
   it("says which of the organization's models answers instead, when its first refuses before anything streams", async () => {
     const { providerEnv } = await withProvider(

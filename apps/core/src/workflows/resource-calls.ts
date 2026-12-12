@@ -88,8 +88,8 @@ import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
 //   key, its step's (`Effect.key`, the run and the task, so the same in
 //   every attempt and replay), which connect keys a side effect's stored
 //   result by.
-//   A model call's step isn't retried
-//   (sealed-run.ts, `triedOnceCalls`): a model request is not idempotent.
+//   A model request is not idempotent. The run keeps its send mark
+//   unless the provider provably refused it (sealed-run.ts, `#sent`).
 // - Arguments or answers that aren't the contract's. Arguments are checked
 //   against the binding's catalog contract before anything is sent, and
 //   what comes back against it before the run sees it, by the SDK's
@@ -815,14 +815,19 @@ const callModel = async (
         }
       },
       beforeSend: () => {
-        effect.requireHolds();
-        effect.sending?.();
+        try {
+          effect.requireHolds();
+          effect.sending?.();
+        } catch (error) {
+          refused.by = error;
+          throw error;
+        }
       },
       // One request per call, so the run's limit of model calls
       // (`maxModelCalls`, sealed-run.ts) bounds its requests: an answer
       // that doesn't fit the task's schema fails the call, never asks again,
       // and a request the provider refused for a moment isn't sent again
-      // either: the step is tried once (spec 13.7), so a refusal fails it.
+      // within this call. Only a provably unbilled wait permits a new send.
       askAgain: false,
       providerRetries: false,
       // No longer than its attempt may run, from now through its admission
@@ -878,7 +883,7 @@ const candidateAnswer = async (
   run: CallingRun,
   bindings: ReadonlyMap<string, CandidateBinding>,
   call: BuiltCall,
-  key: string
+  effect: Effect
 ): Promise<Json> => {
   // An App call goes through no binding: its answer is the start's under
   // the call's own key (app-calls.ts, `appCallKey`), checked against what
@@ -917,10 +922,12 @@ const candidateAnswer = async (
         return requireShape(shape.output, answer, "output");
       }
       asFileRead(shape, call.arguments);
-      return await candidateKept(shape, answer, key);
+      return await candidateKept(shape, answer, effect.key);
     }
     case "grasp.model": {
       requireModelRequest(call);
+      effect.requireHolds();
+      effect.sending?.();
       return requireShape(JSON.stringify(call.outputSchema), answer, "output");
     }
     case "grasp.brain": {
@@ -930,7 +937,12 @@ const candidateAnswer = async (
     }
     case "grasp.files": {
       return boundedAnswer(
-        await candidateFilesAnswer(call.operation, call.arguments, answer, key),
+        await candidateFilesAnswer(
+          call.operation,
+          call.arguments,
+          answer,
+          effect.key
+        ),
         "output"
       );
     }
@@ -1105,7 +1117,7 @@ export const makeCall = async (
   // binding, authority or receipt is looked at, so nothing of it can
   // reach connect, a model, an App, a store or the Brain.
   if (run.candidate !== undefined) {
-    return await candidateAnswer(env, run, run.candidate, call, effect.key);
+    return await candidateAnswer(env, run, run.candidate, call, effect);
   }
   // A run an App's test started never comes here: its host answers its
   // model calls from its test (fixture-calls.ts) and refuses the rest.

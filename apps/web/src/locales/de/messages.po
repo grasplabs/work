@@ -20149,10 +20149,6 @@ msgstr "Das sind die echten Daten der App. Was Sie hier ändern, ändert sich wi
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Dies ist die Zustimmung, wie Grasp sie heute formuliert. Das Prüfprotokoll bewahrt einen Hash des genauen Textes, der angezeigt wurde."
 
-#: src/frame/ai-key-banner.tsx
-msgid "This is usually an outage on their side; Grasp keeps retrying."
-msgstr "Meist ist das eine Störung bei ihnen; Grasp versucht es weiter."
-
 #: src/apps/app-workspace.tsx
 msgid "This is your new App."
 msgstr "Das ist Ihre neue App."
