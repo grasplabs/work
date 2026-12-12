@@ -201,10 +201,10 @@
   --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.962 0.006 165.08), oklch(0.173 0.028 169.36));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
-  --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
+  --damsko-sidebar-accent: light-dark(oklch(0.992 0.002 165.08), oklch(0.25 0.028 169.36));
   --damsko-sidebar-card: light-dark(oklch(0.992 0.002 165.08), oklch(0.198 0.028 169.36));
   --damsko-sidebar-menu: light-dark(oklch(0.992 0.002 165.08), oklch(0.26 0.028 169.36));
-  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.035), oklch(1 0 0 / 0.05));
+  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.06), oklch(1 0 0 / 0.035));
   --damsko-sidebar-border: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1));
   --damsko-sidebar-foreground: light-dark(oklch(0.269 0 0), oklch(0.96 0 0));
   --damsko-sidebar-secondary-foreground: light-dark(oklch(0.52 0 0), oklch(0.72 0 0));
@@ -490,10 +490,10 @@
   --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.942 0.018 172), oklch(0.215 0.058 178));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
-  --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
+  --damsko-sidebar-accent: light-dark(oklch(0.972 0.014 172), oklch(0.292 0.058 178));
   --damsko-sidebar-card: light-dark(oklch(0.972 0.014 172), oklch(0.24 0.058 178));
   --damsko-sidebar-menu: light-dark(oklch(0.972 0.014 172), oklch(0.302 0.058 178));
-  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.035), oklch(1 0 0 / 0.05));
+  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.06), oklch(1 0 0 / 0.035));
   --damsko-sidebar-border: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1));
   --damsko-sidebar-foreground: light-dark(oklch(0.269 0 0), oklch(0.96 0 0));
   --damsko-sidebar-secondary-foreground: light-dark(oklch(0.52 0 0), oklch(0.72 0 0));
@@ -779,10 +779,10 @@
   --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.952 0.011 85), oklch(0.205 0.006 75));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
-  --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
+  --damsko-sidebar-accent: light-dark(oklch(0.982 0.007 85), oklch(0.282 0.006 75));
   --damsko-sidebar-card: light-dark(oklch(0.982 0.007 85), oklch(0.23 0.006 75));
   --damsko-sidebar-menu: light-dark(oklch(0.982 0.007 85), oklch(0.292 0.006 75));
-  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.035), oklch(1 0 0 / 0.05));
+  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.06), oklch(1 0 0 / 0.035));
   --damsko-sidebar-border: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1));
   --damsko-sidebar-foreground: light-dark(oklch(0.269 0 0), oklch(0.96 0 0));
   --damsko-sidebar-secondary-foreground: light-dark(oklch(0.52 0 0), oklch(0.72 0 0));

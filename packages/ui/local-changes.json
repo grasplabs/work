@@ -1,8 +1,8 @@
 [
   {
     "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
-    "reason": "A calmer sidebar: a group's label runs on into a hairline to its end; the rows of a group that folds stand flush with the rest, not in from its label; the way to all of a group's rows takes the rows' weight, in their quieter ink; and no rule over the person at the foot, whose row keeps the standard single-line height and compact avatar when no detail line is given; and a row's one-line name too long for it (a chat's title) is softened continuously at both edges (shrinking smoothly to 0px as the text glides out of the fade zone instead of popping off), not ended in an ellipsis, and pans to its end at a reading pace while its row is pointed at, gliding back as the pointer leaves (still under reduced motion, where its tooltip shows it whole); and a pinned chat's pin stays while the row's ⋯ shows, stepping just before it.",
-    "since": "2026-12-09"
+    "reason": "A calmer sidebar: a group's label runs on into a hairline to its end; the rows of a group that folds stand flush with the rest, not in from its label; the way to all of a group's rows takes the rows' weight, in their quieter ink, and the full ink while pointed at, so it keeps its contrast on the hover fill; and no rule over the person at the foot, whose row keeps the standard single-line height and compact avatar when no detail line is given; a row with dots has the one hover fill its link draws, not a second layer under it, and its rename field takes the rows' regular weight; and a row's one-line name too long for it (a chat's title) is softened continuously at both edges (shrinking smoothly to 0px as the text glides out of the fade zone instead of popping off), not ended in an ellipsis, and pans to its end at a reading pace while its row is pointed at, gliding back as the pointer leaves (still under reduced motion, where its tooltip shows it whole); a pinned chat's pin stands just before where the row's ⋯ shows, at rest too, so nothing moves on hover; and a Working mark gives way to the ⋯ in the same frame.",
+    "since": "2026-12-12"
   },
   {
     "path": "src/components/alert.tsx",
@@ -51,13 +51,13 @@
   },
   {
     "path": "src/components/sidebar.stylex.ts",
-    "reason": "Markers for the borderless sub-level header so Back expands its label on hover/focus while the level title dims quietly.",
-    "since": "2026-12-09"
+    "reason": "sidebarRowVars.fade: the time a row's colours and its action take to change, which its menu item sets (0s while the pointer or focus comes onto it, sidebar-row-leave as they go), so the row and its action change in the same frame.",
+    "since": "2026-12-12"
   },
   {
     "path": "src/components/sidebar.tsx",
-    "reason": "A calmer sidebar: rows in the sidebar's full neutral ink while icon-only header controls stay quiet until hovered; the page you are on a borderless raised card with a soft shadow; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a hover-only row action reserves no end room at rest (unless an end mark is shown) and draws its three dots without a background box on hover; a pinned row keeps its pin's room at rest and room for the pin and ⋯ side by side while ⋯ shows; and a borderless sub-level header at standard row weight with a hover-expanding Back label and no divider rule underneath.",
-    "since": "2026-12-09"
+    "reason": "A calmer sidebar: rows in the regular weight and the sidebar's full neutral ink, the page you are on alone in the medium weight, on a borderless raised card with a soft shadow (sidebar-accent, which stays above a row under the pointer in both schemes), while icon-only header controls stay quiet until hovered; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a row's hover fill comes in the frame the pointer arrives and fades in sidebar-row-leave (70ms, 0s with reduced motion) as it leaves, its action (⋯) with it, on one time its menu item sets; a row with an action beside it (also one in a wrapper with it, as a context menu's area) keeps one hover fill while the pointer is anywhere on its item; a hover-only row action keeps its end room at rest, so nothing moves as the pointer comes, and draws its three dots without a background box; a pinned row keeps room for the pin and ⋯ side by side; and a borderless sub-level header at standard row weight whose Back is its chevron alone at a fixed size, with no divider rule underneath.",
+    "since": "2026-12-12"
   },
   {
     "path": "src/lib/i18n.tsx",
@@ -68,5 +68,20 @@
     "path": "src/lib/icons.ts",
     "reason": "Export CubeIcon, PinIcon, and PinOffIcon (Hugeicons) for Apps and pinned chats in the product sidebar.",
     "since": "2026-12-09"
+  },
+  {
+    "path": "src/lib/tokens.stylex.ts",
+    "reason": "duration.sidebarRowLeave, for the new sidebar-row-leave token (tokens.css).",
+    "since": "2026-12-12"
+  },
+  {
+    "path": "src/styles/themes.css",
+    "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on.",
+    "since": "2026-12-12"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "sidebar-row-leave (70ms): how long a sidebar row's hover fill and its action take to go, no duration token being near it; sidebar-hover as in themes.css; and sidebar-accent, unused till now, is the row of the page you are on, a raised card above the hover fill in both schemes.",
+    "since": "2026-12-12"
   }
 ]

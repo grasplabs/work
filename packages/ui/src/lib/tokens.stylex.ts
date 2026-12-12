@@ -471,6 +471,7 @@ export const duration = stylex.defineConsts({
   promptInputBeamSlow: "var(--damsko-prompt-input-beam-slow)",
   // Sidebar: sidebar.
   sidebarFold: "var(--damsko-sidebar-fold)",
+  sidebarRowLeave: "var(--damsko-sidebar-row-leave)",
   // Confirmation: confirmation.
   confirmationSettle: "var(--damsko-confirmation-settle)",
   // Stepper: stepper.

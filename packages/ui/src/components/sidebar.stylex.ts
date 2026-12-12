@@ -2,6 +2,8 @@
 // file, so they live here, beside sidebar.tsx.
 import * as stylex from "@stylexjs/stylex";
 
+import { duration } from "../lib/tokens.stylex";
+
 /**
  * The sidebar itself, marked so its parts follow its state (`data-state`, `data-collapsible`) from
  * its attributes alone: the head script (`sidebarStateScript`) sets them before React wakes.
@@ -18,8 +20,15 @@ export const sidebarMenuItemMarker = stylex.defineMarker();
  */
 export const sidebarWrapperMarker = stylex.defineMarker();
 
-/** A level header's row, marked so the title dims while Back is hovered or focused. */
-export const sidebarLevelSegmentMarker = stylex.defineMarker();
-
-/** A level header's Back button, marked so its label expands while hovered or focused. */
-export const sidebarLevelBackMarker = stylex.defineMarker();
+/**
+ * How long a row's hover fill, its ink and its action take to change, set on the menu item so the
+ * row and its action change in the same frame: at once while the pointer or focus comes onto the
+ * item, and `sidebar-row-leave` as they go (0s with reduced motion). A transition takes its time
+ * from the state it enters, so the fill never trails the pointer.
+ */
+export const sidebarRowVars = stylex.defineVars({
+  fade: {
+    default: duration.sidebarRowLeave,
+    "@media (prefers-reduced-motion: reduce)": "0s",
+  },
+});

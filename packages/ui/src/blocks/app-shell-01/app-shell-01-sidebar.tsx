@@ -89,6 +89,7 @@ import {
 import {
   sidebarMarker,
   sidebarMenuItemMarker,
+  sidebarRowVars,
 } from "../../components/sidebar.stylex";
 import {
   Tooltip,
@@ -175,13 +176,14 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The way to all of a group's rows: the rows' weight, in their quieter ink.
+  // The way to all of a group's rows: the rows' weight, in their quieter ink; the full ink while
+  // its row is pointed at, so it reads clearly on the hover fill.
   more: {
     color: {
       default: colors.sidebarSecondaryForeground,
-      [HOVER]: {
+      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
         default: colors.sidebarSecondaryForeground,
-        ":hover": colors.sidebarForeground,
+        [HOVER]: colors.sidebarForeground,
       },
     },
   },
@@ -239,29 +241,9 @@ const styles = stylex.create({
   // Renaming, the field over the row shows the words: the row's own stand hidden in their place,
   // and what stands at its end (its time, its Working mark) with them.
   renaming: { visibility: "hidden" },
-  // A row with its own menu keeps its hover while the pointer is anywhere on it, its dots too, and
-  // while their menu is open: a fill under the row's link, which is clear at rest, and the name in
-  // the ink. The row holds its own only when its action is the item's child; here the link and the
-  // dots stand in the right-click menu's area.
-  held: {
-    position: "absolute",
-    inset: 0,
-    borderRadius: radius.sidebarRowRadius,
-    cornerShape: radius.shape,
-    pointerEvents: "none",
-    backgroundColor: {
-      default: "transparent",
-      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
-        default: "transparent",
-        [HOVER]: colors.sidebarHover,
-      },
-      [stylex.when.ancestor(HELD_OPEN, sidebarMenuItemMarker)]:
-        colors.sidebarHover,
-    },
-    transitionProperty: "background-color",
-    transitionDuration: duration.hover,
-    transitionTimingFunction: duration.ease,
-  },
+  // A row with its own menu keeps its name in the ink while the pointer is anywhere on it, its
+  // dots too, and while their menu is open; the row's link draws its one hover fill (Damsko's
+  // SidebarMenuButton finds the dots beside it).
   heldInk: {
     color: {
       default: null,
@@ -321,37 +303,18 @@ const styles = stylex.create({
       [stylex.when.ancestor(HELD_OPEN, sidebarMenuItemMarker)]: 0,
       [COARSE]: 1,
     },
+    // In the same frame as the dots it gives way to, on the row's own time.
     transitionProperty: "opacity",
-    transitionDuration: {
-      default: duration.hover,
-      [media.reducedMotion]: "0s",
-    },
+    transitionDuration: sidebarRowVars.fade,
     transitionTimingFunction: duration.ease,
   },
-  // On a row with dots, the pin stands where they stand at rest, and steps just before them while
-  // the row is pointed at, holds focus or has its menu open; on a touch screen, where the dots
-  // always show, before them.
+  // On a row with dots, the pin stands just before where they show, at rest too, so nothing moves
+  // as the pointer comes; on a touch screen, where the dots always show, before them.
   pinnedSlot: {
     position: { default: "absolute", [COARSE]: "static" },
     insetBlock: 0,
-    insetInlineEnd: {
-      default: space["1"],
-      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
-        default: space["1"],
-        [HOVER]: `calc(${space["1"]} + ${size.sidebarIconButton})`,
-      },
-      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]:
-        `calc(${space["1"]} + ${size.sidebarIconButton})`,
-      [stylex.when.ancestor(HELD_OPEN, sidebarMenuItemMarker)]:
-        `calc(${space["1"]} + ${size.sidebarIconButton})`,
-    },
+    insetInlineEnd: `calc(${space["1"]} + ${size.sidebarIconButton})`,
     width: { default: size.sidebarIconButton, [COARSE]: "auto" },
-    transitionProperty: "inset-inline-end",
-    transitionDuration: {
-      default: duration.hover,
-      [media.reducedMotion]: "0s",
-    },
-    transitionTimingFunction: duration.ease,
   },
   // The rename field: the row's own box (its fill's start, end, height and corner) over the row's
   // link, which stays drawn under it, its words hidden; the row's type, so nothing jumps.
@@ -371,7 +334,7 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
     letterSpacing: size.sidebarTracking,
   },
   // A quiet row's field in the regular weight, an unread row's in the semibold, as their words.
@@ -1714,9 +1677,6 @@ const Row = ({ row }: { row: AppShellNavRow }) => {
   );
   const held = (
     <>
-      {hasActions && (row.rows?.length ?? 0) === 0 ? (
-        <span aria-hidden="true" {...stylex.props(styles.held)} />
-      ) : null}
       <RowTip
         draw={button}
         label={row.label}
