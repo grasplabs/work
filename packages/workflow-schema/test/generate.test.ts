@@ -17,7 +17,7 @@ import {
 
 // The generator, from its threat model: no text of a document becomes
 // code, whatever it holds (quotes, `*\/`, `${`, backticks, line
-// separators, `__proto__`); a step's ID is only ever the `const` of its
+// separators, `constructor`); a step's ID is only ever the `const` of its
 // result; every `ctx` call names its step and journals itself, with no
 // wrapper and no thunk; the module imports only the workflow SDK and its
 // helpers and loops only over a forEach's items; and the sealed table
@@ -145,10 +145,10 @@ const hostile = [
   '\\"); pwned(); //',
 ];
 
-/** Args of every hostile text, as a key and as a value, `__proto__` too. */
+/** Args of every hostile text, as a key and as a value, `constructor` too. */
 const hostileArgs = (): Record<string, string> =>
   Object.fromEntries([
-    ["__proto__", hostile[0] ?? ""],
+    ["constructor", hostile[0] ?? ""],
     ...hostile.map((text, index): [string, string] => [
       `${text}${index}`,
       text,
@@ -202,9 +202,7 @@ describe("generating a workflow", () => {
     expect(identifiers).not.toContain("pwned");
     expect(identifiers).not.toContain("globalThis");
     expect(source).not.toContain(hostile.join(" "));
-    // `__proto__` stays a key: a computed one, never the prototype.
-    expect(source).toContain('["__proto__"]: ');
-    expect(source).not.toMatch(/[{,] __proto__: /u);
+    expect(source).toContain("constructor: ");
   });
 
   it("declares a string's format and any JSON as `v` does", () => {
@@ -246,6 +244,7 @@ describe("generating a workflow", () => {
       "error",
       "output",
       "$$rows",
+      "itemsOf",
       "guardedRetries",
     ]);
     for (const name of boundNames(source)) {
@@ -510,7 +509,7 @@ describe("generating a workflow", () => {
       },
     });
     expect(source).toContain(
-      'state: (output) => ({ last: output.id, previous: state.last ?? "none", runs: (state.runs ?? 0) + 1, kept: ["kept", output.id], marked: true })'
+      'state: (output) => ({ kept: ["kept", output.id], last: output.id, marked: true, previous: state.last ?? "none", runs: (state.runs ?? 0) + 1 })'
     );
     expect(source).toContain("const { state } = ctx;");
   });

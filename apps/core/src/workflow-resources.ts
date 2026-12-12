@@ -104,7 +104,6 @@ import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
-  workflowDefinitionText,
   isOutdated,
   readContract,
   readWorkflowDefinition,
@@ -1712,8 +1711,6 @@ const latestVersionOf = async (env: Env, id: string): Promise<number> => {
 interface Publication {
   workflow: LiveWorkflow;
   checked: CheckedWorkflow;
-  definition: string;
-  definitionHash: string;
   bindings: PinnedBinding[];
   /** What it runs: the code generated from it, compiled (workflow-builds.ts). */
   compiled: CompiledBuild;
@@ -1731,8 +1728,9 @@ const buildVersion = async (
   by: Acting,
   publication: Publication
 ): Promise<WorkflowResourceVersion> => {
-  const { workflow, checked, definition, definitionHash, bindings, compiled } =
-    publication;
+  const { workflow, checked, bindings, compiled } = publication;
+  const definition = checked.text;
+  const definitionHash = await sha256Hex(definition);
   // Bounded when the definition was checked (`inspectDefinition`).
   const contractText = canonicalJson(contractOf(checked));
   const contractHash = await sha256Hex(contractText);
@@ -1885,16 +1883,11 @@ export const buildWorkflowVersion = async (
     { requireSteps: true }
   );
   await admit({ bindings, listens: contractOf(checked).listens });
-  // Stored as its canonical JSON: whitespace and key order make no other
-  // version, and the stored text is the hashed text.
-  const stored = await workflowDefinitionText(checked.document);
   const compiled = await compileWorkflow(env, checked, workflow.id);
   try {
     return await buildVersion(env, by, {
       workflow,
       checked,
-      definition: stored.text,
-      definitionHash: stored.hash,
       bindings,
       compiled,
     });
@@ -2015,12 +2008,11 @@ export const candidateBuildOf = async (
     { parsed }
   );
   const compiled = await compileWorkflow(env, checked, workflow.id);
-  const { hash } = await workflowDefinitionText(checked.document);
   return {
     checked,
     bindings,
     compiled,
-    definitionHash: hash,
+    definitionHash: await sha256Hex(checked.text),
     contract: contractOf(checked),
   };
 };

@@ -819,6 +819,23 @@ describe("checking a workflow", () => {
     });
   });
 
+  it("checks literal results against their schemas and leaves expressions for the run", () => {
+    const returns = { kind: "array", item: { kind: "string" } };
+    const resultOf = (result: unknown) =>
+      codesAt({ $schema: workflowSchemaUrl, steps: [], returns, result });
+    expect([
+      resultOf(null),
+      resultOf(["ok", 42]),
+      resultOf(["ok"]),
+      resultOf([{ $expr: ' "ok" ' }]),
+    ]).toStrictEqual([
+      { "/result": "workflow.result_type" },
+      { "/result": "workflow.result_type" },
+      "ok",
+      "ok",
+    ]);
+  });
+
   it("refuses own __proto__ keys on steps, expressions, value bounds, raise details and object descriptors", () => {
     const stepWithProto: unknown = JSON.parse(
       `{"$schema":"${workflowSchemaUrl}","steps":[{"id":"w","type":"wait","for":"1 minute","__proto__":1}]}`
@@ -859,10 +876,10 @@ describe("checking a workflow", () => {
       step: { "/steps/0/__proto__": "workflow.unknown_property" },
       expr: { "/steps/0/input/__proto__": "workflow.unknown_property" },
       details: {
-        "/steps/0/error/details/__proto__/$expr": "workflow.not_allowed",
+        "/steps/0/error/details/__proto__": "workflow.unknown_property",
       },
-      descriptor: { "/args/fields/__proto__": "schema.invalid" },
-      overMax: { "/steps/0/input": "workflow.out_of_bounds" },
+      descriptor: { "/args/fields/__proto__": "workflow.unknown_property" },
+      overMax: { "/steps/0/input/__proto__": "workflow.unknown_property" },
     });
   });
 

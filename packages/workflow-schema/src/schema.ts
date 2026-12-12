@@ -127,34 +127,6 @@ const entriesAtMost = (max: number) =>
     remedy: "Keep it to the number of entries the message gives.",
   });
 
-/**
- * A JSON object of `value`s, each by a key of `key`. Zod's record skips
- * an own `__proto__` key, and its value with it: here it is checked as
- * any other, its key by `key` and its value by `value`.
- */
-const keyed = <Key extends z.ZodType<string>, Item extends z.ZodType>(
-  key: Key,
-  value: Item
-) =>
-  z
-    .transform((input: unknown, context) => {
-      if (!isPlainObject(input) || !Object.hasOwn(input, "__proto__")) {
-        return input;
-      }
-      const checkedKey = key.safeParse("__proto__", { reportInput: true });
-      const checked = checkedKey.success
-        ? value.safeParse(Reflect.get(input, "__proto__"), {
-            reportInput: true,
-          })
-        : checkedKey;
-      const issues = checked.error?.issues ?? [];
-      for (const issue of issues) {
-        context.addIssue({ ...issue, path: ["__proto__", ...issue.path] });
-      }
-      return issues.length > 0 ? z.NEVER : input;
-    })
-    .pipe(z.record(key, value));
-
 /** The names no key an expression reads may take. */
 const prototypeNames: ReadonlySet<string> = new Set([
   "__proto__",
@@ -255,8 +227,7 @@ const value: z.ZodType<Value> = z.lazy(() =>
   z.union([
     scalar,
     z.array(value).max(sealedBuildLimits.templateItems),
-    // Check key count and `$expr` on the unstripped input before `keyed`
-    // (`z.record`) drops any own `__proto__` key.
+    // Check key count and `$expr` before reading the members.
     z
       .transform((input: unknown, context) => {
         if (!isPlainObject(input)) {
@@ -281,7 +252,7 @@ const value: z.ZodType<Value> = z.lazy(() =>
         }
         return failed ? z.NEVER : input;
       })
-      .pipe(keyed(text({ max: sealedBuildLimits.templateKeyLength }), value))
+      .pipe(z.record(text({ max: sealedBuildLimits.templateKeyLength }), value))
       .nonoptional(),
   ])
 );
@@ -296,8 +267,6 @@ const descriptor = compactDescriptorZod;
  * Plain JSON, as a raise's details are: never an object with `$expr`, which
  * would read as an expression where no expression is.
  */
-// Walk the unstripped input before `z.json()` (`z.record`) strips any own
-// `__proto__` key that could hide an `$expr` object beneath it.
 const details = z
   .transform((input: unknown, context) => {
     let failed = false;
@@ -334,7 +303,8 @@ const details = z
  * What a step keeps in its workflow's state: only a `call` or a `generate`
  * step has one (`stateStepTypes`); every other's is refused as such.
  */
-const stateWrites = keyed(stateKey, value)
+const stateWrites = z
+  .record(stateKey, value)
   .refine(
     (state) => Object.keys(state).length <= formatLimits.stateKeys,
     entriesAtMost(formatLimits.stateKeys)
@@ -801,13 +771,14 @@ const binding = z.strictObject({
  */
 const appBinding = z.strictObject({
   app: text({ min: 1, max: identifierMaxLength }),
-  functions: keyed(
-    functionId,
-    text({ max: functionPathMaxLength }).refine(
-      matching(functionPathPattern),
-      refusing(invalidFunction)
+  functions: z
+    .record(
+      functionId,
+      text({ max: functionPathMaxLength }).refine(
+        matching(functionPathPattern),
+        refusing(invalidFunction)
+      )
     )
-  )
     .refine((functions) => Object.keys(functions).length > 0, {
       message: "At least one function.",
       params: {
@@ -826,7 +797,8 @@ const appBinding = z.strictObject({
 
 /** Bindings of one kind, by alias. */
 const byAlias = <Item extends z.ZodType>(held: Item) =>
-  keyed(alias, held)
+  z
+    .record(alias, held)
     .refine(
       (bindings) => Object.keys(bindings).length <= formatLimits.bindings,
       entriesAtMost(formatLimits.bindings)
@@ -879,18 +851,19 @@ export const workflowSchema = z
     returns: descriptor.optional(),
     /** What it ends with, of `returns`' shape: only with `returns`. */
     result: value.optional(),
-    params: keyed(
-      z.string().refine(
-        matching(paramNamePattern),
-        refusing({
-          code: "workflow.invalid_name",
-          message: "Not a parameter's name.",
-          remedy:
-            "Start with a lower-case letter, then letters and digits only, e.g. `apiKey`.",
-        })
-      ),
-      param
-    )
+    params: z
+      .record(
+        z.string().refine(
+          matching(paramNamePattern),
+          refusing({
+            code: "workflow.invalid_name",
+            message: "Not a parameter's name.",
+            remedy:
+              "Start with a lower-case letter, then letters and digits only, e.g. `apiKey`.",
+          })
+        ),
+        param
+      )
       .refine(
         (params) => Object.keys(params).length <= formatLimits.params,
         entriesAtMost(formatLimits.params)
@@ -912,7 +885,8 @@ export const workflowSchema = z
      * What it keeps between its runs: each key's schema, as `args`'. A
      * step writes only these keys, each value of its key's schema.
      */
-    state: keyed(stateKey, descriptor)
+    state: z
+      .record(stateKey, descriptor)
       .refine(
         (state) => Object.keys(state).length <= formatLimits.stateKeys,
         entriesAtMost(formatLimits.stateKeys)
@@ -985,11 +959,8 @@ export type DecideStep = z.infer<typeof decideStep>;
  * in scope in its steps and in `while`. A step inside it is read only by
  * the steps after it in the same item.
  *
- * What bounds a loop is the run's step ceiling (`forEachDescription`):
- * every step of every item counts toward it, so a loop of many items, or
- * of items of many steps, can reach it well before its last item. A run
- * that does fails with `workflow.too_many_steps`, which says to split the
- * work over more runs (a run per page of items, say).
+ * Every item visited counts toward the run's loop limit, even if none
+ * of its steps run. Steps have their own ceiling (forEachDescription).
  */
 export type ForEachStep = z.infer<typeof forEachStep>;
 

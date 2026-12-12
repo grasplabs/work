@@ -77,6 +77,8 @@ export const platformLimits = {
   workflowBranches: 8,
   /** Items of one collection a run fans out over. */
   workflowCollectionItems: 1000,
+  /** Items visited across all loops, including iterations without a step. */
+  workflowLoopIterations: 10_000,
   /** Levels of a run lineage, its root the first. */
   workflowNestingLevels: 8,
   /** Runs started under a lineage's root, at any depth, in its whole life. */

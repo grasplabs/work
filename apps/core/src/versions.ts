@@ -7,7 +7,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { messageOf } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { canonicalJson, deepFreeze } from "@grasp-os/shared/json";
+import { deepFreeze } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
@@ -254,17 +254,6 @@ export const releaseDefinitionOf = async (
     throw new Error("A release names another definition than its version's");
   }
   return definition.definition;
-};
-
-/**
- * A workflow's definition as a version stores it: its canonical JSON, one
- * text for equal definitions, and that text's SHA-256, as an App's is.
- */
-export const workflowDefinitionText = async (
-  document: unknown
-): Promise<{ text: string; hash: string }> => {
-  const text = canonicalJson(z.json().parse(document));
-  return { text, hash: await sha256Hex(text) };
 };
 
 /** A workflow version's row. */

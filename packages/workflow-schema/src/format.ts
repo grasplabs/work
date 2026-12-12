@@ -319,7 +319,7 @@ export const formatLimits = {
  */
 export const forEachDescription = lazy(
   () =>
-    `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and that ceiling is what bounds a loop: a list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items, but a loop reaches the ceiling well before that when its items take more than one step each. A run that reaches it fails with workflow.too_many_steps: split the work over more runs, a run per page of items, say.`
+    `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items. Across all loops a run may visit ${platformLimits.workflowLoopIterations.toLocaleString("en")} items, including those tested by \`while\` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs.`
 );
 
 /**

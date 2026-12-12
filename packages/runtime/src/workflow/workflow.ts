@@ -102,7 +102,7 @@ export { WorkflowError } from "./workflow-error.ts";
 export { sensitiveParam } from "./workflow-params.ts";
 // What only the code generated from a workflow/1 document calls
 // (workflow-generated.ts), which the SDK re-exports for it.
-export { caughtError, itemsOf, own, parse } from "./workflow-generated.ts";
+export { caughtError, loopItems, own, parse } from "./workflow-generated.ts";
 export type { Json } from "@grasp-os/shared/json";
 export type {
   BrainFound,

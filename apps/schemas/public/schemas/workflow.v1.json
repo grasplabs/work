@@ -199,14 +199,14 @@
       "additionalProperties": false
     },
     "state": {
-      "description": "What the workflow keeps between its runs: `{ \"<key>\": <descriptor> }`, at most 64 keys, each a letter then letters, digits and `_`, each with a value's schema as `args` has one, such as `{ \"kind\": \"number\", \"integer\": true }`. A `call` or `generate` step's `state` writes these keys alone, and every expression reads them as `state.<key>`.",
       "type": "object",
       "propertyNames": {
         "type": "string"
       },
       "additionalProperties": {
         "$ref": "#/$defs/__schema0"
-      }
+      },
+      "description": "What the workflow keeps between its runs: `{ \"<key>\": <descriptor> }`, at most 64 keys, each a letter then letters, digits and `_`, each with a value's schema as `args` has one, such as `{ \"kind\": \"number\", \"integer\": true }`. A `call` or `generate` step's `state` writes these keys alone, and every expression reads them as `state.<key>`."
     },
     "steps": {
       "$ref": "#/$defs/__schema3"
@@ -674,14 +674,14 @@
                 "additionalProperties": false
               },
               "state": {
-                "description": "What the step keeps in its workflow's state once it succeeded: `{ \"<key>\": <value> }`, each key one the workflow declares under its top-level `state`, and each value of that key's schema. A value is JSON, any part of which may be an expression; there `output` is this step's result. A literal value is checked against its key's schema as the workflow is; every value is checked again as the step records it, and one of another shape fails the step, keeping nothing. Every expression of the workflow reads the state as it was when the run started, as `state.<key>`, which is undefined until a run kept it: write `state.<key> ?? <default>`. Every version of the workflow keeps the same state, so a value kept under an older schema that doesn't fit this version's reads as undefined too, as a key never written. A step its `if` skips keeps nothing, and a replay never writes twice. A test run reads the workflow's state but doesn't change it. A workflow's state holds at most 64 KB in all, which only a run can reach: a step that would pass it fails with workflow.state_too_large, and since its call already answered, the run ends with workflow.failed_after_effect, as it does when a value isn't of its key's schema. Only a `call` or a `generate` step keeps state.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
                 },
                 "additionalProperties": {
                   "$ref": "#/$defs/__schema2"
-                }
+                },
+                "description": "What the step keeps in its workflow's state once it succeeded: `{ \"<key>\": <value> }`, each key one the workflow declares under its top-level `state`, and each value of that key's schema. A value is JSON, any part of which may be an expression; there `output` is this step's result. A literal value is checked against its key's schema as the workflow is; every value is checked again as the step records it, and one of another shape fails the step, keeping nothing. Every expression of the workflow reads the state as it was when the run started, as `state.<key>`, which is undefined until a run kept it: write `state.<key> ?? <default>`. Every version of the workflow keeps the same state, so a value kept under an older schema that doesn't fit this version's reads as undefined too, as a key never written. A step its `if` skips keeps nothing, and a replay never writes twice. A test run reads the workflow's state but doesn't change it. A workflow's state holds at most 64 KB in all, which only a run can reach: a step that would pass it fails with workflow.state_too_large, and since its call already answered, the run ends with workflow.failed_after_effect, as it does when a value isn't of its key's schema. Only a `call` or a `generate` step keeps state."
               },
               "type": {
                 "type": "string",
@@ -746,14 +746,14 @@
                 "additionalProperties": false
               },
               "state": {
-                "description": "What the step keeps in its workflow's state once it succeeded: `{ \"<key>\": <value> }`, each key one the workflow declares under its top-level `state`, and each value of that key's schema. A value is JSON, any part of which may be an expression; there `output` is this step's result. A literal value is checked against its key's schema as the workflow is; every value is checked again as the step records it, and one of another shape fails the step, keeping nothing. Every expression of the workflow reads the state as it was when the run started, as `state.<key>`, which is undefined until a run kept it: write `state.<key> ?? <default>`. Every version of the workflow keeps the same state, so a value kept under an older schema that doesn't fit this version's reads as undefined too, as a key never written. A step its `if` skips keeps nothing, and a replay never writes twice. A test run reads the workflow's state but doesn't change it. A workflow's state holds at most 64 KB in all, which only a run can reach: a step that would pass it fails with workflow.state_too_large, and since its call already answered, the run ends with workflow.failed_after_effect, as it does when a value isn't of its key's schema. Only a `call` or a `generate` step keeps state.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
                 },
                 "additionalProperties": {
                   "$ref": "#/$defs/__schema2"
-                }
+                },
+                "description": "What the step keeps in its workflow's state once it succeeded: `{ \"<key>\": <value> }`, each key one the workflow declares under its top-level `state`, and each value of that key's schema. A value is JSON, any part of which may be an expression; there `output` is this step's result. A literal value is checked against its key's schema as the workflow is; every value is checked again as the step records it, and one of another shape fails the step, keeping nothing. Every expression of the workflow reads the state as it was when the run started, as `state.<key>`, which is undefined until a run kept it: write `state.<key> ?? <default>`. Every version of the workflow keeps the same state, so a value kept under an older schema that doesn't fit this version's reads as undefined too, as a key never written. A step its `if` skips keeps nothing, and a replay never writes twice. A test run reads the workflow's state but doesn't change it. A workflow's state holds at most 64 KB in all, which only a run can reach: a step that would pass it fails with workflow.state_too_large, and since its call already answered, the run ends with workflow.failed_after_effect, as it does when a value isn't of its key's schema. Only a `call` or a `generate` step keeps state."
               },
               "type": {
                 "type": "string",
@@ -951,7 +951,7 @@
               "do"
             ],
             "additionalProperties": false,
-            "description": "Runs `do` for each of `items`, one item at a time, in order, with `item` in scope in its steps and in `while`. A run takes at most 1,000 steps in all, every step of every item counted, and that ceiling is what bounds a loop: a list may hold 1,000 items, but a loop reaches the ceiling well before that when its items take more than one step each. A run that reaches it fails with workflow.too_many_steps: split the work over more runs, a run per page of items, say."
+            "description": "Runs `do` for each of `items`, one item at a time, in order, with `item` in scope in its steps and in `while`. A run takes at most 1,000 steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold 1,000 items. Across all loops a run may visit 10,000 items, including those tested by `while` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs."
           },
           {
             "type": "object",

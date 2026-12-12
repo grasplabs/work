@@ -12,6 +12,8 @@ import { memberOf } from "../src/auth/identity.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
 import { publish } from "../src/publish.ts";
+import { readWorkflowVersion } from "../src/versions.ts";
+import { compileWorkflow } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
   editWorkflowDraft,
@@ -189,6 +191,60 @@ describe("a workflow's draft", () => {
       problems: [],
     });
     expect(draft.changed).toStrictEqual([]);
+  });
+
+  it.each([
+    { returns: { kind: "string" }, result: 42, pointer: "/result" },
+    {
+      returns: { kind: "json" },
+      result: { "a/b~": [{ ["__proto__"]: null, x: 1 }] },
+      pointer: "/result/a~1b~0/0/__proto__",
+    },
+  ])(
+    "keeps an invalid result for repair at $pointer and refuses publication",
+    async ({ returns, result, pointer }) => {
+      const ada = await person("builder");
+      const { id } = await workflowOf(ada);
+      const source = canonicalText({
+        $schema: workflowSchemaUrl,
+        returns,
+        result,
+        steps: [idleStep],
+      });
+      const draft = await editWorkflowDraft(env, ada, id, {
+        revision: 0,
+        source,
+      });
+      expect(draft.source).toBe(source);
+      expect(draft.problems.map((problem) => problem.pointer)).toStrictEqual([
+        pointer,
+      ]);
+      await expect(outcome(publishAt(ada, id, draft.revision))).resolves.toBe(
+        "workflow.definition_invalid"
+      );
+    }
+  );
+
+  it("rebuilds the same program from a published JSON result with nested fields and nulls", async () => {
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
+    const document = {
+      $schema: workflowSchemaUrl,
+      returns: { kind: "json" },
+      result: { z: [{ y: null, a: 42 }], a: null },
+      steps: [idleStep],
+    };
+    const first = await publishDefinition(
+      env,
+      ada,
+      id,
+      JSON.stringify(document)
+    );
+    const stored = await readWorkflowVersion(env, id, first.version);
+    expect(stored.definition).toBe(canonicalText(document));
+    expect(stored.checked.document).toStrictEqual(document);
+    const rebuilt = await compileWorkflow(env, stored.checked, id);
+    expect(rebuilt.build).toStrictEqual(stored.build);
   });
 
   it("keeps a definition as its canonical JSON: the same one in another key order and layout is the same text, and no change over it", async () => {

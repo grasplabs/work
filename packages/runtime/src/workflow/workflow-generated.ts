@@ -67,7 +67,7 @@ export const caughtError: (thrown: unknown) => CaughtError = caughtErrorOf;
  * code with `workflow.collection_invalid`, never iterated (a string would
  * be, a character at a time): the loop's data, which a catch may take.
  */
-export const itemsOf = (items: unknown): readonly Read[] => {
+const itemsOf = (items: unknown): readonly Read[] => {
   if (!Array.isArray(items)) {
     throw new WorkflowError(
       "workflow.collection_invalid",
@@ -82,4 +82,26 @@ export const itemsOf = (items: unknown): readonly Read[] => {
   }
   const list: readonly Read[] = items;
   return list;
+};
+
+/**
+ * One counter per handler invocation. Replay visits the same prefix again
+ * with a fresh counter. Retrying a step never advances the iterator.
+ * Charge on demand, before even the item's while guard, so an early break
+ * leaves the rest of the list uncharged.
+ */
+export const loopItems = () => {
+  let visited = 0;
+  return function* iterate(items: unknown): Generator<Read> {
+    for (const item of itemsOf(items)) {
+      if (visited === platformLimits.workflowLoopIterations) {
+        throw new WorkflowError(
+          "workflow.loop_limit",
+          "Split the work into smaller runs."
+        );
+      }
+      visited += 1;
+      yield item;
+    }
+  };
 };

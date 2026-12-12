@@ -996,6 +996,10 @@ const raisedFailure = (
 const sdkFailures: ReadonlyMap<string, string> = new Map([
   [expressionFailed, expectedMessageOf(expressionFailed) ?? taskFailed],
   [
+    "workflow.loop_limit",
+    expectedMessageOf("workflow.loop_limit") ?? taskFailed,
+  ],
+  [
     "workflow.collection_invalid",
     expectedMessageOf("workflow.collection_invalid") ?? taskFailed,
   ],
