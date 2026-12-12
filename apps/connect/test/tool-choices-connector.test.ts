@@ -381,8 +381,32 @@ describe("a connector's tool an admin blocked", () => {
     );
     const allowAgain = await set(anna, connectionId, "list_issues", "write");
     const turnOff = await set(anna, connectionId, "list_issues", "never");
+    // A repeat, alone and alongside another block, must keep the owner's
+    // explicit Never. Otherwise Allow reads could pick it up after unblock.
+    const changeBlocks = async (
+      changes: { tool: string; blocked: boolean }[]
+    ) => {
+      await exports.default.blockConnectorTools({
+        person: admin(),
+        connector,
+        changes,
+      });
+    };
+    await changeBlocks([{ tool: "list_issues", blocked: true }]);
+    await changeBlocks([
+      { tool: "list_issues", blocked: true },
+      { tool: "save_issue", blocked: true },
+    ]);
+    await changeBlocks([{ tool: "list_issues", blocked: false }]);
+    await exports.default.allowReadTools({
+      person: anna,
+      connectionId,
+      except: [],
+    });
 
+    const afterAllow = await storedChoices(connectionId);
     expect({
+      afterAllow: afterAllow.list_issues,
       chosenFirst,
       choiceAfterBlock,
       call,
@@ -391,6 +415,7 @@ describe("a connector's tool an admin blocked", () => {
       sent: toolCalls() - before,
     }).toStrictEqual({
       chosenFirst: "ok",
+      afterAllow: "never",
       choiceAfterBlock: 0,
       call: "connect.tool_blocked",
       allowAgain: "connect.tool_blocked",

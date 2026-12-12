@@ -1377,7 +1377,8 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [ownLinear]);
     const save = Promise.withResolvers<null>();
     choiceAsks.saving = save.promise;
-    await pick("What Grasp may do: Issues", "Reads & asks");
+    await press(control("Allow List issues"));
+    await press(control("Allow Create issue"));
     await goTo?.("/connectors/");
     await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
     const back = card() === undefined ? "no card" : "card";
@@ -1391,7 +1392,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       back,
       issues: issues(),
       sets: choiceAsks.sets.length,
-    }).toStrictEqual({ back: "card", issues: "Reads & asks", sets: 1 });
+    }).toStrictEqual({ back: "card", issues: "Reads & asks", sets: 2 });
   });
 
   it("keeps a connection's Allow still while its own change is on its way, whatever another connection's change does", async () => {
@@ -1573,7 +1574,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a Read kept of a tool that now changes something as allowed, and says what to do", async () => {
+  it("shows a tool that now makes changes as off until its owner allows changes", async () => {
     choiceAsks.choices.set("create_issue", "read");
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
@@ -1581,12 +1582,17 @@ describe("the Connectors pages, back from a sign-in", () => {
       person({ role: "user" })
     );
 
+    const line = toolLines().find((each) => each.startsWith("Create issue"));
+    const before = issues();
+    await press(control("Allow Create issue"));
     expect({
-      line: toolLines().find((each) => each.startsWith("Create issue")),
-      issues: issues(),
+      line,
+      issues: before,
+      choices: choiceAsks.sets[0]?.choices,
     }).toStrictEqual({
-      line: "Create issueSet to Read, but it now changes something: choose Write or Never. (on)",
-      issues: "Reads & asks · 1 off",
+      choices: [{ tool: "create_issue", choice: "write" }],
+      line: "Create issueThis tool now makes changes. Turn it on to allow changes after confirmation. (off)",
+      issues: "Off",
     });
   });
 

@@ -437,7 +437,8 @@ export const useConnectionTools = ({
     .toSorted(
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
-  const blocks = useHeldBlocks(blockable, integration.id);
+  const held = useHeldBlocks(blockable, integration.key);
+  const blocks = isAdmin(identity.role) ? held : undefined;
   const saving = useSavedBlocks(blocks);
   const current = shownOf(picked, choosable, blocks !== undefined);
   const connection = choosable.find(({ id }) => id === current);

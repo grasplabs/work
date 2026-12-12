@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { messages as german } from "../locales/de/messages.po";
 import { messages as dutch } from "../locales/nl/messages.po";
+import { promptsOf } from "./connector-prompts.ts";
 import { descriptionOf, matchedDescriptionOf } from "./descriptions.ts";
 
 // What an app in the catalog is for: Grasp's own connectors in the page's
@@ -34,6 +35,9 @@ describe(descriptionOf, () => {
   const entries = [microsoft, notion, toolkit, notionToolkit, madeFromUrl];
 
   it("words Grasp's own connectors in the page's language, and any other as the catalog describes it, whatever its slug", () => {
+    expect(promptsOf({ id: "constructor", group: "Other" })).toStrictEqual(
+      promptsOf({ id: madeFromUrl.id, group: "Other" })
+    );
     const english = entries.map(descriptionOf);
     i18n.loadAndActivate({ locale: "nl", messages: dutch });
     const inDutch = entries.map(descriptionOf);

@@ -231,7 +231,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     read: t({ message: "Read", context: "what a tool may do" }),
     write: t({ message: "Write", context: "what a tool may do" }),
     mixed: t({ message: "Mixed", context: "what a tool may do" }),
-    staleNote: t`Set to Read, but it now changes something: choose Write or Never.`,
+    staleNote: t`This tool now makes changes. Turn it on to allow changes after confirmation.`,
     blockedWord: t`Blocked for your company`,
     unavailableWord: t`Not available yet`,
     allowTool: (name) => t`Allow ${name}`,

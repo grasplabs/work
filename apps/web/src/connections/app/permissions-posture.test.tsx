@@ -475,7 +475,7 @@ describe("what Grasp may do with a connection, posture first", () => {
       mail: "MailReads on its own, asks before changesReads & asks",
       lock: "Send email",
       stale:
-        "Create eventSet to Read, but it now changes something: choose Write or Never.",
+        "Create eventThis tool now makes changes. Turn it on to allow changes after confirmation.",
     });
   });
 

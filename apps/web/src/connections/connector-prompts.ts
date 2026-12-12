@@ -151,4 +151,7 @@ const ofKind: Readonly<Record<CatalogGroup, Prompts>> = {
  */
 export const promptsOf = (
   integration: Pick<Integration, "id" | "group">
-): Prompts => own[integration.id] ?? ofKind[integration.group];
+): Prompts =>
+  Object.hasOwn(own, integration.id)
+    ? (own[integration.id] ?? ofKind[integration.group])
+    : ofKind[integration.group];

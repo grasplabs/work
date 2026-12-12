@@ -34,6 +34,7 @@ import {
   choiceUnder,
   groupKeyOf,
   groupTools,
+  isAllowed,
   matches,
   shortToolLabel,
 } from "./tools.ts";
@@ -120,11 +121,11 @@ export const surfaceOf = (connected: boolean, onBlock: unknown): Surface => {
   return connected ? "choose" : "preview";
 };
 
-/** Whether Grasp may use a tool as it stands: not blocked, or not Never. */
+/** Whether Grasp may use a tool as it stands: unblocked in policy, or allowed by its current kind and choice. */
 const isOn = (surface: Surface, tool: AppTool) =>
   surface === "block"
     ? tool.unavailable !== "blocked"
-    : surface === "choose" && tool.choice !== "never";
+    : surface === "choose" && isAllowed(tool);
 
 /**
  * Whether a tool can be turned on and off here: every tool in the block list; in a connection's
@@ -268,7 +269,7 @@ export const usePermissions = ({
     ReadonlyMap<string, { change: Change; press: number }>
   >(new Map());
   const presses = useRef(0);
-  // The changes on their way, one after another.
+  // The admin's block changes, one after another.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const may = editable && surface !== "preview";
   const host = new Map(tools.map((tool) => [tool.id, tool]));
@@ -310,6 +311,12 @@ export const usePermissions = ({
         return next;
       });
     };
+    // A connection's own queue outlives this panel. Join it immediately so
+    // a read on returning to the page waits for every choice already made.
+    if (surface === "choose") {
+      void settled(make, ended);
+      return;
+    }
     const before = queue.current;
     queue.current = (async () => {
       await before;

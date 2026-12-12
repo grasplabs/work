@@ -18,7 +18,7 @@ import {
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useOpenedAt } from "../current-page.ts";
@@ -28,6 +28,7 @@ import { useChatList, useMoreChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { useChatOpenBeside } from "./global-chat.tsx";
+import { usePinnedChatIds } from "./pinned-chats.ts";
 
 // The person's recent chats in the sidebar, as the reference's (#2503's
 // chat/sidebar-chats.tsx): the most recently used first, a few of them,
@@ -40,102 +41,6 @@ import { useChatOpenBeside } from "./global-chat.tsx";
 
 /** How many recent chats the sidebar lists before showing "Show all". */
 const recentCount = 5;
-
-const PINNED_STORAGE_KEY = "grasp:pinned-chats";
-const pinnedListeners = new Set<() => void>();
-let cachedPinnedRaw: string | null | undefined;
-let cachedPinnedIds: readonly string[] = [];
-
-const readPinnedIds = (): readonly string[] => {
-  if (typeof window === "undefined") {
-    return cachedPinnedIds;
-  }
-  try {
-    const raw = window.localStorage.getItem(PINNED_STORAGE_KEY);
-    if (raw === cachedPinnedRaw) {
-      return cachedPinnedIds;
-    }
-    cachedPinnedRaw = raw;
-    if (raw === null) {
-      cachedPinnedIds = [];
-      return cachedPinnedIds;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    cachedPinnedIds = Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
-    return cachedPinnedIds;
-  } catch {
-    return cachedPinnedIds;
-  }
-};
-
-const writePinnedIds = (next: readonly string[]): void => {
-  const unique = [...new Set(next)];
-  const raw = JSON.stringify(unique);
-  cachedPinnedRaw = raw;
-  cachedPinnedIds = unique;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(PINNED_STORAGE_KEY, raw);
-    } catch {
-      // Ignore private-mode or quota failures.
-    }
-  }
-  for (const listener of pinnedListeners) {
-    listener();
-  }
-};
-
-const subscribePinned = (listener: () => void): (() => void) => {
-  pinnedListeners.add(listener);
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key === PINNED_STORAGE_KEY) {
-      listener();
-    }
-  };
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", onStorage);
-  }
-  return () => {
-    pinnedListeners.delete(listener);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("storage", onStorage);
-    }
-  };
-};
-
-const EMPTY_PINNED: readonly string[] = [];
-
-const usePinnedChatIds = (): {
-  pinnedIds: readonly string[];
-  togglePin: (id: string) => boolean;
-  unpin: (id: string) => void;
-} => {
-  const pinnedIds = useSyncExternalStore(
-    subscribePinned,
-    readPinnedIds,
-    () => EMPTY_PINNED
-  );
-  return {
-    pinnedIds,
-    togglePin: (id: string): boolean => {
-      const current = readPinnedIds();
-      if (current.includes(id)) {
-        writePinnedIds(current.filter((item) => item !== id));
-        return false;
-      }
-      writePinnedIds([id, ...current]);
-      return true;
-    },
-    unpin: (id: string): void => {
-      const current = readPinnedIds();
-      if (current.includes(id)) {
-        writePinnedIds(current.filter((item) => item !== id));
-      }
-    },
-  };
-};
 
 /**
  * Renaming and archiving a chat from its row, then reading the page again,
@@ -183,7 +88,9 @@ const useRowChanges = () => {
  * and renamed in place; Show all after them, the chats window; and the
  * question a delete asks first. No rows when the person has none.
  */
-export const useRecentChats = (): {
+export const useRecentChats = (
+  userId: string
+): {
   rows: AppShellNavRow[];
   more: AppShellNavMore | undefined;
   dialog: ReactNode;
@@ -210,7 +117,7 @@ export const useRecentChats = (): {
   const openChats = useChatsWindow();
   const changes = useRowChanges();
   const beside = useChatOpenBeside();
-  const { pinnedIds, togglePin, unpin } = usePinnedChatIds();
+  const { pinnedIds, togglePin } = usePinnedChatIds(userId, list.gone);
   const pinnedSet = new Set(pinnedIds);
   const [deleting, setDeleting] = useState<ChatSummary>();
   // Pinned chats always stay at the top, followed by recent unpinned chats.
@@ -220,7 +127,7 @@ export const useRecentChats = (): {
   const visibleCount = Math.max(recentCount, pinnedChats.length);
   // Show "Show all" only when there are more chats than the sidebar lists.
   const more: AppShellNavMore | undefined =
-    ordered.length > visibleCount || list.more
+    ordered.length > visibleCount || list.more || list.archived > 0
       ? {
           label: t`Show all`,
           onClick: () => {
@@ -281,7 +188,6 @@ export const useRecentChats = (): {
         } else if (value === "pin") {
           togglePinned();
         } else if (value === "archive") {
-          unpin(chat.id);
           void changes.archive(chat);
         } else if (value === "delete") {
           setDeleting(chat);

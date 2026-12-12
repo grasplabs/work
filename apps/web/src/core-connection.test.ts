@@ -524,6 +524,8 @@ describe("the tab's one connection to core", () => {
     keepChatLink("their-chat-link-secret");
     const draft = "grasp.chat.draft.one.chat-1";
     localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
+    const pins = "grasp.chat.pins:one";
+    localStorage.setItem(pins, JSON.stringify(["chat-1"]));
     const kept = pendingChatLink();
 
     await signOut(core);
@@ -533,10 +535,12 @@ describe("the tab's one connection to core", () => {
       kept,
       after: pendingChatLink(),
       draft: localStorage.getItem(draft),
+      pins: localStorage.getItem(pins),
     }).toStrictEqual({
       kept: "their-chat-link-secret",
       after: undefined,
       draft: null,
+      pins: null,
     });
     expect(frame.told).toStrictEqual(["signed-out"]);
     expect(ended).toStrictEqual(["page reloads"]);

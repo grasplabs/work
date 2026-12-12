@@ -741,8 +741,8 @@ interface ToolBlocks {
   from: GuardedChange["from"];
   where?: SQL;
   connectionIds: SQL;
-  block: (names: string) => BatchItem<"sqlite">;
-  letThrough: (names: string) => BatchItem<"sqlite">;
+  block: (names: string, recorded: SQL) => BatchItem<"sqlite">;
+  letThrough: (names: string, recorded: SQL) => BatchItem<"sqlite">;
 }
 
 /**
@@ -793,9 +793,12 @@ const blockTools = async (
     changes.filter(({ blocked }) => !blocked).map(({ tool }) => tool)
   );
   const blockedNow = sql`SELECT ${name} FROM ${table} WHERE ${scope}`;
-  const newlyBlocked = sql`SELECT count(*) FROM json_each(${toBlock}) WHERE value NOT IN (${blockedNow})`;
+  // An owner can explicitly choose Never even while a block is in force.
+  // Repeating that block must keep the choice, including in a mixed batch.
+  const newNames = sql`SELECT value FROM json_each(${toBlock}) WHERE value NOT IN (${blockedNow})`;
+  const newlyBlocked = sql`SELECT count(*) FROM (${newNames})`;
   const letThrough = sql`SELECT count(*) FROM ${table} WHERE ${scope} AND ${name} IN (SELECT value FROM json_each(${toLetThrough}))`;
-  const choicesOfThem = sql`${connectionToolChoices.tool} IN (SELECT value FROM json_each(${toBlock})) AND ${connectionToolChoices.connectionId} IN (${connectionIds})`;
+  const choicesOfThem = sql`${connectionToolChoices.tool} IN (${newNames}) AND ${connectionToolChoices.connectionId} IN (${connectionIds})`;
   const changesSome = sql`((${newlyBlocked}) > 0 OR (${letThrough}) > 0)`;
   await recordEventIf(
     env,
@@ -810,10 +813,10 @@ const blockTools = async (
         choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfThem}`,
       },
     },
-    [
-      db.delete(connectionToolChoices).where(choicesOfThem),
-      unblock(toLetThrough),
-      block(toBlock),
+    (recorded) => [
+      db.delete(connectionToolChoices).where(and(recorded, choicesOfThem)),
+      unblock(toLetThrough, recorded),
+      block(toBlock, recorded),
     ]
   );
 };
@@ -848,18 +851,18 @@ export const blockConnectorTools = async (
       from: connectors,
       where: sql`${connectors.id} = ${connector}`,
       connectionIds: sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'connector' AND ${connections.server} = ${connector}`,
-      block: (names) =>
+      block: (names, recorded) =>
         db
           .insert(connectorBlockedTools)
           .select(
-            sql`SELECT ${connector}, value, ${person.userId}, ${Date.now()} FROM json_each(${names}) WHERE true`
+            sql`SELECT ${connector}, value, ${person.userId}, ${Date.now()} FROM json_each(${names}) WHERE ${recorded}`
           )
           .onConflictDoNothing(),
-      letThrough: (names) =>
+      letThrough: (names, recorded) =>
         db
           .delete(connectorBlockedTools)
           .where(
-            sql`${connectorBlockedTools.connectorId} = ${connector} AND ${connectorBlockedTools.name} IN (SELECT value FROM json_each(${names}))`
+            sql`${recorded} AND ${connectorBlockedTools.connectorId} = ${connector} AND ${connectorBlockedTools.name} IN (SELECT value FROM json_each(${names}))`
           ),
     }
   );
@@ -898,18 +901,18 @@ export const blockSuiteTools = async (
       scope: sql`${suiteBlockedTools.provider} = ${provider}`,
       from: oneRow,
       connectionIds: sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.provider} = ${provider}`,
-      block: (names) =>
+      block: (names, recorded) =>
         db
           .insert(suiteBlockedTools)
           .select(
-            sql`SELECT ${provider}, value, ${person.userId}, ${Date.now()} FROM json_each(${names}) WHERE true`
+            sql`SELECT ${provider}, value, ${person.userId}, ${Date.now()} FROM json_each(${names}) WHERE ${recorded}`
           )
           .onConflictDoNothing(),
-      letThrough: (names) =>
+      letThrough: (names, recorded) =>
         db
           .delete(suiteBlockedTools)
           .where(
-            sql`${suiteBlockedTools.provider} = ${provider} AND ${suiteBlockedTools.name} IN (SELECT value FROM json_each(${names}))`
+            sql`${recorded} AND ${suiteBlockedTools.provider} = ${provider} AND ${suiteBlockedTools.name} IN (SELECT value FROM json_each(${names}))`
           ),
     }
   );

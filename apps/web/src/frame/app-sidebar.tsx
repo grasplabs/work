@@ -155,7 +155,7 @@ const useGroups = ({
   // The person's recent chats: a group of their own under the workspace,
   // named; the way to every chat after them, the chats window.
   const recent: AppShellNavGroup[] =
-    chats.rows.length === 0
+    chats.rows.length === 0 && chats.more === undefined
       ? []
       : [
           {
@@ -225,7 +225,7 @@ export const AppSidebar = ({
   const feed = useWaitingFeed(identity);
   const waiting = feed === undefined ? undefined : countOpenHomeItems(feed);
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
-  const chats = useRecentChats();
+  const chats = useRecentChats(identity.userId);
   const groups = useGroups({
     waiting,
     waitingItems,

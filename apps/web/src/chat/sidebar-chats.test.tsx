@@ -55,7 +55,7 @@ const chat: ChatSummary = {
 /** The sidebar with the recent chats, and the phone's sheet: whether it is open, and a way to open it. */
 const Frame = () => {
   const { openMobile, setOpenMobile } = useSidebar();
-  const chats = useRecentChats();
+  const chats = useRecentChats("user-1");
   return (
     <>
       <output>{openMobile ? "sheet open" : "sheet closed"}</output>
@@ -82,12 +82,12 @@ const Frame = () => {
  * first page, `chats`, as the sidebar subscribes, then whatever `push` sends.
  * Nothing else of the list is there to read: the sidebar only follows it.
  */
-const listOf = (chats: ChatSummary[]) => {
+const listOf = (chats: ChatSummary[], archived = 0) => {
   let page: ((update: ChatListUpdate) => void) | undefined;
   return {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       page = onUpdate;
-      onUpdate({ kind: "first", chats, archived: 0, searchComplete: true });
+      onUpdate({ kind: "first", chats, archived, searchComplete: true });
       return await Promise.resolve({
         release: async () => {
           await Promise.resolve();
@@ -136,8 +136,8 @@ const listOf = (chats: ChatSummary[]) => {
   };
 };
 
-const shown = async (chats: ChatSummary[] = [chat]) => {
-  const session = { chats: { watchList: listOf(chats).watchList } };
+const shown = async (chats: ChatSummary[] = [chat], archived = 0) => {
+  const session = { chats: { watchList: listOf(chats, archived).watchList } };
   const core = {
     withSession: async <T,>(
       read: (reached: typeof session) => Promise<T>
@@ -248,6 +248,13 @@ describe("the sidebar's recent chats on a phone", () => {
     expect(showAll).toBeUndefined();
   });
 
+  it("keeps the way to archived chats when the recent list fits", async () => {
+    await shown([chat], 1);
+    await vi.waitFor(() => {
+      expect(button("Show all")).toBeDefined();
+    });
+  });
+
   it("closes the sheet when Show all opens from it", async () => {
     // A phone's window, where the sidebar is a sheet.
     phoneWide(true);
@@ -301,7 +308,7 @@ const dots = () =>
 
 /** The sidebar with the recent chats alone, and the toasts. */
 const RenameFrame = () => {
-  const chats = useRecentChats();
+  const chats = useRecentChats("user-1");
   return (
     <>
       <AppShellSidebar>
@@ -829,6 +836,45 @@ describe("renaming a recent chat from its row", () => {
       asked: ["/chats/chat-1", "/chats/chat-2"],
       dropped: ["/chats/chat-1"],
     });
+  });
+
+  it("orders only the signed-in person's chats by their pins and forgets a pin when core removes the chat", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    const other = "grasp.chat.pins:user-2";
+    localStorage.setItem(other, JSON.stringify(["chat-2"]));
+    try {
+      const { drop } = await shownWith({
+        chats: [
+          chat,
+          {
+            ...chat,
+            id: "chat-2",
+            title: "Budget",
+            lastAt: "2026-11-16T09:00:00.000Z",
+          },
+        ],
+      });
+      await vi.waitFor(() => {
+        expect(order()).toStrictEqual(["/chats/chat-1", "/chats/chat-2"]);
+      });
+      act(() => {
+        itemOf("chat-2")
+          .querySelector<HTMLButtonElement>('[aria-label="Pin chat"]')
+          ?.click();
+      });
+      expect(order()).toStrictEqual(["/chats/chat-2", "/chats/chat-1"]);
+      await drop("chat-2");
+      expect({
+        mine: localStorage.getItem(pinKey),
+        theirs: localStorage.getItem(other),
+      }).toStrictEqual({
+        mine: "[]",
+        theirs: JSON.stringify(["chat-2"]),
+      });
+    } finally {
+      localStorage.removeItem(pinKey);
+      localStorage.removeItem(other);
+    }
   });
 
   it("lists five still once most of the first page was archived or deleted: the next page read, once", async () => {

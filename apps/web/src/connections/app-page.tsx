@@ -358,7 +358,9 @@ export const IntegrationAppPage = ({
         primary={<TryNow integration={integration} />}
         app={shown}
         editable={
-          chosen === undefined ? changeable !== undefined : chosen.editable
+          chosen === undefined
+            ? changeable !== undefined && !busy
+            : chosen.editable
         }
         onToolsChange={
           chosen === undefined ? changeTools : chosen.onToolsChange
