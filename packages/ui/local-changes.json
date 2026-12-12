@@ -11,7 +11,7 @@
   },
   {
     "path": "src/components/command.tsx",
-    "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding.",
+    "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding. And a large CommandDialog (size=\"lg\"), a list read at length such as a product's window of chats, draws its rows at the interface's text size (a menu item's 14px in 36px rows) rather than text-xs, all at the regular weight, the current one said by aria-current alone, no row highlighted until an arrow, the pointer or typing picks one (autoHighlight only while there are words in the field); a wider gutter the search icon, an icon and the words without one share; group names with room above; the highlight's fill at once and fading as it leaves; the typed words marked in each row, with filter={false} too (UI SDK leaves those unmarked), at the medium weight; one line to a row; and the cut row and the foot's fade a Combobox has, its panel carrying listMarker.",
     "since": "2026-11-26"
   },
   {

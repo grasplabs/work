@@ -35,6 +35,7 @@ import {
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -278,13 +279,18 @@ const RenameChatDialog = ({
 };
 
 const styles = stylex.create({
-  // When a chat was last used, at its row's end, as #2503's: quiet, its
-  // figures each as wide, so the times stand in one column.
+  // When a chat was last used, at its row's end, as #2503's: quiet, at the
+  // rows' size and weight, its figures each as wide and set to the end of
+  // a column as wide as a time, so the times stand in one column and every
+  // title ends where the others do.
   time: {
+    minWidth: "4.5rem",
     color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
     fontVariantNumeric: "tabular-nums",
+    textAlign: "end",
   },
 });
 
@@ -388,9 +394,13 @@ const useListItems = ({
     ];
   }
   // A search lists chats alone: what it found, or the words that it found none.
+  // New chat stands apart, first: an action, not one of the chats.
   return [
     ...(offersNew && !searching
-      ? [{ value: "new", label: t`New chat`, icon: PlusIcon }]
+      ? [
+          { value: "new", label: t`New chat`, icon: PlusIcon },
+          ...(groups.length > 0 ? [{ type: "separator" as const }] : []),
+        ]
       : []),
     ...groups,
     ...after,
@@ -504,6 +514,21 @@ const useChatItems = ({
     left,
   });
   const groups = groupsOf(inList, searching, now, rowOf, i18n);
+  // Once core has answered a search, a screen reader hears how many chats
+  // it found: the list changes under the field, where focus stays.
+  const sayFound = useEffectEvent(() => {
+    const count = inList.length;
+    announce(
+      count === 0
+        ? t`No chat has that.`
+        : t`${plural(count, { one: "# chat found", other: "# chats found" })}`
+    );
+  });
+  useEffect(() => {
+    if (shown && answered !== undefined) {
+      sayFound();
+    }
+  }, [shown, answered]);
   const items = useListItems({
     groups,
     more: useMoreRow(listing, archived, searching ? undefined : listed),
@@ -631,9 +656,9 @@ const rowWaitFrames = 120;
 
 /**
  * Highlights chat `chatId`'s row once the window lists it, as the arrows
- * would: Damsko's CommandDialog takes no row to highlight (its Command
- * highlights the first), so the search field is given an arrow down a
- * frame at a time until it is that row. Then `done`.
+ * would: Damsko's CommandDialog takes no row to highlight (a large one
+ * opens on none), so the search field is given an arrow down a frame at
+ * a time until it is that row. Then `done`.
  */
 const useBackToRow = (
   chatId: string | undefined,
@@ -720,6 +745,8 @@ export const ChatWindow = ({
         onOpenChange={onOpenChange}
         open={open}
         shortcut={null}
+        // Large: a list read at length, in rows at the sidebar's text size.
+        size="lg"
         trigger={null}
       >
         <CommandInput aria-label={label} placeholder={label} />
