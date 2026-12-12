@@ -38,6 +38,9 @@ const freezeCollection = (
   target: Map<unknown, unknown> | Set<unknown>,
   methods: readonly string[]
 ): void => {
+  if (!Object.isExtensible(target)) {
+    return;
+  }
   for (const method of methods) {
     Object.defineProperty(target, method, {
       value: frozenCollection,
@@ -63,7 +66,13 @@ export const deepFreeze = <Value>(
         deepFreeze(key, seen);
         deepFreeze(entry, seen);
       }
-      freezeCollection(value, ["set", "delete", "clear"]);
+      freezeCollection(value, [
+        "set",
+        "delete",
+        "clear",
+        "getOrInsert",
+        "getOrInsertComputed",
+      ]);
     } else if (value instanceof Set) {
       for (const entry of value) {
         deepFreeze(entry, seen);
