@@ -285,12 +285,14 @@ test("an admin waiting for Grasp's go goes back to a screen, changes what they c
     const place = await api.onboarding.place();
     expect({
       asked: after.sourcesWanted.includes("Dropbox"),
-      place: place.done,
+      // Every screen of this flow still finished (core keeps those of
+      // flows before it too).
+      finished: flowScreens(flow).every((step) => place.done.includes(step)),
       gate: gate.open,
       behind: await api.onboarding.behind(),
     }).toStrictEqual({
       asked: true,
-      place: flowScreens(flow),
+      finished: true,
       gate: false,
       behind: false,
     });
@@ -339,11 +341,13 @@ test("an admin of a company that opened as they finished goes back to a screen, 
     const { gate } = await adminSnapshot();
     expect({
       asked: after.sourcesWanted.includes("Dropbox"),
-      place: place.done,
+      // Every screen of this flow still finished (core keeps those of
+      // flows before it too).
+      finished: flowScreens(flow).every((step) => place.done.includes(step)),
       gate: gate.open,
     }).toStrictEqual({
       asked: true,
-      place: flowScreens(flow),
+      finished: true,
       gate: true,
     });
   } finally {
