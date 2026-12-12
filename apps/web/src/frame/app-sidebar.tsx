@@ -109,11 +109,11 @@ const useGroups = ({
     label: t`Workspace`,
     rows: [
       {
-        id: "brain",
-        label: t`Brain`,
-        icon: BrainIcon,
-        render: <Link to="/brain" />,
-        current: at("/brain"),
+        id: "agents",
+        label: t`Agents`,
+        icon: UserSparklesIcon,
+        render: <Link to="/agents" />,
+        current: at("/agents"),
       },
       {
         id: "apps",
@@ -136,18 +136,18 @@ const useGroups = ({
             }),
       },
       {
-        id: "agents",
-        label: t`Agents`,
-        icon: UserSparklesIcon,
-        render: <Link to="/agents" />,
-        current: at("/agents"),
-      },
-      {
         id: "integrations",
         label: t`Connectors`,
         icon: CableIcon,
         render: <Link to="/connectors" />,
         current: at("/connectors"),
+      },
+      {
+        id: "brain",
+        label: t`Brain`,
+        icon: BrainIcon,
+        render: <Link to="/brain" />,
+        current: at("/brain"),
       },
     ],
   };

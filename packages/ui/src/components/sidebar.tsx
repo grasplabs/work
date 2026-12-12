@@ -495,10 +495,13 @@ const styles = stylex.create({
       },
     },
     cursor: { default: null, ":is(button, a)": "pointer" },
+    // A group's label in the rows' own quiet words, as a group's last row ("Show all") has them:
+    // one secondary text style in the sidebar.
     fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    letterSpacing: size.sidebarTracking,
     textAlign: "start",
     whiteSpace: "nowrap",
     overflow: "hidden",
@@ -509,7 +512,7 @@ const styles = stylex.create({
     },
     marginBlockStart: {
       default: 0,
-      [onRail()]: `calc(-1 * (${font.textXsLine} + ${space["1"]}))`,
+      [onRail()]: `calc(-1 * (${font.textSmLine} + ${space["1"]}))`,
     },
     transitionProperty: "margin-block-start, opacity",
     transitionDuration: motionVars.sidebarFold,
