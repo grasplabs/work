@@ -167,9 +167,7 @@ const textRefSchema = fileRefSchema.safeExtend({
 const filesFixtureSchema = z
   .strictObject({
     read: z.strictObject({ file: textRefSchema, text: z.string() }),
-    write: textRefSchema.safeExtend({
-      size: z.int().positive().max(runFileLimits.callBytes),
-    }),
+    write: z.null(),
     list: z.array(fileRefSchema).max(runFileLimits.runFiles),
     delete: z.null(),
   } satisfies Record<FilesCallOperation, z.ZodType>)
@@ -837,8 +835,9 @@ const requiredAnswer = <T>(answer: T | undefined): T => {
 };
 
 /**
- * Answer a test call without storage. A read uses the requested ID, a
- * write gets a stable ID for its own call, and delete needs explicit null.
+ * Answer a test call without storage. A read uses the requested ID.
+ * Explicit null enables a write or delete. Each write derives its
+ * reference from the call and its stable key.
  */
 export const candidateFilesAnswer = async (
   operation: FilesCallOperation,

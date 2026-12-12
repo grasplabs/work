@@ -1238,24 +1238,17 @@ describe("a draft's test run keeping and attaching run files", () => {
       size: 3,
       sha256: await sha256Hex("Hé"),
     };
-    const write = {
-      file: crypto.randomUUID(),
-      name: "other.csv",
-      type: "text/csv",
-      size: 1,
-      sha256: await sha256Hex("x"),
-    };
     // A real read counts the BOM in the file metadata but strips it from text.
     const text = "\uFEFFHé";
     const answers = {
-      write,
+      write: null,
       read: { file: { ...file, size: 6, sha256: await sha256Hex(text) }, text },
       delete: null,
     };
     const invalid = await Promise.all(
       [
         { read: { text: "Hé" } },
-        { write: { ...file, type: "image/png" } },
+        { write: file },
         { list: [{ ...file, sha256: "wrong" }] },
         { delete: false },
         { rename: null },
@@ -1266,7 +1259,9 @@ describe("a draft's test run keeping and attaching run files", () => {
           },
         },
         { read: { file: { ...file, size: 2 }, text: "Hé" } },
-        { read: { file: { ...file, sha256: write.sha256 }, text: "Hé" } },
+        {
+          read: { file: { ...file, sha256: await sha256Hex("x") }, text: "Hé" },
+        },
         {
           read: {
             file: { ...file, sha256: await sha256Hex("a\0b") },
@@ -1281,7 +1276,7 @@ describe("a draft's test run keeping and attaching run files", () => {
     const withoutList = await start(answers);
     const missingList = endOf(await ended(ada, workflow.id, withoutList.runId));
     // An omitted delete must fail even though its only valid result is null.
-    const missing = await start({ write, read: answers.read, list: [] });
+    const missing = await start({ write: null, read: answers.read, list: [] });
     expect({
       invalid,
       complete,
