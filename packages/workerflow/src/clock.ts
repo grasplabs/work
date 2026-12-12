@@ -24,8 +24,8 @@ import { DurableObject } from "cloudflare:workers";
 //
 // A clock is armed by its alarm or by `ensure`. Requests, mail and the
 // provisioning probe arm core's maintenance clock and its workflow queues.
-// Every maintenance alarm also repairs the workflow queues' alarms, and
-// a minute task arms connect's clock.
+// Every maintenance alarm also repairs the workflow queues' alarms.
+// The provisioning probe and core's minute task both arm connect's clock.
 //
 // Nothing of a task's own work is here: a Worker gives the clock its tasks
 // (`ClockObject.clockTasks`) and how a failure is reported.

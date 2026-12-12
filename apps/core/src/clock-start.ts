@@ -5,10 +5,9 @@ import type { ClockReport } from "@grasp-os/workerflow/clock";
 import type { Clock } from "./clock.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 
-// The client's maintenance clock, as a request reaches it: apart from its class
-// (clock.ts), which imports every task it runs, so what only arms it
-// (each copy's first request, isolate-start.ts; the provision probe)
-// loads none of them.
+// Keep the stub separate from clock.ts so the first request in an
+// isolate, inbound mail and the provisioning probe can arm the clock
+// without loading its tasks.
 
 /** The client's maintenance clock. */
 export const clock = (
