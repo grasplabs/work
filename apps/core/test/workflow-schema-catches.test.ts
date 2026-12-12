@@ -58,12 +58,15 @@ const trying = (id: string, inside: unknown[], caught: unknown) => ({
  * Step `remarked` asking the model with the run's `who` and `note`, and
  * keeping the run's optional `note` in state.
  */
-const remarking = (note: unknown) => [
+const remarking = (note?: unknown) => [
   {
     id: "remarked",
     type: "generate",
     instructions: "Remark on it.",
-    input: { who: { $expr: "args.who" }, note },
+    input: {
+      who: { $expr: "args.who" },
+      ...(note === undefined ? {} : { note }),
+    },
     returns: greeting,
     state: { note: { $expr: "args.note" } },
   },
@@ -366,15 +369,17 @@ describe("a workflow/1 workflow's nested tries on the run host", () => {
       ...optional,
       output,
     });
-    // The literal's key taken out of the code: the build sealed it.
-    const { source, sealed: withTable } = await generated(
-      remarking("by hand"),
-      output,
-      undefined,
-      optional.state,
-      optional.input
-    );
-    const forged = source.replace(",note:`by hand`", "");
+    // Run code that omits the note against a table that seals it as a literal.
+    const build = async (note?: string) =>
+      await generated(
+        remarking(note),
+        output,
+        undefined,
+        optional.state,
+        optional.input
+      );
+    const { sealed: withTable } = await build("by hand");
+    const { source: forged } = await build();
     const tampered = await ranAs(await waitingRun(failing), forged, {
       engine: retryingEngine(),
       sealed: withTable,
@@ -382,13 +387,11 @@ describe("a workflow/1 workflow's nested tries on the run host", () => {
     expect({
       absent: absent.outcome.ran,
       state: await workflowStateOf(env, failing.workflow.id),
-      forged: forged !== source,
       tampered,
     }).toStrictEqual({
       // The model was given no `note`, and the step kept nothing.
       absent: { ended: { given: "who" }, tampered: [] },
       state: {},
-      forged: true,
       tampered: {
         ended: "workflow.invalid",
         why: anyText,
