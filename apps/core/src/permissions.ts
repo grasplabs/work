@@ -1513,12 +1513,12 @@ const endPermission = async (
   await tellPolicyChanged(env, permission.subject);
   // A grant on a connection that served: what its subjects' calls held
   // under it can't be confirmed any more, so it isn't asked about.
-  if (found.status === "active" && found.objectType === "connection") {
-    await dropHeldFor(env, { permissionId: found.id });
+  if (revoked.grantedAt !== null && revoked.objectType === "connection") {
+    await dropHeldFor(env, { permissionId: revoked.id });
   }
   // A chat's request that waited: revoking it decides it, so the chat's
   // agent is told, and its card goes.
-  if (found.status === "requested") {
+  if (revoked.grantedAt === null) {
     await tellChat(env, permission, "denied");
   }
   return permission;
