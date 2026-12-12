@@ -9,7 +9,6 @@ import type {
   VoiceSessionJoin,
   voiceOpenSchema,
 } from "@grasp-os/shared/interview-voice";
-import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { companyNameOf } from "@grasp-os/shared/organization";
@@ -20,8 +19,9 @@ import { models } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
+import { agentContextOf } from "./agent-context.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { LinkCaller, ListeningRefusal, TurnContext } from "./store.ts";
+import type { LinkCaller, ListeningRefusal } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
@@ -130,15 +130,6 @@ const chargedAtLeast = 60;
  */
 const conversationsRoom =
   2 * platformAi.agent.maxConversationSeconds + maxSessionSeconds;
-
-/** The most of a name or label the agent is told, as it is told it (`quoted`). */
-const quotedMax = 80;
-
-/** The most of a line of what the team told, or of what they said is their own work. */
-const toldMax = 160;
-
-/** The most of a lead's team the agent is told by name: enough to ask who takes care of what. */
-const membersMost = 12;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -263,130 +254,6 @@ const notHeld = {
   closing: "interview.voice_closing",
   spent: "interview.voice_spent",
 } as const satisfies Record<ListeningRefusal, InterviewErrorCode>;
-
-/**
- * A name or label someone else set (the person's name, their team, the
- * company, the work their team's map has them on), as the agent is told
- * it: data in quotes, on one line and cut short, never words that read as
- * its own.
- */
-const quoted = (text: string, most = quotedMax): string =>
-  `"${text
-    .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu, " ")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .slice(0, most)
-    .trim()}"`;
-
-/**
- * What Grasp's ElevenLabs agent is told as a conversation begins, as a
- * contextual update: what is known of who it talks with, the language
- * they chose, what was written down so far and, on a resume, what was
- * said before. Its prompt, its first line and its flow are the agent's
- * own, as its dashboard sets them: this is what is known of them, never
- * an instruction to it.
- */
-const agentContextOf = (
-  context: TurnContext,
-  company: string,
-  asked: z.output<typeof voiceOpenSchema>,
-  before: readonly { from: "person" | "stephen"; text: string }[]
-): string => {
-  const team = context.team.trim();
-  const title = context.title.trim();
-  const work = context.work.trim();
-  const instead = context.instead.trim();
-  // An erased member counts, with no name to give (`eraseEntries`).
-  const named = context.members.filter(({ name }) => name.trim() !== "");
-  return [
-    context.kind === "lead"
-      ? "This is an interview with a team lead about the work of their whole team."
-      : "This is an interview with an employee about their own work.",
-    `Their name: ${quoted(context.name)}`,
-    // As the admin typed it, which can be old or only roughly right.
-    ...(title === ""
-      ? []
-      : [
-          `Their job title as the admin entered it, not checked with them: ${quoted(title)}`,
-        ]),
-    ...(team === ""
-      ? []
-      : [
-          context.kind === "lead"
-            ? `The team they lead: ${quoted(team)}`
-            : `Their team: ${quoted(team)}`,
-        ]),
-    ...(context.kind === "lead"
-      ? [
-          `People in the team besides them: ${context.members.length}.`,
-          ...(named.length === 0
-            ? []
-            : [
-                `By name and job as the admin entered them: ${named
-                  .slice(0, membersMost)
-                  .map(({ name, title: job }) =>
-                    job.trim() === ""
-                      ? quoted(name)
-                      : `${quoted(name)} (${quoted(job)})`
-                  )
-                  .join("; ")}`,
-              ]),
-        ]
-      : []),
-    ...(company === "" ? [] : [`Their company: ${quoted(company)}`]),
-    `They chose to talk in ${NAMED[asked.locale]}.`,
-    // Written down in the language spoken, whatever the agent's prompt is in: two interviews had
-    // their facts in another language than the one they talked in (2026-12-09 to 12-10).
-    `Facts are written down in ${NAMED[asked.locale]}: each fact's text in ${NAMED[asked.locale]}, its quote in their own words as they said them.`,
-    // Known as a question, never as a fact: the work is theirs by the team's map, which also
-    // spreads people over work the lead never tied to them ("I understand you handle the container
-    // tracker", said to road planners in a simulated run, 2026-11-29).
-    ...(context.kind === "own" && work !== ""
-      ? [
-          `The work their team's map has them on, which nobody checked with them yet: ${quoted(work)}`,
-        ]
-      : []),
-    ...(instead === ""
-      ? []
-      : [
-          `They said earlier the work on the map is not theirs. Their own work, as they said it: ${quoted(instead, toldMax)}`,
-        ]),
-    // Only once two others told how it goes (told-work.ts): what the team says, never one person's,
-    // so he asks to check it and skips nothing on its word. What nobody told yet goes with it under
-    // the same rule: on one colleague's interview alone, it would say what that one left out.
-    ...(context.told.length === 0
-      ? []
-      : [
-          "How colleagues in the team described this work, never who said what, not checked with them yet:",
-          ...context.told.map((line) => `- ${quoted(line, toldMax)}`),
-          ...(context.open.length === 0
-            ? []
-            : [`Nobody in the team told yet: ${context.open.join("; ")}.`]),
-        ]),
-    ...(asked.facts.length === 0
-      ? []
-      : [
-          "Written down so far:",
-          ...asked.facts.map(
-            ({ id, tag, text }) => `- [${id}] ${tag}: ${text}`
-          ),
-        ]),
-    ...(before.length === 0
-      ? []
-      : [
-          asked.event === "add"
-            ? "They agreed to the summary before and came back to add or correct something."
-            : "They are back to an interview they left.",
-          "The conversation before:",
-          ...before
-            .slice(-40)
-            .map(
-              (line) =>
-                `${line.from === "stephen" ? "Stephen" : "Them"}: ${line.text}`
-            ),
-        ]),
-  ].join("\n");
-};
 
 /**
  * A typed conversation's signed address, at the host it was asked at: ElevenLabs answers its usual

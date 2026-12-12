@@ -1356,13 +1356,11 @@ export interface TurnContext {
    * told it: none until two people besides them did.
    */
   told: string[];
-  /** What nobody said yet of `work`, as things to learn (`stillUnknown`). */
-  open: string[];
   /** The work they said is theirs instead of `work`, as they said it: empty when they didn't. */
   instead: string;
   /**
-   * What Stephen knows beforehand, as one brief: all of the above, and his
-   * setup, the kickoff and the documents.
+   * What Stephen knows beforehand, as one brief: all of the above, what
+   * nobody told yet of `work`, his setup, the kickoff and the documents.
    */
   known: string;
   /** Names and words to listen for. */
@@ -3464,7 +3462,6 @@ export class Onboarding extends CoreObject {
       work,
       members: members.map(({ name, title }) => ({ name, title })),
       told,
-      open,
       instead,
       known: known.join("\n\n"),
       terms: [...new Set(terms)],
