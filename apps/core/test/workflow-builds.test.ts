@@ -261,7 +261,15 @@ describe("JSON workflow builds", () => {
     expect({
       // It type-checked and compiled: nothing in it broke out of a literal.
       executable: version.build?.hash !== undefined,
-      literals: hostile.every((text) => source.includes(JSON.stringify(text))),
+      // As JSON, with U+2028 and U+2029 escaped too: raw, they would end
+      // a line, as TypeScript and V8 count lines.
+      literals: hostile.every((text) =>
+        source.includes(
+          JSON.stringify(text)
+            .replaceAll("\u2028", "\\u2028")
+            .replaceAll("\u2029", "\\u2029")
+        )
+      ),
     }).toStrictEqual({ executable: true, literals: true });
   });
 

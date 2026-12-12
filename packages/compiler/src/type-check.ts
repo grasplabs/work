@@ -95,19 +95,13 @@ export const compilerOptions = {
 /**
  * What a type check holds App files to: its options (the lib among them),
  * the bare names that map to App files, and the modules an App file may
- * resolve by name (`undefined`: any, for code the host generated alone).
+ * resolve by name (`undefined`: any).
  */
 export interface TypeTarget {
   readonly options: CompilerOptions;
   readonly mapped: ReadonlySet<string>;
   readonly allowed?: ReadonlySet<string>;
 }
-
-/** Code the host generated, checked against its SDK as it imports it. */
-export const generatedTarget: TypeTarget = {
-  options: compilerOptions,
-  mapped: new Set([pageReferences.specifier, pageDataModel.specifier]),
-};
 
 /** A page's files: the DOM's lib, the kit's modules (`allowed`). */
 export const pageTarget = (allowed: ReadonlySet<string>): TypeTarget => ({
@@ -296,7 +290,7 @@ const encoder = new TextEncoder();
  */
 export const typeCheckRequest = (
   files: Readonly<Record<string, string>>,
-  { options, allowed }: TypeTarget = generatedTarget,
+  { options, allowed }: TypeTarget,
   unreported: readonly string[] = [],
   part?: readonly string[]
 ): TypeCheckRequest => ({

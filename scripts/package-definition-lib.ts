@@ -90,6 +90,7 @@ import {
   oxcWasmModule,
   oxcWasmPin,
 } from "../packages/compiler/oxc-wasm/wasm.ts";
+import { generatedWorkflowSdkImports } from "../packages/compiler/src/imports.ts";
 import {
   buildFiles,
   codeExtensions,
@@ -105,7 +106,7 @@ import { routeTree } from "../packages/compiler/src/route-tree.ts";
 import {
   appCodeTarget,
   compilerOptions,
-  generatedTarget,
+  serverTarget,
 } from "../packages/compiler/src/type-check.ts";
 import type { TypeTarget } from "../packages/compiler/src/type-check.ts";
 import {
@@ -746,7 +747,8 @@ const kindConfig = (
  * it, and the root tsconfig.json that lists them (an editor's, and the
  * check's): the App's pages with the DOM and JSX; its server code with
  * a worker's lib and no DOM; and the module the host generated from each
- * workflow version's definition.
+ * workflow version's definition, as it runs: a worker's lib, no DOM,
+ * and by name only the workflow SDK.
  */
 const planTypeCheck = (project: Plan): void => {
   const configs: Record<string, ReturnType<typeof kindConfig>> = {
@@ -786,7 +788,7 @@ const planTypeCheck = (project: Plan): void => {
     if (project.files.has(`${base}/.grasp/workflow.ts`)) {
       configs[`${base}/tsconfig.generated.json`] = kindConfig(
         "generated",
-        generatedTarget,
+        serverTarget({}, new Set(generatedWorkflowSdkImports)),
         { include: [".grasp/workflow.ts"] }
       );
     }

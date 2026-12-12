@@ -44,11 +44,11 @@ const kit = kitTypesOf(
 
 const given = pageTarget(new Set(["given"]));
 
+/** `given` without the bound: every module of the kit resolves by name. */
+const unbounded: TypeTarget = { options: given.options, mapped: given.mapped };
+
 /** `files` checked for `target`, as `file:line:column rule`. */
-const checked = (
-  files: Record<string, string>,
-  target?: TypeTarget
-): string[] =>
+const checked = (files: Record<string, string>, target: TypeTarget): string[] =>
   typeCheck(tsrs, kit, typeCheckRequest(files, target)).diagnostics.map(
     ({ file, line, column, rule }) =>
       `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}`
@@ -88,7 +88,7 @@ describe("what an App file's types resolve to", () => {
       given: checked(reaching, given),
       // Without the bound, TypeScript resolves all of the kit by name and
       // by path; never what is no file.
-      unbounded: checked(reaching),
+      unbounded: checked(reaching, unbounded),
     }).toStrictEqual({
       given: [
         "by-bare-path.ts:1:29 TS2307",
@@ -133,9 +133,12 @@ describe("what a check counts", () => {
 
   it("locates a diagnostic by UTF-16 column, as an editor does", () => {
     expect(
-      checked({
-        "face.ts": 'const face = "😀😀"; export const n: number = face;\n',
-      })
+      checked(
+        {
+          "face.ts": 'const face = "😀😀"; export const n: number = face;\n',
+        },
+        given
+      )
     ).toStrictEqual(["face.ts:1:35 TS2322"]);
   });
 

@@ -43,7 +43,7 @@ import type { Unchecked } from "./src/checked-build.ts";
 import type { TypeCheckAnswer } from "./src/checker.ts";
 import type { Diagnostic } from "./src/diagnostic.ts";
 import { compilerAssets, kitModule, typesModule } from "./src/kit.ts";
-import { generatedTarget } from "./src/type-check.ts";
+import { pageTarget } from "./src/type-check.ts";
 import type { TypeCheckRequest } from "./src/type-check.ts";
 import type { CompileTarget } from "./src/worker.ts";
 
@@ -425,7 +425,7 @@ const checkHeld = async (release: string): Promise<void> => {
   )) as Checker;
   const { diagnostics, files: read } = await checker.check({
     files,
-    options: generatedTarget.options,
+    options: pageTarget(new Set()).options,
   });
   console.info(
     JSON.stringify({

@@ -17,6 +17,7 @@ import {
   checkMemoryCeiling,
   diagnosticsOfRun,
   kitTypesOf,
+  pageTarget,
   typeCheck,
   typeCheckRequest,
 } from "../src/type-check.ts";
@@ -219,9 +220,13 @@ export const call${i} = (verb: Verbs${i}) => (api${i}[verb] as (value: Verbs${i}
   return files;
 };
 
+/** What `files` are checked as: an App's pages (type-check.ts). */
+const target = pageTarget(new Set());
+
 /** `files` checked as App code is (type-check.ts), with nothing of the kit. */
 const checked = (module: WebAssembly.Module, files: Record<string, string>) =>
-  typeCheck(module, kitTypesOf({}, {}), typeCheckRequest(files)).diagnostics;
+  typeCheck(module, kitTypesOf({}, {}), typeCheckRequest(files, target))
+    .diagnostics;
 
 /**
  * The deepest the shadow stack goes for `files` (tsrs's own census: fill
@@ -299,7 +304,7 @@ describe("tsrs.wasm", () => {
       const run = typeCheck(
         module,
         kitTypesOf({}, {}),
-        typeCheckRequest(files)
+        typeCheckRequest(files, target)
       );
       return {
         diagnostics: run.diagnostics,
@@ -347,7 +352,7 @@ describe("tsrs.wasm", () => {
     const run = typeCheck(
       oursModule,
       kitTypesOf({}, {}),
-      typeCheckRequest(files)
+      typeCheckRequest(files, target)
     );
     expect(run.files).toBeGreaterThan(16_384);
     expect(run.diagnostics).toStrictEqual(checked(theirsModule, files));
@@ -368,7 +373,7 @@ describe("tsrs.wasm", () => {
     const stopped = typeCheck(
       oursModule,
       kitTypesOf({}, {}),
-      typeCheckRequest(heavy)
+      typeCheckRequest(heavy, target)
     );
     expect(stopped.diagnostics).toStrictEqual([
       tooHeavyFinding("src/routes/", "8 files and what they import"),

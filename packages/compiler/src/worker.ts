@@ -59,19 +59,18 @@ import type { DirectiveSite } from "./directives.ts";
 import {
   declarationValueImportError,
   importError,
-  codeImportError,
   typeFileError,
   PackageImportError,
   rewriteAppCodeImports,
-  rewriteCodeImports,
-  generatedWorkflowCode,
+  generatedWorkflowSdkImports,
+  rewriteGeneratedWorkflowImports,
   iconsModuleCode,
   pageIconsModule,
   rewriteImports,
   pageTypeImportError,
   importSitesOf,
 } from "./imports.ts";
-import type { CodeKind, ImportSite, ModuleImports } from "./imports.ts";
+import type { ImportSite, ModuleImports } from "./imports.ts";
 import {
   entryDigests,
   lookupsOf,
@@ -99,6 +98,7 @@ import {
   buildFiles,
   declarationFile,
   limitErrors,
+  generatedWorkflowEntry,
   generatedWorkflowErrors,
   isDesignLinted,
   isTypeOnlyFile,
@@ -136,7 +136,12 @@ import { routeTree } from "./route-tree.ts";
 import type { RouteTree } from "./route-tree.ts";
 import { callbackParameters, usesSymbolicModules } from "./symbolic-modules.ts";
 import { parsed } from "./syntax.ts";
-import { appCodeTarget, pageTarget, typeCheckRequest } from "./type-check.ts";
+import {
+  appCodeTarget,
+  pageTarget,
+  serverTarget,
+  typeCheckRequest,
+} from "./type-check.ts";
 
 // oxc's parser and transform, started once per isolate: oxc.wasm is
 // compiled as the isolate loads, and an instance kept for every build.
@@ -1060,66 +1065,6 @@ const buildPages = async (
   return built;
 };
 
-/** Compiles one file of code that runs outside the pages, or says why it can't be. */
-const compileCodeFile = (
-  kind: CodeKind,
-  path: string,
-  source: string,
-  files: ReadonlySet<string>,
-  typeFiles: ReadonlySet<string>
-): { code: string } | { errors: Diagnostic[] } => {
-  const transformed = stripTypes(path, source);
-  if (transformed.code === null) {
-    return { errors: transformErrors(path, transformed, new Set()) };
-  }
-  const compiled = transformed.code;
-  const { imports } = sitesOf(transformed);
-  const errors = imports.flatMap(({ specifier, line, typeOnly, ambient }) => {
-    const message = codeImportError(
-      kind,
-      { specifier, typeOnly, ambient },
-      path,
-      files,
-      typeFiles
-    );
-    return message === undefined ? [] : [importDiagnostic(path, message, line)];
-  });
-  if (errors.length > 0) {
-    return { errors };
-  }
-  try {
-    return { code: rewriteCodeImports(compiled, kind, path, files) };
-  } catch (error) {
-    return {
-      errors: [importDiagnostic(path, messageOf(error))],
-    };
-  }
-};
-
-/**
- * Code compiled file by file, as modules by flat name, its types naming
- * by path only the files the build was given.
- */
-const compileCode = (
-  kind: CodeKind,
-  files: Record<string, string>
-): GeneratedWorkflowBuild => {
-  const known = new Set(Object.keys(files));
-  const modules: Record<string, string> = {};
-  const errors: Diagnostic[] = [];
-  for (const [path, source] of Object.entries(files)) {
-    const result = compileCodeFile(kind, path, source, known, known);
-    if ("code" in result) {
-      modules[appModuleName(path)] = result.code;
-    } else {
-      errors.push(...result.errors);
-    }
-  }
-  return errors.length > 0
-    ? { ok: false, diagnostics: errors }
-    : { ok: true, modules };
-};
-
 /**
  * The module the host generated from a JSON workflow, built: as one module
  * by flat name; or why it failed.
@@ -1129,11 +1074,58 @@ export type GeneratedWorkflowBuild =
   | { ok: false; diagnostics: Diagnostic[] };
 
 /**
+ * Compiles the module the host generated from a JSON workflow
+ * (`generatedWorkflowEntry`): its types stripped and its imports pointed
+ * at their flat names; or why it can't be. Every import in it, a type's
+ * and an ambient module's too, names one of `generatedWorkflowSdkImports`.
+ */
+const compileGeneratedWorkflow = (source: string): GeneratedWorkflowBuild => {
+  const path = generatedWorkflowEntry;
+  const transformed = stripTypes(path, source);
+  if (transformed.code === null) {
+    return {
+      ok: false,
+      diagnostics: transformErrors(path, transformed, new Set()),
+    };
+  }
+  const refused = sitesOf(transformed).imports.flatMap(({ specifier, line }) =>
+    generatedWorkflowSdkImports.some((allowed) => allowed === specifier)
+      ? []
+      : [
+          importDiagnostic(
+            path,
+            `${specifier === undefined ? "This" : `"${specifier}"`} can't be imported here: a generated workflow imports only ${generatedWorkflowSdkImports.join(", ")}.`,
+            line
+          ),
+        ]
+  );
+  return refused.length > 0
+    ? { ok: false, diagnostics: refused }
+    : {
+        ok: true,
+        modules: {
+          [appModuleName(path)]: rewriteGeneratedWorkflowImports(
+            transformed.code
+          ),
+        },
+      };
+};
+
+/**
+ * How the generated workflow module is type-checked: as it runs, in a
+ * Worker isolate with no DOM, resolving by name only what it imports.
+ */
+const generatedWorkflowTarget = serverTarget(
+  {},
+  new Set(generatedWorkflowSdkImports)
+);
+
+/**
  * Builds the module the host generated from a JSON workflow
- * (`generatedWorkflowEntry`): type-checked against the SDK's own declarations,
- * then compiled, importing only `@grasp-os/sdk/workflow`
- * (`generatedWorkflowCode`). It is the host's own output, so a type error
- * is the generator's, and nothing is sealed that doesn't check.
+ * (`generatedWorkflowEntry`): compiled (`compileGeneratedWorkflow`), and
+ * type-checked against the SDK's own declarations as it runs
+ * (`generatedWorkflowTarget`). It is the host's own output, so a type
+ * error is the generator's, and nothing is sealed that doesn't check.
  */
 const buildGeneratedWorkflow = (
   files: Record<string, string>
@@ -1142,9 +1134,14 @@ const buildGeneratedWorkflow = (
   if (wrong.length > 0) {
     return { built: { ok: false, diagnostics: wrong } };
   }
-  const built = compileCode(generatedWorkflowCode, files);
+  const built = compileGeneratedWorkflow(files[generatedWorkflowEntry] ?? "");
   return built.ok
-    ? { built, typeCheck: { requests: [typeCheckRequest(files)] } }
+    ? {
+        built,
+        typeCheck: {
+          requests: [typeCheckRequest(files, generatedWorkflowTarget)],
+        },
+      }
     : { built };
 };
 

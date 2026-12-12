@@ -73,8 +73,9 @@ import type {
 //
 // - Text of the document becoming code. No string, key or ID of the
 //   document is spliced into the module as written: every string is a
-//   literal through `JSON.stringify` (quotes, backslashes, line
-//   separators, `${`, backticks and `*\/` included), every key a plain
+//   literal (`literal`: `JSON.stringify`, which escapes quotes,
+//   backslashes and line breaks, then U+2028 and U+2029, which it leaves
+//   raw; `${`, backticks and `*\/` are inert in it), every key a plain
 //   name only where it is an identifier (`__proto__` always a computed
 //   string, so it is a key, never the prototype), a quoted string
 //   otherwise. The only comment is a fixed header. Expressions come as
@@ -210,7 +211,16 @@ export const taskAtLine = (
   return inner;
 };
 
-const literal = (value: unknown): string => JSON.stringify(value);
+/**
+ * `value` as a literal: `JSON.stringify`, with U+2028 and U+2029 escaped
+ * too. It leaves them as they are, and TypeScript and V8 end a line at
+ * each, so one raw would shift every later line of the module from the
+ * line map (`#line`, `TaskSpan`).
+ */
+const literal = (value: unknown): string =>
+  JSON.stringify(value)
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029");
 
 /** `duration`'s milliseconds: the check held it to a time span. */
 const msOf = (duration: Duration): number => {
@@ -231,10 +241,10 @@ const bare = (code: string): string => code.slice(1, -1);
 
 /**
  * `text` at `depth`, each of its lines (a declaration or an object the
- * printer spread over several) two spaces further in a level. A line
- * break inside a string never reaches here: every string is a literal,
- * escaped, and a template's text carries its breaks as escapes too
- * (`@grasp-os/runtime`'s printer).
+ * printer spread over several) two spaces further in a level. No line
+ * break inside a string reaches here, U+2028 and U+2029 included: every
+ * string is a literal, escaped (`literal`), and a template's text carries
+ * its breaks as escapes too (`@grasp-os/runtime`'s printer).
  */
 const indented = (text: string, depth: number): string =>
   text
