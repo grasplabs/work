@@ -21,7 +21,8 @@ type GrantedEvent<Grants extends Grant> = WorkflowEventReference<
 /**
  * `ctx.sendEvent`: stages the event `event` (one of a workflow among
  * `Grants`) for run `runId` of its workflow, with `data` as that event
- * declares it, never inferred from the call.
+ * declares it, never inferred from the call. It resolves once staged, and
+ * rejects with the host's refusal, which the handler may catch.
  */
 export type SendEvent<Grants extends Grant> = <
   Event extends GrantedEvent<Grants>,
@@ -31,7 +32,7 @@ export type SendEvent<Grants extends Grant> = <
     readonly runId: string;
     readonly data: NoInfer<EventDataOf<Event>>;
   }
-) => void;
+) => Promise<void>;
 
 /** Any workflow declaration, whatever its args. */
 // oxlint-disable-next-line typescript/no-explicit-any -- the args are only read, by `WorkflowArgs`

@@ -36,7 +36,10 @@ export interface AppConfig<
   readonly name: string;
   /**
    * Everything it can reach outside itself, by kind; none unless listed.
-   * Each needs an admin's binding or grant before it serves anything.
+   * An admin approves its AI, connections, Brain and workflows (a binding,
+   * and for a workflow a grant to start or send) before they serve
+   * anything. `people`, `files` and `links` serve as declared, as do the
+   * Brain's reads of what everyone may read, which it needn't declare.
    * Every function of the App may use them, as its kind allows.
    */
   readonly permissions?: Permissions;

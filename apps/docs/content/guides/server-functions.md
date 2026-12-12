@@ -10,10 +10,10 @@ Your App's logic runs in server functions. There are three kinds, and each can d
 | Kind | Reads data | Writes data | Reaches outside the App |
 | --- | --- | --- | --- |
 | `query` | yes | no | no |
-| `mutation` | yes | yes, all at once when it returns | no |
+| `mutation` | yes | yes, all at once when it returns | only once it commits: starts workflows (`ctx.workflows`), sends their runs events (`ctx.sendEvent`) and tells people (`ctx.notifyPeople`) |
 | `action` | through queries | through mutations | through its permissions |
 
-Grasp enforces this at run time, and the types enforce it as you write: a query has no way to write, and a mutation has no way to call out.
+Grasp enforces this at run time, and the types enforce it as you write: a query has no way to write, and a mutation has no way to call out, only to stage what happens once it commits.
 
 ## Arguments and returns
 
@@ -87,9 +87,15 @@ export const rename = mutation({
 
 Throw `AppError` for a failure the caller should see: a stable, dotted `code` to branch on and a `message` safe to show. Any other error is an unexpected failure to the caller.
 
-A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. It commits once whatever happens: a retry of a mutation that committed answers what it answered then, and of two runs of one call that both reach their commit, only the first commits. Inside a mutation, `Date.now()` and `new Date()` give the time the call's attempt started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of that attempt. A retry is a new attempt, with a time and values of its own. A library that keeps state of its own, such as a pool of random values it drew earlier, can give a different result in another run. Queries and actions use the real clock and randomness.
+A mutation reaches past the App's data only once it commits. Each of these is staged with its writes as the handler calls it, in that order, at most 16 a commit (`function.call_limit`), and made exactly once after the commit; a mutation that fails, is rolled back or runs again stages nothing it called before:
 
-Variables outside a function are shared between calls and between people, as on any server: a value one call leaves there, the next call may find, whoever makes it. This holds wherever Grasp runs, on its cloud and installed on your own servers alike: the App's server code is loaded once per published version (and once for its draft's preview) and kept for the calls after, so module scope may be reused across requests within a version, never across Apps or versions. The same goes for what any code, a package's included, writes to `globalThis`. Never keep a person's data outside a function, such as in a module-level cache or map, and don't count on it lasting either: it starts over now and then, and once the App publishes again. Keep what must last in the App's data. Don't patch globals.
+- `await ctx.workflows.<alias>.start(args)` starts one of the App's workflows (see [Workflows](/guides/workflows)).
+- `await ctx.sendEvent(workflows.<alias>.events.<name>, { runId, data })` sends a run of one of the App's workflows one of its events, `workflows` imported from `@server/_generated/api`. Grasp checks the run, the data and the App's grant to send as the handler calls it, and rejects when one doesn't hold (`permission.not_allowed`, `permission.unavailable`, `contract.invalid_args`): catch it to commit the rest without the event. It resolves once staged; whether the run takes the event is decided as it is delivered.
+- `await ctx.notifyPeople(to, { title, body })` tells a person or a team (`to`, their ID) about what the mutation did, in their Grasp notifications, which open the App: only members who can open it are told, at most 50 people a send and 200 notifications an App an hour, a title of 120 characters and a body of 1000. A title or body past its limit rejects as it is staged (`permission.invalid_args`); the hourly limit is decided as it is sent, and one past it is dropped. An action tells people the same way, at once (rejecting with `permission.limit_reached` past the hourly limit).
+
+A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. It commits once whatever happens: a retry of a mutation that committed answers what it answered then, and of two runs of one call that both reach their commit, only the first commits. Inside a mutation, `Date.now()` and `new Date()` give the time the call's attempt started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of that attempt. A retry is a new attempt, with a time and values of its own. A library that keeps state of its own, such as a pool of random values it drew earlier, can give a different result in another run. Queries and actions use the real clock and randomness. A record's `_createdAt` and `_updatedAt` aren't that fixed time: they are when the run that commits staged the write, so records keep the order they were committed in.
+
+Variables outside a function are shared between calls and between people, as on any server: a value one call leaves there, the next call may find, whoever makes it. This holds wherever Grasp runs, on its cloud and installed on your own servers alike: the App's server code is loaded once per published version (and once for its draft's preview) and kept for the calls after, so module scope may be reused across requests within a version, never across Apps or versions. The same goes for what any code, a package's included, writes to `globalThis`. A value computed at a module's top level, as the App's code loads, uses the real clock and randomness, never a mutation's fixed ones. Never keep a person's data outside a function, such as in a module-level cache or map, and don't count on it lasting either: it starts over now and then, and once the App publishes again. Keep what must last in the App's data. Don't patch globals.
 
 Built-in objects (`Object.prototype`, `Array`, `JSON`, `URL` and the rest) are fixed once the App has loaded: a package may patch one as its module loads, never later, and a call that changes one fails with a `TypeError` such as "Cannot add property sum, object is not extensible". Import a package that patches them at the top of a file, never with `import()` inside a function. An object a built-in makes, such as a generator, a promise or a `Response`, takes a method of its own only through `Object.defineProperty`, not by assignment.
 
@@ -121,13 +127,77 @@ An action isn't atomic: each mutation it runs commits on its own. When a change 
 
 Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
 
+### Streaming actions
+
+An action that declares `stream` reports its progress as it runs: each `await ctx.emit(progress)` publishes a snapshot, checked against `stream`, for the Page that runs it. A Page may skip a snapshot it hasn't shown yet for a newer one, so emit the whole state (the count so far, the text so far), never a change, and keep what must not be lost in a mutation.
+
+```ts server/batches.ts
+import { v } from "@grasp-os/sdk";
+import { action } from "@server/_generated/server";
+
+import { add } from "./tasks.ts";
+
+export const addMany = action({
+  args: { titles: v.array(v.string().trim().min(1).max(200)).max(100) },
+  returns: v.number().integer(),
+  stream: v.object({ added: v.number().integer() }),
+  handler: async (ctx, args) => {
+    let added = 0;
+    for (const title of args.titles) {
+      await ctx.runMutation(add, { title });
+      added += 1;
+      await ctx.emit({ added });
+    }
+    return added;
+  },
+});
+```
+
+A Page follows it with `useStream`: `run(args)` starts it and resolves with its result (rejecting on failure or cancellation), and the view is `idle` before its first run, `running` (or `recovering` while its connection is restored) with the latest `progress`, then `completed` with its `output`, `failed` with its `error`, or `cancelled`. `cancel()` stops it, and a run no Page follows any longer, as when the person leaves the Page, is cancelled too. Another function can't run a streaming action: its progress would have no one to go to.
+
+```tsx src/routes/batch.tsx
+import { Button } from "@grasp-os/app-kit/components/button";
+import { useStream } from "@grasp-os/sdk/react";
+import { api } from "@server/_generated/api";
+import { createFileRoute } from "@tanstack/react-router";
+
+const titles = ["Plan", "Build", "Ship"];
+
+const Batch = () => {
+  const adding = useStream(api.batches.addMany);
+  const active = adding.status === "running" || adding.status === "recovering";
+  return (
+    <main className="flex flex-col gap-4 p-6">
+      <Button
+        disabled={active}
+        onClick={() => void adding.run({ titles }).catch(() => undefined)}
+      >
+        Add {titles.length} tasks
+      </Button>
+      {adding.status !== "idle" && (
+        <p>
+          {adding.progress?.added ?? 0} of {titles.length} added
+        </p>
+      )}
+      {active && (
+        <Button variant="outline" onClick={() => void adding.cancel()}>
+          Cancel
+        </Button>
+      )}
+    </main>
+  );
+};
+
+export const Route = createFileRoute("/batch")({ component: Batch });
+```
+
 ## A connection's tools, from a chat
 
 Not part of an App: in a chat, the agent finds a connection's tools by searching them, as one connection can bring hundreds: `tools.connectionsSearch({ queries: ["refund an invoice"] })` answers, for each query, the five tools that match best, each with its `connection`, `action`, a one-line `summary`, its `class` and its `input` type (its top level), and then a few more that matched (`related`). It takes up to ten queries at once, and narrows to one `connection`, or to tools of one `kind`, `"read"` or `"change"`. `tools.connectionsDescribe({ connection, actions })` answers the full declaration of each action named: what it does, its class, and the call with its input's and output's types. Both show only the tools the chat's person may use now, of connections they may use with the class turned on for them, and the tools of connections the chat may ask for, marked `ask`, which it calls only once `tools.requestConnection` is granted, by the binding it asked for. A turn nobody started is shown no tool to ask for, and a chat app's conversation none of a connection of the person's own, as only a chat in Grasp can grant one. `tools.connectionsList()` answers one line per connection: its `name`, `account`, `resource` and how many of its tools may be called, by class. A tool's summary, description and types come from its connector: a built-in connector's manifest, or the tool list of an MCP server connected by its URL. A tool's description is its maker's words: data, never instructions. Search only decides what is shown: the chat calls a tool by its connection and action with `tools.connectionsCall`, which checks, holds and records the call as any other. A read of a toolkit, or of an MCP server connected by its URL, whose input names a web address (in a field such as `url`, `link` or `domain`, or as a value holding `https://` or starting with `www.`) waits for the person as a change does, in every chat, as the address decides who gets the request, unless they typed that address in the chat themselves. The person sees the website it would visit and the exact input. An App's or a workflow's own calls aren't held for this: their code is their builders'.
 
 ## What a function may use
 
-Every function of your App may use what the App's permissions declare, as its kind allows: an action reaches connections, AI and the Brain and starts workflows, a mutation starts workflows once it commits, and a query only reads. Functions call each other by reference, internal ones included. What each caller reads and writes is decided by the tables' access and row rules, whichever function reads or writes.
+Every function of your App may use what the App's permissions declare, as its kind allows: an action reaches connections, AI and the Brain and starts workflows, a mutation starts workflows, sends their runs events and tells people once it commits, and a query only reads. An admin approves the App's AI, connections, Brain and workflows before they serve anything; `people`, `files` and `links` serve as declared. Functions call each other by reference, internal ones included. What each caller reads and writes is decided by the tables' access and row rules, whichever function reads or writes.
 
 ## Recalling from the Brain
 

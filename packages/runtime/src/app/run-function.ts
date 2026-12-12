@@ -94,53 +94,23 @@ const sentEvent = (event: unknown): EventName => {
   return read;
 };
 
-/** An event a mutation's handler staged, sent once it returns. */
-interface StagedEvent {
-  readonly event: EventName;
-  readonly runId: unknown;
-  readonly data: unknown;
-}
-
 /**
- * A mutation's `ctx.sendEvent`, over `channel`: each call kept
- * in order while the handler runs, synchronously, and sent to the host by
- * `flush` once it has returned, in that order, which is each one's place
- * among the commit's intents; nothing for a handler that throws, whose
- * mutation commits nothing. The host checks each again as it stages it.
+ * A mutation's `ctx.sendEvent`, over `channel`: staged by the host as the
+ * handler calls it, as a start is, so its place among the commit's intents
+ * is the call's and its refusal the handler's to catch. The host resolves
+ * the event's alias in the release it runs.
  */
-const eventSendsOf = (channel: FunctionChannel) => {
-  const staged: StagedEvent[] = [];
-  let open = true;
-  return {
-    sendEvent: (event: unknown, options: unknown): void => {
-      if (!open) {
-        throw Object.assign(
-          new Error("A mutation sends events only while its handler runs."),
-          { code: "function.ended" }
-        );
-      }
-      const given = isPlainObject(options) ? options : {};
-      staged.push({
-        event: sentEvent(event),
-        runId: given.runId,
-        data: given.data,
-      });
-    },
-    flush: async (): Promise<void> => {
-      open = false;
-      for (const { event, runId, data } of staged) {
-        // In order: each one's place among the commit's intents. The host
-        // resolves the event's alias in the release it runs.
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await channel.permission(event.workflow, "sendEvent", [
-          event.alias,
-          runId,
-          data,
-        ]);
-      }
-    },
+const sendEventOf =
+  (channel: FunctionChannel) =>
+  async (event: unknown, options: unknown): Promise<void> => {
+    const sent = sentEvent(event);
+    const given = isPlainObject(options) ? options : {};
+    await channel.permission(sent.workflow, "sendEvent", [
+      sent.alias,
+      given.runId,
+      given.data,
+    ]);
   };
-};
 
 /**
  * `ctx.workflows`: each of the App's workflows, by alias, whose `start`
@@ -219,11 +189,9 @@ export const runFunction = async (
     ),
   };
   let ctx: object;
-  let eventSends: ReturnType<typeof eventSendsOf> | undefined;
   if (fn.kind === "query") {
     ctx = { ...common, db: databaseReader(schema, read) };
   } else if (fn.kind === "mutation") {
-    eventSends = eventSendsOf(channel);
     ctx = {
       ...common,
       db: databaseWriter(
@@ -241,7 +209,7 @@ export const runFunction = async (
       ): Promise<void> => {
         await notifyPeopleOf(channel)(to, notification);
       },
-      sendEvent: eventSends.sendEvent,
+      sendEvent: sendEventOf(channel),
     };
   } else {
     ctx = {
@@ -281,7 +249,5 @@ export const runFunction = async (
       },
     }),
   });
-  const answer = await handler(Object.freeze(ctx), args);
-  await eventSends?.flush();
-  return answer;
+  return await handler(Object.freeze(ctx), args);
 };

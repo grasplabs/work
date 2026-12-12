@@ -11,6 +11,7 @@ An App is its definition and a folder of files. Grasp reads them, checks them an
 grasp.config.ts     The App's config, generated from its definition
 server/schema.ts    Its tables, generated from its definition
 server/             Its server functions, one module or more
+server/migrations/  Its migrations, one file each, never in a folder
 src/routes/         Its Pages, one file route each
 src/components/     Its own components, and src/lib/ its own code
 tests/              Its tests
@@ -48,7 +49,7 @@ export default defineSchema({
 });
 ```
 
-`appMembers` is everyone with a role in the App, its builders included, so they all read and write tasks here. Grasp adds the fields every record has: `_id`, `_ownerId`, `_createdAt` and `_updatedAt`. [Data](/guides/data) covers tables, indexes and access in full.
+`appMembers` is everyone with a role in the App, its builders included, so they all read and write tasks here. Grasp adds the fields every record has: `_id`, `_ownerId`, `_createdAt` and `_updatedAt` (`_rev` is reserved internally and not returned on records). [Data](/guides/data) covers tables, indexes and access in full.
 
 ## The config
 

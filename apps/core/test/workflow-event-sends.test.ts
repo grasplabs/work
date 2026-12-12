@@ -133,7 +133,7 @@ const markDone = mutation({
   returns: v.string(),
   handler: async (ctx, args) => {
     const id = await ctx.db.insert("jobs", { jobId: args.jobId });
-    ctx.sendEvent(jobEvents, {
+    await ctx.sendEvent(jobEvents, {
       runId: args.runId,
       data: { jobId: args.jobId },
     });
@@ -147,8 +147,52 @@ const markThenFail = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await ctx.db.insert("jobs", { jobId: "job-1" });
-    ctx.sendEvent(jobEvents, { runId: args.runId, data: { jobId: "job-1" } });
+    await ctx.sendEvent(jobEvents, {
+      runId: args.runId,
+      data: { jobId: "job-1" },
+    });
     throw new AppError("desk.refused", "Not now.");
+  },
+});
+
+/** The code of an expected error, or what else it was. */
+const codeOf = (error: unknown): string =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  typeof error.code === "string"
+    ? error.code
+    : String(error);
+
+/** Records a job done and sends its run an event, answering the refusal it catches. */
+const markCaught = mutation({
+  args: { runId: v.string() },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    await ctx.db.insert("jobs", { jobId: "job-1" });
+    try {
+      await ctx.sendEvent(jobEvents, {
+        runId: args.runId,
+        data: { jobId: "job-1" },
+      });
+      return "sent";
+    } catch (error) {
+      return codeOf(error);
+    }
+  },
+});
+
+/** Sends a run an event, then starts the workflow again for the same job. */
+const sendThenStart = mutation({
+  args: { runId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.sendEvent(jobEvents, {
+      runId: args.runId,
+      data: { jobId: "job-1" },
+    });
+    await ctx.workflows.review.start({ jobId: "job-1" });
+    return null;
   },
 });
 
@@ -173,11 +217,14 @@ const undeclared = mutation({
 const forged = mutation({
   args: { name: v.string(), runId: v.string() },
   returns: v.null(),
-  handler: (ctx, args) => {
+  handler: async (ctx, args) => {
     // SAFETY: a forged reference, as App code could build one.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const reference = { name: args.name } as typeof jobEvents;
-    ctx.sendEvent(reference, { runId: args.runId, data: { jobId: "job-1" } });
+    await ctx.sendEvent(reference, {
+      runId: args.runId,
+      data: { jobId: "job-1" },
+    });
     return null;
   },
 });
@@ -186,21 +233,20 @@ const jobsApp = registerApp({
   config,
   schema,
   modules: {
-    jobs: { markDone, markThenFail, rawSendEvent, undeclared, forged },
+    jobs: {
+      markDone,
+      markThenFail,
+      markCaught,
+      sendThenStart,
+      rawSendEvent,
+      undeclared,
+      forged,
+    },
   },
   migrations: [],
 });
 
 const { manifest } = inspectApp(jobsApp);
-
-/** The code of an expected error, or what else it was. */
-const codeOf = (error: unknown): string =>
-  typeof error === "object" &&
-  error !== null &&
-  "code" in error &&
-  typeof error.code === "string"
-    ? error.code
-    : String(error);
 
 /**
  * App code as the SDK's runner runs it, but for `rawSendEvent` and
@@ -446,6 +492,8 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const kinds = {
   "jobs.markDone": "mutation",
   "jobs.markThenFail": "mutation",
+  "jobs.markCaught": "mutation",
+  "jobs.sendThenStart": "mutation",
   "jobs.rawSendEvent": "mutation",
   "jobs.undeclared": "mutation",
   "jobs.forged": "mutation",
@@ -539,6 +587,16 @@ const outboxOf = async (store: OpenStore) =>
         settled: settled_at !== null,
         undeliverable,
       }))
+  );
+
+/** How many records `store` holds. */
+const recordsOf = async (store: OpenStore) =>
+  await runInDurableObject(
+    objectOf(store),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_records")
+        .one().n
   );
 
 /** The workflow version each sent event staged in `store`'s outbox names. */
@@ -750,6 +808,52 @@ describe(
         outbox: [
           { kind: "workflow.send_event", settled: false, undeliverable: null },
         ],
+      });
+    });
+
+    it("lets the mutation catch the refusal of an event to a run it may not reach, and still commits its write", async () => {
+      const fx = await fixture();
+      const { runId: personsRun } = await startWorkflow(
+        env,
+        { type: "person", person: fx.ada },
+        fx.workflowId,
+        { expected: 1, args: { jobId: "job-9" }, key: unique() }
+      );
+      if (personsRun === null) {
+        throw new Error("The start admitted no run");
+      }
+
+      const caught = await call(fx, fx.bob, "jobs.markCaught", {
+        runId: personsRun,
+      });
+
+      expect({
+        caught: answerOf(caught),
+        records: await recordsOf(fx.store),
+        outbox: await outboxOf(fx.store),
+      }).toStrictEqual({
+        caught: "permission.unavailable",
+        records: 1,
+        outbox: [],
+      });
+    });
+
+    it("stages an event and a start in the order the mutation calls them", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+
+      const committed = await call(fx, fx.bob, "jobs.sendThenStart", {
+        runId,
+      });
+
+      const staged = await outboxOf(fx.store);
+
+      expect({
+        committed: answerOf(committed),
+        kinds: staged.map(({ kind }) => kind),
+      }).toStrictEqual({
+        committed: null,
+        kinds: ["workflow.send_event", "workflow.start"],
       });
     });
 

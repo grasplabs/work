@@ -3623,8 +3623,10 @@ const runMutation = async (
               { type: "mutation", reader, spend, start: nestedStart() }
             ),
           // Its only reach past the store: starts of the workflows it
-          // lists, staged for its commit and made from its outbox after.
-          // Any other resource is refused as a mutation's always is.
+          // lists, events to their runs and sends to people, each staged
+          // for its commit as the handler calls it, in that order, and
+          // made from its outbox after. Any other resource is refused as
+          // a mutation's always is.
           permission: async (alias, method, callArgs) => {
             if (alias === peopleAlias) {
               const { notifyPeople: people } = invocation;
@@ -3732,7 +3734,8 @@ const runMutation = async (
               data: starts.intent(start.alias, start.input),
             };
             // In the commit's bound with its writes, or refused here,
-            // where the handler may catch it, never by the commit.
+            // where the handler may catch it, as an event or a send to
+            // people is, never by the commit.
             staging.reserve(intent);
             intents.push(intent);
             return null;

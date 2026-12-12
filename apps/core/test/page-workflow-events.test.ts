@@ -94,8 +94,8 @@ import { mutation } from "@server/_generated/server";
 export const jobDone = mutation({
   args: { runId: v.string(), jobId: v.string() },
   returns: v.null(),
-  handler: (ctx, args) => {
-    ctx.sendEvent(workflows.review.events.jobEvents, {
+  handler: async (ctx, args) => {
+    await ctx.sendEvent(workflows.review.events.jobEvents, {
       runId: args.runId,
       data: { jobId: args.jobId },
     });
