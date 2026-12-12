@@ -14,6 +14,7 @@ import {
   teams,
   users,
 } from "../db/core/schema.ts";
+import { inList } from "../db/d1.ts";
 import { authFor, currentMembership, organizationId } from "./auth.ts";
 import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
@@ -162,6 +163,16 @@ export const memberOf = async (
   return memberFrom(userId, membership, memberTeams);
 };
 
+/** `nameableRole` of `member`, as `memberOf` or `membersAmong` reads them. */
+export const nameableRoleOf = (
+  member: Member | undefined
+): Role | "staff" | undefined => {
+  if (member === undefined) {
+    return undefined;
+  }
+  return member.staff ? "staff" : member.role;
+};
+
 /**
  * `userId` as someone a thing may name to do or own something later (a
  * decision's decider, whom a workflow or App is shared with, whom
@@ -173,12 +184,51 @@ export const memberOf = async (
 export const nameableRole = async (
   env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
-): Promise<Role | "staff" | undefined> => {
-  const member = await memberOf(env, userId);
-  if (member === undefined) {
-    return undefined;
+): Promise<Role | "staff" | undefined> =>
+  nameableRoleOf(await memberOf(env, userId));
+
+/**
+ * Of `userIds`, each member as `memberOf` reads one, in one round trip of
+ * one snapshot whatever their number: their memberships as `memberReads`
+ * reads each, and the teams of all of them at once. None read for none.
+ */
+export const membersAmong = async (
+  env: Pick<Env, "DB" | "SIGN_IN">,
+  userIds: readonly string[]
+): Promise<Map<string, Member>> => {
+  const found = new Map<string, Member>();
+  if (userIds.length === 0) {
+    return found;
   }
-  return member.staff ? "staff" : member.role;
+  const db = drizzle(env.DB);
+  const [memberTeams, ...memberships] = await db.batch([
+    // The teams `memberReads` reads of each, in its order.
+    db
+      .select({ userId: teamMembers.userId, id: teams.id, name: teams.name })
+      .from(teamMembers)
+      .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+      .where(
+        and(
+          inList(teamMembers.userId, userIds),
+          eq(teams.organizationId, organizationId)
+        )
+      )
+      .orderBy(asc(teams.name), asc(teams.id)),
+    ...userIds.map((userId) => memberReads(env, db, userId)[0]),
+  ]);
+  for (const [index, userId] of userIds.entries()) {
+    const member = memberFrom(
+      userId,
+      memberships[index] ?? [],
+      memberTeams
+        .filter((team) => team.userId === userId)
+        .map(({ id, name }) => ({ id, name }))
+    );
+    if (member !== undefined) {
+      found.set(userId, member);
+    }
+  }
+  return found;
 };
 
 /**

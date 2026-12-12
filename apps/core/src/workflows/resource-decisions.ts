@@ -11,14 +11,11 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
-import { nameableRole } from "../auth/identity.ts";
-import { teamMembers, teams } from "../db/core/schema.ts";
+import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
 import {
   askDecision,
   decisionAsks,
@@ -180,59 +177,45 @@ const requireNotPrincipal = (recipient: string, principal: string): void => {
   }
 };
 
-/** Whether `userId` is in team `teamId` of the organization now. */
-const inTeam = async (
-  env: Env,
-  userId: string,
-  teamId: string
-): Promise<boolean> => {
-  const row = await drizzle(env.DB)
-    .select({ id: teamMembers.id })
-    .from(teamMembers)
-    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
-    .where(
-      and(
-        eq(teamMembers.userId, userId),
-        eq(teamMembers.teamId, teamId),
-        eq(teams.organizationId, organizationId)
-      )
-    )
-    .get();
-  return row !== undefined;
-};
-
 /**
- * Whether the binding's `deciders` cover `recipient` now: a team or role
- * they name exactly; a person who is an active member they name, or whose
- * role or one of whose teams they name; never one of Grasp's staff.
+ * Whether the binding's `deciders` cover each of `recipients` now: a team
+ * or role they name exactly; a person who is an active member they name,
+ * or whose role or one of whose teams they name; never one of Grasp's
+ * staff. Its people, and their teams, read in one round trip.
  */
 const covers = async (
   env: Env,
   deciders: readonly string[],
-  recipient: string
+  recipients: readonly string[]
 ): Promise<boolean> => {
-  const { kind, id } = partsOf(recipient);
-  if (kind !== "person") {
-    return deciders.includes(recipient);
-  }
-  // Never one of Grasp's staff: a decision is answered by the company's
-  // own people (`nameableRole`).
-  const role = await nameableRole(env, id);
-  if (role === undefined || role === "staff") {
-    return false;
-  }
-  for (const decider of deciders) {
-    const named = partsOf(decider);
-    const holds =
-      decider === recipient ||
-      (named.kind === "role" && named.id === role) ||
-      // oxlint-disable-next-line no-await-in-loop -- at most 16 deciders, each one point lookup
-      (named.kind === "team" && (await inTeam(env, id, named.id)));
-    if (holds) {
-      return true;
+  const members = await membersAmong(
+    env,
+    recipients.flatMap((recipient) => {
+      const { kind, id } = partsOf(recipient);
+      return kind === "person" ? [id] : [];
+    })
+  );
+  return recipients.every((recipient) => {
+    const { kind, id } = partsOf(recipient);
+    if (kind !== "person") {
+      return deciders.includes(recipient);
     }
-  }
-  return false;
+    // Never one of Grasp's staff: a decision is answered by the company's
+    // own people (`nameableRole`).
+    const member = members.get(id);
+    if (member === undefined || nameableRoleOf(member) === "staff") {
+      return false;
+    }
+    return deciders.some((decider) => {
+      const named = partsOf(decider);
+      return (
+        decider === recipient ||
+        (named.kind === "role" && named.id === member.role) ||
+        (named.kind === "team" &&
+          member.teams.some((team) => team.id === named.id))
+      );
+    });
+  });
 };
 
 /** The decision binding `alias` of `run`'s start, with its deciders. */
@@ -435,11 +418,8 @@ export const openRunDecision = async (
     for (const each of recipients) {
       requireNotPrincipal(each, run.principal);
     }
-    for (const each of recipients) {
-      // oxlint-disable-next-line no-await-in-loop -- at most 16, each a few point lookups
-      if (!(await covers(env, binding.deciders, each))) {
-        throw callDenied();
-      }
+    if (!(await covers(env, binding.deciders, recipients))) {
+      throw callDenied();
     }
     // Decided again last, nothing awaited of the call after it.
     await requireCallAuthority(env, run, binding);
@@ -516,7 +496,7 @@ export const takeDecision = async (
     // Never the run's own person (R8), whom its decision excludes too.
     if (
       outcome.by === run.principal ||
-      !(await covers(env, binding.deciders, `person:${outcome.by}`))
+      !(await covers(env, binding.deciders, [`person:${outcome.by}`]))
     ) {
       throw callDenied();
     }

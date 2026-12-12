@@ -8,6 +8,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { memberOf, membersAmong } from "../src/auth/identity.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { refreshDailySignals } from "../src/daily-signals.ts";
@@ -37,6 +38,7 @@ import { listAllRuns } from "../src/workflows/overview.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
 import { allEvents } from "./audit-events.ts";
+import { countingRequests } from "./database-requests.ts";
 import { resumed, stopped, whileEngineRefuses } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { reached } from "./teams-door.ts";
@@ -828,6 +830,35 @@ describe("a JSON workflow's decision asked of several", () => {
     }).toStrictEqual({
       end: { status: "failed", code: "workflow.call_denied" },
       decisions: [],
+    });
+  });
+});
+
+describe("the people a decision's deciders cover", () => {
+  it("are read as each alone would be, with their teams, in one request however many", async () => {
+    const teamId = crypto.randomUUID();
+    const colleague = await teamWithMember(teamId);
+    const [admin, user] = await Promise.all([person("admin"), person("user")]);
+    const ids = [
+      colleague.userId,
+      admin.userId,
+      crypto.randomUUID(),
+      user.userId,
+    ];
+    const { db, asked } = countingRequests();
+    const read = await membersAmong({ ...env, DB: db }, ids);
+    const none = countingRequests();
+    const nobody = await membersAmong({ ...env, DB: none.db }, []);
+    expect({
+      read: ids.map((id) => read.get(id)),
+      requests: asked,
+      nobody: [...nobody],
+      noneAsked: none.asked,
+    }).toStrictEqual({
+      read: await Promise.all(ids.map(async (id) => await memberOf(env, id))),
+      requests: [`a batch of ${ids.length + 1}`],
+      nobody: [],
+      noneAsked: [],
     });
   });
 });

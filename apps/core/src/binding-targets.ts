@@ -15,8 +15,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { organizationId } from "./auth/auth.ts";
-import { nameableRole } from "./auth/identity.ts";
+import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { modelSettings, usableAnswerTokens } from "./models.ts";
 import { targetKindOf } from "./resource-adapter.ts";
 import type {
@@ -152,14 +153,39 @@ const requireBrainServes = async (
 /**
  * That a decision's deciders name people, teams and roles that exist: the
  * organization's members (never Grasp's staff, `nameableRole`), its
- * teams, and roles.
+ * teams, and roles. Its teams and people each read at once, beside each
+ * other, then each decider refused in its order.
  */
 const requireDeciders = async (
   env: Env,
   deciders: readonly string[]
 ): Promise<void> => {
-  for (const decider of deciders) {
-    const [type, id = ""] = decider.split(":", 2);
+  const named = deciders.map((decider) => {
+    const [type = "", id = ""] = decider.split(":", 2);
+    return { type, id };
+  });
+  const teamIds = named.flatMap(({ type, id }) =>
+    type === "team" ? [id] : []
+  );
+  const people = named.flatMap(({ type, id }) =>
+    type === "team" || type === "role" ? [] : [id]
+  );
+  const [found, members] = await Promise.all([
+    teamIds.length === 0
+      ? []
+      : drizzle(env.DB)
+          .select({ id: teams.id })
+          .from(teams)
+          .where(
+            and(
+              inList(teams.id, teamIds),
+              eq(teams.organizationId, organizationId)
+            )
+          ),
+    membersAmong(env, people),
+  ]);
+  const teamsFound = new Set(found.map(({ id }) => id));
+  for (const { type, id } of named) {
     if (type === "role") {
       if (!roleSchema.safeParse(id).success) {
         throw invalid("deciders: There's no such role.");
@@ -167,19 +193,12 @@ const requireDeciders = async (
       continue;
     }
     if (type === "team") {
-      // oxlint-disable-next-line no-await-in-loop -- one point lookup per decider
-      const team = await drizzle(env.DB)
-        .select({ id: teams.id })
-        .from(teams)
-        .where(and(eq(teams.id, id), eq(teams.organizationId, organizationId)))
-        .get();
-      if (team === undefined) {
+      if (!teamsFound.has(id)) {
         throw invalid("deciders: There's no such team.");
       }
       continue;
     }
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    const role = await nameableRole(env, id);
+    const role = nameableRoleOf(members.get(id));
     if (role === "staff") {
       throw invalid(
         "deciders: Grasp's staff answer no decisions: name someone of this organization."

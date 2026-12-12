@@ -30,6 +30,7 @@ import {
   revokeBinding,
 } from "../src/binding-approvals.ts";
 import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
+import { orgReads, requireTargetServes } from "../src/binding-targets.ts";
 import { boundEventsOf } from "../src/bound-workflow-events.ts";
 import { classifyOutput } from "../src/data-policy-rpc.ts";
 import { policyOf } from "../src/data-policy.ts";
@@ -1068,6 +1069,104 @@ describe("approving a workflow's binding", () => {
     }).toStrictEqual({
       elsewhere: "binding.not_found",
       status: "active",
+    });
+  });
+});
+
+/**
+ * What checking a decision's `deciders` refused (its details), or "ok",
+ * and how many requests it made of the database.
+ */
+const decidersChecked = async (deciders: string[]) => {
+  const { db, asked } = countingRequests();
+  const counted = { ...env, DB: db };
+  try {
+    await requireTargetServes(
+      counted,
+      orgReads(counted),
+      crypto.randomUUID(),
+      {
+        alias: "review",
+        kind: "decision",
+        contractId: "review",
+        fingerprint: "review",
+      },
+      { kind: "decision", deciders }
+    );
+    return { refused: "ok", requests: asked.length };
+  } catch (error) {
+    const details: unknown =
+      error instanceof Error ? Reflect.get(error, "details") : error;
+    return { refused: details, requests: asked.length };
+  }
+};
+
+/** A decider refused for `said`, as its details name it. */
+const deciderIssue = (said: string) => ({ issues: [`deciders: ${said}`] });
+
+describe("a decision binding's deciders", () => {
+  it("are read in one request for their teams and one for their people, however many, and refused in their order", async () => {
+    const [ada, bea, cy] = await Promise.all([
+      person("user"),
+      person("builder"),
+      person("admin"),
+    ]);
+    const [finance, legal] = [crypto.randomUUID(), crypto.randomUUID()];
+    await env.DB.batch(
+      [finance, legal].map((teamId) =>
+        env.DB.prepare(
+          "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Team', 'organization', ?)"
+        ).bind(teamId, Date.now())
+      )
+    );
+    const nobody = `person:${crypto.randomUUID()}`;
+    expect({
+      all: await decidersChecked([
+        `team:${finance}`,
+        `person:${ada.userId}`,
+        "role:admin",
+        `team:${legal}`,
+        `person:${bea.userId}`,
+        `person:${cy.userId}`,
+      ]),
+      roles: await decidersChecked(["role:admin", "role:user"]),
+      teams: await decidersChecked([`team:${finance}`, `team:${legal}`]),
+      people: await decidersChecked([
+        `person:${ada.userId}`,
+        `person:${bea.userId}`,
+      ]),
+      noTeamFirst: await decidersChecked([
+        `team:${crypto.randomUUID()}`,
+        nobody,
+        "role:nobody",
+      ]),
+      nobodyFirst: await decidersChecked([
+        nobody,
+        `team:${crypto.randomUUID()}`,
+        "role:nobody",
+      ]),
+      noRoleFirst: await decidersChecked([
+        "role:nobody",
+        nobody,
+        `team:${crypto.randomUUID()}`,
+      ]),
+    }).toStrictEqual({
+      all: { refused: "ok", requests: 2 },
+      roles: { refused: "ok", requests: 0 },
+      teams: { refused: "ok", requests: 1 },
+      people: { refused: "ok", requests: 1 },
+      noTeamFirst: {
+        refused: deciderIssue("There's no such team."),
+        requests: 2,
+      },
+      nobodyFirst: {
+        refused: deciderIssue("There's no such member of the organization."),
+        requests: 2,
+      },
+      noRoleFirst: {
+        refused: deciderIssue("There's no such role."),
+        requests: 2,
+      },
     });
   });
 });
