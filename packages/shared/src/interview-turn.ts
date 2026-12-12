@@ -11,7 +11,7 @@ import {
 import { interviewLocaleSchema } from "./onboarding.ts";
 
 // What Stephen writes down in an interview, and the checks it goes through
-// (`checkedTurn`): a fact whose words weren't said is left out, and counted.
+// (`checkedTurn`): a fact whose words weren't said is left out, and why.
 // Core's notes step uses it after each answer of a live conversation
 // (core's onboarding/voice.ts). Ported from the prototype
 // (grasplabs/prototype, packages/grasp: src/lib/interview-turn.ts).
@@ -114,6 +114,8 @@ const wantsOf = (value: unknown): InterviewWants | undefined =>
 
 /** The most characters of the name of an area of their work, as Stephen notes it with a fact. */
 export const areaMax = 80;
+/** The most characters of a kind of fact told back as it was sent: one it doesn't have is anything. */
+const tagMax = 40;
 
 const textOf = (value: unknown, most: number): string =>
   typeof value === "string" ? value.trim().slice(0, most) : "";
@@ -265,21 +267,100 @@ const saidIn = (answer: string, quote: string): boolean => {
 const notLetters = /(?<!\p{N})[.,]|[.,](?!\p{N})|[^\p{L}\p{N}.,]+/gu;
 
 /**
+ * A sound speech recognition writes for a pause to think, in the
+ * languages of the interview ("uh", "uhm", "ehm", "euh", "äh", "hmm"): no
+ * word of theirs. Never "um" or "er", which are words in German.
+ */
+const filler = /^(?:u+h+m*|u{2,}m*|e+h+m*|e+u+h+|ä+h+m*|h+m{2,}|m{2,})$/u;
+
+/** The words of a spoken text as they are compared: no punctuation, no sounds for a pause. */
+const heardWords = (said: string): string[] =>
+  plainWords(said)
+    .split(" ")
+    .map((word) => word.replaceAll(notLetters, ""))
+    .filter((word) => word !== "" && !filler.test(word));
+
+/**
  * Whether a quote was said in an answer given out loud. Speech recognition
  * writes a word as two ("exact on line"), with or without a hyphen
- * ("e-mail"), and puts in commas and full stops nobody said, while the
- * model that quotes it writes it as it should be. So the two are compared
- * with everything left out that is no letter or digit: the quote's letters
- * must stand in the answer, in a row. Nothing looser: a rule that lets one
- * word differ also lets "delete" stand for "open" and 40 for 14. A looser
- * rule waits for a count of how many notes are still left out.
+ * ("e-mail"), puts in commas and full stops nobody said, and writes the
+ * sounds of a pause ("een, uh, Excel-bestand"), while the model that quotes
+ * it writes it as it should be. So the two are compared with everything
+ * left out that is no letter or digit, and without those sounds: the
+ * quote's letters must stand in the answer, in a row. Nothing looser: a
+ * rule that lets one word differ also lets "delete" stand for "open" and
+ * 40 for 14.
  */
 const heardIn = (answer: string, quote: string): boolean => {
-  const wanted = plainWords(quote).replaceAll(notLetters, "");
-  return (
-    wanted.length >= 3 &&
-    plainWords(answer).replaceAll(notLetters, "").includes(wanted)
-  );
+  const wanted = heardWords(quote).join("");
+  return wanted.length >= 3 && heardWords(answer).join("").includes(wanted);
+};
+
+/** The words someone says again as they pick up where they broke off: "van de, de, ja, hoe zeg je dat, van de, de definities". */
+const restartWords = 3;
+/** The most words from where they broke off to where they picked up again. */
+const restartGapMost = 16;
+/** How many times one quote may leave out where someone broke off. */
+const restartsMost = 2;
+
+/**
+ * Whether a quote was said in an answer given out loud, but for where they
+ * broke off and started again: someone says "the definitions of, of, how
+ * do you say it, of the definitions of the apps", and the model quotes
+ * "the definitions of the apps". Every word of the quote stands in the
+ * answer, in order, and a stretch of the answer is skipped only where
+ * they picked up again by saying the same three words once more
+ * (`restartWords`): a word that changes the meaning ("not", "never") is no
+ * restart, as nothing before it is said again after it. One conversation
+ * spent a minute on one such quote, left out 78 times (2026-12-11).
+ */
+const restartedIn = (answer: string, quote: string): boolean => {
+  const said = heardWords(answer);
+  const wanted = heardWords(quote);
+  if (wanted.join("").length < 3) {
+    return false;
+  }
+  const sameBefore = (from: number, to: number): boolean => {
+    for (let back = 1; back <= restartWords; back += 1) {
+      if (from - back < 0 || said[from - back] !== said[to - back]) {
+        return false;
+      }
+    }
+    return true;
+  };
+  // Where a match was tried and failed: each is tried once, however long the answer.
+  const failed = new Set<number>();
+  const matches = (at: number, from: number, restarts: number): boolean => {
+    if (at === wanted.length) {
+      return true;
+    }
+    const key = (at * (said.length + 1) + from) * (restartsMost + 1) + restarts;
+    if (failed.has(key)) {
+      return false;
+    }
+    if (
+      from < said.length &&
+      said[from] === wanted[at] &&
+      matches(at + 1, from + 1, restarts)
+    ) {
+      return true;
+    }
+    if (restarts < restartsMost && at >= restartWords) {
+      const last = Math.min(said.length - 1, from + restartGapMost);
+      for (let to = from + 1; to <= last; to += 1) {
+        if (
+          said[to] === wanted[at] &&
+          sameBefore(from, to) &&
+          matches(at + 1, to + 1, restarts + 1)
+        ) {
+          return true;
+        }
+      }
+    }
+    failed.add(key);
+    return false;
+  };
+  return said.some((word, from) => word === wanted[0] && matches(0, from, 0));
 };
 
 const looseObject = z.record(z.string(), z.unknown());
@@ -353,14 +434,22 @@ export interface SaidAnswer {
 export const quoteAnswers = 3;
 
 /**
- * Why facts the model wrote were left out of a turn, as counts: a kind he
- * doesn't have, no words to read back, or words that weren't said. Counts
- * only: what was left out is nobody's to read.
+ * Why a fact the model wrote was left out of a turn, one reason each: a
+ * kind he doesn't have, no words to read back, no quote of theirs, or a
+ * quote that isn't in their last answers as they said them.
  */
-export interface NotesDropped {
-  unknownTag: number;
-  noText: number;
-  notSaid: number;
+export type LeftOutWhy = "unknownTag" | "noText" | "noQuote" | "notSaid";
+
+/**
+ * A fact left out of a turn, as the agent that wrote it is told back
+ * (the web app's interview/notes.ts `toldBack`): its kind and its text as
+ * it sent them, and why, so it never sends the same again. Told to that
+ * agent only, never kept.
+ */
+export interface LeftOutFact {
+  why: LeftOutWhy;
+  tag: string;
+  text: string;
 }
 
 /** What a turn is checked against. */
@@ -379,19 +468,20 @@ export interface TurnSaid {
 }
 
 /**
- * What the models gave back, checked against what was said, with how many
- * facts were left out and why. His line as he may say it, a tone he has,
+ * What the models gave back, checked against what was said, with the
+ * facts that were left out and why. His line as he may say it, a tone he has,
  * and only facts whose words are really in what they said: nothing is
  * written down that the person didn't say. A typed answer holds the words
  * as they stand, but for capitals, quote marks and spaces; a spoken one is
- * as speech recognition heard it, so its spaces, hyphens and punctuation
- * do not count (`heardIn`). The one fact that needs no words is the example they
- * shared without saying anything.
+ * as speech recognition heard it, so its spaces, hyphens, punctuation and
+ * sounds for a pause do not count (`heardIn`), nor where they broke off and
+ * started again (`restartedIn`). The one fact that needs no words is the
+ * example they shared without saying anything.
  */
 export const checkedTurn = (
   value: unknown,
   { answers, known, phase }: TurnSaid
-): { turn: StephenTurn; dropped: NotesDropped } => {
+): { turn: StephenTurn; left: LeftOutFact[] } => {
   const body = asRecord(value);
   const more = body.more === true;
   const answer = answers.at(-1)?.text ?? "";
@@ -399,9 +489,10 @@ export const checkedTurn = (
   const said = (quote: string): boolean =>
     recent.some(
       ({ text, typed }) =>
-        saidIn(text, quote) || (typed !== true && heardIn(text, quote))
+        saidIn(text, quote) ||
+        (typed !== true && (heardIn(text, quote) || restartedIn(text, quote)))
     );
-  const dropped: NotesDropped = { unknownTag: 0, noText: 0, notSaid: 0 };
+  const left: LeftOutFact[] = [];
   const facts: StephenTurn["facts"] = [];
   for (const each of more ? [] : listOf(body.facts)) {
     const fact = asRecord(each);
@@ -410,10 +501,13 @@ export const checkedTurn = (
     const quote = textOf(fact.quote, interviewLimits.fact);
     const area = textOf(fact.area, areaMax);
     const shared = tag === "case" && answer.trim() === "";
+    const leave = (why: LeftOutWhy): void => {
+      left.push({ why, tag: textOf(fact.tag, tagMax), text });
+    };
     if (tag === undefined) {
-      dropped.unknownTag += 1;
+      leave("unknownTag");
     } else if (text === "") {
-      dropped.noText += 1;
+      leave("noText");
     } else if (said(quote) || shared) {
       facts.push({
         tag,
@@ -424,7 +518,7 @@ export const checkedTurn = (
         ...(area === "" ? {} : { area }),
       });
     } else {
-      dropped.notSaid += 1;
+      leave(quote === "" ? "noQuote" : "notSaid");
     }
   }
   return {
@@ -455,7 +549,7 @@ export const checkedTurn = (
       more,
       approved: body.approved === true,
     },
-    dropped,
+    left,
   };
 };
 

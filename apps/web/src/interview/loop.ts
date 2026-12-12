@@ -389,18 +389,37 @@ let toldTimeUp = false;
  *   pieces of work that come back instead.
  * - `part`: the part he said he went to last, his pass over the other areas (`others`) included,
  *   which the kept interview doesn't hold for the same reason.
+ * - `unnoted`: their answers with something in them (`saysSomething`) since he last wrote a fact
+ *   down, across the conversations of this page, a resumed one included: a check-in says so
+ *   plainly once there are a few.
  */
 const checkIns: {
   mark: number;
   last: boolean;
   areas: Map<string, string>;
   part: CheckInPart | null;
-} = { mark: 0, last: false, areas: new Map(), part: null };
+  unnoted: number;
+} = { mark: 0, last: false, areas: new Map(), part: null, unnoted: 0 };
 const forgetCheckIns = (): void => {
   checkIns.mark = 0;
   checkIns.last = false;
   checkIns.areas.clear();
   checkIns.part = null;
+  checkIns.unnoted = 0;
+};
+
+/** The fewest words an answer has for there to be something in it to write down: never a "yes" or "I see". */
+const answerWords = 5;
+
+/** Whether an answer of theirs has something in it to write down. */
+const saysSomething = (answer: string): boolean =>
+  answer.split(/\s+/u).filter((word) => word !== "").length >= answerWords;
+
+/** An answer of theirs landed: one more he wrote nothing down for yet, when it says something. */
+const answeredUnnoted = (answer: string): void => {
+  if (saysSomething(answer)) {
+    checkIns.unnoted += 1;
+  }
 };
 
 /**
@@ -757,7 +776,7 @@ const saidBefore = (): VoiceLine[] =>
  */
 const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   const before = progressNow();
-  const { turn, dropped } = checkedNotes(
+  const { turn, left: leftOut } = checkedNotes(
     noted,
     said,
     before.facts.filter(({ out }) => out !== true).map(({ id }) => id),
@@ -778,10 +797,13 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
       checkIns.areas.set(fact.id, area);
     }
   }
-  if (added.length > 0 && on) {
-    wroteDown();
+  if (added.length > 0) {
+    checkIns.unnoted = 0;
+    if (on) {
+      wroteDown();
+    }
   }
-  return toldBack(added, turn.changes.length, dropped);
+  return toldBack(added, turn.changes.length, leftOut);
 };
 /** Their words over the box: every stretch of theirs still being heard. */
 const liveWords = (): string => [...liveHeard.values()].join(" ").trim();
@@ -842,6 +864,7 @@ const tellCheckIn = (): void => {
       phase: checkIns.part === "others" ? "others" : now.phase,
       minutes,
       budget: budgetMinutes,
+      unnoted: checkIns.unnoted,
     })
   );
 };
@@ -854,7 +877,8 @@ const tellCheckIn = (): void => {
  */
 const checkInAfterTurn = (): void => {
   const used = usedNow().minutes;
-  const mark = checkInMinutes.findLast((minutes) => used >= minutes) ?? 0;
+  const mark =
+    checkInMinutes(budgetMinutes).findLast((minutes) => used >= minutes) ?? 0;
   if (mark <= checkIns.mark || !mayCheckIn()) {
     return;
   }
@@ -939,6 +963,7 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
   if (from === "person") {
     if (final) {
       liveHeard.delete(id);
+      answeredUnnoted(heardText);
       if (heardText !== "") {
         // Said: it rests a moment where it stands, then becomes their line.
         liveResting.push(heardText);
@@ -1662,7 +1687,8 @@ const converse = async (): Promise<void> => {
 };
 
 /**
- * The minutes are over (the owner's ask, 2026-11-28: one summary, never a second read-back of
+ * The minutes are over, but for the time his summary takes to say (page.tsx `useClock`, at
+ * `timeUpSecondsLeft`), as the owner asked (2026-11-28: one summary, never a second read-back of
  * its own): he is told so in the conversation, finishes his point and sums up as he always does
  * at the end, on the stage, and they answer it there. Said to him once.
  */
@@ -1713,6 +1739,7 @@ export const sendTyped = (text: string): void => {
       typed: true,
     })
   );
+  answeredUnnoted(typed);
   if (live === null) {
     unsent.push(typed);
     goOn();

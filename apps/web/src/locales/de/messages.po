@@ -7926,11 +7926,11 @@ msgstr "Erst, was Ihr Team insgesamt macht, dann, wer sich um was kümmert. Was 
 
 #: src/interview/words.ts
 msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
-msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. {name}, was machen Sie hier, in ein, zwei Sätzen?"
+msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. {name}, was gehört zu Ihrer Arbeit, in ein, zwei Sätzen?"
 
 #: src/interview/words.ts
 msgid "First your work as a whole, then we zoom in on one part of it. In a sentence or two, what do you do here?"
-msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. Was machen Sie hier, in ein, zwei Sätzen?"
+msgstr "Erst Ihre Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. Was gehört zu Ihrer Arbeit, in ein, zwei Sätzen?"
 
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
