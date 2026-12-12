@@ -7,7 +7,7 @@ export {
   blockedProperties,
   checkExpression,
   checkRoots,
-  expressionRoots,
+  workflowExpressionRoots,
   runtimeNames,
 } from "./expression-check.ts";
 export type {

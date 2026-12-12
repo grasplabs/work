@@ -732,12 +732,12 @@ export const listAppWorkflowBindings = async (
 
 /**
  * Starts the live version of the workflow App code's `authority` binds
- * under `alias`,
- * with `request` (its input and idempotency key): through the App's own
- * `start` permission, acting for the person its call acts for, and only
- * while the binding is still active as the start is admitted. Resolved
- * here, as it stands now: a binding is the App's configuration, not part
- * of the App version running (see above).
+ * under `alias`, with `request` (its input and idempotency key): through
+ * the App's own `start` permission, acting for the person its call acts
+ * for, and only while the binding is still active as the start is
+ * admitted. Resolved here, as the binding stands now: the version made
+ * current last bound it (see above), so the binding is the current
+ * version's, whichever version's code is running.
  */
 export const startAppBinding = async (
   env: Env,

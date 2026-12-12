@@ -10,6 +10,12 @@ import { z } from "zod";
 import { loadRelease, sealedPages } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
+  inspectAppCode,
+  buildAppTests,
+  buildPages,
+  pageArtifact,
+} from "../src/builds.ts";
+import {
   appReleaseStores,
   appVersions,
   sdkReleaseManifests,
@@ -21,12 +27,6 @@ import {
   preloadAddresses,
 } from "../src/page-frame.ts";
 import type { FrameCode } from "../src/page-frame.ts";
-import {
-  buildAppCode,
-  buildAppTests,
-  buildPages,
-  pageArtifact,
-} from "../src/pages.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { appWith, artifactKey, putArtifact, seal } from "./sealed-apps.ts";
@@ -119,10 +119,16 @@ export const artifactAt = (release: Release, path: string) => {
   return entry;
 };
 
-/** How many builds of an App's server code the build cache holds. */
+/**
+ * How many builds of an App's server code the build cache holds: its
+ * inspections and its checked builds.
+ */
 export const builds = async (): Promise<number> => {
   const listed = await env.FILES.list({ prefix: "build-cache/" });
-  return listed.objects.filter(({ key }) => key.includes("/app-build/")).length;
+  return listed.objects.filter(
+    ({ key }) =>
+      key.includes("/app-inspect-build/") || key.includes("/app-build/")
+  ).length;
 };
 
 /** A table-less App: nothing to store, so no store binding. */
@@ -707,21 +713,21 @@ export const Route = createFileRoute("/")({ component: Notes });
     file: "server/extra.ts",
     wrap: (lines: string) => `${lines}\nexport const extra = 1;\n`,
     build: async (files: Record<string, string>) =>
-      await buildAppCode(env, files, "app-test"),
+      await inspectAppCode(env, files, "app-test"),
   },
   "the shared values": {
     types: codeTypes,
     file: "values.ts",
     wrap: (lines: string) => `${lines}\nexport const shared = 1;\n`,
     build: async (files: Record<string, string>) =>
-      await buildAppCode(env, files, "app-test"),
+      await inspectAppCode(env, files, "app-test"),
   },
   "a migration": {
     types: codeTypes,
     file: "server/migrations/0001-extra.ts",
     wrap: (lines: string) => `${lines}\nexport const migration = 1;\n`,
     build: async (files: Record<string, string>) =>
-      await buildAppCode(env, files, "app-test"),
+      await inspectAppCode(env, files, "app-test"),
   },
   "a test": {
     types: codeTypes,

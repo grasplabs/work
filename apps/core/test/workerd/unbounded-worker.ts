@@ -1,4 +1,4 @@
-import { buildPages } from "../../src/pages.ts";
+import { buildPages } from "../../src/builds.ts";
 import { loadSealedIsolate } from "../../src/workflows/sealed-isolate.ts";
 
 // An independent JSON workflow's run and the App compiler on plain

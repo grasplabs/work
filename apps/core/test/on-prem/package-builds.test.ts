@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildCachePrefix } from "../../src/build-cache.ts";
+import { inspectAppCode, buildPages } from "../../src/builds.ts";
 import { builderVersion } from "../../src/packages/builder.ts";
 import { packageFileKey } from "../../src/packages/files.ts";
-import { buildAppCode, buildPages } from "../../src/pages.ts";
 import { appFiles, approved, chart, maths } from "../app-packages-harness.ts";
 import { appWith } from "../sealed-apps.ts";
 import { onPrem } from "./builds-harness.ts";
@@ -22,7 +22,7 @@ describe("an App's approved packages on-prem", () => {
     await approved(fixture, [page, server]);
 
     const pages = await buildPages(onPrem, files.files, fixture.app);
-    const code = await buildAppCode(onPrem, files.files, fixture.app);
+    const code = await inspectAppCode(onPrem, files.files, fixture.app);
     const version = await builderVersion(onPrem);
     const kept = await env.FILES.list({
       prefix: `${buildCachePrefix}builder-${version}/package-modules/`,

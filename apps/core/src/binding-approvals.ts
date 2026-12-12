@@ -53,7 +53,7 @@ import {
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {
-  bindingsOf,
+  versionBindingsOf,
   nextGeneration,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
@@ -380,7 +380,7 @@ const reviewingWorkflow = async (
   version: number
 ): Promise<Reviewing> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
-  const versions = await bindingsOf(env, workflow.id, [version]);
+  const versions = await versionBindingsOf(env, workflow.id, [version]);
   const pinned = versions
     .get(version)
     ?.find((binding) => binding.alias === alias);

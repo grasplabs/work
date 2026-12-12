@@ -207,10 +207,9 @@ const AddIndex = ({
                         fields: [by],
                       }
                     : {
-                        op: "addIndex",
+                        op: "addSearchIndex",
                         table: table.name,
                         fields: searched,
-                        search: true,
                       }
                 );
                 if (made) {
@@ -394,9 +393,8 @@ export const IndexesView = ({
                         icon={SearchIcon}
                         onRemove={() => {
                           void onChange({
-                            op: "removeIndex",
+                            op: "removeSearchIndex",
                             table: table.name,
-                            search: true,
                           });
                         }}
                         removeLabel={t`Remove the search`}

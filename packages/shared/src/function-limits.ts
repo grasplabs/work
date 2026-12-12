@@ -104,9 +104,13 @@ export const appMaxFunctions = 256;
 
 /**
  * A permission's alias, as `ctx.connections.<alias>` names it: a letter, then
- * letters, digits or underscores, at most 64 code units.
+ * letters, digits or underscores, at most 64 code units. Its source, for a
+ * pattern that names an alias within more (`workflows.<alias>`).
  */
-export const resourceAliasPattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+export const resourceAliasSource = "[A-Za-z][A-Za-z0-9_]{0,63}";
+
+/** A permission's alias alone (`resourceAliasSource`). */
+export const resourceAliasPattern = new RegExp(`^${resourceAliasSource}$`, "u");
 
 // Foreground streaming actions (spec 10.7.6): an action that declares
 // `stream` emits bounded progress snapshots while it runs, each complete,

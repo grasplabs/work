@@ -1,4 +1,5 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { resourceAliasPattern } from "@grasp-os/shared/function-limits";
 import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -88,7 +89,7 @@ const oneLine = /^[^\u0000-\u001F\u007F]*$/u;
 const deliverySchema = z.strictObject({
   workflowId: workflowResourceIdSchema,
   runId: runIdSchema,
-  binding: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
+  binding: z.string().regex(resourceAliasPattern),
   type: workflowEventTypeSchema,
   data: z.json(),
   subject: z.string().max(1024).regex(oneLine).optional(),

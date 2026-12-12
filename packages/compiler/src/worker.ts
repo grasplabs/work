@@ -91,8 +91,6 @@ import type {
   Lookups,
   ModuleRecord,
 } from "./increments.ts";
-import { apiCallsOf, exportedFunctionsOf, indexReadsOf } from "./index-uses.ts";
-import type { IndexRead } from "./index-uses.ts";
 import {
   appCodeLimitErrors,
   buildFiles,
@@ -134,6 +132,12 @@ import oxcWasm from "./oxc.wasm";
 import { pagePathErrors, strayFileErrors } from "./path-checks.ts";
 import { routeTree } from "./route-tree.ts";
 import type { RouteTree } from "./route-tree.ts";
+import {
+  apiCallsOf,
+  exportedFunctionsOf,
+  indexReadsOf,
+} from "./server-reads.ts";
+import type { IndexRead } from "./server-reads.ts";
 import { callbackParameters, usesSymbolicModules } from "./symbolic-modules.ts";
 import { parsed } from "./syntax.ts";
 import {
@@ -184,7 +188,7 @@ export type PageBuild =
       /** What the frame loads, from `entry`. */
       closure: PageClosure;
       css: string;
-      /** The App's functions each page file calls, by its path (index-uses.ts). */
+      /** The App's functions each page file calls, by its path (server-reads.ts). */
       calls: Record<string, string[]>;
       diagnostics: Diagnostic[];
     }
@@ -1169,11 +1173,11 @@ export type AppCodeBuild =
        * the App's files (core's app-inspection.ts).
        */
       maps: Record<string, string>;
-      /** The indexes its functions read (index-uses.ts). */
+      /** The indexes its functions read (server-reads.ts). */
       indexReads?: IndexRead[];
       /**
        * The public queries and mutations its server files export, by
-       * path, sorted (index-uses.ts, `exportedFunctionsOf`).
+       * path, sorted (server-reads.ts, `exportedFunctionsOf`).
        */
       functions?: string[];
     }
@@ -1218,7 +1222,7 @@ const compileAppCodeFile = (
     readonly functions?: string[];
     /** The App's approved packages, for why one of them didn't build for its server. */
     readonly bundled?: BundledPackages | undefined;
-    /** Whether to build a source map (false when `checkAppCode` checks tests for `.ok` only). */
+    /** Whether to build a source map (false when `buildAppCode` checks tests for `.ok` only). */
     readonly sourceMap?: boolean;
   } = {}
 ): { code: string; map?: string } | { errors: Diagnostic[] } => {
@@ -1241,7 +1245,7 @@ const compileAppCodeFile = (
   }
   const { code: compiled, map } = transformed;
   const { imports, directives } = sitesOf(transformed);
-  // What would steer the type check (`checkAppCode`) rather than be
+  // What would steer the type check (`buildAppCode`) rather than be
   // checked by it: a triple-slash directive reaches the whole program (a
   // migration's `/// <reference lib="dom" />` would give every function
   // the DOM), and a suppression switches the check off. Server code holds
@@ -1255,7 +1259,7 @@ const compileAppCodeFile = (
   );
   const errors = imports.flatMap(({ specifier, line, typeOnly, ambient }) => {
     // An ambient module would declare, or shadow, a module by name in the
-    // type check (`checkAppCode`): server code declares none. A type is
+    // type check (`buildAppCode`): server code declares none. A type is
     // erased: held only to what no App code may name.
     if (ambient) {
       return [
@@ -1347,11 +1351,11 @@ const modulesKnown = (
   ]);
 
 /**
- * `buildAppCode` (below) of the App's server code (`appCode`, its
+ * `inspectAppCode` (below) of the App's server code (`appCode`, its
  * `appCodeFiles`) and approved packages, adding each file the parser
  * refuses to `unparsed`.
  */
-const buildAppCodeNoting = (
+const compileAppCodeNoting = (
   appCode: Readonly<Record<string, string>>,
   approved: BundledPackages | undefined,
   unparsed: Set<string>
@@ -1450,8 +1454,8 @@ const buildAppCodeNoting = (
  * it (`.grasp/`), each held to what its kind may import. Types are
  * stripped, not checked.
  */
-const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
-  buildAppCodeNoting(
+const inspectAppCode = (files: Record<string, string>): AppCodeBuild =>
+  compileAppCodeNoting(
     appCodeFiles(files),
     bundledPackagesOf(files[packageModulesFile]),
     new Set()
@@ -1460,7 +1464,7 @@ const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
 /**
  * An App's tests (`tests/**`) compiled, each held to what a test may
  * import and name (app-code.ts), or why they don't build: what
- * `buildAppTests` builds, and the tests `checkAppCode` checks with the
+ * `buildAppTests` builds, and the tests `buildAppCode` checks with the
  * server code. Its approved packages are `approved`.
  */
 const compiledAppTests = (
@@ -1549,7 +1553,7 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
 };
 
 /**
- * An App's server code of spec 8's layout built (`buildAppCode`) and
+ * An App's server code of spec 8's layout built (`inspectAppCode`) and
  * type-checked against the SDK's server side, with the host's generated
  * modules (`.grasp/`) among its files: what it would build to, or why it
  * fails, its type errors included. No DOM: its isolate has none. A seal
@@ -1557,7 +1561,7 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
  * a build alone, as the seal's first, symbolic inspection makes it,
  * doesn't, since its generated modules are stand-ins without types.
  */
-const checkAppCode = (
+const buildAppCode = (
   files: Record<string, string>
 ): Unchecked<AppCodeBuild> => {
   const appCode = appCodeFiles(files);
@@ -1569,7 +1573,7 @@ const checkAppCode = (
   // The type check runs whatever the build found, so one check names
   // everything there is to fix (`mergeDiagnostics`).
   const unparsed = new Set<string>();
-  const built = buildAppCodeNoting(appCode, approved, unparsed);
+  const built = compileAppCodeNoting(appCode, approved, unparsed);
   // Its tests, checked in the same program: their `@server/_generated/api` is the
   // references generated for this very release, which exist only here.
   // Only tests that build (`compiledAppTests`: what a test may import and
@@ -1635,7 +1639,7 @@ interface TargetBuilds {
 /**
  * Each target's build, with every gate it has: for `app`, the server code
  * type-checked against the host's real generated modules, as a seal holds
- * a release to it (`checkAppCode`).
+ * a release to it (`buildAppCode`).
  */
 const targetBuilds: {
   readonly [Target in CompileTarget]: (
@@ -1654,7 +1658,7 @@ const targetBuilds: {
   // type check (`buildPagesIncrementally`).
   "preview-frame": async (files) =>
     await buildPages(files, { preview: true, frame: true }),
-  app: checkAppCode,
+  app: buildAppCode,
   "app-tests": (files) => ({ built: buildAppTests(files) }),
   "generated-workflow": buildGeneratedWorkflow,
 };
@@ -1671,14 +1675,14 @@ export type InspectTarget = keyof TargetInspections;
  * What contract inspection (spec 19.1) loads to read what the App
  * registers, before anything is generated for it: its server code built
  * with stand-in generated modules, whose types are stripped, not checked
- * (`buildAppCode`). Never what a release is sealed from.
+ * (`inspectAppCode`). Never what a release is sealed from.
  */
 const targetInspections: {
   readonly [Target in InspectTarget]: (
     files: Record<string, string>
   ) => TargetInspections[Target];
 } = {
-  app: buildAppCode,
+  app: inspectAppCode,
 };
 
 /**

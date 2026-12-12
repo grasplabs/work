@@ -197,7 +197,7 @@ export interface FrameCode {
    * `KitFiles`): each kit module's flat name its frame's import map names,
    * by the file that holds it, the hash of its bytes. Every name of a file
    * it loads, not only those it imports; a preview's, every name of the
-   * kit (pages.ts `kitOfClosure`): its update may import any of them,
+   * kit (builds.ts `kitOfClosure`): its update may import any of them,
    * which its import map, fixed once it loaded, must already name.
    */
   kit: Record<string, string>;
@@ -446,7 +446,7 @@ const frameManifestSchema = z
     packageGraph: z.string().regex(hashPattern).optional(),
     /**
      * Where the manifest of its packages is kept, as its build read it
-     * (pages.ts `WithManifest`): what a file of them found gone forgets,
+     * (builds.ts `WithManifest`): what a file of them found gone forgets,
      * so the builder puts them again (`dropManifestListing`).
      */
     packagesManifest: z.string().optional(),
@@ -2611,7 +2611,7 @@ const scriptJson = (value: unknown): string =>
 // - The production frame's directory holds more than its build: its
 //   scope is its artifact, the hash of exactly its code, and a preview's
 //   build has an artifact of its own profile and preview, never one a
-//   production frame is staged under (pages.ts, `previewFrame`). A frame
+//   production frame is staged under (builds.ts, `previewFrame`). A frame
 //   whose scope isn't its own artifact runs only if it takes updates.
 // - The frame runs a module of another App, or a release revoked since:
 //   the directory is its own preview's scope, on the draft's own address,

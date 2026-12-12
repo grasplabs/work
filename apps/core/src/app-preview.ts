@@ -31,6 +31,7 @@ import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
+import { withinBuildWait } from "./builds.ts";
 import {
   emptyThrowawayStore,
   keepThrowawayStore,
@@ -85,7 +86,6 @@ import {
   packageAssetNames,
 } from "./page-frame.ts";
 import type { GoneFile } from "./page-frame.ts";
-import { withinBuildWait } from "./pages.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
@@ -1927,7 +1927,7 @@ export class AppPreview extends CoreObject {
    * that couldn't reach one answers it couldn't (`unchecked`), and the next
    * to ask builds again. `superseded`, by whom and at which revision, once
    * a newer one was written before it built, never with that one's
-   * findings; `pending` once the build wait passed (pages.ts
+   * findings; `pending` once the build wait passed (builds.ts
    * `buildWaitMs`): the build runs on, and the next to ask finds its
    * verdict. `draft.conflict` for a revision the draft never reached. A
    * refusal names what changed in the kit since the last good build was

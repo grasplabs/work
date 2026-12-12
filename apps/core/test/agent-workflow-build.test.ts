@@ -406,12 +406,12 @@ describe("the agent building an independent workflow", () => {
       const created = { id: ${JSON.stringify(made.id)} };
       const started = await tools.workflowBuildDraft({ workflow: created.id });
       const saved = await tools.editWorkflow({ workflow: created.id, source: ${JSON.stringify(definition)}, revision: started.revision });
-      const renamed = await tools.workflowBuildDefine({ workflow: created.id, operation: {
+      const renamed = await tools.workflowBuildEditStep({ workflow: created.id, operation: {
           kind: "change",
           pointer: "/steps/0",
           step: { ...JSON.parse(saved.source).steps[0], title: "Assess the claim" },
         }, revision: saved.revision });
-      const paused = await tools.workflowBuildDefine({ workflow: created.id, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: renamed.revision });
+      const paused = await tools.workflowBuildEditStep({ workflow: created.id, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: renamed.revision });
       return {
         catalog: catalog.filter(({ key }) => key === ${JSON.stringify(judge)}),
         problems: paused.problems,
@@ -468,7 +468,7 @@ describe("the agent building an independent workflow", () => {
       const calls = all.flatMap(({ action, detail }) =>
         action === "agent.call" &&
         detail.chat === chat.chat.id &&
-        detail.method === "workflowBuild.define"
+        detail.method === "workflowBuild.editStep"
           ? [
               {
                 revision: detail.revision,
@@ -575,7 +575,7 @@ describe("the agent building an independent workflow", () => {
     const calls = tryEach({
       draft: `await tools.workflowBuildDraft({ workflow: ${id} })`,
       write: `await tools.editWorkflow({ workflow: ${id}, source: "{}", revision: 0 })`,
-      define: `await tools.workflowBuildDefine({ workflow: ${id}, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: 0 })`,
+      define: `await tools.workflowBuildEditStep({ workflow: ${id}, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: 0 })`,
       startTest: `await tools.workflowBuildStartTest({ workflow: ${id}, ...{ revision: 1, args: {}, fixtures: {} } })`,
       testRun: `await tools.workflowBuildTestRun({ workflow: ${id}, run: "run-1" })`,
       requestTheirs: `await tools.workflowBuildRequestPermission({ workflow: ${id}, request: { object: { type: "workflow", workflowId: ${JSON.stringify(mine.id)} }, actions: ["start"], binding: "CHILD" } })`,

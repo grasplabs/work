@@ -9,6 +9,12 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { GateStore } from "../src/app-gate.ts";
+import {
+  buildPages,
+  buildAppCode,
+  compiledPreview,
+  sweepBuilds,
+} from "../src/builds.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import { appPreview } from "../src/durable-objects.ts";
@@ -20,12 +26,6 @@ import {
 } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import {
-  buildPages,
-  checkAppCode,
-  compiledPreview,
-  sweepBuilds,
-} from "../src/pages.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -538,7 +538,7 @@ export const typeErrorsOf = async (
   };
   return {
     pages: typeErrors(await buildPages(env, files, app)),
-    server: typeErrors(await checkAppCode(env, sealed, app)),
+    server: typeErrors(await buildAppCode(env, sealed, app)),
   };
 };
 
@@ -657,7 +657,7 @@ export const previewChecked = async (
   );
 
 /**
- * The clock's sweep (pages.ts `sweepBuilds`) a day past how long a
+ * The clock's sweep (builds.ts `sweepBuilds`) a day past how long a
  * package file is kept, run through the build cache and the package
  * builder's files until none of those is left.
  */

@@ -3,11 +3,11 @@ import { isolateBase } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { buildPages } from "../src/builds.ts";
 import {
   ExtractorUnavailableError,
   localExtractor,
 } from "../src/files/extract.ts";
-import { buildPages } from "../src/pages.ts";
 import { SandboxUnavailableError } from "../src/sandboxed.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { unique } from "./sign-in.ts";

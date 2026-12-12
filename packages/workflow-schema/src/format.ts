@@ -126,11 +126,11 @@ export const isValueList = (value: Value): value is readonly Value[] =>
  */
 export type Descriptor = CompactDescriptor;
 
-/** Whether `param` isn't sensitive: only one marked `sensitive: false`. */
-export const isPlain = (param: Param): boolean => param.sensitive === false;
-
-/** Whether `param` is sensitive: every parameter not marked otherwise. */
-export const isSensitive = (param: Param): boolean => !isPlain(param);
+/**
+ * Whether `param` is sensitive: every parameter not marked
+ * `sensitive: false`.
+ */
+export const isSensitive = (param: Param): boolean => param.sensitive !== false;
 
 /**
  * The kinds of binding a workflow declares, each by alias under its key,

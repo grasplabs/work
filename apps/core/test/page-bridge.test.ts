@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { versionPages } from "../src/builds.ts";
 import { appHost } from "../src/durable-objects.ts";
 import {
   deleteExpired,
@@ -22,7 +23,6 @@ import {
   sweepPageFrames,
 } from "../src/page-frame.ts";
 import { PagesRpc } from "../src/pages-rpc.ts";
-import { versionPages } from "../src/pages.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {

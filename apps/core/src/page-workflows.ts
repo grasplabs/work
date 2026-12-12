@@ -16,7 +16,10 @@ import {
   isExpectedCode,
   isExpectedError,
 } from "@grasp-os/shared/errors";
-import { isAppErrorCode } from "@grasp-os/shared/function-limits";
+import {
+  isAppErrorCode,
+  resourceAliasSource,
+} from "@grasp-os/shared/function-limits";
 import {
   categoryOf,
   isRetryableCode,
@@ -198,8 +201,10 @@ import { unended } from "./workflows/runs.ts";
 //   (`repairResourceTerminations`), and settled once, by the run's end at
 //   the latest.
 
-const mutationPath =
-  /^workflows\.(?<alias>[A-Za-z][A-Za-z0-9_]{0,63})\.mutations\.(?<name>[A-Za-z]{1,32})$/u;
+const mutationPath = new RegExp(
+  `^workflows\\.(?<alias>${resourceAliasSource})\\.mutations\\.(?<name>[A-Za-z]{1,32})$`,
+  "u"
+);
 
 /**
  * Whether `contractId` names one of a workflow reference's mutations

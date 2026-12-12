@@ -44,7 +44,7 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // written before its seal answers (draft-seals.ts): every call of the
 // draft reads it back, and its App's removal must find it.
 
-/** Where every entry is kept: swept by age (pages.ts `sweepBuilds`), but what is held. */
+/** Where every entry is kept: swept by age (builds.ts `sweepBuilds`), but what is held. */
 export const buildCachePrefix = "build-cache/";
 
 /**
@@ -195,7 +195,7 @@ const keepInCache = (
 
 /**
  * How old an entry may be when it is read before it is written again, so
- * one in use never ages into the sweep (pages.ts `buildKeepMs`): once a
+ * one in use never ages into the sweep (builds.ts `buildKeepMs`): once a
  * week at most, whatever reads it.
  */
 const refreshAfterMs = 7 * 24 * 60 * 60 * 1000;

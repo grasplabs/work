@@ -11,8 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { GateStore } from "../src/app-gate.ts";
+import { compiledPreview } from "../src/builds.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { compiledPreview } from "../src/pages.ts";
 import { platformRunner } from "../src/platform-sandbox.ts";
 
 // What a draft's pages build reuses of earlier ones (GRA-958, app-gate.ts
@@ -110,7 +110,7 @@ const compiled = async (app: AppId, files: Record<string, string>) =>
     return built;
   });
 
-/** How many checks of its type check's parts ran while `build` ran (pages.ts `runTypeChecker`). */
+/** How many checks of its type check's parts ran while `build` ran (builds.ts `runTypeChecker`). */
 const checksOf = async (build: () => Promise<unknown>) => {
   const info = vi.spyOn(console, "info");
   try {
@@ -179,7 +179,7 @@ const againstNothing = async <Built>(
 
 /**
  * The records the compiler's builds of each App keep, as core keeps them
- * (pages.ts `compiledPreview`): by key, only a build's own files' records
+ * (builds.ts `compiledPreview`): by key, only a build's own files' records
  * under the keys it gives them, the set the latest build used.
  */
 const keptRecords = new Map<AppId, Record<string, string>>();

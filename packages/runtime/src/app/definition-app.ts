@@ -1,17 +1,20 @@
 import { refuser } from "../common/declaration.ts";
-import { readDescriptor } from "../common/value-read.ts";
-import { schemaOf } from "../common/value-schema.ts";
+import { SchemaDefinitionError } from "../common/schema-error.ts";
+import { ValueDefinitionError } from "../common/value-descriptor.ts";
+import { readValueSchema } from "../common/value-read.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import { aliasedKinds } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { refuseClashingPaths } from "./app-functions.ts";
 import type { App, AppManifest, AppBindings } from "./app-types.ts";
 import { defineApp, inspectApp, registerApp } from "./app.ts";
+import { BindingDefinitionError } from "./binding-checks.ts";
 import { readBindingDeclaration } from "./binding-read.ts";
 import { bindingAliases } from "./binding-types.ts";
 import type { AppBinding } from "./binding-types.ts";
 import { defineSchema } from "./define-schema.ts";
 import { defineTable } from "./define-table.ts";
+import { ExpressionError } from "./definition-expression.ts";
 import {
   canonicalDefinition,
   checkedForm,
@@ -97,10 +100,6 @@ export const accessOf = (table: DefinedTable): TableAccess => {
   } as TableAccess;
 };
 
-/** A field's schema, its descriptor sealed again as a manifest's is. */
-const typeOf = (field: DefinedField): AnySchema =>
-  schemaOf(readDescriptor(field.type, 1, { nodes: 0 }));
-
 /** An index's or search index's fields, named. */
 export const indexFieldNames = (
   table: DefinedTable,
@@ -118,7 +117,7 @@ const shapeOf = (
     }
     Object.defineProperty(shape, field.name, {
       enumerable: true,
-      value: typeOf(field),
+      value: readValueSchema(field.type),
     });
   }
   return shape;
@@ -271,6 +270,40 @@ export const readDefinition = (data: unknown): AppDefinition => {
   manifestOf(definition);
   return definition;
 };
+
+/** The errors the builders refuse a definition with: what was wrong. */
+const definitionErrors = [
+  AppDefinitionError,
+  ExpressionError,
+  BindingDefinitionError,
+  SchemaDefinitionError,
+  ValueDefinitionError,
+];
+
+/**
+ * What `make` makes, or the problem a builder refused it with, in words:
+ * a definition's refusal answered as data. Anything else still throws.
+ */
+export const tryDefinition = (
+  make: () => AppDefinition
+): { definition: AppDefinition } | { problem: string } => {
+  try {
+    return { definition: make() };
+  } catch (error) {
+    if (definitionErrors.some((type) => error instanceof type)) {
+      return {
+        problem: error instanceof Error ? error.message : String(error),
+      };
+    }
+    throw error;
+  }
+};
+
+/** `readDefinition`, its refusal answered as data (`tryDefinition`). */
+export const tryReadDefinition = (
+  data: unknown
+): { definition: AppDefinition } | { problem: string } =>
+  tryDefinition(() => readDefinition(data));
 
 /**
  * `definition`, made in memory (by an operation), in its one form, its

@@ -84,6 +84,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { checkWorkflowExpressions, withinBuildWait } from "./builds.ts";
 import {
   sdkResourceBindings,
   triggerResources,
@@ -99,7 +100,6 @@ import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftState } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
-import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
@@ -242,7 +242,7 @@ export const previousChanged = sql`changes() > 0`;
 const targetType = "workflow_resource";
 
 /** A live workflow as the registry reads it. */
-interface Live {
+interface LiveWorkflow {
   id: string;
   name: string;
   title: string | null;
@@ -265,7 +265,7 @@ const corrupt = (id: string, version: number) => {
   return workflowResourceErrors.create("workflow.version_corrupt");
 };
 
-/** What a read of live workflows selects: `Live`'s columns. */
+/** What a read of live workflows selects: `LiveWorkflow`'s columns. */
 const liveColumns = {
   id: workflowResources.id,
   name: workflowResources.name,
@@ -293,7 +293,7 @@ const jsonList = (values: readonly string[]): SQL =>
 const rolesIn = async (
   env: Env,
   by: Acting,
-  workflows: readonly Pick<Live, "id" | "owner">[]
+  workflows: readonly Pick<LiveWorkflow, "id" | "owner">[]
 ): Promise<Map<string, MemberRole>> => {
   const roles = new Map<string, MemberRole>();
   if (isAdmin(by.role)) {
@@ -343,7 +343,7 @@ const rolesIn = async (
 const roleIn = async (
   env: Env,
   by: Acting,
-  workflow: Pick<Live, "id" | "owner">
+  workflow: Pick<LiveWorkflow, "id" | "owner">
 ): Promise<MemberRole | undefined> => {
   const roles = await rolesIn(env, by, [workflow]);
   return roles.get(workflow.id);
@@ -363,7 +363,7 @@ type DraftFollowed = Pick<
 export const liveWorkflow = async (
   env: Env,
   id: unknown
-): Promise<(Live & DraftFollowed) | undefined> => {
+): Promise<(LiveWorkflow & DraftFollowed) | undefined> => {
   if (typeof id !== "string" || id.length === 0 || id.length > 128) {
     return undefined;
   }
@@ -394,7 +394,7 @@ export const requireWorkflowRole = async (
   by: Acting,
   id: unknown,
   needed: MemberRole
-): Promise<Live & DraftFollowed & { role: MemberRole }> => {
+): Promise<LiveWorkflow & DraftFollowed & { role: MemberRole }> => {
   const workflow = await liveWorkflow(env, id);
   const role =
     workflow === undefined ? undefined : await roleIn(env, by, workflow);
@@ -408,7 +408,7 @@ export const requireWorkflowRole = async (
 };
 
 const resourceOf = (
-  workflow: Live,
+  workflow: LiveWorkflow,
   role: MemberRole,
   { process, paused }: { process: BusinessProcess | null; paused: boolean }
 ): WorkflowResource => ({
@@ -1629,7 +1629,7 @@ const versionOf = async (
 };
 
 /** The bindings of the versions of `id` (only `versions`', if given), by version. */
-export const bindingsOf = async (
+export const versionBindingsOf = async (
   env: Env,
   id: string,
   versions?: readonly number[]
@@ -1710,7 +1710,7 @@ const latestVersionOf = async (env: Env, id: string): Promise<number> => {
 
 /** A version about to be written: everything its row and manifest hold. */
 interface Publication {
-  workflow: Live;
+  workflow: LiveWorkflow;
   checked: CheckedWorkflow;
   definition: string;
   definitionHash: string;
@@ -1870,7 +1870,7 @@ const buildVersion = async (
 export const buildWorkflowVersion = async (
   env: Env,
   by: Acting,
-  workflow: Live,
+  workflow: LiveWorkflow,
   definition: string,
   admit: (built: {
     bindings: PinnedBinding[];
@@ -2003,7 +2003,7 @@ export const workflowDraftDefinition = async (
 export const candidateBuildOf = async (
   env: Env,
   by: Acting,
-  workflow: Live,
+  workflow: LiveWorkflow,
   definition: string
 ) => {
   const parsed = parsedJson(definition);
@@ -2099,7 +2099,7 @@ export const workflowVersions = async (
     )
     .orderBy(desc(workflowResourceVersions.version))
     .limit(versionsPerPage);
-  const bindings = await bindingsOf(
+  const bindings = await versionBindingsOf(
     env,
     workflow.id,
     rows.map(({ version }) => version)
@@ -2138,7 +2138,7 @@ export const workflowVersion = async (
   if (row === undefined) {
     throw workflowResourceErrors.create("workflow.version_not_found");
   }
-  const bindings = await bindingsOf(env, workflow.id, [row.version]);
+  const bindings = await versionBindingsOf(env, workflow.id, [row.version]);
   return await versionOf(
     env,
     catalogOnce(env),

@@ -407,6 +407,7 @@ const removals: ReadonlySet<string> = new Set([
   "removeTable",
   "removeField",
   "removeIndex",
+  "removeSearchIndex",
 ]);
 
 /** Kinds of change shown before they are made, even with nothing asked. */

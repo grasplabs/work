@@ -230,7 +230,7 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
     );
   }
 
-  async definition(app: string): Promise<DefinitionPackage> {
+  async exportPackage(app: string): Promise<DefinitionPackage> {
     return await withPerson(
       this.#check,
       async (by) => await exportAppDefinition(this.#env, by, app)

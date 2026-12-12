@@ -88,7 +88,7 @@ const literal = (value: unknown): Code => {
 };
 
 /** An object literal of `entries`, each key a name where it can be one. */
-const objectOf = (entries: [string, Code][]): Code => ({
+const objectCode = (entries: [string, Code][]): Code => ({
   type: "Object",
   properties: entries.map(([key, value]) => ({
     type: "Property",
@@ -183,12 +183,12 @@ const kindOf = (descriptor: ValueDescriptor): Code => {
         string(descriptor.tableName),
         ...(descriptor.onDelete === undefined
           ? []
-          : [objectOf([["onDelete", string(descriptor.onDelete)]])]),
+          : [objectCode([["onDelete", string(descriptor.onDelete)]])]),
       ]);
     }
     case "object": {
       return call(v, "object", [
-        objectOf(
+        objectCode(
           Object.entries(descriptor.fields).map(([name, field]) => [
             name,
             // oxlint-disable-next-line no-use-before-define -- a value nests values
@@ -229,8 +229,8 @@ export const validatorSource = (descriptor: ValueDescriptor): string =>
   print(validatorOf(descriptor));
 
 /** A map of fields, as `defineTable` and `v.object` take them. */
-const fieldsOf = (fields: readonly DefinedField[]): Code =>
-  objectOf(fields.map((field) => [field.name, validatorOf(field.type)]));
+const fieldsCode = (fields: readonly DefinedField[]): Code =>
+  objectCode(fields.map((field) => [field.name, validatorOf(field.type)]));
 
 const binding = identifier("binding");
 
@@ -256,30 +256,30 @@ const workflowConfigOf = (declared: WorkflowBinding): Code => {
     ["returns", validatorOf(declared.returns)],
   ];
   const events = sortedEntries(declared.events, (event) =>
-    objectOf([
+    objectCode([
       ["type", string(event.type)],
       ["data", validatorOf(event.data)],
     ])
   );
   if (events.length > 0) {
-    config.push(["events", objectOf(events)]);
+    config.push(["events", objectCode(events)]);
   }
   const listens = sortedEntries(declared.listens, (listened) =>
     literal(listened)
   );
   if (listens.length > 0) {
-    config.push(["listens", objectOf(listens)]);
+    config.push(["listens", objectCode(listens)]);
   }
   const decisions = sortedEntries(declared.decisions, (decision) =>
-    objectOf([
+    objectCode([
       ["value", validatorOf(decision.value)],
       ["context", validatorOf(decision.context)],
     ])
   );
   if (decisions.length > 0) {
-    config.push(["decisions", objectOf(decisions)]);
+    config.push(["decisions", objectCode(decisions)]);
   }
-  return objectOf(config);
+  return objectCode(config);
 };
 
 /** The `binding.*` call that declares `declared`. */
@@ -288,13 +288,13 @@ const bindingOf = (declared: Exclude<AppBinding, PeopleBinding>): Code => {
   switch (declared["~binding"]) {
     case "model": {
       return call(binding, "model", [
-        objectOf([["maxOutputTokens", literal(declared.maxOutputTokens)]]),
+        objectCode([["maxOutputTokens", literal(declared.maxOutputTokens)]]),
       ]);
     }
     case "connectors": {
       return call(binding, "connector", [
         alias,
-        objectOf([
+        objectCode([
           ["contract", string(declared.contract)],
           ["actions", literal(declared.actions)],
         ]),
@@ -302,7 +302,7 @@ const bindingOf = (declared: Exclude<AppBinding, PeopleBinding>): Code => {
     }
     case "brain": {
       return call(binding, "brain", [
-        objectOf([["operations", literal(declared.operations)]]),
+        objectCode([["operations", literal(declared.operations)]]),
       ]);
     }
     case "workflows": {
@@ -310,12 +310,12 @@ const bindingOf = (declared: Exclude<AppBinding, PeopleBinding>): Code => {
     }
     case "files": {
       return call(binding, "files", [
-        objectOf([["operations", literal(declared.operations)]]),
+        objectCode([["operations", literal(declared.operations)]]),
       ]);
     }
     case "links": {
       return call(binding, "links", [
-        objectOf([["origins", literal(declared.origins)]]),
+        objectCode([["origins", literal(declared.origins)]]),
       ]);
     }
     default: {
@@ -381,7 +381,7 @@ const configSource = (definition: AppDefinition): string => {
   const answers = answersOf(definition);
   const config: [string, Code][] = [];
   if (byKind.length > 0) {
-    config.push(["bindings", objectOf(byKind)]);
+    config.push(["bindings", objectCode(byKind)]);
   }
   if (answers.length > 0) {
     config.push(["answers", literal(answers)]);
@@ -390,13 +390,13 @@ const configSource = (definition: AppDefinition): string => {
   const validated = declarations.some(
     (each) => each["~binding"] === "workflows"
   );
-  const bindings = objectOf(
+  const bindings = objectCode(
     declarations.map((each) => [each.alias, bindingOf(each)])
   );
   const app: Code = {
     type: "Call",
     callee: identifier("defineApp"),
-    arguments: [objectOf(config)],
+    arguments: [objectCode(config)],
   };
   return printed(generatedFiles.config, [
     sdkImport([
@@ -414,7 +414,7 @@ const configSource = (definition: AppDefinition): string => {
 const rows = identifier("rows");
 
 /** `rows.*` for one rule. */
-const ruleOf = (rule: RowRule): Code => {
+const ruleCode = (rule: RowRule): Code => {
   switch (rule.kind) {
     case "owner": {
       return call(rows, "owner");
@@ -439,7 +439,7 @@ const schemaSource = (definition: AppDefinition): string => {
     let made: Code = {
       type: "Call",
       callee: identifier("defineTable"),
-      arguments: [fieldsOf(table.fields)],
+      arguments: [fieldsCode(table.fields)],
     };
     for (const index of table.indexes) {
       made = call(made, "index", [
@@ -468,19 +468,19 @@ const schemaSource = (definition: AppDefinition): string => {
         if (list !== undefined) {
           directions.push([
             direction,
-            { type: "Array", elements: list.map((rule) => ruleOf(rule)) },
+            { type: "Array", elements: list.map((rule) => ruleCode(rule)) },
           ]);
         }
       }
-      access.push(["rows", objectOf(directions)]);
+      access.push(["rows", objectCode(directions)]);
     }
-    return [table.name, call(made, "access", [objectOf(access)])];
+    return [table.name, call(made, "access", [objectCode(access)])];
   });
   const fielded = definition.tables.some((table) => table.fields.length > 0);
   const schema: Code = {
     type: "Call",
     callee: identifier("defineSchema"),
-    arguments: [objectOf(tables)],
+    arguments: [objectCode(tables)],
   };
   return printed(generatedFiles.schema, [
     sdkImport([

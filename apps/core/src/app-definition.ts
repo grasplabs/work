@@ -41,17 +41,18 @@ import type { HeldSchema, RefusalReason, SchemaIds } from "./schema-changes.ts";
 
 // An App's definition (@grasp-os/runtime's definition-types.ts), what the App is,
 // and the code generated among its files. The definition is no file:
-// each version holds it as metadata (apps.ts), a chat's draft its own
-// copy (workspace.ts). Every write of an App's files, a draft's and a
-// commit's alike, writes what is generated as `withGeneratedCode`
-// generates it, whatever the files held: the config and schema from the
-// definition, and `server/_generated/` (the references, the server
-// constructors and the data model) from the definition and the server
-// modules' syntax, as Convex's `convex/_generated/` is part of the
-// project. Generation goes one way: nothing reads a definition back from
-// code. A chat's agent changes the definition only with the definition
-// tools (`define`): `write` refuses the generated files, so the
-// definition, the code and what is generated from them never part.
+// each version holds it as metadata (apps.ts), the App's draft its own
+// copy, in the App's `AppPreview` (drafts.ts). Every write of an App's
+// files, a draft's and a commit's alike, writes what is generated as
+// `withGeneratedCode` generates it, whatever the files held: the config
+// and schema from the definition, and `server/_generated/` (the
+// references, the server constructors and the data model) from the
+// definition and the server modules' syntax, as Convex's
+// `convex/_generated/` is part of the project. Generation goes one way:
+// nothing reads a definition back from code. A chat's agent changes the
+// definition only with the definition tools (`define`): `write` refuses
+// the generated files, so the definition, the code and what is generated
+// from them never part.
 //
 // Threat model of `server/_generated/` in the App's files, and how each
 // is closed:
@@ -642,9 +643,13 @@ export const definitionOperationSchema: z.ZodType<DraftOperation> =
     z.strictObject({
       op: z.literal("addIndex"),
       table: text,
-      name: text.optional(),
+      name: text,
       fields: z.array(text).min(1),
-      search: z.boolean().optional(),
+    }),
+    z.strictObject({
+      op: z.literal("addSearchIndex"),
+      table: text,
+      fields: z.array(text).min(1),
     }),
     z.strictObject({ op: z.literal("addBinding"), binding: text }),
     z.strictObject({ op: z.literal("removeTable"), table: text }),
@@ -653,12 +658,8 @@ export const definitionOperationSchema: z.ZodType<DraftOperation> =
       table: text,
       field: text,
     }),
-    z.strictObject({
-      op: z.literal("removeIndex"),
-      table: text,
-      name: text.optional(),
-      search: z.boolean().optional(),
-    }),
+    z.strictObject({ op: z.literal("removeIndex"), table: text, name: text }),
+    z.strictObject({ op: z.literal("removeSearchIndex"), table: text }),
     z.strictObject({ op: z.literal("removeBinding"), alias: text }),
     z.strictObject({
       op: z.literal("bindWorkflow"),

@@ -1,3 +1,4 @@
+import { resourceAliasSource } from "@grasp-os/shared/function-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
 
 import { namePattern } from "../common/declaration.ts";
@@ -37,8 +38,10 @@ export interface EventName {
   readonly alias: string;
 }
 
-const eventNamePattern =
-  /^workflows\.(?<workflow>[A-Za-z][A-Za-z0-9_]{0,63})\.events\.(?<alias>[A-Za-z][A-Za-z0-9_]{0,63})$/u;
+const eventNamePattern = new RegExp(
+  `^workflows\\.(?<workflow>${resourceAliasSource})\\.events\\.(?<alias>${resourceAliasSource})$`,
+  "u"
+);
 
 /**
  * The event `name` names (`workflows.<workflow>.events.<alias>`), or

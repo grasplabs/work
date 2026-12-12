@@ -543,7 +543,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       restarted,
       again: again.outcome,
       // Built again: compiled; its type check's parts are kept by their
-      // files, which didn't change (pages.ts `compiledPreview`).
+      // files, which didn't change (builds.ts `compiledPreview`).
       rebuilt: builds.since(from).previewCompiles,
     }).toStrictEqual({
       kept: "passed",

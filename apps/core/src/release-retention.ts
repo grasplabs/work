@@ -324,7 +324,7 @@ const deleteRelease = async (
   const db = drizzle(env.DB);
   const row = await db
     .select({
-      seal: sdkReleaseManifests.sealId,
+      sealId: sdkReleaseManifests.sealId,
       manifestHash: sdkReleaseManifests.manifestHash,
     })
     .from(sdkReleaseManifests)
@@ -358,7 +358,7 @@ const deleteRelease = async (
     outboxedEventWhere(db, event, sql`changes() > 0`),
     db
       .delete(sdkArtifactRefs)
-      .where(and(sql`${sdkArtifactRefs.seal} IS ${row.seal}`, gone))
+      .where(and(sql`${sdkArtifactRefs.seal} IS ${row.sealId}`, gone))
       .returning({ sha256: sdkArtifactRefs.sha256 }),
     db.delete(sdkResourceBindings).where(
       and(

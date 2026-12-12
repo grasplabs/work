@@ -1,3 +1,5 @@
+import { resourceAliasSource } from "@grasp-os/shared/function-limits";
+
 import type { argsType, returnType } from "./function-references.ts";
 import type { WorkflowDecisionWait } from "./workflow-runs.ts";
 
@@ -74,8 +76,10 @@ export type DecisionContextOf<Reference> =
     ? Context
     : never;
 
-const decisionNamePattern =
-  /^workflows\.(?<workflow>[A-Za-z][A-Za-z0-9_]{0,63})\.decisions\.(?<key>[A-Za-z][A-Za-z0-9_]{0,63})$/u;
+const decisionNamePattern = new RegExp(
+  `^workflows\\.(?<workflow>${resourceAliasSource})\\.decisions\\.(?<key>${resourceAliasSource})$`,
+  "u"
+);
 
 /**
  * The workflow alias and decision key `name` names

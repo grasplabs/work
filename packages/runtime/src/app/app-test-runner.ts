@@ -1,5 +1,6 @@
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { messageOf } from "@grasp-os/shared/errors";
+import { resourceAliasSource } from "@grasp-os/shared/function-limits";
 import { isRecord } from "@grasp-os/shared/json";
 import type { ReadRequest, WriteRequest } from "@grasp-os/shared/store-reads";
 
@@ -96,7 +97,10 @@ const nameOf = (test: RunningTest, identity: unknown): string => {
 };
 
 /** A workflow reference's name: `workflows.<alias>`. */
-const workflowNamePattern = /^workflows\.[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+const workflowNamePattern = new RegExp(
+  `^workflows\\.${resourceAliasSource}$`,
+  "u"
+);
 
 /** The name of the workflow `reference` names, or undefined for none. */
 const workflowNameOf = (reference: unknown): string | undefined =>

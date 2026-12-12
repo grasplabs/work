@@ -149,3 +149,9 @@ export const cascadeJobMaxRecords = 10_000;
 
 /** Most records one CSV export of an App's table holds. */
 export const appDataExportMaxRecords = 50_000;
+
+/**
+ * The most answers one schema is applied with: what an App declares
+ * (`app({ answers })`) and its store takes.
+ */
+export const schemaAnswersMax = 64;

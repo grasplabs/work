@@ -1,14 +1,11 @@
 import { refuser } from "../common/declaration.ts";
-import { SchemaDefinitionError } from "../common/schema-error.ts";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
-import { ValueDefinitionError } from "../common/value-descriptor.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import { v } from "../common/values.ts";
 import { aliasedKinds } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import {
-  BindingDefinitionError,
   isBinding,
   isBrowserBinding,
   isWorkflowBinding,
@@ -18,14 +15,12 @@ import { bindingAliases, peopleDeclaration } from "./binding-types.ts";
 import type { AppBinding } from "./binding-types.ts";
 import { binding } from "./binding.ts";
 import type { WorkflowEventContract } from "./bound-workflows.ts";
-import { checkedDefinition, readDefinition } from "./definition-app.ts";
-import {
-  evaluateExpression,
-  ExpressionError,
-} from "./definition-expression.ts";
+import { checkedDefinition, tryDefinition } from "./definition-app.ts";
+import { evaluateExpression } from "./definition-expression.ts";
 import { isFunctionPath } from "./definition-json.ts";
 import type {
   AppDefinition,
+  DefinedAccess,
   DefinedAnswer,
   DefinedBindings,
   DefinedField,
@@ -34,7 +29,6 @@ import type {
   DefinedTable,
 } from "./definition-types.ts";
 import { referencesRenamed } from "./descriptor-references.ts";
-import type { AccessMode, RowRole } from "./table-access.ts";
 
 // The operations that change an App's definition (definition-types.ts): what
 // the chat's tools and the workspace's Data view make. Each answers the
@@ -57,21 +51,15 @@ import type { AccessMode, RowRole } from "./table-access.ts";
 // there, as rewriting the function's code would change what it does, and
 // a publish still refuses a function that no longer fits its callers.
 
-/** A row rule as an operation takes it: its field by name. */
-type RuleInput =
-  | { readonly kind: "owner" }
-  | { readonly kind: "person" | "team"; readonly field: string }
-  | { readonly kind: "role"; readonly role: RowRole };
+// An operation takes a row rule and a table's access in the definition's
+// own shape, but names a rule's field (for `person` and `team`) by name,
+// where the definition holds its ID (`accessFrom`).
 
-/** A table's access as an operation takes it. */
-interface AccessInput {
-  readonly read: AccessMode;
-  readonly write: AccessMode;
-  readonly rows?: {
-    readonly read?: readonly RuleInput[];
-    readonly write?: readonly RuleInput[];
-  };
-}
+/** A row rule as an operation takes it: its field by name. */
+type RuleInput = DefinedRule;
+
+/** A table's access as an operation takes it: its rules' fields by name. */
+type AccessInput = DefinedAccess;
 
 /** An operation on a definition. */
 export type DefinitionOperation =
@@ -118,11 +106,16 @@ export type DefinitionOperation =
   | {
       readonly op: "addIndex";
       readonly table: string;
-      /** Its name; a search index has none, as a table has one. */
-      readonly name?: string;
-      /** The fields it orders by, or, with `search`, the text fields it searches. */
+      readonly name: string;
+      /** The fields it orders by. */
       readonly fields: readonly string[];
-      readonly search?: boolean;
+    }
+  | {
+      /** The table's search index, which has no name: a table has one. */
+      readonly op: "addSearchIndex";
+      readonly table: string;
+      /** The text fields it searches. */
+      readonly fields: readonly string[];
     }
   | {
       readonly op: "addBinding";
@@ -138,10 +131,9 @@ export type DefinitionOperation =
   | {
       readonly op: "removeIndex";
       readonly table: string;
-      /** The index's name; the search index, which has none, with `search`. */
-      readonly name?: string;
-      readonly search?: boolean;
+      readonly name: string;
     }
+  | { readonly op: "removeSearchIndex"; readonly table: string }
   | { readonly op: "removeBinding"; readonly alias: string }
   | {
       /**
@@ -412,33 +404,32 @@ const bindingsWith = (
   };
 };
 
-/** `definition` with the index `operation` adds: a named one, or its table's search index. */
+/** `definition` with the index `operation` adds, named. */
 const withIndex = (
   definition: AppDefinition,
   operation: Extract<DefinitionOperation, { op: "addIndex" }>
 ): AppDefinition => {
   const table = tableNamed(definition, operation.table);
   const fields = operation.fields.map((name) => fieldId(table, name));
-  if (operation.search === true) {
-    if (operation.name !== undefined) {
-      return refuse(
-        "A search index has no name: a table has one, which `ctx.db.search` reads. Leave `name` out."
-      );
-    }
-    if (table.searchIndex !== undefined) {
-      return refuse(
-        `\`${table.name}\` has a search index already: a table has one, over every text field it searches.`
-      );
-    }
-    return withTable(definition, { ...table, searchIndex: fields });
-  }
-  if (operation.name === undefined) {
-    return refuse("An index has a name, which `.withIndex(name)` reads.");
-  }
   return withTable(definition, {
     ...table,
     indexes: [...table.indexes, { name: operation.name, fields }],
   });
+};
+
+/** `definition` with the search index `operation` adds to its table. */
+const withSearchIndex = (
+  definition: AppDefinition,
+  operation: Extract<DefinitionOperation, { op: "addSearchIndex" }>
+): AppDefinition => {
+  const table = tableNamed(definition, operation.table);
+  if (table.searchIndex !== undefined) {
+    return refuse(
+      `\`${table.name}\` has a search index already: a table has one, over every text field it searches.`
+    );
+  }
+  const fields = operation.fields.map((name) => fieldId(table, name));
+  return withTable(definition, { ...table, searchIndex: fields });
 };
 
 /**
@@ -505,33 +496,34 @@ const withoutField = (
   };
 };
 
-/** `definition` without the index `operation` names, or its table's search index. */
+/** `definition` without the index `operation` names. */
 const withoutIndex = (
   definition: AppDefinition,
   operation: Extract<DefinitionOperation, { op: "removeIndex" }>
 ): AppDefinition => {
   const table = tableNamed(definition, operation.table);
-  if (operation.search === true) {
-    if (operation.name !== undefined) {
-      return refuse(
-        "A search index has no name: a table has one. Leave `name` out."
-      );
-    }
-    if (table.searchIndex === undefined) {
-      return refuse(`\`${table.name}\` has no search index.`);
-    }
-    const { searchIndex: _removed, ...rest } = table;
-    return withTable(definition, rest);
-  }
   if (!table.indexes.some((index) => index.name === operation.name)) {
     return refuse(
-      `\`${table.name}\` has no index \`${operation.name ?? ""}\`. Its indexes: ${table.indexes.map((index) => `\`${index.name}\``).join(", ") || "none"}.`
+      `\`${table.name}\` has no index \`${operation.name}\`. Its indexes: ${table.indexes.map((index) => `\`${index.name}\``).join(", ") || "none"}.`
     );
   }
   return withTable(definition, {
     ...table,
     indexes: table.indexes.filter((index) => index.name !== operation.name),
   });
+};
+
+/** `definition` without table `name`'s search index. */
+const withoutSearchIndex = (
+  definition: AppDefinition,
+  name: string
+): AppDefinition => {
+  const table = tableNamed(definition, name);
+  if (table.searchIndex === undefined) {
+    return refuse(`\`${table.name}\` has no search index.`);
+  }
+  const { searchIndex: _removed, ...rest } = table;
+  return withTable(definition, rest);
 };
 
 /** `definition` without the binding whose alias is `alias`. */
@@ -567,7 +559,14 @@ const removed = (
   definition: AppDefinition,
   operation: Extract<
     DefinitionOperation,
-    { op: "removeTable" | "removeField" | "removeIndex" | "removeBinding" }
+    {
+      op:
+        | "removeTable"
+        | "removeField"
+        | "removeIndex"
+        | "removeSearchIndex"
+        | "removeBinding";
+    }
   >
 ): AppDefinition => {
   if (operation.op === "removeTable") {
@@ -582,6 +581,9 @@ const removed = (
   }
   if (operation.op === "removeIndex") {
     return withoutIndex(definition, operation);
+  }
+  if (operation.op === "removeSearchIndex") {
+    return withoutSearchIndex(definition, operation.table);
   }
   return withoutBinding(definition, operation.alias);
 };
@@ -746,6 +748,45 @@ const withWorkflowContract = (
   };
 };
 
+/** `definition` with `operation`'s field renamed. */
+const withFieldRenamed = (
+  definition: AppDefinition,
+  operation: Extract<DefinitionOperation, { op: "renameField" }>
+): AppDefinition => {
+  const table = tableNamed(definition, operation.table);
+  const field = fieldNamed(table, operation.field);
+  if (table.fields.some((held) => held.name === operation.name)) {
+    return refuse(
+      `\`${table.name}\` has a field \`${operation.name}\` already.`
+    );
+  }
+  // Its answer, by the field's ID, stays: the records it fills are
+  // the same under either name.
+  return withTable(definition, {
+    ...table,
+    fields: table.fields.map((held) =>
+      held.id === field.id ? { ...held, name: operation.name } : held
+    ),
+  });
+};
+
+/** `definition` with the binding `expression` declares added. */
+const withBinding = (
+  definition: AppDefinition,
+  expression: string
+): AppDefinition => {
+  const declared = bindingFrom(expression);
+  if (
+    aliasesOf(definition.bindings).some(([, alias]) => alias === declared.alias)
+  ) {
+    return refuse(`The App has a binding \`${declared.alias}\` already.`);
+  }
+  return {
+    ...definition,
+    bindings: bindingsWith(definition.bindings, declared),
+  };
+};
+
 /** The definition after `operation`, before it is checked. */
 const applied = (
   definition: AppDefinition,
@@ -801,21 +842,7 @@ const applied = (
       };
     }
     case "renameField": {
-      const table = tableNamed(definition, operation.table);
-      const field = fieldNamed(table, operation.field);
-      if (table.fields.some((held) => held.name === operation.name)) {
-        return refuse(
-          `\`${table.name}\` has a field \`${operation.name}\` already.`
-        );
-      }
-      // Its answer, by the field's ID, stays: the records it fills are
-      // the same under either name.
-      return withTable(definition, {
-        ...table,
-        fields: table.fields.map((held) =>
-          held.id === field.id ? { ...held, name: operation.name } : held
-        ),
-      });
+      return withFieldRenamed(definition, operation);
     }
     case "moveField": {
       return withFieldMoved(definition, operation);
@@ -829,19 +856,11 @@ const applied = (
     case "addIndex": {
       return withIndex(definition, operation);
     }
+    case "addSearchIndex": {
+      return withSearchIndex(definition, operation);
+    }
     case "addBinding": {
-      const declared = bindingFrom(operation.binding);
-      if (
-        aliasesOf(definition.bindings).some(
-          ([, alias]) => alias === declared.alias
-        )
-      ) {
-        return refuse(`The App has a binding \`${declared.alias}\` already.`);
-      }
-      return {
-        ...definition,
-        bindings: bindingsWith(definition.bindings, declared),
-      };
+      return withBinding(definition, operation.binding);
     }
     case "setWorkflowContract": {
       return withWorkflowContract(definition, operation);
@@ -849,6 +868,7 @@ const applied = (
     case "removeTable":
     case "removeField":
     case "removeIndex":
+    case "removeSearchIndex":
     case "removeBinding": {
       return removed(definition, operation);
     }
@@ -872,31 +892,6 @@ export const applyOperation = (
   newId: () => string = () => crypto.randomUUID()
 ): AppDefinition => checkedDefinition(applied(definition, operation, newId));
 
-/** The errors the builders refuse a definition with: what was wrong. */
-const definitionErrors = [
-  AppDefinitionError,
-  ExpressionError,
-  BindingDefinitionError,
-  SchemaDefinitionError,
-  ValueDefinitionError,
-];
-
-/** What `make` makes, or the problem a builder refused it with, in words. */
-const attempt = (
-  make: () => AppDefinition
-): { definition: AppDefinition } | { problem: string } => {
-  try {
-    return { definition: make() };
-  } catch (error) {
-    if (definitionErrors.some((type) => error instanceof type)) {
-      return {
-        problem: error instanceof Error ? error.message : String(error),
-      };
-    }
-    throw error;
-  }
-};
-
 /**
  * `applyOperation`, its refusal answered as data: the problem, in words,
  * where an operation can't be made. Anything else still throws.
@@ -906,10 +901,4 @@ export const tryOperation = (
   operation: DefinitionOperation,
   newId?: () => string
 ): { definition: AppDefinition } | { problem: string } =>
-  attempt(() => applyOperation(definition, operation, newId));
-
-/** `readDefinition`, its refusal answered as data, as `tryOperation`'s is. */
-export const tryReadDefinition = (
-  data: unknown
-): { definition: AppDefinition } | { problem: string } =>
-  attempt(() => readDefinition(data));
+  tryDefinition(() => applyOperation(definition, operation, newId));

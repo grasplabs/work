@@ -81,7 +81,7 @@ export const withSandbox = async <T>(
   }
 };
 
-/** The compiler's call that builds a draft's pages (pages.ts `compiledPreview`). */
+/** The compiler's call that builds a draft's pages (builds.ts `compiledPreview`). */
 const pageCompile = "buildIncrementally";
 
 /**

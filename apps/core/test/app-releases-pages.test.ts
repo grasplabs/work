@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf } from "../src/app-drafted.ts";
+import { buildPages } from "../src/builds.ts";
 import { withReferencesText } from "../src/draft-references.ts";
 import { draftRelease, releaseReferences } from "../src/draft-runs.ts";
-import { buildPages } from "../src/pages.ts";
 import { sourceParts, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {

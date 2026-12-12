@@ -3,6 +3,8 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { seal } from "./descriptor-seal.ts";
 import { ValueDefinitionError, valueLimits } from "./value-descriptor.ts";
 import type { ValueDescriptor } from "./value-descriptor.ts";
+import { schemaOf } from "./value-schema.ts";
+import type { AnySchema } from "./value-schema.ts";
 
 // Reading a descriptor of unknown origin back into a sealed one: a stored
 // manifest's, a browser's, another version's, or one read from a connector
@@ -129,3 +131,10 @@ export const readDescriptor = (
   }
   return seal(draft);
 };
+
+/**
+ * The schema a descriptor of unknown origin describes, read whole
+ * (`readDescriptor`) within one descriptor's budget.
+ */
+export const readValueSchema = (descriptor: unknown): AnySchema =>
+  schemaOf(readDescriptor(descriptor, 1, { nodes: 0 }));

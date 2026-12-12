@@ -85,7 +85,7 @@ export { allowedMethods } from "../common/expression-runtime.ts";
  */
 
 /** The workflow's values an expression may start from, by default. */
-export const expressionRoots = ["args", "params", "run"] as const;
+export const workflowExpressionRoots = ["args", "params", "run"] as const;
 
 /**
  * Property names never read or written, however they're spelled: the way
@@ -590,10 +590,10 @@ const plainName = /^[A-Za-z_][\w$]*$/u;
 const isBindable = (name: string): boolean =>
   isIdentifier(name) && name !== "eval" && name !== "arguments";
 
-const defaultRoots = new Set<string>(expressionRoots);
+const defaultRoots = new Set<string>(workflowExpressionRoots);
 
 /**
- * The roots an expression may read: `expressionRoots`, always in scope,
+ * The roots an expression may read: `workflowExpressionRoots`, always in scope,
  * and the further ones of where it runs (`item` inside a `forEach`,
  * `error` in a catch). Each further one is a plain identifier, as the
  * generated code binds it as a parameter (so a root named like a global
@@ -613,12 +613,12 @@ export const checkRoots = (
       throw new Error(`"${name}" is already one of an expression's roots.`);
     }
   }
-  return new Set([...expressionRoots, ...further]);
+  return new Set([...workflowExpressionRoots, ...further]);
 };
 
 /** How an expression is checked. */
 interface CheckOptions {
-  /** Roots beside `expressionRoots`, which are always in scope. */
+  /** Roots beside `workflowExpressionRoots`, which are always in scope. */
   readonly roots?: readonly string[];
 }
 

@@ -25,6 +25,8 @@ import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { countStages, timedStage } from "./build-stages.ts";
+import { compiledPreview, framedPages } from "./builds.ts";
+import type { BuiltPage, PreviewRecords } from "./builds.ts";
 import migrations from "./db/draft-store/migrations/migrations.js";
 import { buildRecords, gateResults } from "./db/draft-store/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
@@ -43,8 +45,6 @@ import { filesOf } from "./drafts.ts";
 import { allInOrder } from "./in-order.ts";
 import { packageTypesNow } from "./packages/build.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
-import { compiledPreview, framedPages } from "./pages.ts";
-import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
 import { stagedPreview } from "./preview-build.ts";
 import { draftServerBuild, savedBuild } from "./save-builds.ts";
@@ -91,7 +91,7 @@ export type GateVerdict = "passed" | "refused" | "unchecked";
  * What a gate answers of the draft at `revision`: its verdict and every
  * build's findings; `superseded` once a newer revision was written before
  * it built, by whom, never with that revision's findings; `pending` while
- * its build outlasts the build wait (pages.ts `buildWaitMs`), to look up
+ * its build outlasts the build wait (builds.ts `buildWaitMs`), to look up
  * again.
  */
 export type GateAnswer =
@@ -223,7 +223,7 @@ export class GateStore {
     this.#db = drizzle(ctx.storage);
   }
 
-  /** Its records of `kind` as a draft's pages build reuses and keeps them (pages.ts): its modules', or its type check's parts'. */
+  /** Its records of `kind` as a draft's pages build reuses and keeps them (builds.ts): its modules', or its type check's parts'. */
   previewRecords(kind: "module" | "check"): PreviewRecords {
     return {
       reused: (keys) => this.records(kind, keys),

@@ -4,6 +4,7 @@ import type { BusinessProcess } from "./business-processes.ts";
 import { askLine } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
+import { resourceAliasPattern } from "./function-limits.ts";
 import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
 import type { SubscriptionApi } from "./pages.ts";
@@ -455,7 +456,7 @@ export interface CatalogContractEntry {
   publishedAt: string;
 }
 
-const paramNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+const paramNameSchema = z.string().regex(resourceAliasPattern);
 
 /**
  * New values for a workflow's parameters: the revision they were read at,
@@ -533,9 +534,7 @@ export interface WorkflowState {
 }
 
 /** The alias an App names a workflow it binds by, in its code. */
-export const workflowAliasSchema = z
-  .string()
-  .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+export const workflowAliasSchema = z.string().regex(resourceAliasPattern);
 
 /**
  * An App's binding of a workflow, by an alias of the App's, made by the

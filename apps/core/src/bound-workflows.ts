@@ -3,50 +3,118 @@ import { declaredBinding, descriptorFromText } from "@grasp-os/runtime/host";
 import type {
   AppManifest,
   BoundWorkflowDecision,
+  BoundWorkflowEvent,
   WorkflowBindingExtras,
   WorkflowEventContract,
 } from "@grasp-os/runtime/host";
+import { resourceAliasPattern } from "@grasp-os/shared/function-limits";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { boundEventsOf } from "./bound-workflow-events.ts";
-import type {
-  PinnedEventBinding,
-  RecordedListen,
-} from "./bound-workflow-events.ts";
-import {
-  sdkResourceBindings,
-  workflowResourceVersions,
-} from "./db/core/schema.ts";
-import { readContract } from "./versions.ts";
+import { sdkResourceBindings } from "./db/core/schema.ts";
 import type { StoredContract } from "./versions.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 
 // What the host resolves of the workflows an App declares. A release
 // seals the workflow each declared alias is bound to once its version is
-// current (`sealedWorkflowBindings`, app-workflow-bindings.ts): what its
-// pages start, at the workflow's live version, and whose runs they read,
-// each at the version it is of. The events, listen
-// tasks and decisions the App's references name are the App's own
-// declaration (`binding.workflow`), never resolved from the binding.
+// current (`sealedWorkflowBindings`, below): what its pages start, at the
+// workflow's live version, and whose runs they read, each at the version
+// it is of. The events, listen tasks and decisions the App's references
+// name are the App's own declaration (`binding.workflow`), never resolved
+// from the binding.
 //
 // What a version has of them (`versionEventContract`) is read for binding
 // it: each decision binding read from the catalog contract the version
 // pinned by fingerprint (workflow-catalog.ts), and its event bindings and
-// listen tasks the same way, as browser references
-// (bound-workflow-events.ts). Binding a version that doesn't give what
-// the App declares is refused (app-workflow-bindings.ts), so what a page
-// names a run takes.
+// listen tasks the same way, as browser references (`boundEventsOf`).
+// Binding a version that doesn't give what the App declares is refused
+// (app-workflow-bindings.ts), so what a page names a run takes.
 //
 // Only the builders' view counts: a binding is written by a builder of
 // the App with a role in the workflow, a version's bindings at its
 // publication, a catalog contract by an admin, and never anything App
 // code says.
 
-/** What the App's generated references name: plain identifiers. */
-const aliasPattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+// The events of a workflow an App binds, as its references carry them
+// (spec 10.4.6): `workflows.<wf>.events.<alias>` and the event waits of
+// its listen tasks. Only events a person's page may send become
+// references: an event binding whose contract admits a browser-callable
+// type (at most one, the catalog refuses more) is that type and its data's
+// descriptor; any other event binding (a webhook's, a connector's, another
+// workflow's emit) is no browser reference. A listen task becomes one of
+// the App's event waits only when every type its filters name is its
+// binding's browser-callable type: one waiting on another type of the same
+// contract (a timeout beside a completion), alone or among others in an
+// `any` or `all`, is left out, so no wait is typed by a descriptor that
+// isn't the data it waits for. A type is never admitted without its data's
+// contract, so no reference carries an untyped payload.
+
+/** An event binding of a pinned version: its alias and its contract's types. */
+export interface PinnedEventBinding {
+  readonly alias: string;
+  readonly events: Readonly<
+    Record<string, { readonly data: string; readonly browser: boolean }>
+  >;
+}
+
+/** A listen task as a version records it: its binding and its filters' types. */
+export interface RecordedListen {
+  readonly alias: string;
+  readonly types: readonly string[];
+}
+
+/** What an App's reference carries of a bound workflow's events. */
+export interface BoundEvents {
+  readonly events: Record<string, BoundWorkflowEvent>;
+  readonly listens: Record<string, string[]>;
+}
+
+/**
+ * The events and listen tasks of a bound workflow version, from its event
+ * bindings (`bindings`, each with its pinned catalog contract's types) and
+ * the listen tasks its contract records (`listens`, task ID to binding and
+ * filter types): browser-callable events only, and only the listen tasks
+ * waiting on nothing but them.
+ */
+export const boundEventsOf = (
+  bindings: readonly PinnedEventBinding[],
+  listens: Readonly<Record<string, RecordedListen>>
+): BoundEvents => {
+  const events: Record<string, BoundWorkflowEvent> = {};
+  for (const binding of bindings) {
+    const sent = Object.entries(binding.events).filter(
+      ([, event]) => event.browser
+    );
+    if (sent.length > 1) {
+      // The catalog refuses this contract: one here is corrupt data.
+      throw new Error(
+        `Event binding ${binding.alias} admits more than one type a page sends.`
+      );
+    }
+    const [first] = sent;
+    if (first !== undefined) {
+      const [type, event] = first;
+      events[binding.alias] = {
+        type,
+        data: descriptorFromText(event.data),
+      };
+    }
+  }
+  const tasks: Record<string, string[]> = {};
+  for (const [task, listen] of Object.entries(listens)) {
+    const sent = events[listen.alias]?.type;
+    if (
+      sent !== undefined &&
+      listen.types.length > 0 &&
+      listen.types.every((type) => type === sent)
+    ) {
+      tasks[task] = [listen.alias];
+    }
+  }
+  return { events, listens: tasks };
+};
 
 /**
  * The decision `contract` describes for a version that pinned it with
@@ -76,34 +144,19 @@ const decisionOf = (
 /**
  * The listen tasks version `version` of workflow `workflow` records, read
  * from its stored contract checked against its hash, as a start reads it
- * (versions.ts, `readContract`); none for no such version. Throws for a
- * contract that no longer hashes.
+ * (workflow-resources.ts, `versionContract`); none for no such version.
+ * Throws for a contract that no longer hashes.
  */
 const recordedListens = async (
   env: Env,
   workflow: string,
   version: number
 ): Promise<StoredContract["listens"]> => {
-  const row = await drizzle(env.DB)
-    .select({
-      workflowResourceId: workflowResourceVersions.workflowResourceId,
-      version: workflowResourceVersions.version,
-      contract: workflowResourceVersions.contract,
-      contractHash: workflowResourceVersions.contractHash,
-    })
-    .from(workflowResourceVersions)
-    .where(
-      and(
-        eq(workflowResourceVersions.workflowResourceId, workflow),
-        eq(workflowResourceVersions.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    return {};
-  }
-  const { listens } = await readContract(row);
-  return listens;
+  // Imported here, not at the top: workflow resources reach back into
+  // this module through App releases.
+  const { versionContract } = await import("./workflow-resources.ts");
+  const contract = await versionContract(env, workflow, version);
+  return contract?.listens ?? {};
 };
 
 /**
@@ -167,7 +220,8 @@ export const eventContractOf = async (
   const eventBindings: PinnedEventBinding[] = [];
   let complete = true;
   for (const row of rows) {
-    if (!aliasPattern.test(row.alias)) {
+    // What the App's generated references name: plain identifiers.
+    if (!resourceAliasPattern.test(row.alias)) {
       // No reference can name it: the App can't declare it.
       complete = false;
       continue;

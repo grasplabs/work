@@ -74,7 +74,7 @@ export interface ModuleRecord {
   icons: string[];
   /** Its Tailwind class candidates (candidates.ts). */
   candidates: string[];
-  /** The App's functions it calls, `api.deals.list` as `deals.list` (index-uses.ts). */
+  /** The App's functions it calls, `api.deals.list` as `deals.list` (server-reads.ts). */
   calls: string[];
   /** The classes it writes where a class goes, which the build checks (classes.ts). */
   classes: ClassSite[];
@@ -88,7 +88,7 @@ export interface ModuleRecord {
  * How much of a build was done now and how much reused: counts, as the
  * compiler's isolate can't time its own work (a Worker's clock stands
  * still while it computes). Core times what it can: putting the build
- * together from what it kept, and the compiler's run (pages.ts).
+ * together from what it kept, and the compiler's run (builds.ts).
  */
 export interface BuildMetrics {
   /** Modules transformed now, and reused. */

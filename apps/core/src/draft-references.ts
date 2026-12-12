@@ -11,7 +11,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 
 import { filesManifest } from "./app-inspection.ts";
 import type { sealedCheck } from "./app-releases.ts";
-import type { BuildOptions } from "./pages.ts";
+import type { BuildOptions } from "./builds.ts";
 
 // What an App's pages import as `@server/_generated/api` (spec 8, 10.1): the public
 // references the host generates from its server code, each function's

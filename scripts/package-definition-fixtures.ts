@@ -140,9 +140,10 @@ export const definitionOf = (
   unresolved: [],
 });
 
-/** A locked package, as an App's lock records it. */
 /** The integrity `locked` gives every package. */
 export const lockedIntegrity = `sha512-${"A".repeat(86)}==`;
+
+/** A locked package, as an App's lock records it. */
 export const locked = (
   name: string,
   version: string,
@@ -183,7 +184,12 @@ export const scratch = (): { dir: string; out: string } => {
 };
 
 export const packaged = async (definition: unknown, out: string) =>
-  await packageProject({ definition, out, repo: ROOT, commit: "f".repeat(40) });
+  await packageProject({
+    package: definition,
+    out,
+    repo: ROOT,
+    commit: "f".repeat(40),
+  });
 
 /** What packaging refused with, or "ok". */
 export const refusalOf = async (promise: Promise<unknown>): Promise<string> => {

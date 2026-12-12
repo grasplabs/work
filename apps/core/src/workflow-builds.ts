@@ -25,8 +25,8 @@ import type { SealedTable, SealedTask } from "@grasp-os/workflow-schema/sealed";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { buildGeneratedWorkflow, withinBuildWait } from "./builds.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
-import { buildGeneratedWorkflow, withinBuildWait } from "./pages.ts";
 import {
   artifactKey,
   generationsOf,
@@ -173,7 +173,7 @@ export const compileWorkflow = async (
   const generated = generateWorkflow(checked);
   // A build that runs past the build wait, or whose isolate gave up (its
   // CPU on a large module, or any stop of the sandbox host's: CPU, memory,
-  // a crash, its deadline, never cached, pages.ts), is the platform's to
+  // a crash, its deadline, never cached, builds.ts), is the platform's to
   // finish, never the definition's fault: the publication is refused as
   // one to try again (`workflow.build_slow`), and a late build runs on and
   // is cached for it.
@@ -356,14 +356,14 @@ export const reviewedTasksOf = async (
   version: number,
   manifest: string,
   manifestHash: string,
-  seal: string | null
+  sealId: string | null
 ): Promise<readonly SealedTask[]> => {
   const kept =
     verified.get(manifestHash)?.tasks ?? reviewedTasks.get(manifestHash);
   if (kept !== undefined) {
     return kept;
   }
-  requireSeal(seal);
+  requireSeal(sealId);
   let build: SealedBuild;
   try {
     build = buildOf(manifest);
@@ -540,14 +540,14 @@ const loadSealedBuild = async (
   env: Env,
   id: string,
   version: number,
-  row: { manifest: string; manifestHash: string; seal: string | null },
+  row: { manifest: string; manifestHash: string; sealId: string | null },
   pinned: string | undefined
 ): Promise<LoadedBuild> => {
   const hash = await sha256Hex(row.manifest);
   if (hash !== row.manifestHash || (pinned !== undefined && pinned !== hash)) {
     throw corrupt(id, version, "manifest");
   }
-  requireSeal(row.seal);
+  requireSeal(row.sealId);
   const kept = verified.get(hash);
   if (kept !== undefined) {
     return kept;
@@ -594,7 +594,7 @@ export const loadWorkflowBuild = async (
     .select({
       manifest: workflowResourceVersions.manifest,
       manifestHash: workflowResourceVersions.manifestHash,
-      seal: workflowResourceVersions.sealId,
+      sealId: workflowResourceVersions.sealId,
     })
     .from(workflowResourceVersions)
     .where(
@@ -624,4 +624,10 @@ export const loadCandidateBuild = async (
   pinned: string
 ): Promise<LoadedBuild> =>
   // Version 0: no version's, for what a corrupt build's report names.
-  await loadSealedBuild(env, id, 0, { ...row, seal: row.reservation }, pinned);
+  await loadSealedBuild(
+    env,
+    id,
+    0,
+    { ...row, sealId: row.reservation },
+    pinned
+  );

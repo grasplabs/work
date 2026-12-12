@@ -12,7 +12,7 @@ import { z } from "zod";
 import { appTestDecisions, appTestRuns } from "../db/core/schema.ts";
 import { decisionEventType } from "../decisions/decisions.ts";
 import type { DecisionOutcome } from "../decisions/decisions.ts";
-import { bindingsOf } from "../workflow-resources.ts";
+import { versionBindingsOf } from "../workflow-resources.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
 import { contractOf, requireShape } from "./resource-calls.ts";
 import {
@@ -87,7 +87,7 @@ const bindingOf = async (
   run: FixtureDecisionRun,
   alias: string
 ): Promise<{ contractId: string; fingerprint: string }> => {
-  const versions = await bindingsOf(env, run.workflowId, [run.version]);
+  const versions = await versionBindingsOf(env, run.workflowId, [run.version]);
   const declared = versions.get(run.version) ?? [];
   const binding = declared.find((each) => each.alias === alias);
   if (binding?.kind !== "decision") {

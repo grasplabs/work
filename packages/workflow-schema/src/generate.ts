@@ -10,7 +10,7 @@ import type { CheckedWorkflow } from "./check.ts";
 import {
   aiAlias,
   inboxRoot,
-  isPlain,
+  isSensitive,
   isValueList,
   memberPathsOf,
   pointerJoin,
@@ -1193,7 +1193,7 @@ class Generator {
     const params = Object.entries(document.params ?? {}).flatMap(
       ([name, param]) => {
         const type = contract.params.get(name);
-        return isPlain(param) && type !== undefined
+        return !isSensitive(param) && type !== undefined
           ? [
               [
                 name,

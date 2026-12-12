@@ -116,7 +116,7 @@ export const writeDraftNow = async (
 
 /**
  * `writeDraftNow` while a test holds the build it starts: the write's wait
- * for that build (pages.ts `withinBuildWait`) cut to a moment, through the
+ * for that build (builds.ts `withinBuildWait`) cut to a moment, through the
  * build wait's own setting, so it answers the build as still being
  * checked at once rather than after the whole wait.
  */

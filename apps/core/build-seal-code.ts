@@ -29,7 +29,7 @@ export const sealCodeModule = path.join(
  * What decides a seal, by path from core's folder: what core inspects,
  * generates, checks, builds and packages (app-releases.ts
  * `sealDraftRelease`, and the modules it runs for that: the builds and
- * their cache, pages.ts, packages/build.ts and build-cache.ts; the
+ * their cache, builds.ts, packages/build.ts and build-cache.ts; the
  * package builder's answers as read and their files as copied into a
  * seal, packages/builder.ts and packages/files.ts, and the package texts
  * its inspection runs, server-packages.ts; what the
@@ -51,7 +51,7 @@ export const sealCode = [
   "src/check-evidence.ts",
   "src/migration-run.ts",
   "src/draft-seals.ts",
-  "src/pages.ts",
+  "src/builds.ts",
   "src/packages/build.ts",
   "src/packages/builder.ts",
   "src/packages/files.ts",

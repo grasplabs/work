@@ -205,7 +205,7 @@ const everyCodeCall = ({
   await ok("workflowBuildCatalog", () => tools.workflowBuildCatalog(), (contracts) => ["model", "connector", "decision"].every((kind) => contracts.some((each) => each.kind === kind)));
   const flowDraft = await ok("workflowBuildDraft", () => tools.workflowBuildDraft({ workflow: ${q(flow)} }));
   const saved = await ok("editWorkflow", () => tools.editWorkflow({ workflow: ${q(flow)}, revision: flowDraft.revision, source: ${q(flowSource)} }));
-  const defined = await ok("workflowBuildDefine", () => tools.workflowBuildDefine({ workflow: ${q(flow)}, revision: saved.revision, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } } }));
+  const defined = await ok("workflowBuildEditStep", () => tools.workflowBuildEditStep({ workflow: ${q(flow)}, revision: saved.revision, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } } }));
   const test = await ok("workflowBuildStartTest", () => tools.workflowBuildStartTest({ workflow: ${q(flow)}, revision: defined.revision, args: { who: "Ada" }, fixtures: {} }));
   // A script can't wait: how the test run stands, whatever that is now.
   await ok("workflowBuildTestRun", () => tools.workflowBuildTestRun({ workflow: ${q(flow)}, run: test.runId }), ({ status }) => ["starting", "running", "completed"].includes(status));
@@ -279,6 +279,7 @@ const everyDirectCall = (
     name: "by_name",
     fields: ["name"],
   }),
+  toolStep("addSearchIndex", { app, table: "palettes", fields: ["name"] }),
   toolStep("addBinding", { app, binding: "people" }),
   toolStep("addBinding", {
     app,
@@ -293,6 +294,7 @@ const everyDirectCall = (
     to: "notes.allTitles",
   }),
   toolStep("removeIndex", { app, table: "palettes", name: "by_name" }),
+  toolStep("removeSearchIndex", { app, table: "palettes" }),
   toolStep("removeField", { app, table: "palettes", field: "hue" }),
   toolStep("removeTable", { app, table: "palettes" }),
   toolStep("removeBinding", { app, alias: "people" }),

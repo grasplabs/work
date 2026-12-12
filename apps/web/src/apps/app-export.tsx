@@ -12,7 +12,7 @@ import { buildsApp } from "./app-role.ts";
 
 // Exporting an App's definition from its page: its App's current sealed
 // release and the workflow versions it binds, as the portable package core
-// builds (`apps.definition`, definition-export.ts), saved as JSON for
+// builds (`apps.exportPackage`, definition-export.ts), saved as JSON for
 // another deployment or `vp run package:definition` to take. Core builds
 // it without secrets, audits each export and refuses it to anyone but the
 // App's builders; a page offers it to them alone, and only once a version
@@ -42,7 +42,7 @@ export const ExportDefinition = ({ app }: { app: ViewedApp }) => {
   const save = useAction(
     async () => {
       const definition = await core.withSession(
-        async (session) => await session.apps.definition(app.id),
+        async (session) => await session.apps.exportPackage(app.id),
         undefined,
         { repeatable: true }
       );

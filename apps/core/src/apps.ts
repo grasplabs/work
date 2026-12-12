@@ -655,8 +655,8 @@ const exportedPaths = async (
   files: ReadonlyMap<string, string>
 ): Promise<string[] | undefined> => {
   // Imported here, not at the top: builds reach back into this module.
-  const [{ buildAppCode, withinBuildWait }, { symbolicCode }] =
-    await Promise.all([import("./pages.ts"), import("./app-inspection.ts")]);
+  const [{ inspectAppCode, withinBuildWait }, { symbolicCode }] =
+    await Promise.all([import("./builds.ts"), import("./app-inspection.ts")]);
   try {
     // Within the build wait, as a save waits on its builds: a later
     // commit gives what this one couldn't.
@@ -667,7 +667,7 @@ const exportedPaths = async (
       // resolve: the build an inspection of the same files makes
       // (app-inspection.ts `filesManifest`), cached.
       async () =>
-        await buildAppCode(
+        await inspectAppCode(
           env,
           symbolicCode(ownFiles(Object.fromEntries(files))),
           app
@@ -895,9 +895,8 @@ export const createApp = async (
   return app;
 };
 
-/** The Apps `by` has a role in (app-access.ts), oldest first. */
 /**
- * The Apps `by` has a role in, oldest first, each with that role
+ * The Apps `by` has a role in (app-access.ts), oldest first, each with that role
  * (`appsBuiltBy` decides the builders, as `requireAppRole` does for one).
  */
 export const listApps = async (env: Env, by: Member): Promise<ViewedApp[]> => {
@@ -1053,8 +1052,8 @@ export const readFiles = async (
 
 /**
  * Applies changes (`FileChanges`: new content by path, or null to delete a
- * file) to an App's `files`, its latest version's or a chat's draft of it
- * (agent-builds.ts), with the config and schema `definition` generates,
+ * file) to an App's `files`, its latest version's or its draft's, in the
+ * App's `AppPreview` (drafts.ts), with the config and schema `definition` generates,
  * refused as a whole when they would be over the App's limits, or hold
  * paths that can't both exist. The changes, checked.
  */

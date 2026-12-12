@@ -80,6 +80,8 @@ import { appFor, versionFiles, versionTree } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { sealedWorkflowBindings } from "./bound-workflows.ts";
+import { buildAppTests, pageArtifact, versionPages } from "./builds.ts";
+import type { BuildProfile, BuiltPage } from "./builds.ts";
 import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
 import { appStoreFor, openStore } from "./data-stores.ts";
 import {
@@ -104,8 +106,6 @@ import {
   preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
-import { buildAppTests, pageArtifact, versionPages } from "./pages.ts";
-import type { BuildProfile, BuiltPage } from "./pages.ts";
 import {
   releaseRevocationRead,
   releaseRevocationSql,
@@ -1343,7 +1343,7 @@ interface InspectedRelease {
   /** The files of its approved packages `final` loads, by name, and their graph. */
   readonly packages: readonly ServerPackage[];
   readonly packageGraph: string | null;
-  /** The key of the manifest that names them, as `final`'s build read it (pages.ts `WithManifest`). */
+  /** The key of the manifest that names them, as `final`'s build read it (builds.ts `WithManifest`). */
   readonly packagesManifest: string | null;
   /** The SDK it was inspected with, sealed with it. */
   readonly sdk: {
@@ -1879,7 +1879,7 @@ const copyPackages = async (
 /** A draft release, sealed: its manifest, and every artifact's bytes by hash. */
 interface SealedDraft extends StoredDraft {
   readonly artifacts: readonly { sha256: string; bytes: Uint8Array }[];
-  /** The key of the manifest of its server code's packages, as its build read it (pages.ts `WithManifest`): null for none. */
+  /** The key of the manifest of its server code's packages, as its build read it (builds.ts `WithManifest`): null for none. */
   readonly packagesManifest: string | null;
 }
 
@@ -1980,7 +1980,7 @@ export const sealRelease = async (
   // release names the definition its schema is applied by (app-schema.ts).
   const {
     row,
-    definition: { hash: definition, definition: defined },
+    definition: { hash: definitionHash, definition: defined },
   } = await readAppVersion(env, app, version);
   const files = sealedSource(await versionFiles(env, app, version), defined);
   const built = await inspectForSeal(
@@ -2002,7 +2002,7 @@ export const sealRelease = async (
   const { artifacts, copies, releaseManifest, text, hash } =
     await packageRelease(env, { app, version }, built, {
       tree: row.tree,
-      definition,
+      definition: definitionHash,
       store,
       pages,
       tests,
@@ -2024,15 +2024,15 @@ export const sealRelease = async (
   // Referenced and uploaded first, so a manifest never names a missing
   // artifact; then the row, only while every reference stands
   // (sealed-artifacts.ts).
-  const seal = newSeal();
+  const sealId = newSeal();
   const db = drizzle(env.DB);
   try {
     await storeArtifacts(
       env,
-      seal,
+      sealId,
       artifacts.map(({ entry, bytes }) => [entry.sha256, bytes] as const)
     );
-    await copyPackages(env, seal, copies);
+    await copyPackages(env, sealId, copies);
     await auditedBatch(env, db, [
       db.insert(sdkReleaseManifests).values({
         appId: app,
@@ -2051,10 +2051,10 @@ export const sealRelease = async (
         // The hash only while the seal references every artifact the
         // manifest names: otherwise NULL, which the column refuses, and
         // the whole seal with it.
-        manifestHash: sql`(SELECT ${hash} WHERE ${sealReferencedSql(seal, text, "$.artifacts")})`,
+        manifestHash: sql`(SELECT ${hash} WHERE ${sealReferencedSql(sealId, text, "$.artifacts")})`,
         manifest: text,
         sealedAt: new Date(),
-        sealId: seal,
+        sealId,
       }),
       ...(store === null
         ? []
@@ -2128,7 +2128,7 @@ export const sealRelease = async (
     ]);
   } catch (error) {
     // Not written: nothing names this seal's references.
-    await releaseSealQuietly(env, seal);
+    await releaseSealQuietly(env, sealId);
     if (notNullFailed(error, "app_release_stores.store_id")) {
       // Being deleted (or gone), or replaced, as the batch ran.
       throw dataErrors.create("data.store_unavailable");

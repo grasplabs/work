@@ -60,7 +60,7 @@ import { readWorkflowRow } from "./versions.ts";
 import { frozenParams } from "./workflow-params.ts";
 import { isPaused } from "./workflow-pause.ts";
 import {
-  bindingsOf,
+  versionBindingsOf,
   checkedContract,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
@@ -725,7 +725,7 @@ const frozenBindings = async (
   id: string,
   version: number
 ): Promise<{ text: string; required: Required }> => {
-  const versions = await bindingsOf(env, id, [version]);
+  const versions = await versionBindingsOf(env, id, [version]);
   const declared = versions.get(version) ?? [];
   const frozen: Record<string, unknown>[] = [];
   const required: Required = { approvals: [], permissions: [] };

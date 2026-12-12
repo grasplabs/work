@@ -15,9 +15,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { buildPages, buildAppCode } from "../src/builds.ts";
 import { loadBuiltinRelease } from "../src/builtins.ts";
 import { inspectDraft } from "../src/draft-references.ts";
-import { buildPages, checkAppCode } from "../src/pages.ts";
 import { callStub } from "../src/sandboxed.ts";
 import { withReferencesFrom } from "./page-references.ts";
 
@@ -534,7 +534,7 @@ describe(
     it("passes a blueprint's pages and server code, as it did", async () => {
       const { app, files } = await blueprintApp();
       const pages = await buildPages(env, files, app);
-      const server = await checkAppCode(
+      const server = await buildAppCode(
         env,
         await sealedServer(app, files),
         app
@@ -566,7 +566,7 @@ describe(
 
     it("passes server code that names a record of any table", async () => {
       const { app, files } = await blueprintApp(callMistakes);
-      const server = await checkAppCode(
+      const server = await buildAppCode(
         env,
         await sealedServer(app, files),
         app
@@ -671,7 +671,7 @@ describe(
       const { app, files } = await blueprintApp();
       const { found, said: was } = parity(
         "server",
-        await checkAppCode(
+        await buildAppCode(
           env,
           { ...(await sealedServer(app, files)), ...serverMistakes },
           app

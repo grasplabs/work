@@ -177,8 +177,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 // for one instead stopped every admin and builder from making an App in a
 // new deployment, where nothing can grant one. Every call is audited as
 // `agent.call`, and
-// what changes an App (`app.created`, `app.draft.defined`,
-// `permission.requested`) as the agent acting for the person.
+// what changes an App (`app.created`, `permission.requested`) as the
+// agent acting for the person.
 
 /**
  * Most diagnostics or test failures a check answers with, of each kind,
@@ -348,7 +348,7 @@ const functionCall = (
 };
 
 /** An App's draft, as the agent reads it. */
-export interface DraftFiles {
+export interface AgentDraftFiles {
   /** The version it is over; null for an App with none yet. */
   base: number | null;
   /** The draft's revision: what a write may be made over (`write`). */
@@ -413,7 +413,7 @@ export interface DraftWrite extends DraftFailures {
  * for one the definition can't take, which saved nothing; otherwise what
  * it does to the App's records, and what its pages compile to now.
  */
-export type DraftDefinition =
+export type DraftDefineResult =
   | { ok: false; problem: string }
   | ({ ok: true; plan: DefinitionPlan } & DraftWrite);
 
@@ -560,7 +560,7 @@ const writtenDiagnostics = (builds: Partial<GateBuilds>): DraftFailures => {
  * that revision ran into: a check fails while it has any problem. Builds
  * nothing here: the gate built the revision as it was written, and is
  * waited for while it builds; `page.build_slow` once its build outlasts
- * the build wait (pages.ts `buildWaitMs`), to check again in a moment,
+ * the build wait (builds.ts `buildWaitMs`), to check again in a moment,
  * never a check that fails with nothing to fix; `draft.conflict` once the
  * draft moved past `revision` before it built.
  */
@@ -1067,22 +1067,14 @@ export const defineInDraft = async <Saved>(
     result = next;
   }
   // Saved as any write is, with the code generated from it, and refused
-  // as one is.
-  let saved: Saved;
-  try {
-    saved = await save(
-      held.draft,
-      held.files,
-      definitionSources(result.definition),
-      result.definition
-    );
-  } catch (error) {
-    const refusal = definitionRefusal(error);
-    if (refusal === undefined) {
-      throw error;
-    }
-    return { ok: false, problem: refusal };
-  }
+  // as one is. Its definition was checked whole above (`tryOperation`),
+  // and is saved as given, never read again.
+  const saved = await save(
+    held.draft,
+    held.files,
+    definitionSources(result.definition),
+    result.definition
+  );
   const plan = definitionPlan(held.basis, result.definition);
   return {
     ok: true,
@@ -1389,7 +1381,7 @@ export class BuildApi extends RunApi {
   }
 
   /** The App's draft of `app`: all its files, and what it changed. */
-  async files(app: unknown): Promise<DraftFiles> {
+  async files(app: unknown): Promise<AgentDraftFiles> {
     return await this.#build(
       "build.files",
       async (by) => {
@@ -1491,10 +1483,10 @@ export class BuildApi extends RunApi {
     app: unknown,
     operation: unknown,
     over: unknown
-  ): Promise<DraftDefinition> {
+  ): Promise<DraftDefineResult> {
     return await this.#build(
       "build.define",
-      async (by): Promise<DraftDefinition> => {
+      async (by): Promise<DraftDefineResult> => {
         const found = await editableApp(this.env, by, app);
         const { revision } = appErrors.parse("app.invalid", overSchema, over);
         const defined = await defineInDraft(
@@ -2260,22 +2252,28 @@ const definitionOperations = {
     },
   },
   addIndex: {
-    description: `Adds an index a query orders and pages a table by (\`.withIndex(name)\`): its fields in order, scalar ones or \`_createdAt\`/\`_updatedAt\`. With \`search\`, the table's one full-text search index instead, over its text fields (\`ctx.db.search(table, text)\`).`,
+    description: `Adds an index a query orders and pages a table by (\`.withIndex(name)\`): its fields in order, scalar ones or \`_createdAt\`/\`_updatedAt\`.`,
     parameters: {
       table: tableParameter,
-      name: opt(
-        str({
-          minLength: 1,
-          maxLength: 64,
-          description:
-            "Its name, which `.withIndex(name)` reads; a search index has none.",
-        })
-      ),
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its name, which `.withIndex(name)` reads.",
+      }),
       fields: arr(str({ minLength: 1, maxLength: 64 }), {
         minItems: 1,
         maxItems: 8,
       }),
-      search: opt(bool()),
+    },
+  },
+  addSearchIndex: {
+    description: `Adds the table's one full-text search index, over its text fields (\`ctx.db.search(table, text)\`). It has no name: a table has one.`,
+    parameters: {
+      table: tableParameter,
+      fields: arr(str({ minLength: 1, maxLength: 64 }), {
+        minItems: 1,
+        maxItems: 8,
+      }),
     },
   },
   addBinding: {
@@ -2321,12 +2319,15 @@ const definitionOperations = {
     },
   },
   removeIndex: {
-    description: `Removes an index by its name, or, with \`search\`, the table's search index.`,
+    description: `Removes an index by its name.`,
     parameters: {
       table: tableParameter,
-      name: opt(str({ minLength: 1, maxLength: 64 })),
-      search: opt(bool()),
+      name: str({ minLength: 1, maxLength: 64 }),
     },
+  },
+  removeSearchIndex: {
+    description: `Removes the table's search index.`,
+    parameters: { table: tableParameter },
   },
   removeBinding: {
     description: `Removes a binding the App declares, by its alias (\`people\` for reading the organization's people). Server code that still uses it stops building.`,
@@ -2435,7 +2436,7 @@ const defineAsKnown = async (
   turn: CapabilityTurn,
   app: string,
   operation: unknown
-): Promise<DraftDefinition> => {
+): Promise<DraftDefineResult> => {
   const draft = await draftFilesOf(call, app);
   await requireAsKnown(turn.known, app, draft.files, definitionPaths);
   const defined = await new BuildApi(call.env, call.scope).define(
@@ -2733,7 +2734,7 @@ small, and a list that grows pages with \`.paginate(args.pagination)\`,
 passed on as it came (pages: \`usePaginatedQuery\`), through any number
 of records, ordered along an index (\`.withIndex(name)\`, then
 \`.order("desc")\`). For a search box, declare
-a search index (\`addIndex\` with \`search\`, over \`["name", "notes"]\`) and read
+a search index (\`addSearchIndex\`, over \`["name", "notes"]\`) and read
 \`ctx.db.search("customers", text)\`: best match first, \`.filter(...)\`
 and \`.paginate(...)\` as a query; a search's cursor expires when the
 record it ends at is gone or no longer matches (\`data.cursor_expired\`):

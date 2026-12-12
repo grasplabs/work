@@ -1,7 +1,11 @@
 import { SubjectDraftObject } from "./subject-draft-object.ts";
 import { workflowKind } from "./workflow-resources.ts";
 
-/** A workflow's draft object, named `workflow:<id>`. */
+/**
+ * A workflow's draft object, named `workflow:<id>`. Its class keeps its
+ * old name: renaming a Durable Object class takes a migration
+ * (`renamed_classes` in wrangler.jsonc) that moves every object's storage.
+ */
 export class DraftWatch extends SubjectDraftObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env, {

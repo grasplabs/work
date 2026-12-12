@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { buildPages } from "../../src/pages.ts";
+import { buildPages } from "../../src/builds.ts";
 import {
   sandboxCallIdHeader,
   sandboxProgramHeader,
