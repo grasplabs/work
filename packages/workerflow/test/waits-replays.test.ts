@@ -6,6 +6,7 @@
 // Waits across replays, pauses and kills, and what the author's handlers
 // see while a run waits.
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -22,6 +23,7 @@ import {
 } from "./helpers.ts";
 import { effectsOf, hold } from "./outside.ts";
 import { instance, send, statusOf, labels, witnessed } from "./waits.ts";
+import { budgetedHandlerMs } from "./worker.ts";
 
 describe("a replay that strays from its journal", () => {
   it.each([
@@ -267,7 +269,228 @@ describe("waits raced or awaited together", () => {
     expect(effectsOf(id, "slow")).toHaveLength(1);
   });
 
-  it("take no step called from inside another's callback, which a replay never reaches again, for a replay that strayed", async () => {
+  it("ends a run when a retried parent changes its child's config", async () => {
+    const id = newId();
+    await workflow("nested-config").create({ id });
+    await expect(ended("nested-config", id)).resolves.toMatchObject({
+      status: "errored",
+      error: { name: "WorkflowReplayMismatchError" },
+    });
+    expect(effectsOf(id, "inner")).toHaveLength(1);
+  });
+
+  it("times out without starting a child once the handler budget is spent", async () => {
+    const id = newId();
+    const before = hold(id, "before-inner");
+    await workflow("nested-budget", env.BUDGETED_RUNS).create({ id });
+    await before.held;
+    await runObject("nested-budget", id, env.BUDGETED_RUNS).advanceClockBy(
+      2 * budgetedHandlerMs
+    );
+    before.release();
+    await expect(
+      ended("nested-budget", id, env.BUDGETED_RUNS)
+    ).resolves.toMatchObject({
+      status: "errored",
+      error: {
+        name: "WorkflowTimeoutError",
+        message: "Execution timed out at its deadline",
+      },
+    });
+    expect(effectsOf(id, "inner")).toHaveLength(0);
+    const journal = await journalOf("nested-budget", id, env.BUDGETED_RUNS);
+    expect(journal.steps).toMatchObject([{ name: "outer", state: "failed" }]);
+  });
+
+  it("reports the time the handler budget allowed a nested attempt", async () => {
+    const id = newId();
+    const child = hold(id, "inner");
+    await workflow("nested-budget", env.BUDGETED_RUNS).create({ id });
+    await child.held;
+    const status = await ended("nested-budget", id, env.BUDGETED_RUNS);
+    child.release();
+    const { attempts } = await journalOf(
+      "nested-budget",
+      id,
+      env.BUDGETED_RUNS
+    );
+    const [, inner] = attempts;
+    if (!inner) {
+      throw new Error("Missing child attempt");
+    }
+    expect(status).toMatchObject({
+      status: "errored",
+      error: {
+        message: `Execution timed out after ${inner.deadline - inner.started_at}ms`,
+      },
+    });
+  });
+
+  it("keeps a paused call's slot when a child and a later call share its name", async () => {
+    const id = newId();
+    const beforeFirst = hold(id, "before-first");
+    const beforeChild = hold(id, "before-child");
+    const afterFirst = hold(id, "after-first");
+    const afterChild = hold(id, "after-child");
+    await workflow("nested-slots").create({ id });
+    await Promise.all([beforeFirst.held, beforeChild.held]);
+    const run = await instance("nested-slots", id);
+    await run.pause();
+    beforeFirst.release();
+    await afterFirst.held;
+    afterFirst.release();
+    beforeChild.release();
+    await afterChild.held;
+    await run.resume();
+    afterChild.release();
+    const status = await ended("nested-slots", id);
+    expect(effectsOf(id).map(({ label }) => label)).toStrictEqual([
+      "child",
+      "last",
+      "first",
+    ]);
+    expect(status).toStrictEqual({
+      status: "complete",
+      output: ["first", "child", "last"].map(
+        (label) => effectsOf(id, label)[0]?.receipt
+      ),
+    });
+  });
+
+  it("reuses a completed child when another activation takes over its parent", async () => {
+    const id = newId();
+    const parent = hold(id, "after-child");
+    await workflow("nested-slots").create({ id });
+    await parent.held;
+    await deliverAlarm("nested-slots", id);
+    parent.release();
+    await expect(ended("nested-slots", id)).resolves.toStrictEqual({
+      status: "complete",
+      output: ["first", "child", "last"].map(
+        (label) => effectsOf(id, label)[0]?.receipt
+      ),
+    });
+    expect(effectsOf(id, "child")).toHaveLength(1);
+    const { steps } = await journalOf("nested-slots", id);
+    expect(steps[0]).toMatchObject({
+      name: "outer",
+      attempt: 2,
+    });
+  });
+
+  it("lets a timed-out parent's child finish for its retry without repeating the effect", async () => {
+    const id = newId();
+    const child = hold(id, "inner");
+    const retry = hold(id, "rejoined");
+    await workflow("nested-timeout").create({ id });
+    await child.held;
+    await retry.held;
+    child.release();
+    retry.release();
+
+    const status = await ended("nested-timeout", id);
+    const effects = effectsOf(id);
+    expect(effects).toHaveLength(1);
+    expect(status).toStrictEqual({
+      status: "complete",
+      output: effects[0]?.receipt,
+    });
+    const journal = await journalOf("nested-timeout", id);
+    expect(journal.steps).toMatchObject([
+      { name: "outer", attempt: 2, state: "succeeded" },
+      { name: "inner", attempt: 1, state: "succeeded" },
+    ]);
+    expect(journal.activations).toMatchObject([{ ended: "settled" }]);
+  });
+
+  it("replays an exhausted child failure without granting more retries", async () => {
+    const id = newId();
+    await workflow("nested-failure").create({ id });
+    await expect(ended("nested-failure", id)).resolves.toMatchObject({
+      status: "errored",
+      error: { name: "ChildError", message: "child failed" },
+    });
+    expect(effectsOf(id)).toMatchObject([{ attempt: 1 }, { attempt: 2 }]);
+    const journal = await journalOf("nested-failure", id);
+    expect(journal.steps).toMatchObject([
+      { name: "outer", attempt: 2, state: "failed" },
+      { name: "inner", attempt: 2, state: "failed" },
+    ]);
+  });
+
+  it("replays parallel same-name grandchildren when the middle retries within a short handler budget", async () => {
+    const id = newId();
+    await workflow("nested-parallel", env.BUDGETED_RUNS).create({ id });
+    const status = await ended("nested-parallel", id, env.BUDGETED_RUNS);
+    const effects = effectsOf(id);
+    expect(effects).toHaveLength(2);
+    expect(status).toStrictEqual({
+      status: "complete",
+      output: ["a", "b"].map((label) => effectsOf(id, label)[0]?.receipt),
+    });
+    const journal = await journalOf("nested-parallel", id, env.BUDGETED_RUNS);
+    expect(journal.steps).toMatchObject([
+      { name: "outer", attempt: 1 },
+      { name: "middle", attempt: 2 },
+      { name: "shared", occurrence: 1, attempt: 1 },
+      { name: "shared", occurrence: 2, attempt: 1 },
+    ]);
+    const [outer, ...nested] = journal.attempts;
+    const [activation] = journal.activations;
+    if (!outer || !activation) {
+      throw new Error("Missing outer attempt or activation");
+    }
+    const latest = Math.min(
+      outer.deadline,
+      activation.started_at + budgetedHandlerMs
+    );
+    for (const attempt of nested) {
+      expect(attempt.deadline).toBeLessThanOrEqual(latest);
+      expect(attempt.deadline).toBe(nested[0]?.deadline);
+    }
+  });
+
+  it("wakes a nested retry when the host advances the run clock", async () => {
+    const id = newId();
+    await workflow("nested-clock").create({ id });
+    await until("child retry", async () => {
+      const journal = await journalOf("nested-clock", id);
+      return journal.steps.find((row) => row.state === "retrying");
+    });
+    await runObject("nested-clock", id).advanceClockBy(60_000);
+    await expect(ended("nested-clock", id)).resolves.toStrictEqual({
+      status: "complete",
+      output: 2,
+    });
+  });
+
+  it("reuses a retried child on parent retry and skips it when replay reaches a same-name step", async () => {
+    const id = newId();
+    await workflow("nested-replay").create({ id });
+    const { journal } = await suspendedOn("nested-replay", id, "resume");
+    expect(journal.steps).toMatchObject([
+      { name: "outer", attempt: 2 },
+      { name: "shared", nested: 1, attempt: 2 },
+      { name: "resume", state: "waiting" },
+    ]);
+    await send("nested-replay", id, { type: "go" });
+    await expect(ended("nested-replay", id)).resolves.toStrictEqual({
+      status: "complete",
+      output: [1, 2],
+    });
+    const after = await journalOf("nested-replay", id);
+    expect(after.activations).toMatchObject([
+      { ended: "suspended" },
+      { ended: "settled" },
+    ]);
+    expect(after.steps[3]).toMatchObject({
+      name: "shared",
+      nested: 0,
+      occurrence: 2,
+    });
+  });
+
+  it("leaves a detached child retry behind when its parent returns and the definition replays", async () => {
     const id = newId();
     await workflow("nested-retry").create({ id });
 
@@ -277,6 +500,7 @@ describe("waits raced or awaited together", () => {
     expect(status).toStrictEqual({ status: "complete", output: "done" });
     expect(steps.find(({ name }) => name === "inner")).toMatchObject({
       state: "retrying",
+      attempt: 1,
       nested: 1,
     });
   });

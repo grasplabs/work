@@ -1355,6 +1355,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
         );
       }
     });
+    this.#running?.wakeNestedRetries();
     const run = this.#run();
     // An ended run keeps its alarm, its purge's, on the wall clock.
     if (run !== undefined && run.status !== "paused" && !hasEnded(run)) {

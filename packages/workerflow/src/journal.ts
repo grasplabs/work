@@ -51,8 +51,10 @@ export class JournalSchemaError extends Error {
 /**
  * The journal's own layout. A change to it is a new version; a journal of
  * any other version is refused as it is read, never upgraded.
+ * Version 15 scopes nested keys to their parent. Earlier journals can't
+ * identify which parent's effect a retry would repeat.
  */
-export const journalSchemaVersion = 14;
+export const journalSchemaVersion = 15;
 
 /** The index each sender's share of the inbox is counted by. */
 const senderIndex =
@@ -527,6 +529,8 @@ export const createJournal = (sql: SqlStorage): void => {
     -- deep however long the run's history grows.
     CREATE INDEX IF NOT EXISTS steps_waiting
       ON steps (type, event_type) WHERE state = 'waiting';
+    CREATE INDEX IF NOT EXISTS steps_do_key
+      ON steps (idempotency_key) WHERE type = 'do';
     -- The waits and retries a run suspended on: a handful at most.
     CREATE INDEX IF NOT EXISTS steps_pending
       ON steps (state) WHERE state IN ('waiting', 'retrying');
@@ -747,6 +751,26 @@ export const readStep = (
     )
     .toArray()[0];
 
+// A parent retry reaches its own children again. New children take a fresh
+// slot among all steps of that name, even when parents run side by side.
+export const nestedOccurrence = (
+  sql: SqlStorage,
+  key: string,
+  name: string,
+  reserved: number
+): number =>
+  sql
+    .exec<{ occurrence: number }>(
+      `SELECT COALESCE(
+       (SELECT occurrence FROM steps WHERE type = 'do' AND idempotency_key = ?),
+       (SELECT MAX(?, COALESCE(MAX(occurrence), 0)) + 1 FROM steps WHERE type = 'do' AND name = ?)
+     ) AS occurrence`,
+      key,
+      reserved,
+      name
+    )
+    .one().occurrence;
+
 const attemptColumns =
   "ordinal, attempt, generation, started_at, deadline, ended_at, ended, error, retry_at";
 
@@ -812,11 +836,12 @@ export const readAttemptLease = (
        FROM steps
        JOIN attempts ON attempts.ordinal = steps.ordinal
          AND attempts.attempt = steps.attempt
-       JOIN run ON run.generation = attempts.generation
+       JOIN run ON run.generation = attempts.generation AND run.schema = ?
        JOIN activations ON activations.generation = attempts.generation
        WHERE steps.idempotency_key = ? AND steps.type = 'do'
          AND steps.state = 'running' AND steps.attempt = ?
          AND attempts.ended_at IS NULL AND activations.ended_at IS NULL`,
+      journalSchemaVersion,
       key,
       attempt
     )
@@ -898,14 +923,19 @@ export const readMatchingEvent = (
   deadline: number
 ): EventRow | undefined => {
   const types = [...new Set(match.map((entry) => entry.type))];
-  const rows = sql.exec<EventRow>(
-    `SELECT ${eventColumns} FROM events WHERE consumed_by IS NULL AND accepted_at < ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`,
+  const rows = sql.exec<Pick<EventRow, "seq" | "type" | "attributes">>(
+    `SELECT seq, type, attributes FROM events WHERE consumed_by IS NULL AND accepted_at < ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`,
     deadline,
     ...types
   );
   for (const row of rows) {
     if (eventMatches(match, row.type, row.attributes)) {
-      return row;
+      return sql
+        .exec<EventRow>(
+          `SELECT ${eventColumns} FROM events WHERE seq = ?`,
+          row.seq
+        )
+        .one();
     }
   }
   return undefined;

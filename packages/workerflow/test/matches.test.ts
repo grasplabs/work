@@ -140,6 +140,24 @@ describe("a wait for a match", () => {
     });
   });
 
+  it("consumes matches across types in arrival order, leaving earlier nonmatches in the inbox", async () => {
+    const id = await held([job("mine"), { type: "ready" }], { twice: true });
+    await send(id, { ...job("other"), payload: "x".repeat(64 * 1024) });
+    await send(id, { type: "ready", payload: "first" });
+    await send(id, { ...job("mine"), payload: "second" });
+    release(id);
+    await expect(ended("matches", id)).resolves.toStrictEqual({
+      status: "complete",
+      output: ["first", "second"],
+    });
+    const { events, steps } = await journalOf("matches", id);
+    expect(events.map((event) => event.consumed_by)).toStrictEqual([
+      null,
+      steps[1]?.ordinal,
+      steps[2]?.ordinal,
+    ]);
+  });
+
   it("matches by as many entries and attributes as a match may have, past SQLite's bound-value limit", async () => {
     const match = Array.from({ length: 16 }, (_, index) => ({
       type: `job-${index}`,

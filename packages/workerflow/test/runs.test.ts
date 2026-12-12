@@ -461,12 +461,10 @@ describe("a journal of another schema", () => {
         state.storage.sql.exec(query).toArray()
       );
     const fresh = await exec("SELECT schema FROM run");
-    // As a journal of the version before would be: no order of settled outcomes.
+    // The previous journal had no index on step keys.
     const before = journalSchemaVersion - 1;
     await exec(`UPDATE run SET schema = ${before}`);
-    await exec("DROP TRIGGER steps_settled_order");
-    await exec("DROP INDEX steps_settled");
-    await exec("ALTER TABLE steps DROP COLUMN settled");
+    await exec("DROP INDEX steps_do_key");
 
     // In the object: nothing crosses RPC to be logged.
     await expect(
@@ -479,13 +477,13 @@ describe("a journal of another schema", () => {
     expect({
       fresh,
       schema: await exec("SELECT schema FROM run"),
-      settled: await exec(
-        "SELECT name FROM pragma_table_info('steps') WHERE name = 'settled'"
+      keyIndex: await exec(
+        "SELECT name FROM pragma_index_list('steps') WHERE name = 'steps_do_key'"
       ),
     }).toStrictEqual({
       fresh: [{ schema: journalSchemaVersion }],
       schema: [{ schema: before }],
-      settled: [],
+      keyIndex: [],
     });
   });
 });
