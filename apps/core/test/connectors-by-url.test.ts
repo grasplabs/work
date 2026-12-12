@@ -1,6 +1,7 @@
 import { compilerVersion } from "@grasp-os/compiler";
 import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import { connectErrors } from "@grasp-os/shared/connect";
 import { readRelayRequest } from "@grasp-os/shared/oauth-relay";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
@@ -20,11 +21,17 @@ import {
   says,
   returnedText,
 } from "./agent-chat.ts";
+import { grantReviewed, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
+import { actingFor, connectionIn, envOf } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
+import {
+  linearConsentUrl,
+  linearRateLimitUrl,
+  linearToolErrorUrl,
+} from "./linear-service.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -512,11 +519,13 @@ describe("a connector made from a URL", slow, () => {
     expect(listed.some((connection) => connection.provider === id)).toBeFalsy();
   });
 
-  it("is used by its person's chat once they granted their chat their connection, and named by its name where the chat says what it read", async () => {
+  it("is used by its person's chat once they granted their chat their connection, named by its name where the chat says what it read, and said to need connecting again once it does", async () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
     await readsAllowed(person, connectionId);
+    const tried =
+      'try { await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return "done"; } catch (error) { return error.message; }';
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -526,7 +535,11 @@ describe("a connector made from a URL", slow, () => {
       codeStep(
         'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
-      says("Found them.")
+      says("Found them."),
+      codeStep(tried),
+      says("It needs signing in again."),
+      codeStep(tried),
+      says("It isn't connected.")
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
@@ -550,6 +563,158 @@ describe("a connector made from a URL", slow, () => {
         .filter(({ id: source }) => provenance.sources.includes(source))
         .map(({ id: source, name }) => ({ source, name }))
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
+
+    // Its access ran out at Linear, as connect leaves it once Linear
+    // refuses its refresh; then its person disconnects it. Each call says
+    // so, as connect would, not that Grasp doesn't allow the tool.
+    const db = connectDb();
+    await db.batch([
+      db
+        .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+        .bind(connectionId),
+      db
+        .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
+        .bind(connectionId),
+    ]);
+    await chat.ask("Look again.");
+    await person.api.connections.disconnect(connectionId);
+    await chat.ask("And now?");
+    const later = await codeResults(chats.stub, chat.chat.id);
+    const [needsSignIn, disconnected] = later.slice(2).map(({ text }) => text);
+    const inactive =
+      "This connection stopped working and needs to be connected again.";
+    expect({ needsSignIn, disconnected }).toStrictEqual({
+      needsSignIn: returnedText(inactive),
+      disconnected: returnedText(inactive),
+    });
+  });
+
+  it("whose server asks every caller to wait as its list is read again tells its person's chat to wait, and stays connected", async () => {
+    const id = await linear();
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await connect(person, id);
+    await readsAllowed(person, connectionId);
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(
+        'try { await tools.connectionsCall({ connection: "WAITS", action: "list_issues", input: { limit: 1 } }); return "done"; } catch (error) { return error.message; }'
+      ),
+      says("It asks us to wait.")
+    );
+    await requestGranted(idp, admin, {
+      subject: chats.agent,
+      object: { type: "connection", connectionId },
+      actions: ["list_issues"],
+      binding: "WAITS",
+    });
+    const db = connectDb();
+    // Its list due again, and its server turning the read of it away.
+    await db
+      .prepare("UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    const internet = testBinding("CONNECT_PROVIDERS");
+    if (!isFetcher(internet)) {
+      throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+    }
+    await internet.fetch(linearRateLimitUrl, {
+      method: "POST",
+      body: JSON.stringify({
+        url: copyUrl,
+        method: "tools/list",
+        retryAfter: 30,
+      }),
+    });
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+
+    const [answer] = await codeResults(chats.stub, chat.chat.id);
+    const events = await allEvents();
+    expect({
+      answer: answer?.text,
+      status: await db
+        .prepare("SELECT status FROM connections WHERE id = ?")
+        .bind(connectionId)
+        .first("status"),
+      marked: events.filter(
+        ({ action, target }) =>
+          action === "connection.needs_reauth" && target?.id === connectionId
+      ),
+    }).toStrictEqual({
+      answer: returnedText(
+        connectErrors.create("connect.rate_limited", {
+          retryAfterSeconds: 30,
+        }).message
+      ),
+      status: "active",
+      marked: [],
+    });
+  });
+
+  it("of someone else, is refused to a chat granted it as not theirs, connected or not, and its server is never asked", async () => {
+    const id = await linear();
+    const owner = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const connectionId = await connect(owner, id);
+    await readsAllowed(owner, connectionId);
+    const tried =
+      'try { await tools.connectionsCall({ connection: "THEIRS", action: "list_issues", input: { limit: 1 } }); return "done"; } catch (error) { return error.message; }';
+    const chats = await personalChatsOf(
+      other.userId,
+      codeStep(tried),
+      says("It isn't yours."),
+      codeStep(tried),
+      says("Nor now.")
+    );
+    // Granted to the chat's agent anyway.
+    await requestGranted(idp, admin, {
+      subject: chats.agent,
+      object: { type: "connection", connectionId },
+      actions: ["list_issues"],
+      binding: "THEIRS",
+    });
+    const db = connectDb();
+    // Its list due again: a gate that read its tools' classes would ask
+    // its server for them.
+    await db
+      .prepare("UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    const listRead = async () =>
+      await db
+        .prepare(
+          "SELECT tool_list_read_at AS readAt, tool_list_tried_at AS triedAt FROM connections WHERE id = ?"
+        )
+        .bind(connectionId)
+        .first();
+    const before = await listRead();
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+    await db
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    await chat.ask("And now?");
+
+    const answers = await codeResults(chats.stub, chat.chat.id);
+    const events = await allEvents();
+    const notTheirs = connectErrors.create("connect.not_owner").message;
+    expect({
+      answers: answers.map(({ text }) => text),
+      listRead: await listRead(),
+      reachedConnect: events.filter(
+        ({ action, target }) =>
+          action === "connection.call" && target?.id === connectionId
+      ),
+    }).toStrictEqual({
+      answers: [returnedText(notTheirs), returnedText(notTheirs)],
+      listRead: before,
+      reachedConnect: [],
+    });
   });
 
   it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
@@ -559,9 +724,20 @@ describe("a connector made from a URL", slow, () => {
     const connectionId = await connect(admin, id, "shared");
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
     const listing = `try { const { output } = await tools.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action: "list_issues", input: { limit: 1 } }); return output; } catch (error) { return error.message; }`;
+    // Tools Grasp never runs, which nobody can choose: refused as never
+    // done, not as waiting for someone to allow them.
+    const neverTools = [
+      "delete_issue",
+      "share_issue",
+      "send_payment",
+      "forward_message",
+      "update_mail_rules",
+    ];
+    const neverCalls = `const answers = []; for (const action of ${JSON.stringify(neverTools)}) { try { await tools.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action, input: {} }); answers.push("done"); } catch (error) { answers.push(error.message); } } return answers;`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(listing),
+      codeStep(neverCalls),
       says("Nobody allowed it yet."),
       codeStep(listing),
       says("Found them.")
@@ -586,14 +762,66 @@ describe("a connector made from a URL", slow, () => {
     await chat.ask("Now look.");
 
     const results = await codeResults(chats.stub, chat.chat.id);
-    const [before, after] = results.map(({ text }) => text);
-    expect({ choices, before }).toStrictEqual({
+    const [before, never, after] = results.map(({ text }) => text);
+    const events = await allEvents();
+    expect({
+      choices,
+      before,
+      never,
+      reachedConnect: events.filter(
+        ({ action, target, detail }) =>
+          action === "connection.call" &&
+          target?.id === connectionId &&
+          neverTools.includes(String(detail.action))
+      ),
+    }).toStrictEqual({
       choices: { member: "role.forbidden", admin: "ok" },
       before: returnedText(
         "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
       ),
+      never: returnedText(
+        neverTools.map(
+          () =>
+            "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
+        )
+      ),
+      reachedConnect: [],
     });
     expect(after).toContain("ENG-");
+  });
+
+  it("shared, is never asked by an App for a tool Grasp never runs, whatever its grant names", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const builder = await signedInApi(idp, "builder");
+    const connectionId = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    const { id: appId } = await builder.api.apps.create({
+      name: `Issues ${crypto.randomUUID()}`,
+    });
+    const app = { type: "app" as const, appId };
+    const { id: asked } = await builder.api.permissions.request({
+      subject: app,
+      object: { type: "connection", connectionId },
+      actions: ["delete_issue"],
+      binding: "LINEAR",
+    });
+    await grantReviewed(admin.api, asked);
+    const held = await envOf(actingFor(app, builder.userId));
+
+    const deleted = await outcome(
+      connectionIn(held, "LINEAR")?.call("delete_issue", { id: "ENG-1" }) ??
+        Promise.reject(new Error("No binding"))
+    );
+
+    const events = await allEvents();
+    expect({
+      deleted,
+      reachedConnect: events.filter(
+        ({ action, target }) =>
+          action === "connection.call" && target?.id === connectionId
+      ),
+    }).toStrictEqual({ deleted: "connect.never", reachedConnect: [] });
   });
 
   it("shared, tells the chat of someone outside its audience that it exists and why it can't be used, by its name and provider alone", async () => {

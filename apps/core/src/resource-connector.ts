@@ -132,10 +132,14 @@ const contractOf = async (
     return served;
   } catch (error) {
     const code = connectErrors.codeOf(error);
-    // A Composio server that can't be reached to list the contract:
-    // nothing is checked against a contract no one could read, and nothing
-    // is known to have changed, so this request alone is refused.
-    if (code === "connect.server_unavailable") {
+    // A Composio server that can't be reached to list the contract, or a
+    // server that asked every caller to wait: nothing is checked against a
+    // contract no one could read, and nothing is known to have changed, so
+    // this request alone is refused.
+    if (
+      code === "connect.server_unavailable" ||
+      code === "connect.rate_limited"
+    ) {
       throw providerUnreachable();
     }
     // A contract ID connect can't read names no connector of its own.

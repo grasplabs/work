@@ -26,6 +26,7 @@ import { driveSyncControlUrl, driveSyncFake } from "./drive-sync-fake.ts";
 import {
   linearConsentUrl,
   linearOrigins,
+  linearRateLimitUrl,
   linearToolErrorUrl,
   linearVersionsUrl,
 } from "./linear-service.ts";
@@ -879,7 +880,7 @@ const handler = {
   async served(request, env, url) {
     // Linear's MCP server, run in Node (test/linear-service.ts), at a
     // public address as its names resolve.
-    if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
+    if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearRateLimitUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
       return await env.LINEAR.fetch(request);
     }
     if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify([...linearOrigins, appServerOrigin].map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {

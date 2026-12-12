@@ -55,7 +55,7 @@ import {
 import type { Repeat, Row, StoredAnswer } from "./idempotency.ts";
 import { mailboxOfCall, requirePointedMailbox } from "./mailboxes.ts";
 import type { CallMailbox } from "./mailboxes.ts";
-import { connectorAction } from "./mcp-connectors.ts";
+import { connectorAction, credentialRefusal } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
 import type {
   McpServer,
@@ -724,7 +724,8 @@ interface Refusable {
 
 /**
  * What a call whose session didn't start answers (`error`, mcp.ts
- * `unsent`): an error of connect's own thrown as it started, as it is;
+ * `unsent`), or a read its server answered with a 429 (`readOnce`): an
+ * error of connect's own thrown as it started, as it is;
  * after a 429, which paused the connection (mcp-connectors.ts), that
  * pause's wait (`connect.rate_limited`); otherwise
  * `connect.server_unavailable`.
@@ -760,12 +761,24 @@ const readOnce = async (
     if (error instanceof McpError && error.answerTooLarge) {
       throw connectErrors.create("connect.answer_too_large");
     }
-    if (error instanceof McpError && error.unsent) {
+    // A read whose session didn't start, or that its server turned away
+    // asking every caller to wait (a 429, which paused the connection:
+    // mcp-connectors.ts), answers as a call that sent nothing would: a
+    // read changed nothing whether it ran or not, so the pause's wait is
+    // all there is to say (`connect.rate_limited`), and trying again after
+    // it reads.
+    if (error instanceof McpError && (error.unsent || error.status === 429)) {
       throw await unsentAnswer(env, connection, error);
     }
-    throw error instanceof McpError
-      ? connectErrors.create("connect.server_unavailable")
-      : error;
+    // A read whose server refused the connection's credential, which
+    // marked the connection for its person to connect again, answers as
+    // that (`credentialRefusal`).
+    throw (
+      credentialRefusal(error) ??
+      (error instanceof McpError
+        ? connectErrors.create("connect.server_unavailable")
+        : error)
+    );
   }
   const read = withProvenance(connection, tool.name, answered);
   if (didNothing(connection.serverKind, read)) {

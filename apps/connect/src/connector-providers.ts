@@ -648,31 +648,49 @@ export const networkAddressOf = (mcp: McpManifest): string | undefined =>
 export const maxListedTools = 500;
 
 /**
- * Whether the server at `url` lists its tools for `key` in `header`,
- * asked the connection's way out (`send`). Throws
- * `connect.server_unsupported` for a server that speaks no protocol
- * version connect does: no key would help.
+ * How long a probe of a key (`keyListAnswer`) waits for its one page: a
+ * question of connect's own about a call already answered, never one a
+ * server may hold for the call's whole deadline.
  */
-const keyWorks = async (
+export const keyProbeTimeoutMs = 5000;
+
+/**
+ * How the server at `url` answers a list of its tools for `key` in
+ * `header`, asked the connection's way out (`send`): `listed`, `refused`
+ * (an HTTP 401: a key it doesn't take), or `failed` for any other
+ * failure of the server's. Throws `connect.server_unsupported` for a
+ * server that speaks no protocol version connect does: no key would help.
+ * A `probe` (does the server still take a key it refused a call with?)
+ * reads one page alone, within `keyProbeTimeoutMs`, in the version the
+ * connection's list was read in when it is known (`speaks`): one page
+ * proves the key is taken, and a list that goes on past it is `failed`.
+ */
+export const keyListAnswer = async (
   url: string,
   header: string,
   key: string,
-  send: Outbound
-): Promise<boolean> => {
-  const server = modernMcpServer(url, async (request) => {
-    const headers = new Headers(request.headers);
-    headers.set(header, key);
-    return await send(new Request(request, { headers, redirect: "manual" }));
-  });
+  send: Outbound,
+  probe?: { speaks: string | undefined }
+): Promise<"listed" | "refused" | "failed"> => {
+  const server = modernMcpServer(
+    url,
+    async (request) => {
+      const headers = new Headers(request.headers);
+      headers.set(header, key);
+      return await send(new Request(request, { headers, redirect: "manual" }));
+    },
+    probe?.speaks,
+    probe === undefined ? undefined : keyProbeTimeoutMs
+  );
   try {
-    await server.list(maxListedTools);
-    return true;
+    await server.list(maxListedTools, probe === undefined ? undefined : 1);
+    return "listed";
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
     }
     if (error instanceof McpError) {
-      return false;
+      return error.status === 401 ? "refused" : "failed";
     }
     throw error;
   } finally {
@@ -702,7 +720,9 @@ const providerOf = async (
       connector: serverOf(row),
       credential: (key) => ({ header, value: key }),
       account: async (key, owner, send) =>
-        (await keyWorks(row.url, header, key, send)) ? ownAccount(owner) : null,
+        (await keyListAnswer(row.url, header, key, send)) === "listed"
+          ? ownAccount(owner)
+          : null,
       companyNetwork: networkAddressOf(mcp),
     };
   }

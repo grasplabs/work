@@ -327,11 +327,20 @@ export const rpcOf = async (
 ): Promise<z.infer<typeof rpcRequestSchema>> =>
   rpcRequestSchema.parse(await request.clone().json());
 
-/** An MCP server that takes a fixed key in `x-api-key`, with one read. */
-export const keyServer = (origin: string, key: string): string => {
+/**
+ * An MCP server that takes a key in `x-api-key`, with one read: `key`, or
+ * whichever `key` holds at each request, as a vendor that rotates or
+ * revokes keys does.
+ */
+export const keyServer = (
+  origin: string,
+  key: string | ReadonlySet<string>
+): string => {
+  const takes = (given: string | null): boolean =>
+    typeof key === "string" ? given === key : given !== null && key.has(given);
   dns.set(new URL(origin).hostname, ["34.120.10.3"]);
   servers.set(origin, async (request) => {
-    if (request.headers.get("x-api-key") !== key) {
+    if (!takes(request.headers.get("x-api-key"))) {
       return new Response(null, { status: 401 });
     }
     const { id, method } = await rpcOf(request);

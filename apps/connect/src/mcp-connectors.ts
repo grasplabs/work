@@ -44,6 +44,7 @@ import {
   manifestOf,
   connectorRow,
   isDuplicate,
+  keyListAnswer,
   keyRow,
   maxListedTools,
   networkAddressOf,
@@ -82,7 +83,12 @@ import {
   servedSchema,
   textAnswer,
 } from "./served-schemas.ts";
-import { connectorCredentialFor, pausedWait } from "./tokens.ts";
+import {
+  connectorCredentialFor,
+  credentialRefused,
+  pausedWait,
+  requireUnpaused,
+} from "./tokens.ts";
 import { classesOf, keptToolClasses, storedSchema } from "./tool-rules.ts";
 import { vaultFor } from "./vault.ts";
 
@@ -429,6 +435,19 @@ const toolOf = (listed: ListedServerTool): ConnectorTool | undefined => {
 };
 
 /**
+ * The `connect.connection_inactive` a request to a connector's server
+ * failed with once its server refused the connection's credential and
+ * connect marked it for connecting again (`serverFor`); undefined for any
+ * other failure.
+ */
+export const credentialRefusal = (error: unknown): Error | undefined =>
+  error instanceof McpError &&
+  error.cause instanceof Error &&
+  connectErrors.codeOf(error.cause) === "connect.connection_inactive"
+    ? error.cause
+    : undefined;
+
+/**
  * A client for `connection`'s server that sends only what `allows` lets
  * through, an older server's handshake, and the bodyless DELETE ending
  * the session that handshake opened (unless an answer of the server
@@ -515,7 +534,49 @@ const serverFor = async (
             connector: connection.server,
           })) !== undefined;
       }
-      return response;
+      if (ending || response.status !== 401) {
+        return response;
+      }
+      // A server that refuses the credential the request carried. What a
+      // 401 says is its status: its body is read no further, and nothing
+      // of it stays open while the credential is asked about. A key it no
+      // longer takes marks the connection for its person to connect again,
+      // and a token gets one refresh first (tokens.ts `credentialRefused`).
+      // A tool's call may pass on the 401 of a service behind the server,
+      // so a key it refused is marked only once the server refuses it a
+      // list of its tools too: one page, in the version the list was read
+      // in, within a deadline of its own (`keyListAnswer`), sent around
+      // this wrapper, so its own answer marks and pauses nothing. Once
+      // marked, the request fails as that (`credentialRefusal`); otherwise
+      // the 401 is the server's answer.
+      await response.body?.cancel();
+      const probe = async () =>
+        (await keyListAnswer(
+          row.url,
+          credential.header,
+          credential.value,
+          send,
+          { speaks }
+        ).catch(() => "failed" as const)) === "refused";
+      if (
+        await credentialRefused(
+          env,
+          connection.id,
+          credential.secret,
+          request.headers.get("mcp-method") === "tools/call" ? probe : undefined
+        )
+      ) {
+        throw new McpError(
+          "The server refused the connection's credential",
+          connectErrors.create("connect.connection_inactive"),
+          { status: 401 }
+        );
+      }
+      return new Response(null, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
     },
     speaks
   );
@@ -637,7 +698,10 @@ const freshList = async (
  * version it listed them in: as kept while the last read is fresh, read
  * again and kept whole, with that version, once it isn't. Throws
  * `connect.server_unsupported` when the server speaks no version connect
- * does, and `connect.server_unavailable` when the list can't be read.
+ * does, `connect.rate_limited` with the wait when it asked every caller
+ * to wait, `connect.connection_inactive` when it refused the connection's
+ * credential (`credentialRefusal`), and `connect.server_unavailable` when
+ * the list can't be read otherwise.
  */
 const currentList = async (
   env: Env,
@@ -667,16 +731,19 @@ const currentList = async (
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
     }
+    const refusal = credentialRefusal(error);
+    if (refusal !== undefined) {
+      throw refusal;
+    }
+    // Its server asked every caller to wait, now (a 429, which paused the
+    // connection: `serverFor`) or before (`connect.rate_limited`, thrown
+    // as it is): the list can't be read until the wait is over, which a
+    // call that read it for its tool answers with.
+    if (error instanceof McpError && error.status === 429) {
+      await requireUnpaused(env.DB, connection.id);
+    }
     if (error instanceof McpError) {
       throw connectErrors.create("connect.server_unavailable");
-    }
-    // Its server asked every caller to wait (the connection paused): the
-    // list can't be read until the wait is over.
-    const paused = pausedWait(error);
-    if (paused !== undefined) {
-      throw connectErrors.create("connect.server_unavailable", {
-        retryAfterSeconds: Math.ceil(paused.retryAfterMs / 1000),
-      });
     }
     throw error;
   }
@@ -834,7 +901,8 @@ const currentList = async (
 
 /**
  * `connection`'s tools as its server lists them now (`currentList`).
- * Throws as it does.
+ * Throws as it does: a paused connection's list as `connect.rate_limited`
+ * with the wait, which a person's chat passes on.
  */
 export const currentTools = async (
   env: Env,
@@ -1071,8 +1139,9 @@ export const keepToolList = async (
 /**
  * The classes of connection `connectionId`'s tools by the rules, from its
  * server's list as it is now: none for a connection that isn't an active
- * one to a connector. Throws `connect.server_unavailable` when the list
- * can't be read.
+ * one to a connector. Throws `connect.rate_limited` with the wait when
+ * its server asked every caller to wait, and `connect.server_unavailable`
+ * when the list can't be read otherwise.
  */
 export const connectorToolClasses = async (
   env: Env,
@@ -1119,13 +1188,15 @@ const named = (
  * connector, `connect.never` for a tool Grasp never runs,
  * `connect.action_not_found` for one the server doesn't list now,
  * `connect.class_changed` when core let the call through as `checked`
- * (`CapabilityClaims.toolClass`) and the rules class it otherwise now, and
- * `connect.server_unavailable` when its list can't be read. `chosen`, the
- * call's choice for the tool (tool-choices.ts `requireChosen`), is asked
- * right after the admin's block, the last word, and before the list is
- * read, so a tool nobody chose sends nothing either; asked again last, a
- * choice that changed since (Read set to Write, which its person confirms)
- * is `connect.class_changed`: the call was prepared under the first.
+ * (`CapabilityClaims.toolClass`) and the rules class it otherwise now,
+ * `connect.rate_limited` with the wait when its server asked every caller
+ * to wait, and `connect.server_unavailable` when its list can't be read
+ * otherwise. `chosen`, the call's choice for the tool (tool-choices.ts
+ * `requireChosen`), is asked right after the admin's block, the last
+ * word, and before the list is read, so a tool nobody chose sends nothing
+ * either; asked again last, a choice that changed since (Read set to
+ * Write, which its person confirms) is `connect.class_changed`: the call
+ * was prepared under the first.
  */
 export const connectorAction = async <Choice>(
   env: Env,
@@ -1256,13 +1327,22 @@ export const connectorContractId = (id: string): string => `connector.${id}@1`;
  * with its class by the rules and its schemas as served
  * (served-schemas.ts). A tool Grasp never runs, or whose schemas can't be
  * served, isn't in it. Throws `connect.contract_not_found` when no tool
- * is, and `connect.server_unavailable` when the list can't be read.
+ * is, and `connect.server_unavailable` when the list can't be read, a
+ * paused connection's with the wait: a contract that can't be read now,
+ * which an App's review marks unchecked rather than failing.
  */
 export const connectorContract = async (
   env: Env,
   connection: Connection
 ): Promise<ConnectorContract> => {
-  const tools = await offeredTools(env, connection);
+  const tools = await offeredTools(env, connection).catch((error: unknown) => {
+    const paused = pausedWait(error);
+    throw paused === undefined
+      ? error
+      : connectErrors.create("connect.server_unavailable", {
+          retryAfterSeconds: Math.ceil(paused.retryAfterMs / 1000),
+        });
+  });
   const actions: Record<string, ConnectorContractAction> = Object.fromEntries(
     tools.flatMap((tool) => {
       const toolClass = classByRules(tool, connection.scope);

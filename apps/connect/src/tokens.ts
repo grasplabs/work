@@ -261,6 +261,17 @@ const isFresh = (row: TokenRow, now: number): boolean =>
 const unchanged = (row: TokenRow): SQL =>
   sql`${connectionTokens.connectionId} = ${row.connectionId} AND ${connectionTokens.generation} = ${row.generation}`;
 
+/**
+ * The row as read, its sealed credential too: never another written at the
+ * same generation, such as one stored anew for a connection whose row was
+ * deleted in the same millisecond (`firstTokens`). Not where a renewal
+ * stores what it got (`storeRefreshed`): a reseal under a new vault key
+ * (`resealBatch`) keeps the generation and seals the same tokens anew, and
+ * a renewal under way then must still store what it minted.
+ */
+const asRead = (row: TokenRow): SQL =>
+  sql`${unchanged(row)} AND ${connectionTokens.sealed} = ${row.sealed}`;
+
 /** Whether connection `connectionId` is disconnected. */
 const disconnected = async (
   db: D1Database,
@@ -280,20 +291,22 @@ const notDisconnected = (row: TokenRow): SQL =>
 /**
  * Takes the refresh lease on `row`, unless someone holds it, and only
  * while a connector's row still holds `server`: a move deletes `row`
- * with it, so a row leased is the server's that issued it.
+ * with it, so a row leased is the server's that issued it. When the lease
+ * taken ends, which names it (`releaseLease`); `undefined` if none was.
  */
 const takeLease = async (
   db: D1Database,
   row: TokenRow,
   server: ConnectorServer | undefined,
   now: number
-): Promise<boolean> => {
+): Promise<Date | undefined> => {
+  const lease = new Date(now + refreshLeaseMs);
   const taken = await drizzle(db)
     .update(connectionTokens)
-    .set({ refreshUntil: new Date(now + refreshLeaseMs) })
+    .set({ refreshUntil: lease })
     .where(
       and(
-        unchanged(row),
+        asRead(row),
         server === undefined ? undefined : serverStands(server),
         or(
           isNull(connectionTokens.refreshUntil),
@@ -302,14 +315,27 @@ const takeLease = async (
       )
     )
     .returning({ connectionId: connectionTokens.connectionId });
-  return taken.length > 0;
+  return taken.length > 0 ? lease : undefined;
 };
 
-const releaseLease = async (db: D1Database, row: TokenRow): Promise<void> => {
+/**
+ * Lets go of `lease`, taken on `row`, only while it is still the one
+ * held at `row`'s generation: never one another call took over once this
+ * one's ran out, which ends later, nor one on a credential written since,
+ * whose renewal, login, sign-in again or new key moved the generation on.
+ * By generation, not the sealed value: a reseal under a new vault key
+ * (`resealBatch`) keeps the generation and the lease, and a call whose
+ * write lost to it must still let go, so the next takes the lease at once.
+ */
+const releaseLease = async (
+  db: D1Database,
+  row: TokenRow,
+  lease: Date
+): Promise<void> => {
   await drizzle(db)
     .update(connectionTokens)
     .set({ refreshUntil: null })
-    .where(unchanged(row));
+    .where(and(unchanged(row), eq(connectionTokens.refreshUntil, lease)));
 };
 
 /** Why a connection's tokens are no use any more (`markDead`). */
@@ -354,7 +380,7 @@ const markDead = async (
     // the disconnect's to end.
     {
       from: connectionTokens,
-      where: sql`${unchanged(row)} AND ${notDisconnected(row)}`,
+      where: sql`${asRead(row)} AND ${notDisconnected(row)}`,
     },
     [
       // A grant still valid that loses its tokens here is revoked as owed
@@ -368,7 +394,7 @@ const markDead = async (
               db,
               row.connectionId,
               "needs_reauth",
-              sql`${unchanged(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
+              sql`${asRead(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
             ),
           ]
         : []),
@@ -379,12 +405,10 @@ const markDead = async (
           and(
             eq(connections.id, row.connectionId),
             eq(connections.status, "active"),
-            exists(db.select().from(connectionTokens).where(unchanged(row)))
+            exists(db.select().from(connectionTokens).where(asRead(row)))
           )
         ),
-      db
-        .delete(connectionTokens)
-        .where(and(unchanged(row), notDisconnected(row))),
+      db.delete(connectionTokens).where(and(asRead(row), notDisconnected(row))),
     ]
   );
 };
@@ -662,13 +686,16 @@ const storeRefreshed = async (
 };
 
 /**
- * Refreshes under the lease just taken on `row`. `undefined` when it lost
+ * Refreshes under `lease`, just taken on `row`. `undefined` when it lost
  * to a change meanwhile: the caller looks at what is stored now. The lease
- * is let go whatever goes wrong.
+ * is let go however it ends, so a caller that lost (a reseal under a new
+ * vault key meanwhile, which `markDead` doesn't take for the row it read)
+ * takes it again at once.
  */
 const refreshUnderLease = async (
   context: RefreshContext,
-  row: TokenRow
+  row: TokenRow,
+  lease: Date
 ): Promise<string | undefined> => {
   const { env, vault, provider, client, tenant } = context;
   try {
@@ -735,9 +762,8 @@ const refreshUnderLease = async (
       minted,
       await addressAt(context, row.connectionId, minted)
     );
-  } catch (error) {
-    await releaseLease(env.DB, row);
-    throw error;
+  } finally {
+    await releaseLease(env.DB, row, lease);
   }
 };
 
@@ -934,13 +960,18 @@ const leased = async <Value>(
     read,
     renew,
   }: {
-    done: (row: TokenRow, now: number) => boolean;
+    /**
+     * `waited` once a lease this call asked for was another's: taken
+     * between its read and its ask, or held.
+     */
+    done: (row: TokenRow, now: number, waited: boolean) => boolean;
     read: (row: TokenRow) => Promise<Value>;
     /** `undefined` when it lost to a change: what is stored now decides. */
-    renew: (row: TokenRow) => Promise<Value | undefined>;
+    renew: (row: TokenRow, lease: Date) => Promise<Value | undefined>;
   }
 ): Promise<Value> => {
   const deadline = Date.now() + refreshLeaseMs + refreshPollMs;
+  let waited = false;
   while (Date.now() < deadline) {
     // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
     const row = await readRow(db, connectionId);
@@ -954,14 +985,15 @@ const leased = async <Value>(
     }
     refuseIfPaused(row.pausedUntil);
     const now = Date.now();
-    if (done(row, now)) {
+    if (done(row, now, waited)) {
       // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
       return await read(row);
     }
     // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-    if (await takeLease(db, row, server, now)) {
+    const lease = await takeLease(db, row, server, now);
+    if (lease !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one of the loop's exits
-      const value = await renew(row);
+      const value = await renew(row, lease);
       if (value !== undefined) {
         return value;
       }
@@ -974,6 +1006,7 @@ const leased = async <Value>(
     if (!(await stillServes(db, server))) {
       throw connectErrors.create("connect.server_unavailable");
     }
+    waited = true;
     // oxlint-disable-next-line no-await-in-loop -- waits for the lease holder
     await scheduler.wait(refreshPollMs);
   }
@@ -988,7 +1021,7 @@ const refreshed = async (
   await leased(context.env.DB, connectionId, context.provider.connector, {
     done: isFresh,
     read: async (row) => await accessTokenOf(context.vault, row),
-    renew: async (row) => await refreshUnderLease(context, row),
+    renew: async (row, lease) => await refreshUnderLease(context, row, lease),
   });
 
 /**
@@ -1106,12 +1139,13 @@ const workedUntil = (row: TokenRow, now: number): number => {
  * as long as the vendor asked, either way, if that is longer. Each of
  * those only while `row` is still stored: fields given anew meanwhile are
  * never marked or paused for a login made with the old. `undefined` when
- * it lost to a change meanwhile. The lease is let go whatever goes wrong.
+ * it lost to a change meanwhile. The lease is let go however it ends.
  */
 const logInUnderLease = async (
   { env, vault, provider }: LoginContext,
   row: TokenRow,
-  reason: "expired" | "refused"
+  reason: "expired" | "refused",
+  lease: Date
 ): Promise<Session | undefined> => {
   try {
     // A session refused this soon after its login wasn't refused for
@@ -1202,9 +1236,8 @@ const logInUnderLease = async (
           route: routeOf(stored),
         }
       : undefined;
-  } catch (error) {
-    await releaseLease(env.DB, row);
-    throw error;
+  } finally {
+    await releaseLease(env.DB, row, lease);
   }
 };
 
@@ -1216,7 +1249,8 @@ const freshSession = async (
   await leased(context.env.DB, connectionId, context.provider.connector, {
     done: isFresh,
     read: async (row) => await sessionOf(context.vault, row),
-    renew: async (row) => await logInUnderLease(context, row, "expired"),
+    renew: async (row, lease) =>
+      await logInUnderLease(context, row, "expired", lease),
   });
 
 /**
@@ -1247,7 +1281,8 @@ export const sessionAfterRefusal = async (
     const renewed = await leased(env.DB, connectionId, provider.connector, {
       done: (row) => row.generation !== generation,
       read: async (row) => await sessionOf(vault, row),
-      renew: async (row) => await logInUnderLease(context, row, "refused"),
+      renew: async (row, lease) =>
+        await logInUnderLease(context, row, "refused", lease),
     });
     if (!sameRoute(renewed.route, route)) {
       return undefined;
@@ -1418,6 +1453,196 @@ export const connectorCredentialFor = async (
 };
 
 /**
+ * Marks connection `row` of an API key for its person to connect again,
+ * keeping the key sealed as it is (`credentialRefused`): only while it is
+ * active and still holds that key (`asRead`), in
+ * one write with its event. Connecting again with a key gives it the new
+ * one in place (oauth.ts `reconnect`), its permissions and tool choices
+ * standing.
+ * Whether this call marked it.
+ */
+const markKeyRefused = async (
+  env: Env,
+  provider: string,
+  row: TokenRow
+): Promise<boolean> => {
+  const stillHeld = sql`${connections.id} = ${row.connectionId} AND ${connections.status} = 'active' AND EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${asRead(row)})`;
+  return await recordEventIf(
+    env,
+    {
+      actor: { type: "system" },
+      action: "connection.needs_reauth",
+      target: { type: "connection", id: row.connectionId },
+      detail: { provider, reason: "key_refused" },
+    },
+    { from: connections, where: stillHeld },
+    [
+      drizzle(env.DB)
+        .update(connections)
+        .set({ status: "needs_reauth", updatedAt: new Date() })
+        .where(stillHeld),
+    ]
+  );
+};
+
+/** Whether `now` holds the same credential as `row`: not written since. */
+const sameCredential = (now: TokenRow, row: TokenRow): boolean =>
+  now.generation === row.generation && now.sealed === row.sealed;
+
+/** Whether connection `connectionId` waits for its person to connect it again. */
+const waitsForReconnect = async (
+  db: D1Database,
+  connectionId: string
+): Promise<boolean> => {
+  const connection = await drizzle(db)
+    .select({ status: connections.status })
+    .from(connections)
+    .where(eq(connections.id, connectionId))
+    .get();
+  return connection?.status === "needs_reauth";
+};
+
+/**
+ * Whether the server refuses the key of `row` itself (`confirm`), asked
+ * once for every call it refused at once: under the row's lease, as a
+ * renewal is (`leased`). The call that takes it asks, marks the connection
+ * if the server refuses the key (`markKeyRefused`), and lets it go; the
+ * others wait for it and take what it stored (`waitsForReconnect`). One
+ * that finds the key replaced since, or the connection marked already,
+ * asks nothing. Whether the connection waits to be connected again.
+ */
+const keyRefusedUnderLease = async (
+  env: Env,
+  provider: ProviderConfig,
+  row: TokenRow,
+  confirm: () => Promise<boolean>
+): Promise<boolean> => {
+  const { connectionId } = row;
+  // Whether another call took the lease while this one asked for it, or
+  // held it as this one read: once it lets go, what it stored decides,
+  // however fast it asked. One that never let go (its lease ran out, its
+  // holder gone) let nothing be stored: this call takes it over and asks.
+  let askedByAnother = false;
+  try {
+    return await leased(env.DB, connectionId, provider.connector, {
+      done: (now, at, waited) => {
+        askedByAnother ||=
+          waited ||
+          (now.refreshUntil !== null && now.refreshUntil.getTime() > at);
+        return (
+          !sameCredential(now, row) ||
+          (askedByAnother && now.refreshUntil === null)
+        );
+      },
+      read: async () => await waitsForReconnect(env.DB, connectionId),
+      renew: async (now, lease) => {
+        try {
+          return (
+            (await waitsForReconnect(env.DB, connectionId)) ||
+            ((await confirm()) &&
+              ((await markKeyRefused(env, provider.id, now)) ||
+                (await waitsForReconnect(env.DB, connectionId))))
+          );
+        } finally {
+          await releaseLease(env.DB, now, lease);
+        }
+      },
+    });
+  } catch {
+    // Paused, stopped, or its lease never let go of: nothing is marked
+    // here, and what is stored decides.
+    return await waitsForReconnect(env.DB, connectionId);
+  }
+};
+
+/**
+ * Whether connection `connectionId` needs its person to connect it again,
+ * now that its server refused the credential `refused` a request of it
+ * carried: an HTTP 401 to a request of its connector's MCP server, which
+ * carries only the connection's credential (mcp-connectors.ts
+ * `serverFor`). Never a sign-in's challenge while connecting, which
+ * carries none, nor a 403, which refuses one request, not the
+ * credential.
+ *
+ * - An API key: its server alone says whether it takes its own key, so
+ *   its refusal of the key the connection holds now marks it, keeping the
+ *   key (`markKeyRefused`). A key replaced since isn't the one refused,
+ *   and nothing is marked. A refusal that may not be the key's own (a
+ *   tool's call, whose server may pass on a 401 of a service behind it)
+ *   marks it only once `confirm` says the server refuses the key itself
+ *   too, asked once for the calls it refused at once
+ *   (`keyRefusedUnderLease`).
+ * - An OAuth grant: a server's 401 alone never marks it, as an access
+ *   token may be revoked while its grant stands. It gets one refresh at
+ *   the provider that issued it, unless one was made since the token
+ *   refused: a refresh the provider refuses (`invalid_grant`) marks it as
+ *   any other does (`refreshUnderLease`); one that works leaves the
+ *   connection as it is, its next request going with the new token.
+ *
+ * A connection that isn't active, paused, or whose server moved, isn't
+ * changed here. Marking is undone by connecting again, which keeps the
+ * connection's ID and so its permissions, tool choices and what the Brain
+ * kept of it.
+ */
+export const credentialRefused = async (
+  env: Env,
+  connectionId: string,
+  refused: string,
+  confirm?: () => Promise<boolean>
+): Promise<boolean> => {
+  let active: Active;
+  try {
+    active = await activeConnection(env, connectionId);
+  } catch {
+    return await waitsForReconnect(env.DB, connectionId);
+  }
+  const { connection, provider, row, vault } = active;
+  const tokens = await openTokens(vault, row);
+  if (provider.kind === "api_key") {
+    if (!("apiKey" in tokens) || tokens.apiKey !== refused) {
+      return false;
+    }
+    return confirm === undefined
+      ? (await markKeyRefused(env, provider.id, row)) ||
+          (await waitsForReconnect(env.DB, connectionId))
+      : await keyRefusedUnderLease(env, provider, row, confirm);
+  }
+  const client = provider.kind === "oauth" ? provider.client(env) : undefined;
+  if (
+    provider.kind !== "oauth" ||
+    client === undefined ||
+    !("accessToken" in tokens) ||
+    tokens.accessToken !== refused
+  ) {
+    return false;
+  }
+  const tenant = provider.pinned ? connection.tenant : "";
+  if (tenant === null) {
+    return false;
+  }
+  const context = { env, vault, provider, client, tenant };
+  try {
+    await leased(env.DB, connectionId, provider.connector, {
+      // Written since, a reconnect in the same millisecond too: not the
+      // grant whose token was refused.
+      done: (now) => !sameCredential(now, row),
+      read: async (now) => await accessTokenOf(vault, now),
+      renew: async (now, lease) => await refreshUnderLease(context, now, lease),
+    });
+    return false;
+  } catch (error) {
+    if (connectErrors.codeOf(error) === "connect.connection_inactive") {
+      return await waitsForReconnect(env.DB, connectionId);
+    }
+    log.warn("oauth.refresh_after_refusal_failed", {
+      provider: provider.id,
+      ...errorFields(error),
+    });
+    return false;
+  }
+};
+
+/**
  * `connectorCredentialFor`'s credential alone, for a request to the
  * public internet: refused for a connection reached through the company
  * network, whose requests go nowhere else.
@@ -1585,9 +1810,6 @@ export const resealTokens = async (env: Env): Promise<void> => {
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
     const sealed = await sealTokens(vault, row.connectionId, tokens);
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-    await db
-      .update(connectionTokens)
-      .set({ sealed })
-      .where(and(unchanged(row), eq(connectionTokens.sealed, row.sealed)));
+    await db.update(connectionTokens).set({ sealed }).where(asRead(row));
   }
 };

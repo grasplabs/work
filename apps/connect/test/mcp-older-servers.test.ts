@@ -1151,7 +1151,8 @@ describe("the session of a connector's server that speaks only older revisions",
       issued: server.issued,
       ended: bySession(server.ended).map(({ session }) => session),
     }).toStrictEqual({
-      paused: "connect.server_unavailable",
+      // The read that met the 429 waits out the pause it set.
+      paused: "connect.rate_limited",
       // Paused by that answer: nothing goes out.
       during: "connect.rate_limited",
       after: "ok",

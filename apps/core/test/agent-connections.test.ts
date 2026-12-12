@@ -492,9 +492,10 @@ describe("a chat's connections", setUpTime, () => {
         ungranted: connectErrors.create("connect.connection_not_found").message,
       },
     });
-    // Each call recorded once, naming the chat: the listing and the call
-    // refused before connect as the agent's, the calls connect took by
-    // connect.
+    // Each call recorded once, naming the chat: the listing and the calls
+    // refused before connect (someone else's connection among them, which
+    // core refuses before asking connect anything of it) as the agent's,
+    // the call connect took by connect.
     const events = await eventsOf(
       chat.personId,
       (all) =>
@@ -533,7 +534,8 @@ describe("a chat's connections", setUpTime, () => {
           (one, other) =>
             one.action.localeCompare(other.action) ||
             String(one.method).localeCompare(String(other.method)) ||
-            String(one.target).localeCompare(String(other.target))
+            String(one.target).localeCompare(String(other.target)) ||
+            String(one.reason).localeCompare(String(other.reason))
         )
     ).toStrictEqual(
       [
@@ -565,10 +567,10 @@ describe("a chat's connections", setUpTime, () => {
           chat: chat.chat.id,
         },
         {
-          action: "connection.call",
+          action: "agent.call",
           by: actor,
-          target: theirs.id,
-          method: null,
+          target: null,
+          method: "connections.call",
           outcome: "refused",
           reason: "connect.not_owner",
           chat: chat.chat.id,
@@ -577,7 +579,8 @@ describe("a chat's connections", setUpTime, () => {
         (one, other) =>
           one.action.localeCompare(other.action) ||
           String(one.method).localeCompare(String(other.method)) ||
-          String(one.target).localeCompare(String(other.target))
+          String(one.target).localeCompare(String(other.target)) ||
+          String(one.reason).localeCompare(String(other.reason))
       )
     );
   });

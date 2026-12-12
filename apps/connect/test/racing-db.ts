@@ -20,10 +20,10 @@ export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
     },
   });
 
-/** `statement`, and what binding it makes, read only after `race`. */
-const racingStatement = (
+/** `statement`, and what binding it makes, each run as `steer` runs it. */
+const steeredStatement = (
   statement: D1PreparedStatement,
-  race: () => Promise<void>
+  steer: (run: () => Promise<unknown>) => Promise<unknown>
 ): D1PreparedStatement =>
   new Proxy(statement, {
     get: (target, property) => {
@@ -33,13 +33,40 @@ const racingStatement = (
       }
       if (property === "bind") {
         return (...values: unknown[]) =>
-          racingStatement(target.bind(...values), race);
+          steeredStatement(target.bind(...values), steer);
       }
-      return async (...args: unknown[]): Promise<unknown> => {
-        await race();
-        const answer: unknown = await Reflect.apply(value, target, args);
-        return answer;
-      };
+      return async (...args: unknown[]): Promise<unknown> =>
+        await steer(async () => {
+          const answer: unknown = await Reflect.apply(value, target, args);
+          return answer;
+        });
+    },
+  });
+
+/** A call taking its connection's lease, to renew it or ask about its key. */
+export const leaseTaken =
+  /^update "connection_tokens" set "refresh_until" = \?.* returning /su;
+
+/**
+ * Connect's database, each statement matching `query` run as `steer`
+ * runs it: held until others arrive, say, or followed by a change.
+ */
+export const steeredDb = (
+  query: RegExp,
+  steer: (run: () => Promise<unknown>) => Promise<unknown>
+): D1Database =>
+  new Proxy(env.DB, {
+    get: (target, property) => {
+      if (property === "prepare") {
+        return (sql: string) =>
+          query.test(sql)
+            ? steeredStatement(target.prepare(sql), steer)
+            : target.prepare(sql);
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
     },
   });
 
@@ -54,24 +81,11 @@ export const racingRead = (
   { skip = 0 }: { skip?: number } = {}
 ): D1Database => {
   let reads = 0;
-  const race = async (): Promise<void> => {
+  return steeredDb(query, async (run) => {
     reads += 1;
     if (reads === skip + 1) {
       await first();
     }
-  };
-  return new Proxy(env.DB, {
-    get: (target, property) => {
-      if (property === "prepare") {
-        return (sql: string) =>
-          query.test(sql)
-            ? racingStatement(target.prepare(sql), race)
-            : target.prepare(sql);
-      }
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function"
-        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-        : value;
-    },
+    return await run();
   });
 };

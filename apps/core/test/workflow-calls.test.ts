@@ -114,6 +114,28 @@ describe("connector calls", () => {
     });
   });
 
+  it("never sends a tool Grasp never runs, whatever its contract, approval and grant name, nor asks connect", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const { workflow, mail, serving } = await mailingWorkflow(ada, admin, {
+      action: "mail.forward",
+    });
+    const runId = await started(ada, workflow.id, serving);
+    const run = await ended(ada, workflow.id, runId);
+    const { calls } = await mail.did();
+    expect({
+      end: endOf(run),
+      calls,
+      callEvents: await callEventsOf(runId),
+    }).toStrictEqual({
+      // Said as "Grasp never deletes, shares, forwards, … so this wasn't
+      // done.", never as a tool nobody allowed.
+      end: { status: "failed", code: "connect.never" },
+      calls: 0,
+      callEvents: [],
+    });
+  });
+
   it("refuses files named to attach to an operation whose contract takes none, sending nothing", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
