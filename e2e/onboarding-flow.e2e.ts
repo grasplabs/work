@@ -4,17 +4,12 @@ import type {
   OnboardingFlow,
 } from "@grasp-os/shared/onboarding-flow";
 import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
-import {
-  installReadingClock,
-  lineOf,
-  readInto,
-  readOn,
-  readOnto,
-} from "./speech.ts";
+import { installReadingClock, lineOf, readInto, readOnto } from "./speech.ts";
 import { workbookOf } from "./staff-workbook.ts";
 
 // A company's own onboarding flow, end to end: a flow of the AI step
@@ -198,12 +193,42 @@ test("an admin waiting for Grasp's go follows the interviews on their page alone
   }
 });
 
+/**
+ * The admin's page at /setup, signed in, still, with the voice saying
+ * nothing (it isn't reached from the local stack) and its reading clock
+ * in place.
+ */
+const setupOf = async (
+  page: Page,
+  admin: Awaited<ReturnType<typeof signInConfiguredAdmin>>
+): Promise<void> => {
+  await signInTo(page.context(), admin);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/speech", async (route) => {
+    await route.fulfill({
+      status: 503,
+      json: { code: "speech.failed", message: "Not here" },
+    });
+  });
+  await installReadingClock(page);
+  await page.goto("/setup");
+};
+
+/** Dropbox not asked for yet, whatever a test before left. */
+const dropboxUnasked = async (api: ReturnType<typeof apiOf>["api"]) => {
+  const before = await api.onboarding.choices();
+  await api.onboarding.saveChoices({
+    ...before,
+    sourcesWanted: before.sourcesWanted.filter((name) => name !== "Dropbox"),
+  });
+};
+
 test("an admin waiting for Grasp's go goes back to a screen, changes what they chose there, and is back on the last screen without the screens between", async ({
   page,
 }) => {
   const admin = await signInConfiguredAdmin();
   const flow: OnboardingFlow = {
-    ...flowWithOnly(["welcome", "ai", "sources"]),
+    ...flowWithOnly(["welcome", "sources", "about"]),
     opens: "go",
   };
   const { core, api } = apiOf(admin);
@@ -212,32 +237,29 @@ test("an admin waiting for Grasp's go goes back to a screen, changes what they c
     await adminCommand({ type: "onboarding.flow", payload: { flow } });
     // Every screen finished, as the admin's last press does: they wait.
     await api.onboarding.finishSteps(flowScreens(flow));
-    // Dropbox not asked for yet, whatever a test before left.
-    const before = await api.onboarding.choices();
-    await api.onboarding.saveChoices({
-      ...before,
-      sourcesWanted: before.sourcesWanted.filter((name) => name !== "Dropbox"),
-    });
-    await signInTo(page.context(), admin);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    // The voice isn't reached from the local stack: it says nothing.
-    await page.route("**/api/speech", async (route) => {
-      await route.fulfill({
-        status: 503,
-        json: { code: "speech.failed", message: "Not here" },
-      });
-    });
-    await installReadingClock(page);
-    await page.goto("/setup");
+    await dropboxUnasked(api);
+    await setupOf(page, admin);
     const waiting = page.getByRole("heading", {
       name: "Your setup is finished",
     });
     await readInto(page, waiting);
 
-    // The foot's Back leads to the last screen of the setup, and on back
-    // from there, as before it was finished.
+    // The foot's Back leads to the last screen of the setup, the plan's
+    // story, which offers its own way straight back to the end.
     const steps = page.getByRole("navigation", { name: "Steps" });
     await steps.getByRole("button", { name: "Back" }).click();
+    const story = page.locator("section", {
+      has: page.getByRole("heading", { name: "What happens next" }),
+    });
+    await readInto(page, story);
+    await story.getByRole("button", { name: "Skip to the end" }).click();
+    await readInto(page, waiting);
+    await expect(page).toHaveURL((url) => url.search === "");
+
+    // Back again, and on back from the story, as before it was finished.
+    await steps.getByRole("button", { name: "Back" }).click();
+    await readInto(page, story);
+    await story.getByRole("button", { name: "Back" }).click();
     const sources = page.getByRole("heading", {
       name: "Where does your company’s knowledge live?",
     });
@@ -249,28 +271,21 @@ test("an admin waiting for Grasp's go goes back to a screen, changes what they c
     await steps.getByRole("button", { name: "Back" }).click();
     await readInto(
       page,
-      page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
+      page.getByRole("heading", { name: "Pick your language" })
     );
 
-    // From there, straight back to the last screen, past the one between.
+    // From there, straight back to the end, past the screens between.
     await steps.getByRole("button", { name: "Skip to the end" }).click();
     await readInto(page, waiting);
     await expect(page).toHaveURL((url) => url.search === "");
 
-    // Back on the last screen of the setup, its own way on leads to the
-    // wait again.
-    await steps.getByRole("button", { name: "Back" }).click();
-    await readInto(page, sources);
-    await readOn(page, page.getByRole("button", { name: "Continue" }));
-    await page.getByRole("button", { name: "Continue" }).click();
-    await readInto(page, waiting);
-
     // Kept, and still finished and held: nothing opened, nothing undone.
     const after = await api.onboarding.choices();
     const { gate } = await adminSnapshot();
+    const place = await api.onboarding.place();
     expect({
       asked: after.sourcesWanted.includes("Dropbox"),
-      place: (await api.onboarding.place()).done,
+      place: place.done,
       gate: gate.open,
       behind: await api.onboarding.behind(),
     }).toStrictEqual({
@@ -283,6 +298,57 @@ test("an admin waiting for Grasp's go goes back to a screen, changes what they c
     core[Symbol.dispose]();
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
+  }
+});
+
+test("an admin of a company that opened as they finished goes back to a screen, changes it, and skips to the plan's story, which offers no way past itself", async ({
+  page,
+}) => {
+  const admin = await signInConfiguredAdmin();
+  const flow = flowWithOnly(["welcome", "sources", "about"]);
+  const { core, api } = apiOf(admin);
+  try {
+    await adminCommand({ type: "onboarding.flow", payload: { flow } });
+    await api.onboarding.finishSteps(flowScreens(flow));
+    await dropboxUnasked(api);
+    await setupOf(page, admin);
+    // Finished, the setup opens on its last screen: the plan's story.
+    const story = page.locator("section", {
+      has: page.getByRole("heading", { name: "What happens next" }),
+    });
+    await readInto(page, story);
+    await story.getByRole("button", { name: "Back" }).click();
+    await readInto(
+      page,
+      page.getByRole("heading", {
+        name: "Where does your company’s knowledge live?",
+      })
+    );
+    const dropbox = page.getByRole("button", { name: "Dropbox" });
+    await dropbox.click();
+    await expect(dropbox).toHaveAttribute("aria-pressed", "true");
+    const steps = page.getByRole("navigation", { name: "Steps" });
+    await steps.getByRole("button", { name: "Skip to the end" }).click();
+    await readInto(page, story);
+    await expect(
+      story.getByRole("button", { name: "Skip to the end" })
+    ).toHaveCount(0);
+
+    const after = await api.onboarding.choices();
+    const place = await api.onboarding.place();
+    const { gate } = await adminSnapshot();
+    expect({
+      asked: after.sourcesWanted.includes("Dropbox"),
+      place: place.done,
+      gate: gate.open,
+    }).toStrictEqual({
+      asked: true,
+      place: flowScreens(flow),
+      gate: true,
+    });
+  } finally {
+    core[Symbol.dispose]();
+    await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
   }
 });
 

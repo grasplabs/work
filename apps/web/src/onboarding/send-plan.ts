@@ -164,25 +164,29 @@ export const choiceOfPlan = (plan: {
 };
 
 /**
- * Whether `choice` is the plan `saved` before, as the screen shows it:
- * nothing to save again. So going on past a plan whose first day has
- * passed, unchanged, saves nothing core would refuse as in the past.
+ * Whether `choice` is the plan `saved` before, as the screen shows it to
+ * the `teams` that take part now (`choiceShown`): nothing to save again.
+ * So going on past a plan whose first day has passed, untouched, saves
+ * nothing core would refuse as in the past, though a team held in it has
+ * since stopped taking part.
  */
 export const unchangedFrom = (
   choice: SendChoice,
-  saved: Parameters<typeof choiceOfPlan>[0] | null
+  saved: Parameters<typeof choiceOfPlan>[0] | null,
+  teams: readonly string[]
 ): boolean => {
   if (saved === null) {
     return false;
   }
   const shown = choiceOfPlan(saved);
+  const held = shown.held.filter((team) => teams.includes(team));
   return (
     choice.day === shown.day &&
     choice.time === shown.time &&
     choice.heldDay === shown.heldDay &&
     choice.heldTime === shown.heldTime &&
-    choice.held.length === shown.held.length &&
-    choice.held.every((team) => shown.held.includes(team))
+    choice.held.length === held.length &&
+    choice.held.every((team) => held.includes(team))
   );
 };
 

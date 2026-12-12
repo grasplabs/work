@@ -1003,8 +1003,12 @@ describe(
       await reopen();
     });
 
-    for (const opens of ["finished", "go"] as const) {
-      it(`changes each screen's choices and leaves the setup finished, nothing sent again, where Grasp opens ${opens === "go" ? "on Grasp's go" : "as they finish"}`, async () => {
+    it.each([
+      { opens: "finished", how: "as they finish" },
+      { opens: "go", how: "on Grasp's go" },
+    ] as const)(
+      "changes each screen's choices and leaves the setup finished, nothing sent again, where Grasp opens $how",
+      async ({ opens }) => {
         const commands = adminCommands();
         await commands.close();
         // Asking no agreements of the company: its links go out on the day.
@@ -1012,7 +1016,11 @@ describe(
           ...defaultFlow,
           grasp: {
             kickoff: false,
-            agreements: { processing: false, assessment: false, council: false },
+            agreements: {
+              processing: false,
+              assessment: false,
+              council: false,
+            },
           },
           opens,
         };
@@ -1044,8 +1052,9 @@ describe(
         await admin.onboarding.savePlan({ start: day(0) });
         await store.deliverMail(Date.now());
         await admin.onboarding.finishSteps(flowScreens(flow));
+        const gateFinished = await gateNow();
         const finished = {
-          gate: (await gateNow()).open,
+          gate: gateFinished.open,
           behind: await admin.onboarding.behind(),
           mails: mail.sent.length,
         };
@@ -1074,25 +1083,33 @@ describe(
             teamUnchanged: await outcome(
               admin.onboarding.savePlan({ start: day(-1), days: 14 })
             ),
-            // The last screen's way on, again.
-            end: await outcome(
-              admin.onboarding.finishSteps(flowScreens(flow))
+            // Sales held back with no day, given one: the first day stays past.
+            teamHeldGivenDay: await outcome(
+              admin.onboarding.savePlan({
+                start: day(-1),
+                days: 14,
+                later: { [`sales-${id}`]: `${day(1)}T07:00:00.000Z` },
+              })
             ),
+            // The last screen's way on, again.
+            end: await outcome(admin.onboarding.finishSteps(flowScreens(flow))),
           };
           await store.releaseDue();
           await store.deliverMail(Date.now());
         });
 
+        const gateAfter = await gateNow();
+        const placeAfter = await admin.onboarding.place();
         expect({
           finished,
           plan,
           saves,
           openings: openings(events),
           after: {
-            gate: (await gateNow()).open,
+            gate: gateAfter.open,
             behind: await admin.onboarding.behind(),
             mails: mail.sent.length,
-            place: (await admin.onboarding.place()).done,
+            place: placeAfter.done,
           },
         }).toStrictEqual({
           finished: {
@@ -1102,12 +1119,14 @@ describe(
           },
           plan: { start: day(-1), days: 14 },
           // Every screen's save is taken as before the finish; the team
-          // step's plan alone is refused, its first day past.
+          // step's plan alone is refused, its first day past, even one
+          // that only gives a team held back its day.
           saves: {
             company: "ok",
             sources: "ok",
             leads: "ok",
             teamUnchanged: "onboarding.past",
+            teamHeldGivenDay: "onboarding.past",
             end: "ok",
           },
           openings: [],
@@ -1118,7 +1137,7 @@ describe(
             place: flowScreens(flow),
           },
         });
-      });
-    }
+      }
+    );
   }
 );

@@ -105,3 +105,19 @@ export const waitsForGo = (
   !staff &&
   !asked &&
   (finishedNow || setupFinished(place, path));
+
+/**
+ * Whether a screen of the setup offers its way straight to the end, the
+ * setup opened without a step: only once every screen is finished, and
+ * not on the screen that is that end already, the flow's last, unless the
+ * setup shows the wait for Grasp's go after it (`waitsForGo`). So never on
+ * the last screen for staff, or once Grasp gave its go.
+ */
+export const skipsToEnd = (
+  seen: Parameters<typeof waitsForGo>[0],
+  path: readonly SetupStepId[],
+  { index, finishedNow }: { index: number; finishedNow: boolean }
+): boolean =>
+  (finishedNow || setupFinished(seen.place, path)) &&
+  (index < path.length - 1 ||
+    waitsForGo(seen, path, { finishedNow, asked: false }));

@@ -37,6 +37,7 @@ msgstr "{0, plural, =0 {Nobody found by that name} one {# person found} other {#
 
 #. placeholder {0}: teams.length
 #: src/onboarding/plan-story.tsx
+#: src/onboarding/team-step.tsx
 msgid "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
 msgstr "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
 

@@ -1,4 +1,5 @@
 import { planDays } from "@grasp-os/shared/onboarding";
+import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Text } from "@grasp-os/ui/components/text";
@@ -11,7 +12,7 @@ import { useState } from "react";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { CalmStep } from "./calm-frame.tsx";
+import { CalmStep, useUnsavedChanges } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
 import { roundsOf } from "./plan.ts";
 import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
@@ -35,9 +36,12 @@ import { planDraft } from "./visit.ts";
 // later from here: until the team is told the setup isn't finished, and
 // every page leads back to this step. Without a staff list there is no day
 // to plan yet: the letter alone, and Grasp's staff plan the day with the
-// admin. Once a link went out the day had its effect: the step says so and
-// goes on without the plan (a team held back is sent from the interviews'
-// page), and a plan left as it was is not saved again.
+// admin. Once a link went out and its first day has passed, that day had
+// its effect and core takes no plan before today: the step says so, and
+// that a team held back with no day of its own gets one with Grasp's
+// staff, and goes on without the plan. A plan left as it was is not saved
+// again; one changed and not saved yet keeps the setup from skipping past
+// it to its end.
 
 /** Wide enough for the message and the plan side by side. */
 const wide = "@media (width >= 72rem)";
@@ -114,6 +118,114 @@ const useFirstWords = ({
       })}`;
 };
 
+/**
+ * What the step says, and Stephen as it arrives: the day to pick; no day
+ * without a staff list; or, once the first day `fixed`, that it stands,
+ * with the teams held back with no day of their own (`unplanned`) named.
+ */
+const useTeamWords = ({
+  planned,
+  fixed,
+  unplanned,
+}: {
+  planned: boolean;
+  fixed: boolean;
+  unplanned: readonly string[];
+}): { body: string; spoken: string } => {
+  const { t } = useLingui();
+  if (fixed) {
+    // As the plan's story says it (plan-story.tsx).
+    const teams = unplanned;
+    const names = formatList(teams);
+    const rest =
+      teams.length === 0
+        ? ""
+        : ` ${plural(teams.length, {
+            one: `${names} follows later, on a day you plan with Grasp’s team.`,
+            other: `${names} follow later, on a day you plan with Grasp’s team.`,
+          })}`;
+    return {
+      body: `${t`The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team.`}${rest}`,
+      spoken: `${t`The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it.`}${rest}`,
+    };
+  }
+  if (planned) {
+    return {
+      body: t`Pick the day the interview links go out. Send your team this message first.`,
+      spoken: t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`,
+    };
+  }
+  return {
+    body: t`Send your team this message first. Grasp’s staff pick the interview day with you.`,
+    spoken: t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`,
+  };
+};
+
+/**
+ * What happens next under the plan as `choice` makes it, for the `teams`
+ * that take part: who gets their link when, and the teams held back.
+ */
+const useNextWords = (
+  choice: SendChoice,
+  teams: readonly { id: string; name: string }[],
+  roster: OnboardingView["roster"],
+  today: string
+): string => {
+  const sendWords = useSendWords(today);
+  const when = sendWords(choice.day, choice.time);
+  const heldWhen =
+    choice.heldDay === null ? "" : sendWords(choice.heldDay, choice.heldTime);
+  const going = teams.length - choice.held.length;
+  // A team taken out waits, unplanned: one sentence after what happens next says which, or when, if a plan set before has a day for it.
+  const heldNames = formatList(
+    teams
+      .filter((team) => choice.held.includes(team.id))
+      .map((team) => team.name)
+  );
+  const heldCount = choice.held.length;
+  const later =
+    choice.heldDay === null
+      ? plural(heldCount, {
+          one: `${heldNames} gets no link yet.`,
+          other: `${heldNames} get no link yet.`,
+        })
+      : plural(heldCount, {
+          one: `${heldNames} gets theirs ${heldWhen}.`,
+          other: `${heldNames} get theirs ${heldWhen}.`,
+        });
+  const { leadCount } = roundsOf(roster, {
+    later: Object.fromEntries(choice.held.map((id) => [id, null])),
+  });
+  const first = useFirstWords({
+    leads: leadCount,
+    going,
+    held: heldCount,
+    when,
+  });
+  return heldCount === 0 ? first : `${first} ${later}`;
+};
+
+/**
+ * Whether the plan's first day is fixed: a link went out, and that day has
+ * passed, so core takes no plan from it (`onboarding.past`).
+ */
+const firstDayFixed = (
+  { links, view }: Pick<StepProps["data"], "links" | "view">,
+  today: string
+): boolean =>
+  view.plan !== null &&
+  view.plan.start < today &&
+  links.some((link) => link.path !== null);
+
+/** The teams of `teams` the saved plan holds back with no day of their own, by name. */
+const unplannedOf = (
+  plan: OnboardingView["plan"],
+  teams: readonly { id: string; name: string }[]
+): string[] =>
+  teams
+    .filter((team) => plan?.later !== undefined && plan.later[team.id] === null)
+    .map((team) => team.name);
+
 export const TeamStep = ({
   data,
   today,
@@ -166,51 +278,15 @@ export const TeamStep = ({
   const [wrong, setWrong] = useState({ first: false, later: false });
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
-  const sendWords = useSendWords(today);
-  const when = sendWords(choice.day, choice.time);
-  const heldWhen =
-    choice.heldDay === null ? "" : sendWords(choice.heldDay, choice.heldTime);
-  const going = teams.length - choice.held.length;
-  // A team taken out waits, unplanned: one sentence after what happens next says which, or when, if a plan set before has a day for it.
-  const heldNames = formatList(
-    teams
-      .filter((team) => choice.held.includes(team.id))
-      .map((team) => team.name)
-  );
-  const heldCount = choice.held.length;
-  const later =
-    choice.heldDay === null
-      ? plural(heldCount, {
-          one: `${heldNames} gets no link yet.`,
-          other: `${heldNames} get no link yet.`,
-        })
-      : plural(heldCount, {
-          one: `${heldNames} gets theirs ${heldWhen}.`,
-          other: `${heldNames} get theirs ${heldWhen}.`,
-        });
-  const { leadCount } = roundsOf(view.roster, {
-    later: Object.fromEntries(choice.held.map((id) => [id, null])),
-  });
-  const first = useFirstWords({
-    leads: leadCount,
-    going,
-    held: heldCount,
-    when,
-  });
-  const next = heldCount === 0 ? first : `${first} ${later}`;
-  const holds =
-    !wrong.first &&
-    !wrong.later &&
-    choiceHolds(
-      choice,
-      teams.map((team) => team.id)
-    );
+  const teamIds = teams.map((team) => team.id);
+  const next = useNextWords(choice, teams, view.roster, today);
+  const holds = !wrong.first && !wrong.later && choiceHolds(choice, teamIds);
   const send = async () => {
     if (!holds || busy || refreshing) {
       return;
     }
     // As it was saved: nothing to save again.
-    if (unchangedFrom(choice, view.plan)) {
+    if (unchangedFrom(choice, view.plan, teamIds)) {
       await onward();
       return;
     }
@@ -228,27 +304,26 @@ export const TeamStep = ({
   // No staff list yet: core plans no day without one. The message still goes; Grasp's staff plan
   // the day with the admin once the teams are set up.
   const planned = view.roster !== null;
-  // A link went out: the day had its effect, and stays as it is.
-  const told = data.links.some((link) => link.path !== null);
+  // A link went out and its day has passed: it had its effect, and stays as it is.
+  const fixed = firstDayFixed(data, today);
+  const asked = planned && !fixed;
+  // Changed and not saved: the setup doesn't skip past it to its end.
+  useUnsavedChanges(asked && !unchangedFrom(choice, view.plan, teamIds));
+  const { body, spoken } = useTeamWords({
+    planned,
+    fixed,
+    unplanned: unplannedOf(view.plan, teams),
+  });
   // The plan, or Grasp's note that the agreements aren't in yet, beside the message.
-  const beside = (planned && !told) || !view.agreed;
-  let body = t`Send your team this message first. Grasp’s staff pick the interview day with you.`;
-  let spoken = t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`;
-  if (told) {
-    body = t`The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team.`;
-    spoken = t`The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it.`;
-  } else if (planned) {
-    body = t`Pick the day the interview links go out. Send your team this message first.`;
-    spoken = t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`;
-  }
+  const beside = asked || (!fixed && !view.agreed);
   return (
     <CalmStep
       body={body}
       end={
         <Button
-          disabled={planned && !told && !holds}
+          disabled={asked && !holds}
           onClick={() => {
-            if (planned && !told) {
+            if (asked) {
               void send();
             } else {
               void onward();
@@ -297,7 +372,7 @@ export const TeamStep = ({
                 {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
               </Text>
             )}
-            {planned && !told ? (
+            {asked ? (
               <SendPlanForm
                 choice={choice}
                 onChange={choose}

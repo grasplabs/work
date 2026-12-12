@@ -54,7 +54,16 @@ export const WaitingForGo = ({
     };
   }, [core]);
   return (
-    <CalmFrame userId={userId} ways={{ onBack }}>
+    <CalmFrame
+      userId={userId}
+      ways={{
+        onBack: () => {
+          // Stephen says nothing more of the wait once they left it.
+          stopSpeaking();
+          onBack();
+        },
+      }}
+    >
       <CalmStep
         body={
           interviews

@@ -309,6 +309,40 @@ const BackWay = createContext<(() => void) | undefined>(undefined);
 /** The way back a step, where there is one. */
 export const useBackWay = (): (() => void) | undefined => useContext(BackWay);
 
+/** The frame's way straight to the setup's end, for a step that covers the track with its own. */
+const EndWay = createContext<(() => void) | undefined>(undefined);
+
+/** The way straight to the setup's end, where there is one. */
+export const useEndWay = (): (() => void) | undefined => useContext(EndWay);
+
+/** Where a step says it holds changes it hasn't saved. */
+const Unsaved = createContext<((held: boolean) => void) | undefined>(undefined);
+
+/**
+ * A step says whether it `held` changes it hasn't saved: while it does,
+ * the foot offers no way straight to the end, which would leave them
+ * behind; its own way on saves them and goes on.
+ */
+export const useUnsavedChanges = (held: boolean): void => {
+  const hold = useContext(Unsaved);
+  useEffect(() => {
+    hold?.(held);
+    return () => {
+      hold?.(false);
+    };
+  }, [hold, held]);
+};
+
+/** Straight to the setup's last screen, from a screen they went back to once it was finished. */
+export const SkipToEnd = ({ onEnd }: { onEnd: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <Button onClick={onEnd} size="sm" variant="ghost">
+      {t`Skip to the end`}
+    </Button>
+  );
+};
+
 /** A key typed into a field, or pressed on a control, is that control's own. */
 const ownsEnter = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -463,11 +497,7 @@ const Track = ({
             </span>
           )}
           {/* A finished setup: back to its last screen, without the steps between. */}
-          {onEnd === undefined ? null : (
-            <Button onClick={onEnd} size="sm" variant="ghost">
-              {t`Skip to the end`}
-            </Button>
-          )}
+          {onEnd === undefined ? null : <SkipToEnd onEnd={onEnd} />}
         </>
       }
     />
@@ -597,54 +627,65 @@ export const CalmFrame = ({
   children: ReactNode;
 }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // A step holding changes it hasn't saved: no way straight to the end meanwhile.
+  const [unsaved, setUnsaved] = useState(false);
+  const onEnd = unsaved ? undefined : ways?.onEnd;
   const { setRoom, setBlock, top } = useMiddle(!wide);
   // A page without steps (the waiting page) keeps its buttons where they are.
   const tracked = ways !== undefined || progress !== undefined;
   return (
     <EndPlace.Provider value={tracked ? slot : null}>
-      <BackWay.Provider value={ways?.onBack}>
-        <div {...stylex.props(styles.window)}>
-          <StephenField pose={pose}>
-            {/* Every error is said here, at the very top, above the bar: it never covers the page.
+      <Unsaved.Provider value={setUnsaved}>
+        <EndWay.Provider value={onEnd}>
+          <BackWay.Provider value={ways?.onBack}>
+            <div {...stylex.props(styles.window)}>
+              <StephenField pose={pose}>
+                {/* Every error is said here, at the very top, above the bar: it never covers the page.
                 Covered, the screen over it says them in its own. */}
-            {covered ? null : <TopErrorBar />}
-            <header inert={covered} {...stylex.props(styles.bar)}>
-              <span {...stylex.props(styles.mark)}>
-                <Icon icon={GraspLogo} label="Grasp" />
-              </span>
-              <div {...stylex.props(styles.tools)}>
-                {language ? <LanguagePicker /> : null}
-                <Sound />
-                <LightDarkButton owner={userId} size={tool.button} />
-                <StartOver size={tool.button} />
-                <Leave />
-              </div>
-            </header>
-            <div {...stylex.props(styles.scroll)}>
-              <main key={screen} ref={setRoom} {...stylex.props(styles.main)}>
-                <div
-                  ref={setBlock}
-                  {...stylex.props(
-                    styles.column,
-                    wide ? styles.columnWide : styles.lowered(top)
-                  )}
-                >
-                  {children}
+                {covered ? null : <TopErrorBar />}
+                <header inert={covered} {...stylex.props(styles.bar)}>
+                  <span {...stylex.props(styles.mark)}>
+                    <Icon icon={GraspLogo} label="Grasp" />
+                  </span>
+                  <div {...stylex.props(styles.tools)}>
+                    {language ? <LanguagePicker /> : null}
+                    <Sound />
+                    <LightDarkButton owner={userId} size={tool.button} />
+                    <StartOver size={tool.button} />
+                    <Leave />
+                  </div>
+                </header>
+                <div {...stylex.props(styles.scroll)}>
+                  <main
+                    key={screen}
+                    ref={setRoom}
+                    {...stylex.props(styles.main)}
+                  >
+                    <div
+                      ref={setBlock}
+                      {...stylex.props(
+                        styles.column,
+                        wide ? styles.columnWide : styles.lowered(top)
+                      )}
+                    >
+                      {children}
+                    </div>
+                  </main>
+                  {tracked ? (
+                    <Track
+                      covered={covered}
+                      onBack={ways?.onBack}
+                      onEnd={onEnd}
+                      progress={progress}
+                      setSlot={setSlot}
+                    />
+                  ) : null}
                 </div>
-              </main>
-              {tracked ? (
-                <Track
-                  covered={covered}
-                  onBack={ways?.onBack}
-                  onEnd={ways?.onEnd}
-                  progress={progress}
-                  setSlot={setSlot}
-                />
-              ) : null}
+              </StephenField>
             </div>
-          </StephenField>
-        </div>
-      </BackWay.Provider>
+          </BackWay.Provider>
+        </EndWay.Provider>
+      </Unsaved.Provider>
     </EndPlace.Provider>
   );
 };

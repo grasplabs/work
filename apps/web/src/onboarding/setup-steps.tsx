@@ -10,7 +10,7 @@ import { TopError } from "../frame/top-error.tsx";
 import { chooseLocale, isLocale } from "../i18n.ts";
 import { AiChoice, aiKeyForm, firstWay, useChooseGrasp } from "./ai-choice.tsx";
 import type { AiWay } from "./ai-choice.tsx";
-import { CalmStep } from "./calm-frame.tsx";
+import { CalmStep, useUnsavedChanges } from "./calm-frame.tsx";
 import { CompanyStep } from "./company-step.tsx";
 import { DocumentsStep } from "./documents-step.tsx";
 import { ForgetKickoff } from "./forget-kickoff.tsx";
@@ -118,6 +118,8 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
   const { t } = useLingui();
   const { ai } = data;
   const [way, setWay] = useState<AiWay>(() => firstWay(ai));
+  // Another way picked and not taken yet: the setup doesn't skip past it to its end.
+  useUnsavedChanges(way !== firstWay(ai));
   const answer = useAnswer([ownKey]);
   // Left with a way that works: our own system, or a key of their own that answered (the setup
   // holds them here until one does). Core couldn't say: nothing to answer.

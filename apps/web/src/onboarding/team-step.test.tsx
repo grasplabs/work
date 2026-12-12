@@ -604,6 +604,28 @@ describe("the leads step's confirmation", () => {
   });
 });
 
+/** The setup with Ana's link out, under a plan from `start` that holds Ops back with no day. */
+const toldFrom = (start: string): SetupData => ({
+  ...data,
+  view: { ...view, plan: { start, days: 14, later: { ops: null } } },
+  links: [
+    {
+      person: "ana",
+      name: "Ana",
+      team: "Sales",
+      email: "ana@acme.test",
+      path: "/interview",
+      fresh: false,
+      mailFailed: false,
+    },
+  ],
+});
+
+/** Whether the step offers a day to pick. */
+const dayOffered = () =>
+  button("Other day") !== undefined ||
+  document.querySelector('input[aria-label="Other day"]') !== null;
+
 describe("the team step's confirmation", () => {
   afterEach(() => {
     act(() => {
@@ -675,29 +697,14 @@ describe("the team step's confirmation", () => {
     });
   });
 
-  it("says the day can't change once a link went out, offers none to pick, and goes on saving nothing", async () => {
-    const told: SetupData = {
-      ...data,
-      view: { ...view, plan: { start: "2026-11-16", days: 14 } },
-      links: [
-        {
-          person: "ana",
-          name: "Ana",
-          team: "Sales",
-          email: "ana@acme.test",
-          path: "/interview",
-          fresh: false,
-          mailFailed: false,
-        },
-      ],
-    };
-    const { saved, wentOn } = await shown("en", ["en-GB"], { given: told });
+  it("says the day can't change once a link went out and the day passed, that a team held back gets its day with Grasp, offers none to pick, and goes on saving nothing", async () => {
+    const { saved, wentOn } = await shown("en", ["en-GB"], {
+      given: toldFrom("2026-11-16"),
+    });
     const says = document.body.textContent?.includes(
-      "The interview links have gone out, so their day can’t be changed anymore."
+      "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team. Ops follows later, on a day you plan with Grasp’s team."
     );
-    const offered =
-      button("Other day") !== undefined ||
-      document.querySelector('input[aria-label="Other day"]') !== null;
+    const offered = dayOffered();
     await press("Continue");
     expect({ says, offered, saved, wentOn: wentOn() }).toStrictEqual({
       says: true,
@@ -705,6 +712,14 @@ describe("the team step's confirmation", () => {
       saved: [],
       wentOn: 1,
     });
+  });
+
+  it("still offers the day on the first day itself, links out, as core takes a plan from today", async () => {
+    await shown("en", ["en-GB"], { given: toldFrom(today) });
+    expect({
+      offered: dayOffered(),
+      fixed: document.body.textContent?.includes("can’t be changed anymore"),
+    }).toStrictEqual({ offered: true, fixed: false });
   });
 
   it("stays busy until every step reads what core now has, so a second press sends nothing more", async () => {

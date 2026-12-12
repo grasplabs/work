@@ -41,7 +41,7 @@ import { useState } from "react";
 import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { CalmStep } from "./calm-frame.tsx";
+import { CalmStep, useUnsavedChanges } from "./calm-frame.tsx";
 import { WaitingNote } from "./company-step.tsx";
 import { LeadStar } from "./lead-star.tsx";
 import { PeopleAdd } from "./people-add.tsx";
@@ -577,6 +577,10 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
   // Changed and not confirmed yet, it is as they left it.
   const [picks, setPicks] = useState<Picks>(
     () => orgDraft.of(from) ?? roster ?? noPicks
+  );
+  // Changed and not confirmed: the setup doesn't skip past it to its end.
+  useUnsavedChanges(
+    JSON.stringify(picks) !== JSON.stringify(roster ?? noPicks)
   );
   const [adding, setAdding] = useState(false);
   // The addresses a search offered to add, and a fresh dialog for each such offer.

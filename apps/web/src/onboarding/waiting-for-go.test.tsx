@@ -8,7 +8,6 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useNavigate,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,13 +54,13 @@ const nextLook = async (): Promise<void> => {
 /**
  * The waiting page at /setup, its core answering each look with the next
  * of `answers` (a value, a failure, or a promise the test settles), with
- * the platform at / and the interviews' page beside it.
+ * the platform at / and the interviews' page beside it, and its Back counted.
  */
 const waiting = async (
   answers: (boolean | Error | Promise<boolean>)[],
   interviews = true
 ) => {
-  const looks = { asked: 0 };
+  const looks = { asked: 0, back: 0 };
   const core = tabOn({
     onboarding: {
       behind: async () => {
@@ -79,23 +78,15 @@ const waiting = async (
     createRoute({
       getParentRoute: () => top,
       path: "/setup",
-      component: () => {
-        const navigate = useNavigate();
-        return (
-          <WaitingForGo
-            interviews={interviews}
-            onBack={() => {
-              void navigate({ to: "/setup/about" });
-            }}
-            userId="one"
-          />
-        );
-      },
-    }),
-    createRoute({
-      getParentRoute: () => top,
-      path: "/setup/about",
-      component: () => <p>The last screen</p>,
+      component: () => (
+        <WaitingForGo
+          interviews={interviews}
+          onBack={() => {
+            looks.back += 1;
+          }}
+          userId="one"
+        />
+      ),
     }),
     createRoute({
       getParentRoute: () => top,
@@ -172,10 +163,7 @@ describe("an admin waiting for Grasp's go", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     await settled();
-    expect({ at: page.at(), looks: page.looks.asked }).toStrictEqual({
-      at: "/setup/about",
-      looks: 0,
-    });
+    expect(page.looks).toStrictEqual({ asked: 0, back: 1 });
   });
 
   it("is told only that Grasp will say when, with nothing to follow, where nobody is interviewed", async () => {

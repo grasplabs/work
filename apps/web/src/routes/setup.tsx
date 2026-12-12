@@ -29,6 +29,7 @@ import {
   Navigate,
   redirect,
   useNavigate,
+  useRouter,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -40,7 +41,7 @@ import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { poses } from "../onboarding/field/poses.ts";
-import { finishKept, waitsForGo } from "../onboarding/go.ts";
+import { finishKept, skipsToEnd, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { NotKept, useFinish } from "../onboarding/last-screen.tsx";
 import { todayInUtc } from "../onboarding/send-plan.ts";
@@ -56,7 +57,6 @@ import {
   settledAs,
   stepIndex,
   partOf,
-  setupFinished,
   stepShown,
   steps,
   suitesFor,
@@ -201,6 +201,60 @@ const progressOf = (
         share: part.share,
       };
 
+/**
+ * The setup's end in this visit: whether it shows the wait for Grasp's go
+ * (`waiting`); the way straight to the end from a screen of a finished
+ * setup (`toEnd`, `skipsToEnd`) and back from the wait to the flow's last
+ * screen (`toLast`); and `wait`, past the last screen of a flow that opens
+ * only on the go, kept for this path alone, with what core has read anew.
+ */
+const useEnd = ({
+  data,
+  path,
+  index,
+  staff,
+  asked,
+  go,
+}: {
+  data: Loaded | null;
+  path: SetupPath;
+  index: number;
+  staff: boolean;
+  asked: SetupStep | undefined;
+  go: (step: SetupStep) => void;
+}) => {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [finishedOn, setFinishedOn] = useState<string | null>(null);
+  const finishedNow = finishedOn === path.join(",");
+  const seen = data === null ? null : { ...data, staff };
+  const toEnd =
+    seen !== null && skipsToEnd(seen, path, { index, finishedNow })
+      ? () => {
+          void smoothly(async () => {
+            await navigate({ to: "/setup" });
+          });
+        }
+      : undefined;
+  const lastScreen = path.at(-1);
+  return {
+    waiting:
+      seen !== null &&
+      waitsForGo(seen, path, { finishedNow, asked: asked !== undefined }),
+    toEnd,
+    toLast: () => {
+      if (lastScreen !== undefined) {
+        go(lastScreen);
+      }
+    },
+    wait: async () => {
+      setFinishedOn(path.join(","));
+      await navigate({ to: "/setup", replace: true });
+      await router.invalidate();
+    },
+  };
+};
+
 const Setup = () => {
   const { i18n, t } = useLingui();
   // The parts the setup is told in, named on the track along the page's foot.
@@ -249,29 +303,14 @@ const Setup = () => {
     void turnTo(next);
   };
   const onGo = data !== null && flowOpening(data.flow) === "go";
-  // Past the last screen of a flow that opens only on Grasp's go, in this visit.
-  const [finishedNow, setFinishedNow] = useState(false);
-  // Every screen finished: they came back to change something, and go
-  // straight back to the last screen, the setup opened without a step
-  // (the wait for Grasp's go, or the flow's last screen), skipping the
-  // screens between; on that last screen itself, only where the wait
-  // comes after it.
-  const finished =
-    data !== null && (finishedNow || setupFinished(data.place, path));
-  const toEnd =
-    finished && (onGo || index < path.length - 1)
-      ? () => {
-          void smoothly(async () => {
-            await navigate({ to: "/setup" });
-          });
-        }
-      : undefined;
-  const waiting =
-    data !== null &&
-    waitsForGo({ ...data, staff: identity.staff }, path, {
-      finishedNow,
-      asked: asked !== undefined,
-    });
+  const end = useEnd({
+    data,
+    path,
+    index,
+    staff: identity.staff,
+    asked,
+    go,
+  });
   // Past the last screen, every screen is finished and the admin is in
   // the platform, or waits for Grasp's go, as core says now; one finish
   // at a time, and where core didn't keep it they stay to try again.
@@ -281,10 +320,7 @@ const Setup = () => {
     staff: identity.staff,
     screens: path,
     step,
-    wait: async () => {
-      setFinishedNow(true);
-      await navigate({ to: "/setup", replace: true });
-    },
+    wait: end.wait,
     goIn: async () => {
       await navigate({ to: "/" });
     },
@@ -310,15 +346,12 @@ const Setup = () => {
   if (retired(step)) {
     return <Navigate replace to="/" />;
   }
-  if (waiting) {
+  if (end.waiting) {
     return (
       <WaitingForGo
         interviews={flowInterviews(data.flow)}
         onBack={() => {
-          const lastScreen = path.at(-1);
-          if (lastScreen !== undefined) {
-            go(lastScreen);
-          }
+          end.toLast();
         }}
         userId={identity.userId}
       />
@@ -327,7 +360,7 @@ const Setup = () => {
   return (
     <CalmFrame
       userId={identity.userId}
-      ways={waysOf(index, furthest, path, go, toEnd)}
+      ways={waysOf(index, furthest, path, go, end.toEnd)}
       progress={progressOf(partOf(step, path), partNames)}
       screen={step}
       // The story covers the frame and has its own bar.
