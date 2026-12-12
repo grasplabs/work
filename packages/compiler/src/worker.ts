@@ -1211,23 +1211,33 @@ const compileAppCodeFile = (
   unparsed: Set<string>,
   /** What its types may name by path: every file the build was given. */
   typeFiles: ReadonlySet<string> = files,
-  /** Where the indexes its functions read are listed. */
-  reads: IndexRead[] = [],
-  /** Where the queries and mutations it exports are listed. */
-  functions: string[] = [],
-  /** The App's approved packages, for why one of them didn't build for its server. */
-  bundled?: BundledPackages
+  options: {
+    /** Where the indexes its functions read are listed; omitted when not collected (tests). */
+    readonly reads?: IndexRead[];
+    /** Where the queries and mutations it exports are listed; omitted when not collected (tests). */
+    readonly functions?: string[];
+    /** The App's approved packages, for why one of them didn't build for its server. */
+    readonly bundled?: BundledPackages | undefined;
+    /** Whether to build a source map (false when `checkAppCode` checks tests for `.ok` only). */
+    readonly sourceMap?: boolean;
+  } = {}
 ): { code: string; map?: string } | { errors: Diagnostic[] } => {
-  // With its source map, so a stack trace of the module is read back to
-  // the line of the file to fix (core's app-inspection.ts).
-  const transformed = stripTypes(path, source, { sourceMap: true });
+  const { reads, functions, bundled, sourceMap = true } = options;
+  // With its source map for built modules, so a stack trace of the module
+  // is read back to the line of the file to fix (core's app-inspection.ts).
+  const transformed = stripTypes(path, source, { sourceMap });
   if (transformed.code === null) {
     return { errors: transformErrors(path, transformed, unparsed) };
   }
-  const tree = parsed(path, source);
-  reads.push(...indexReadsOf(path, tree));
-  if (isServerModule(path)) {
-    functions.push(...exportedFunctionsOf(path, tree));
+  const collectFunctions = functions !== undefined && isServerModule(path);
+  if (reads !== undefined || collectFunctions) {
+    const tree = parsed(path, source);
+    if (reads !== undefined) {
+      reads.push(...indexReadsOf(path, tree));
+    }
+    if (collectFunctions) {
+      functions.push(...exportedFunctionsOf(path, tree));
+    }
   }
   const { code: compiled, map } = transformed;
   const { imports, directives } = sitesOf(transformed);
@@ -1401,16 +1411,11 @@ const buildAppCodeNoting = (
       continue;
     }
     named.set(name, path);
-    const result = compileAppCodeFile(
-      path,
-      source,
-      known,
-      unparsed,
-      known,
-      indexReads,
+    const result = compileAppCodeFile(path, source, known, unparsed, known, {
+      reads: indexReads,
       functions,
-      approved
-    );
+      bundled: approved,
+    });
     if ("code" in result) {
       modules[name] = result.code;
       if (result.map !== undefined) {
@@ -1460,7 +1465,8 @@ const buildAppCode = (files: Record<string, string>): AppCodeBuild =>
  */
 const compiledAppTests = (
   files: Record<string, string>,
-  approved: BundledPackages | undefined
+  approved: BundledPackages | undefined,
+  sourceMap = true
 ):
   | { ok: true; compiled: [path: string, { code: string; map?: string }][] }
   | { ok: false; diagnostics: Diagnostic[] } => {
@@ -1505,9 +1511,7 @@ const compiledAppTests = (
         known,
         new Set(),
         typeFiles,
-        [],
-        [],
-        approved
+        { bundled: approved, sourceMap }
       );
       if ("code" in result) {
         compiled.push([path, result]);
@@ -1576,7 +1580,8 @@ const checkAppCode = (
     Object.entries(files).filter(([path]) => appCodeKind(path) === "test")
   );
   const tests =
-    Object.keys(candidates).length > 0 && compiledAppTests(files, approved).ok
+    Object.keys(candidates).length > 0 &&
+    compiledAppTests(files, approved, false).ok
       ? candidates
       : {};
   // Its migrations included: a migration's row is typed as the previous

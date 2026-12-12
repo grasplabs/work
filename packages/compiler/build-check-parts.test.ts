@@ -683,13 +683,28 @@ export const Route = createFileRoute("/light")({ component: Light });
         },
         optionsOf(),
         partCharacters
-      ).map(({ part }) => part),
+      ).map(({ part, unreported, files: read }) => ({
+        part,
+        unreported,
+        readsNav: read["src/lib/nav.tsx"] !== undefined,
+      })),
       broken: broken.every(
         ({ files: read }) => read["src/lib/broken.ts"] !== undefined
       ),
     }).toStrictEqual({
       plain: [[own, []]],
-      declared: [own, ["src/types.d.ts"]],
+      declared: [
+        { part: own, unreported: [], readsNav: true },
+        {
+          part: ["src/types.d.ts"],
+          unreported: [
+            "src/routes/__root.tsx",
+            "src/routes/orders/index.tsx",
+            "src/routes/people/index.tsx",
+          ],
+          readsNav: false,
+        },
+      ],
       broken: true,
     });
   });

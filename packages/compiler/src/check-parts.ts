@@ -725,10 +725,11 @@ export const checkParts = (
   const globals = [...graph.globals]
     .filter((path) => !typesOnly.has(path))
     .toSorted();
-  // Only a split reads another part's pages as their stubs: one part
-  // never makes them.
+  // Only a split or a separate declarations part reads another part's
+  // pages as their stubs: a plain single-part check never makes them.
   const split = all.size > bound;
-  const stubs = split ? routeStubs(app, mapped, graph) : noStubs;
+  const stubs =
+    split || declarations.length > 0 ? routeStubs(app, mapped, graph) : noStubs;
   const closure = (files: readonly string[]): Closure =>
     closureOf(graph, stubs, [...files, ...globals]);
   const size = (files: readonly string[]): number => closure(files).size;
