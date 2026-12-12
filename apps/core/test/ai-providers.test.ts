@@ -2422,7 +2422,9 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
         expect({
           asListed: offered({}),
-          apiTheProviderHasNoEndpointFor: offered({ api: "openai-completions" }),
+          apiTheProviderHasNoEndpointFor: offered({
+            api: "openai-completions",
+          }),
           apiNoAdapterTakes: offered({ api: "google-generative-ai" }),
           infiniteInput: priced(Number.POSITIVE_INFINITY, 15),
           notANumberOutput: priced(3, Number.NaN),

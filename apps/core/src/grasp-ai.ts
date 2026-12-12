@@ -1,9 +1,6 @@
 import { graspAiErrors } from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
-import {
-  aiProviders,
-  platformRouteOf,
-} from "@grasp-os/shared/ai-providers";
+import { aiProviders, platformRouteOf } from "@grasp-os/shared/ai-providers";
 import type { AiProviderRoutes } from "@grasp-os/shared/ai-providers";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";

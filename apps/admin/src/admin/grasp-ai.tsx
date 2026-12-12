@@ -122,9 +122,7 @@ const ModelChoice = ({
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? ai.chosen ?? ai.model ?? "";
   const listed = ai.models.some((each) => each.model === shown);
-  const picked = ai.models.find(
-    (each) => each.model === shown && each.keyed
-  );
+  const picked = ai.models.find((each) => each.model === shown && each.keyed);
   const fallback = fallbackWords(ai);
   const changed = draft !== null && draft !== ai.chosen;
   return (
