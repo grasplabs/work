@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter } from "../src/clock-start.ts";
-import { Clock, clockTasks } from "../src/clock.ts";
+import { clockTasks, workflowClocks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
@@ -41,27 +41,19 @@ import { deliver, invoiceMail } from "./email-triggers.ts";
  * (`clock`), which holds the Brain's work. Its alarm is run below as
  * Cloudflare runs it.
  */
-const stub = (): DurableObjectStub<Clock> =>
-  inJurisdiction(env, env.CLOCK).getByName(everyTaskClock);
+const stub = () => inJurisdiction(env, env.CLOCK).getByName(everyTaskClock);
 
 /**
  * Runs the clock's alarms as Cloudflare does. Only `running`, the tasks
  * a test left leased, may still be unsettled at the end.
  */
-const alarm = async (running: readonly string[] = []): Promise<void> => {
-  // Armed first if nothing armed it, as a request arms core's own clock:
-  // nothing but these tests reaches this one.
-  await stub().ensure();
-  // Drain this slot, including tasks with their own invocation. Each
-  // alarm claims at least one group until only leased or future work remains.
-  for (
-    let turn = 0;
-    turn <= clockTasks.filter((task) => task.ownAlarm === true).length;
-    turn += 1
-  ) {
-    // oxlint-disable-next-line no-await-in-loop -- consecutive alarms of one clock
-    await runDurableObjectAlarm(stub());
-  }
+const runArmed = async (running: readonly string[] = []): Promise<void> => {
+  await Promise.all([
+    runDurableObjectAlarm(stub()),
+    ...workflowClocks(env, stub().id).map(
+      async ({ stub: queue }) => await runDurableObjectAlarm(queue)
+    ),
+  ]);
   await vi.waitFor(
     async () => {
       const tasks: ClockTaskState[] = await stub().tasks();
@@ -75,6 +67,11 @@ const alarm = async (running: readonly string[] = []): Promise<void> => {
     },
     { timeout: 20_000, interval: 50 }
   );
+};
+
+const alarm = async (running: readonly string[] = []): Promise<void> => {
+  await stub().ensure();
+  await runArmed(running);
 };
 
 /** What the clock records of task `name`. */
@@ -424,7 +421,7 @@ describe("the client's clock", () => {
     await expect(alarmAt()).resolves.toBe(armed);
   });
 
-  it("takes over a run that died with its object once the run's lease is over, not a period on", async () => {
+  it("keeps all minute tasks running through a hung cleanup and eviction, then recovers it at lease expiry", async () => {
     const now = freshDay();
     at(now);
     // The spoken lines' cleanup hangs on reading where it stopped, until
@@ -443,21 +440,18 @@ describe("the client's clock", () => {
         return await read(key, options);
       });
     try {
-      // Start the alarm in the object so the test can evict it while
-      // the handler still awaits the shared group.
-      await runInDurableObject(stub(), async (_, state) => {
-        const running = new Clock(state, env);
-        state.waitUntil(running.alarm());
-        await reading.promise;
-        await vi.waitFor(() => {
-          expect(
-            running
-              .tasks()
-              .filter((task) => task.runningSince !== null)
-              .map((task) => task.name)
-          ).toStrictEqual([name]);
-        });
-      });
+      await alarm([name]);
+      await reading.promise;
+      const before = await runsByTask();
+      await expect(alarmAt()).resolves.toBe(nextSlot("minute", now));
+      at(nextSlot("minute", now));
+      await runArmed([name]);
+      expect(ranSince(before, await runsByTask(), minutes)).toStrictEqual(
+        each(minutes, 1)
+      );
+      await expect(alarmAt()).resolves.toBe(
+        nextSlot("minute", now + clockPeriods.minute)
+      );
       // Its object dies with the run in flight, as an eviction or a
       // restart ends it: nothing settles the run.
       await runInDurableObject(stub(), (_, state) => {
@@ -469,16 +463,20 @@ describe("the client's clock", () => {
     }
     const died = await runsByTask();
 
+    // The durable alarm survives eviction without another ensure.
+    await expect(alarmAt()).resolves.toBe(
+      nextSlot("minute", now + clockPeriods.minute)
+    );
     // A minute on, an alarm leaves it to the run that died while its
     // lease holds...
-    at(now + clockPeriods.minute);
-    await alarm([name]);
+    at(nextSlot("minute", now + clockPeriods.minute));
+    await runArmed([name]);
     const leased = await runsByTask();
 
     // ...and once the lease is over, not tomorrow, runs it again: then
     // it's due tomorrow.
     at(now + clockLeaseMs);
-    await alarm();
+    await runArmed();
     expect({
       leased: ranSince(died, leased, [name]),
       after: ranSince(leased, await runsByTask(), [name]),
@@ -491,72 +489,79 @@ describe("the client's clock", () => {
     reached = now + clockLeaseMs;
   });
 
-  it("awaits shared and isolated groups in due order while keeping the crash watchdog armed", async () => {
+  it("hands off completed slots and live leases once, even after the queue is evicted", async () => {
     const now = freshTime();
     at(now);
-    const order: string[] = [];
-    const entered = Promise.withResolvers<boolean>();
-    const gate = Promise.withResolvers<boolean>();
-    const isolated = Promise.withResolvers<boolean>();
-    const release = Promise.withResolvers<boolean>();
-    class GroupClock extends Clock {
-      protected override readonly clockTasks = [
-        {
-          name: "shared",
-          period: "minute",
-          run: async () => {
-            order.push("shared");
-            entered.resolve(true);
-            await gate.promise;
-            return new Date(0);
-          },
-        },
-        {
-          name: "alone",
-          period: "minute",
-          ownAlarm: true,
-          run: async () => {
-            order.push("alone");
-            isolated.resolve(true);
-            await release.promise;
-          },
-        },
-        {
-          name: "next",
-          period: "minute",
-          ownAlarm: true,
-          run: async () => {
-            order.push("next");
-            await Promise.resolve(true);
-          },
-        },
-      ] as const;
+    const parent = inJurisdiction(env, env.CLOCK).getByName(
+      crypto.randomUUID()
+    );
+    const queues = workflowClocks(env, parent.id);
+    const [completed, leased] = queues;
+    if (!completed || !leased) {
+      throw new Error("Missing workflow clocks");
     }
-    const group = inJurisdiction(env, env.CLOCK).getByName(crypto.randomUUID());
-    await runInDurableObject(group, async (_, state) => {
-      const groupClock = new GroupClock(state, env);
-      const first = groupClock.alarm();
-      await entered.promise;
-      await groupClock.ensure();
-      await groupClock.alarm();
-      await expect(state.storage.getAlarm()).resolves.toBe(now + clockLeaseMs);
-      gate.resolve(true);
-      await first;
-      expect(groupClock.tasks().map((task) => task.outcome)).toStrictEqual([
-        "ok",
-      ]);
-      vi.setSystemTime(now + 1000);
-      const second = groupClock.alarm();
-      await isolated.promise;
-      await expect(state.storage.getAlarm()).resolves.toBe(
-        now + 1000 + clockLeaseMs
+    await runInDurableObject(parent, (_, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO clock_schedule (name, due_at, runs, outcome, running_since)
+         VALUES (?, ?, 3, 'ok', NULL), (?, ?, 2, NULL, ?)`,
+        completed.name,
+        slotStart("minute", now),
+        leased.name,
+        now,
+        now
       );
-      release.resolve(true);
-      await second;
-      await groupClock.alarm();
-      expect(order).toStrictEqual(["shared", "alone", "next"]);
-      await state.storage.deleteAlarm();
     });
+    try {
+      await parent.ensure();
+      await runDurableObjectAlarm(completed.stub);
+      await runDurableObjectAlarm(leased.stub);
+      await expect(alarmAt(completed.stub)).resolves.toBe(
+        nextSlot("minute", now)
+      );
+      await expect(alarmAt(leased.stub)).resolves.toBe(
+        now + clockLeaseMs + 1000
+      );
+      at(nextSlot("minute", now));
+      await runDurableObjectAlarm(completed.stub);
+      await vi.waitFor(async () => {
+        await expect(completed.stub.tasks()).resolves.toMatchObject([
+          { name: completed.name, runs: 4, runningSince: null },
+        ]);
+      });
+      await runInDurableObject(completed.stub, (_, state) => {
+        state.abort("evicted");
+      }).catch(() => "evicted");
+      await parent.ensure();
+      const recovered = workflowClocks(env, parent.id);
+      await Promise.all(
+        recovered.map(
+          async ({ stub: queue }) => await runDurableObjectAlarm(queue)
+        )
+      );
+      await vi.waitFor(async () => {
+        const tasks = await parent.tasks();
+        expect(
+          tasks.filter((task) => task.runningSince !== null)
+        ).toMatchObject([{ name: leased.name, runs: 2 }]);
+        expect(tasks.find((task) => task.name === completed.name)?.runs).toBe(
+          4
+        );
+      });
+      at(now + clockLeaseMs + 1000);
+      await runDurableObjectAlarm(leased.stub);
+      await vi.waitFor(async () => {
+        await expect(leased.stub.tasks()).resolves.toMatchObject([
+          { name: leased.name, runs: 3, runningSince: null },
+        ]);
+      });
+    } finally {
+      await Promise.all([
+        clearAlarm(parent),
+        ...workflowClocks(env, parent.id).map(async ({ stub: queue }) => {
+          await clearAlarm(queue);
+        }),
+      ]);
+    }
   });
 
   it("warms the question embedder at its first alarm each time it starts, and no request does", async () => {
@@ -601,7 +606,8 @@ describe("the client's clock", () => {
     at(now);
     // The clock as the release before left it: each task's record by the
     // slot it last ran for, all of them this one, and its alarm armed.
-    await runInDurableObject(stub(), (_, state) => {
+    await runInDurableObject(stub(), async (_, state) => {
+      await state.storage.setAlarm(now);
       state.storage.sql.exec("DROP TABLE clock_schedule");
       state.storage.sql.exec(`CREATE TABLE clock_tasks (
         name TEXT PRIMARY KEY,
@@ -619,12 +625,32 @@ describe("the client's clock", () => {
         );
       }
     });
+    await Promise.all(
+      workflowClocks(env, stub().id).map(async ({ stub: queue }) => {
+        await runInDurableObject(queue, async (_, state) => {
+          await state.storage.deleteAll();
+        });
+        await runInDurableObject(queue, (_, state) => {
+          state.abort("deploy");
+        }).catch(() => "restarted");
+      })
+    );
     // The deploy restarts the object; this release's code wakes it.
     await runInDurableObject(stub(), (_, state) => {
       state.abort("deploy");
     }).catch(() => "restarted");
 
-    await alarm();
+    // No request or provisioning probe calls ensure on this deployment.
+    await runDurableObjectAlarm(stub());
+    await vi.waitFor(async () => {
+      const armed = await Promise.all(
+        workflowClocks(env, stub().id).map(
+          async ({ stub: queue }) => await alarmAt(queue)
+        )
+      );
+      expect(armed.every((time) => time === now + 1000)).toBeTruthy();
+    });
+    await runArmed();
 
     const tables = await runInDurableObject(stub(), (_, state) =>
       state.storage.sql

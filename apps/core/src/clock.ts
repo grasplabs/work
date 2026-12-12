@@ -1,6 +1,10 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { ClockObject } from "@grasp-os/workerflow/clock";
-import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
+import type {
+  ClockReport,
+  ClockTask,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
@@ -22,7 +26,7 @@ import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
-import { objectEnv } from "./durable-objects.ts";
+import { inJurisdiction, objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { retryDisconnects } from "./members.ts";
@@ -61,11 +65,13 @@ import { repairWakes } from "./workflows/wakes.ts";
 // clock's alarm. Core has no cron: a Workers for Platforms user Worker
 // can't.
 
+type CoreClockTask = ClockTask<Env> & { ownAlarm?: boolean };
+
 /**
  * Every task, in the order each alarm starts the ones due. Each runs
  * concurrently with the rest unless it needs its own D1 allowance.
  */
-export const clockTasks: readonly ClockTask<Env>[] = [
+export const clockTasks: readonly CoreClockTask[] = [
   // Connect's events also tell people of the mailboxes and drives it
   // stopped hearing, and of the sources whose records it began leaving
   // out (src/connector-source-notices.ts).
@@ -322,7 +328,18 @@ const warmed = async (env: Env): Promise<void> => {
   }
 };
 
-/** The client's one clock for core. */
+/** Each workflow queue runs on its own alarm, never on a maintenance RPC. */
+export const workflowClocks = (env: Env, parent: DurableObjectId) =>
+  clockTasks
+    .filter((task) => task.ownAlarm === true)
+    .map(({ name }) => ({
+      name,
+      stub: inJurisdiction(env, env.CLOCK).getByName(
+        `${parent.toString()}:${name}`
+      ),
+    }));
+
+/** The maintenance clock and its independently armed workflow clocks. */
 export class Clock extends ClockObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, objectEnv(env, ctx));
@@ -330,6 +347,81 @@ export class Clock extends ClockObject<Env> {
 
   protected readonly clockTasks = clockTasks;
   protected report = report;
+
+  // An alarm may wake a fresh instance without the name used to get its stub.
+  #queue = this.ctx.storage.kv.get<string>("workflowQueue");
+
+  protected override readonly localTasks = () =>
+    this.clockTasks.filter((task) =>
+      this.#queue === undefined
+        ? task.ownAlarm !== true
+        : task.name === this.#queue && task.ownAlarm === true
+    );
+
+  /** Adopt the previous clock's due time and lease before the first alarm. */
+  async ensureQueue(name: string, previous?: ClockTaskState): Promise<void> {
+    if (
+      !this.clockTasks.some(
+        (task) => task.name === name && task.ownAlarm === true
+      ) ||
+      (this.#queue !== undefined && this.#queue !== name)
+    ) {
+      throw new Error("Unknown workflow clock");
+    }
+    if (this.#queue === undefined) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.put("workflowQueue", name);
+        if (previous !== undefined) {
+          this.seedTask(previous);
+        }
+      });
+      this.#queue = name;
+    }
+    await super.ensure();
+  }
+
+  async #ensureQueues(): Promise<void> {
+    const previous = await super.tasks();
+    await Promise.all(
+      workflowClocks(this.env, this.ctx.id).map(async ({ name, stub }) => {
+        await stub.ensureQueue(
+          name,
+          previous.find((task) => task.name === name)
+        );
+      })
+    );
+  }
+
+  async #repairQueues(): Promise<void> {
+    try {
+      await this.#ensureQueues();
+    } catch (error) {
+      log.error("clock.ensure_failed", errorFields(error));
+    }
+  }
+
+  override async ensure(): Promise<void> {
+    await super.ensure();
+    if (this.#queue === undefined) {
+      await this.#ensureQueues();
+    }
+  }
+
+  // A diagnostic read can reach a queue before its first ensureQueue.
+  // Read only that object's rows, even if its role isn't stored yet.
+  override async tasks(localOnly = false): Promise<ClockTaskState[]> {
+    const local = await super.tasks();
+    if (localOnly || this.#queue !== undefined) {
+      return local;
+    }
+    const queues = await Promise.all(
+      workflowClocks(this.env, this.ctx.id).map(
+        async ({ stub }) => await stub.tasks(true)
+      )
+    );
+    const names = new Set(this.localTasks().map((task) => task.name));
+    return [...local.filter((task) => names.has(task.name)), ...queues.flat()];
+  }
 
   /** Whether this start of the clock warmed the question embedder. */
   #warmed = false;
@@ -345,6 +437,14 @@ export class Clock extends ClockObject<Env> {
    * start tries again.
    */
   override async alarm(): Promise<void> {
+    if (this.#queue !== undefined) {
+      if (this.localTasks().length > 0) {
+        await super.alarm();
+      }
+      return;
+    }
+    // A quiet deployment may upgrade via its already armed alarm alone.
+    this.ctx.waitUntil(this.#repairQueues());
     recordPlatformUpdateOnce(this.env, this.ctx);
     if (!this.#warmed) {
       this.#warmed = true;
