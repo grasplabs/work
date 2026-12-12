@@ -120,26 +120,51 @@
 }
 
 /*
- * The one part named apart: the box Chat's start asks in (chat/glide.stylex.ts
- * `box`). Asking opens the chat's page, whose box stands at its foot, so it
- * glides from the middle down to it in the same time as the fade, on the
- * ease of what arrives, rather than fade out in one place and in at
- * another, two boxes on screen at once. Its words empty as it is sent, so
- * the box that lands is the one it was. Kept its own height as it goes:
- * stretched, its edge and its words would blur.
+ * A question asked from Chat's start opening its chat (`chat-ask`,
+ * chat/chat-start.tsx): two parts are named apart. The box glides from the
+ * middle down to the chat's foot in the same time as the fade, on the ease
+ * of what arrives, rather than fade out in one place and in at another.
+ * The box alone is named, not what stands around it, so the two boxes are
+ * the same shape at each end; and it shows its new self alone as it goes,
+ * cut round to its size at each moment, so no words of one box ever slide
+ * or fade through the other's, and nothing is stretched. And the sidebar
+ * shows its new self at once: the chat the question made comes into its
+ * list, which a cross-fade would draw over the old list, each row's words
+ * through the next one's. The greeting and the ways to begin fade in place
+ * with the window, and the question comes into the thread with it.
  */
+:root:active-view-transition-type(chat-ask)
+  :is([data-slot="chat-start-ask"], [data-slot="chat-footer"][data-in-column])
+  fieldset:has([contenteditable]) {
+  view-transition-name: chat-box;
+}
+
+:root:active-view-transition-type(chat-ask) [data-slot="sidebar"] {
+  view-transition-name: chat-ask-sidebar;
+}
+
 ::view-transition-group(chat-box) {
   animation-duration: var(--damsko-duration-ui);
   animation-timing-function: var(--damsko-ease);
+  overflow: clip;
+  border-radius: calc(var(--damsko-space-2) + var(--damsko-space-4));
 }
 
 ::view-transition-old(chat-box),
+::view-transition-old(chat-ask-sidebar) {
+  animation: none;
+  opacity: 0;
+}
+
 ::view-transition-new(chat-box) {
-  animation-duration: var(--damsko-duration-ui);
-  animation-timing-function: var(--damsko-ease-in-out);
+  animation: none;
   block-size: 100%;
   object-fit: none;
-  object-position: center bottom;
+  object-position: center;
+}
+
+::view-transition-new(chat-ask-sidebar) {
+  animation: none;
 }
 
 /*
@@ -224,6 +249,7 @@
   ::view-transition-group(chat-box),
   ::view-transition-old(chat-box),
   ::view-transition-new(chat-box),
+  ::view-transition-group(chat-ask-sidebar),
   ::view-transition-group(chat-panel),
   ::view-transition-old(chat-panel),
   ::view-transition-new(chat-panel),

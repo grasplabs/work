@@ -26,7 +26,6 @@ import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
-import { glide } from "./glide.stylex.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import {
@@ -81,9 +80,8 @@ const styles = stylex.create({
   // In the chat's column (`chatColumn`) the box stands in as far as the
   // thread's rows put their words (MessageScrollerItem's own space4): its
   // edges are the edges of the answers' words and of the person's
-  // questions. The box Chat's start asked in glides here as the chat's
-  // page opens (`glide.box`, styles.css).
-  footerInColumn: { paddingInline: space["4"], viewTransitionName: glide.box },
+  // questions.
+  footerInColumn: { paddingInline: space["4"] },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
@@ -511,8 +509,10 @@ export const ChatFooter = ({
   return (
     <div
       // The box the chat's own move in and out of full screen glides on its
-      // own (chat-layout.ts `expandChat`, styles.css).
+      // own (chat-layout.ts `expandChat`, styles.css), and in the column the
+      // box Chat's start asked in glides to (`chat-ask`).
       data-slot="chat-footer"
+      data-in-column={inColumn ? "" : undefined}
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />

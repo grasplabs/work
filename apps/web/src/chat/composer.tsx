@@ -31,7 +31,7 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { Icon, MicIcon, SquareIcon, UsersIcon } from "@grasp-os/ui/lib/icons";
+import { MicIcon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
@@ -75,8 +75,9 @@ import { isEffort } from "./model-choice.ts";
 // (dictation.ts), Send once something is, Stop while Grasp answers (its
 // status from the chat: chat-states.ts), and what the page adds. While
 // Grasp answers the box still takes a question, which core queues for it
-// (`ChatsApi.send`): once something is typed, Send sends it and Stop stands
-// beside it. On a phone the model shows only once something is typed, so
+// (`ChatsApi.send`): once something is typed or attached, Send takes
+// Stop's place and sends it; stopping waits until the box is empty again,
+// as no key stops an answer. On a phone the model shows only once something is typed, so
 // the placeholder keeps its room, as on #2503. `@` mentions the Apps,
 // workflows and people (mentions.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
@@ -490,7 +491,6 @@ const BoxTools = ({
   answerer,
   speech,
   stop,
-  running,
   status,
   children,
 }: {
@@ -506,15 +506,13 @@ const BoxTools = ({
   speech: PromptInputSpeechButtonProps | undefined;
   stop: (() => void) | undefined;
   /**
-   * Grasp answers: with something typed, Send sends it for core to queue,
-   * and Stop stands of its own before it.
+   * Where Send (or Stop) stands: Stop while the answer hasn't ended and
+   * nothing is typed or attached; once something is, Send, which sends it
+   * for core to queue, in the same place.
    */
-  running: boolean;
-  /** Where Send (or Stop) stands: Stop while the answer hasn't ended and nothing is typed. */
   status: PromptStatus;
   children: ReactNode;
 }) => {
-  const { t } = useLingui();
   // In one row on a phone, what answers folds away at rest, so the
   // placeholder keeps its room, as #2503's row does.
   const phone = useNarrow();
@@ -533,27 +531,6 @@ const BoxTools = ({
       </PromptInputTools>
       <PromptInputTools align="end">
         {folded ? null : answerer}
-        {running && typed && stop !== undefined ? (
-          <Button
-            aria-label={t({ message: "Stop", context: "stop an answer" })}
-            onClick={(event) => {
-              // It goes as the answer stops, and the focus with it: pressed
-              // by the keys, the text takes it, as PromptInputSubmit's Stop
-              // gives it; a tap leaves a phone's keyboard down.
-              const text =
-                event.detail === 0
-                  ? event.currentTarget
-                      .closest("form")
-                      ?.querySelector<HTMLElement>("[contenteditable=true]")
-                  : undefined;
-              stop();
-              text?.focus();
-            }}
-            size="icon-sm"
-          >
-            <Icon icon={SquareIcon} />
-          </Button>
-        ) : null}
         <InkCircle
           speech={
             inkDictates({ speech, typed, filed, status }) ? speech : undefined
@@ -1031,9 +1008,10 @@ export const Composer = ({
   const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
+  // Something to send, typed or attached: Send takes Stop's place.
   const status = statusesOf({
     answer,
-    typed,
+    typed: typed || files.length > 0,
     busy: busy || held,
     failed: failed !== undefined,
   });
@@ -1097,7 +1075,6 @@ export const Composer = ({
           speech={dictation.speech}
           // Stop lets a held question go; else it stops the answer, where one can be.
           stop={held ? letGo : onStop}
-          running={answer !== undefined}
           status={status.send}
         >
           {children}

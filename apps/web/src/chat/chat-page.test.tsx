@@ -259,6 +259,19 @@ const typed = async (text: string): Promise<void> => {
   });
 };
 
+/** Takes back all that is typed, as a person deletes it. */
+const cleared = async (): Promise<void> => {
+  await act(async () => {
+    const into = box();
+    if (into === null) {
+      throw new Error("No box to ask in");
+    }
+    into.replaceChildren();
+    typeInPrompt(into, "");
+    await Promise.resolve();
+  });
+};
+
 const sent = async (): Promise<void> => {
   await act(async () => {
     box()?.closest("form")?.requestSubmit();
@@ -773,34 +786,33 @@ describe("a chat's own page", () => {
     expect(seen.chat?.summary?.title).toBe("Chat chat-b");
   });
 
-  it("takes a question while the answer is written, Stop standing beside Send", async () => {
+  it("takes a question while the answer is written, in one button: Stop in an empty box, Send in its place once something is typed", async () => {
     const { asked } = await opened("chat-a", undefined, answeringWithQueued);
     await settled();
-    const stopAtRest = buttonLabelled("Stop") !== undefined;
+    const atRest = offered();
     await typed("Spain?");
-    const stopBeside = buttonLabelled("Stop") !== undefined;
+    const withText = offered();
     await sent();
 
     expect({
-      stopAtRest,
-      stopBeside,
+      atRest,
+      withText,
       asked,
       // Taken while the answer is still written: the box empty for the next.
       box: box()?.textContent,
-      stillWriting: buttonLabelled("Stop") !== undefined,
+      stillWriting: offered(),
     }).toStrictEqual({
-      stopAtRest: true,
-      stopBeside: true,
+      atRest: { stop: true, send: false, working: true },
+      withText: { stop: false, send: true, working: false },
       asked: ["send chat-a Spain?"],
       box: "",
-      stillWriting: true,
+      stillWriting: { stop: true, send: false, working: true },
     });
   });
 
-  it("gives the text the focus when the keys press the Stop beside Send, which goes as the answer stops", async () => {
+  it("gives the text the focus when the keys press Stop, which goes as the answer stops", async () => {
     await opened("chat-a", undefined, answeringWithQueued);
     await settled();
-    await typed("Spain?");
     const stop = buttonLabelled("Stop");
     act(() => {
       stop?.focus();
@@ -1083,7 +1095,7 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("offers Stop while the answer waits on the person's decision on a change, in an empty box and beside Send once something is typed: pressed, the answer ends and the change reads declined", async () => {
+  it("offers Stop while the answer waits on the person's decision on a change, in an empty box, Send in its place while something is typed: pressed, the answer ends and the change reads declined", async () => {
     const id = crypto.randomUUID();
     // The answer's run waits on the change its step holds: not working,
     // as core says, and not ended.
@@ -1142,6 +1154,7 @@ describe("a chat's own page", () => {
     const empty = offered();
     await typed("Also add Cleo.");
     const withText = offered();
+    await cleared();
     act(() => {
       buttonLabelled("Stop")?.click();
     });
@@ -1162,7 +1175,7 @@ describe("a chat's own page", () => {
       declined: document.body.textContent.includes("Declined"),
     }).toStrictEqual({
       empty: { stop: true, send: false, working: false },
-      withText: { stop: true, send: true, working: false },
+      withText: { stop: false, send: true, working: false },
       asked: ["cancel chat-a"],
       after: { stop: false, send: true, working: false },
       waiting: false,
