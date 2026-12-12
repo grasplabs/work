@@ -1337,6 +1337,10 @@ describe("the session client following a query", () => {
       fenced: Object.assign(new Error("Access gone."), {
         code: "role.forbidden",
       }),
+      // A frame refused at its App's own address (a socket closed 4403).
+      fencedAtAddress: Object.assign(new Error("Access gone."), {
+        code: "request.forbidden",
+      }),
     };
     const outcomes: Record<
       string,
@@ -1468,6 +1472,12 @@ describe("the session client following a query", () => {
           budgeted: { atOnce: 1, beforeWait: 1, later: 2, fenced: false },
           permanent: { atOnce: 1, beforeWait: 1, later: 1, fenced: false },
           fenced: { atOnce: 1, beforeWait: 1, later: 1, fenced: true },
+          fencedAtAddress: {
+            atOnce: 1,
+            beforeWait: 1,
+            later: 1,
+            fenced: true,
+          },
         },
         lateBudgeted: { beforeWait: 1, later: 2 },
         stale: { released: 1, follows: 2 },

@@ -11,6 +11,7 @@ import { coreStandIn } from "../test-core.ts";
 import { appPage, failureOf, previewPage, previewTarget } from "./page-host.ts";
 import type {
   DraftTellings,
+  FailureReason,
   FrameLinks,
   FrameLocation,
   PageOpening,
@@ -669,21 +670,57 @@ describe("where in the App a frame is, as the page carries it", () => {
       guards: [true],
     });
   });
+
+  it("moves the address of a draft's full page a new entry only for the person's own act in its frame, as a running page's", () => {
+    const moved: { href: string; push: boolean }[] = [];
+    // The person acted in the frame once.
+    let acts = 1;
+    const target = previewTarget(
+      linkAsAda(async () => await Promise.resolve("open")),
+      { ...bundle, revision: 1 },
+      {
+        ...atRoot,
+        moved: (href, push) => {
+          moved.push({ href, push });
+        },
+      },
+      neverRefused,
+      () => {
+        acts -= 1;
+        return acts >= 0;
+      }
+    );
+    target.navigated("/notes/n2", true);
+    // No act left: the App moved on its own, in place of the entry.
+    target.navigated("/notes/n3", true);
+    target.navigated("/notes/n4", false);
+    expect(moved).toStrictEqual([
+      { href: "/notes/n2", push: true },
+      { href: "/notes/n3", push: false },
+      { href: "/notes/n4", push: false },
+    ]);
+  });
 });
 
 /**
- * A preview's target, what it tells the page counted: each problem, and
- * each call answered; the revision its reports name as `reporting` says.
+ * A preview's target, what it tells the page counted: each problem, each
+ * call answered, and why it stopped the frame; the revision its reports
+ * name as `reporting` says.
  */
 const previewOver = () => {
   let problems = 0;
   let answered = 0;
+  const stopped: FailureReason[] = [];
   // The revision the frame's reports are of, as its updates say.
   const reporting = { at: 1 };
   const target = previewTarget(
     linkAsAda(async () => await Promise.resolve("open")),
     { ...bundle, revision: 1 },
     atRoot,
+    (reason) => {
+      stopped.push(reason);
+    },
+    untouched.acted,
     {
       problem: () => {
         problems += 1;
@@ -700,6 +737,7 @@ const previewOver = () => {
   return {
     target,
     reporting,
+    stopped,
     problems: () => problems,
     answered: () => answered,
   };
@@ -788,6 +826,15 @@ const answeringOpens = () => {
           });
         },
       },
+    },
+    pages: {
+      // The App's version, which the preview follows for a refusal alone.
+      watchVersion: async () =>
+        await Promise.resolve({
+          release: async () => {
+            await Promise.resolve();
+          },
+        }),
     },
   }));
   return { ...tab, asked };
@@ -902,4 +949,107 @@ describe("a preview on the tab's connection", () => {
     preview.close();
     tab.leave();
   });
+});
+
+// A builder removed from the App, or the App unshared from them, sees the
+// draft's code and test data no longer: the tab's subscription of the
+// App's version refuses them, or core refuses the frame's next call, and
+// the preview stops its frame (`runFrame` empties it), whether it follows
+// the draft or shows a checkpoint read-only.
+
+/**
+ * A preview of the notes App connected on Ada's tab, following the draft
+ * or (`readOnly`) a checkpoint's: why it stopped its frame, the frame's
+ * target, and core's push of the App's version.
+ */
+const previewLosing = async (readOnly: boolean) => {
+  const following = Promise.withResolvers<(push: AppVersionPush) => void>();
+  const link = linkAsAda(
+    async () => await Promise.resolve("open"),
+    async (_app, onVersion) => {
+      following.resolve(onVersion);
+      return await Promise.resolve({
+        release: async () => {
+          await Promise.resolve();
+        },
+      });
+    }
+  );
+  const { source } = previewPage(
+    readOnly ? { app: bundle.app, point: 2 } : { app: bundle.app },
+    atRoot,
+    () => {
+      // The frame's state isn't asked about here.
+    },
+    readOnly ? undefined : { latest: 1, built: undefined, listener: undefined }
+  );
+  const stopped: FailureReason[] = [];
+  const cleanups: (() => void)[] = [];
+  const { target } = source.connect(
+    link,
+    readOnly
+      ? { ...bundle, revision: 1 }
+      : { ...bundle, revision: 1, refresh: pagesAt(1) },
+    (reason) => {
+      stopped.push(reason);
+    },
+    cleanups,
+    untouched
+  );
+  const pushVersion = await following.promise;
+  return {
+    stopped,
+    target,
+    push: pushVersion,
+    close: () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    },
+  };
+};
+
+describe("a preview whose builder loses the App", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["the draft's", false],
+    ["a checkpoint's read-only", true],
+  ])(
+    "stops %s preview once the App's version subscription refuses them, and not for a new version",
+    async (_which, readOnly) => {
+      const preview = await previewLosing(readOnly);
+      preview.push({ type: "current", version: 2, recheck: true });
+      const before = [...preview.stopped];
+      preview.push({
+        type: "refused",
+        error: { code: "role.forbidden", message: "Refused." },
+      });
+      preview.close();
+      expect({ before, after: preview.stopped }).toStrictEqual({
+        before: [],
+        after: ["forbidden"],
+      });
+    }
+  );
+
+  it.each([
+    ["role.forbidden", ["forbidden"]],
+    ["request.forbidden", ["forbidden"]],
+    ["app.not_found", ["not-found"]],
+    // Renewed by the frame and asked again; an ended session is the tab's.
+    ["auth.unauthenticated", []],
+    ["auth.principal_changed", []],
+    ["page.rate_limited", []],
+  ])(
+    "on a call of its frame core refused with %s, before its page ran, stops as %o",
+    async (code, stopped) => {
+      const preview = await previewLosing(false);
+      preview.target.called?.(code);
+      preview.close();
+      expect(preview.stopped).toStrictEqual(stopped);
+    }
+  );
 });

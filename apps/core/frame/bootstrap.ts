@@ -10,6 +10,7 @@ import {
   pageNestedDocuments,
   pageNestedInterfaces,
   pagePeerInterfaces,
+  pageStyleAttribute,
   pictureMoment,
 } from "@grasp-os/shared/page-frame-names";
 
@@ -1965,6 +1966,7 @@ const runFrame = (bundle: FrameConfig): void => {
         // Only once let in: its packages' stylesheets, which it imports
         // from the App's directory, are served only to a frame let in.
         const style = apply(createElement, document, ["style"]);
+        apply(setAttribute, style, [pageStyleAttribute, ""]);
         apply(appendChild, style, [
           apply(createTextNode, document, [bundle.css]),
         ]);

@@ -19,6 +19,7 @@ import type { RpcStub } from "capnweb";
 import { refusal } from "./client-shared.ts";
 import type { ClientTransport, StreamLink } from "./client-transport.ts";
 import { channelFiles, fileChannel } from "./file-channel.ts";
+import { codeOf } from "./file-requests.ts";
 import type { CoreFetch } from "./file-requests.ts";
 import type { FileTransport } from "./file-transport.ts";
 import type { PageBridge } from "./page-bridge.ts";
@@ -538,7 +539,10 @@ const releaseQuietly = async (
 
 /** What a frame's transport tells its page of a preview's calls (`PageBridge.called`). */
 export interface FrameCalls {
-  /** A call was answered: the code it failed with, or null. */
+  /**
+   * A call was answered: the code it failed with, or null; or a call,
+   * live query or stream was refused: the refusal's code.
+   */
   readonly called?: (code: string | null) => void;
   /**
    * A card picture's frame alone: what answers its calls and live queries
@@ -603,6 +607,22 @@ export const frameTransport = (
     }
     return response;
   };
+  /**
+   * `ask`, a call, live query or stream: one core refuses (thrown, or its
+   * socket closed for a refusal) tells `called` its code, as an answered
+   * failure does. A lost answer carries none, and tells nothing.
+   */
+  const told = async <T>(ask: () => Promise<T>): Promise<T> => {
+    try {
+      return await ask();
+    } catch (error) {
+      const code = codeOf(error);
+      if (typeof code === "string") {
+        called?.(code);
+      }
+      throw error;
+    }
+  };
   // Once: what renews the frame's cookie, which the page asks once core
   // refused a save at its address, followed with that cookie.
   void quietly(async () => {
@@ -616,12 +636,14 @@ export const frameTransport = (
       let answer: unknown;
       const held = link.hold();
       try {
-        const live = await link.live();
-        try {
-          answer = await live.call(request);
-        } catch (error) {
-          throw link.failure(live, error);
-        }
+        answer = await told(async () => {
+          const live = await link.live();
+          try {
+            return await live.call(request);
+          } catch (error) {
+            throw link.failure(live, error);
+          }
+        });
       } catch (error) {
         throw await inWords(page, error);
       } finally {
@@ -667,13 +689,15 @@ export const frameTransport = (
         }
       );
       try {
-        const live = await link.live();
-        state.on = live;
-        try {
-          state.held = await live.watchQuery(request, callback);
-        } catch (error) {
-          throw link.failure(live, error);
-        }
+        await told(async () => {
+          const live = await link.live();
+          state.on = live;
+          try {
+            state.held = await live.watchQuery(request, callback);
+          } catch (error) {
+            throw link.failure(live, error);
+          }
+        });
       } catch (error) {
         throw await inWords(page, error);
       }
@@ -691,7 +715,9 @@ export const frameTransport = (
     },
     stream: async (what, request, onFrame): Promise<StreamLink> => {
       const stop = new AbortController();
-      const response = await post(what, request, stop.signal);
+      const response = await told(
+        async () => await post(what, request, stop.signal)
+      );
       if (response.body === null) {
         throw lostError();
       }

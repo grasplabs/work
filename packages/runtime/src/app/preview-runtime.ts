@@ -1,3 +1,4 @@
+import { pageStyleAttribute } from "@grasp-os/shared/page-frame-names";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
@@ -74,14 +75,18 @@ const addressOf = (first: string, { entry, visit }: PreviewLoad): string =>
 
 /**
  * The style element the frame's document put the pages' CSS in, which
- * an update's CSS replaces: the document's only one.
+ * an update's CSS replaces: the one its bootstrap marked
+ * (`pageStyleAttribute`), never one a library of the page put first.
  */
-const pageStyle = (): HTMLStyleElement => {
-  const found = document.head.querySelector("style");
+export const pageStyle = (): HTMLStyleElement => {
+  const found = document.head.querySelector<HTMLStyleElement>(
+    `style[${pageStyleAttribute}]`
+  );
   if (found !== null) {
     return found;
   }
   const made = document.createElement("style");
+  made.setAttribute(pageStyleAttribute, "");
   document.head.append(made);
   return made;
 };
@@ -180,7 +185,6 @@ export const runPage = async (
       route: (module) => pages.routeBy(router, module),
       renderFailures: () => failures,
       settle: nextTask,
-      css: () => pageStyle().textContent,
       setCss: (css) => {
         pageStyle().textContent = css;
       },

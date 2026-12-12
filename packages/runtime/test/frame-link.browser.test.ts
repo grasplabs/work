@@ -4,10 +4,12 @@ import {
   pageLiveProtocol,
   pageRenewPath,
 } from "@grasp-os/shared/page-limits";
+import type { PageFrameApi } from "@grasp-os/shared/pages";
 import type { RpcStub } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { frameLink, frameTransport } from "../src/app/frame-link.ts";
+import type { FrameCalls, FrameLink } from "../src/app/frame-link.ts";
 import type { PageBridge } from "../src/app/page-bridge.ts";
 
 // A frame's own link to its App (frame-link.ts), over a socket core
@@ -94,7 +96,8 @@ const mark = "artifact.1.mac";
  */
 const closingSockets = (
   codes: readonly number[],
-  key?: () => Promise<string>
+  key?: () => Promise<string>,
+  calls?: FrameCalls
 ) => {
   const asked: string[] = [];
   const offered: string[][] = [];
@@ -140,7 +143,7 @@ const closingSockets = (
   const link = frameLink(mark, page);
   return {
     link,
-    transport: frameTransport(link, page),
+    transport: frameTransport(link, page, calls),
     asked,
     offered,
     drop: () => {
@@ -217,6 +220,19 @@ const failure = async (promise: Promise<unknown>): Promise<string> => {
       : "lost";
   }
 };
+
+/** The page's words for a refusal: core's own, and nothing renews. */
+const wordingBridge: Pick<PageBridge, "words" | "renewal"> = {
+  words: async (_code, message) => await Promise.resolve(message),
+  renewal: () => {
+    // Nothing renews here.
+  },
+};
+
+const wordingPage = (): RpcStub<PageBridge> =>
+  // SAFETY: the transport asks the page for these two methods alone here.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  wordingBridge as RpcStub<PageBridge>;
 
 describe("a frame's own link to its App", () => {
   afterEach(() => {
@@ -542,4 +558,95 @@ describe("a frame's own link to its App", () => {
 
     expect(told).toStrictEqual([true, false, false, false]);
   });
+
+  it("tells the page of a call on a socket core closed for a refusal (4403), as of a call answered with a failure", async () => {
+    const told: (string | null)[] = [];
+    const { transport } = closingSockets(
+      [frameSocketCloseCodes.refused],
+      undefined,
+      {
+        called: (code) => {
+          told.push(code);
+        },
+      }
+    );
+
+    const refused = await failure(transport.call("{}"));
+
+    expect({ refused, told }).toStrictEqual({
+      refused: "request.forbidden",
+      told: ["request.forbidden"],
+    });
+  });
+
+  it.each(["call", "live query", "stream"] as const)(
+    "tells the page of a %s core refused with role.forbidden, as of a call answered with a failure, and of none lost",
+    async (what) => {
+      const told: (string | null)[] = [];
+      let lost = false;
+      /** Core's refusal of the builder removed from the App; a lost answer, with no code, once `lost`. */
+      const refuse = (): Error =>
+        lost
+          ? new Error("The call failed.")
+          : Object.assign(new Error("Refused."), { code: "role.forbidden" });
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          await Promise.resolve(
+            lost
+              ? new Response(null, { status: 502 })
+              : Response.json(
+                  { code: "role.forbidden", message: "Refused." },
+                  { status: 403 }
+                )
+          )
+      );
+      const socket: Pick<PageFrameApi, "call" | "watchQuery"> = {
+        call: async () => {
+          await Promise.resolve();
+          throw refuse();
+        },
+        watchQuery: async () => {
+          await Promise.resolve();
+          throw refuse();
+        },
+      };
+      const link: FrameLink = {
+        ...frameLink(mark, wordingPage),
+        live: async () =>
+          // SAFETY: the transport asks the socket for these two methods alone.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+          await Promise.resolve(socket as RpcStub<PageFrameApi>),
+      };
+      const transport = frameTransport(link, wordingPage, {
+        called: (code) => {
+          told.push(code);
+        },
+      });
+      const asks = {
+        call: async () => await transport.call("{}"),
+        "live query": async () =>
+          await transport.watch(
+            "{}",
+            () => null,
+            () => {
+              // Never followed.
+            }
+          ),
+        stream: async () =>
+          await transport.stream?.("stream", "{}", () => {
+            // Never answered.
+          }),
+      };
+
+      const refused = await failure(asks[what]());
+      lost = true;
+      await failure(asks[what]());
+
+      expect({ refused, told }).toStrictEqual({
+        refused: "role.forbidden",
+        told: ["role.forbidden"],
+      });
+    }
+  );
 });
