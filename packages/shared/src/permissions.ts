@@ -529,11 +529,10 @@ export type BlueprintWorkflow = z.infer<typeof blueprintWorkflowSchema>;
 /**
  * Requested: asked for, allows nothing yet. Active: granted, allows its
  * actions. Revoked: allows nothing, for good (ask again for a new one).
- * An App's active permission on a connection or to start a workflow goes
- * back to requested when someone who couldn't grant
- * it (Grasp staff included) makes another version of the App current
- * (`drafts.publish`), until an admin
- * grants it again.
+ * A permission is of the access, never of a version: an App's active
+ * permission on a connection or to start a workflow stays active
+ * whichever version of the App is current, and publishing another
+ * changes no permission's status.
  */
 export const permissionStatusSchema = z.enum([
   "requested",
@@ -682,13 +681,14 @@ export interface PermissionsApi {
  * on its own. The host sets it, from the session or the run; never the code
  * that makes the call.
  *
- * A workflow run acts for the person who started it, or for the workflow's
- * owner when a trigger or schedule started it, and stops when that person
- * leaves. The permission check only requires that the person is still a
- * member; it doesn't intersect the grant with the person's own access. That
- * part of "never more than the person" (R5) is enforced where the access
- * lives: connect limits personal connections to their owner, and the
- * Brain recalls only what the person may read.
+ * A workflow run acts for the person who started it, or for whoever
+ * created the trigger or schedule that started it, and stops when that
+ * person leaves. The permission check only requires that the person is
+ * still a member; it doesn't intersect the grant with the person's own
+ * access. That part of "never more than the person" (R5) is enforced where
+ * the access lives: connect limits personal connections to their owner,
+ * and a workflow's recall of the Brain reads only what everyone in the
+ * company may read.
  */
 export const authoritySchema = z
   .strictObject({

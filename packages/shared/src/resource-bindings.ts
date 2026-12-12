@@ -199,8 +199,8 @@ export interface DeclaredResource {
   /** A connection's declared actions; empty for the other kinds. */
   actions: string[];
   /**
-   * The Brain's declared operations, or another App's or the platform's
-   * functions, by path; empty for the other kinds.
+   * The Brain's declared operations, or the platform's functions, by
+   * path; empty for the other kinds.
    */
   operations: string[];
   /** AI's output token ceiling; null for the other kinds. */
@@ -246,7 +246,7 @@ export interface ResourceBindingsApi {
    * the alias must be declared, as an action resource of the target's
    * kind, by the reviewed version, which must still be current, and the
    * target must be one the App may use (its own active permission, a model
-   * the deployment allows, another App that serves what it declares).
+   * the deployment allows).
    *
    * What is approved is the declaration as the reviewed version seals it,
    * and it carries over to later versions that declare it identically,

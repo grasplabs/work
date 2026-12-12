@@ -36,8 +36,8 @@ import { recordRunMemories, recordRunVersions } from "./run-evidence.ts";
 // start, its authority decided again first, its receipts kept. The
 // binding names the workflow's own `{ type: "platform" }` permission to
 // read the Brain, which `recallFor` checks again as it recalls, for the
-// person the run acts for (who started it, or the workflow's owner for a
-// trigger's or a schedule's run), still a member, and of only what
+// person the run acts for (who started it, or whoever created the trigger
+// or schedule that started it), still a member, and of only what
 // everyone in the company may read: the same request, checks and pack as
 // an App's action (threat model on GRA-1731). What it hands the run is pinned with the run
 // (run-evidence.ts). Its entities (`entities.get`, `entities.find`) are an

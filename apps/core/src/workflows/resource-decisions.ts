@@ -49,11 +49,13 @@ import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
 //   the event that wakes it, nor from the isolate: the call step's answer
 //   is the host's (`takeDecision`).
 // - A revoked binding. Opening decides the call's authority again
-//   (`requireCallAuthority`): the approval active for the run's exact
-//   version, the person's role, the workflow live, the start's grant.
+//   (`requireCallAuthority`): the approval its start froze still active
+//   (of the binding's declaration, whichever version declares it), the
+//   person's role, the workflow live, the start's grant.
 //   Taking the outcome decides it again, with whoever answered still one
 //   the binding's deciders cover now: anything revoked since refuses the
-//   call (`workflow.call_denied`), and the run fails. An answer is never
+//   call (`workflow.call_denied`), which fails its step; a catch may take
+//   it, and every later call is decided again. An answer is never
 //   taken as an approval once its authority is gone.
 // - Recipients outside the binding. The host builds them from what the
 //   build sealed; exactly one, a person, team or role, that the binding's

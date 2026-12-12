@@ -532,8 +532,9 @@ export type WorkflowBindingTarget = z.infer<typeof workflowBindingTargetSchema>;
 /**
  * An admin's approval of a workflow's binding: the alias, its target, and
  * the version of the workflow they reviewed, whose declaration of the
- * alias (kind, contract key, fingerprint) is what they approve, for that
- * version alone.
+ * alias (kind, contract key, fingerprint) is what they approve. The
+ * approval is of that declaration, never of the version: it serves every
+ * version that declares the alias exactly so.
  */
 export const workflowBindingApprovalSchema = z.strictObject({
   alias: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
