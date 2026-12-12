@@ -70,7 +70,6 @@ const fakeFrame = () => {
     settle: async () => {
       await Promise.resolve();
     },
-    css: () => seen.css,
     setCss: (css) => {
       seen.css = css;
     },
@@ -133,6 +132,44 @@ describe("a preview's frame taking its draft's updates", () => {
       page: "one",
       css: ".one{}",
       reported: ["Unexpected token"],
+    });
+  });
+
+  it("keeps the old CSS while an update's modules load, and applies the new once they did", async () => {
+    const { frame, seen } = fakeFrame();
+    const loading = Promise.withResolvers<null>();
+    const whileLoading: string[] = [];
+    const receive = previewReceiver({
+      ...frame,
+      evaluate: async (asked) => {
+        whileLoading.push(seen.css);
+        await loading.promise;
+        whileLoading.push(seen.css);
+        return await frame.evaluate(asked);
+      },
+    });
+    const applying = receive(load("one"));
+    loading.resolve(null);
+    const answer = await applying;
+    expect({ answer, whileLoading, css: seen.css }).toStrictEqual({
+      answer: "applied",
+      whileLoading: [".opened{}", ".opened{}"],
+      css: ".one{}",
+    });
+  });
+
+  it("keeps the old CSS for an update whose module has no route tree, and says why", async () => {
+    const { frame, seen } = fakeFrame();
+    await previewReceiver(frame)(load("one"));
+    const answer = await previewReceiver({
+      ...frame,
+      // The module exports no `routeTree` to route by.
+      route: () => false,
+    })(load("two"));
+    expect({ answer, css: seen.css, reported: seen.reported }).toStrictEqual({
+      answer: "failed",
+      css: ".one{}",
+      reported: ["The route tree's module has no routeTree."],
     });
   });
 

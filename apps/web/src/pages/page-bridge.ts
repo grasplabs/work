@@ -103,7 +103,8 @@ export interface FrameTarget {
   leaveGuard: (guarded: boolean) => void;
   /**
    * The App's preview's alone: a call of the frame was answered, failing
-   * with `code` or not (null), which may have written its test data.
+   * with `code` or not (null), which may have written its test data; or a
+   * call, live query or stream of the frame was refused with `code`.
    */
   called?: (code: string | null) => void;
   /**
@@ -393,7 +394,7 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     });
   }
 
-  /** A preview's call answered, within the frame's requests; anything else, ignored. */
+  /** A preview's call answered or refused, within the frame's requests; anything else, ignored. */
   called(code: unknown): void {
     const { taken, bucket } = takeToken(
       this.#requests,

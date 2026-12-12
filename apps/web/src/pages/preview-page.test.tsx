@@ -132,7 +132,6 @@ describe("a preview's pages as their updates come", () => {
       settle: async () => {
         await router.load();
       },
-      css: () => "",
       setCss: () => {},
       report: () => {},
     });

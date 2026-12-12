@@ -486,8 +486,8 @@ export class PreviewResults<Said> {
           // A build that what decides it changed under (`drop`) kept
           // nothing, and a pass that found the draft built found what that
           // change dropped: the next build, which that change asked for,
-          // answers their asks too. A pass that built is judged by the
-          // generation it began at, after the draft's read.
+          // answers their asks too. A pass is judged by the generation it
+          // began at, before it read anything of the build (`begin`).
           if ((this.#begun ?? noted) === this.#generation) {
             for (const answer of asked.splice(0)) {
               answer(said);

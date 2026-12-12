@@ -54,8 +54,6 @@ export interface PreviewFrame {
   renderFailures: () => number;
   /** Waits for what the swap rendered to settle (effects, a boundary). */
   settle: () => Promise<void>;
-  /** The frame's CSS now. */
-  css: () => string;
   /** Puts `css` in place of the frame's CSS. */
   setCss: (css: string) => void;
   /** Tells the page what went wrong. */
@@ -129,14 +127,11 @@ export const previewReceiver =
       return "refused";
     }
     const failuresBefore = frame.renderFailures();
-    const css = frame.css();
-    frame.setCss(load.css);
     let evaluated: unknown;
     try {
       evaluated = await frame.evaluate(load);
     } catch (error) {
       frame.discard();
-      frame.setCss(css);
       if (error instanceof ModuleNotLoadedError) {
         return "reset";
       }
@@ -148,6 +143,9 @@ export const previewReceiver =
       frame.report(new TypeError("The route tree's module has no routeTree."));
       return "failed";
     }
+    // Only now: the old page keeps its CSS while the update's modules
+    // load, and an update that doesn't evaluate or route never takes it.
+    frame.setCss(load.css);
     if (!frame.refresh()) {
       return "reset";
     }

@@ -5,7 +5,7 @@ import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftTold } from "@grasp-os/shared/drafts";
-import { authErrors } from "@grasp-os/shared/errors";
+import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
 import { outOfForce } from "@grasp-os/shared/in-force";
 import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
@@ -188,6 +188,9 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "dependency.revoked": "blocked",
   "page.no_address": "no-address",
   "auth.principal_changed": "principal-changed",
+  // Refused at the App's own address: someone who may not use the App
+  // (core's app-hosts.ts, a socket closed 4403).
+  "request.forbidden": "forbidden",
   // A sealed version's page, refused as it is opened (`sealedPages`).
   "version.artifact_corrupt": "corrupt",
   "version.manifest_corrupt": "corrupt",
@@ -205,14 +208,15 @@ export const failureOf = (error: unknown): FailureReason => {
     versionErrors.codeOf(error) ??
     dependencyErrors.codeOf(error) ??
     authErrors.codeOf(error) ??
-    permissionErrors.codeOf(error);
+    permissionErrors.codeOf(error) ??
+    requestErrors.codeOf(error);
   return (code === undefined ? undefined : failures[code]) ?? "unknown";
 };
 
 /**
- * The refusals of the App's version subscription that end a running
- * page: the person lost the App (their role, its share, the App itself,
- * their being active), or is no longer who opened it, or signed out.
+ * The refusals that end a running page: the person lost the App (their
+ * role, its share, the App itself, their being active, or core refused
+ * them at its address), or is no longer who opened it, or signed out.
  * Anything else, a token not to hand now among it, may pass.
  */
 const endingCodes: ReadonlySet<string> = new Set([
@@ -220,9 +224,18 @@ const endingCodes: ReadonlySet<string> = new Set([
   "app.not_found",
   "app.unreadable",
   "permission.person_inactive",
+  "request.forbidden",
   "auth.principal_changed",
   "auth.unauthenticated",
 ]);
+
+/**
+ * Why a refusal with `code` ends a frame (`endingCodes`), if it does: none
+ * for a session that ended, which the tab's link stops every frame for
+ * (`tabLink`).
+ */
+const endingReason = (code: string | undefined): FailureReason | undefined =>
+  code !== undefined && endingCodes.has(code) ? failures[code] : undefined;
 
 /** The code a refusal carries, whichever family it is of. */
 const refusalCode = (error: unknown): string | undefined => {
@@ -486,8 +499,8 @@ const refusedInPreview = async (): Promise<never> => {
 export interface PreviewFollow {
   problem: () => void;
   /**
-   * A call of the frame (a mutation's, an action's) was answered: it may
-   * have written the preview's test data.
+   * A call of the frame (a mutation's, an action's) was answered, which
+   * may have written the preview's test data, or refused.
    */
   called: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
@@ -499,13 +512,19 @@ export interface PreviewFollow {
  * A preview of the App's draft: it opens no link and answers no run's
  * decision. Its calls, streams, live queries, files and reports go to the
  * draft's own address, from the frame; the frame tells the page only that
- * a call was answered (`called`), and asks which build a problem it
- * reports is of (`reported`): what it runs now (`moved`).
+ * a call was answered or refused (`called`), and asks which build a
+ * problem it reports is of (`reported`): what it runs now (`moved`). A
+ * call core refused because the person lost the App stops the frame
+ * (`refused`): the frame can only stop itself this way. Its address moves
+ * a new entry of the page's history only for the person's own act in the
+ * frame (`acted`), as a running App's page does (`appTarget`).
  */
 export const previewTarget = (
   link: FrameLink,
   bundle: PreviewBundle,
   location: FrameLocation,
+  refused: (reason: FailureReason) => void,
+  acted: () => boolean,
   follow?: PreviewFollow
 ): FrameTarget & { moved: (at: PreviewAt) => void } => {
   // What its reports name: what its refresh shows, or the revision of a
@@ -517,6 +536,17 @@ export const previewTarget = (
       shows = next;
     },
     called: (code) => {
+      // Not a session's refusal (`auth.*`): the frame renews its own and
+      // asks again, and a session that ends or changes is the tab's
+      // (`tabLink`).
+      const ending =
+        code === null || code.startsWith("auth.")
+          ? undefined
+          : endingReason(code);
+      if (ending !== undefined) {
+        refused(ending);
+        return;
+      }
       if (code !== null && isDraftFault(code)) {
         follow?.problem();
       }
@@ -539,11 +569,9 @@ export const previewTarget = (
     save: refusedInPreview,
     renew: async () => await renewalAt(link, bundle.frame.address),
     keepAlive: link.keepAlive,
-    // Where the preview is, kept by the page beside the chat, never in its
-    // address: the preview isn't the App's own page.
     location: location.current,
-    navigated: (href) => {
-      location.moved(href, false);
+    navigated: (href, push) => {
+      location.moved(href, push && acted());
     },
     follow: location.follow,
     leaveGuard: () => {
@@ -582,13 +610,15 @@ interface FrameSource<Bundle extends FrameCode> {
   core: CoreConnection;
   /**
    * What the frame's bridge reaches on the tab's `link`: `refused` stops
-   * the frame (core no longer hands its build the data), `cleanups` stop
-   * what it starts, and `frame` is the person's acts and clicks in it.
+   * the frame for `reason` (the person lost the App, or core no longer
+   * hands its build the data), from the moment its bridge is connected,
+   * `cleanups` stop what it starts, and `frame` is the person's acts and
+   * clicks in it.
    */
   connect: (
     link: FrameLink,
     bundle: Bundle,
-    refused: (reason: Refused) => void,
+    refused: (reason: FailureReason) => void,
     cleanups: (() => void)[],
     frame: FrameLinks
   ) => Connected;
@@ -689,8 +719,11 @@ const runFrame = <Bundle extends FrameCode>(
     joined.leave();
   });
 
-  /** Stops this frame alone: core no longer hands its build the data. */
-  const refused = (reason: Refused): void => {
+  /**
+   * Stops this frame alone: the person lost the App, or core no longer
+   * hands its build the data.
+   */
+  const refused = (reason: FailureReason): void => {
     fail({ status: "failed", reason });
   };
 
@@ -940,7 +973,7 @@ export const appPage = (
             const code = refusalCode(error);
             if (code === "auth.unauthenticated") {
               setState({ status: "signed-out" });
-            } else if (code !== undefined && endingCodes.has(code)) {
+            } else if (endingReason(code) !== undefined) {
               setState(failedWith(error));
             }
             return;
@@ -1036,10 +1069,27 @@ export const previewPage = (
       open: async (session) =>
         await session.apps.preview.open(app, point, version),
       openMs: pageLimits.previewOpenMs,
-      // A preview reads no real data.
-      connect: (link, bundle, _refused, cleanups) => {
+      // A preview reads no real data, but shows the draft's code and test
+      // data to its builder alone: once they lose the App (removed from
+      // it, or it unshared from them), the tab's one subscription of the
+      // App's version says so, and the frame stops, emptied, as a running
+      // page does. Read-only too, of a checkpoint or a version.
+      connect: (link, bundle, refused, cleanups, { acted }) => {
+        cleanups.push(
+          link.followVersion(app, (push) => {
+            const ending =
+              push.type === "refused"
+                ? endingReason(push.error.code)
+                : undefined;
+            if (ending !== undefined) {
+              refused(ending);
+            }
+          })
+        );
         if (bundle.refresh === undefined || tellings === undefined) {
-          return { target: previewTarget(link, bundle, location) };
+          return {
+            target: previewTarget(link, bundle, location, refused, acted),
+          };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
@@ -1068,7 +1118,7 @@ export const previewPage = (
           }
         );
         ({ health } = updates);
-        const target = previewTarget(link, bundle, location, {
+        const target = previewTarget(link, bundle, location, refused, acted, {
           problem: () => {
             updates.problem();
           },

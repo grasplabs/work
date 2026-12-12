@@ -71,7 +71,8 @@ export interface PageBridge {
   words: (code: string, message: string, output?: string) => Promise<string>;
   /**
    * A chat's preview's frame alone: a call was answered, failing with
-   * `code` or not (null), which may have written the preview's test data.
+   * `code` or not (null), which may have written the preview's test data;
+   * or a call, live query or stream was refused with `code`.
    */
   called: (code: string | null) => void;
   /**

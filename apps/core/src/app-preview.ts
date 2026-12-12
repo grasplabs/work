@@ -1594,6 +1594,11 @@ export class AppPreview extends CoreObject {
     if (this.#results.discarded || draftErased(this.ctx.storage)) {
       return undefined;
     }
+    // What decides the build as it starts, before it reads anything of
+    // it (the App's approved packages, the base, the verdict, the build
+    // kept): a change of them while it runs makes it a build of what is
+    // no longer so, which keeps nothing (`drop`).
+    const generation = this.#results.begin();
     // From its start the pass stands for the draft's revision now: a check
     // of it waits for this pass (`#buildOf`), its first read included.
     let reading = this.#startReading(this.#stored().revision);
@@ -1608,7 +1613,12 @@ export class AppPreview extends CoreObject {
         reading.settle();
         reading = this.#startReading(draft.revision);
       }
-      return await this.#readThenBuild(draft, approval, reading.settle);
+      return await this.#readThenBuild(
+        draft,
+        approval,
+        generation,
+        reading.settle
+      );
     } finally {
       reading.settle();
     }
@@ -1633,10 +1643,15 @@ export class AppPreview extends CoreObject {
     };
   }
 
-  /** `#prepareNow` past its read of `draft`: `settle` once it begins the gate or finds none to run. */
+  /**
+   * `#prepareNow` past its read of `draft`, begun at `generation`
+   * (`PreviewResults.begin`): `settle` once it begins the gate or finds
+   * none to run.
+   */
   async #readThenBuild(
     draft: DraftState,
     approval: Awaited<ReturnType<typeof currentApproval>>,
+    generation: number,
     settle: () => void
   ): Promise<Prepared | undefined> {
     const { revision } = draft;
@@ -1660,10 +1675,6 @@ export class AppPreview extends CoreObject {
     ) {
       return undefined;
     }
-    // What decides the build as it starts, before it reads the App's
-    // approved packages: a change of them while it runs makes it a build
-    // of what is no longer so.
-    const generation = this.#results.begin();
     // A refused draft, as a restart found it: "fixing" on its last good
     // build again, or, with none, on the App's version (`#keepVersion`), or
     // why it doesn't build; the draft built nothing again. A draft that
@@ -2130,8 +2141,10 @@ export class AppPreview extends CoreObject {
   async opened(): Promise<PreviewOpened> {
     this.#reports.markOpen();
     await this.#restoreRefusal();
-    const { revision } = this.#stored();
     for (let waited = false; ; waited = true) {
+      // Read again after the build it waited for, which built the draft
+      // as it was then: a write landed meanwhile is the one it answers.
+      const { revision } = this.#stored();
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
       const kept = await this.#kept();
       const failed = this.#results.failure(revision);

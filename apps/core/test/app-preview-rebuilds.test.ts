@@ -3,7 +3,7 @@ import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -82,7 +82,8 @@ import { signedInApi } from "./sign-in.ts";
 
 // The preview of an App's draft as it changes (app-preview.test.ts), for
 // what builds the draft again: the App's approved packages changing under
-// it, and a build a limit stopped or a restart lost.
+// it, a build a limit stopped or a restart lost, and a write that lands as
+// a pass stands before it reads the draft.
 
 mockIdpWith(idp);
 
@@ -1410,6 +1411,80 @@ export const Route = createFileRoute("/")({
     await previewOf(app).prepare();
 
     expect(answered).toMatchObject({ revision: built, outcome: "passed" });
+  });
+
+  it("keeps nothing of a pass that read the App's approved packages before an approval landed, and answers its asks with the build after it, which bundles the approval", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const chart = await chartPackage();
+    // A page importing a package not approved yet: refused, its verdict
+    // kept under the App's approved packages as they were.
+    const written = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    // A restart forgets that it failed: its next pass reads the refusal
+    // kept, and would say the draft's own code doesn't build again.
+    await evictDurableObject(previewOf(app));
+    const held = holdPass();
+    const dropped = vi.spyOn(GateStore.prototype, "dropVerdicts");
+    onTestFinished(() => {
+      dropped.mockRestore();
+    });
+    // The pass read the App's approved packages and that refusal, and
+    // stands where it looks at the build kept.
+    const passing = previewOf(app).prepare();
+    await vi.waitFor(() => {
+      expect(held.reached()).toBeTruthy();
+    });
+    // The package approved meanwhile: what the pass read no longer holds.
+    const request = await approvedQuietly(builder, app, [chart]);
+    const approving = answer(
+      previewOf(app).packagesApproved(request.graphHash)
+    );
+    await vi.waitFor(() => {
+      expect(dropped).toHaveBeenCalledWith();
+    });
+    held.release();
+    const said = await passing;
+    await approving;
+    const opened = await apps.preview.open(app);
+
+    // Never the refusal of the approval the pass read before.
+    expect({
+      said: [said?.answer.revision, said?.answer.outcome],
+      bundled: graphsOf(await loadFrame(opened)),
+      fallback: opened.fallback,
+    }).toStrictEqual({
+      said: [written, "passed"],
+      bundled: [request.graphHash],
+      fallback: undefined,
+    });
+  });
+
+  it("refuses a cold open of an App with no version with why the write that landed as it waited doesn't build, never an internal error", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Unbuilt" });
+    const app = appIdSchema.parse(id);
+    const held = holdPass({ at: "start" });
+    // Nothing kept: the open waits for the pass it starts, held before it
+    // reads the draft.
+    const opening = answer(builder.api.apps.preview.open(app));
+    await vi.waitFor(() => {
+      expect(held.reached()).toBeTruthy();
+    });
+    // A write lands meanwhile, whose page doesn't build: the pass builds it.
+    await writeDraftWhileHeld(
+      builder,
+      app,
+      withFiles(notesFiles("unbuilt"), {
+        "src/routes/index.tsx": "export default function Desk( {",
+      }),
+      null
+    );
+    held.release();
+
+    await expect(opening).resolves.toBe("page.build_failed");
   });
 
   it("tells the page a build keeps stopping at a limit only once it was built again a few times, each after a longer pause", async () => {

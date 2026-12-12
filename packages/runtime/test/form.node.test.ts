@@ -335,9 +335,7 @@ describe("a form whose submission's outcome is unknown", () => {
         return "unknown";
       }
       // The host refuses it before it runs: nothing ran.
-      return sent.length === 2
-        ? { refused: "request.forbidden" }
-        : { value: 3 };
+      return sent.length === 2 ? { refused: "page.invalid" } : { value: 3 };
     });
     const { binding } = formOf(client, api.notes.tally, { defaultValues: {} });
     await settle(binding.submit());

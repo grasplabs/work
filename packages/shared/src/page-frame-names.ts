@@ -58,6 +58,14 @@ export const pageNestedInterfaces: readonly string[] = [
 ];
 
 /**
+ * The attribute that marks the `<style>` the frame's bootstrap puts the
+ * page's CSS in (core's frame/bootstrap.ts): the one a preview's update
+ * replaces (the runtime's preview-runtime.ts), never a `<style>` a
+ * library of the page put in `<head>`.
+ */
+export const pageStyleAttribute = "data-grasp-page";
+
+/**
  * What the frame posts to the page once it listens for its page:
  * `{ type, load, supported }`, with the `load` its address carried, so the
  * page can tell this load of the frame from an earlier one, and whether

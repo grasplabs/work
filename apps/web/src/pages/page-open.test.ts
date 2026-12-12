@@ -2,7 +2,7 @@ import type { PageBridge } from "@grasp-os/runtime/page";
 // @vitest-environment happy-dom
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
-import type { PageBundle } from "@grasp-os/shared/pages";
+import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
@@ -55,9 +55,13 @@ const onOpened = (): void => {
 
 const stops: (() => void)[] = [];
 
-/** Ada's tab on a stand-in core, with what core was asked, in order. */
+/**
+ * Ada's tab on a stand-in core, with what core was asked, in order, and
+ * core's push of the App's version once a frame follows it.
+ */
 const tabOn = () => {
   const asked: string[] = [];
+  const following = Promise.withResolvers<(push: AppVersionPush) => void>();
   const session = {
     whoami: async () => await Promise.resolve({ userId: "ada" }),
     apps: {
@@ -82,12 +86,17 @@ const tabOn = () => {
         asked.push("pages.open");
         return await Promise.resolve(bundle);
       },
-      watchVersion: async () =>
-        await Promise.resolve({
+      watchVersion: async (
+        _app: string,
+        onVersion: (push: AppVersionPush) => void
+      ) => {
+        following.resolve(onVersion);
+        return await Promise.resolve({
           release: async () => {
             await Promise.resolve();
           },
-        }),
+        });
+      },
     },
   };
   const core = new CoreConnection({
@@ -103,7 +112,7 @@ const tabOn = () => {
     },
     clock: { now: () => Date.now(), visible: () => true },
   });
-  return { core, asked };
+  return { core, asked, pushVersion: following.promise };
 };
 
 /**
@@ -117,7 +126,9 @@ const opening = (core: CoreConnection, preview = false) => {
   document.body.append(frame);
   const handed =
     vi.fn<(message: unknown, origin?: string, ports?: MessagePort[]) => void>();
-  const frameWindow = { postMessage: handed };
+  // Where the page sends the frame's document once it stops it.
+  const unloaded = vi.fn<(href: string) => void>();
+  const frameWindow = { postMessage: handed, location: { replace: unloaded } };
   Object.defineProperty(frame, "contentWindow", { value: frameWindow });
   const states: PageState[] = [];
   const onState = (state: PageState): void => {
@@ -156,10 +167,8 @@ const opening = (core: CoreConnection, preview = false) => {
       })
     );
   };
-  const boot = async (): Promise<{
-    bridge: RpcStub<PageBridge>;
-    ports: number;
-  }> => {
+  /** The frame's document says it listens: the page hands it its bridge, before its page ran. */
+  const ready = async () => {
     const load =
       new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
     tell({ type: pageFrameReady, load, supported: true });
@@ -167,20 +176,29 @@ const opening = (core: CoreConnection, preview = false) => {
       expect(handed.mock.calls.length).toBeGreaterThan(0);
     });
     const [start, , ports] = handed.mock.calls[0] ?? [];
-    const { artifact, generation } = z
-      .object({ artifact: z.string(), generation: z.string() })
-      .parse(start);
-    tell({ type: pageFrameMounted, load, artifact, generation });
     const [bridge] = ports ?? [];
     if (bridge === undefined) {
       throw new Error("The page handed the frame its bridge");
     }
     return {
+      load,
+      start,
       bridge: new RpcSession<PageBridge>(portTransport(bridge)).getRemoteMain(),
       ports: ports?.length ?? 0,
     };
   };
-  return { frame, states, boot };
+  const boot = async (): Promise<{
+    bridge: RpcStub<PageBridge>;
+    ports: number;
+  }> => {
+    const { load, start, bridge, ports } = await ready();
+    const { artifact, generation } = z
+      .object({ artifact: z.string(), generation: z.string() })
+      .parse(start);
+    tell({ type: pageFrameMounted, load, artifact, generation });
+    return { bridge, ports };
+  };
+  return { frame, states, unloaded, ready, boot };
 };
 
 describe("an App's page opening", () => {
@@ -214,6 +232,49 @@ describe("an App's page opening", () => {
     }).toStrictEqual({
       app: { asked: ["pages.open"], ports: 1, at: "/" },
       preview: { asked: ["apps.preview.open"], ports: 1, at: "/" },
+    });
+  });
+
+  it("empties a preview's frame once its builder loses the App, before its page ran: the App's version refused them", async () => {
+    const tab = tabOn();
+    const draft = opening(tab.core, true);
+    await vi.waitFor(() => {
+      expect(draft.frame.getAttribute("src")).not.toBeNull();
+    });
+    await draft.ready();
+    const pushVersion = await tab.pushVersion;
+    pushVersion({
+      type: "refused",
+      error: { code: "role.forbidden", message: "Refused." },
+    });
+    expect({
+      states: draft.states,
+      src: draft.frame.getAttribute("src"),
+      unloaded: draft.unloaded.mock.calls,
+    }).toStrictEqual({
+      states: [{ status: "failed", reason: "forbidden" }],
+      src: null,
+      unloaded: [["about:blank"]],
+    });
+  });
+
+  it("empties a preview's frame once core refused its call at the draft's address, before its page ran", async () => {
+    const tab = tabOn();
+    const draft = opening(tab.core, true);
+    await vi.waitFor(() => {
+      expect(draft.frame.getAttribute("src")).not.toBeNull();
+    });
+    const { bridge } = await draft.ready();
+    // Never answered: the page stops the frame, and its bridge with it.
+    await Promise.allSettled([bridge.called("request.forbidden")]);
+    expect({
+      states: draft.states,
+      src: draft.frame.getAttribute("src"),
+      unloaded: draft.unloaded.mock.calls,
+    }).toStrictEqual({
+      states: [{ status: "failed", reason: "forbidden" }],
+      src: null,
+      unloaded: [["about:blank"]],
     });
   });
 });
