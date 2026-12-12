@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { draftOf } from "../src/app-drafted.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
-import { appKind, findApp } from "../src/apps.ts";
+import { activateVersion, appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
@@ -71,14 +71,25 @@ const currentOf = async (app: AppId): Promise<number | null> => {
   return currentVersion;
 };
 
-/** The publishing status of `version` of `app`. */
-const statusOf = async (app: AppId, version: number): Promise<unknown> => {
+/**
+ * Whether `version` of `app` names the release its publish tested
+ * (`published_manifest_hash`), which is what published means.
+ */
+const publishedOf = async (app: AppId, version: number): Promise<unknown> => {
   const row = await env.DB.prepare(
-    "SELECT status FROM app_versions WHERE app_id = ? AND version = ?"
+    "SELECT published_manifest_hash AS hash FROM app_versions WHERE app_id = ? AND version = ?"
   )
     .bind(app, version)
-    .first<{ status: string | null }>();
-  return row?.status;
+    .first<{ hash: string | null }>();
+  return row === null ? undefined : row.hash !== null;
+};
+
+/** The audit entries of `app` that say a publish of it failed: none. */
+const failuresAudited = async (app: AppId): Promise<unknown[]> => {
+  const events = await allEvents();
+  return events.filter(
+    ({ action, target }) => target?.id === app && action.includes("fail")
+  );
 };
 
 /** What the audit log says of publishing `app`: each entry's action and version. */
@@ -91,7 +102,6 @@ const publishingOf = async (app: AppId): Promise<unknown[][]> => {
         [
           "app.release.sealed",
           "app.version.built",
-          "app.version.publish_failed",
           "version.published",
         ].includes(action)
     )
@@ -158,12 +168,12 @@ describe("publishing a version", { timeout: 120_000 }, () => {
     );
     expect({
       current: made.version,
-      status: await statusOf(app, 1),
+      published: await publishedOf(app, 1),
       audited: await publishingOf(app),
       manifestHash: published?.detail?.manifestHash,
     }).toStrictEqual({
       current: 1,
-      status: "published",
+      published: true,
       audited: [
         ["app.release.sealed", 1],
         ["app.version.built", 1],
@@ -186,21 +196,22 @@ describe("publishing a version", { timeout: 120_000 }, () => {
         async () => await makeLive(env, owner, app, failing)
       ),
       current: await currentOf(app),
-      status: await statusOf(app, failing),
+      published: await publishedOf(app, failing),
       byHand: await refusedByHand(app, failing),
       audited: await publishingOf(app),
+      failures: await failuresAudited(app),
     }).toStrictEqual({
       refused: "version.tests_failed",
       current: 1,
-      status: "failed",
+      published: false,
       byHand: true,
       audited: [
         ["app.release.sealed", 1],
         ["app.version.built", 1],
         ["version.published", 1],
         ["app.release.sealed", 2],
-        ["app.version.publish_failed", 2, "version.tests_failed"],
       ],
+      failures: [],
     });
   });
 
@@ -223,11 +234,11 @@ export const hello = query({
         async () => await makeLive(env, owner, app, broken)
       ),
       current: await currentOf(app),
-      status: await statusOf(app, broken),
+      published: await publishedOf(app, broken),
     }).toStrictEqual({
       refused: "version.build_failed",
       current: 1,
-      status: "failed",
+      published: false,
     });
   });
 
@@ -240,18 +251,18 @@ export const hello = query({
     // read version 1 as current, just before version 2 is marked.
     const racing = racingDb(async () => {
       await makeLive(env, owner, app, 3);
-    }, /^update "app_versions" set "status"/iu);
+    }, /^update "app_versions" set "published_manifest_hash"/iu);
     expect({
       refused: await failure(
         async () => await makeLive({ ...env, DB: racing }, owner, app, 2)
       ),
       current: await currentOf(app),
       // Published all the same: a later publish only makes it current.
-      status: await statusOf(app, 2),
+      published: await publishedOf(app, 2),
     }).toStrictEqual({
       refused: "draft.conflict",
       current: 3,
-      status: "published",
+      published: true,
     });
   });
 
@@ -348,17 +359,24 @@ export const hello = query({
     )
       .bind(app)
       .run();
-    const status = await statusOf(app, 2);
+    const hashed = await publishedOf(app, 2);
     const byHand = await refusedByHand(app, 2);
+    // Made current with no publish before it: refused before its batch,
+    // which the trigger would refuse too.
+    const activated = await failure(
+      async () => await activateVersion(env, owner, app, 2, 1, null)
+    );
     const made = await makeLive(env, owner, app, 2);
     expect({
-      status,
+      hashed,
       byHand,
+      activated,
       current: made.version,
       published: await audited(app, "app.version.built"),
     }).toStrictEqual({
-      status: "published",
+      hashed: true,
       byHand: true,
+      activated: "version.unpublished",
       current: 2,
       // Sealed anew and tested again before it ran.
       published: [
@@ -513,13 +531,13 @@ export const hello = query({
     expect({
       refused,
       current: await currentOf(app),
-      status: await statusOf(app, next),
-      failed: await audited(app, "app.version.publish_failed"),
+      published: await publishedOf(app, next),
+      failed: await failuresAudited(app),
     }).toStrictEqual({
       refused: "Error: R2 is unavailable",
       current: 1,
-      status: "failed",
-      failed: [["app.version.publish_failed", 2, "internal.unexpected"]],
+      published: false,
+      failed: [],
     });
   });
 
@@ -540,12 +558,12 @@ export const hello = query({
         async () => await publish(env, appKind, other, app, revision)
       ),
       current: await currentOf(app),
-      status: await statusOf(app, 1),
+      published: await publishedOf(app, 1),
       sealed: await failure(async () => await loadRelease(env, app, 1)),
     }).toStrictEqual({
       refused: "app.not_found",
       current: null,
-      status: null,
+      published: false,
       sealed: "version.not_sealed",
     });
   });

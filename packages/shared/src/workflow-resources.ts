@@ -28,8 +28,7 @@ import type { RunAiProviderWait } from "./workflows.ts";
 // versions, never part of an App. An App, an agent, a trigger or the
 // system may later start one; none of them owns it, and grouping it with
 // an App in the product gives nothing. Each version is one validated
-// workflow.json (grasp-workflow/2), published once and never
-// changed.
+// definition (grasp-workflow/2), published once and never changed.
 
 /**
  * The namespace of every workflow in a deployment's registry. The host
@@ -133,8 +132,6 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.event_timeout":
     "This run stopped because what it was waiting for didn't arrive in time.",
   "workflow.run_paused": "This run is paused. Resume it to continue.",
-  "workflow.format_unsupported":
-    "This workflow has to be published again after a Grasp update. Someone who builds it can do that.",
   "workflow.run_format_unsupported":
     "This run was stopped by a Grasp update. Start the workflow again.",
   "workflow.start_unconfirmed":
@@ -851,6 +848,11 @@ export interface WorkflowResource {
   owner: string;
   /** The live version; null before the first is published. */
   currentVersion: number | null;
+  /**
+   * The live version's label, `YY.MM.N` (its version's `label`), as an
+   * App's (`App.liveLabel`); null before the first is published.
+   */
+  liveLabel: string | null;
   /** The caller's role in it. */
   role: MemberRole;
   /**
@@ -963,12 +965,12 @@ export interface WorkflowResourceVersion {
   build: WorkflowVersionBuild | null;
   /**
    * Why the version is refused, when it is: an earlier platform release
-   * published it, in a format this one doesn't read
-   * (`workflow.format_unsupported`), and it is to be published again. It
+   * published it, in a format this one doesn't read (`version.outdated`),
+   * and it is to be published again. It
    * never runs, starts, is reviewed or exported, so nothing of its build
    * is shown.
    */
-  refused?: { code: "workflow.format_unsupported"; message: string };
+  refused?: { code: "version.outdated"; message: string };
   author: string;
   createdAt: string;
 }
@@ -1024,7 +1026,7 @@ export const workflowStepEditSchema = z.strictObject({
 });
 
 /**
- * An edit of a workflow's draft (`workflow.json`): its whole new text, and
+ * An edit of a workflow's draft (its definition): its whole new text, and
  * the draft's revision it read (0 before the first edit), which must
  * still be the draft's (`draft.conflict` otherwise).
  */
@@ -1181,7 +1183,7 @@ export interface WorkflowItemTest {
 }
 
 /**
- * A workflow's draft as its editor shows it (`workflow.json` of its
+ * A workflow's draft as its editor shows it (the definition of its
  * draft, @grasp-os/shared/drafts): its text at `revision` (0 while nobody
  * has written it: the live version's definition, or a starting one with
  * no steps), what the profile says of it, and its diagram, drawn from
@@ -1304,7 +1306,7 @@ export interface WorkflowResourcesApi {
    */
   published: (id: string) => Promise<WorkflowPublishedDiagram | null>;
   /**
-   * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
+   * Saves its draft's whole definition (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
    * read. For builders. Nothing in the product calls it: people don't

@@ -1,3 +1,4 @@
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEvent } from "@grasp-os/shared/audit";
 import type { EventListener } from "@grasp-os/shared/connect";
@@ -621,7 +622,7 @@ const refusals: Readonly<Record<string, Refusal>> = {
   "workflow.run_unavailable": "run_ended",
   // A run an earlier release started (resource-authority.ts
   // `frozenBindingsOf`): nothing of it takes an event again.
-  "workflow.format_unsupported": "run_ended",
+  "version.outdated": "run_ended",
   "workflow.event_denied": "event_denied",
   "workflow.event_invalid": "event_invalid",
   "workflow.event_refused": "event_refused",
@@ -629,7 +630,8 @@ const refusals: Readonly<Record<string, Refusal>> = {
 
 /** The refusal a code of `admitRunEvent`'s is, if it is one for good. */
 const refusalOf = (error: unknown): Refusal | undefined => {
-  const code = workflowResourceErrors.codeOf(error) ?? "";
+  const code =
+    workflowResourceErrors.codeOf(error) ?? versionErrors.codeOf(error) ?? "";
   const reason = z
     .object({ details: z.object({ reason: z.string() }) })
     .safeParse(error).data?.details.reason;

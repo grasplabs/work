@@ -19591,7 +19591,6 @@ msgstr "This App has no pages yet. Tell Grasp in the chat when you're ready to b
 msgid "This App has nothing to open yet."
 msgstr "This App has nothing to open yet."
 
-#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "This App has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "This App has to be published again after a Grasp update. Someone who builds it can do that."
@@ -19998,6 +19997,10 @@ msgstr "This folder or file is no longer there."
 #: src/error-words.ts
 msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
 msgstr "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
+
+#: src/error-words.ts
+msgid "This has to be published again after a Grasp update. Someone who builds it can do that."
+msgstr "This has to be published again after a Grasp update. Someone who builds it can do that."
 
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
@@ -20621,10 +20624,6 @@ msgstr "This workflow has a problem in its code and was stopped. Ask Grasp in th
 #: src/error-words.ts
 msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
 msgstr "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
-
-#: src/error-words.ts
-msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
-msgstr "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
@@ -21414,7 +21413,6 @@ msgstr "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgid "UTC"
 msgstr "UTC"
 
-#: src/drafts/draft-history.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "v{version}"

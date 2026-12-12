@@ -2619,10 +2619,7 @@ export const add = mutation({
     // Published, as its build passed while its packages were in force.
     await drizzle(env.DB)
       .update(appVersions)
-      .set({
-        status: "published",
-        publishedManifestHash: release.manifestHash,
-      })
+      .set({ publishedManifestHash: release.manifestHash })
       .where(
         and(eq(appVersions.appId, fixture.app), eq(appVersions.version, 1))
       );

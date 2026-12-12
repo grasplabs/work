@@ -1,9 +1,7 @@
 import { isPageFile } from "@grasp-os/compiler";
 import {
   definitionSources,
-  definitionText,
   emptyDefinition,
-  readDefinition,
   isFunctionPath,
   withExportedFunctions,
 } from "@grasp-os/runtime/definition";
@@ -33,7 +31,6 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import { storedProcessOf } from "@grasp-os/shared/business-processes";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { messageOf } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, BlueprintId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -43,9 +40,18 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { dataErrors } from "@grasp-os/shared/stores";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { waitUntil } from "cloudflare:workers";
-import { and, asc, desc, eq, exists, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  getTableColumns,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -83,13 +89,14 @@ import {
   appMembers,
   appVersions,
   apps,
-  auditOutbox,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
+import { landedLive, madeLiveStatement } from "./object-drafts.ts";
+import type { MadeLive } from "./object-drafts.ts";
 import { pathCollisions } from "./path-collisions.ts";
 import {
   releaseInForceSql,
@@ -100,6 +107,14 @@ import {
 } from "./release-in-force.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
+import {
+  findVersion,
+  isOutdated,
+  readAppVersion,
+  readStored,
+  storedDefinition,
+} from "./versions.ts";
+import type { StoredDefinition } from "./versions.ts";
 
 // The App registry and each App's code. The registry and the versions are
 // rows in the core database. A version is its code and its definition. Its
@@ -148,7 +163,20 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   published only over the version it is based on while that is live
 //   (publish.ts, `publish`), else refused as a conflict.
 
-export type AppRow = typeof apps.$inferSelect;
+/** An App's row as it is read: with its live version's label (`appColumns`). */
+export type AppRow = typeof apps.$inferSelect & { liveLabel: string | null };
+
+/**
+ * The label of an App's live version (`app_versions.label`), joined on
+ * its `current_version`: stored once, on the version. Null while none is
+ * live. Written out whole, so it reads the same in a `returning`.
+ */
+const liveLabelSql = sql<
+  string | null
+>`(SELECT live.label FROM app_versions AS live WHERE live.app_id = apps.id AND live.version = apps.current_version)`;
+
+/** An App's row as it is read (`AppRow`), to select or return. */
+export const appColumns = { ...getTableColumns(apps), liveLabel: liveLabelSql };
 export type VersionRow = typeof appVersions.$inferSelect;
 
 /** A tree as a version stores it. */
@@ -253,7 +281,6 @@ export const changeEntry = (
     | "app.committed"
     | "app.preview.reset"
     | "app.version.built"
-    | "app.version.publish_failed"
     | "app.version.unfinished"
     | "app.version.picture_set"
     | "app.blueprint.marked"
@@ -273,7 +300,7 @@ export const changeEntry = (
  */
 export const appRead = (db: DrizzleD1Database, id: string) =>
   db
-    .select()
+    .select(appColumns)
     .from(apps)
     .where(and(eq(apps.id, id), isNull(apps.removedAt)))
     .limit(1);
@@ -412,28 +439,6 @@ export const latestVersion = async (
 export const nextVersion = async (env: Env, app: AppId): Promise<number> =>
   ((await latestVersion(env, app)) ?? 0) + 1;
 
-/** One of an App's versions, which must exist. */
-export const findVersion = async (
-  env: Env,
-  app: AppId,
-  input: unknown
-): Promise<VersionRow> => {
-  const version = appVersionSchema.safeParse(input);
-  const row = version.success
-    ? await drizzle(env.DB)
-        .select()
-        .from(appVersions)
-        .where(
-          and(eq(appVersions.appId, app), eq(appVersions.version, version.data))
-        )
-        .get()
-    : undefined;
-  if (!row) {
-    throw appErrors.create("app.version_not_found");
-  }
-  return row;
-};
-
 interface Size {
   files: number;
   /** Characters in all files together. */
@@ -534,96 +539,20 @@ export const versionTree = async (
 };
 
 /**
- * A definition as Grasp holds it: itself, its text (`definitionText`,
- * one text for equal definitions, which is what is stored and compared)
- * and that text's SHA-256.
- */
-export interface StoredDefinition {
-  definition: AppDefinition;
-  text: string;
-  hash: string;
-}
-
-/** `definition` as Grasp holds it. */
-export const storedDefinition = async (
-  definition: AppDefinition
-): Promise<StoredDefinition> => {
-  const text = definitionText(definition);
-  return { definition, text, hash: await sha256Hex(text) };
-};
-
-/**
- * A definition stored in a format Grasp no longer reads: one written
- * before a workflow binding named only its workflow, which pinned each
- * to a version of it. Recognized only to be refused as such
- * (`app.definition_outdated`), never read: a version's definition is
- * hashed and never changes, so publishing the App again replaces it.
- */
-const outdatedDefinitionSchema = z.looseObject({
-  workflowBindings: z
-    .array(z.unknown())
-    .refine((bindings) =>
-      bindings.some(
-        (binding) =>
-          typeof binding === "object" &&
-          binding !== null &&
-          Object.hasOwn(binding, "version")
-      )
-    ),
-});
-
-/**
- * The definition a version's row, a chat's draft or a blueprint holds,
- * read and checked whole: the one reader of a stored definition. Checked
- * against the hash the row holds, where it holds one (a version's, see
- * the header). `app.definition_invalid` for one that holds none, or that
- * doesn't read where the row holds no hash (a draft's, a blueprint's),
- * with the problem; `app.definition_outdated` for one of a format Grasp
- * no longer reads, as is any that doesn't read where the row's hash
- * matched: Grasp stored it so, and reads it no more.
- */
-export const readStored = async (stored: {
-  readonly definition: string | null;
-  readonly definitionHash?: string | null;
-}): Promise<StoredDefinition> => {
-  const { definition: text, definitionHash } = stored;
-  if (text === null || definitionHash === null) {
-    throw appErrors.create("app.definition_invalid", {
-      issues: ["The App's version holds no definition."],
-    });
-  }
-  const hash = await sha256Hex(text);
-  if (definitionHash !== undefined && hash !== definitionHash) {
-    throw new Error("A stored definition doesn't match its hash");
-  }
-  try {
-    const data: unknown = JSON.parse(text);
-    if (!outdatedDefinitionSchema.safeParse(data).success) {
-      return { definition: readDefinition(data), text, hash };
-    }
-  } catch (error) {
-    if (definitionHash === undefined) {
-      throw appErrors.create("app.definition_invalid", {
-        issues: [messageOf(error)],
-      });
-    }
-  }
-  throw appErrors.create("app.definition_outdated");
-};
-
-/**
  * The definition of `row`, a version's, that a draft and the commit of
  * it build on (its base, its parent, the version live): none for a
- * version whose definition is of a format Grasp no longer reads
- * (`readStored`, `app.definition_outdated`). Such a version's draft starts
- * its definition anew, as an App's first draft does, and publishing it
- * replaces the version: nothing else would let its builders go on.
+ * version whose definition an earlier Grasp stored (versions.ts,
+ * `version.outdated`). Such a version's draft starts its definition anew,
+ * as an App's first draft does, and publishing it replaces the version:
+ * nothing else would let its builders go on.
  */
-const builtOn = async (row: VersionRow): Promise<StoredDefinition | null> => {
+const baseDefinitionOf = async (
+  row: VersionRow
+): Promise<StoredDefinition | null> => {
   try {
     return await readStored(row);
   } catch (error) {
-    if (appErrors.codeOf(error) === "app.definition_outdated") {
+    if (isOutdated(error)) {
       return null;
     }
     throw error;
@@ -632,14 +561,16 @@ const builtOn = async (row: VersionRow): Promise<StoredDefinition | null> => {
 
 /**
  * The definition of version `version` of App `app` a draft builds on
- * (`builtOn`): none for no version.
+ * (`baseDefinitionOf`): none for no version.
  */
 export const definitionToBuildOn = async (
   env: Env,
   app: AppId,
   version: number | null
 ): Promise<StoredDefinition | null> =>
-  version === null ? null : await builtOn(await findVersion(env, app, version));
+  version === null
+    ? null
+    : await baseDefinitionOf(await findVersion(env, app, version));
 
 /**
  * The stable IDs `release`'s schema is applied by (app-definition.ts,
@@ -651,12 +582,15 @@ export const releaseIdsOf = async (
   release: Pick<Release, "manifest" | "app">
 ): Promise<SchemaIds> => {
   const app = appIdSchema.parse(release.manifest.resourceId);
-  const row = await findVersion(env, app, release.manifest.resourceVersion);
-  const { definition, hash } = await readStored(row);
-  if (hash !== release.manifest.definitionHash) {
+  const { definition } = await readAppVersion(
+    env,
+    app,
+    release.manifest.resourceVersion
+  );
+  if (definition.hash !== release.manifest.definitionHash) {
     throw new Error("A release names another definition than its version's");
   }
-  return schemaIdsOf(definition, release.app.schema);
+  return schemaIdsOf(definition.definition, release.app.schema);
 };
 
 /**
@@ -670,12 +604,15 @@ export const releaseFunctionsOf = async (
   release: Pick<Release, "manifest" | "app">
 ): Promise<ReadonlyMap<string, string>> => {
   const app = appIdSchema.parse(release.manifest.resourceId);
-  const row = await findVersion(env, app, release.manifest.resourceVersion);
-  const { definition, hash } = await readStored(row);
-  if (hash !== release.manifest.definitionHash) {
+  const { definition } = await readAppVersion(
+    env,
+    app,
+    release.manifest.resourceVersion
+  );
+  if (definition.hash !== release.manifest.definitionHash) {
     throw new Error("A release names another definition than its version's");
   }
-  return functionIdsOf(definition, release.app);
+  return functionIdsOf(definition.definition, release.app);
 };
 
 /** A version as it is stored: its tree (the hash of its code) and its definition. */
@@ -702,7 +639,9 @@ const carriedDefinitions = async (
   if (currentVersion !== null && currentVersion !== latest.version) {
     rows.push(await findVersion(env, app, currentVersion));
   }
-  const read = await Promise.all(rows.map(async (row) => await builtOn(row)));
+  const read = await Promise.all(
+    rows.map(async (row) => await baseDefinitionOf(row))
+  );
   return read.flatMap((stored) => (stored === null ? [] : [stored.definition]));
 };
 
@@ -927,7 +866,7 @@ export const createApp = async (
     newAppSchema,
     input
   );
-  const row: AppRow = {
+  const row: typeof apps.$inferSelect = {
     id: crypto.randomUUID(),
     name,
     description,
@@ -938,7 +877,6 @@ export const createApp = async (
     process: null,
     blueprint: blueprint ?? null,
     currentVersion: null,
-    liveLabel: null,
     archivedAt: null,
     archivedBy: null,
     createdAt: new Date(),
@@ -952,7 +890,7 @@ export const createApp = async (
     draftEraseTriedAt: null,
     guestSharedAt: null,
   };
-  const app = toApp(row);
+  const app = toApp({ ...row, liveLabel: null });
   const db = drizzle(env.DB);
   // Admitted last, with nothing slow left before the write.
   await admit?.();
@@ -973,7 +911,7 @@ export const createApp = async (
  */
 export const listApps = async (env: Env, by: Member): Promise<ViewedApp[]> => {
   const rows = await drizzle(env.DB)
-    .select()
+    .select(appColumns)
     .from(apps)
     .where(appsFoundBy(env, by))
     .orderBy(asc(apps.createdAt), asc(apps.id));
@@ -1048,6 +986,7 @@ export const listAppOverviews = async (
   const rows = await db
     .select({
       app: apps,
+      liveLabel: appVersions.label,
       pages: appVersions.pages,
       picture: appVersions.picture,
       // Shared with them by name: a row of their own, not a team's they
@@ -1075,7 +1014,10 @@ export const listAppOverviews = async (
     )
     .where(appsFoundBy(env, by))
     .orderBy(asc(apps.createdAt), asc(apps.id));
-  const found = rows.map((row) => ({ ...row, app: toApp(row.app) }));
+  const found = rows.map((row) => ({
+    ...row,
+    app: toApp({ ...row.app, liveLabel: row.liveLabel }),
+  }));
   const builds = await appsBuiltBy(
     env,
     by,
@@ -1293,7 +1235,6 @@ export const commitDraft = async (
     createdAt: new Date(),
     pages: hasPages(files),
     label: null,
-    status: null,
     publishedManifestHash: null,
     picture: null,
   };
@@ -1536,7 +1477,8 @@ const requireRunnableRelease = async (
  * statement runs: it passed publishing, and the release it tested, by its
  * manifest's hash, is still stored. A release deleted, by whatever
  * release of core, or sealed again, is published again before it runs.
- * The database's own trigger asks the same (migration 0223).
+ * The database's own trigger, `apps_current_published`, asks exactly
+ * the same (migration 0345).
  */
 export const publishedSql = (app: AppId, version: number) =>
   sql`EXISTS (SELECT 1 FROM app_versions AS published
@@ -1607,10 +1549,11 @@ const rebound = ({
  * here. It takes its label (`nextLabel`) as it goes live, in the batch
  * that makes it live, and one that was live before is refused
  * (`draft.invalid`): a version goes live once. Its first live
- * version opens the App to everyone it is shared with. `alsoWhenLive`
- * adds to that batch what goes only with it: who made it live, and
- * from which revision of the draft (`Drafted.madeLive`), audited as
- * `version.published`. What
+ * version opens the App to everyone it is shared with. That batch records
+ * `made`, who made it live and from which revision of the draft
+ * (object-drafts.ts, `madeLiveStatement`), audited as
+ * `version.published`; one whose answer was lost is answered as live once
+ * it landed (`landedLive`). What
  * an admin granted the App stays granted, whichever version runs: only
  * new access waits for an admin, asked for as the version declares it.
  */
@@ -1620,8 +1563,7 @@ export const activateVersion = async (
   app: unknown,
   version: unknown,
   basedOn: number | null,
-  alsoWhenLive: (live: SQL) => Promise<BatchItem<"sqlite">[]> = async () =>
-    await Promise.resolve([])
+  made: MadeLive | null
 ): Promise<App> => {
   const found = await appFor(env, by, app, "builder");
   const appId = found.id;
@@ -1731,7 +1673,6 @@ export const activateVersion = async (
     "core"
   );
   const db = drizzle(env.DB);
-  const alongside = await alsoWhenLive(storedEvent(event.id));
   // Only over the current version read above, so the event's `previous`
   // is the version this replaced. The event is stored only if this batch
   // made it current, and what follows it only then.
@@ -1741,10 +1682,7 @@ export const activateVersion = async (
         await auditedBatch(env, db, [
           db
             .update(apps)
-            .set({
-              currentVersion: number,
-              liveLabel: label,
-            })
+            .set({ currentVersion: number })
             .where(
               and(
                 eq(apps.id, appId),
@@ -1777,7 +1715,15 @@ export const activateVersion = async (
                 storedEvent(event.id)
               )
             ),
-          ...alongside,
+          ...(made === null
+            ? []
+            : [
+                madeLiveStatement(env, "app", appId, {
+                  version: number,
+                  made,
+                  live: storedEvent(event.id),
+                }),
+              ]),
           // Its workflows bound with it, or not at all.
           ...bindingChangeStatements(
             env,
@@ -1808,23 +1754,25 @@ export const activateVersion = async (
   });
   if (!changed) {
     // Only this call's batch stores its event, and only if it made the
-    // version current: found stored, an earlier try committed and its
-    // answer was lost. The version current by someone else's hand (or
-    // over changed triggers) is a conflict, even if it is this version.
-    // Once the outbox has drained the event, a lost answer is answered as
-    // a conflict too, and asking again finds the version current.
-    const ours = await db
-      .select({ id: auditOutbox.id })
-      .from(auditOutbox)
-      .where(eq(auditOutbox.id, event.id))
-      .get();
-    if (ours !== undefined) {
+    // version current: an earlier try committed and its answer was lost
+    // when its event is found, or, once the outbox drained it, the
+    // version is current with this publish's revision (`landedLive`), as
+    // a workflow's is. Read as it is now, archived since or not. The
+    // version current by someone else's hand (or over changed triggers)
+    // is a conflict, even if it is this version.
+    if (
+      await landedLive(env, "app", appId, {
+        version: number,
+        made,
+        eventId: event.id,
+      })
+    ) {
       // The try whose answer was lost may have told no page either.
       if (rebound(rebinding)) {
         waitUntil(tellBindingChanged(env, appId));
       }
       waitUntil(versionMadeCurrent(env, appId));
-      return await editableApp(env, by, appId);
+      return await findApp(env, appId);
     }
     if (applied !== null) {
       await unfinishedPublish(env, by, appId, number, applied.appliedAt);
@@ -1857,7 +1805,8 @@ export const activateVersion = async (
   // The pages open on the App hear of it (spec 11.5): their pages show
   // a new version ready, and switch to it (pages-rpc.ts, `watchVersion`).
   waitUntil(versionMadeCurrent(env, appId));
-  return toApp(changed);
+  // Its label, taken in the same batch, after this row was returned.
+  return toApp({ ...changed, liveLabel: label });
 };
 
 /**
@@ -1883,10 +1832,10 @@ export const appKind: DraftKind = {
     new Map(
       Object.entries(await versionFiles(env, appIdSchema.parse(app), version))
     ),
-  // None for a version a draft builds no definition on (`builtOn`).
+  // None for a version a draft builds no definition on (`baseDefinitionOf`).
   versionDefinition: async (env, app, version) => {
     const row = await findVersion(env, appIdSchema.parse(app), version);
-    const built = await builtOn(row);
+    const built = await baseDefinitionOf(row);
     return built?.text ?? null;
   },
   versions: {

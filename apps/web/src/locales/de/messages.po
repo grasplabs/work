@@ -19591,7 +19591,6 @@ msgstr "Diese App hat noch keine Seiten. Sagen Sie Grasp im Chat Bescheid, wenn 
 msgid "This App has nothing to open yet."
 msgstr "Diese App hat noch nichts zum Öffnen."
 
-#: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "This App has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Diese App muss nach einem Grasp-Update erneut veröffentlicht werden. Das kann jemand tun, der sie baut."
@@ -19998,6 +19997,10 @@ msgstr "Dieser Ordner oder diese Datei ist nicht mehr vorhanden."
 #: src/error-words.ts
 msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
 msgstr "Das enthält dieselben Änderungen wie eine Version, die abgeschaltet wurde, daher kann es nicht veröffentlicht werden. Bitten Sie Grasp im Chat, es zu ändern."
+
+#: src/error-words.ts
+msgid "This has to be published again after a Grasp update. Someone who builds it can do that."
+msgstr "Das muss nach einem Grasp-Update erneut veröffentlicht werden. Das kann jemand tun, der es baut."
 
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
@@ -20621,10 +20624,6 @@ msgstr "Dieser Workflow hat ein Problem in seinem Code und wurde gestoppt. Bitte
 #: src/error-words.ts
 msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
 msgstr "Dieser Workflow hat Fehler. Bitten Sie Grasp im Chat, sie zu beheben, und veröffentlichen Sie dann."
-
-#: src/error-words.ts
-msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
-msgstr "Dieser Workflow muss nach einem Grasp-Update erneut veröffentlicht werden. Das kann jemand tun, der ihn baut."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
@@ -21414,7 +21413,6 @@ msgstr "Nutzt die mit ihnen geteilten Apps und Workflows und chattet mit Grasp."
 msgid "UTC"
 msgstr "UTC"
 
-#: src/drafts/draft-history.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "v{version}"

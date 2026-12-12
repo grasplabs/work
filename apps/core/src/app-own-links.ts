@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { openToUsersSql } from "./app-access.ts";
 import {
+  appColumns,
   appKind,
   editableApp,
   stillEditableSql,
@@ -82,7 +83,7 @@ export const setAppLink = async (
         .update(apps)
         .set({ link: wanted })
         .where(and(eq(apps.id, found.id), stillEditableSql(found.id, by)))
-        .returning(),
+        .returning(appColumns),
       outboxedEventWhere(db, event, sql`changes() > 0`),
     ]);
     if (changed !== undefined) {

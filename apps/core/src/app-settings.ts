@@ -11,7 +11,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { openToUsersSql } from "./app-access.ts";
-import { appFor, toApp } from "./apps.ts";
+import { appColumns, appFor, toApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
@@ -290,7 +290,11 @@ export const updateApp = async (
   const found = await appFor(env, by, app, "builder");
   const changes = appErrors.parse("app.invalid", appChangesSchema, input);
   const db = drizzle(env.DB);
-  const row = await db.select().from(apps).where(eq(apps.id, found.id)).get();
+  const row = await db
+    .select(appColumns)
+    .from(apps)
+    .where(eq(apps.id, found.id))
+    .get();
   if (row === undefined) {
     throw appErrors.create("app.not_found");
   }
@@ -314,7 +318,7 @@ export const updateApp = async (
       .set(plan.set)
       // Removed meanwhile (app-removal.ts), it is left as removed.
       .where(and(eq(apps.id, found.id), isNull(apps.removedAt), ...plan.guards))
-      .returning(),
+      .returning(appColumns),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "app.updated",

@@ -22,7 +22,7 @@ import { releaseArtifacts } from "./packages.ts";
  * not a version it pinned; 12 since the files of an App's packages are
  * artifacts of their own, by address, which its modules import, never
  * code inside them). A release sealed in another format is
- * refused as such (`version.format_unsupported`), sealing it again
+ * refused as such (`version.outdated`), sealing it again
  * included, since its manifest is stored for good: a new version
  * replaces it, and none is read as this.
  */
@@ -212,7 +212,10 @@ export type CheckEvidence = z.infer<typeof checkEvidenceSchema>;
 export type ReleaseArtifact = z.infer<typeof releaseArtifactSchema>;
 export type DataStoreBinding = z.infer<typeof dataStoreBindingSchema>;
 
-/** Why a release couldn't be sealed, loaded or run. */
+/**
+ * Why a release couldn't be sealed, loaded or run, and why a version of an
+ * App or a workflow is to be published again (`version.outdated`).
+ */
 export const versionErrors = defineErrorFamily({
   "version.build_failed":
     "This App has errors, so it can't be published. Ask Grasp in the chat to fix them.",
@@ -238,8 +241,8 @@ export const versionErrors = defineErrorFamily({
     "This App and its workflows are too large to export in one file.",
   "version.export_secret_found":
     "This App holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again.",
-  "version.format_unsupported":
-    "This App has to be published again after a Grasp update. Someone who builds it can do that.",
+  "version.outdated":
+    "This has to be published again after a Grasp update. Someone who builds it can do that.",
   "version.manifest_corrupt":
     "This version of the App is damaged and can't be opened. Contact Grasp support.",
   "version.artifact_corrupt":

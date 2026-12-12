@@ -237,10 +237,10 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       app: { ...exported.app, definition: null },
     });
     const asPublished = await env.DB.prepare(
-      "SELECT definition_json_hash, manifest_hash FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
+      "SELECT definition_hash, manifest_hash FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
     )
       .bind(workflow.id)
-      .first<{ definition_json_hash: string; manifest_hash: string }>();
+      .first<{ definition_hash: string; manifest_hash: string }>();
     expect({
       hashes: {
         manifest: entry.provenance.manifestHash,
@@ -253,7 +253,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       hashes: {
         manifest: asPublished?.manifest_hash,
-        definition: asPublished?.definition_json_hash,
+        definition: asPublished?.definition_hash,
       },
       ids: [],
     });

@@ -27,7 +27,7 @@ import {
   buildGeneratedWorkflow,
   checkWorkflowExpressions,
 } from "../src/pages.ts";
-import { workflowTextOf } from "../src/workflow-resources.ts";
+import { starterDefinition } from "../src/workflow-resources.ts";
 
 // grasp-workflow/2's generated code, held to the compiler's own type
 // check against the SDK's real declarations, as the host's generated
@@ -203,9 +203,7 @@ describe("grasp-workflow/2's generated code", () => {
   });
 
   it("type-checks as it runs, in an isolate with no DOM: a read of document fails, the starter's module passes", async () => {
-    const { source } = generateWorkflow(
-      checked(JSON.parse(workflowTextOf({})))
-    );
+    const { source } = generateWorkflow(checked(JSON.parse(starterDefinition)));
     expect({
       starter: await buildProblems(source),
       document: await buildProblems(

@@ -32,7 +32,6 @@ import {
   draftOwnDefinition,
   draftVersion,
   findApp,
-  findVersion,
   isPublished,
   nextVersion,
   publishedSql,
@@ -46,12 +45,13 @@ import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
 import type { PublishSteps } from "./publish.ts";
+import { findVersion, isOutdated, readAppVersion } from "./versions.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
 // publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (app-releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
-// stores (app-tests.ts), and marks it `published` (`buildRelease`);
+// stores (app-tests.ts), and marks it published (`buildRelease`);
 // activating it makes it current (apps.ts, `activateVersion`), which
 // applies its schema to the store, its migrations with it, in one
 // transaction (app-schema.ts), each step audited. Every publish builds a
@@ -82,10 +82,10 @@ import type { PublishSteps } from "./publish.ts";
 //   version counts as published only while a release with that hash is
 //   stored (apps.ts, `publishedSql`), whoever deleted it; making a version
 //   current reads its release back from storage, every byte checked.
-// - A failure misread as a pass, or unrecorded: anything thrown leaves the
-//   version unmarked and marks it `failed`, which nothing makes current,
-//   audited with its code (`internal.unexpected` for an error no code
-//   names), and is thrown as it came.
+// - A failure misread as a pass: anything thrown leaves the version
+//   unmarked, its mark cleared, which nothing makes current, and is
+//   thrown as it came. A refused publish is not audited, as a workflow's
+//   isn't: nothing live changed, and the version it committed is.
 // - Someone without the right: only the App's builders publish
 //   (`editableApp`, and again in `activateVersion` and `sealRelease`).
 //   What an admin granted the App stays granted, whichever version runs;
@@ -97,39 +97,28 @@ import type { PublishSteps } from "./publish.ts";
 //   deleted it.
 
 /**
- * Marks `version` of `app` `failed`, unless a publish passed meanwhile,
- * audited with the code of `error` (`internal.unexpected` for one no code
- * names): logged rather than thrown should that write fail, so the
- * caller throws the error that failed the publish.
+ * Clears the mark of `version` of `app`, unless a publish passed
+ * meanwhile: nothing makes it current until one does. Not audited: a
+ * refused publish changes nothing live, and the version it committed is
+ * (`app.committed`). Logged rather than thrown should that write fail,
+ * so the caller throws the error that failed the publish.
  */
 const recordFailure = async (
   env: Env,
-  by: Identity,
   app: AppId,
-  version: number,
-  error: unknown
+  version: number
 ): Promise<void> => {
-  const db = drizzle(env.DB);
   try {
-    await auditedBatch(env, db, [
-      db
-        .update(appVersions)
-        .set({ status: "failed", publishedManifestHash: null })
-        .where(
-          and(
-            eq(appVersions.appId, app),
-            eq(appVersions.version, version),
-            sql`NOT ${publishedSql(app, version)}`
-          )
-        ),
-      outboxedIfChanged(
-        db,
-        changeEntry(by, "app.version.publish_failed", app, {
-          version,
-          code: isExpectedError(error) ? error.code : "internal.unexpected",
-        })
-      ),
-    ]);
+    await drizzle(env.DB)
+      .update(appVersions)
+      .set({ publishedManifestHash: null })
+      .where(
+        and(
+          eq(appVersions.appId, app),
+          eq(appVersions.version, version),
+          sql`NOT ${publishedSql(app, version)}`
+        )
+      );
   } catch (recordError) {
     log.error("app.publish_failure_unrecorded", {
       app,
@@ -141,8 +130,8 @@ const recordFailure = async (
 
 /**
  * Builds, seals and tests `version` of `app` for `by`, then marks it
- * `published` with the hash of the manifest it tested, while that release
- * is stored, audited with it. A failure marks it `failed`, audited
+ * published with the hash of the manifest it tested, while that release
+ * is stored, audited with it. A failure clears the mark
  * (`recordFailure`), and is thrown.
  */
 const buildRelease = async (
@@ -164,7 +153,7 @@ const buildRelease = async (
     const [marked] = await auditedBatch(env, db, [
       db
         .update(appVersions)
-        .set({ status: "published", publishedManifestHash: manifestHash })
+        .set({ publishedManifestHash: manifestHash })
         .where(
           and(
             eq(appVersions.appId, app),
@@ -189,7 +178,7 @@ const buildRelease = async (
       throw versionErrors.create("version.unpublished");
     }
   } catch (error) {
-    await recordFailure(env, by, app, version, error);
+    await recordFailure(env, app, version);
     throw error;
   }
 };
@@ -336,7 +325,7 @@ const publishRefusals = async (
  * (`requireActivatable`), committed as it was checked as the App's next version
  * (`commitDraft`), built whole, sealed (its one full type check) and
  * tested (`buildRelease`), and made live (`activateVersion`). A version committed whose build fails is
- * marked `failed` and never live, with no label; the draft keeps its
+ * left unmarked and never live, with no label; the draft keeps its
  * changes over its base.
  */
 export const appSteps: PublishSteps = {
@@ -379,7 +368,10 @@ export const appSteps: PublishSteps = {
     const version = await nextVersion(env, app);
     const check = await checkedDraft(env, app, draft.revision, true);
     if (!check.passed) {
-      throw appErrors.create("app.draft_failed");
+      // What its check lists, as a workflow's refusal lists its problems.
+      throw appErrors.create("app.draft_failed", {
+        problems: problemsOf(check).map((problem) => ({ ...problem })),
+      });
     }
     // Checked without the App's package types, which couldn't be had now:
     // never sealed so, and refused for now before its version is taken.
@@ -404,37 +396,33 @@ export const appSteps: PublishSteps = {
     await buildRelease(env, by, app, version);
     return version;
   },
-  activate: async (env, by, id, { version, basedOn, alongside }) => {
+  activate: async (env, by, id, { version, basedOn, made }) => {
     const app = appIdSchema.parse(id);
     if (!(await isPublished(env, app, version))) {
       await findVersion(env, app, version);
       await buildRelease(env, by, app, version);
     }
-    const live = await activateVersion(
-      env,
-      by,
-      app,
-      version,
-      basedOn,
-      alongside
-    );
+    const live = await activateVersion(env, by, app, version, basedOn, made);
     if (live.liveLabel === null) {
       throw new Error("A live App version has no label.");
     }
     return live.liveLabel;
   },
-  // Its pages sealed in a format this release doesn't read, or its whole
-  // release (`version.format_unsupported`): its pages no longer open, and
-  // nothing but a new version of the same source makes them open again.
+  // Its definition stored by an earlier Grasp (versions.ts), or its
+  // release, its whole or its pages, sealed in a format this release
+  // doesn't read: `version.outdated`. It no longer opens, and nothing but
+  // a new version of the same source makes it open again.
   outdated: async (env, id, version) => {
+    const app = appIdSchema.parse(id);
     try {
-      await sealedPages(env, appIdSchema.parse(id), version);
+      await readAppVersion(env, app, version);
+      await sealedPages(env, app, version);
       return false;
     } catch (error) {
-      if (!isExpectedError(error)) {
-        throw error;
+      if (isOutdated(error)) {
+        return true;
       }
-      return error.code === "version.format_unsupported";
+      throw error;
     }
   },
 };

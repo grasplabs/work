@@ -215,12 +215,14 @@ describe("the agent building an independent workflow", () => {
     expect({
       worked: worked?.id,
       changed: draft.changed,
+      definitionChanged: draft.definitionChanged,
       versions: versions.length,
       written: written.map(({ callId }) => ({ step: callId !== null })),
       listed: listed.map(({ kind, id, callId }) => ({ kind, id, callId })),
     }).toStrictEqual({
       worked: chat.chat.id,
-      changed: ["workflow.json"],
+      changed: [],
+      definitionChanged: true,
       versions: 1,
       written: [{ step: true }],
       listed: [{ kind: "workflow", id: made.id, callId: written[0]?.callId }],

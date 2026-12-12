@@ -3,6 +3,7 @@ import type { AppVersion, FileDiff, ViewedApp } from "@grasp-os/shared/apps";
 import type { Draft, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -892,6 +893,24 @@ describe("An App's History", () => {
   });
 });
 
+/** A workflow's version, labelled as an App's is. */
+const workflowVersionOf = (number: number): WorkflowResourceVersion => ({
+  kind: "workflow",
+  resourceId: "workflow-1",
+  version: number,
+  contractVersion: `1.${number}.0`,
+  label: `26.10.${number}`,
+  profile: "grasp-workflow/2",
+  definitionHash: "definition",
+  contractHash: "contract",
+  manifestHash: "manifest",
+  bindings: [],
+  modelSteeredWrites: [],
+  build: { hash: "build" },
+  author: "user-owner",
+  createdAt: `2026-10-0${number}T09:00:00.000Z`,
+});
+
 describe("A workflow's History", () => {
   afterEach(() => {
     act(() => {
@@ -901,8 +920,18 @@ describe("A workflow's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("is an App's, on its own subject: no preview, an earlier version restored as the draft through the same versions", async () => {
-    const { session, asked } = fakeApps({ role: "builder" });
+  it("is an App's, on its own subject: its versions by their labels, no preview, an earlier version restored as the draft through the same versions", async () => {
+    const { session: apps, asked } = fakeApps({ role: "builder" });
+    const session = {
+      ...apps,
+      versions: {
+        ...apps.versions,
+        list: async (): Promise<WorkflowResourceVersion[]> => {
+          await Promise.resolve();
+          return [workflowVersionOf(2), workflowVersionOf(1)];
+        },
+      },
+    };
     const core = {
       withSession: async <T,>(
         run: (reached: typeof session) => Promise<T>
@@ -938,6 +967,9 @@ describe("A workflow's History", () => {
     const seeIt = [
       ...(section("draft-unpublished")?.querySelectorAll("a") ?? []),
     ].length;
+    const named = ["26.10.2", "26.10.1"].map(
+      (label) => button(`Actions for ${label}`) !== undefined
+    );
 
     await press(button("Actions for 26.10.1"));
     const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
@@ -946,8 +978,9 @@ describe("A workflow's History", () => {
     await press(menuItem("Restore"));
     await press(button("Restore", dialog()));
 
-    expect({ seeIt, offered, asked }).toStrictEqual({
+    expect({ seeIt, named, offered, asked }).toStrictEqual({
       seeIt: 0,
+      named: [true, true],
       offered: ["Restore"],
       asked: [["restore version", "workflow-1", 1, 7]],
     });

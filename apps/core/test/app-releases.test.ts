@@ -19,11 +19,11 @@ import {
   sealDraftRelease,
   sealRelease,
 } from "../src/app-releases.ts";
-import { findVersion } from "../src/apps.ts";
 import {
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
+import { findVersion } from "../src/versions.ts";
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { appFiles, approved, chart, mathsOf } from "./app-packages-harness.ts";
@@ -527,10 +527,7 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
           failure(async () => await loadRelease(env, fixture.app, 1)),
           failure(async () => await seal(fixture)),
         ])
-      ).resolves.toStrictEqual([
-        "version.format_unsupported",
-        "version.format_unsupported",
-      ]);
+      ).resolves.toStrictEqual(["version.outdated", "version.outdated"]);
     }
   );
 

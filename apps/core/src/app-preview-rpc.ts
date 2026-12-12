@@ -31,7 +31,6 @@ import {
   appKind,
   changeEntry,
   editableApp,
-  findVersion,
   isPublished,
 } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
@@ -52,6 +51,7 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { findVersion } from "./versions.ts";
 
 // A signed-in person's `apps.preview` (GRA-1665): each App's one preview
 // of its draft (app-preview.ts), which every builder shares, on one store

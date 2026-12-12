@@ -139,8 +139,8 @@ const publishedBefore = async (
       old.workflow.id
     ),
     env.DB.prepare(
-      // Back as migration 0250 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, definition_version, definition, definition_json_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+      // Back as migration 0345 left it: only a version's label changes.
+      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
     ),
   ]);
   return old;
@@ -863,7 +863,7 @@ return { before, after: await late };
       start: await startOfFirst(older),
       runs: await runs(),
     }).toStrictEqual({
-      start: "workflow.format_unsupported",
+      start: "version.outdated",
       runs: { runs: 0 },
     });
   });
@@ -873,13 +873,11 @@ return { before, after: await late };
     const earlier = await publishedBefore((manifest) =>
       manifest.replace('"build":{', '"build":{"protocol":9,')
     );
-    await expect(startOfFirst(earlier)).resolves.toBe(
-      "workflow.format_unsupported"
-    );
+    await expect(startOfFirst(earlier)).resolves.toBe("version.outdated");
     // As a version sealed in format 2, whose Brain steps searched and read.
     await expect(
       startOfFirst(await publishedBefore(ofFormat(2)))
-    ).resolves.toBe("workflow.format_unsupported");
+    ).resolves.toBe("version.outdated");
     // As a version published before format 2, its contract as it stored it.
     const format1 = await publishedBefore(ofFormat(1), contractOfFormat1);
     const { workflow, by } = format1;
@@ -919,9 +917,9 @@ return { before, after: await late };
         built: build !== null,
       })),
     }).toStrictEqual({
-      start: "workflow.format_unsupported",
-      exported: "workflow.format_unsupported",
-      contract: "workflow.format_unsupported",
+      start: "version.outdated",
+      exported: "version.outdated",
+      contract: "version.outdated",
       listed: [
         {
           version: 2,
@@ -931,7 +929,7 @@ return { before, after: await late };
         },
         {
           version: 1,
-          refused: "workflow.format_unsupported",
+          refused: "version.outdated",
           told: true,
           built: false,
         },

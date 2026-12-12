@@ -29,10 +29,11 @@ import { useCoreAction } from "../use-core-action.ts";
 import { SectionCard } from "./section-card.tsx";
 
 // Any published version of an independent workflow, for its builders
-// (GRA-1329), by its label: its portable source, the definition and the
-// code generated from it read back from what was sealed
-// (`workflowResources.source`), each file to download. Core gives it to
-// the workflow's builders alone; nothing here changes a version.
+// (GRA-1329), by its label: its definition, as published
+// (`versions.definition`), and the code generated from it, read back from
+// what was sealed (`workflowResources.source`), each to download. Core
+// gives them to the workflow's builders alone; nothing here changes a
+// version.
 
 const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: space["4"] },
@@ -43,6 +44,9 @@ const styles = stylex.create({
     gap: space["2"],
   },
 });
+
+/** The name a version's definition downloads as. */
+const definitionPath = "definition.json";
 
 /** Saves `text` as a file named after `path`, in the person's downloads. */
 const save = (path: string, text: string): void => {
@@ -76,8 +80,12 @@ export const VersionSource = ({
     version: number;
     files: WorkflowVersionSource["files"];
   }>();
-  /** What people call version `version`: as everywhere else on its page. */
-  const nameOf = (version: number): string => t`v${version}`;
+  /**
+   * What people call version `version`: its label, as everywhere else on
+   * its page.
+   */
+  const nameOf = (version: number): string =>
+    published.find((each) => each.version === version)?.label ?? t`v${version}`;
 
   if (!builder || chosen === undefined) {
     return null;
@@ -86,12 +94,25 @@ export const VersionSource = ({
   const readSource = async (): Promise<void> => {
     const read = await run(
       async (session) =>
-        await session.workflowResources.source(workflow, chosen),
+        await Promise.all([
+          session.versions.definition(
+            { kind: "workflow", id: workflow },
+            chosen
+          ),
+          session.workflowResources.source(workflow, chosen),
+        ]),
       undefined,
       { repeatable: true }
     );
     if (read !== undefined) {
-      setSource({ version: chosen, files: read.files });
+      const [definition, { files }] = read;
+      setSource({
+        version: chosen,
+        files:
+          definition === null
+            ? files
+            : { [definitionPath]: definition, ...files },
+      });
     }
   };
 

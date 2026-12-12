@@ -22,15 +22,10 @@ import { workflowNamespace } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
 import { loadRelease } from "./app-releases.ts";
-import {
-  appFor,
-  findVersion,
-  readStored,
-  versionFiles,
-  versionTree,
-} from "./apps.ts";
+import { appFor, versionFiles, versionTree } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { readAppVersion } from "./versions.ts";
 import { exportedWorkflowVersion, liveWorkflow } from "./workflow-resources.ts";
 
 // Exporting an App's definition (GRA-363): its current sealed release and
@@ -225,7 +220,7 @@ export const exportAppDefinition = async (
   if (tree !== manifest.sourceTreeHash) {
     throw versionErrors.create("version.artifact_corrupt", { path: "source" });
   }
-  const definition = await readStored(await findVersion(env, app.id, version));
+  const { definition } = await readAppVersion(env, app.id, version);
   if (definition.hash !== manifest.definitionHash) {
     throw versionErrors.create("version.artifact_corrupt", {
       path: "definition",

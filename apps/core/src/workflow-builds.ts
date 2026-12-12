@@ -4,7 +4,6 @@ import {
   generatedWorkflowEntry,
   workflowSdkModules,
 } from "@grasp-os/compiler";
-import { releaseArtifactSchema } from "@grasp-os/shared/app-releases";
 import type { ReleaseArtifact } from "@grasp-os/shared/app-releases";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
 import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
@@ -35,6 +34,8 @@ import {
   releaseSeal,
   storeArtifacts,
 } from "./sealed-artifacts.ts";
+import { buildOf, requireSeal } from "./workflow-manifests.ts";
+import type { SealedBuild } from "./workflow-manifests.ts";
 
 // What a JSON workflow's version runs (platform specification 13.1, 19.1):
 // its definition, checked at publication, translated into TypeScript on
@@ -65,7 +66,7 @@ import {
 //   was compiled against are sealed with it and loaded from the seal, never
 //   from what the host serves now; a build this host doesn't read, as
 //   one an earlier platform release published, is refused as such
-//   (`workflow.format_unsupported`), to publish again.
+//   (`version.outdated`), to publish again.
 // - A table holding what the run host has no rule for. The sealed table
 //   loads only as the generator writes it (@grasp-os/workflow-schema's
 //   sealed.ts, `sealedTableSchema`); anything else is
@@ -104,25 +105,6 @@ const sourceDir = "source/";
  * run module imports it.
  */
 export const generatedModule = appModuleName(generatedWorkflowEntry);
-
-const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
-
-/**
- * A version's build, as its manifest seals it: every definition that
- * passes generates (`generateWorkflow`), so every version has one. Only
- * a build of today's generator loads: one an earlier generator made seals
- * an SDK the run host's engine no longer fits, and is refused as a format
- * this host doesn't read (`buildOf`), before any run of it starts.
- */
-export const sealedBuildSchema = z.strictObject({
-  generator: z.literal(generatorVersion),
-  compilerVersion: z.string().min(1).max(128),
-  /** The executable identity: see `identityOf`. */
-  hash: sha256Schema,
-  artifacts: z.array(releaseArtifactSchema).min(1).max(256),
-});
-
-export type SealedBuild = z.infer<typeof sealedBuildSchema>;
 
 /**
  * The tasks `compiled` seals (`tasks.json`), read from its own bytes before
@@ -328,51 +310,6 @@ export const buildSummary = (build: SealedBuild): WorkflowVersionBuild => ({
   hash: build.hash,
 });
 
-/** Where a version's manifest holds its build. */
-const manifestBuildSchema = z.object({ build: sealedBuildSchema });
-
-/**
- * The format of a version's manifest, and of a test run's: 3 since a
- * Brain call step recalls or reads skills, never searches or reads a
- * source (`brainActions`); 2 when the contract it seals named what a run
- * takes and answers `args` and `returns`.
- */
-export const workflowManifestFormat = 3;
-
-/** What a manifest says of its format, before anything else. */
-const manifestFormatSchema = z.object({
-  formatVersion: z.literal(workflowManifestFormat),
-});
-
-/**
- * Refuses (`workflow.format_unsupported`) a manifest of another format
- * than this host's: what an earlier platform release published. Read
- * before the rest of it, so its version is told to be published again,
- * never read as this format nor taken for one that was changed
- * (`workflow.version_corrupt`).
- */
-export const requireManifestFormat = (manifest: unknown): void => {
-  if (!manifestFormatSchema.safeParse(manifest).success) {
-    throw workflowResourceErrors.create("workflow.format_unsupported");
-  }
-};
-
-/**
- * The build a version's manifest text seals. A manifest of another format
- * (`requireManifestFormat`), or of a shape this host doesn't read, is
- * `workflow.format_unsupported`: what an earlier platform release
- * published, to be published again, never taken for one that was changed.
- */
-export const buildOf = (manifest: string): SealedBuild => {
-  const read: unknown = JSON.parse(manifest);
-  requireManifestFormat(read);
-  const parsed = manifestBuildSchema.safeParse(read);
-  if (!parsed.success) {
-    throw workflowResourceErrors.create("workflow.format_unsupported");
-  }
-  return parsed.data.build;
-};
-
 /** A version's executable build, loaded and verified, as a run runs it. */
 export interface LoadedBuild {
   readonly hash: string;
@@ -388,16 +325,6 @@ export interface LoadedBuild {
   /** The generated TypeScript, for export. */
   readonly source: string;
 }
-
-/**
- * Refuses a build published before seals (`seal` null): of another
- * format, to publish again.
- */
-export const requireSeal = (seal: string | null): void => {
-  if (seal === null) {
-    throw workflowResourceErrors.create("workflow.format_unsupported");
-  }
-};
 
 const corrupt = (id: string, version: number, what: string): Error => {
   log.error("workflow.build_corrupt", { workflow: id, version, what });

@@ -213,8 +213,8 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       const over = draftErrors.parse("draft.invalid", revisionSchema, revision);
-      // A workflow's draft is written whole, and checked, through
-      // `workflowResources.edit`.
+      // A workflow's draft holds no files: its definition is written
+      // whole, and checked, through `workflowResources.edit`.
       if (kind === "workflow") {
         throw draftErrors.create("draft.invalid");
       }

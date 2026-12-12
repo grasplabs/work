@@ -1084,11 +1084,6 @@ export const apps = sqliteTable(
      */
     currentVersion: integer("current_version"),
     /**
-     * The live version's label (`app_versions.label`), set with it in one
-     * statement, so reading an App needs no join; null while none is live.
-     */
-    liveLabel: text("live_label"),
-    /**
      * When it was archived (app-status.ts), and who archived it; null
      * while it isn't. An archived App is open to nobody and runs nothing.
      */
@@ -1221,7 +1216,7 @@ export const appWebhookDeliveries = sqliteTable(
     occurredAt: timestamp("occurred_at").notNull(),
     version: integer(),
     submission: text(),
-    function: text("operation"),
+    function: text(),
     values: text({ mode: "json" }).$type<Json>(),
     valuesLeftOut: integer("values_left_out", { mode: "boolean" })
       .notNull()
@@ -1396,7 +1391,7 @@ export const blueprints = sqliteTable(
 
 /**
  * Every committed version of an App, never deleted, and never changed but
- * its publishing `status`. `tree` is
+ * what its publish marks (`published_manifest_hash`) and its picture. `tree` is
  * the SHA-256 of the version's files, its code, which are stored under it
  * in R2 (`src/apps.ts`); `definition` is what the App is, as data, held
  * here beside it. Versions count up from 1 per App, and the primary key
@@ -1501,18 +1496,13 @@ export const appVersions = sqliteTable(
      */
     label: text(),
     /**
-     * Where publishing left the version (src/app-publish.ts): `published`
-     * once it was built, sealed and its tests passed, `failed` when its
-     * last publish was refused, null for one never published. With
-     * `published_manifest_hash` and `picture`, the only columns of a
-     * version that change.
-     */
-    status: text({ enum: ["published", "failed"] }),
-    /**
-     * The hash of the sealed manifest its publish tested: the version
+     * The hash of the sealed manifest its publish tested, set once it was
+     * built, sealed and its tests passed (src/app-publish.ts): the version
      * counts as published only while a release with this hash is stored
      * (src/apps.ts, `publishedSql`), so one deleted, by whatever release of
-     * core, or sealed again, is published again. Null until it is.
+     * core, or sealed again, is published again. Null until it is, and
+     * cleared when its publish is refused. With `picture`, the only column
+     * of a version that changes.
      */
     publishedManifestHash: text("published_manifest_hash"),
     /**
@@ -1701,7 +1691,7 @@ export const businessStoreVersions = sqliteTable(
     storeId: text("store_id").notNull(),
     version: integer().notNull(),
     schemaHash: text("schema_hash").notNull(),
-    functionManifestHash: text("operation_manifest_hash").notNull(),
+    functionManifestHash: text("function_manifest_hash").notNull(),
     sourceTreeHash: text("source_tree_hash").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
@@ -3642,9 +3632,9 @@ export const clientConnectors = sqliteTable("client_connectors", {
 /**
  * Each published version of a workflow: written once, by its publication,
  * and never changed. `version` counts publications from 1;
- * `definition_version` is the semantic version publication gives it,
- * unique per workflow, so a semantic version always names the same
- * content. `definition` is the workflow.json exactly as published (at
+ * `contract_version` is the semantic version publication gives its
+ * contract, unique per workflow, so a semantic version always names the
+ * same content. `definition` is its definition exactly as published (at
  * most the format's 1 MiB), `profile_version` its format
  * (`grasp-workflow/2`), `contract` the canonical JSON of its input, output
  * and parameter schemas, and `manifest` the canonical JSON of what the
@@ -3662,12 +3652,12 @@ export const workflowResourceVersions = sqliteTable(
     version: integer().notNull(),
     /**
      * The semantic version publication gives the version's contract (its
-     * catalog key's), unique per workflow: the column keeps its first
-     * name.
+     * catalog key's), unique per workflow.
      */
-    contractVersion: text("definition_version").notNull(),
+    contractVersion: text("contract_version").notNull(),
     definition: text().notNull(),
-    definitionJsonHash: text("definition_json_hash").notNull(),
+    /** The SHA-256 of its definition's canonical JSON. */
+    definitionHash: text("definition_hash").notNull(),
     profileVersion: text("profile_version").notNull(),
     contract: text().notNull(),
     contractHash: text("contract_hash").notNull(),
@@ -3690,7 +3680,7 @@ export const workflowResourceVersions = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.workflowResourceId, table.version] }),
-    uniqueIndex("workflow_resource_versions_definition_version").on(
+    uniqueIndex("workflow_resource_versions_contract_version").on(
       table.workflowResourceId,
       table.contractVersion
     ),

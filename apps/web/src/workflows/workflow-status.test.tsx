@@ -122,6 +122,7 @@ const opened = async (paused = false) => {
     title: "Invoices",
     owner: "ada",
     currentVersion: 1,
+    liveLabel: "26.12.1",
     role: "builder",
     process: null,
     paused,

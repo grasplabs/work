@@ -27,15 +27,13 @@ import type { BuiltinBlueprint } from "#blueprints";
 import { appsFoundBy, stillOpenTo } from "./app-access.ts";
 import { withGeneratedCode } from "./app-definition.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
-import type { AppRow, VersionRow } from "./apps.ts";
+import type { VersionRow } from "./apps.ts";
 import {
   appFor,
   blueprintFiles,
   changeEntry,
   deleteOtherBlueprintTrees,
   editableApp,
-  findVersion,
-  readStored,
   storeBlueprintTree,
   storedVersion,
   storeTree,
@@ -62,13 +60,13 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { readAppVersion, readStored } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
 import { workflowSteps } from "./workflow-publish.ts";
 import {
   createWorkflowResource,
   definitionProblems,
   deleteWorkflowResource,
-  workflowFile,
 } from "./workflow-resources.ts";
 
 // Blueprints: code to create Apps from, each its own record. A builder of
@@ -247,15 +245,15 @@ const createShippedWorkflows = async (
       // would (workflow-publish.ts), with no draft to empty.
       // oxlint-disable-next-line no-await-in-loop -- after its creation
       const version = await workflowSteps.build(env, by, workflow.id, {
-        draft: { base: null, changes: {}, definition: null, revision: 0 },
-        files: new Map([[workflowFile, definition]]),
+        draft: { base: null, changes: {}, definition, revision: 0 },
+        files: new Map(),
         outdated: false,
       });
       // oxlint-disable-next-line no-await-in-loop -- after it is built
       await workflowSteps.activate(env, by, workflow.id, {
         version,
         basedOn: null,
-        alongside: async () => await Promise.resolve([]),
+        made: null,
       });
       created.push({ alias, binding, workflowId: workflow.id, version });
     }
@@ -323,10 +321,13 @@ export const markBlueprint = async (
   version: unknown
 ): Promise<Blueprint> => {
   const found = await editableApp(env, by, app);
-  const row = await findVersion(env, found.id, version);
+  const { row, definition: versionDefinition } = await readAppVersion(
+    env,
+    found.id,
+    version
+  );
   // Without the workflow versions it binds: each App created from it
   // binds workflows of its own (`BlueprintWorkflow`), never this App's.
-  const versionDefinition = await readStored(row);
   const { workflowBindings: _bound, ...definition } =
     versionDefinition.definition;
   const db = drizzle(env.DB);
@@ -528,7 +529,7 @@ export const createFromBlueprint = async (
   const starts = workflowStartRequests(by, app, workflows, blueprint.id);
 
   const now = new Date();
-  const appRow: AppRow = {
+  const appRow: typeof apps.$inferSelect = {
     id: app,
     name,
     description,
@@ -540,7 +541,6 @@ export const createFromBlueprint = async (
     blueprint: blueprint.id,
     // Not live, as any new App, until its builders publish it.
     currentVersion: null,
-    liveLabel: null,
     archivedAt: null,
     archivedBy: null,
     createdAt: now,
@@ -566,7 +566,6 @@ export const createFromBlueprint = async (
     createdAt: now,
     pages: hasPages(files),
     label: null,
-    status: null,
     publishedManifestHash: null,
     picture: null,
   };
@@ -592,7 +591,6 @@ export const createFromBlueprint = async (
       currentVersion: sql<number | null>`${appRow.currentVersion}`.as(
         "current_version"
       ),
-      liveLabel: sql<string | null>`NULL`.as("live_label"),
       archivedAt: sql<Date | null>`NULL`.as("archived_at"),
       archivedBy: sql<null>`NULL`.as("archived_by"),
       createdAt: sql<Date>`${appRow.createdAt.getTime()}`.as("created_at"),
@@ -685,7 +683,7 @@ export const createFromBlueprint = async (
     throw error;
   }
   return {
-    app: toApp(appRow),
+    app: toApp({ ...appRow, liveLabel: null }),
     version: toVersion(versionRow),
     permissions: [...requests.rows, ...starts.rows].map(toPermission),
   };

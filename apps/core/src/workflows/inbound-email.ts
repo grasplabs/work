@@ -1,6 +1,7 @@
 import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
 import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import { fileErrors } from "@grasp-os/shared/app-files";
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
@@ -982,9 +983,7 @@ const receiveReply = async (
   } catch (error) {
     // A run an earlier release started (resource-authority.ts
     // `frozenBindingsOf`): no reply reaches it again, as one that ended.
-    if (
-      workflowResourceErrors.codeOf(error) !== "workflow.format_unsupported"
-    ) {
+    if (versionErrors.codeOf(error) !== "version.outdated") {
       throw error;
     }
   }

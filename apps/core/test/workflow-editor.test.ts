@@ -83,6 +83,10 @@ const definitionOf = ({
     steps,
   });
 
+/** A definition's text as a diff lays it out, a member a line. */
+const laidOut = (text: string) =>
+  `${JSON.stringify(JSON.parse(text), null, 2)}\n`;
+
 /** A step that waits a moment, `id`. */
 const waitStep = (id: string, more: Record<string, unknown> = {}) => ({
   id,
@@ -608,6 +612,42 @@ describe("a workflow's draft", () => {
       saved: [1, []],
       stale: "draft.conflict",
       revision: 1,
+    });
+  });
+
+  it("shows a version's definition as an App's, and diffs two versions' definitions as one entry named definition, with no files", async () => {
+    const ada = await signedInApi(idp, "builder");
+    const { id } = await ada.api.workflowResources.create(`shown-${unique()}`);
+    const subject = { kind: "workflow", id } as const;
+    const published = async (text: string) => {
+      const { revision } = await ada.api.drafts.get(subject);
+      await ada.api.workflowResources.edit(id, { revision, source: text });
+      return await ada.api.drafts.publish(subject, revision + 1);
+    };
+    await published(definitionOf({ status: "one" }));
+    await published(definitionOf({ status: "two" }));
+    const [one, two] = await Promise.all([
+      ada.api.versions.definition(subject, 1),
+      ada.api.versions.definition(subject, 2),
+    ]);
+
+    expect({
+      one,
+      two,
+      files: await ada.api.versions.files(subject, 2),
+      diff: await ada.api.versions.diff(subject, 1, 2),
+    }).toStrictEqual({
+      one: definitionOf({ status: "one" }),
+      two: definitionOf({ status: "two" }),
+      files: {},
+      diff: [
+        {
+          path: "definition",
+          change: "modified",
+          before: laidOut(definitionOf({ status: "one" })),
+          after: laidOut(definitionOf({ status: "two" })),
+        },
+      ],
     });
   });
 

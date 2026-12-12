@@ -50,13 +50,12 @@ import { insertWhere, value } from "./db/insert-where.ts";
 import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
+import { readWorkflowRow } from "./versions.ts";
 import {
   approvalServing,
   listensAsApproved,
   requireTargetServes,
 } from "./workflow-bindings.ts";
-import { buildOf } from "./workflow-builds.ts";
-import type { SealedBuild } from "./workflow-builds.ts";
 import { frozenParams } from "./workflow-params.ts";
 import { isPaused } from "./workflow-pause.ts";
 import {
@@ -592,14 +591,10 @@ export const liveVersionOf = async (
 }> => {
   const row = await drizzle(env.DB)
     .select({
-      version: workflowResourceVersions.version,
       generation: workflowResources.policyGeneration,
       configRevision: workflowResources.configRevision,
       currentVersion: workflowResources.currentVersion,
-      manifestHash: workflowResourceVersions.manifestHash,
-      contract: workflowResourceVersions.contract,
-      contractHash: workflowResourceVersions.contractHash,
-      manifest: workflowResourceVersions.manifest,
+      stored: workflowResourceVersions,
     })
     .from(workflowResources)
     .leftJoin(
@@ -619,42 +614,23 @@ export const liveVersionOf = async (
   if (row === undefined) {
     throw workflowResourceErrors.create("workflow.resource_unavailable");
   }
-  if (
-    row.version === null ||
-    row.manifestHash === null ||
-    row.contract === null ||
-    row.contractHash === null ||
-    row.manifest === null
-  ) {
+  if (row.stored === null) {
     throw workflowResourceErrors.create("workflow.version_not_found");
   }
-  const contract = await checkedContract(id, row.version, {
-    contract: row.contract,
-    contractHash: row.contractHash,
-    manifest: row.manifest,
-    manifestHash: row.manifestHash,
-  });
-  // Read from the manifest the admitting statement pins by its hash: the
-  // run is admitted for the build that manifest seals.
-  let build: SealedBuild;
-  try {
-    build = buildOf(row.manifest);
-  } catch (error) {
-    if (isExpectedError(error)) {
-      throw error;
-    }
-    throw workflowResourceErrors.create("workflow.version_corrupt");
-  }
-  // Read once its manifest is of this host's format (`buildOf`).
+  // Read whole (versions.ts), from the manifest the admitting statement
+  // pins by its hash: the run is admitted for the build that manifest
+  // seals.
+  const read = await readWorkflowRow(row.stored);
+  const contract = await checkedContract(read);
   return {
-    version: row.version,
+    version: read.row.version,
     generation: row.generation,
     configRevision: row.configRevision,
     currentVersion: row.currentVersion,
-    manifestHash: row.manifestHash,
+    manifestHash: read.row.manifestHash,
     contract,
     inputDescriptor: JSON.stringify(contract.args),
-    buildHash: build.hash,
+    buildHash: read.build.hash,
   };
 };
 

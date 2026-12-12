@@ -31,7 +31,11 @@ import { ObjectOutbox } from "./object-outbox.ts";
 // over. One store, the same for every
 // kind; what differs by kind (who may read or write it, what a version's
 // files are) is core's, which checks the caller before it calls, and
-// hands the store what is live (`Live`) with every call.
+// hands the store what is live (`Live`) with every call. An App's draft
+// holds files and its own definition; a client connector's, files; a
+// workflow's, its definition alone: a file change for it is refused, and
+// files a checkpoint of it holds from before are never read
+// (`#readable`), so such a draft reads as its definition alone.
 //
 // Threat model, and how each is closed:
 //
@@ -109,7 +113,8 @@ export interface Writer extends Who {
 /**
  * A draft as its kind builds and checks it: the version it is over (null
  * for none), its changes by path (null deletes a file), its own
- * definition (an App's; null for its base's) and its revision.
+ * definition (an App's or a workflow's; null for its base's) and its
+ * revision.
  */
 export interface DraftState {
   base: number | null;
@@ -127,7 +132,10 @@ export interface DraftChange {
   key: string;
   /** New content by path, or null to delete a file. */
   changes: Record<string, string | null>;
-  /** An App's own definition: null for its base's again; left out, kept. */
+  /**
+   * An App's or a workflow's own definition: null for its base's again;
+   * left out, kept.
+   */
   definition?: string | null;
 }
 
@@ -156,7 +164,7 @@ export interface DraftFile {
   paths: string[] | null;
 }
 
-/** The draft whole: every file, and an App's own definition. */
+/** The draft whole: every file, and its own definition. */
 export interface DraftFiles extends DraftMeta {
   files: Record<string, string>;
   definition: string | null;
@@ -254,26 +262,39 @@ const withinRow = (text: string): string => {
   return text;
 };
 
+/** A checkpoint's changes over its base, as `touchedPaths` compares them. */
+interface Changes {
+  base: number | null;
+  files: ReadonlyMap<string, string | null>;
+  /** Its own definition; null for its base's. */
+  definition: string | null;
+}
+
+/** `definition` among the paths touched, where it `changed`. */
+const definitionTouched = (changed: boolean): string[] =>
+  changed ? ["definition"] : [];
+
 /**
- * The paths a checkpoint (`now`, over `nowBase`) touched against the one
- * before it: each holds the draft's changes over its base, so one over
- * the same base touched the paths whose content differs; one over
- * another base (the first, or the first after a publish) touched every
- * path it changes.
+ * The paths a checkpoint (`now`) touched against the one before it, and
+ * `definition` where it changed the definition: each holds the draft's
+ * changes over its base, so one over the same base touched the paths
+ * whose content differs; one over another base (the first, or the first
+ * after a publish) touched every path it changes.
  */
-const touchedPaths = (
-  before:
-    | { base: number | null; files: ReadonlyMap<string, string | null> }
-    | undefined,
-  now: { base: number | null; files: ReadonlyMap<string, string | null> }
-): string[] => {
+const touchedPaths = (before: Changes | undefined, now: Changes): string[] => {
   if (before === undefined || before.base !== now.base) {
-    return [...now.files.keys()].toSorted(byPath);
+    return [
+      ...definitionTouched(now.definition !== null),
+      ...[...now.files.keys()].toSorted(byPath),
+    ];
   }
   const paths = new Set([...before.files.keys(), ...now.files.keys()]);
-  return [...paths]
-    .filter((path) => before.files.get(path) !== now.files.get(path))
-    .toSorted(byPath);
+  return [
+    ...definitionTouched(before.definition !== now.definition),
+    ...[...paths]
+      .filter((path) => before.files.get(path) !== now.files.get(path))
+      .toSorted(byPath),
+  ];
 };
 
 /**
@@ -404,10 +425,14 @@ const describedOf = async (
   touched: touchedPaths(
     before === undefined
       ? undefined
-      : { base: before.base, files: mapOf(before.files) },
-    { base: row.base, files: mapOf(row.files) }
+      : {
+          base: before.base,
+          files: mapOf(before.files),
+          definition: before.definition,
+        },
+    { base: row.base, files: mapOf(row.files), definition: row.definition }
   ),
-  changes: Object.keys(row.files).length,
+  changes: Object.keys(row.files).length + (row.definition === null ? 0 : 1),
 });
 
 export class DraftStore {
@@ -524,6 +549,13 @@ export class DraftStore {
     writer: Writer,
     change: DraftChange
   ): Promise<DraftMeta> {
+    // A workflow's draft is its definition alone.
+    if (
+      this.#subject.kind === "workflow" &&
+      Object.keys(change.changes).length > 0
+    ) {
+      throw draftErrors.create("draft.invalid");
+    }
     await this.#follow(live);
     this.#outbox.refuseWhenFull();
     const read = this.#rowAt(live);
@@ -721,7 +753,8 @@ export class DraftStore {
         : [];
     return await Promise.all(
       [...rows, ...kept].map(
-        async (row) => await describedOf(row, this.#before(row.number))
+        async (row) =>
+          await describedOf(this.#readable(row), this.#before(row.number))
       )
     );
   }
@@ -941,11 +974,25 @@ export class DraftStore {
   }
 
   #checkpoint(number: number): Checkpoint | undefined {
-    return this.#db
-      .select()
-      .from(checkpoints)
-      .where(eq(checkpoints.number, number))
-      .get();
+    return this.#readable(
+      this.#db
+        .select()
+        .from(checkpoints)
+        .where(eq(checkpoints.number, number))
+        .get()
+    );
+  }
+
+  /**
+   * Checkpoint `row` as the draft reads it: a workflow's without the
+   * files one kept before its draft held its definition alone (its
+   * `workflow.json`), never read again, so a draft untouched since reads
+   * as unchanged.
+   */
+  #readable<T extends Checkpoint | undefined>(row: T): T {
+    return row !== undefined && this.#subject.kind === "workflow"
+      ? { ...row, files: {} }
+      : row;
   }
 
   #head(row: Row | undefined): Checkpoint | undefined {
@@ -1649,12 +1696,14 @@ export class DraftStore {
 
   /** The checkpoint right before checkpoint `number` still kept, a discard's too. */
   #before(number: number): Checkpoint | undefined {
-    return this.#db
-      .select()
-      .from(checkpoints)
-      .where(lt(checkpoints.number, number))
-      .orderBy(desc(checkpoints.number))
-      .limit(1)
-      .get();
+    return this.#readable(
+      this.#db
+        .select()
+        .from(checkpoints)
+        .where(lt(checkpoints.number, number))
+        .orderBy(desc(checkpoints.number))
+        .limit(1)
+        .get()
+    );
   }
 }

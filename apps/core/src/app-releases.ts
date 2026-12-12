@@ -75,14 +75,7 @@ import {
   readManifest,
   withPackagesKept,
 } from "./app-inspection.ts";
-import {
-  appFor,
-  findVersion,
-  readStored,
-  storedDefinition,
-  versionFiles,
-  versionTree,
-} from "./apps.ts";
+import { appFor, versionFiles, versionTree } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { sealedWorkflowBindings } from "./bound-workflows.ts";
@@ -128,6 +121,7 @@ import {
 import { packageFilesReader } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
 import { liveStoreSql } from "./store-deletion.ts";
+import { readAppVersion, storedDefinition } from "./versions.ts";
 
 // Sealing an App's release (spec 8, 16): turning one version of an App of
 // spec 8's layout into an immutable manifest and the content-addressed
@@ -528,7 +522,7 @@ const kitArtifactPath = (file: string): string => `kit/${file}.js`;
 
 /**
  * Where releases sealed before kept their pages, in a format this release
- * doesn't run, refused as such (`version.format_unsupported`): every
+ * doesn't run, refused as such (`version.outdated`): every
  * module in one artifact, unbundled (`addressed-pages/<artifact>.json`),
  * and older ones still. The App's builders publish it again, which seals
  * its pages as they are now. Its server code still runs.
@@ -714,7 +708,7 @@ const verifiedRelease = async (
 
 /**
  * The manifest in `text`, the release of `key`'s: canonical, of the known
- * shape, and naming that release; `version.format_unsupported` for one
+ * shape, and naming that release; `version.outdated` for one
  * sealed in another release format, `version.manifest_corrupt` otherwise.
  */
 const manifestOf = (
@@ -734,7 +728,7 @@ const manifestOf = (
       ? Reflect.get(parsed, "formatVersion")
       : undefined;
   if (typeof format === "number" && format !== releaseFormatVersion) {
-    throw versionErrors.create("version.format_unsupported");
+    throw versionErrors.create("version.outdated");
   }
   let manifest: ReleaseManifest;
   try {
@@ -837,7 +831,7 @@ export type ManifestRows = readonly [
  * The sealed manifest of `app`'s `version` and its hash, from what
  * `manifestReads` read: its text checked against the hash and the host's
  * record of its store binding, its artifacts not read.
- * `version.not_sealed`, `version.format_unsupported` or
+ * `version.not_sealed`, `version.outdated` or
  * `version.manifest_corrupt` as `loadRelease` says. Whether the release
  * is in force is decided by what runs or serves it (`requireInForceIn`),
  * not here: a view that lists what it holds ships none of it.
@@ -1069,7 +1063,7 @@ export const sealedTests = async (
  * back and checked against the manifest's hash of them, the build against
  * its name too, never built; `version.artifact_corrupt` when their bytes
  * are missing or changed. Undefined when the release seals no pages;
- * `version.format_unsupported` for pages sealed in an older format
+ * `version.outdated` for pages sealed in an older format
  * (`olderPagesPattern`), and the refusals of a release that can't load or
  * is out of force (`requireInForceIn`), read now. A page's open reads
  * this, and its frame's document reads the build
@@ -1085,7 +1079,7 @@ export const sealedPages = async (
   requireInForceIn(rows[0]);
   const { manifest } = await manifestFrom({ app, version }, rows);
   if (manifest.artifacts.some(({ path }) => olderPagesPattern.test(path))) {
-    throw versionErrors.create("version.format_unsupported");
+    throw versionErrors.create("version.outdated");
   }
   const entry = manifest.artifacts.find(({ path }) =>
     sealedPagesPattern.test(path)
@@ -1992,10 +1986,12 @@ export const sealRelease = async (
     // with its seal, in the same write.
     return await readBackRelease(env, app, version);
   }
-  const row = await findVersion(env, app, version);
   // Checked against its hash, and refused for a version with none: its
   // release names the definition its schema is applied by (app-schema.ts).
-  const { hash: definition, definition: defined } = await readStored(row);
+  const {
+    row,
+    definition: { hash: definition, definition: defined },
+  } = await readAppVersion(env, app, version);
   const files = sealedSource(await versionFiles(env, app, version), defined);
   const built = await inspectForSeal(
     env,
@@ -2097,7 +2093,7 @@ export const sealRelease = async (
               manifestHash: hash,
               targetVersion: sql`(SELECT version FROM business_store_versions
                 WHERE store_id = ${store.storeId} AND schema_hash = ${store.schemaHash}
-                  AND operation_manifest_hash = ${store.functionManifestHash})`,
+                  AND function_manifest_hash = ${store.functionManifestHash})`,
             }),
           ]),
       outboxed(db, {

@@ -15,8 +15,21 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // A signed-in person's `versions`: each App's and workflow's versions,
-// read as its kind reads them (`DraftKind.versions`), their files by
-// their builders alone, and restored as the draft (publish.ts).
+// read as its kind reads them (`DraftKind.versions`), their files and
+// definitions by their builders alone, and restored as the draft
+// (publish.ts).
+
+/**
+ * A version's definition as one entry of a diff, named `definition`, its
+ * JSON laid out a member a line so a change shows where it is; none for
+ * a version without one.
+ */
+const definitionEntry = (text: string | null): Map<string, string> =>
+  text === null
+    ? new Map<string, string>()
+    : new Map<string, string>([
+        ["definition", `${JSON.stringify(JSON.parse(text), null, 2)}\n`],
+      ]);
 
 /** A draft revision as the page sends it: a count of writes. */
 const revisionSchema = z.int().min(0);
@@ -46,6 +59,22 @@ export class VersionsRpc extends CoreRpcTarget implements VersionsApi {
     });
   }
 
+  /**
+   * `version`'s own definition, exactly as published, for its builders
+   * (`DraftKind.versionDefinition`); null for one Grasp no longer reads.
+   */
+  async definition(subject: Subject, version: number): Promise<string | null> {
+    return await withPerson(this.#check, async (by) => {
+      const { kind, id } = subjectOf(subject);
+      const found = await draftKinds[kind].readable(this.#env, by, id);
+      return await draftKinds[kind].versionDefinition(
+        this.#env,
+        found,
+        version
+      );
+    });
+  }
+
   /** Every file of `version`, exactly as published, for its builders. */
   async files(
     subject: Subject,
@@ -60,14 +89,27 @@ export class VersionsRpc extends CoreRpcTarget implements VersionsApi {
     });
   }
 
+  /**
+   * How version `to` differs from `from`, for its builders: its files by
+   * path, after its definition, as one entry named `definition`.
+   */
   async diff(subject: Subject, from: number, to: number): Promise<FileDiff[]> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       const found = await draftKinds[kind].readable(this.#env, by, id);
-      const filesOf = async (version: number) =>
-        await draftKinds[kind].versionFiles(this.#env, found, version);
-      const [before, after] = await Promise.all([filesOf(from), filesOf(to)]);
-      return diffFiles(before, after);
+      const read = async (version: number) =>
+        await Promise.all([
+          draftKinds[kind].versionFiles(this.#env, found, version),
+          draftKinds[kind].versionDefinition(this.#env, found, version),
+        ]);
+      const [[before, defined], [after, defines]] = await Promise.all([
+        read(from),
+        read(to),
+      ]);
+      return [
+        ...diffFiles(definitionEntry(defined), definitionEntry(defines)),
+        ...diffFiles(before, after),
+      ];
     });
   }
 

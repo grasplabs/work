@@ -7,6 +7,7 @@ import { ownFiles } from "@grasp-os/runtime/host";
 import { appLimits } from "@grasp-os/shared/app-limits";
 import { appErrors } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Role } from "@grasp-os/shared/roles";
@@ -16,8 +17,9 @@ import { z } from "zod";
 
 import { definitionRefusal, operationDetail } from "../src/app-definition.ts";
 import { reviewDraft } from "../src/app-review.ts";
-import { appKind, findApp, findVersion, readStored } from "../src/apps.ts";
+import { appKind, findApp } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { findVersion, readStored } from "../src/versions.ts";
 import {
   appOf,
   definitionInput,
@@ -98,6 +100,10 @@ const drafted = async (
   }
   return await api.drafts.write(subject, revision, changes);
 };
+
+/** A definition's text as a diff lays it out, a member a line. */
+const laidOut = (text: string | null) =>
+  `${JSON.stringify(JSON.parse(text ?? "null"), null, 2)}\n`;
 
 /** App `app`'s subject, as drafts and versions name it. */
 const subjectOf = (app: string) => ({ kind: "app", id: app }) as const;
@@ -484,7 +490,7 @@ export const Route = createFileRoute("/")({ component: Page });
     const tampered = await outcome(appKind.versionDefinition(env, app.id, 3));
 
     expect({ outdated, kindOutdated, invalid, tampered }).toStrictEqual({
-      outdated: "app.definition_outdated",
+      outdated: "version.outdated",
       kindOutdated: null,
       invalid: "app.definition_invalid",
       tampered: "Error: A stored definition doesn't match its hash",
@@ -684,6 +690,59 @@ export const Route = createFileRoute("/")({ component: Page });
     await expect(versions.diff(subjectOf(app.id), 2, 2)).resolves.toStrictEqual(
       []
     );
+  });
+
+  it("reads a version's definition, and diffs two versions' definitions as one entry named definition, before their files", async () => {
+    const { api, versions } = await appsApi("builder");
+    const app = await newApp(api.apps);
+    const subject = subjectOf(app.id);
+    await publishApp(api, app.id, first);
+    const { revision } = await api.drafts.get(subject);
+    const notes = await api.apps.define(app.id, revision, {
+      op: "setDefinition",
+      definition: definitionInput(withTable("notes")),
+    });
+    if (!notes.ok) {
+      throw new Error(notes.problem);
+    }
+    await api.drafts.publish(subject, revision + 1);
+    const stored = await Promise.all(
+      [1, 2].map(async (version) => {
+        const row = await findVersion(env, appIdSchema.parse(app.id), version);
+        return row.definition;
+      })
+    );
+    const [one, two] = await Promise.all([
+      versions.definition(subject, 1),
+      versions.definition(subject, 2),
+    ]);
+    const [diff, same] = await Promise.all([
+      versions.diff(subject, 1, 2),
+      versions.diff(subject, 2, 2),
+    ]);
+
+    expect({
+      // Exactly as each version stores it.
+      one: one === stored[0],
+      two: two === stored[1],
+      notes: two?.includes('"notes"'),
+      first: diff[0],
+      paths: diff.map(({ path }) => path),
+      same,
+    }).toStrictEqual({
+      one: true,
+      two: true,
+      notes: true,
+      first: {
+        path: "definition",
+        change: "modified",
+        before: laidOut(one),
+        after: laidOut(two),
+      },
+      // The definition, then the files generated from it.
+      paths: ["definition", "server/schema.ts"],
+      same: [],
+    });
   });
 
   it("runs the version published, labelled as it first goes live, without changing any version's files", async () => {

@@ -61,9 +61,9 @@ const tables: readonly ImmutableTable[] = [
     row: (id) => ({
       workflow_resource_id: `wf-${id}`,
       version: 1,
-      definition_version: "1.0.0",
+      contract_version: "1.0.0",
       definition: "{}",
-      definition_json_hash: "definition",
+      definition_hash: "definition",
       profile_version: "1",
       contract: "{}",
       contract_hash: "contract",
@@ -74,9 +74,9 @@ const tables: readonly ImmutableTable[] = [
     }),
     change: { manifest: '{"actions":[]}', manifest_hash: "tampered" },
     otherKey: {
-      columns: ["workflow_resource_id", "definition_version"],
+      columns: ["workflow_resource_id", "contract_version"],
       row: (row) => ({ ...row, version: 2 }),
-      freed: (row) => ({ ...row, definition_version: "2.0.0" }),
+      freed: (row) => ({ ...row, contract_version: "2.0.0" }),
     },
   },
   {

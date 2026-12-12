@@ -1,4 +1,5 @@
 import { definitionText } from "@grasp-os/runtime/definition";
+import { appErrors } from "@grasp-os/shared/apps";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -6,11 +7,13 @@ import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { appKind, findVersion, readStored } from "../src/apps.ts";
+import { appKind } from "../src/apps.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
+import { findVersion, readStored } from "../src/versions.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { definedWith, sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -98,6 +101,11 @@ const deskSaying = (word: string): Record<string, string> => ({
 
 /** The labels this month's versions take: `YY.MM.`, then their count. */
 const month = releaseMonthPrefix(new Date());
+
+/** The problems a refusal of a draft that fails its check lists. */
+const problemsSchema = z.object({
+  details: z.object({ problems: z.array(z.unknown()) }),
+});
 
 /** A new App of `builder`'s, with no version yet. */
 const appOf = async (builder: Person): Promise<AppId> => {
@@ -352,28 +360,89 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     }).toStrictEqual({ reviewed: [], answers: [] });
   });
 
-  it("publishes nothing that fails its check, and keeps the draft", async () => {
+  it("publishes nothing that fails its check, listing the check's problems as a workflow's refusal does, and keeps the draft", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);
+    const subject = { kind: "app", id: app } as const;
     const revision = await writeDraft(builder, app, {
       "src/routes/index.tsx": restyled,
     });
+    const checked = await builder.api.drafts.check(subject);
 
-    const refused = await outcome(
-      builder.api.drafts.publish({ kind: "app", id: app }, revision)
-    );
-    const draft = await builder.api.drafts.get({ kind: "app", id: app });
+    let failed: unknown;
+    try {
+      await builder.api.drafts.publish(subject, revision);
+    } catch (error) {
+      failed = error;
+    }
+    const draft = await builder.api.drafts.get(subject);
 
     expect({
-      refused,
+      refused: appErrors.codeOf(failed),
+      problems: problemsSchema.safeParse(failed).data?.details.problems,
+      some: checked.problems.length > 0,
       live: await liveOf(builder, app),
       versions: await versionsOf(builder, app),
       draft: { changed: draft.changed, revision: draft.revision },
     }).toStrictEqual({
       refused: "app.draft_failed",
+      problems: checked.problems,
+      some: true,
       live: null,
       versions: [],
       draft: { changed: ["src/routes/index.tsx"], revision },
+    });
+  });
+
+  it("answers a publish whose batch landed and whose answer was lost after the outbox drained as made, with its label", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const revision = await writeDraft(builder, app, deskSaying("Approve"));
+    let lost = false;
+    const lossy: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (target, name): unknown => {
+          if (name !== "batch") {
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function" ? value.bind(target) : value;
+          }
+          return async (statements: D1PreparedStatement[]) => {
+            const result = await target.batch(statements);
+            const activates = statements.some((statement) =>
+              /^update "apps" set "draft_from_revision"/iu.test(
+                String(Reflect.get(statement, "statement"))
+              )
+            );
+            if (!lost && activates) {
+              lost = true;
+              // Delivered to the log before the publish asks: its event
+              // no longer in the outbox.
+              await target.prepare("DELETE FROM audit_outbox").run();
+              throw new Error("Network connection lost.");
+            }
+            return result;
+          };
+        },
+      }),
+    };
+
+    const live = await publish(
+      lossy,
+      appKind,
+      await builder.api.whoami(),
+      app,
+      revision
+    );
+
+    expect({
+      lost,
+      live: { version: live.version, label: live.label },
+      app: await builder.api.apps.get(app),
+    }).toMatchObject({
+      lost: true,
+      live: { version: 1, label: `${month}1` },
+      app: { currentVersion: 1, liveLabel: `${month}1` },
     });
   });
 
@@ -553,12 +622,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const app = await fromBlueprint(builder);
     const subject = { kind: "app", id: app } as const;
-    // As a failed build of its first version leaves it.
-    await env.DB.prepare(
-      "UPDATE app_versions SET status = 'failed' WHERE app_id = ? AND version = 1"
-    )
-      .bind(app)
-      .run();
+    // As a failed build of its first version leaves it: nothing published.
     const written = await writeDraft(builder, app, deskSaying("Fixed"));
 
     const made = await builder.api.drafts.publish(subject, written);
@@ -607,13 +671,9 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const subject = { kind: "app", id: app } as const;
     await writeDraft(builder, app, deskSaying("Approve"));
     const files = await builder.api.drafts.files(subject);
+    // Another publish committed version 1, whose build failed: nothing
+    // published.
     await commitApp(builder.api, app, deskSaying("Approve"));
-    // Its build failed.
-    await env.DB.prepare(
-      "UPDATE app_versions SET status = 'failed' WHERE app_id = ? AND version = 1"
-    )
-      .bind(app)
-      .run();
 
     expect({
       files: await builder.api.drafts.files(subject),
@@ -628,11 +688,6 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const revision = await writeDraft(builder, app, deskSaying("Approve"));
     // Built, and never made live: its publish stopped as it went live.
     await commitApp(builder.api, app, deskSaying("Approve"));
-    await env.DB.prepare(
-      "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = 1"
-    )
-      .bind(app)
-      .run();
 
     await builder.api.drafts.discard(subject, revision);
     const after = await builder.api.drafts.get(subject);
@@ -661,11 +716,6 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     // Another builder's publish of it committed version 2, and builds it.
     await commitApp(builder.api, app, deskSaying("Sign"));
     await builder.api.drafts.discard(subject, revision);
-    await env.DB.prepare(
-      "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = 2"
-    )
-      .bind(app)
-      .run();
     const after = await builder.api.drafts.get(subject);
 
     expect({

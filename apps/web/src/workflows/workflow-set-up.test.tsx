@@ -82,6 +82,7 @@ const resourceAs = (role: WorkflowResource["role"]): WorkflowResource => ({
   title: null,
   owner: "user-1",
   currentVersion: null,
+  liveLabel: null,
   role,
   process: null,
   paused: false,

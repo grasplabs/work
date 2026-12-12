@@ -51,8 +51,10 @@ export interface DraftKind {
     version: number
   ) => Promise<Map<string, string>>;
   /**
-   * An App version's own definition text, as its draft builds on it; null
-   * for a kind without one, or a version whose draft builds on none.
+   * A version's own definition text, an App's or a workflow's, as its
+   * draft builds on it; null for a kind without one (a client
+   * connector), or a version whose draft builds on none (one an earlier
+   * Grasp stored, versions.ts).
    */
   versionDefinition: (
     env: Env,

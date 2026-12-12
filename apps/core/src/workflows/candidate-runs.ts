@@ -57,9 +57,9 @@ import {
   loadCandidateBuild,
   releaseBuild,
   storeBuild,
-  workflowManifestFormat,
 } from "../workflow-builds.ts";
 import { draftText } from "../workflow-editor.ts";
+import { workflowManifestFormat } from "../workflow-manifests.ts";
 import { candidateParams } from "../workflow-params.ts";
 import {
   candidateBuildOf,

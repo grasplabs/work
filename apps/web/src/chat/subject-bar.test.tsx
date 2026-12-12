@@ -64,6 +64,7 @@ const workflowNamed = (id: string, name: string): WorkflowResource => ({
   title: null,
   owner: "user-owner",
   currentVersion: 1,
+  liveLabel: "26.12.1",
   role: "builder",
   process: null,
   paused: false,

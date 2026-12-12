@@ -3,9 +3,7 @@ import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { SQL } from "drizzle-orm";
-import { and, eq, sql } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { GateAnswer } from "./app-gate.ts";
@@ -13,11 +11,11 @@ import { appFor, editableApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import { stagesSoFar } from "./build-stages.ts";
 import { apps, appVersions } from "./db/core/schema.ts";
-import type { DraftState, Live, Who } from "./draft-store.ts";
+import type { DraftState, Live } from "./draft-store.ts";
 import type { DraftWriter } from "./drafts.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { stateOfObject, writeToObject } from "./object-drafts.ts";
-import type { DraftObject, Publishable } from "./object-drafts.ts";
+import type { DraftObject, Drafted } from "./object-drafts.ts";
 
 // Core's side of an App's draft, kept in the App's own object
 // (app-preview.ts, the store draft-store.ts): who may read or write it,
@@ -55,25 +53,6 @@ export const liveOf = async (env: Env, id: AppId): Promise<Live> => {
   }
   return row;
 };
-
-/**
- * The statement that records who published version `version` of App
- * `id`, `by`, and from which draft revision, in the batch that makes it
- * live, after the statement that did (whose trigger cleared both): only
- * while `version` is the one live, and only if `live` holds.
- */
-const madeLiveOf = (
-  env: Env,
-  id: AppId,
-  version: number,
-  revision: number,
-  by: Who,
-  live: SQL
-): BatchItem<"sqlite"> =>
-  drizzle(env.DB)
-    .update(apps)
-    .set({ draftFromRevision: revision, draftMadeLiveBy: by })
-    .where(and(eq(apps.id, id), eq(apps.currentVersion, version), live));
 
 /**
  * App `id`'s draft object as core calls it (`DraftObject`): its own
@@ -117,15 +96,10 @@ const objectOf = (env: Env, id: AppId): DraftObject => {
 };
 
 /** App `id`'s draft, with what is live of it read now. */
-export const appDraftedAt = async (
-  env: Env,
-  id: AppId
-): Promise<Publishable> => ({
+export const appDraftedAt = async (env: Env, id: AppId): Promise<Drafted> => ({
   subject: { kind: "app", id },
   live: await liveOf(env, id),
   object: () => objectOf(env, id),
-  madeLive: (version, revision, by, made) =>
-    madeLiveOf(env, id, version, revision, by, made),
 });
 
 /**
@@ -138,7 +112,7 @@ export const appDrafted = async (
   by: Acting,
   input: unknown,
   { writes }: { writes: boolean }
-): Promise<Publishable> => {
+): Promise<Drafted> => {
   const { id } = writes
     ? await editableApp(env, by, input)
     : await appFor(env, by, input, "builder");

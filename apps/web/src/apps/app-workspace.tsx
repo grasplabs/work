@@ -414,6 +414,7 @@ const WorkspaceBar = ({
                 name: app.name,
                 owner: app.owner,
                 live: app.currentVersion,
+                liveLabel: app.liveLabel,
               }}
               {...(onShared === undefined ? {} : { onShared })}
             />
