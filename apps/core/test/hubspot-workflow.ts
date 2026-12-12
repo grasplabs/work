@@ -8,9 +8,9 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 
+import { approveBinding } from "../src/binding-approvals.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import type { Idp } from "./idp.ts";
@@ -196,10 +196,10 @@ export const crmWorkflow = async (
           : Reflect.get(target, name),
     }),
   };
-  const approval = await approveWorkflowBinding(
+  const approval = await approveBinding(
     connecting,
     by.identity,
-    workflow.id,
+    { type: "workflow", id: workflow.id },
     {
       alias: "crm",
       target: {

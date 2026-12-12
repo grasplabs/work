@@ -1,7 +1,9 @@
 import type {
-  PendingWorkflowBindings,
-  ListedWorkflowBindingApproval,
-  WorkflowBindingTarget,
+  BindingTarget,
+  ListedBindingApproval,
+  PendingBindings,
+} from "@grasp-os/shared/binding-approvals";
+import type {
   WorkflowFile,
   WorkflowResourceVersion,
 } from "@grasp-os/shared/workflow-resources";
@@ -48,6 +50,11 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import {
+  BindingFrame,
+  PendingBindingList,
+  targetWords,
+} from "../binding-approvals.tsx";
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
@@ -60,11 +67,6 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import type { Names } from "./activity-words.ts";
-import {
-  BindingFrame,
-  PendingBindingList,
-  targetWords,
-} from "./binding-approvals.tsx";
 import { useHeldDialog } from "./held-dialog.ts";
 import { SectionCard } from "./section-card.tsx";
 import { workflowAppsOf } from "./workflow-apps.ts";
@@ -248,21 +250,20 @@ const Waiting = ({
   onApproved,
 }: {
   workflow: string;
-  pending: readonly PendingWorkflowBindings[];
+  pending: readonly PendingBindings[];
   onApproving: () => void;
   onApproved: (alias: string) => void;
 }) => {
   const { busy, failure, run } = useCoreAction();
   const approve =
     (version: number) =>
-    async (alias: string, target: WorkflowBindingTarget): Promise<void> => {
+    async (alias: string, target: BindingTarget): Promise<void> => {
       onApproving();
       const approved = await run(async (session) => {
-        await session.workflowResources.approveBinding(workflow, {
-          alias,
-          target,
-          reviewed: { version },
-        });
+        await session.bindingApprovals.approve(
+          { type: "workflow", id: workflow },
+          { alias, target, reviewed: { version } }
+        );
         return true;
       });
       if (approved === true) {
@@ -271,12 +272,12 @@ const Waiting = ({
     };
   return (
     <div {...stylex.props(styles.versions)}>
-      {pending.map(({ version, bindings }) => (
-        <div key={version} {...stylex.props(styles.version)}>
+      {pending.map((each) => (
+        <div key={each.version} {...stylex.props(styles.version)}>
           <PendingBindingList
-            bindings={bindings}
             busy={busy}
-            onApprove={approve(version)}
+            onApprove={approve(each.version)}
+            pending={each}
           />
         </div>
       ))}
@@ -334,14 +335,16 @@ const RevokeBinding = ({
 };
 
 /**
- * Each catalog binding of version `version`, `declared`, with the approval
- * of `approvals` that serves it, if any: what it reaches (a decision's
- * deciders by `names` and `teams`), who approved it and when, and, when
- * `revokes`, Revoke; `onChanged` once one is revoked.
+ * Each catalog binding of version `version` (named by its `label`),
+ * `declared`, with the approval of `approvals` that serves it, if any:
+ * what it reaches (a decision's deciders by `names` and `teams`), who
+ * approved it and when, and, when `revokes`, Revoke; `onChanged` once one
+ * is revoked.
  */
 const Approved = ({
   workflow,
   version,
+  label,
   declared,
   approvals,
   names,
@@ -352,8 +355,9 @@ const Approved = ({
 }: {
   workflow: string;
   version: number;
+  label: string | null;
   declared: WorkflowResourceVersion["bindings"];
-  approvals: readonly ListedWorkflowBindingApproval[];
+  approvals: readonly ListedBindingApproval[];
   names: Names;
   teams: ReadonlyMap<string, string>;
   revokes: boolean;
@@ -363,11 +367,12 @@ const Approved = ({
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
+  const named = label ?? t`v${version}`;
   if (declared.length === 0) {
     return (
       <Empty size="sm">
         <EmptyHeader>
-          <EmptyDescription>{t`Version ${version} declares no binding to approve.`}</EmptyDescription>
+          <EmptyDescription>{t`Version ${named} declares no binding to approve.`}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -375,7 +380,10 @@ const Approved = ({
   const revoke = async (alias: string, approval: string): Promise<void> => {
     onSaid();
     const revoked = await run(async (session) => {
-      await session.workflowResources.revokeBinding(workflow, approval);
+      await session.bindingApprovals.revoke(
+        { type: "workflow", id: workflow },
+        approval
+      );
       return true;
     });
     if (revoked !== true) {
@@ -388,9 +396,9 @@ const Approved = ({
   return (
     <div {...stylex.props(styles.version)}>
       <Text as="p" size="sm" weight="medium">
-        {t`Version ${version}, which runs now`}
+        {t`Version ${named}, which runs now`}
       </Text>
-      <ItemGroup aria-label={t`Bindings of version ${version}`}>
+      <ItemGroup aria-label={t`Bindings of version ${named}`}>
         {declared.map(({ alias, kind, contractId, fingerprint }) => {
           // Served as a start serves it: approved for this version's own
           // declaration of the alias (its contract's fingerprint, as the
@@ -400,7 +408,7 @@ const Approved = ({
               each.reviewedVersion === version &&
               each.alias === alias &&
               each.kind === kind &&
-              each.fingerprint === fingerprint
+              each.declarationHash === fingerprint
           );
           if (approval === undefined) {
             return (
@@ -501,7 +509,7 @@ const readApps = async (
     session.connections.catalog(),
     session.connections.list(),
     session.workflows.byConnection(),
-    session.workflowResources.bindings(workflow),
+    session.bindingApprovals.list({ type: "workflow", id: workflow }),
   ]);
   return workflowAppsOf({
     workflow,
@@ -516,8 +524,9 @@ const readApps = async (
 /** The catalog bindings of the version a start runs now, and its approvals. */
 interface RunningBindings {
   version: number;
+  label: string | null;
   declared: WorkflowResourceVersion["bindings"];
-  approvals: ListedWorkflowBindingApproval[];
+  approvals: ListedBindingApproval[];
 }
 
 /**
@@ -528,7 +537,7 @@ interface RunningBindings {
 const runningBindingsOf = (
   versions: Loaded<WorkflowResourceVersion[]>,
   version: number | null,
-  approvals: Loaded<ListedWorkflowBindingApproval[]> | undefined
+  approvals: Loaded<ListedBindingApproval[]> | undefined
 ): Loaded<RunningBindings | null> | undefined => {
   if (versions.state !== "ready") {
     return versions;
@@ -542,7 +551,12 @@ const runningBindingsOf = (
     data:
       version === null || running === undefined
         ? null
-        : { version, declared: running.bindings, approvals: approvals.data },
+        : {
+            version,
+            label: running.label,
+            declared: running.bindings,
+            approvals: approvals.data,
+          },
   };
 };
 
@@ -567,9 +581,8 @@ export const FilesAndApps = ({
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  const [pending, setPending] = useState<Loaded<PendingWorkflowBindings[]>>();
-  const [approvals, setApprovals] =
-    useState<Loaded<ListedWorkflowBindingApproval[]>>();
+  const [pending, setPending] = useState<Loaded<PendingBindings[]>>();
+  const [approvals, setApprovals] = useState<Loaded<ListedBindingApproval[]>>();
   const [teams, setTeams] = useState<ReadonlyMap<string, string>>(new Map());
   // What was approved or revoked last, said by the tab, once: even after
   // the last binding waiting is approved and its section goes.
@@ -635,7 +648,8 @@ export const FilesAndApps = ({
       );
     }
     void latest(
-      async (session) => await session.workflowResources.bindings(workflow),
+      async (session) =>
+        await session.bindingApprovals.list({ type: "workflow", id: workflow }),
       setApprovals
     );
     // The teams a decision's deciders may name, for its builders and the
@@ -651,7 +665,10 @@ export const FilesAndApps = ({
     if (approves) {
       void latest(
         async (session) =>
-          await session.workflowResources.pendingBindingsOf(workflow),
+          await session.bindingApprovals.pendingOf({
+            type: "workflow",
+            id: workflow,
+          }),
         setPending
       );
     }
@@ -673,12 +690,16 @@ export const FilesAndApps = ({
       ? loadFromCore(
           core,
           async (session) =>
-            await session.workflowResources.pendingBindingsOf(workflow)
+            await session.bindingApprovals.pendingOf({
+              type: "workflow",
+              id: workflow,
+            })
         )
       : undefined;
     const approved = loadFromCore(
       core,
-      async (session) => await session.workflowResources.bindings(workflow)
+      async (session) =>
+        await session.bindingApprovals.list({ type: "workflow", id: workflow })
     );
     const connected = versionsRead
       ? loadFromCore(
@@ -750,6 +771,7 @@ export const FilesAndApps = ({
                 <Approved
                   approvals={data.approvals}
                   declared={data.declared}
+                  label={data.label}
                   names={names}
                   teams={teams}
                   onChanged={() => {

@@ -1,4 +1,4 @@
-import { workflowBindingTargetSchema } from "@grasp-os/shared/workflow-resources";
+import { bindingTargetSchema } from "@grasp-os/shared/binding-approvals";
 import type {
   ConnectionWorkflow,
   ConnectionWorkflows,
@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Member } from "../auth/identity.ts";
 import {
   sdkResourceBindings,
-  workflowBindingApprovals,
+  bindingApprovals,
   workflowResources,
 } from "../db/core/schema.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
@@ -67,29 +67,28 @@ export const connectorBindingsOf = async (
       ),
     db
       .select({
-        workflowId: workflowBindingApprovals.workflowResourceId,
-        alias: workflowBindingApprovals.alias,
-        contractId: workflowBindingApprovals.contractId,
-        fingerprint: workflowBindingApprovals.fingerprint,
-        target: workflowBindingApprovals.target,
+        workflowId: bindingApprovals.subjectId,
+        alias: bindingApprovals.alias,
+        contractId: bindingApprovals.contractId,
+        fingerprint: bindingApprovals.declarationHash,
+        target: bindingApprovals.target,
       })
-      .from(workflowBindingApprovals)
+      .from(bindingApprovals)
       .innerJoin(
         workflowResources,
-        eq(workflowBindingApprovals.workflowResourceId, workflowResources.id)
+        eq(bindingApprovals.subjectId, workflowResources.id)
       )
       .where(
         and(
-          eq(workflowBindingApprovals.kind, "connector"),
-          eq(workflowBindingApprovals.status, "active")
+          eq(bindingApprovals.subjectType, "workflow"),
+          eq(bindingApprovals.kind, "connector"),
+          eq(bindingApprovals.status, "active")
         )
       ),
   ]);
   const served = new Map<string, string>();
   for (const approval of approvals) {
-    const target = workflowBindingTargetSchema.safeParse(
-      JSON.parse(approval.target)
-    );
+    const target = bindingTargetSchema.safeParse(JSON.parse(approval.target));
     if (target.data?.kind !== "connector") {
       continue;
     }

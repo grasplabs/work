@@ -299,7 +299,7 @@ export const sentCount = async (subject: string): Promise<number> => {
 /**
  * The Mailer App, made by a builder, current, with a permission on a
  * shared Microsoft 365 connection to `tools` an admin granted, and the
- * mail resource bound to it.
+ * mail resource, declared with `contract`, bound to it.
  */
 export const mailerApp = async (
   options: {
@@ -312,10 +312,11 @@ export const mailerApp = async (
   const admin = await signedInApi(idp, "admin");
   const builder = await signedInApi(idp, "builder");
   const created = await builder.api.apps.create({ name: "Mailer" });
+  const contract = options.contract ?? "microsoft-365.users.messages@1";
   await commitApp(
     builder.api,
     created.id,
-    options.files ?? mailFiles(options.contract)
+    options.files ?? mailFiles(contract)
   );
   await makeLive(env, await builder.api.whoami(), created.id, 1);
   const connectionId = await connectShared(admin);
@@ -327,16 +328,20 @@ export const mailerApp = async (
   });
   // Granting it approves the version the admin reviewed.
   await admin.api.permissions.grant(requested.id, { version: 1 });
+  const subject = { type: "app", id: created.id } as const;
   const approval = {
-    app: created.id,
     alias: "mail",
-    target: { kind: "connector" as const, permissionId: requested.id },
+    target: {
+      kind: "connector" as const,
+      permissionId: requested.id,
+      contract,
+    },
     reviewed: { version: 1 },
   };
   const binding =
     options.bind === false
       ? undefined
-      : await admin.api.resourceBindings.approve(approval);
+      : await admin.api.bindingApprovals.approve(subject, approval);
   const release = await loadRelease(env, created.id, 1);
   const by: Identity = await builder.api.whoami();
   return {
@@ -345,6 +350,7 @@ export const mailerApp = async (
     by,
     release,
     binding,
+    subject,
     approval,
     permission: requested.id,
     connectionId,
@@ -379,17 +385,12 @@ export const call = async (
 export const outcomeOf = (result: FunctionResult): Json =>
   result.ok ? result.value : { failed: result.error.code };
 
-/** The Mailer's declared resources and what its admin may bind each to. */
-export const choicesOf = async ({ admin, release }: Mailer) => {
-  const review = await admin.api.resourceBindings.review(
-    release.manifest.resourceId
+/** The Mailer's bindings that wait, with what its admin is offered for each. */
+export const offersOf = async ({ admin, subject }: Mailer) => {
+  const pending = await admin.api.bindingApprovals.pendingOf(subject);
+  return pending.flatMap(({ bindings }) =>
+    bindings.map(({ alias, offered }) => ({ alias, offered }))
   );
-  return review.resources.map(({ alias, state, actions, choices }) => ({
-    alias,
-    state,
-    actions,
-    choices,
-  }));
 };
 
 /** The error code `work` fails with, or "ok". */
@@ -724,13 +725,19 @@ export const contactsApp = async (
   });
   await admin.api.permissions.grant(requested.id, { version: 1 });
   const approval = {
-    app: created.id,
     alias: "crm",
-    target: { kind: "connector" as const, permissionId: requested.id },
+    target: {
+      kind: "connector" as const,
+      permissionId: requested.id,
+      contract: "composio.crm@1",
+    },
     reviewed: { version: 1 },
   };
   const approve = async () =>
-    await admin.api.resourceBindings.approve(approval);
+    await admin.api.bindingApprovals.approve(
+      { type: "app", id: created.id },
+      approval
+    );
   if (options.bind !== false) {
     await approve();
   }

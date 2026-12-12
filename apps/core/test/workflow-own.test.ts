@@ -5,8 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
 import {
+  bindingApprovals,
   permissions,
-  workflowBindingApprovals,
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../src/db/core/schema.ts";
@@ -81,14 +81,15 @@ const bound = async (
   revoked = false
 ): Promise<void> => {
   await drizzle(env.DB)
-    .insert(workflowBindingApprovals)
+    .insert(bindingApprovals)
     .values({
       id: crypto.randomUUID(),
-      workflowResourceId: workflowId,
+      subjectType: "workflow",
+      subjectId: workflowId,
       alias,
       kind: "brain",
       contractId: "grasp.brain@1",
-      fingerprint: unique(),
+      declarationHash: unique(),
       target: JSON.stringify({ kind: "brain", permissionId }),
       reviewedVersion: 1,
       status: revoked ? "revoked" : "active",

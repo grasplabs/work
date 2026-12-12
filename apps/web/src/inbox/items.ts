@@ -279,16 +279,17 @@ const requestItems = (pending: PendingRequests): InboxItem[] =>
   });
 
 /**
- * A version of a workflow whose bindings no admin approved, so its starts
- * are refused: approved here, binding by binding, by an admin.
+ * A version of an App or a workflow whose bindings no admin approved, so
+ * what needs them is refused: approved here, binding by binding, by an
+ * admin.
  */
 const bindingItems = (
   pending: readonly BindingApprovalItem[],
   readAt: string
 ): InboxItem[] =>
   pending.map((item) => {
-    const { workflow, version, bindings } = item.pending;
-    const { name } = workflow;
+    const { subject, version, bindings } = item.pending;
+    const { name } = subject;
     const count = bindings.length;
     return {
       id: item.id,
@@ -296,7 +297,9 @@ const bindingItems = (
       title: t`Approve what ${name} reaches`,
       context: name,
       body: [
-        t`Version ${version} of ${name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain.`,
+        subject.type === "app"
+          ? t`Version ${version} of ${name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain.`
+          : t`Version ${version} of ${name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain.`,
       ],
       facts: [
         { label: t`Version`, value: String(version) },
@@ -308,7 +311,10 @@ const bindingItems = (
           }),
         },
       ],
-      about: { kind: "independentWorkflow", workflow: workflow.id },
+      about:
+        subject.type === "app"
+          ? { kind: "app", app: subject.id, place: "connections" }
+          : { kind: "independentWorkflow", workflow: subject.id },
       date: readAt,
       urgent: item.urgent,
       source: { type: "bindings", item },

@@ -27,6 +27,7 @@ import {
 } from "../audit-outbox.ts";
 import {
   auditOutbox,
+  bindingApprovals,
   eventSources,
   eventWaitRefusals,
   eventWaits,
@@ -36,7 +37,6 @@ import {
   permissions,
   personErasures,
   stoppedConnections,
-  workflowBindingApprovals,
 } from "../db/core/schema.ts";
 import {
   holds,
@@ -551,7 +551,7 @@ export const outsideTypesOf = async (
 
 /**
  * What an approval of an event binding on a connection's grant keeps of
- * what connect said as it was approved (`workflow_binding_approvals.
+ * what connect said as it was approved (`binding_approvals.
  * event_listen`): the personal connection's owner (null for a shared
  * one), and the read action of each of the contract's types.
  */
@@ -715,7 +715,7 @@ const takingParts = (
   }
   const connection = connectionOf(origin)?.connection ?? "";
   const approval = (also: string): SQL =>
-    sql`EXISTS (SELECT 1 FROM ${workflowBindingApprovals} AS approval
+    sql`EXISTS (SELECT 1 FROM ${bindingApprovals} AS approval
       WHERE approval.id = ${binding?.approval ?? ""} AND approval.status = 'active'
         AND ${sql.raw(also)})`;
   return {
@@ -1070,10 +1070,10 @@ const kept = async (
   const now = Date.now();
   const used =
     event.connection === undefined
-      ? sql`EXISTS (SELECT 1 FROM ${workflowBindingApprovals}
-          WHERE ${workflowBindingApprovals.status} = 'active'
-            AND ${workflowBindingApprovals.kind} = 'event'
-            AND json_extract(${workflowBindingApprovals.target}, '$.source') = ${event.origin.slice("source:".length)})`
+      ? sql`EXISTS (SELECT 1 FROM ${bindingApprovals}
+          WHERE ${bindingApprovals.status} = 'active'
+            AND ${bindingApprovals.kind} = 'event'
+            AND json_extract(${bindingApprovals.target}, '$.source') = ${event.origin.slice("source:".length)})`
       : connectionUsedSql(event.connection, event.type);
   const room = sql`(SELECT COUNT(*) FROM ${keptEvents}
     WHERE ${keptEvents.origin} = ${event.origin}) < ${keptPerSource}`;
@@ -1772,18 +1772,19 @@ const waitListenerRows = `SELECT DISTINCT listened.key AS type, held.object_id A
     held.resource AS resource,
     json_extract(approval.event_listen, '$.owner') AS owner,
     listened.value AS action
-  FROM workflow_binding_approvals AS approval
+  FROM binding_approvals AS approval
   JOIN permissions AS held
     ON held.id = json_extract(approval.target, '$.permissionId')
   JOIN json_each(approval.event_listen, '$.actions') AS listened
   WHERE approval.status = 'active' AND approval.kind = 'event'
+    AND approval.subject_type = 'workflow'
     AND approval.event_listen IS NOT NULL
     AND held.status = 'active' AND held.subject_type = 'workflow'
-    AND held.subject_id = approval.workflow_resource_id
+    AND held.subject_id = approval.subject_id
     AND held.object_type = 'connection'
     AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = listened.value)
     AND EXISTS (SELECT 1 FROM workflow_resources AS live
-      WHERE live.id = approval.workflow_resource_id AND live.deleted_at IS NULL)
+      WHERE live.id = approval.subject_id AND live.deleted_at IS NULL)
     AND ${consented("approval")}`;
 
 /**
@@ -1961,12 +1962,12 @@ const originOfBinding = async (
       .get(),
     db
       .select({
-        eventListen: workflowBindingApprovals.eventListen,
-        consentedBy: workflowBindingApprovals.ownerConsentedBy,
-        reviewedVersion: workflowBindingApprovals.reviewedVersion,
+        eventListen: bindingApprovals.eventListen,
+        consentedBy: bindingApprovals.ownerConsentedBy,
+        reviewedVersion: bindingApprovals.reviewedVersion,
       })
-      .from(workflowBindingApprovals)
-      .where(eq(workflowBindingApprovals.id, frozen.approval))
+      .from(bindingApprovals)
+      .where(eq(bindingApprovals.id, frozen.approval))
       .get(),
   ]);
   const listen = eventListenSchema.safeParse(

@@ -374,8 +374,8 @@ export const decidingWorkflow = async (
       status: answeredStatus,
     })
   );
-  const approval = await admin.api.workflowResources.approveBinding(
-    workflow.id,
+  const approval = await admin.api.bindingApprovals.approve(
+    { type: "workflow", id: workflow.id },
     {
       alias: "approval",
       target: { kind: "decision", deciders },
@@ -806,10 +806,13 @@ export const askingWorkflow = async (
       status,
     })
   );
-  await admin.api.workflowResources.approveBinding(workflow.id, {
-    alias: "ai",
-    target: { kind: "model", model },
-    reviewed: { version: 1 },
-  });
+  await admin.api.bindingApprovals.approve(
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "ai",
+      target: { kind: "model", model },
+      reviewed: { version: 1 },
+    }
+  );
   return { ...workflow, contract };
 };

@@ -51,7 +51,7 @@ import type { CallingRun } from "./resource-authority.ts";
 //   takes mail after that, until the run's details go, but the run takes
 //   no new event (below). Who may send
 //   is the contract's to say (`ingress`), and the admin approving the
-//   binding is told (workflow-binding-requests.ts). Each reply is
+//   binding is told (binding-requests.ts). Each reply is
 //   audited with its run and binding, and fills only its binding's share
 //   of the run's inbox (`inbox:<alias>`), never an App page's. The From
 //   header is a claim: a reply carries what Email Routing found of SPF,

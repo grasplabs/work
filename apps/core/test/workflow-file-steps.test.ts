@@ -6,10 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -114,11 +111,16 @@ const filesWorkflow = async (
       steps,
     })
   );
-  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "runFiles",
-    target: { kind: "files" },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "runFiles",
+      target: { kind: "files" },
+      reviewed: { version: 1 },
+    }
+  );
   return { workflow, approval: approval.id };
 };
 
@@ -318,7 +320,12 @@ describe("a workflow's steps on its run's files", () => {
       write,
     ]);
     const runId = await started(ada, workflow.id, { text: "Late" });
-    await revokeWorkflowBinding(env, admin, workflow.id, approval);
+    await revokeBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      approval
+    );
     const end = await ended(ada, workflow.id, runId);
     const kept = await env.DB.prepare(
       "SELECT count(*) AS count FROM workflow_run_files WHERE run_id = ?"

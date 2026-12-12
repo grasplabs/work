@@ -189,7 +189,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_test_decisions": {
     company: "a test run's decisions, deleted with their run",
   },
-  "core.app_resource_bindings": { company: "bindings they approved" },
+  "core.binding_approvals": { company: "bindings they approved" },
   "core.run_lineage_attempts": { kept: "accounting of a run's attempts" },
   // Spend is recorded by ID: a person's usage is keyed by their user ID,
   // never their name or address.
@@ -383,7 +383,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.workflow_run_files": { company: "files of runs (D3)" },
   "core.workflow_resource_run_controls": { company: "controls of runs (D3)" },
   "core.workflow_catalog_contracts": { company: "contracts they published" },
-  "core.workflow_binding_approvals": { company: "bindings they approved" },
   "core.workflow_resource_params": { company: "parameters they set" },
   "core.app_workflow_bindings": { company: "bindings they made" },
   "core.workflow_candidate_runs": { company: "candidate runs (D3)" },
@@ -444,6 +443,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.sdk_release_manifests": noPerson,
   "core.sdk_release_pins": noPerson,
   "core.sdk_resource_bindings": noPerson,
+  "core.app_release_stores": noPerson,
   // An approved graph's pinned types-only part: public packages, no person.
   "core.package_types": noPerson,
   "core.workflow_resource_run_control_keys": noPerson,
@@ -838,7 +838,6 @@ export const reviewedPersonColumns: Readonly<
   "core.skill_shares": ["decided_by", "requested_by"],
   "core.skill_decisions": ["decided_by"],
   "core.skill_deletions": ["person_id"],
-  "core.app_resource_bindings": ["approved_by", "revoked_by"],
   "core.app_test_decisions": ["decided_by", "recipients"],
   "core.app_test_runs": ["deciders", "principal"],
   "core.app_versions": ["author_id"],
@@ -916,13 +915,16 @@ export const reviewedPersonColumns: Readonly<
   "core.tool_class_settings": ["changed_by"],
   "core.trigger_resources": ["email_address", "owner_id", "principal_binding"],
   "core.users": ["email", "email_verified"],
-  "core.workflow_binding_approvals": [
+  "core.binding_approvals": [
     "approved_by",
     "revoked_by",
     "owner_consented_by",
     // When the owner consented: a time, naming them only beside
     // `owner_consented_by`.
     "owner_consented_at",
+    // The App or workflow approved for, never a person.
+    "subject_id",
+    "subject_type",
   ],
   "core.workflow_candidate_runs": ["principal_id"],
   "core.workflow_catalog_contracts": ["published_by"],

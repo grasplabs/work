@@ -106,7 +106,7 @@ import {
 //   from the release's definition as the creator's own publication. It
 //   holds no approval: each catalog binding it declares (a model, a
 //   connector) serves nothing until an admin approves it for that very
-//   version (workflow-bindings.ts). The App's permission to start it is
+//   version (binding-approvals.ts). The App's permission to start it is
 //   a request that waits for an admin, as any other. Nothing is copied
 //   from another App or workflow, and no approval, grant or run written.
 // - The definition naming another workflow: its namespace and name are

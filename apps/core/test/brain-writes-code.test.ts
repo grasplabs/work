@@ -1069,9 +1069,7 @@ const inHost = async <T>(
  * release bound to it any more, and no receipt left that refers to it.
  */
 const freed = async (app: App): Promise<void> => {
-  await env.DB.prepare(
-    "DELETE FROM sdk_resource_bindings WHERE kind = 'store' AND target_id = ?"
-  )
+  await env.DB.prepare("DELETE FROM app_release_stores WHERE store_id = ?")
     .bind(storeOf(app))
     .run();
   await inHost(storeOf(app), async (host) => {

@@ -1,8 +1,8 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import type { AppBindingsReview } from "@grasp-os/shared/binding-approvals";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import type { ResourceBindingsReview } from "@grasp-os/shared/resource-bindings";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -10,13 +10,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
-  appResourceBindings,
+  bindingApprovals,
   permissions as permissionRows,
 } from "../src/db/core/schema.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { testApp } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -233,13 +233,16 @@ export const codeOfError = (error: unknown): string =>
 export const outcomeOf = (result: FunctionResult): Json =>
   result.ok ? result.value : { failed: result.error.code };
 
+/** App `sealed`, as the subject of its approvals. */
+export const subjectOf = (sealed: Sealed) =>
+  ({ type: "app", id: sealed.app }) as const;
+
 /** An admin's approval of the App's `ai` to the chosen model. */
 export const approveModel = async (
   sealed: Sealed,
   version = sealed.release.manifest.resourceVersion
 ) =>
-  await approveResourceBinding(env, await person("admin"), {
-    app: sealed.app,
+  await approveBinding(env, await person("admin"), subjectOf(sealed), {
     alias: "ai",
     target: { kind: "model", model: chosenModel },
     reviewed: { version },
@@ -263,13 +266,12 @@ export const auditedFor = async (
 export const sentText = (provider: FakeProvider, index: number): string =>
   JSON.stringify(provider.requests[index]?.body ?? null);
 
-/** An approval of the App's `ai` to the chosen model, as a client sends it. */
-export const writerApproval = (sealed: Sealed) => ({
-  app: sealed.app,
+/** An approval of an App's `ai` to the chosen model, as a client sends it. */
+export const writerApproval = {
   alias: "ai",
   target: { kind: "model", model: chosenModel },
   reviewed: { version: 1 },
-});
+};
 
 /** The App's permission to read the Brain, asked for by its owner and granted. */
 export const grantedBrain = async (
@@ -301,10 +303,11 @@ export const grantedBrain = async (
 
 /** An admin's approval of the App's `writer`. */
 export const approveWriter = async (sealed: Sealed) =>
-  await approveResourceBinding(
+  await approveBinding(
     env,
     await person("admin"),
-    writerApproval(sealed)
+    subjectOf(sealed),
+    writerApproval
   );
 
 /** Calls `path` of the App through `callEnv`. */
@@ -319,11 +322,12 @@ export const callOn = async (
 export const draftOn = async (callEnv: Env, sealed: Sealed): Promise<Json> =>
   outcomeOf(await callOn(callEnv, sealed, "assist.draft"));
 
-/** App `app`'s active binding's row, to damage what it stores. */
+/** App `app`'s active approval's row, to damage what it stores. */
 export const active = (app: string) =>
   and(
-    eq(appResourceBindings.appId, app),
-    eq(appResourceBindings.status, "active")
+    eq(bindingApprovals.subjectType, "app"),
+    eq(bindingApprovals.subjectId, app),
+    eq(bindingApprovals.status, "active")
   );
 
 /**
@@ -414,8 +418,7 @@ export type Desk = Awaited<ReturnType<typeof deskApp>>;
 /** Binds each of the Desk's permissions, as its admin, to what it is offered. */
 export const bindDesk = async ({ sealed, admin, permission }: Desk) => {
   const approve = async (alias: string, target: object) =>
-    await approveResourceBinding(env, admin, {
-      app: sealed.app,
+    await approveBinding(env, admin, subjectOf(sealed), {
       alias,
       target,
       reviewed: { version: 1 },
@@ -447,9 +450,7 @@ export const chatScopedCopy = async (id: string): Promise<void> => {
 };
 
 /** Each declared resource's state, by alias, as a review answers it. */
-export const statesOf = (
-  review: ResourceBindingsReview
-): Record<string, string> =>
+export const statesOf = (review: AppBindingsReview): Record<string, string> =>
   Object.fromEntries(
     review.resources.map(({ alias, state }) => [alias, state])
   );

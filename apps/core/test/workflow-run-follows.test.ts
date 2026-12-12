@@ -8,13 +8,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   answerDecision,
   confirmDecision,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
 import { reopenJitter } from "../src/upstream.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { workflowDraft, editWorkflowDraft } from "../src/workflow-editor.ts";
 import {
@@ -108,11 +108,16 @@ const deciding = async (builder: Acting, reviewer: Acting): Promise<string> => {
       ],
     })
   );
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "approval",
-    target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "approval",
+      target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
+      reviewed: { version: 1 },
+    }
+  );
   return workflow.id;
 };
 

@@ -19,6 +19,7 @@ import type { Acting } from "./auth/identity.ts";
 import { sweptBoth } from "./cleanup.ts";
 import type { Swept } from "./cleanup.ts";
 import {
+  appReleaseStores,
   apps,
   sdkArtifactRefs,
   sdkReleaseManifests,
@@ -361,14 +362,23 @@ const deleteRelease = async (
       .returning({ sha256: sdkArtifactRefs.sha256 }),
     db.delete(sdkResourceBindings).where(
       and(
-        // The release's own rows, its store's and its declared bindings':
-        // a workflow resource's (workflow-resources.ts) are never an App
-        // release's, whose resource is the App.
+        // The release's own declared bindings: a workflow resource's
+        // (workflow-resources.ts) are never an App release's, whose
+        // resource is the App.
         eq(sdkResourceBindings.resourceId, key.app),
         eq(sdkResourceBindings.resourceVersion, key.version),
         gone
       )
     ),
+    db
+      .delete(appReleaseStores)
+      .where(
+        and(
+          eq(appReleaseStores.appId, key.app),
+          eq(appReleaseStores.version, key.version),
+          gone
+        )
+      ),
     // A replaced approval of its packages that this was the last kept
     // release of ends with it.
     ...withdrawUnusedApprovals(db, key.app, now),

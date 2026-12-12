@@ -85,7 +85,7 @@ export const kindLabel: Record<InboxKind, MessageDescriptor> = {
   bindingApproval: msg({
     message: "Bindings",
     context:
-      "inbox item kind: what a workflow reaches, for an admin to approve",
+      "inbox item kind: what an App or a workflow reaches, for an admin to approve",
   }),
   skillShare: msg({
     message: "Skill",

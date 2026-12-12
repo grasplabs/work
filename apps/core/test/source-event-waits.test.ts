@@ -13,15 +13,12 @@ import { Webhook } from "standardwebhooks";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import {
   createEventSource,
   deleteEventSource,
   rotateSourceSecret,
 } from "../src/event-sources.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -177,11 +174,16 @@ const paymentWorkflow = async (
     })
   );
   const source = on?.source ?? (await sourceOf(admin));
-  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "payments",
-    target: { kind: "event", source: source.id },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "payments",
+      target: { kind: "event", source: source.id },
+      reviewed: { version: 1 },
+    }
+  );
   return { admin, contract, workflow, source, approval: approval.id };
 };
 
@@ -1391,10 +1393,10 @@ describe(
       const paying = await paymentWorkflow();
       const runId = await waitingRun(paying, "INV-1");
       await send(paying.source, invoice("INV-1"));
-      await revokeWorkflowBinding(
+      await revokeBinding(
         env,
         paying.admin,
-        paying.workflow.id,
+        { type: "workflow", id: paying.workflow.id },
         paying.approval
       );
       const revoked = await ranAs(runId, waiting());
@@ -1563,11 +1565,16 @@ describe("publishing and approving a wait on a webhook source's events", () => {
     const source = await sourceOf(admin);
     const approving = async (target: unknown) => {
       try {
-        await approveWorkflowBinding(env, admin, workflow.id, {
-          alias: "payments",
-          target,
-          reviewed: { version: 1 },
-        });
+        await approveBinding(
+          env,
+          admin,
+          { type: "workflow", id: workflow.id },
+          {
+            alias: "payments",
+            target,
+            reviewed: { version: 1 },
+          }
+        );
         return "approved";
       } catch (error) {
         return z.object({ code: z.string() }).parse(error).code;
@@ -1588,8 +1595,8 @@ describe("publishing and approving a wait on a webhook source's events", () => {
       unmatched: ["event.match_required"],
       unsourced: ["event.match_unsourced"],
       published: "published",
-      noSource: "workflow.binding_invalid",
-      unknownSource: "workflow.binding_invalid",
+      noSource: "binding.invalid",
+      unknownSource: "binding.invalid",
       approved: "approved",
     });
   });

@@ -332,7 +332,7 @@ JSON.stringify = (value, ...rest) => {
       .run();
     const refused = await failure(async () => await seal(fixture));
     const bound = await env.DB.prepare(
-      "SELECT 1 FROM sdk_resource_bindings WHERE target_id = ?"
+      "SELECT 1 FROM app_release_stores WHERE store_id = ?"
     )
       .bind(fixture.store)
       .all();

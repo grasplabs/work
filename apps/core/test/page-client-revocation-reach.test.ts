@@ -641,7 +641,10 @@ describe(
         reading.id,
         await runStarted(adminIdentity, reading.id)
       );
-      await admin.api.workflowResources.approveBinding(fed, approval);
+      await admin.api.bindingApprovals.approve(
+        { type: "workflow", id: fed },
+        approval
+      );
 
       await expect(Promise.all(pages.map(whenCleared))).resolves.toStrictEqual(
         pages.map(() => refusedAndLetGo)

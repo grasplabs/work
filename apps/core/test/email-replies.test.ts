@@ -8,15 +8,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import {
   emailReplyContract,
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
 import { ensureReleaseContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -133,11 +130,16 @@ const replyWorkflow = async (aliases: readonly string[] = ["replies"]) => {
   const approvals: string[] = [];
   for (const alias of aliases) {
     // oxlint-disable-next-line no-await-in-loop -- approvals, in turn
-    const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-      alias,
-      target: { kind: "event" },
-      reviewed: { version: 1 },
-    });
+    const approval = await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias,
+        target: { kind: "event" },
+        reviewed: { version: 1 },
+      }
+    );
     approvals.push(approval.id);
   }
   return { admin, workflow, approvals };
@@ -1049,10 +1051,10 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
   it("drops a reply once the binding's approval is revoked, audited, never bounced", async () => {
     const own = await replyWorkflow();
     const { runId, address } = await holdingRun(own);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       own.admin,
-      own.workflow.id,
+      { type: "workflow", id: own.workflow.id },
       own.approvals[0]
     );
 

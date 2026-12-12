@@ -259,14 +259,17 @@ const boundApp = async (
       source: definitionOf(key),
     });
     await builds.api.drafts.publish({ kind: "workflow", id: workflow.id }, 1);
-    await decides.api.workflowResources.approveBinding(workflow.id, {
-      alias: "approval",
-      target: {
-        kind: "decision",
-        deciders: [`person:${admin.userId}`, `person:${colleague.userId}`],
-      },
-      reviewed: { version: 1 },
-    });
+    await decides.api.bindingApprovals.approve(
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "approval",
+        target: {
+          kind: "decision",
+          deciders: [`person:${admin.userId}`, `person:${colleague.userId}`],
+        },
+        reviewed: { version: 1 },
+      }
+    );
     // Published from its draft, binding the workflow as it goes live.
     await release(
       builds.api,

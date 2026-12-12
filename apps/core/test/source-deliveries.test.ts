@@ -128,7 +128,7 @@ const triggerOn = async (
 const waitedOn = async (source: string, workflow: string): Promise<void> => {
   const by = await deciding();
   await env.DB.prepare(
-    "INSERT INTO workflow_binding_approvals (id, workflow_resource_id, alias, kind, contract_id, fingerprint, target, reviewed_version, status, approved_by, approved_at) VALUES (?, ?, 'payments', 'event', 'acme/payments@1', 'f', ?, 1, 'active', ?, ?)"
+    "INSERT INTO binding_approvals (id, subject_type, subject_id, alias, kind, contract_id, declaration_hash, target, reviewed_version, status, approved_by, approved_at) VALUES (?, 'workflow', ?, 'payments', 'event', 'acme/payments@1', 'f', ?, 1, 'active', ?, ?)"
   )
     .bind(
       crypto.randomUUID(),

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { loadRelease, sealedPages } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
+  appReleaseStores,
   appVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
@@ -291,6 +292,10 @@ export const rewrite = async (
     .update(sdkResourceBindings)
     .set({ manifestHash: hash })
     .where(eq(sdkResourceBindings.resourceId, app));
+  await drizzle(env.DB)
+    .update(appReleaseStores)
+    .set({ manifestHash: hash })
+    .where(eq(appReleaseStores.appId, app));
 };
 
 /** Whether `path` is of sealed pages: their build, a chunk, a kit file, or an older format's. */

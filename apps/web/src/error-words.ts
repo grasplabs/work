@@ -54,10 +54,11 @@ const filesPerChat = chatFilesMax;
 const uploadMax = uploadMaxBytes / 1024 / 1024;
 
 const words: Readonly<Record<string, MessageDescriptor>> = {
-  "permission.binding_not_found": msg`This setting no longer exists. Reload the page.`,
-  "permission.undeclared": msg`The current version of this App no longer asks for this. Reload the page.`,
-  "permission.model_too_small": msg`This AI model can't write answers as long as this App needs. Choose another model.`,
-  "permission.target_invalid": msg`This can't be used for this App. Choose one of the options in the list.`,
+  "binding.invalid": msg`This can't be used here. Choose another option, and check that it has the access it needs.`,
+  "binding.not_found": msg`This approval no longer exists. Reload the page.`,
+  "binding.undeclared": msg`The version reviewed no longer asks for this. Reload the page.`,
+  "binding.model_too_small": msg`This AI model can't write answers as long as this App needs. Choose another model.`,
+  "binding.conflict": msg`Someone else changed this at the same time. Reload the page, then try again.`,
   "permission.brain_write_reach": msg`This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither.`,
   "app_data.no_table": msg`This table is no longer in the App. Reload the page.`,
   "app_data.export_too_large": msg`This table has too many records to export. One export holds up to ${exportMax} records.`,
@@ -237,9 +238,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.start_denied": msg`You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again.`,
   "workflow.trigger_unavailable": msg`This trigger no longer exists or is turned off.`,
   "workflow.trigger_limit": msg`You've reached the most active triggers you can have. Delete one first.`,
-  "workflow.binding_invalid": msg`This can't be used here. Choose another option, and check that the workflow has the access it needs.`,
   "workflow.binding_unapproved": msg`This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.`,
-  "workflow.binding_conflict": msg`Someone else changed this at the same time. Reload the page, then try again.`,
   "workflow.params_invalid": msg`The workflow doesn't accept these settings. Check them and try again.`,
   "workflow.params_conflict": msg`Someone else changed these settings since you opened them. Reload the page, then try again.`,
   "workflow.state_too_large": msg`This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it.`,

@@ -1141,7 +1141,15 @@ export const apps = sqliteTable(
      */
     guestSharedAt: timestamp("guest_shared_at"),
   },
-  (table) => [uniqueIndex("apps_link").on(table.link)]
+  (table) => [
+    uniqueIndex("apps_link").on(table.link),
+    // The newest live Apps, whose bindings wait on an admin's approval in
+    // the Inbox (binding-requests.ts): read in order a page at a time,
+    // removed and unpublished ones never.
+    index("apps_live_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`removed_at IS NULL AND current_version IS NOT NULL`),
+  ]
 );
 
 /**
@@ -1624,18 +1632,16 @@ export const sdkReleasePins = sqliteTable(
 );
 
 /**
- * What a sealed release binds, by alias (spec 16.1): the store it reads and
- * writes, which only the host chose when it sealed the release, and each
- * binding it declares that an admin binds (`model`, `connector`, `brain`),
- * by the contract it asks for (`target_id`, `contract_id`) and its
- * declaration's hash (`schema_hash`, app-releases.ts); or, for a workflow
- * version (`resource_id` a workflow resource's), each catalog binding by
- * its contract key and fingerprint (workflow-resources.ts): the single
- * binding inventory (spec 24).
- * Routing, not a grant: whoever calls is authorized on every call. Also
- * how a store finds the releases that still rely on it: it can't be
- * deleted while one does (data-stores.ts), and retention deletes a
- * release's rows here with it.
+ * The bindings each version declares that an admin approves (spec 24),
+ * by alias: an App release's (`resource_id` the App's, recorded as it is
+ * sealed, app-releases.ts) and a workflow version's (`resource_id` the
+ * workflow resource's, recorded as it is published, workflow-resources.ts),
+ * each by the contract it asks for (`contract_id`) and its declaration's
+ * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
+ * catalog contract fingerprint). What an approval of the subject serves
+ * (`binding_approvals`), and what a query finds the bindings that wait
+ * by (binding-requests.ts). Retention deletes an App release's rows with
+ * it.
  */
 export const sdkResourceBindings = sqliteTable(
   "sdk_resource_bindings",
@@ -1644,27 +1650,14 @@ export const sdkResourceBindings = sqliteTable(
     resourceVersion: integer("resource_version").notNull(),
     alias: text().notNull(),
     kind: text({
-      enum: [
-        "store",
-        "connector",
-        "model",
-        "decision",
-        "event",
-        "brain",
-        "files",
-      ],
+      enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
     targetId: text("target_id").notNull(),
     schemaHash: text("schema_hash").notNull(),
     manifestHash: text("manifest_hash").notNull(),
     /**
-     * The target's version: for a store, the definition this release
-     * binds (`business_store_versions.version`).
-     */
-    targetVersion: integer("target_version"),
-    /**
      * The contract key the binding's source named, as the host resolved
-     * it (a workflow's `namespace/name/semver`); null for a store's.
+     * it (a workflow's `namespace/name/semver`).
      */
     contractId: text("contract_id"),
   },
@@ -1672,7 +1665,32 @@ export const sdkResourceBindings = sqliteTable(
     primaryKey({
       columns: [table.resourceId, table.resourceVersion, table.alias],
     }),
-    index("sdk_resource_bindings_target").on(table.kind, table.targetId),
+  ]
+);
+
+/**
+ * The store each sealed App release reads and writes, which only the host
+ * chose as it sealed the release (app-releases.ts), by the definition it
+ * binds (`store_version`, `business_store_versions.version`; null for a
+ * release sealed before definitions were numbered). Routing, not a grant:
+ * whoever calls is authorized on every call. Also how a store finds the
+ * releases that still rely on it: it can't be deleted while one does
+ * (data-stores.ts), and retention deletes a release's row here with it.
+ */
+export const appReleaseStores = sqliteTable(
+  "app_release_stores",
+  {
+    appId: text("app_id").notNull(),
+    version: integer().notNull(),
+    storeId: text("store_id").notNull(),
+    storeVersion: integer("store_version"),
+    schemaHash: text("schema_hash").notNull(),
+    manifestHash: text("manifest_hash").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.appId, table.version] }),
+    // The releases that rely on a store (data-stores.ts `boundSql`).
+    index("app_release_stores_store_idx").on(table.storeId),
   ]
 );
 
@@ -1855,41 +1873,84 @@ export const appTestDecisions = sqliteTable(
 );
 
 /**
- * Which provider serves each resource an App of spec 8's layout declares
- * for its actions (resource-bindings.ts): approved by an admin, for the
- * exact declaration they reviewed (`declaration_hash`) and the contract it
- * serves as it was then (`contract_id`, `fingerprint`). `target` is the
- * provider (JSON, `BindingTarget`): a model, or one of the App's
- * permissions. At most one active binding per alias; approving
- * another revokes it in the same batch. Revoked rows stay, for the audit
+ * Which concrete resource serves each binding an App or a workflow
+ * declares (binding-approvals.ts): approved by an admin of the
+ * organization for one declaration of its subject (`subject_type`,
+ * `subject_id`), as a version of it records it (`sdk_resource_bindings`):
+ * its alias, kind, the contract it asks for (`contract_id`) and the
+ * declaration's hash (`declaration_hash`, that row's `schema_hash`), in
+ * the version they reviewed it in (`reviewed_version`). It serves every
+ * version of the subject that declares it exactly so. `target` is the
+ * resource (JSON, `BindingTarget`). At most one active approval per
+ * declaration; approving another revokes it in the same batch, and
+ * revoking one holds for every version. Revoked rows stay, for the audit
  * log's references.
  */
-export const appResourceBindings = sqliteTable(
-  "app_resource_bindings",
+export const bindingApprovals = sqliteTable(
+  "binding_approvals",
   {
     id: text().primaryKey(),
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id),
+    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
+    subjectId: text("subject_id").notNull(),
     alias: text().notNull(),
     kind: text({
-      enum: ["model", "connector", "brain"],
+      enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
-    target: text().notNull(),
-    declarationHash: text("declaration_hash").notNull(),
     contractId: text("contract_id").notNull(),
-    fingerprint: text().notNull(),
+    declarationHash: text("declaration_hash").notNull(),
+    /**
+     * For an App's approval: the fingerprint of the contract its target
+     * served as it was approved (resource-adapter.ts `ServedContract`):
+     * a target serving another since serves nothing. Null for a
+     * workflow's, whose catalog contract never changes under its key.
+     */
+    fingerprint: text(),
+    target: text().notNull(),
     reviewedVersion: integer("reviewed_version").notNull(),
     status: text({ enum: ["active", "revoked"] }).notNull(),
     approvedBy: text("approved_by").notNull(),
     approvedAt: timestamp("approved_at").notNull(),
     revokedBy: text("revoked_by"),
     revokedAt: timestamp("revoked_at"),
+    /**
+     * For an event binding whose target names a connection's grant
+     * (workflows/event-waits.ts): what connect said of the connection as
+     * it was approved, which it listens by (`EventListen`): its owner,
+     * for a personal one, and the read action of each of the contract's
+     * types it reports. Null for every other approval.
+     */
+    eventListen: text("event_listen"),
+    /**
+     * For an event binding on a personal connection's grant: the
+     * connection's owner, once they consented to this approval's use of
+     * their connection's events, and when. Their consent is to this
+     * approval alone: a new one has none. Only it lets connect listen
+     * there and core keep what it hears (workflows/event-waits.ts
+     * `consentedSql`); set today only when the owner approves it themself
+     * (binding-approvals.ts `approveBinding`). Null for every other
+     * approval.
+     */
+    ownerConsentedBy: text("owner_consented_by"),
+    ownerConsentedAt: timestamp("owner_consented_at"),
   },
   (table) => [
-    uniqueIndex("app_resource_bindings_active_idx")
-      .on(table.appId, table.alias)
+    // One active approval per declaration of a subject.
+    uniqueIndex("binding_approvals_declaration_idx")
+      .on(
+        table.subjectType,
+        table.subjectId,
+        table.alias,
+        table.kind,
+        table.contractId,
+        table.declarationHash
+      )
       .where(sql`${table.status} = 'active'`),
+    // A subject's approvals, revoked ones too: its list, its activity, and
+    // the walk of what an App holds (`outsideIn`) on each read of an App.
+    index("binding_approvals_subject_idx").on(
+      table.subjectType,
+      table.subjectId
+    ),
   ]
 );
 
@@ -3591,8 +3652,8 @@ export const workflowResources = sqliteTable(
       table.nameReleasedAt
     ),
     // The newest live workflows, whose bindings wait on an admin's approval
-    // in the Inbox (`pendingWorkflowBindings`): read in order and no
-    // further than its page, deleted and unpublished ones never.
+    // in the Inbox (binding-requests.ts): read in order a page at a time,
+    // deleted and unpublished ones never.
     index("workflow_resources_live_idx")
       .on(table.createdAt, table.id)
       .where(sql`deleted_at IS NULL AND current_version IS NOT NULL`),
@@ -4707,75 +4768,6 @@ export const workflowCatalogContracts = sqliteTable(
     publishedBy: text("published_by").notNull(),
     publishedAt: timestamp("published_at").notNull(),
   }
-);
-
-/**
- * Which concrete resource serves each catalog binding of an independent
- * workflow (src/workflow-bindings.ts): approved by an admin for the
- * declaration they reviewed (its alias, kind, contract key and
- * fingerprint), in the version they reviewed it in (`reviewed_version`),
- * and serving every version that declares it so. `target` is the resource
- * (JSON, `WorkflowBindingTarget`). At most one active approval per
- * binding; approving another revokes it in the same batch, and revoking
- * one holds for every version. Revoked rows stay.
- */
-export const workflowBindingApprovals = sqliteTable(
-  "workflow_binding_approvals",
-  {
-    id: text().primaryKey(),
-    workflowResourceId: text("workflow_resource_id")
-      .notNull()
-      .references(() => workflowResources.id),
-    alias: text().notNull(),
-    kind: text({
-      enum: ["connector", "model", "decision", "event", "brain", "files"],
-    }).notNull(),
-    contractId: text("contract_id").notNull(),
-    fingerprint: text().notNull(),
-    target: text().notNull(),
-    reviewedVersion: integer("reviewed_version").notNull(),
-    status: text({ enum: ["active", "revoked"] }).notNull(),
-    approvedBy: text("approved_by").notNull(),
-    approvedAt: timestamp("approved_at").notNull(),
-    revokedBy: text("revoked_by"),
-    revokedAt: timestamp("revoked_at"),
-    /**
-     * For an event binding whose target names a connection's grant
-     * (workflows/event-waits.ts): what connect said of the connection as
-     * it was approved, which it listens by (`EventListen`): its owner,
-     * for a personal one, and the read action of each of the contract's
-     * types it reports. Null for every other approval.
-     */
-    eventListen: text("event_listen"),
-    /**
-     * For an event binding on a personal connection's grant: the
-     * connection's owner, once they consented to this approval's use of
-     * their connection's events, and when. Their consent is to this
-     * approval alone: a new one has none. Only it lets connect listen
-     * there and core keep what it hears (workflows/event-waits.ts
-     * `consentedSql`); set today only when the owner approves it themself
-     * (workflow-bindings.ts `approveWorkflowBinding`).
-     */
-    ownerConsentedBy: text("owner_consented_by"),
-    ownerConsentedAt: timestamp("owner_consented_at"),
-  },
-  (table) => [
-    // One active approval per binding: its alias's declaration.
-    uniqueIndex("workflow_binding_approvals_binding_idx")
-      .on(
-        table.workflowResourceId,
-        table.alias,
-        table.kind,
-        table.contractId,
-        table.fingerprint
-      )
-      .where(sql`${table.status} = 'active'`),
-    // A workflow's approvals, revoked ones too: its activity, and the walk
-    // of what an App holds (`outsideIn`) on each read of an App.
-    index("workflow_binding_approvals_workflow_idx").on(
-      table.workflowResourceId
-    ),
-  ]
 );
 
 /**

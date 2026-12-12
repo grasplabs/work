@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -16,7 +17,6 @@ import {
 } from "../src/decisions/decisions.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -527,15 +527,20 @@ const unavailableMail = async (
     }
   );
   await grantPermission(env, admin, asked.id, { version: null });
-  await approveWorkflowBinding(serving, admin, id, {
-    alias: "mail",
-    target: {
-      kind: "connector",
-      permissionId: asked.id,
-      contract: "composio.mail@1",
-    },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    serving,
+    admin,
+    { type: "workflow", id },
+    {
+      alias: "mail",
+      target: {
+        kind: "connector",
+        permissionId: asked.id,
+        contract: "composio.mail@1",
+      },
+      reviewed: { version: 1 },
+    }
+  );
 };
 
 describe("a run's trace, read over the session API", () => {
@@ -646,11 +651,16 @@ describe("a run's trace, read over the session API", () => {
         { decisions: { approval: { contract } } }
       )
     );
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias: "approval",
-      target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "approval",
+        target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
+        reviewed: { version: 1 },
+      }
+    );
     const { runId } = await startWorkflow(
       env,
       { type: "person", person: builder.acting },

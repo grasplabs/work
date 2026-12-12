@@ -83,6 +83,7 @@ import { sealedWorkflowBindings } from "./bound-workflows.ts";
 import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
 import { appStoreFor, openStore } from "./data-stores.ts";
 import {
+  appReleaseStores,
   businessStoreVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
@@ -164,7 +165,7 @@ import { readAppVersion, storedDefinition } from "./versions.ts";
 //   manifest field names a store. The seal binds its App's own store, the
 //   one `app_default_stores` keys by the App (data-stores.ts,
 //   `appStoreFor`), and records the binding apart from the manifest
-//   (`sdk_resource_bindings`), only while that table still names the
+//   (`app_release_stores`), only while `app_default_stores` still names the
 //   store for the App and it is live; loading requires both to agree. A
 //   store ID enters that table only as it is minted, so a store serves
 //   one App for good.
@@ -752,27 +753,21 @@ const manifestOf = (
 /** Whether the host's record of the store binding is the manifest's. */
 const bindingAgrees = (
   manifest: ReleaseManifest,
-  binding: { targetId: string; schemaHash: string } | undefined
+  binding: { storeId: string; schemaHash: string } | undefined
 ): boolean => {
   const [store] = manifest.dataStoreBindings;
   if (store === undefined || binding === undefined) {
     return store === undefined && binding === undefined;
   }
   return (
-    binding.targetId === store.storeId &&
-    binding.schemaHash === store.schemaHash
+    binding.storeId === store.storeId && binding.schemaHash === store.schemaHash
   );
 };
 
 /** The host's record of the store `app`'s `version` binds, as a condition. */
 const storeBindingOf = (app: string, version: number | SQL): SQL =>
   sql.join(
-    [
-      eq(sdkResourceBindings.kind, "store"),
-      eq(sdkResourceBindings.resourceId, app),
-      eq(sdkResourceBindings.resourceVersion, version),
-      eq(sdkResourceBindings.alias, "default"),
-    ],
+    [eq(appReleaseStores.appId, app), eq(appReleaseStores.version, version)],
     sql` AND `
   );
 
@@ -805,11 +800,11 @@ export const manifestReads = (
       .limit(1),
     db
       .select({
-        targetId: sdkResourceBindings.targetId,
-        schemaHash: sdkResourceBindings.schemaHash,
-        manifestHash: sdkResourceBindings.manifestHash,
+        storeId: appReleaseStores.storeId,
+        schemaHash: appReleaseStores.schemaHash,
+        manifestHash: appReleaseStores.manifestHash,
       })
-      .from(sdkResourceBindings)
+      .from(appReleaseStores)
       .where(storeBindingOf(app, version))
       .limit(1),
   ] as const;
@@ -819,7 +814,7 @@ export const manifestReads = (
  * batch that reads the store with the manifest that binds it.
  */
 export const boundStoreSql = (app: string, version: number | SQL): SQL =>
-  sql`(SELECT ${sdkResourceBindings.targetId} FROM ${sdkResourceBindings} WHERE ${storeBindingOf(app, version)})`;
+  sql`(SELECT ${appReleaseStores.storeId} FROM ${appReleaseStores} WHERE ${storeBindingOf(app, version)})`;
 
 /** What `manifestReads` read, in its order. */
 export type ManifestRows = readonly [
@@ -2088,17 +2083,15 @@ export const sealRelease = async (
                   businessStoreVersions.functionManifestHash,
                 ],
               }),
-            db.insert(sdkResourceBindings).values({
-              resourceId: app,
-              resourceVersion: version,
-              alias: store.alias,
-              kind: "store" as const,
-              targetId: sql`(SELECT ${store.storeId} WHERE EXISTS (SELECT 1 FROM app_default_stores
+            db.insert(appReleaseStores).values({
+              appId: app,
+              version,
+              storeId: sql`(SELECT ${store.storeId} WHERE EXISTS (SELECT 1 FROM app_default_stores
                 WHERE store_id = ${store.storeId} AND app_id = ${app})
                 AND ${liveStoreSql(sql`${store.storeId}`, Date.now())})`,
               schemaHash: store.schemaHash,
               manifestHash: hash,
-              targetVersion: sql`(SELECT version FROM business_store_versions
+              storeVersion: sql`(SELECT version FROM business_store_versions
                 WHERE store_id = ${store.storeId} AND schema_hash = ${store.schemaHash}
                   AND function_manifest_hash = ${store.functionManifestHash})`,
             }),
@@ -2112,7 +2105,6 @@ export const sealRelease = async (
           // A contract, by its key: what serves it is an approval's
           // (resource-bindings.ts), never this row's.
           targetId: contractId,
-          targetVersion: null,
           contractId,
           schemaHash: fingerprint,
           manifestHash: hash,
@@ -2137,7 +2129,7 @@ export const sealRelease = async (
   } catch (error) {
     // Not written: nothing names this seal's references.
     await releaseSealQuietly(env, seal);
-    if (notNullFailed(error, "sdk_resource_bindings.target_id")) {
+    if (notNullFailed(error, "app_release_stores.store_id")) {
       // Being deleted (or gone), or replaced, as the batch ran.
       throw dataErrors.create("data.store_unavailable");
     }

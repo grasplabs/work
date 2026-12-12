@@ -29,6 +29,7 @@ import type {
 import type { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
+import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
 import type { ConnectionsRpc } from "./connections.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
@@ -40,7 +41,6 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
-import type { WorkflowResourcesRpc } from "./workflow-resources-rpc.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
@@ -68,8 +68,8 @@ export interface WaitingSources {
   connections: ConnectionsRpc;
   decisions: DecisionsRpc;
   heldStarts: HeldStartsRpc;
-  /** Independent workflows' bindings that wait on an admin (`workflowResources.pendingBindings`). */
-  bindings: Pick<WorkflowResourcesRpc, "pendingBindings">;
+  /** Apps' and workflows' bindings that wait on an admin (`bindingApprovals.pending`). */
+  bindings: Pick<BindingApprovalsRpc, "pending">;
   /** Shares of skills that wait for an admin (`skills.waiting`). */
   skills: Pick<SkillsRpc, "waiting">;
 }
@@ -352,17 +352,19 @@ const parts: Parts = {
   requests: requestItems,
   notifications: notificationItems,
   connections: connectionItems,
-  // Live workflow versions whose bindings no admin approved: their starts
-  // are refused, so they are urgent.
+  // Live App and workflow versions whose bindings no admin approved: an
+  // App's requests through them and a workflow's starts are refused, so
+  // they are urgent. Every one, however many are live (binding-requests.ts
+  // reads them a page at a time), as `outcomes` reads every page.
   bindings: async ({ bindings }, { admin }) => {
     if (!admin) {
       return { items: [] };
     }
-    const pending = await bindings.pendingBindings();
+    const pending = await bindings.pending();
     return {
       items: pending.map((each) => ({
         kind: "bindingApproval",
-        id: `bindingApproval:${each.workflow.id}:${each.version}`,
+        id: `bindingApproval:${each.subject.type}:${each.subject.id}:${each.version}`,
         at: null,
         urgent: true,
         waitsOn: { type: "admin" },

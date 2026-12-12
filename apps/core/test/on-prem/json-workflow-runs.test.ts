@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Acting } from "../../src/auth/identity.ts";
-import { approveWorkflowBinding } from "../../src/workflow-bindings.ts";
+import { approveBinding } from "../../src/binding-approvals.ts";
 import { publishCatalogContract } from "../../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../../src/workflow-resources.ts";
 import { startWorkflow } from "../../src/workflow-starts.ts";
@@ -115,11 +115,16 @@ describe("a JSON workflow's run on-prem", () => {
         }
       )
     );
-    await approveWorkflowBinding(env, by, workflow.id, {
-      alias: "jobEvents",
-      target: { kind: "event" },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      by,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "jobEvents",
+        target: { kind: "event" },
+        reviewed: { version: 1 },
+      }
+    );
     const { runId } = await startWorkflow(
       env,
       { type: "person", person: by },

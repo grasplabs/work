@@ -242,7 +242,7 @@ describe("what waits", slow, () => {
 
     expect({
       admin: waiting.filter(
-        ({ pending }) => pending.workflow.id === workflow?.id
+        ({ pending }) => pending.subject.id === workflow?.id
       ),
       builder: await itemsOf(builder, "bindingApproval"),
       member: await itemsOf(member, "bindingApproval"),
@@ -250,13 +250,13 @@ describe("what waits", slow, () => {
       admin: [
         {
           kind: "bindingApproval",
-          id: `bindingApproval:${workflow?.id}:1`,
+          id: `bindingApproval:workflow:${workflow?.id}:1`,
           at: null,
           urgent: true,
           waitsOn: { type: "admin" },
           verdicts: [],
           pending: {
-            workflow,
+            subject: { type: "workflow", ...workflow },
             version: 1,
             bindings: [
               {

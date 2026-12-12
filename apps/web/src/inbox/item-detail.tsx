@@ -1,4 +1,4 @@
-import type { WorkflowBindingTarget } from "@grasp-os/shared/workflow-resources";
+import type { BindingTarget } from "@grasp-os/shared/binding-approvals";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -47,6 +47,7 @@ import {
   triggerStartOf,
 } from "../activity/pending.tsx";
 import { PauseNote, useArmed } from "../answer-pause.tsx";
+import { PendingBindingList } from "../binding-approvals.tsx";
 import {
   confirmHeld,
   declineHeld,
@@ -58,7 +59,6 @@ import type { Session } from "../core.ts";
 import { formatDate, formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import { PendingBindingList } from "../workflows/binding-approvals.tsx";
 import { ApprovalRequest } from "./approval-request.tsx";
 import { DecisionCard } from "./decision-card.tsx";
 import { kindLabel, kindMark } from "./inbox-kind.tsx";
@@ -827,9 +827,10 @@ const OutcomeItem = ({
 };
 
 /**
- * A version of a workflow whose bindings no admin approved: each approved
- * here for the version shown, through the workflow's own approval, which
- * checks again that the person is an admin and that the target serves.
+ * A version of an App or a workflow whose bindings no admin approved:
+ * each approved here for the version shown, through the one approval of
+ * both, which checks again that the person is an admin and that the
+ * target serves.
  */
 const BindingsDetail = ({
   frame,
@@ -839,20 +840,20 @@ const BindingsDetail = ({
   source: Extract<InboxSource, { type: "bindings" }>;
 }) => {
   const { t } = useLingui();
-  const { workflow, version, bindings } = source.item.pending;
+  const { pending } = source.item;
+  const { subject, version } = pending;
   const { busy, failure, decide } = useDecide(frame);
   const approve = async (
     alias: string,
-    target: WorkflowBindingTarget
+    target: BindingTarget
   ): Promise<void> => {
-    const { name } = workflow;
+    const { name } = subject;
     await decide(
       async (session) => {
-        await session.workflowResources.approveBinding(workflow.id, {
-          alias,
-          target,
-          reviewed: { version },
-        });
+        await session.bindingApprovals.approve(
+          { type: subject.type, id: subject.id },
+          { alias, target, reviewed: { version } }
+        );
       },
       t`Approved: ${alias} of ${name}.`
     );
@@ -863,10 +864,10 @@ const BindingsDetail = ({
       busy={busy}
       renderAnswers={(held) => (
         <PendingBindingList
-          bindings={bindings}
           busy={held}
-          elsewhere={workflow.id}
+          elsewhere
           onApprove={approve}
+          pending={pending}
         />
       )}
       failure={failure}

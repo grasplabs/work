@@ -282,17 +282,20 @@ describe("retention", { timeout: 120_000 }, () => {
     const { owner, app } = fixture;
     const { manifestHash } = await seal(fixture);
     const rows = async () => {
-      const { results } = await env.DB.prepare(
-        "SELECT alias, kind, contract_id AS contract, manifest_hash AS manifest FROM sdk_resource_bindings WHERE resource_id = ? AND resource_version = 1 ORDER BY kind"
-      )
-        .bind(app)
-        .all<{
-          alias: string;
-          kind: string;
-          contract: string | null;
-          manifest: string;
-        }>();
-      return results;
+      const [declared, stores] = await env.DB.batch<{
+        alias: string;
+        kind: string;
+        contract: string | null;
+        manifest: string;
+      }>([
+        env.DB.prepare(
+          "SELECT alias, kind, contract_id AS contract, manifest_hash AS manifest FROM sdk_resource_bindings WHERE resource_id = ? AND resource_version = 1 ORDER BY kind"
+        ).bind(app),
+        env.DB.prepare(
+          "SELECT 'default' AS alias, 'store' AS kind, NULL AS contract, manifest_hash AS manifest FROM app_release_stores WHERE app_id = ? AND version = 1"
+        ).bind(app),
+      ]);
+      return [...(declared?.results ?? []), ...(stores?.results ?? [])];
     };
     const sealed = await rows();
     await setArchived(env, owner, app, true);
@@ -755,11 +758,12 @@ describe("a deleted release", { timeout: 120_000 }, () => {
     const fixture = await twoVersions(start);
     const { app, store } = fixture;
     // As retention leaves the store once every release of the App went.
-    await env.DB.prepare(
-      "DELETE FROM sdk_resource_bindings WHERE resource_id = ?"
-    )
-      .bind(app)
-      .run();
+    await env.DB.batch(
+      [
+        "sdk_resource_bindings WHERE resource_id",
+        "app_release_stores WHERE app_id",
+      ].map((rows) => env.DB.prepare(`DELETE FROM ${rows} = ?`).bind(app))
+    );
     // Another App's seal, by someone who builds both: its own store.
     const other = await appWith(files("other"), "Other", fixture.owner);
     const sealed = await seal(other);

@@ -812,7 +812,7 @@ msgstr "{kind} ({what})"
 msgid "{kind} files"
 msgstr "{kind} files"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "{kind}: {contractId}"
 msgstr "{kind}: {contractId}"
 
@@ -2508,7 +2508,7 @@ msgstr "Add to your skills"
 msgid "Add webhook"
 msgstr "Add webhook"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Add who answers"
 msgstr "Add who answers"
 
@@ -3173,7 +3173,7 @@ msgstr "Answered"
 msgid "Answered by"
 msgstr "Answered by"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Answered by {deciders}"
 msgstr "Answered by {deciders}"
 
@@ -3211,11 +3211,11 @@ msgstr "Answers the team's questions from what the company knows."
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Any event its connection reports of the types its contract admits"
 msgstr "Any event its connection reports of the types its contract admits"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Any event its webhook source sends of the types its contract admits"
 
@@ -3274,11 +3274,11 @@ msgid "Applications"
 msgstr "Applications"
 
 #: src/apps/app-webhooks.tsx
+#: src/binding-approvals.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 #: src/inbox/approval-request.tsx
-#: src/workflows/binding-approvals.tsx
 msgid "Approve"
 msgstr "Approve"
 
@@ -3293,7 +3293,7 @@ msgctxt "let a waiting item go ahead"
 msgid "Approve"
 msgstr "Approve"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "Approve {alias}"
 
@@ -3309,7 +3309,11 @@ msgstr "Approve all"
 msgid "Approve big invoices"
 msgstr "Approve big invoices"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
+msgid "Approve it on the App's settings"
+msgstr "Approve it on the App's settings"
+
+#: src/binding-approvals.tsx
 msgid "Approve it on the workflow's page"
 msgstr "Approve it on the workflow's page"
 
@@ -3928,18 +3932,14 @@ msgstr "Billing emails"
 msgid "Billing information"
 msgstr "Billing information"
 
-#: src/apps/resource-bindings.tsx
-msgid "Bind {alias}"
-msgstr "Bind {alias}"
-
 #: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: what a workflow reaches, for an admin to approve"
+msgctxt "inbox item kind: what an App or a workflow reaches, for an admin to approve"
 msgid "Bindings"
 msgstr "Bindings"
 
 #: src/workflows/files-and-apps.tsx
-msgid "Bindings of version {version}"
-msgstr "Bindings of version {version}"
+msgid "Bindings of version {named}"
+msgstr "Bindings of version {named}"
 
 #: src/connections/app/words.ts
 msgid "Block {name}"
@@ -5249,7 +5249,6 @@ msgid "Connecting…"
 msgstr "Connecting…"
 
 #: src/apps/app-access-requests.tsx
-#: src/apps/resource-bindings.tsx
 #: src/chat/sources.tsx
 #: src/connections/app/words.ts
 #: src/inbox/item-detail.tsx
@@ -5264,10 +5263,6 @@ msgstr "Connection"
 msgctxt "inbox item kind"
 msgid "Connection"
 msgstr "Connection"
-
-#: src/apps/resource-bindings.tsx
-msgid "Connection {connectionId}"
-msgstr "Connection {connectionId}"
 
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
@@ -9992,7 +9987,7 @@ msgstr "Its answer was lost: nobody can tell whether it took effect."
 msgid "Its apps couldn't be loaded. Reload the page."
 msgstr "Its apps couldn't be loaded. Reload the page."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Its bindings"
 msgstr "Its bindings"
@@ -11233,7 +11228,6 @@ msgstr "Mode"
 #: src/agents/agent-form.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/setup/thinking-step.tsx
-#: src/apps/resource-bindings.tsx
 msgid "Model"
 msgstr "Model"
 
@@ -12382,10 +12376,6 @@ msgstr "None"
 msgid "None live"
 msgstr "None live"
 
-#: src/apps/resource-bindings.tsx
-msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
-msgstr "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
-
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
 msgstr "None of your connected AI providers offers this model."
@@ -12527,14 +12517,6 @@ msgstr "Not done"
 #: src/brain/brain.ts
 msgid "Not drawn yet"
 msgstr "Not drawn yet"
-
-#: src/apps/resource-bindings.tsx
-msgid "Not every choice could be checked, and none of those checked can serve it. Reload the page to check again."
-msgstr "Not every choice could be checked, and none of those checked can serve it. Reload the page to check again."
-
-#: src/apps/resource-bindings.tsx
-msgid "Not every choice could be checked: some may be missing from the list."
-msgstr "Not every choice could be checked: some may be missing from the list."
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$integration.tsx
@@ -12894,7 +12876,11 @@ msgstr "Nothing starts it on its own yet."
 msgid "Nothing this App asked for is waiting."
 msgstr "Nothing this App asked for is waiting."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
+msgid "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+msgstr "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+
+#: src/binding-approvals.tsx
 msgid "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
 msgstr "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
 
@@ -14078,10 +14064,6 @@ msgstr "Permission"
 msgid "Permission {permission}"
 msgstr "Permission {permission}"
 
-#: src/apps/resource-bindings.tsx
-msgid "Permission to read the Brain"
-msgstr "Permission to read the Brain"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "person"
 msgstr "person"
@@ -15235,10 +15217,6 @@ msgstr "Replace"
 #: src/settings/ai-providers.tsx
 msgid "Replace key"
 msgstr "Replace key"
-
-#: src/apps/resource-bindings.tsx
-msgid "Replace the binding of {alias}"
-msgstr "Replace the binding of {alias}"
 
 #: src/settings/ai-providers.tsx
 msgid "Replace the key for {label}"
@@ -18450,10 +18428,6 @@ msgid "The app didn't connect"
 msgstr "The app didn't connect"
 
 #: src/apps/resource-bindings.tsx
-msgid "The App has no permission to read the Brain. Grant one first."
-msgstr "The App has no permission to read the Brain. Grant one first."
-
-#: src/apps/resource-bindings.tsx
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 
@@ -18702,16 +18676,8 @@ msgid "The current secret stops working at once: the sender must sign with the n
 msgstr "The current secret stops working at once: the sender must sign with the new one, which you see only once."
 
 #: src/apps/resource-bindings.tsx
-msgid "The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now."
-msgstr "The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now."
-
-#: src/apps/resource-bindings.tsx
 msgid "The current version of the App no longer uses these, so they do nothing for now."
 msgstr "The current version of the App no longer uses these, so they do nothing for now."
-
-#: src/error-words.ts
-msgid "The current version of this App no longer asks for this. Reload the page."
-msgstr "The current version of this App no longer asks for this. Reload the page."
 
 #: src/error-words.ts
 msgid "The data changed while it was loading. Try again."
@@ -18777,7 +18743,7 @@ msgstr "The draft doesn't pass yet: ask Grasp in the chat to fix it."
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "The draft has errors. Ask Grasp in the chat to fix them."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "The events its contract admits"
 
@@ -19006,7 +18972,7 @@ msgstr "The run didn't start because Grasp couldn't check what the workflow keep
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "The run started. It is listed with the workflow's runs."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "The run's own files"
 
@@ -19137,6 +19103,10 @@ msgstr "The version is kept only as long as the retention rules and its other ho
 #: src/apps/release-controls.tsx
 msgid "The version is kept, however old, until an admin lifts the hold. The hold is recorded with your reason."
 msgstr "The version is kept, however old, until an admin lifts the hold. The hold is recorded with your reason."
+
+#: src/error-words.ts
+msgid "The version reviewed no longer asks for this. Reload the page."
+msgstr "The version reviewed no longer asks for this. Reload the page."
 
 #: src/brain/brain.ts
 msgid "The vision conversation, the interviews with stakeholders and employees by voice or chat, and chats with a Grasp agent. Adds how each team works, in their own words."
@@ -19650,6 +19620,10 @@ msgid "This App's pages have errors. Ask Grasp in the chat to fix them."
 msgstr "This App's pages have errors. Ask Grasp in the chat to fix them."
 
 #: src/error-words.ts
+msgid "This approval no longer exists. Reload the page."
+msgstr "This approval no longer exists. Reload the page."
+
+#: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "This blueprint no longer exists."
 
@@ -19666,12 +19640,8 @@ msgid "This browser is too old for App pages. Update it, or open this page in a 
 msgstr "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 
 #: src/error-words.ts
-msgid "This can't be used for this App. Choose one of the options in the list."
-msgstr "This can't be used for this App. Choose one of the options in the list."
-
-#: src/error-words.ts
-msgid "This can't be used here. Choose another option, and check that the workflow has the access it needs."
-msgstr "This can't be used here. Choose another option, and check that the workflow has the access it needs."
+msgid "This can't be used here. Choose another option, and check that it has the access it needs."
+msgstr "This can't be used here. Choose another option, and check that it has the access it needs."
 
 #: src/frame/ui-words.tsx
 msgid "This cannot be undone."
@@ -19829,10 +19799,6 @@ msgstr "This decision no longer exists."
 #: src/error-words.ts
 msgid "This delivery is no longer kept."
 msgstr "This delivery is no longer kept."
-
-#: src/apps/resource-bindings.tsx
-msgid "This deployment allows no model."
-msgstr "This deployment allows no model."
 
 #: src/routes/_shell.settings.security.tsx
 msgid "This device"
@@ -20358,10 +20324,6 @@ msgstr "This service isn't switched on for Grasp yet, so it couldn't be read. Co
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
-
-#: src/error-words.ts
-msgid "This setting no longer exists. Reload the page."
-msgstr "This setting no longer exists. Reload the page."
 
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
@@ -21370,6 +21332,7 @@ msgstr "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgid "UTC"
 msgstr "UTC"
 
+#: src/workflows/files-and-apps.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "v{version}"
@@ -21435,6 +21398,14 @@ msgstr "Verified through {entries}"
 msgid "Version"
 msgstr "Version"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Version {named} declares no binding to approve."
+msgstr "Version {named} declares no binding to approve."
+
+#: src/workflows/files-and-apps.tsx
+msgid "Version {named}, which runs now"
+msgstr "Version {named}, which runs now"
+
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "version {version}"
@@ -21446,9 +21417,9 @@ msgstr "version {version}"
 msgid "Version {version}"
 msgstr "Version {version}"
 
-#: src/workflows/files-and-apps.tsx
-msgid "Version {version} declares no binding to approve."
-msgstr "Version {version} declares no binding to approve."
+#: src/inbox/items.ts
+msgid "Version {version} of {name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain."
+msgstr "Version {version} of {name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain."
 
 #: src/inbox/items.ts
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
@@ -21461,10 +21432,6 @@ msgstr "Version {version} ran this. Only builders see this."
 #: src/brain/sources-page.tsx
 msgid "Version {version}, added {added}"
 msgstr "Version {version}, added {added}"
-
-#: src/workflows/files-and-apps.tsx
-msgid "Version {version}, which runs now"
-msgstr "Version {version}, which runs now"
 
 #: src/brain/skills-page.tsx
 msgid "Version {version}; a new version is on its way"
@@ -21691,6 +21658,7 @@ msgstr "Waiting for you"
 msgid "Waiting for your answer in the chat."
 msgstr "Waiting for your answer in the chat."
 
+#: src/apps/resource-bindings.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
 msgstr "Waiting for your approval"
@@ -21924,7 +21892,7 @@ msgstr "Went back to an earlier version"
 msgid "went to people"
 msgstr "went to people"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "What {alias} reaches"
 msgstr "What {alias} reaches"
 
@@ -21993,7 +21961,7 @@ msgstr "What each run gets from the message"
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "What every chat in the company starts with. Only admins change them."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "What everyone in the company may read in the Brain, read only"
 msgstr "What everyone in the company may read in the Brain, read only"
 
@@ -22082,8 +22050,8 @@ msgid "What it found, and what it suggests."
 msgstr "What it found, and what it suggests."
 
 #: src/apps/resource-bindings.tsx
-msgid "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
-msgstr "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
+msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
+msgstr "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
 
 #: src/agents/agent-form.tsx
 #: src/agents/setup/job-step.tsx
@@ -22626,7 +22594,7 @@ msgctxt "who gave a source, as a role"
 msgid "Who"
 msgstr "Who"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Who answers {alias}"
 msgstr "Who answers {alias}"
 

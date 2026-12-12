@@ -13,10 +13,10 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { revokeBinding } from "../src/binding-approvals.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import { revokeWorkflowBinding } from "../src/workflow-bindings.ts";
 import { workflowDefinition } from "../src/workflow-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -693,7 +693,7 @@ describe("model calls", () => {
       ) {
         revoking.push(
           prepare(
-            "UPDATE workflow_binding_approvals SET status = 'revoked' WHERE id = ?"
+            "UPDATE binding_approvals SET status = 'revoked' WHERE id = ?"
           )
             .bind(approval.id)
             .run()
@@ -736,10 +736,10 @@ describe("model calls", () => {
     const revoked = await greetingWorkflow(ada, admin, { before: [hold] });
     const provider = await providerAnswering(answer('{"line":"Never sent"}'));
     const revokedRun = await started(ada, revoked.workflow.id);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       admin,
-      revoked.workflow.id,
+      { type: "workflow", id: revoked.workflow.id },
       revoked.approval.id
     );
     const revokedEnd = await ended(ada, revoked.workflow.id, revokedRun);

@@ -24,7 +24,7 @@ import {
   brainOutsideReads,
   permissions,
   triggerResources,
-  workflowBindingApprovals,
+  bindingApprovals,
   workflowCatalogContracts,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -616,24 +616,22 @@ const outsideIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
       ),
     db
       .select({
-        id: workflowBindingApprovals.id,
-        node: sql<string>`${workflowPrefix} || ${workflowBindingApprovals.workflowResourceId}`.as(
+        id: bindingApprovals.id,
+        node: sql<string>`${workflowPrefix} || ${bindingApprovals.subjectId}`.as(
           "node"
         ),
       })
-      .from(workflowBindingApprovals)
+      .from(bindingApprovals)
       .where(
         and(
-          eq(workflowBindingApprovals.kind, "event"),
-          inList(
-            workflowBindingApprovals.workflowResourceId,
-            idsAfter(workflowPrefix, nodes)
-          ),
+          eq(bindingApprovals.subjectType, "workflow"),
+          eq(bindingApprovals.kind, "event"),
+          inList(bindingApprovals.subjectId, idsAfter(workflowPrefix, nodes)),
           or(
-            sql`json_extract(${workflowBindingApprovals.target}, '$.source') IS NOT NULL`,
+            sql`json_extract(${bindingApprovals.target}, '$.source') IS NOT NULL`,
             sql`NOT EXISTS (SELECT 1 FROM ${workflowCatalogContracts} AS approved
-              WHERE approved.key = ${workflowBindingApprovals.contractId}
-                AND approved.fingerprint = ${workflowBindingApprovals.fingerprint}
+              WHERE approved.key = ${bindingApprovals.contractId}
+                AND approved.fingerprint = ${bindingApprovals.declarationHash}
                 AND NOT EXISTS (SELECT 1 FROM json_each(approved.contract, '$.events') AS taken
                   WHERE json_extract(taken.value, '$.ingress') IS NOT NULL))`
           )

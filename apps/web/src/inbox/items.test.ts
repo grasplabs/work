@@ -126,13 +126,13 @@ const signInAgain: SignInAgainItem = {
 
 const bindingApproval: BindingApprovalItem = {
   kind: "bindingApproval",
-  id: "bindingApproval:workflow-quotes:2",
+  id: "bindingApproval:workflow:workflow-quotes:2",
   at: null,
   urgent: true,
   waitsOn: { type: "admin" },
   verdicts: [],
   pending: {
-    workflow: { id: "workflow-quotes", name: "Quotes" },
+    subject: { type: "workflow", id: "workflow-quotes", name: "Quotes" },
     version: 2,
     bindings: [
       {
@@ -379,7 +379,7 @@ describe(inboxItems, () => {
     expect(ids.toSorted()).toStrictEqual(
       [
         "asked:asked-1",
-        "bindingApproval:workflow-quotes:2",
+        "bindingApproval:workflow:workflow-quotes:2",
         "decision:decision-1",
         "heldStart:held-start-1",
         "held:held-new",

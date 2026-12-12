@@ -1,11 +1,10 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { revokeBinding } from "../src/binding-approvals.ts";
+import { pendingBindingsOf } from "../src/binding-requests.ts";
 import { revokePermission } from "../src/permissions.ts";
-import {
-  reviewResourceBindings,
-  revokeResourceBinding,
-} from "../src/resource-bindings.ts";
+import { reviewAppBindings } from "../src/resource-bindings.ts";
 import {
   answer,
   bindDesk,
@@ -21,6 +20,7 @@ import {
   providerEnv,
   sealedApp,
   statesOf,
+  subjectOf,
 } from "./resource-bindings-harness.ts";
 import { appWith, failure, person } from "./sealed-apps.ts";
 
@@ -39,44 +39,59 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     // Neither another App's grant nor one held in a chat only is offered.
     await deskApp();
     await chatScopedCopy(permission);
-    const review = await reviewResourceBindings(env, admin, sealed.app);
-    expect(review).toStrictEqual({
-      app: sealed.app,
-      version: 1,
-      undeclared: [],
-      truncated: false,
-      resources: [
-        {
-          alias: "ai",
-          kind: "model",
-          contract: null,
-          actions: [],
-          operations: [],
-          maxOutputTokens: 300,
-          state: "unbound",
-          binding: null,
-          choices: {
+    const review = await reviewAppBindings(env, admin, sealed.app);
+    const [pending] = await pendingBindingsOf(env, admin, subjectOf(sealed));
+    expect({
+      review,
+      offered: pending?.bindings.map(({ alias, offered }) => [alias, offered]),
+    }).toStrictEqual({
+      review: {
+        app: sealed.app,
+        version: 1,
+        undeclared: [],
+        resources: [
+          {
+            alias: "ai",
             kind: "model",
-            models: [chosenModel],
-            truncated: false,
+            contract: null,
+            actions: [],
+            operations: [],
+            maxOutputTokens: 300,
+            state: "unbound",
+            approval: null,
           },
-        },
-        {
-          alias: "brain",
-          kind: "brain",
-          contract: null,
-          actions: [],
-          operations: ["recall"],
-          maxOutputTokens: null,
-          state: "unbound",
-          binding: null,
-          // The App's own grant to read the Brain, and no other.
-          choices: {
+          {
+            alias: "brain",
             kind: "brain",
-            permissions: [{ permissionId: permission, teams: [] }],
-            truncated: false,
+            contract: null,
+            actions: [],
+            operations: ["recall"],
+            maxOutputTokens: null,
+            state: "unbound",
+            approval: null,
           },
-        },
+        ],
+      },
+      offered: [
+        [
+          "ai",
+          [
+            {
+              target: { kind: "model", model: chosenModel },
+              label: chosenModel,
+            },
+          ],
+        ],
+        // The App's own grant to read the Brain, and no other.
+        [
+          "brain",
+          [
+            {
+              target: { kind: "brain", permissionId: permission },
+              label: "BRAIN",
+            },
+          ],
+        ],
       ],
     });
   });
@@ -89,16 +104,19 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       [],
       [chosenModel, "openai/gpt-5.4"]
     );
-    const review = await reviewResourceBindings(
+    const pending = await pendingBindingsOf(
       withProvider,
       await person("admin"),
-      sealed.app
+      subjectOf(sealed)
     );
     expect(
-      review.resources.map(({ alias, choices }) => [alias, choices])
-    ).toStrictEqual([
-      ["ai", { kind: "model", models: ["openai/gpt-5.4"], truncated: false }],
-    ]);
+      pending.flatMap(({ bindings }) =>
+        bindings.map(({ alias, offered }) => [
+          alias,
+          offered.map(({ target }) => target),
+        ])
+      )
+    ).toStrictEqual([["ai", [{ kind: "model", model: "openai/gpt-5.4" }]]]);
   });
 
   it("says a permission is served exactly when its next request is", async () => {
@@ -107,20 +125,17 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       text: "leave",
     });
     await bindDesk(desk);
-    const review = await reviewResourceBindings(
-      env,
-      desk.admin,
-      desk.sealed.app
-    );
+    const review = await reviewAppBindings(env, desk.admin, desk.sealed.app);
     const bound = await call(env, desk.sealed, "desk.find", { text: "leave" });
     const brain = review.resources.find(({ alias }) => alias === "brain");
     // Revoked: unbound again, and the next request is refused.
-    await revokeResourceBinding(env, desk.admin, brain?.binding?.id);
-    const revoked = await reviewResourceBindings(
+    await revokeBinding(
       env,
       desk.admin,
-      desk.sealed.app
+      subjectOf(desk.sealed),
+      brain?.approval?.id
     );
+    const revoked = await reviewAppBindings(env, desk.admin, desk.sealed.app);
     const afterRevoke = await call(env, desk.sealed, "desk.find", {
       text: "leave",
     });
@@ -139,7 +154,7 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     });
   });
 
-  it("says why a binding no longer serves: a lost grant, or a changed declaration", async () => {
+  it("says why a binding no longer serves: a lost grant, or a changed declaration no approval was made for, whose earlier one it lists apart", async () => {
     const desk = await deskApp();
     const { sealed, admin, permission } = desk;
     await bindDesk(desk);
@@ -147,7 +162,7 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     // another model: both targets are lost.
     await revokePermission(env, admin, permission);
     const { providerEnv: narrowed } = await providerEnv([], ["openai/gpt-5.4"]);
-    const lost = await reviewResourceBindings(narrowed, admin, sealed.app);
+    const lost = await reviewAppBindings(narrowed, admin, sealed.app);
     const found = await call(env, sealed, "desk.find", { text: "leave" });
     // A version whose AI may answer more, and no Brain at all.
     const next = await nextVersion(
@@ -155,7 +170,7 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       deskFiles({ maxOutputTokens: 400, withBrain: false, sneak: true }),
       2
     );
-    const changed = await reviewResourceBindings(env, admin, sealed.app);
+    const changed = await reviewAppBindings(env, admin, sealed.app);
     const read = await call(env, next, "desk.draft", { prompt: "Hi" });
     expect({
       lost: statesOf(lost),
@@ -166,8 +181,8 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       lost: { ai: "grant_lost", brain: "grant_lost" },
       found: { failed: "permission.unavailable" },
-      changed: { ai: "declaration_changed" },
-      undeclared: ["brain"],
+      changed: { ai: "unbound" },
+      undeclared: ["ai", "brain"],
       read: { failed: "permission.unavailable" },
     });
   });
@@ -197,7 +212,7 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       deskFiles({ withBrain: false, sneak: true }),
       3
     );
-    const review = await reviewResourceBindings(env, admin, sealed.app);
+    const review = await reviewAppBindings(env, admin, sealed.app);
     const brainBinding = review.undeclared.find(
       ({ alias }) => alias === "brain"
     );
@@ -228,10 +243,10 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     });
   });
 
-  it("shows the App's builders its bindings with nothing to choose, and nobody else", async () => {
+  it("shows the App's builders its bindings, and nobody else", async () => {
     const desk = await deskApp();
     await bindDesk(desk);
-    const builders = await reviewResourceBindings(
+    const builders = await reviewAppBindings(
       env,
       desk.sealed.owner,
       desk.sealed.app
@@ -241,20 +256,17 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     const { owner: otherBuilder } = await appWith(deskFiles());
     expect({
       states: statesOf(builders),
-      choices: builders.resources.map(({ choices }) => choices),
       // The bound target named, for builders too: neither names a
       // connection, and the Brain's grant reads the company alone.
-      labels: builders.resources.map(({ binding }) => binding?.label),
+      labels: builders.resources.map(({ approval }) => approval?.label),
       member: await failure(
-        async () => await reviewResourceBindings(env, member, desk.sealed.app)
+        async () => await reviewAppBindings(env, member, desk.sealed.app)
       ),
       otherBuilder: await failure(
-        async () =>
-          await reviewResourceBindings(env, otherBuilder, desk.sealed.app)
+        async () => await reviewAppBindings(env, otherBuilder, desk.sealed.app)
       ),
     }).toStrictEqual({
       states: { ai: "served", brain: "served" },
-      choices: [null, null],
       labels: [
         { connection: null, teams: null },
         { connection: null, teams: [] },
@@ -265,33 +277,19 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
   });
 
   // Last: once a grant names a team, every App's provenance walk runs.
-  it("names the teams a Brain grant reads, as an admin is offered it and as it is bound, for its builders too", async () => {
+  it("names the teams a Brain grant reads as it is bound, for its builders too", async () => {
     const desk = await deskApp();
-    const { sealed, admin, permission } = desk;
+    const { sealed, permission } = desk;
     const team = crypto.randomUUID();
     await env.DB.prepare("UPDATE permissions SET teams = ? WHERE id = ?")
       .bind(JSON.stringify([team]), permission)
       .run();
-    const offered = await reviewResourceBindings(env, admin, sealed.app);
     await bindDesk(desk);
     // Its builder, in the team, as one who asked for it must be.
     const builder = { ...sealed.owner, teams: [{ id: team, name: "HR" }] };
-    const bound = await reviewResourceBindings(env, builder, sealed.app);
-    const brainOf = (review: typeof offered) =>
-      review.resources.find(({ alias }) => alias === "brain");
-    expect({
-      offered: brainOf(offered)?.choices,
-      bound: brainOf(bound)?.binding?.label,
-      choices: brainOf(bound)?.choices,
-    }).toStrictEqual({
-      offered: {
-        kind: "brain",
-        permissions: [{ permissionId: permission, teams: [team] }],
-        truncated: false,
-      },
-      bound: { connection: null, teams: [team] },
-      // Builders get no choices: the label alone names the teams.
-      choices: null,
-    });
+    const bound = await reviewAppBindings(env, builder, sealed.app);
+    expect(
+      bound.resources.find(({ alias }) => alias === "brain")?.approval?.label
+    ).toStrictEqual({ connection: null, teams: [team] });
   });
 });

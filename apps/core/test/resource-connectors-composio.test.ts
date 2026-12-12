@@ -164,7 +164,7 @@ describe("Composio connector resource bindings", { timeout: 120_000 }, () => {
       unreachable: outcomeOf(unreachable),
       ran: await app.crm.ran(),
     }).toStrictEqual({
-      open: "permission.target_invalid",
+      open: "binding.invalid",
       unreachable: { failed: "permission.unavailable" },
       ran: [],
     });
@@ -191,38 +191,27 @@ describe("Composio connector resource bindings", { timeout: 120_000 }, () => {
     const downPermission = await granted(down, "CRM");
     const upPermission = await granted(up, "BACKUP");
     const approve = async (alias: string, permissionId: string) =>
-      await admin.api.resourceBindings.approve({
-        app: created.id,
-        alias,
-        target: { kind: "connector", permissionId },
-        reviewed: { version: 1 },
-      });
+      await admin.api.bindingApprovals.approve(
+        { type: "app", id: created.id },
+        {
+          alias,
+          target: {
+            kind: "connector",
+            permissionId,
+            contract: "composio.crm@1",
+          },
+          reviewed: { version: 1 },
+        }
+      );
     await approve("crm", downPermission);
     await approve("backup", upPermission);
     await down.unavailable();
-    const review = await admin.api.resourceBindings.review(created.id);
-    // Each CRM is offered the reachable permission; the unreachable one is
-    // neither offered nor ruled out, so the choices say they are partial.
-    const offered = {
-      kind: "connector",
-      permissions: [
-        { permissionId: upPermission, connectionId: up.id, resource: null },
-      ],
-      truncated: true,
-    };
-    expect({
-      resources: review.resources.map(({ alias, state, choices }) => ({
-        alias,
-        state,
-        choices,
-      })),
-      truncated: review.truncated,
-    }).toStrictEqual({
-      resources: [
-        { alias: "backup", state: "served", choices: offered },
-        { alias: "crm", state: "unchecked", choices: offered },
-      ],
-      truncated: false,
-    });
+    const review = await admin.api.bindingApprovals.review(created.id);
+    expect(
+      review.resources.map(({ alias, state }) => ({ alias, state }))
+    ).toStrictEqual([
+      { alias: "backup", state: "served" },
+      { alias: "crm", state: "unchecked" },
+    ]);
   });
 });

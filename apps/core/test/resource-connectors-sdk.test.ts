@@ -96,12 +96,18 @@ const boardsApp = async () => {
     binding: "BOARDS",
   });
   await admin.api.permissions.grant(requested.id, { version: 1 });
-  await admin.api.resourceBindings.approve({
-    app: created.id,
-    alias: "boards",
-    target: { kind: "connector", permissionId: requested.id },
-    reviewed: { version: 1 },
-  });
+  await admin.api.bindingApprovals.approve(
+    { type: "app", id: created.id },
+    {
+      alias: "boards",
+      target: {
+        kind: "connector",
+        permissionId: requested.id,
+        contract: "sample-key.boards.items@1",
+      },
+      reviewed: { version: 1 },
+    }
+  );
   return {
     admin,
     key,

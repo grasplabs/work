@@ -16,9 +16,9 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import {
@@ -380,17 +380,31 @@ export const mailingWorkflow = async (
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
   const serving = servingMail(input);
-  const approval = await approveWorkflowBinding(serving, admin, workflow.id, {
-    alias: "mail",
-    target: { kind: "connector", permissionId, contract: "composio.mail@1" },
-    reviewed: { version: 1 },
-  });
-  if (sharing !== undefined) {
-    await approveWorkflowBinding(serving, admin, workflow.id, {
-      alias: sharing,
+  const approval = await approveBinding(
+    serving,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "mail",
       target: { kind: "connector", permissionId, contract: "composio.mail@1" },
       reviewed: { version: 1 },
-    });
+    }
+  );
+  if (sharing !== undefined) {
+    await approveBinding(
+      serving,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: sharing,
+        target: {
+          kind: "connector",
+          permissionId,
+          contract: "composio.mail@1",
+        },
+        reviewed: { version: 1 },
+      }
+    );
   }
   return { workflow, executable, mail, permissionId, approval, serving };
 };
@@ -433,11 +447,16 @@ export const greetingWorkflow = async (
     steps: [...before, greetStep(), pause, ...after],
     status: "greet.line",
   });
-  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "ai",
-    target: { kind: "model", model: allowedModel },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "ai",
+      target: { kind: "model", model: allowedModel },
+      reviewed: { version: 1 },
+    }
+  );
   return { workflow, executable, approval };
 };
 

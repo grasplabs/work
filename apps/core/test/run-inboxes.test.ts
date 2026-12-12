@@ -8,14 +8,14 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { approveBinding } from "../src/binding-approvals.ts";
+import { pendingBindingsOf } from "../src/binding-requests.ts";
 import {
   emailReplyContract,
   emailReplyData,
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import { workflowPendingBindings } from "../src/workflow-binding-requests.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import {
   ensureReleaseContract,
@@ -168,14 +168,22 @@ const inboxWorkflow = async () => {
       ],
     })
   );
-  const pending = await workflowPendingBindings(env, admin, workflow.id);
+  const pending = await pendingBindingsOf(env, admin, {
+    type: "workflow",
+    id: workflow.id,
+  });
   for (const alias of ["replies", "jobs"]) {
     // oxlint-disable-next-line no-await-in-loop -- two approvals, in turn
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias,
-      target: { kind: "event" },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias,
+        target: { kind: "event" },
+        reviewed: { version: 1 },
+      }
+    );
   }
   return { admin, workflow, pending };
 };

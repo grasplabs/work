@@ -13,6 +13,7 @@ import { z } from "zod";
 import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   erasePersonShared,
   eraseSource,
@@ -32,7 +33,6 @@ import {
 } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -242,11 +242,16 @@ const keepingWorkflow = async (
     rolesOf(by)
   );
   await grantPermission(env, admin, asked.id, { version: null });
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "docs",
-    target: { kind: "brain", permissionId: asked.id },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "docs",
+      target: { kind: "brain", permissionId: asked.id },
+      reviewed: { version: 1 },
+    }
+  );
   return { id: workflow.id, permissionId: asked.id };
 };
 
@@ -579,11 +584,16 @@ const keyedWorkflow = async (
     rolesOf(by)
   );
   await grantPermission(env, admin, asked.id, { version: null });
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "docs",
-    target: { kind: "brain", permissionId: asked.id },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "docs",
+      target: { kind: "brain", permissionId: asked.id },
+      reviewed: { version: 1 },
+    }
+  );
   return workflow.id;
 };
 

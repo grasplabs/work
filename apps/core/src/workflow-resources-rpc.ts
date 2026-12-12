@@ -8,11 +8,8 @@ import type {
 import type {
   AppWorkflowBinding,
   CatalogContractEntry,
-  ListedWorkflowBindingApproval,
   ListedWorkflowResource,
-  PendingWorkflowBindings,
   WorkflowActivity,
-  WorkflowBindingApproval,
   WorkflowCandidateRun,
   WorkflowDraft,
   WorkflowPublishedDiagram,
@@ -41,15 +38,6 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { Subscription } from "./subscription.ts";
 import { enabledTriggersOf } from "./trigger-resources.ts";
-import {
-  listWorkflowBindings,
-  pendingWorkflowBindings,
-  workflowPendingBindings,
-} from "./workflow-binding-requests.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "./workflow-bindings.ts";
 import {
   catalogContracts,
   publishCatalogContract,
@@ -517,44 +505,6 @@ export class WorkflowResourcesRpc
     return await withPerson(
       this.#check,
       async (person) => await resetWorkflowState(this.#env, person, id)
-    );
-  }
-
-  async bindings(id: string): Promise<ListedWorkflowBindingApproval[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await listWorkflowBindings(this.#env, person, id)
-    );
-  }
-
-  async approveBinding(
-    id: string,
-    input: unknown
-  ): Promise<WorkflowBindingApproval> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await approveWorkflowBinding(this.#env, person, id, input)
-    );
-  }
-
-  async revokeBinding(id: string, approval: string): Promise<void> {
-    await withPerson(this.#check, async (person) => {
-      await revokeWorkflowBinding(this.#env, person, id, approval);
-    });
-  }
-
-  async pendingBindings(): Promise<PendingWorkflowBindings[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await pendingWorkflowBindings(this.#env, person)
-    );
-  }
-
-  async pendingBindingsOf(id: string): Promise<PendingWorkflowBindings[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await workflowPendingBindings(this.#env, person, id)
     );
   }
 

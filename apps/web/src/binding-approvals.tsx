@@ -1,8 +1,9 @@
-import { decisionDecidersMax } from "@grasp-os/shared/workflow-resources";
+import { decisionDecidersMax } from "@grasp-os/shared/binding-approvals";
 import type {
-  PendingWorkflowBindings,
-  WorkflowBindingTarget,
-} from "@grasp-os/shared/workflow-resources";
+  BindingSubject,
+  BindingTarget,
+  PendingBindings,
+} from "@grasp-os/shared/binding-approvals";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -29,32 +30,33 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { formatList } from "../format.ts";
-import { roleLabel } from "../labels.ts";
-import { peopleApart } from "../people/people-apart.ts";
-import type { PeopleApart } from "../people/people-apart.ts";
+import { ErrorText } from "./error-text.tsx";
+import { formatList } from "./format.ts";
+import { roleLabel } from "./labels.ts";
+import { peopleApart } from "./people/people-apart.ts";
+import type { PeopleApart } from "./people/people-apart.ts";
 import {
   PeopleTeamsPicker,
   readPeopleAndTeams,
   subjectKey,
-} from "../people/people-teams-picker.tsx";
+} from "./people/people-teams-picker.tsx";
 import type {
   PeopleAndTeams,
   PickedSubject,
-} from "../people/people-teams-picker.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+} from "./people/people-teams-picker.tsx";
+import { useCoreAction } from "./use-core-action.ts";
 
-// A workflow version's bindings that wait on an admin, each approved for
-// that version: where core offers targets that would serve it, the choice
-// of one; for a decision, the people, teams and roles who answer it, which core
-// can't pick; otherwise why nothing can be approved yet. The inbox and the
-// workflow's own page list them alike, but the inbox has no offers for the
-// kind slow to read (a connector), so it
-// leads to the workflow's page for those. Core checks every approval
-// again: that the person is one of the organization's admins, and that the
-// target serves. The workflow's page lists the bindings approved in the
-// same frame, each with what it reaches (`targetWords`).
+// The bindings of an App's or a workflow's live version that wait on an
+// admin, each approved for that version (core's binding-approvals.ts):
+// where core offers targets that would serve it, the choice of one; for a
+// decision, the people, teams and roles who answer it, which core can't
+// pick; otherwise why nothing can be approved yet. The inbox, an App's
+// settings and a workflow's page list them alike, but the inbox has no
+// offers for the kind slow to read (a connector), so it leads to the
+// subject's own page for those. Core checks every approval again: that
+// the person is one of the organization's admins, and that the target
+// serves. A workflow's page lists the bindings approved in the same
+// frame, each with what it reaches (`targetWords`).
 
 const styles = stylex.create({
   choice: {
@@ -80,7 +82,7 @@ const styles = stylex.create({
 });
 
 /** One binding that waits. */
-type PendingBinding = PendingWorkflowBindings["bindings"][number];
+type PendingBinding = PendingBindings["bindings"][number];
 
 type Offered = PendingBinding["offered"][number];
 
@@ -118,7 +120,7 @@ const deciderWords = (
  * `known` holds.
  */
 export const targetWords = (
-  target: WorkflowBindingTarget,
+  target: BindingTarget,
   label = "",
   known: KnownNames = noNames
 ): string => {
@@ -172,7 +174,7 @@ export const targetWords = (
 };
 
 /** Approves `alias` with `target`, for the version listed. */
-type Approve = (alias: string, target: WorkflowBindingTarget) => Promise<void>;
+type Approve = (alias: string, target: BindingTarget) => Promise<void>;
 
 /** The choice of a target core offers, and Approve. */
 const OfferedChoice = ({
@@ -308,46 +310,66 @@ const DecidersChoice = ({
   );
 };
 
+/** Where `subject`'s own page approves its bindings. */
+const SubjectPage = ({ subject }: { subject: BindingSubject }) => {
+  const { t } = useLingui();
+  return (
+    <Link asChild>
+      {subject.type === "app" ? (
+        <RouterLink
+          params={{ app: subject.id }}
+          search={{ section: "connections" }}
+          to="/apps/$app/settings"
+        >
+          {t`Approve it on the App's settings`}
+        </RouterLink>
+      ) : (
+        <RouterLink
+          params={{ workflow: subject.id }}
+          search={{ view: "settings", section: "files" }}
+          to="/workflows/$workflow"
+        >
+          {t`Approve it on the workflow's page`}
+        </RouterLink>
+      )}
+    </Link>
+  );
+};
+
 /**
- * How one binding is approved: its deciders, a target offered, or why not
- * yet. With `elsewhere`, a connector offered nothing leads to the
- * workflow's page, where it is offered targets.
+ * How one binding of `subject` is approved: its deciders, a target
+ * offered, or why not yet. With `elsewhere`, a connector offered nothing
+ * leads to the subject's own page, where it is offered targets.
  */
 const BindingChoice = ({
+  subject,
   binding: { alias, kind, offered },
   busy,
   onApprove,
   elsewhere,
 }: {
+  subject: BindingSubject;
   binding: PendingBinding;
   busy: boolean;
   onApprove: Approve;
-  elsewhere: string | undefined;
+  elsewhere: boolean;
 }) => {
   const { t } = useLingui();
   const [first, ...rest] = offered;
   if (kind === "decision") {
     return <DecidersChoice alias={alias} busy={busy} onApprove={onApprove} />;
   }
-  // The kind offered its targets on the workflow's page alone.
+  // The kind offered its targets on the subject's own page alone.
   const slow = kind === "connector";
-  if (first === undefined && slow && elsewhere !== undefined) {
-    return (
-      <Link asChild>
-        <RouterLink
-          params={{ workflow: elsewhere }}
-          search={{ view: "settings", section: "files" }}
-          to="/workflows/$workflow"
-        >
-          {t`Approve it on the workflow's page`}
-        </RouterLink>
-      </Link>
-    );
+  if (first === undefined && slow && elsewhere) {
+    return <SubjectPage subject={subject} />;
   }
   if (first === undefined) {
     return (
       <Text color="muted" size="sm">
-        {t`Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later.`}
+        {subject.type === "app"
+          ? t`Nothing this App has access to can be used for this. Give the App the access it needs, or try again later.`
+          : t`Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later.`}
       </Text>
     );
   }
@@ -392,59 +414,40 @@ export const BindingFrame = ({
   );
 };
 
-/** One binding that waits: what it reaches, and how it is approved. */
-const BindingRow = ({
-  binding,
-  busy,
-  onApprove,
-  elsewhere,
-}: {
-  binding: PendingBinding;
-  busy: boolean;
-  onApprove: Approve;
-  elsewhere: string | undefined;
-}) => (
-  <BindingFrame
-    alias={binding.alias}
-    contractId={binding.contractId}
-    kind={binding.kind}
-  >
-    <BindingChoice
-      binding={binding}
-      busy={busy}
-      elsewhere={elsewhere}
-      onApprove={onApprove}
-    />
-  </BindingFrame>
-);
-
 /**
- * The bindings of one version that wait, each approved through
- * `onApprove`; `elsewhere` the workflow whose page approves those offered
- * nothing here (the inbox's).
+ * The bindings of one version of `pending`'s subject that wait, each
+ * approved through `onApprove`; `elsewhere` where the subject's own page
+ * approves those offered nothing here (the inbox).
  */
 export const PendingBindingList = ({
-  bindings,
+  pending: { subject, bindings },
   busy,
   onApprove,
-  elsewhere,
+  elsewhere = false,
 }: {
-  bindings: readonly PendingBinding[];
+  pending: PendingBindings;
   busy: boolean;
   onApprove: Approve;
-  elsewhere?: string;
+  elsewhere?: boolean;
 }) => {
   const { t } = useLingui();
   return (
     <ItemGroup aria-label={t`Its bindings`}>
       {bindings.map((binding) => (
-        <BindingRow
-          binding={binding}
-          busy={busy}
-          elsewhere={elsewhere}
+        <BindingFrame
+          alias={binding.alias}
+          contractId={binding.contractId}
           key={binding.alias}
-          onApprove={onApprove}
-        />
+          kind={binding.kind}
+        >
+          <BindingChoice
+            binding={binding}
+            busy={busy}
+            elsewhere={elsewhere}
+            onApprove={onApprove}
+            subject={subject}
+          />
+        </BindingFrame>
       ))}
     </ItemGroup>
   );

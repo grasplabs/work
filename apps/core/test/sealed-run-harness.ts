@@ -14,6 +14,7 @@ import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -21,7 +22,6 @@ import {
 } from "../src/decisions/decisions.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
@@ -329,16 +329,26 @@ export const sealedWorkflow = async (extra: readonly unknown[] = []) => {
     actions: ["mail.send"],
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
-  const approval = await approveWorkflowBinding(serving, admin, workflow.id, {
-    alias: "mail",
-    target: { kind: "connector", permissionId, contract: "composio.mail@1" },
-    reviewed: { version: 1 },
-  });
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "ai",
-    target: { kind: "model", model: allowedModel },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    serving,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "mail",
+      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      reviewed: { version: 1 },
+    }
+  );
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "ai",
+      target: { kind: "model", model: allowedModel },
+      reviewed: { version: 1 },
+    }
+  );
   const secret = `secret-${unique()}`;
   await setWorkflowParams(env, by, workflow.id, {
     values: { token: secret },
@@ -928,14 +938,19 @@ export const decisionWorkflow = async () => {
       ],
     })
   );
-  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "approval",
-    target: {
-      kind: "decision",
-      deciders: [`person:${reviewer.userId}`, "role:builder"],
-    },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "approval",
+      target: {
+        kind: "decision",
+        deciders: [`person:${reviewer.userId}`, "role:builder"],
+      },
+      reviewed: { version: 1 },
+    }
+  );
   return { admin, by, reviewer, builder, workflow, approval };
 };
 

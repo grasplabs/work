@@ -20,6 +20,7 @@ import {
   sealRelease,
 } from "../src/app-releases.ts";
 import {
+  appReleaseStores,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
@@ -182,26 +183,31 @@ describe("sealing a release", { timeout: 120_000 }, () => {
   it("records the store it bound apart from the manifest, and audits the seal", async () => {
     const fixture = await appWith(notesFiles());
     const release = await seal(fixture);
-    const bindings = await drizzle(env.DB)
-      .select()
-      .from(sdkResourceBindings)
-      .where(eq(sdkResourceBindings.resourceId, fixture.app));
-    expect(bindings).toStrictEqual([
-      {
-        resourceId: fixture.app,
-        resourceVersion: 1,
-        alias: "default",
-        kind: "store",
-        targetId: fixture.store,
-        schemaHash: release.manifest.schemaHash,
-        manifestHash: release.manifestHash,
-        // The store's first definition (business_store_versions).
-        targetVersion: 1,
-        // A store's binding names no contract key.
-        contractId: null,
-        // Unused columns, kept until a later release drops them.
-      },
+    const [stores, declared] = await Promise.all([
+      drizzle(env.DB)
+        .select()
+        .from(appReleaseStores)
+        .where(eq(appReleaseStores.appId, fixture.app)),
+      drizzle(env.DB)
+        .select()
+        .from(sdkResourceBindings)
+        .where(eq(sdkResourceBindings.resourceId, fixture.app)),
     ]);
+    expect({ stores, declared }).toStrictEqual({
+      stores: [
+        {
+          appId: fixture.app,
+          version: 1,
+          storeId: fixture.store,
+          // The store's first definition (business_store_versions).
+          storeVersion: 1,
+          schemaHash: release.manifest.schemaHash,
+          manifestHash: release.manifestHash,
+        },
+      ],
+      // A store is no binding the App declares for its actions.
+      declared: [],
+    });
     const events = await allEvents();
     const sealed = events.filter(
       (event) =>
@@ -622,8 +628,8 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
       },
     });
     await drizzle(env.DB)
-      .delete(sdkResourceBindings)
-      .where(eq(sdkResourceBindings.resourceId, fixture.app));
+      .delete(appReleaseStores)
+      .where(eq(appReleaseStores.appId, fixture.app));
     await expect(
       failure(async () => await loadRelease(env, fixture.app, 1))
     ).resolves.toBe("version.artifact_corrupt");
@@ -762,9 +768,9 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
     await seal(fixture);
     const other = await storeOfNewApp(env, fixture.owner);
     await drizzle(env.DB)
-      .update(sdkResourceBindings)
-      .set({ targetId: other })
-      .where(eq(sdkResourceBindings.resourceId, fixture.app));
+      .update(appReleaseStores)
+      .set({ storeId: other })
+      .where(eq(appReleaseStores.appId, fixture.app));
     await expect(
       failure(async () => await loadRelease(env, fixture.app, 1))
     ).resolves.toBe("version.manifest_corrupt");

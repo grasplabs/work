@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { appResourceBindings } from "../src/db/core/schema.ts";
-import { revokeResourceBinding } from "../src/resource-bindings.ts";
+import { revokeBinding } from "../src/binding-approvals.ts";
+import { bindingApprovals } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import {
   active,
@@ -17,6 +17,7 @@ import {
   outcomeOf,
   providerEnv,
   sealedApp,
+  subjectOf,
 } from "./resource-bindings-harness.ts";
 import { failure, person } from "./sealed-apps.ts";
 import { openRpc, signedInWithRole } from "./sign-in.ts";
@@ -121,22 +122,31 @@ describe("model binding spend", { timeout: 120_000 }, () => {
       month: read.month,
     });
 
-    // A revoked binding isn't listed; one whose target can't be read is,
-    // as such, and never hides the others.
-    await revokeResourceBinding(env, await person("admin"), idleBinding.id);
+    // A revoked binding isn't listed; one whose target can't be read
+    // fails the list loudly.
+    await revokeBinding(
+      env,
+      await person("admin"),
+      subjectOf(idle),
+      idleBinding.id
+    );
+    const later = await bindings("admin");
     await drizzle(env.DB)
-      .update(appResourceBindings)
+      .update(bindingApprovals)
       .set({ target: "{not json" })
       .where(active(other.app));
-    const later = await bindings("admin");
-    expect(
-      later.bindings.listed
+    expect({
+      later: later.bindings.listed
         .filter(ours)
-        .map(({ appId, model }) => ({ appId, model }))
-    ).toStrictEqual([
-      { appId: one.app, model: chosenModel },
-      { appId: other.app, model: null },
-    ]);
+        .map(({ appId, model }) => ({ appId, model })),
+      damaged: await failure(async () => await bindings("admin")),
+    }).toStrictEqual({
+      later: [
+        { appId: one.app, model: chosenModel },
+        { appId: other.app, model: chosenModel },
+      ],
+      damaged: "internal.unexpected",
+    });
 
     await expect(failure(async () => await bindings("builder"))).resolves.toBe(
       "role.forbidden"

@@ -38,6 +38,7 @@ import { z } from "zod";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
@@ -50,7 +51,6 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import { StoreHost } from "../src/store-host.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -435,11 +435,16 @@ const fixture = async (
   });
   const workflow = await createWorkflowResource(env, ada, `review-${unique()}`);
   await publishDefinition(env, ada, workflow.id, definitionOf(contract));
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "jobEvents",
-    target: { kind: "event" },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "jobEvents",
+      target: { kind: "event" },
+      reviewed: { version: 1 },
+    }
+  );
   await standInBinding(app, "review", workflow.id, ada);
   await granted(admin, ada, app, workflow.id, ["start"]);
   const send = await granted(admin, ada, app, workflow.id, ["send"]);
@@ -880,11 +885,16 @@ describe(
         );
         for (const alias of ["jobEvents", "laterEvents"]) {
           // oxlint-disable-next-line no-await-in-loop -- one approval after the other
-          await approveWorkflowBinding(env, admin, workflowId, {
-            alias,
-            target: { kind: "event" },
-            reviewed: { version: 2 },
-          });
+          await approveBinding(
+            env,
+            admin,
+            { type: "workflow", id: workflowId },
+            {
+              alias,
+              target: { kind: "event" },
+              reviewed: { version: 2 },
+            }
+          );
         }
       });
       const raw = async (event: string) =>

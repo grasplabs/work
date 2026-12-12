@@ -812,7 +812,7 @@ msgstr "{kind} ({what})"
 msgid "{kind} files"
 msgstr "{kind}-bestanden"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "{kind}: {contractId}"
 msgstr "{kind}: {contractId}"
 
@@ -2508,7 +2508,7 @@ msgstr "Toevoegen aan je skills"
 msgid "Add webhook"
 msgstr "Webhook toevoegen"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Add who answers"
 msgstr "Wie antwoordt toevoegen"
 
@@ -3173,7 +3173,7 @@ msgstr "Beantwoord"
 msgid "Answered by"
 msgstr "Beantwoord door"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Answered by {deciders}"
 msgstr "Beantwoord door {deciders}"
 
@@ -3211,11 +3211,11 @@ msgstr "Beantwoordt de vragen van het team met wat het bedrijf weet."
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Elke app met een eigen MCP-server. Grasp bewaart de toegang in je eigen omgeving, en mensen verbinden de app via haar pagina."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Any event its connection reports of the types its contract admits"
 msgstr "Elke gebeurtenis die de verbinding meldt, van de typen die het contract toelaat"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Elke gebeurtenis die de webhookbron stuurt, van de typen die het contract toelaat"
 
@@ -3274,11 +3274,11 @@ msgid "Applications"
 msgstr "Applicaties"
 
 #: src/apps/app-webhooks.tsx
+#: src/binding-approvals.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 #: src/inbox/approval-request.tsx
-#: src/workflows/binding-approvals.tsx
 msgid "Approve"
 msgstr "Goedkeuren"
 
@@ -3293,7 +3293,7 @@ msgctxt "let a waiting item go ahead"
 msgid "Approve"
 msgstr "Goedkeuren"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "{alias} goedkeuren"
 
@@ -3309,7 +3309,11 @@ msgstr "Alles goedkeuren"
 msgid "Approve big invoices"
 msgstr "Grote facturen goedkeuren"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
+msgid "Approve it on the App's settings"
+msgstr "Keur het goed in de instellingen van de app"
+
+#: src/binding-approvals.tsx
 msgid "Approve it on the workflow's page"
 msgstr "Keur het goed op de pagina van de workflow"
 
@@ -3928,18 +3932,14 @@ msgstr "Factuur-e-mails"
 msgid "Billing information"
 msgstr "Factuurgegevens"
 
-#: src/apps/resource-bindings.tsx
-msgid "Bind {alias}"
-msgstr "{alias} koppelen"
-
 #: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: what a workflow reaches, for an admin to approve"
+msgctxt "inbox item kind: what an App or a workflow reaches, for an admin to approve"
 msgid "Bindings"
 msgstr "Koppelingen"
 
 #: src/workflows/files-and-apps.tsx
-msgid "Bindings of version {version}"
-msgstr "Koppelingen van versie {version}"
+msgid "Bindings of version {named}"
+msgstr "Koppelingen van versie {named}"
 
 #: src/connections/app/words.ts
 msgid "Block {name}"
@@ -5249,7 +5249,6 @@ msgid "Connecting…"
 msgstr "Bezig met koppelen…"
 
 #: src/apps/app-access-requests.tsx
-#: src/apps/resource-bindings.tsx
 #: src/chat/sources.tsx
 #: src/connections/app/words.ts
 #: src/inbox/item-detail.tsx
@@ -5264,10 +5263,6 @@ msgstr "Verbinding"
 msgctxt "inbox item kind"
 msgid "Connection"
 msgstr "Koppeling"
-
-#: src/apps/resource-bindings.tsx
-msgid "Connection {connectionId}"
-msgstr "Koppeling {connectionId}"
 
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
@@ -9992,7 +9987,7 @@ msgstr "Het antwoord ging verloren: niemand weet of het effect had."
 msgid "Its apps couldn't be loaded. Reload the page."
 msgstr "Zijn apps konden niet worden geladen. Laad de pagina opnieuw."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Its bindings"
 msgstr "Zijn koppelingen"
@@ -11233,7 +11228,6 @@ msgstr "Modus"
 #: src/agents/agent-form.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/setup/thinking-step.tsx
-#: src/apps/resource-bindings.tsx
 msgid "Model"
 msgstr "Model"
 
@@ -12382,10 +12376,6 @@ msgstr "Geen"
 msgid "None live"
 msgstr "Geen live"
 
-#: src/apps/resource-bindings.tsx
-msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
-msgstr "Geen van de rechten van de app op een verbinding bedient {contract} met elke actie die hij declareert. Verleen er eerst een."
-
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
 msgstr "Geen van je gekoppelde AI-aanbieders biedt dit model aan."
@@ -12527,14 +12517,6 @@ msgstr "Niet gedaan"
 #: src/brain/brain.ts
 msgid "Not drawn yet"
 msgstr "Nog niet uitgetekend"
-
-#: src/apps/resource-bindings.tsx
-msgid "Not every choice could be checked, and none of those checked can serve it. Reload the page to check again."
-msgstr "Niet elke keuze kon worden gecontroleerd, en geen van de gecontroleerde kan hem bedienen. Laad de pagina opnieuw om nogmaals te controleren."
-
-#: src/apps/resource-bindings.tsx
-msgid "Not every choice could be checked: some may be missing from the list."
-msgstr "Niet elke keuze kon worden gecontroleerd: er kunnen er in de lijst ontbreken."
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$integration.tsx
@@ -12894,7 +12876,11 @@ msgstr "Nog niets start hem vanzelf."
 msgid "Nothing this App asked for is waiting."
 msgstr "Niets wat deze app vroeg, wacht nog."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
+msgid "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+msgstr "Niets waar deze app toegang toe heeft, kan hiervoor gebruikt worden. Geef de app de toegang die hij nodig heeft, of probeer het later opnieuw."
+
+#: src/binding-approvals.tsx
 msgid "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
 msgstr "Niets waar deze workflow toegang toe heeft, kan hiervoor gebruikt worden. Geef de workflow de toegang die hij nodig heeft, of probeer het later opnieuw."
 
@@ -14078,10 +14064,6 @@ msgstr "Machtiging"
 msgid "Permission {permission}"
 msgstr "Recht {permission}"
 
-#: src/apps/resource-bindings.tsx
-msgid "Permission to read the Brain"
-msgstr "Recht om het Brein te lezen"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "person"
 msgstr "persoon"
@@ -15235,10 +15217,6 @@ msgstr "Vervangen"
 #: src/settings/ai-providers.tsx
 msgid "Replace key"
 msgstr "Sleutel vervangen"
-
-#: src/apps/resource-bindings.tsx
-msgid "Replace the binding of {alias}"
-msgstr "Koppeling van {alias} vervangen"
 
 #: src/settings/ai-providers.tsx
 msgid "Replace the key for {label}"
@@ -18450,10 +18428,6 @@ msgid "The app didn't connect"
 msgstr "De app is niet gekoppeld"
 
 #: src/apps/resource-bindings.tsx
-msgid "The App has no permission to read the Brain. Grant one first."
-msgstr "De app heeft geen recht om het Brein te lezen. Verleen er eerst een."
-
-#: src/apps/resource-bindings.tsx
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "De app heeft te veel connectoren om ze op deze pagina allemaal te controleren, dus deze koppeling is niet gecontroleerd. Het volgende verzoek wordt zoals altijd gecontroleerd."
 
@@ -18702,16 +18676,8 @@ msgid "The current secret stops working at once: the sender must sign with the n
 msgstr "Het huidige geheim werkt meteen niet meer: de afzender moet ondertekenen met het nieuwe, dat je maar één keer ziet."
 
 #: src/apps/resource-bindings.tsx
-msgid "The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now."
-msgstr "De huidige versie declareert hem anders dan de versie waarvoor de koppeling is goedgekeurd. Koppel hem opnieuw om goed te keuren wat hij nu declareert."
-
-#: src/apps/resource-bindings.tsx
 msgid "The current version of the App no longer uses these, so they do nothing for now."
 msgstr "De huidige versie van de app gebruikt deze niet meer, dus ze doen voorlopig niets."
-
-#: src/error-words.ts
-msgid "The current version of this App no longer asks for this. Reload the page."
-msgstr "De huidige versie van deze app vraagt hier niet meer om. Laad de pagina opnieuw."
 
 #: src/error-words.ts
 msgid "The data changed while it was loading. Try again."
@@ -18777,7 +18743,7 @@ msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen.
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Het concept bevat fouten. Vraag Grasp in de chat om ze te verbeteren."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "De gebeurtenissen die zijn contract toelaat"
 
@@ -19006,7 +18972,7 @@ msgstr "De run is niet gestart omdat Grasp niet kon controleren wat de workflow 
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "De run is gestart. Hij staat bij de runs van de workflow."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "De eigen bestanden van de run"
 
@@ -19137,6 +19103,10 @@ msgstr "De versie blijft alleen bewaard zolang de bewaarregels en haar andere be
 #: src/apps/release-controls.tsx
 msgid "The version is kept, however old, until an admin lifts the hold. The hold is recorded with your reason."
 msgstr "De versie blijft bewaard, hoe oud ook, tot een beheerder de bewaarplicht opheft. De bewaarplicht wordt vastgelegd met uw reden."
+
+#: src/error-words.ts
+msgid "The version reviewed no longer asks for this. Reload the page."
+msgstr "De beoordeelde versie vraagt hier niet meer om. Laad de pagina opnieuw."
 
 #: src/brain/brain.ts
 msgid "The vision conversation, the interviews with stakeholders and employees by voice or chat, and chats with a Grasp agent. Adds how each team works, in their own words."
@@ -19650,6 +19620,10 @@ msgid "This App's pages have errors. Ask Grasp in the chat to fix them."
 msgstr "De pagina’s van deze app bevatten fouten. Vraag Grasp in de chat om ze te verbeteren."
 
 #: src/error-words.ts
+msgid "This approval no longer exists. Reload the page."
+msgstr "Deze goedkeuring bestaat niet meer. Laad de pagina opnieuw."
+
+#: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
 
@@ -19666,12 +19640,8 @@ msgid "This browser is too old for App pages. Update it, or open this page in a 
 msgstr "Deze browser is te oud voor app-pagina’s. Werk hem bij of open deze pagina in een recente Chrome, Edge, Firefox of Safari."
 
 #: src/error-words.ts
-msgid "This can't be used for this App. Choose one of the options in the list."
-msgstr "Dit kan niet voor deze app gebruikt worden. Kies een van de opties in de lijst."
-
-#: src/error-words.ts
-msgid "This can't be used here. Choose another option, and check that the workflow has the access it needs."
-msgstr "Dit kan hier niet gebruikt worden. Kies een andere optie en controleer of de workflow de toegang heeft die hij nodig heeft."
+msgid "This can't be used here. Choose another option, and check that it has the access it needs."
+msgstr "Dit kan hier niet gebruikt worden. Kies een andere optie en controleer of de nodige toegang er is."
 
 #: src/frame/ui-words.tsx
 msgid "This cannot be undone."
@@ -19829,10 +19799,6 @@ msgstr "Deze beslissing bestaat niet meer."
 #: src/error-words.ts
 msgid "This delivery is no longer kept."
 msgstr "Deze levering wordt niet meer bewaard."
-
-#: src/apps/resource-bindings.tsx
-msgid "This deployment allows no model."
-msgstr "Deze installatie staat geen model toe."
 
 #: src/routes/_shell.settings.security.tsx
 msgid "This device"
@@ -20358,10 +20324,6 @@ msgstr "Deze dienst staat nog niet aan voor Grasp, dus er kon niets worden gelez
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er is niets gedaan. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
-
-#: src/error-words.ts
-msgid "This setting no longer exists. Reload the page."
-msgstr "Deze instelling bestaat niet meer. Laad de pagina opnieuw."
 
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
@@ -21370,6 +21332,7 @@ msgstr "Gebruikt de Apps en workflows die met hen gedeeld zijn, en chat met Gras
 msgid "UTC"
 msgstr "UTC"
 
+#: src/workflows/files-and-apps.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "v{version}"
@@ -21435,6 +21398,14 @@ msgstr "Geverifieerd tot en met {entries}"
 msgid "Version"
 msgstr "Versie"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Version {named} declares no binding to approve."
+msgstr "Versie {named} declareert geen koppeling om goed te keuren."
+
+#: src/workflows/files-and-apps.tsx
+msgid "Version {named}, which runs now"
+msgstr "Versie {named}, die nu draait"
+
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "versie {version}"
@@ -21446,9 +21417,9 @@ msgstr "versie {version}"
 msgid "Version {version}"
 msgstr "Versie {version}"
 
-#: src/workflows/files-and-apps.tsx
-msgid "Version {version} declares no binding to approve."
-msgstr "Versie {version} declareert geen koppeling om goed te keuren."
+#: src/inbox/items.ts
+msgid "Version {version} of {name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain."
+msgstr "Versie {version} van {name} is live, maar haar acties kunnen niet gebruiken wat ze declareren totdat een admin goedkeurt wat elk bereikt: elk model en elke verbinding, en het Brain."
 
 #: src/inbox/items.ts
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
@@ -21461,10 +21432,6 @@ msgstr "Versie {version} voerde dit uit. Alleen bouwers zien dit."
 #: src/brain/sources-page.tsx
 msgid "Version {version}, added {added}"
 msgstr "Versie {version}, toegevoegd op {added}"
-
-#: src/workflows/files-and-apps.tsx
-msgid "Version {version}, which runs now"
-msgstr "Versie {version}, die nu draait"
 
 #: src/brain/skills-page.tsx
 msgid "Version {version}; a new version is on its way"
@@ -21691,6 +21658,7 @@ msgstr "Wacht op jou"
 msgid "Waiting for your answer in the chat."
 msgstr "Wacht op je antwoord in de chat."
 
+#: src/apps/resource-bindings.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
 msgstr "Wacht op je goedkeuring"
@@ -21924,7 +21892,7 @@ msgstr "Teruggegaan naar een eerdere versie"
 msgid "went to people"
 msgstr "ging naar mensen"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "What {alias} reaches"
 msgstr "Wat {alias} bereikt"
 
@@ -21993,7 +21961,7 @@ msgstr "Wat elke run uit het bericht krijgt"
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "Waar elke chat in het bedrijf mee begint. Alleen beheerders veranderen ze."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "What everyone in the company may read in the Brain, read only"
 msgstr "Wat iedereen in het bedrijf in het Brein mag lezen, alleen lezen"
 
@@ -22082,8 +22050,8 @@ msgid "What it found, and what it suggests."
 msgstr "Wat hij vond, en wat hij voorstelt."
 
 #: src/apps/resource-bindings.tsx
-msgid "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
-msgstr "Waaraan hij gekoppeld is, is veranderd sinds de koppeling is goedgekeurd. Koppel hem opnieuw zodra je hebt gecontroleerd dat het nog past."
+msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
+msgstr "Waaraan hij gekoppeld is, is veranderd sinds de koppeling is goedgekeurd. Trek hem in en keur hem opnieuw goed zodra je hebt gecontroleerd dat het nog past."
 
 #: src/agents/agent-form.tsx
 #: src/agents/setup/job-step.tsx
@@ -22626,7 +22594,7 @@ msgctxt "who gave a source, as a role"
 msgid "Who"
 msgstr "Wie"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Who answers {alias}"
 msgstr "Wie {alias} beantwoordt"
 

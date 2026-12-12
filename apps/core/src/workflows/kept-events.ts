@@ -4,13 +4,13 @@ import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
+  bindingApprovals,
   eventWaitRefusals,
   keptEventKeys,
   keptEventTakes,
   keptEvents,
   permissions,
   stoppedConnections,
-  workflowBindingApprovals,
 } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
@@ -19,7 +19,7 @@ import { personalWorkspaceId } from "../personal-workspace.ts";
 // the personal connections' ones that lost their use, with their
 // payloads in their owners' Workspace objects: by the act that ended
 // their use, in its own batch (an approval revoked or replaced:
-// workflow-bindings.ts; a grant revoked: permissions.ts), which reach
+// binding-approvals.ts; a grant revoked: permissions.ts), which reach
 // here without the routing and its imports.
 
 /** What a connection's origin starts with (event-waits.ts `connectionOriginOf`). */
@@ -34,7 +34,7 @@ export const connectionPrefix = "connection:";
 export const keptPerStatement = 100;
 
 /**
- * That approval `approval` (an alias of `workflow_binding_approvals`) is
+ * That approval `approval` (an alias of `binding_approvals`), a workflow's, is
  * on a shared connection, or on a personal one whose owner consented to
  * it (`owner_consented_by`) and whose consent is still of use, as SQL
  * text: when connect listens for a wait's events (event-waits.ts
@@ -52,7 +52,7 @@ export const keptPerStatement = 100;
  * (`unusedKeptDeleted`, in the batch that publishes a later version, and
  * the sweep). A new approval (another connection, another declaration,
  * one replacing it) has none. Today consent is given only by the owner
- * approving the binding themself (workflow-bindings.ts); an owner who
+ * approving the binding themself (binding-approvals.ts); an owner who
  * isn't an admin consenting in the web app, and revoking it there, comes
  * with GRA-2473.
  */
@@ -60,15 +60,15 @@ export const consented = (approval: string): string =>
   `(json_extract(${approval}.event_listen, '$.owner') IS NULL
     OR (${approval}.owner_consented_by = json_extract(${approval}.event_listen, '$.owner')
       AND (EXISTS (SELECT 1 FROM workflow_resources AS consented_live
-          WHERE consented_live.id = ${approval}.workflow_resource_id
+          WHERE consented_live.id = ${approval}.subject_id
             AND consented_live.current_version = ${approval}.reviewed_version)
         OR EXISTS (SELECT 1 FROM workflow_resource_runs AS consented_run
-          WHERE consented_run.workflow_resource_id = ${approval}.workflow_resource_id
+          WHERE consented_run.workflow_resource_id = ${approval}.subject_id
             AND consented_run.status IN ('starting', 'running', 'paused')
             AND consented_run.version = ${approval}.reviewed_version))))`;
 
 /**
- * That approval `approval` (an alias of `workflow_binding_approvals`)
+ * That approval `approval` (an alias of `binding_approvals`), a workflow's,
  * lets a run of version `version` (SQL) take a connection's event, as SQL
  * text: on a shared connection always; on a personal one only where its
  * owner consented to it and the run is of the version they reviewed
@@ -82,12 +82,12 @@ export const consentedFor = (approval: string, version: number): string =>
 
 /**
  * The connections the approvals `which` names (SQL on an alias
- * `approval` of `workflow_binding_approvals`) are on, as a query of their
+ * `approval` of `binding_approvals`) are on, as a query of their
  * IDs: what an act on those approvals may end the use of
  * (`unusedKeptDeleted`).
  */
 export const bindingConnectionsSql = (which: SQL): SQL =>
-  sql`(SELECT held.object_id FROM workflow_binding_approvals AS approval
+  sql`(SELECT held.object_id FROM binding_approvals AS approval
     JOIN permissions AS held ON held.id = json_extract(approval.target, '$.permissionId')
     WHERE held.object_type = 'connection' AND ${which})`;
 
@@ -124,19 +124,20 @@ export const connectionInUseSql = ({
   action: string | SQL;
   type: string | SQL;
 }): SQL =>
-  sql`(EXISTS (SELECT 1 FROM ${workflowBindingApprovals} AS approval
+  sql`(EXISTS (SELECT 1 FROM ${bindingApprovals} AS approval
     JOIN ${permissions} AS held
       ON held.id = json_extract(approval.target, '$.permissionId')
     WHERE approval.status = 'active' AND approval.kind = 'event'
+      AND approval.subject_type = 'workflow'
       AND EXISTS (SELECT 1 FROM json_each(approval.event_listen, '$.actions') AS listened
         WHERE listened.key = ${type} AND listened.value = ${action})
       AND held.status = 'active' AND held.subject_type = 'workflow'
-      AND held.subject_id = approval.workflow_resource_id
+      AND held.subject_id = approval.subject_id
       AND held.object_type = 'connection' AND held.object_id = ${connection}
       AND held.resource IS ${resource}
       AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = ${action})
       AND EXISTS (SELECT 1 FROM workflow_resources AS live
-        WHERE live.id = approval.workflow_resource_id AND live.deleted_at IS NULL)
+        WHERE live.id = approval.subject_id AND live.deleted_at IS NULL)
       AND ${sql.raw(consented("approval"))})
     AND ${notStoppedSql(connection)})`;
 

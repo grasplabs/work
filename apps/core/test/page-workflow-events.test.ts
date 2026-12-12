@@ -12,13 +12,13 @@ import type { Release } from "../src/app-releases.ts";
 import { applyVersionSchema } from "../src/app-schema.ts";
 import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
@@ -259,11 +259,16 @@ const invoicesApp = async (
     workflow.id,
     definitionOf(contract)
   );
-  await approveWorkflowBinding(env, admin.acting, workflow.id, {
-    alias: "jobEvents",
-    target: { kind: "event" },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin.acting,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "jobEvents",
+      target: { kind: "event" },
+      reviewed: { version: 1 },
+    }
+  );
   const fixture = await appWith(
     boundIn(files(declares), { review: workflow.id }),
     "Invoices",

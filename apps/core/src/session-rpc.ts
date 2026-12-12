@@ -65,7 +65,7 @@ export const sessionAreaNames = [
   "opportunities",
   "instructions",
   "permissions",
-  "resourceBindings",
+  "bindingApprovals",
   "connections",
   "drafts",
   "clientConnectors",
@@ -184,10 +184,10 @@ export const sessionAreas = (
       const { PermissionsRpc } = await import("./permissions-rpc.ts");
       return new PermissionsRpc(env, check);
     }),
-    resourceBindings: once(ended, async () => {
-      const { ResourceBindingsRpc } =
-        await import("./resource-bindings-rpc.ts");
-      return new ResourceBindingsRpc(env, check);
+    bindingApprovals: once(ended, async () => {
+      const { BindingApprovalsRpc } =
+        await import("./binding-approvals-rpc.ts");
+      return new BindingApprovalsRpc(env, check);
     }),
     connections: once(ended, async () => {
       const { ConnectionsRpc } = await import("./connections.ts");
@@ -306,7 +306,7 @@ export const sessionAreas = (
         areas.connections(),
         areas.decisions(),
         areas.heldStarts(),
-        areas.workflowResources(),
+        areas.bindingApprovals(),
         areas.skills(),
       ]);
       return new WaitingRpc(check, {
@@ -400,8 +400,8 @@ export class SessionRpc
   declare readonly opportunities: RpcPromise<SessionArea<"opportunities">>;
   declare readonly instructions: RpcPromise<SessionArea<"instructions">>;
   declare readonly permissions: RpcPromise<SessionArea<"permissions">>;
-  declare readonly resourceBindings: RpcPromise<
-    SessionArea<"resourceBindings">
+  declare readonly bindingApprovals: RpcPromise<
+    SessionArea<"bindingApprovals">
   >;
   declare readonly connections: RpcPromise<SessionArea<"connections">>;
   declare readonly drafts: RpcPromise<SessionArea<"drafts">>;

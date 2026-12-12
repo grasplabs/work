@@ -1,12 +1,15 @@
 import type { AnyBinding } from "@grasp-os/runtime/app";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import type {
+  BindingTarget,
+  DeclaredResource,
+} from "@grasp-os/shared/binding-approvals";
 import type { HeldBinding } from "@grasp-os/shared/capability";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppId, ConnectionId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
-import type { BindingTarget } from "@grasp-os/shared/resource-bindings";
 
 import type { ResourceContext } from "./function-host.ts";
 
@@ -175,6 +178,9 @@ export interface BindingCaller {
   readonly admit?: () => Promise<unknown>;
 }
 
+/** The kinds of target an App's declarations bind to. */
+export type AppTargetKind = DeclaredResource["kind"];
+
 /** The permission each kind of binding target serves. */
 interface DeclarationKindOf {
   readonly model: "model";
@@ -183,7 +189,7 @@ interface DeclarationKindOf {
 }
 
 /** The declaration a target of `Kind` serves, as its adapter is given it. */
-export type DeclarationOf<Kind extends BindingTarget["kind"]> = Extract<
+export type DeclarationOf<Kind extends AppTargetKind> = Extract<
   AnyBinding,
   { "~binding": DeclarationKindOf[Kind] }
 >;
@@ -193,15 +199,13 @@ export type DeclarationOf<Kind extends BindingTarget["kind"]> = Extract<
  * connector to a connection permission, and the Brain to the platform's
  * brain permission.
  */
-export const targetKindOf = (
-  declaration: AnyBinding
-): BindingTarget["kind"] => {
+export const targetKindOf = (declaration: AnyBinding): AppTargetKind => {
   const kind = declaration["~binding"];
   return kind === "connectors" ? "connector" : kind;
 };
 
 /** A binding target of one kind. */
-export type TargetOf<Kind extends BindingTarget["kind"]> = Extract<
+export type TargetOf<Kind extends AppTargetKind> = Extract<
   BindingTarget,
   { kind: Kind }
 >;
@@ -266,7 +270,7 @@ export interface ContractAsks {
 export const unchecked = "unchecked";
 
 /** One kind's adapter. */
-export interface ResourceAdapter<Kind extends BindingTarget["kind"]> {
+export interface ResourceAdapter<Kind extends AppTargetKind> {
   /**
    * `target` for `declaration`, if `app` may bind it now: the App's own
    * active grant, a model the deployment allows; with the contract it

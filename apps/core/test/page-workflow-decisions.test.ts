@@ -13,6 +13,7 @@ import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { versionManifest } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor, versionFiles } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import type { SourceRef } from "../src/brain-next.ts";
 import { admitCall } from "../src/call-admission.ts";
 import {
@@ -32,7 +33,6 @@ import { buildPages } from "../src/pages.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,
@@ -1761,11 +1761,16 @@ describe(
       const { app, owner } = fixture;
       const admin = await person("admin");
       const reviewer = await person("admin");
-      await approveWorkflowBinding(env, admin, workflowId, {
-        alias: "approval",
-        target: { kind: "decision", deciders: ["role:admin"] },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        admin,
+        { type: "workflow", id: workflowId },
+        {
+          alias: "approval",
+          target: { kind: "decision", deciders: ["role:admin"] },
+          reviewed: { version: 1 },
+        }
+      );
       const release = await seal(fixture);
       await makeLive(env, owner, app, 1);
       const asked = await requestPermission(

@@ -812,7 +812,7 @@ msgstr "{kind} ({what})"
 msgid "{kind} files"
 msgstr "{kind}-Dateien"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "{kind}: {contractId}"
 msgstr "{kind}: {contractId}"
 
@@ -2508,7 +2508,7 @@ msgstr "Zu Ihren Skills hinzufügen"
 msgid "Add webhook"
 msgstr "Webhook hinzufügen"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Add who answers"
 msgstr "Wer antwortet hinzufügen"
 
@@ -3173,7 +3173,7 @@ msgstr "Beantwortet"
 msgid "Answered by"
 msgstr "Beantwortet von"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Answered by {deciders}"
 msgstr "Beantwortet von {deciders}"
 
@@ -3211,11 +3211,11 @@ msgstr "Beantwortet die Fragen des Teams mit dem Wissen des Unternehmens."
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Jede App mit eigenem MCP-Server. Grasp bewahrt den Zugang in Ihrer Bereitstellung auf, und alle verbinden sie auf ihrer Seite."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Any event its connection reports of the types its contract admits"
 msgstr "Jedes Ereignis, das seine Verbindung meldet, von den Typen, die sein Vertrag zulässt"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Jedes Ereignis, das seine Webhook-Quelle sendet, von den Typen, die sein Vertrag zulässt"
 
@@ -3274,11 +3274,11 @@ msgid "Applications"
 msgstr "Anwendungen"
 
 #: src/apps/app-webhooks.tsx
+#: src/binding-approvals.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 #: src/inbox/approval-request.tsx
-#: src/workflows/binding-approvals.tsx
 msgid "Approve"
 msgstr "Genehmigen"
 
@@ -3293,7 +3293,7 @@ msgctxt "let a waiting item go ahead"
 msgid "Approve"
 msgstr "Genehmigen"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "{alias} freigeben"
 
@@ -3309,7 +3309,11 @@ msgstr "Alle genehmigen"
 msgid "Approve big invoices"
 msgstr "Große Rechnungen freigeben"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
+msgid "Approve it on the App's settings"
+msgstr "In den Einstellungen der App freigeben"
+
+#: src/binding-approvals.tsx
 msgid "Approve it on the workflow's page"
 msgstr "Auf der Seite des Workflows freigeben"
 
@@ -3928,18 +3932,14 @@ msgstr "Abrechnungs-E-Mails"
 msgid "Billing information"
 msgstr "Rechnungsinformationen"
 
-#: src/apps/resource-bindings.tsx
-msgid "Bind {alias}"
-msgstr "{alias} binden"
-
 #: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: what a workflow reaches, for an admin to approve"
+msgctxt "inbox item kind: what an App or a workflow reaches, for an admin to approve"
 msgid "Bindings"
 msgstr "Bindungen"
 
 #: src/workflows/files-and-apps.tsx
-msgid "Bindings of version {version}"
-msgstr "Bindungen von Version {version}"
+msgid "Bindings of version {named}"
+msgstr "Bindungen von Version {named}"
 
 #: src/connections/app/words.ts
 msgid "Block {name}"
@@ -5249,7 +5249,6 @@ msgid "Connecting…"
 msgstr "Verbinde…"
 
 #: src/apps/app-access-requests.tsx
-#: src/apps/resource-bindings.tsx
 #: src/chat/sources.tsx
 #: src/connections/app/words.ts
 #: src/inbox/item-detail.tsx
@@ -5264,10 +5263,6 @@ msgstr "Verbindung"
 msgctxt "inbox item kind"
 msgid "Connection"
 msgstr "Verbindung"
-
-#: src/apps/resource-bindings.tsx
-msgid "Connection {connectionId}"
-msgstr "Verbindung {connectionId}"
 
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
@@ -9992,7 +9987,7 @@ msgstr "Die Antwort ging verloren: Niemand weiß, ob es gewirkt hat."
 msgid "Its apps couldn't be loaded. Reload the page."
 msgstr "Seine Apps konnten nicht geladen werden. Laden Sie die Seite neu."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Its bindings"
 msgstr "Seine Bindungen"
@@ -11233,7 +11228,6 @@ msgstr "Modus"
 #: src/agents/agent-form.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/setup/thinking-step.tsx
-#: src/apps/resource-bindings.tsx
 msgid "Model"
 msgstr "Modell"
 
@@ -12382,10 +12376,6 @@ msgstr "Keine"
 msgid "None live"
 msgstr "Keine live"
 
-#: src/apps/resource-bindings.tsx
-msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
-msgstr "Keine Berechtigung der App für eine Verbindung bedient {contract} mit allen deklarierten Aktionen. Erteilen Sie zuerst eine."
-
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
 msgstr "Keiner Ihrer verbundenen KI-Anbieter bietet dieses Modell an."
@@ -12527,14 +12517,6 @@ msgstr "Offen"
 #: src/brain/brain.ts
 msgid "Not drawn yet"
 msgstr "Noch nicht skizziert"
-
-#: src/apps/resource-bindings.tsx
-msgid "Not every choice could be checked, and none of those checked can serve it. Reload the page to check again."
-msgstr "Nicht jede Auswahl konnte geprüft werden, und keine der geprüften kann sie bedienen. Laden Sie die Seite neu, um erneut zu prüfen."
-
-#: src/apps/resource-bindings.tsx
-msgid "Not every choice could be checked: some may be missing from the list."
-msgstr "Nicht jede Auswahl konnte geprüft werden: Einige fehlen womöglich in der Liste."
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$integration.tsx
@@ -12894,7 +12876,11 @@ msgstr "Noch startet ihn nichts von selbst."
 msgid "Nothing this App asked for is waiting."
 msgstr "Nichts, was diese App angefragt hat, wartet noch."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
+msgid "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+msgstr "Nichts, worauf diese App Zugriff hat, kann dafür verwendet werden. Geben Sie der App den nötigen Zugriff, oder versuchen Sie es später erneut."
+
+#: src/binding-approvals.tsx
 msgid "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
 msgstr "Nichts, worauf dieser Workflow Zugriff hat, kann dafür verwendet werden. Geben Sie dem Workflow den nötigen Zugriff, oder versuchen Sie es später erneut."
 
@@ -14078,10 +14064,6 @@ msgstr "Berechtigung"
 msgid "Permission {permission}"
 msgstr "Berechtigung {permission}"
 
-#: src/apps/resource-bindings.tsx
-msgid "Permission to read the Brain"
-msgstr "Berechtigung, das Gehirn zu lesen"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "person"
 msgstr "Person"
@@ -15235,10 +15217,6 @@ msgstr "Ersetzen"
 #: src/settings/ai-providers.tsx
 msgid "Replace key"
 msgstr "Schlüssel ersetzen"
-
-#: src/apps/resource-bindings.tsx
-msgid "Replace the binding of {alias}"
-msgstr "Bindung von {alias} ersetzen"
 
 #: src/settings/ai-providers.tsx
 msgid "Replace the key for {label}"
@@ -18450,10 +18428,6 @@ msgid "The app didn't connect"
 msgstr "Die App wurde nicht verbunden"
 
 #: src/apps/resource-bindings.tsx
-msgid "The App has no permission to read the Brain. Grant one first."
-msgstr "Die App hat keine Berechtigung, das Gehirn zu lesen. Erteilen Sie zuerst eine."
-
-#: src/apps/resource-bindings.tsx
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "Die App hat zu viele Konnektoren, um sie auf dieser Seite alle zu prüfen, daher wurde diese Bindung nicht geprüft. Ihre nächste Anfrage wird wie immer geprüft."
 
@@ -18702,16 +18676,8 @@ msgid "The current secret stops working at once: the sender must sign with the n
 msgstr "Das aktuelle Geheimnis funktioniert sofort nicht mehr: Der Absender muss mit dem neuen signieren, das Sie nur einmal sehen."
 
 #: src/apps/resource-bindings.tsx
-msgid "The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now."
-msgstr "Die aktuelle Version deklariert sie anders als die Version, für die ihre Bindung genehmigt wurde. Binden Sie sie erneut, um zu genehmigen, was sie jetzt deklariert."
-
-#: src/apps/resource-bindings.tsx
 msgid "The current version of the App no longer uses these, so they do nothing for now."
 msgstr "Die aktuelle Version der App nutzt diese nicht mehr, daher bewirken sie vorerst nichts."
-
-#: src/error-words.ts
-msgid "The current version of this App no longer asks for this. Reload the page."
-msgstr "Die aktuelle Version dieser App fragt das nicht mehr an. Laden Sie die Seite neu."
 
 #: src/error-words.ts
 msgid "The data changed while it was loading. Try again."
@@ -18777,7 +18743,7 @@ msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, i
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Der Entwurf hat Fehler. Bitten Sie Grasp im Chat, sie zu beheben."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "Die Ereignisse, die sein Vertrag zulässt"
 
@@ -19006,7 +18972,7 @@ msgstr "Die Ausführung ist nicht gestartet, weil Grasp nicht prüfen konnte, wa
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "Die Ausführung wurde gestartet. Sie erscheint unter den Ausführungen des Workflows."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "Die eigenen Dateien der Ausführung"
 
@@ -19137,6 +19103,10 @@ msgstr "Die Version bleibt nur so lange erhalten, wie die Aufbewahrungsregeln un
 #: src/apps/release-controls.tsx
 msgid "The version is kept, however old, until an admin lifts the hold. The hold is recorded with your reason."
 msgstr "Die Version bleibt erhalten, egal wie alt, bis ein Admin die Aufbewahrung aufhebt. Die Aufbewahrung wird mit Ihrer Begründung festgehalten."
+
+#: src/error-words.ts
+msgid "The version reviewed no longer asks for this. Reload the page."
+msgstr "Die geprüfte Version fragt das nicht mehr an. Laden Sie die Seite neu."
 
 #: src/brain/brain.ts
 msgid "The vision conversation, the interviews with stakeholders and employees by voice or chat, and chats with a Grasp agent. Adds how each team works, in their own words."
@@ -19650,6 +19620,10 @@ msgid "This App's pages have errors. Ask Grasp in the chat to fix them."
 msgstr "Die Seiten dieser App haben Fehler. Bitten Sie Grasp im Chat, sie zu beheben."
 
 #: src/error-words.ts
+msgid "This approval no longer exists. Reload the page."
+msgstr "Diese Freigabe gibt es nicht mehr. Laden Sie die Seite neu."
+
+#: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "Diese Vorlage gibt es nicht mehr."
 
@@ -19666,12 +19640,8 @@ msgid "This browser is too old for App pages. Update it, or open this page in a 
 msgstr "Dieser Browser ist zu alt für App-Seiten. Aktualisieren Sie ihn oder öffnen Sie diese Seite in einem aktuellen Chrome, Edge, Firefox oder Safari."
 
 #: src/error-words.ts
-msgid "This can't be used for this App. Choose one of the options in the list."
-msgstr "Das kann für diese App nicht verwendet werden. Wählen Sie eine der Optionen in der Liste."
-
-#: src/error-words.ts
-msgid "This can't be used here. Choose another option, and check that the workflow has the access it needs."
-msgstr "Das kann hier nicht verwendet werden. Wählen Sie eine andere Option und prüfen Sie, ob der Workflow den nötigen Zugriff hat."
+msgid "This can't be used here. Choose another option, and check that it has the access it needs."
+msgstr "Das kann hier nicht verwendet werden. Wählen Sie eine andere Option und prüfen Sie, ob der nötige Zugriff besteht."
 
 #: src/frame/ui-words.tsx
 msgid "This cannot be undone."
@@ -19829,10 +19799,6 @@ msgstr "Diese Entscheidung gibt es nicht mehr."
 #: src/error-words.ts
 msgid "This delivery is no longer kept."
 msgstr "Diese Zustellung wird nicht mehr aufbewahrt."
-
-#: src/apps/resource-bindings.tsx
-msgid "This deployment allows no model."
-msgstr "Diese Bereitstellung erlaubt kein Modell."
 
 #: src/routes/_shell.settings.security.tsx
 msgid "This device"
@@ -20358,10 +20324,6 @@ msgstr "Dieser Dienst ist für Grasp noch nicht aktiviert, deshalb konnte nichts
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "Dieser Dienst arbeitet auf eine Weise, die Grasp noch nicht unterstützt, deshalb wurde nichts ausgeführt. Erneutes Verbinden hilft nicht: Wenden Sie sich an den Grasp-Support."
-
-#: src/error-words.ts
-msgid "This setting no longer exists. Reload the page."
-msgstr "Diese Einstellung gibt es nicht mehr. Laden Sie die Seite neu."
 
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
@@ -21370,6 +21332,7 @@ msgstr "Nutzt die mit ihnen geteilten Apps und Workflows und chattet mit Grasp."
 msgid "UTC"
 msgstr "UTC"
 
+#: src/workflows/files-and-apps.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "v{version}"
@@ -21435,6 +21398,14 @@ msgstr "Geprüft bis {entries}"
 msgid "Version"
 msgstr "Version"
 
+#: src/workflows/files-and-apps.tsx
+msgid "Version {named} declares no binding to approve."
+msgstr "Version {named} deklariert keine Bindung zum Genehmigen."
+
+#: src/workflows/files-and-apps.tsx
+msgid "Version {named}, which runs now"
+msgstr "Version {named}, die jetzt läuft"
+
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "Version {version}"
@@ -21446,9 +21417,9 @@ msgstr "Version {version}"
 msgid "Version {version}"
 msgstr "Version {version}"
 
-#: src/workflows/files-and-apps.tsx
-msgid "Version {version} declares no binding to approve."
-msgstr "Version {version} deklariert keine Bindung zum Genehmigen."
+#: src/inbox/items.ts
+msgid "Version {version} of {name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain."
+msgstr "Version {version} von {name} ist live, aber ihre Aktionen können nicht nutzen, was sie deklarieren, bis ein Admin freigibt, worauf jede zugreift: jedes Modell und jede Verbindung, und das Brain."
 
 #: src/inbox/items.ts
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
@@ -21461,10 +21432,6 @@ msgstr "Version {version} hat dies ausgeführt. Nur Ersteller sehen das."
 #: src/brain/sources-page.tsx
 msgid "Version {version}, added {added}"
 msgstr "Version {version}, hinzugefügt am {added}"
-
-#: src/workflows/files-and-apps.tsx
-msgid "Version {version}, which runs now"
-msgstr "Version {version}, die jetzt läuft"
 
 #: src/brain/skills-page.tsx
 msgid "Version {version}; a new version is on its way"
@@ -21691,6 +21658,7 @@ msgstr "Wartet auf Sie"
 msgid "Waiting for your answer in the chat."
 msgstr "Wartet auf Ihre Antwort im Chat."
 
+#: src/apps/resource-bindings.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
 msgstr "Wartet auf Ihre Freigabe"
@@ -21924,7 +21892,7 @@ msgstr "Zu einer früheren Version zurückgekehrt"
 msgid "went to people"
 msgstr "ging an Personen"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "What {alias} reaches"
 msgstr "Worauf {alias} zugreift"
 
@@ -21993,7 +21961,7 @@ msgstr "Was jede Ausführung aus der Nachricht erhält"
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "Womit jeder Chat im Unternehmen beginnt. Nur Admins ändern sie."
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "What everyone in the company may read in the Brain, read only"
 msgstr "Was alle im Unternehmen im Brain lesen dürfen, nur lesen"
 
@@ -22082,8 +22050,8 @@ msgid "What it found, and what it suggests."
 msgstr "Was er gefunden hat und was er vorschlägt."
 
 #: src/apps/resource-bindings.tsx
-msgid "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
-msgstr "Woran sie gebunden ist, hat sich seit der Genehmigung der Bindung geändert. Binden Sie sie erneut, sobald Sie geprüft haben, dass es noch passt."
+msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
+msgstr "Woran sie gebunden ist, hat sich seit der Genehmigung der Bindung geändert. Widerrufen Sie sie und genehmigen Sie sie erneut, sobald Sie geprüft haben, dass es noch passt."
 
 #: src/agents/agent-form.tsx
 #: src/agents/setup/job-step.tsx
@@ -22626,7 +22594,7 @@ msgctxt "who gave a source, as a role"
 msgid "Who"
 msgstr "Wer"
 
-#: src/workflows/binding-approvals.tsx
+#: src/binding-approvals.tsx
 msgid "Who answers {alias}"
 msgstr "Wer {alias} beantwortet"
 

@@ -1017,12 +1017,18 @@ export const closed = query({
         );
         // While the call runs: the grant, and the binding, approved.
         await admin.api.permissions.grant(requested.id, { version: 1 });
-        await admin.api.resourceBindings.approve({
-          app,
-          alias: "mail",
-          target: { kind: "connector", permissionId: requested.id },
-          reviewed: { version: 1 },
-        });
+        await admin.api.bindingApprovals.approve(
+          { type: "app", id: app },
+          {
+            alias: "mail",
+            target: {
+              kind: "connector",
+              permissionId: requested.id,
+              contract: "microsoft-365.users.messages@1",
+            },
+            reviewed: { version: 1 },
+          }
+        );
       } finally {
         // The call let go and the turn ended, whatever happened above.
         await callAppFunction(

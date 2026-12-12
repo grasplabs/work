@@ -1,11 +1,9 @@
+import type { BindingApproval } from "@grasp-os/shared/binding-approvals";
 import type {
   ListedConnection,
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
-import type {
-  WorkflowBindingApproval,
-  WorkflowVersionBinding,
-} from "@grasp-os/shared/workflow-resources";
+import type { WorkflowVersionBinding } from "@grasp-os/shared/workflow-resources";
 import { describe, expect, it } from "vite-plus/test";
 
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
@@ -58,13 +56,15 @@ const binding = (
 const approval = (
   alias: string,
   reviewedVersion: number,
-  status: WorkflowBindingApproval["status"] = "active"
-): WorkflowBindingApproval => ({
+  status: BindingApproval["status"] = "active"
+): BindingApproval => ({
   id: crypto.randomUUID(),
+  subject: { type: "workflow", id: "workflow-quotes" },
   alias,
   kind: "connector",
   contractId: `crm/${alias}`,
-  fingerprint: "f",
+  declarationHash: "f",
+  fingerprint: null,
   target: {
     kind: "connector",
     permissionId: "perm",
@@ -74,6 +74,8 @@ const approval = (
   status,
   approvedBy: "admin",
   approvedAt: "2026-10-01T00:00:00.000Z",
+  revokedBy: null,
+  revokedAt: null,
 });
 
 const integrations = integrationsOf(

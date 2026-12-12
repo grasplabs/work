@@ -7,9 +7,9 @@ import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { appResourceBindings } from "../src/db/core/schema.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
+import { bindingApprovals } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
-import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -79,14 +79,14 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     });
   });
 
-  it("find a call's binding by the index of active bindings, reading no bindings whole", async () => {
+  it("find a call's approval by the index of active approvals, reading no approvals whole", async () => {
     const mailer = await mailerApp();
     const queries = await recordedQueries(async () => {
       await call(mailer, "mail.inbox", {});
     });
     const plans = await Promise.all(
       queries
-        .filter(({ query }) => /from "app_resource_bindings"/u.test(query))
+        .filter(({ query }) => /from "binding_approvals"/u.test(query))
         .map(async (recorded) => await planOf(recorded))
     );
 
@@ -96,7 +96,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       looked: true,
       plans: new Set([
-        "SEARCH app_resource_bindings USING INDEX app_resource_bindings_active_idx (app_id=? AND alias=?)",
+        "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
       ]),
     });
   });
@@ -168,7 +168,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     // Approved against the stricter contract, which the real answer (no
     // messages) breaks.
     const admin = await mailer.admin.api.whoami();
-    await approveResourceBinding(changed, admin, mailer.approval);
+    await approveBinding(changed, admin, mailer.subject, mailer.approval);
     const result = await call(mailer, "mail.inbox", {}, undefined, changed);
     expect(outcomeOf(result)).toStrictEqual({
       failed: "contract.invalid_permission_result",
@@ -266,7 +266,10 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       { to: "ada@acme.test", subject: "Late" },
       "late-1"
     );
-    await mailer.admin.api.resourceBindings.revoke(mailer.binding?.id ?? "");
+    await mailer.admin.api.bindingApprovals.revoke(
+      mailer.subject,
+      mailer.binding?.id ?? ""
+    );
     const waiting = await inboxHeld(mailer.builder);
     expect({
       waiting: waiting.length,
@@ -323,9 +326,9 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     // Revoked behind the API's back, so nothing dropped the held action:
     // only the check on confirming stands between it and Graph.
     await drizzle(env.DB)
-      .update(appResourceBindings)
+      .update(bindingApprovals)
       .set({ status: "revoked", revokedAt: new Date(), revokedBy: "test" })
-      .where(eq(appResourceBindings.id, mailer.binding?.id ?? ""));
+      .where(eq(bindingApprovals.id, mailer.binding?.id ?? ""));
     // Through the session, as the person's client confirms: the refusal
     // reaches it with its code, not redacted.
     const refused = await failure(

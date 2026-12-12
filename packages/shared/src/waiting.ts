@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { PendingBindings } from "./binding-approvals.ts";
 import type {
   CatalogSource,
   ListedConnection,
@@ -23,7 +24,6 @@ import type {
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
-import type { PendingWorkflowBindings } from "./workflow-resources.ts";
 
 // What waits on a person (core's waiting-rpc.ts): one feed of everything
 // that stops until they decide or do something, each item of a kind,
@@ -156,14 +156,14 @@ export interface AppMessageItem extends ItemBase {
 }
 
 /**
- * A workflow's live version whose bindings no admin
- * approved, so its starts are refused: for the organization's admins,
- * who approve each binding on it (`WorkflowResourcesApi.approveBinding`).
+ * An App's or a workflow's live version whose bindings no admin approved,
+ * so it can't reach what they declare: for the organization's admins, who
+ * approve each binding on it (`BindingApprovalsApi.approve`).
  */
 export interface BindingApprovalItem extends ItemBase {
   kind: "bindingApproval";
   verdicts: never[];
-  pending: PendingWorkflowBindings;
+  pending: PendingBindings;
 }
 
 /** A connection whose access ran out, which the person can sign in to again on its page. */

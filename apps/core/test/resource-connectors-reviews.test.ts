@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { permissions as permissionRows } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { reviewResourceBindings } from "../src/resource-bindings.ts";
+import { reviewAppBindings } from "../src/resource-bindings.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -17,7 +17,6 @@ import {
   archiveFiles,
   askCountingEnv,
   call,
-  choicesOf,
   connectionTo,
   failure,
   heldDraft,
@@ -25,6 +24,7 @@ import {
   mailFiles,
   mailerApp,
   mailerDefinition,
+  offersOf,
   outcomeOf,
   sentCount,
   servingEnv,
@@ -44,8 +44,10 @@ import { adminCallSecret, connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
 
-const refusal = async ({ admin, approval }: Mailer) =>
-  await failure(async () => await admin.api.resourceBindings.approve(approval));
+const refusal = async ({ admin, subject, approval }: Mailer) =>
+  await failure(
+    async () => await admin.api.bindingApprovals.approve(subject, approval)
+  );
 
 /** The Mailer listing a mailbox's messages through Gmail instead. */
 const gmailFiles = () =>
@@ -118,14 +120,23 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const input = { to: "ada@acme.test", subject: "Again" };
     await call(mailer, "mail.draft", input, "again-1");
     // Approved again: the binding is replaced, its held call dropped.
-    await mailer.admin.api.resourceBindings.approve(mailer.approval);
+    await mailer.admin.api.bindingApprovals.approve(
+      mailer.subject,
+      mailer.approval
+    );
     const afterReplace = await call(mailer, "mail.draft", input, "again-1");
     // Revoked, then approved anew: dropped again.
-    const [current] = await mailer.admin.api.resourceBindings.list(
-      mailer.release.manifest.resourceId
+    const [current] = await mailer.admin.api.bindingApprovals.list(
+      mailer.subject
     );
-    await mailer.admin.api.resourceBindings.revoke(current?.id ?? "");
-    await mailer.admin.api.resourceBindings.approve(mailer.approval);
+    await mailer.admin.api.bindingApprovals.revoke(
+      mailer.subject,
+      current?.id ?? ""
+    );
+    await mailer.admin.api.bindingApprovals.approve(
+      mailer.subject,
+      mailer.approval
+    );
     const afterRevoke = await call(mailer, "mail.draft", input, "again-1");
     expect({
       afterReplace: outcomeOf(afterReplace),
@@ -231,7 +242,11 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       tools: ["users.messages.list"],
       bind: false,
     });
-    const google = await mailerApp({ files: gmailFiles(), bind: false });
+    const google = await mailerApp({
+      files: gmailFiles(),
+      contract: "google-workspace.gmail.users.messages@1",
+      bind: false,
+    });
     expect({
       // The permission doesn't allow `users.messages.create`.
       narrow: await refusal(narrow),
@@ -243,8 +258,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
           await mailerApp({ files: unknownContractFiles(), bind: false })
       ),
     }).toStrictEqual({
-      narrow: "permission.target_invalid",
-      google: "permission.target_invalid",
+      narrow: "binding.invalid",
+      google: "binding.invalid",
       unknown: "version.build_failed",
     });
   });
@@ -281,68 +296,47 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       });
     }
     expect({
-      narrow: await choicesOf(narrow),
-      full: await choicesOf(full),
+      narrow: await offersOf(narrow),
+      full: await offersOf(full),
     }).toStrictEqual({
       // The permission doesn't allow `users.messages.create`, which the App declares.
-      narrow: [
-        {
-          alias: "mail",
-          state: "unbound",
-          actions: ["create", "list"],
-          choices: { kind: "connector", permissions: [], truncated: false },
-        },
-      ],
+      narrow: [{ alias: "mail", offered: [] }],
       full: [
         {
           alias: "mail",
-          state: "unbound",
-          actions: ["create", "list"],
-          choices: {
-            kind: "connector",
-            permissions: [
-              {
-                permissionId: full.permission,
-                connectionId,
-                resource: null,
-              },
-            ],
-            truncated: false,
-          },
+          offered: [
+            {
+              target: full.approval.target,
+              label: "MAIL: microsoft-365.users.messages@1",
+            },
+          ],
         },
       ],
     });
   });
 
-  it("ask connect once per connection and contract in a review, however many bindings and choices name it", async () => {
+  it("ask connect once per connection and contract in a review, however many bindings name it", async () => {
     // A second alias of the same contract, bound to the same permission.
     const mailer = await mailerApp({ files: archiveFiles() });
     const app = mailer.release.manifest.resourceId;
-    await mailer.admin.api.resourceBindings.approve({
+    await mailer.admin.api.bindingApprovals.approve(mailer.subject, {
       ...mailer.approval,
       alias: "archive",
     });
     const counted = askCountingEnv();
-    const review = await reviewResourceBindings(
+    const review = await reviewAppBindings(
       counted.env,
       await mailer.admin.api.whoami(),
       app
     );
     expect({
       states: review.resources.map(({ alias, state }) => [alias, state]),
-      offered: review.resources.map(
-        ({ choices }) =>
-          choices?.kind === "connector" && choices.permissions.length
-      ),
-      truncated: review.truncated,
       asks: counted.asks(),
     }).toStrictEqual({
       states: [
         ["archive", "served"],
         ["mail", "served"],
       ],
-      offered: [1, 1],
-      truncated: false,
       asks: 1,
     });
   });
@@ -350,7 +344,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
   it("never report a connector binding served when the review's asks run out", async () => {
     const mailer = await mailerApp();
     const counted = askCountingEnv();
-    const review = await reviewResourceBindings(
+    const review = await reviewAppBindings(
       counted.env,
       await mailer.admin.api.whoami(),
       mailer.release.manifest.resourceId,
@@ -358,20 +352,16 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     );
     expect({
       states: review.resources.map(({ state }) => state),
-      choices: review.resources.map(({ choices }) => choices),
-      truncated: review.truncated,
       asks: counted.asks(),
     }).toStrictEqual({
       states: ["unchecked"],
-      choices: [{ kind: "connector", permissions: [], truncated: true }],
-      truncated: true,
       asks: 0,
     });
   });
 
-  it("name a connector binding's own connection for the App's builder, with no choices", async () => {
+  it("name a connector binding's own connection for the App's builder", async () => {
     const mailer = await mailerApp();
-    const review = await mailer.builder.api.resourceBindings.review(
+    const review = await mailer.builder.api.bindingApprovals.review(
       mailer.release.manifest.resourceId
     );
     const listed = await mailer.builder.api.connections.list();
@@ -382,20 +372,14 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       .get();
     const connection = listed.find(({ id }) => id === granted?.objectId);
     expect(
-      review.resources.map(({ binding, choices }) => ({
-        label: binding?.label,
-        choices,
-      }))
+      review.resources.map(({ approval }) => approval?.label)
     ).toStrictEqual([
       {
-        label: {
-          connection: {
-            account: connection?.accountName ?? null,
-            name: "Microsoft 365",
-          },
-          teams: null,
+        connection: {
+          account: connection?.accountName ?? null,
+          name: "Microsoft 365",
         },
-        choices: null,
+        teams: null,
       },
     ]);
   });
@@ -405,7 +389,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const admin = await mailer.admin.api.whoami();
     const app = mailer.release.manifest.resourceId;
     const stateIn = async (reviewEnv: Env) => {
-      const review = await reviewResourceBindings(reviewEnv, admin, app);
+      const review = await reviewAppBindings(reviewEnv, admin, app);
       return review.resources.map(({ state }) => state);
     };
     const served = await stateIn(env);

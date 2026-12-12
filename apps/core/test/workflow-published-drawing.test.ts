@@ -8,8 +8,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { memberOf } from "../src/auth/identity.ts";
+import { revokeBinding } from "../src/binding-approvals.ts";
 import { revokePermission } from "../src/permissions.ts";
-import { revokeWorkflowBinding } from "../src/workflow-bindings.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -340,10 +340,10 @@ describe("a step's app in a workflow's drawing", () => {
     const draft = await by.workflowResources.draft(kept.id);
     const said = JSON.stringify(read);
 
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       by.identity,
-      unapproved.id,
+      { type: "workflow", id: unapproved.id },
       unapproved.approval
     );
     await revokePermission(env, by.identity, unpermitted.permission);
@@ -505,10 +505,10 @@ describe("a step's app in a workflow's drawing", () => {
     );
 
     const approved = await by.workflowResources.runTrace(workflow.id, runId);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       by.identity,
-      workflow.id,
+      { type: "workflow", id: workflow.id },
       workflow.approval
     );
     const revoked = await by.workflowResources.runTrace(workflow.id, runId);

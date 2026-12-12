@@ -17,10 +17,10 @@ import {
   appFrameCodes,
   appIntegrations,
   appMembers,
-  appResourceBindings,
   appWebhookDeliveries,
   appWorkflowBindings,
   apps,
+  bindingApprovals,
   permissions,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
@@ -131,12 +131,13 @@ const endedWith = (
         )
       ),
     db
-      .update(appResourceBindings)
+      .update(bindingApprovals)
       .set({ status: "revoked", revokedBy: revoker, revokedAt: now })
       .where(
         and(
-          eq(appResourceBindings.appId, appId),
-          eq(appResourceBindings.status, "active"),
+          eq(bindingApprovals.subjectType, "app"),
+          eq(bindingApprovals.subjectId, appId),
+          eq(bindingApprovals.status, "active"),
           gone
         )
       ),
