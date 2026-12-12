@@ -10,7 +10,7 @@ import { failureOf, retryable } from "../src/workflows/resource-errors.ts";
 const task: SealedTask = {
   id: "send",
   pointer: "/steps/0/try/0",
-  kind: "switch",
+  kind: "for",
   steps: [],
   scope: [],
 };

@@ -7036,7 +7036,6 @@ msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "Eine zurückgehaltene Änderung in einer App beendet, die niemand innerhalb eines Tages bestätigt hat"
 
 #: src/workflows/canvas/workflow-canvas.tsx
-#: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
 msgstr "Beendet den Workflow"
 
@@ -10496,10 +10495,6 @@ msgstr "Lassen Sie private Kalendereinträge weg."
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave this page?"
 msgstr "Diese Seite verlassen?"
-
-#: src/workflows/workflow-diagram.tsx
-msgid "Leaves this list"
-msgstr "Verlässt diese Liste"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind: events at a connection that didn't fit and were left out"
@@ -19245,7 +19240,6 @@ msgid "Theme"
 msgstr "Design"
 
 #: src/workflows/canvas/workflow-canvas.tsx
-#: src/workflows/workflow-diagram.tsx
 msgid "Then {task}"
 msgstr "Dann {task}"
 

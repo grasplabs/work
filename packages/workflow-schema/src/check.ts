@@ -5,6 +5,7 @@ import { checkExpression } from "@grasp-os/runtime/check";
 import type {
   ExpressionErrorCode,
   ExpressionRead,
+  RuntimeName,
 } from "@grasp-os/runtime/check";
 import {
   appErrorProblemOf,
@@ -12,9 +13,12 @@ import {
   descriptorFromCompact,
   schemaFromDescriptor,
 } from "@grasp-os/runtime/host";
+import { pointerTokens } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
 import { lazy } from "@grasp-os/shared/lazy";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { passedBound, plainDataBounds } from "@grasp-os/shared/value-bounds";
+import { durationMs } from "@grasp-os/shared/workflow-durations";
 import { maxCandidateFixtures } from "@grasp-os/shared/workflow-resources";
 
 import {
@@ -23,7 +27,6 @@ import {
   bindingsOf,
   brainActions,
   brainDefaultAlias,
-  durationMs,
   eachStep,
   expressionRoots,
   filesActions,
@@ -40,9 +43,7 @@ import {
 import type {
   Binding,
   Descriptor,
-  Duration,
   ExpressionRoot,
-  Json,
   StateWrites,
   Step,
   Value,
@@ -152,11 +153,21 @@ export interface Problem {
   readonly remedy: string;
 }
 
+/** An expression that passed every check. */
+export interface CheckedCode {
+  /** Its source, as written. */
+  readonly source: string;
+  /** Its code to emit. */
+  readonly code: string;
+  /** The helpers its code calls, which the module imports. */
+  readonly uses: ReadonlySet<RuntimeName>;
+}
+
 /** A workflow that passed every check, and what generating it takes. */
 export interface CheckedWorkflow {
   readonly document: WorkflowDocument;
-  /** Each expression's code to emit, by the pointer of its `{ $expr }`. */
-  readonly code: ReadonlyMap<string, string>;
+  /** Each expression, by the pointer of its `{ $expr }`. */
+  readonly expressions: ReadonlyMap<string, CheckedCode>;
   /** Each sensitive parameter a connector call passes, by its pointer. */
   readonly placeholders: ReadonlyMap<string, string>;
   /** Each generate step's answer, as an SDK descriptor, by its step's pointer. */
@@ -207,8 +218,7 @@ const pointerOf = (location: string): string =>
   location.startsWith("#") ? location.slice(1) : location;
 
 /** The last token of `pointer`, unescaped (RFC 6901). */
-const lastOf = (pointer: string): string =>
-  (pointer.split("/").at(-1) ?? "").replaceAll("~1", "/").replaceAll("~0", "~");
+const lastOf = (pointer: string): string => pointerTokens(pointer).at(-1) ?? "";
 
 /** The pointer of what holds `pointer`. */
 const parentOf = (pointer: string): string =>
@@ -259,8 +269,7 @@ type SchemaError = OutputUnit & {
 /** The `type` of the value at `pointer` of `json`, if it has a string one. */
 const stepTypeAt = (json: unknown, pointer: string): string | undefined => {
   let value = json;
-  for (const token of pointer.split("/").slice(1)) {
-    const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
+  for (const key of pointerTokens(pointer)) {
     value =
       typeof value === "object" && value !== null && Object.hasOwn(value, key)
         ? Reflect.get(value, key)
@@ -624,7 +633,7 @@ interface Walk {
   /** `memberPathsOf` the document: each connection's actions' member paths. */
   readonly memberPaths: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly problems: Problem[];
-  readonly code: Map<string, string>;
+  readonly expressions: Map<string, CheckedCode>;
   readonly placeholders: Map<string, string>;
   readonly answers: Map<string, ValueDescriptor>;
   /** How many array and object literals each expression nests, by pointer. */
@@ -780,7 +789,11 @@ const checkExpressionAt = (
     return;
   }
   if (refusals.size === 0) {
-    walk.code.set(pointer, checked.code);
+    walk.expressions.set(pointer, {
+      source: checked.source,
+      code: checked.code,
+      uses: checked.uses,
+    });
   }
 };
 
@@ -879,13 +892,11 @@ const checkCallDepth = (
 /** Refuses `duration` at `pointer` past what the engine sleeps. */
 const checkDuration = (
   walk: Walk,
-  duration: Duration | undefined,
+  duration: string | undefined,
   pointer: string
 ): void => {
-  if (
-    duration !== undefined &&
-    durationMs(duration) > sealedBuildLimits.deadlineMs
-  ) {
+  const ms = duration === undefined ? undefined : durationMs(duration);
+  if (ms !== undefined && ms > sealedBuildLimits.deadlineMs) {
     problem(
       walk,
       pointer,
@@ -1020,7 +1031,7 @@ const checkSchema = (
   compiledSchema(walk, descriptor, pointer)?.descriptor;
 
 /** Whether `value` holds no expression anywhere: JSON as written. */
-const isLiteral = (value: Value): value is Json => {
+const isLiteral = (value: Value): value is Value & Json => {
   if (value === null || typeof value !== "object") {
     return true;
   }
@@ -1698,7 +1709,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     members: new Map(),
     memberPaths: memberPathsOf(document),
     problems: [],
-    code: new Map(),
+    expressions: new Map(),
     placeholders: new Map(),
     answers: new Map(),
     literals: new Map(),
@@ -1781,7 +1792,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
       false
     );
   }
-  if (walk.code.size > sealedBuildLimits.expressions) {
+  if (walk.expressions.size > sealedBuildLimits.expressions) {
     problem(
       walk,
       "",
@@ -1797,7 +1808,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     ok: true,
     workflow: {
       document,
-      code: walk.code,
+      expressions: walk.expressions,
       placeholders: walk.placeholders,
       answers: walk.answers,
       contract: { args, returns, params: paramDescriptors },

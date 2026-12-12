@@ -111,7 +111,6 @@ const tasksOf = (
       detail: detailOf(step, apps),
       guarded: step.if !== undefined,
       app: appOf(step, known),
-      next: { kind: "continue" },
       scopes: stepListsOf(step).flatMap(({ path, steps: inner }) => {
         const kind = scopeKinds.get(path);
         return kind === undefined
@@ -122,7 +121,6 @@ const tasksOf = (
                 // A loop's steps run for each item, while its `while` holds.
                 name: kind === "each" ? "item" : null,
                 guarded: step.type === "forEach" && step.while !== undefined,
-                next: null,
                 tasks: tasksOf(inner, `${at}/${path}`, apps, known),
               },
             ];

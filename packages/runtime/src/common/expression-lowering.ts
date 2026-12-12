@@ -64,6 +64,9 @@ const isComparison = (node: Expression): boolean =>
  */
 export const runtimeNames = { own: "$own", parse: "$parse" } as const;
 
+/** A helper of the generated code's (`runtimeNames`), by the name it imports. */
+export type RuntimeName = keyof typeof runtimeNames;
+
 /** The methods of `JSON` an expression may call. */
 export type JsonMethod = "stringify" | "parse";
 
@@ -229,6 +232,9 @@ export interface ExpressionRead {
  */
 class Lowering {
   readonly reads: ExpressionRead[] = [];
+
+  /** The helpers the code calls (`runtimeNames`). */
+  readonly uses = new Set<RuntimeName>();
 
   /** The array and object literals around what is lowered now. */
   private literals = 0;
@@ -462,6 +468,7 @@ class Lowering {
     ) {
       // What it parses is data as every value an expression reads is:
       // frozen, with no prototype (`$parse`, workflow-generated.ts).
+      this.uses.add("parse");
       const parsed: Code = {
         type: "Call",
         callee: identifier(runtimeNames.parse),
@@ -549,6 +556,7 @@ class Lowering {
       };
     }
     if (isOwnLink(link)) {
+      this.uses.add("own");
       return {
         type: "Call",
         callee: identifier(runtimeNames.own),
@@ -590,19 +598,26 @@ class Lowering {
 /**
  * The code a checked expression runs as (`Lowering`): one parenthesized
  * expression, with no comment, printed from its syntax tree; the reads
- * of `roots` it makes; and the most array and object literals it nests,
- * one in another, as deep as what it writes is at least.
+ * of `roots` it makes; the most array and object literals it nests, one
+ * in another, as deep as what it writes is at least; and the helpers its
+ * code calls, which the module imports (`runtimeNames`).
  */
 export const lowerExpression = (
   checked: Expression,
   roots: ReadonlySet<string>,
   parenthesized: ReadonlySet<object>
-): { code: string; reads: ExpressionRead[]; literalDepth: number } => {
+): {
+  code: string;
+  reads: ExpressionRead[];
+  literalDepth: number;
+  uses: ReadonlySet<RuntimeName>;
+} => {
   const lowering = new Lowering(roots, parenthesized);
   const lowered = lowering.expression(checked);
   return {
     code: `(${print(lowered)})`,
     reads: lowering.reads,
     literalDepth: lowering.deepest,
+    uses: lowering.uses,
   };
 };

@@ -92,7 +92,6 @@ export const generated = async (
   const table = sealedTableSchema.parse(
     structuredClone({
       tasks: generation.tasks,
-      expressions: generation.expressions,
       workflow: generation.workflow,
       params: generation.params,
     })

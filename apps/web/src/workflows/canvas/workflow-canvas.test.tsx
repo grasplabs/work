@@ -49,14 +49,13 @@ const step = (
   detail: null,
   guarded: false,
   app: null,
-  next: { kind: "continue" },
   scopes,
 });
 
 const scope = (
   kind: DiagramScope["kind"],
   tasks: DiagramTask[]
-): DiagramScope => ({ kind, name: null, guarded: false, next: null, tasks });
+): DiagramScope => ({ kind, name: null, guarded: false, tasks });
 
 /** `route` decides between `ada` and `other`, then `finished`. */
 const routing: WorkflowDiagram = {

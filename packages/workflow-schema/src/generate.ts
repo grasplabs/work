@@ -1,12 +1,14 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { runtimeNames } from "@grasp-os/runtime/check";
 import { validatorSource } from "@grasp-os/runtime/definition";
+import type { Duration } from "@grasp-os/runtime/workflow";
+import type { Json } from "@grasp-os/shared/json";
+import { durationMs } from "@grasp-os/shared/workflow-durations";
 import { z } from "zod";
 
 import type { CheckedWorkflow } from "./check.ts";
 import {
   aiAlias,
-  durationMs,
   inboxRoot,
   isPlain,
   isValueList,
@@ -18,14 +20,14 @@ import {
   takesByGuard,
   takesOf,
 } from "./format.ts";
-import type { Json, Step, TryStep, Value, WaitForEventStep } from "./format.ts";
+import type { Step, TryStep, Value, WaitForEventStep } from "./format.ts";
 import type {
   SealedCall,
   SealedCatch,
-  SealedExpression,
   SealedTable,
   SealedTask,
   Template,
+  TemplateOf,
 } from "./sealed.ts";
 
 // The generator: a checked grasp-workflow/2 document (check.ts) translated
@@ -154,7 +156,7 @@ import type {
 //   segment a member after a dot; the IDs are literals.
 
 /** The SDK the generated module imports. */
-export const generatedImport = "@grasp-os/sdk/workflow";
+const generatedImport = "@grasp-os/sdk/workflow";
 
 /**
  * The generator, as a build names what made it. A build seals the SDK its
@@ -163,7 +165,7 @@ export const generatedImport = "@grasp-os/sdk/workflow";
  * this one, and an older build is refused, to publish again
  * (`workflow.format_unsupported`), never half run.
  */
-export const generatorVersion = "grasp-workflow-ts/7";
+export const generatorVersion = "grasp-workflow-ts/8";
 
 /** A task as its generator writes it: the loops around it are added. */
 type Unscoped<Task> = Task extends unknown ? Omit<Task, "scope"> : never;
@@ -180,7 +182,6 @@ export interface TaskSpan {
 export interface Generation {
   readonly source: string;
   readonly tasks: readonly SealedTask[];
-  readonly expressions: readonly SealedExpression[];
   readonly spans: readonly TaskSpan[];
   /** Whether it returns a result, recorded in `workflow:output`. */
   readonly workflow: SealedTable["workflow"];
@@ -210,6 +211,15 @@ export const taskAtLine = (
 };
 
 const literal = (value: unknown): string => JSON.stringify(value);
+
+/** `duration`'s milliseconds: the check held it to a time span. */
+const msOf = (duration: Duration): number => {
+  const ms = durationMs(duration);
+  if (ms === undefined) {
+    throw new Error(`Not a duration: ${duration}`);
+  }
+  return ms;
+};
 
 /**
  * An expression's code without the parentheses around it, for where it
@@ -256,14 +266,10 @@ const objectCode = (entries: readonly (readonly [string, string])[]): string =>
 /** A step, with where it is. */
 type Placed<S extends Step = Step> = S & { readonly pointer: string };
 
-/** An expression's entry in the review table, but for what generating it adds. */
-type ExpressionEntry = Omit<
-  SealedExpression,
-  "slot" | "pointer" | "source" | "loopVariables"
->;
-
 /** `templates`' literals, if every one is a literal. */
-const literalsOf = (templates: readonly Template[]): Json[] | undefined => {
+const literalsOf = <Leaf extends object>(
+  templates: readonly TemplateOf<Leaf>[]
+): Json[] | undefined => {
   const literals: Json[] = [];
   for (const template of templates) {
     if (!("literal" in template)) {
@@ -340,7 +346,8 @@ class Generator {
   readonly #workflow: CheckedWorkflow;
   readonly #lines: string[] = [];
   readonly #tasks: SealedTask[] = [];
-  readonly #expressions: SealedExpression[] = [];
+  /** The slots given out: each value an expression computes has its own. */
+  #slots = 0;
   readonly #spans: TaskSpan[] = [];
   readonly #imports = new Set(["defineWorkflow", "v"]);
   readonly #generatedImports = new Set<string>();
@@ -368,60 +375,58 @@ class Generator {
     this.#lines.push(...indented(text, depth).split("\n"));
   }
 
-  /** The code of the expression at `pointer`, recorded for review. */
-  #expression(
-    pointer: string,
-    entry: ExpressionEntry
-  ): { code: string; slot: number } {
-    const code = this.#workflow.code.get(pointer);
-    if (code === undefined) {
+  /** The code of the expression at `pointer`, its helpers imported. */
+  #expression(pointer: string): string {
+    const expression = this.#workflow.expressions.get(pointer);
+    if (expression === undefined) {
       throw new Error(`No checked expression at ${pointer}`);
     }
-    if (code.includes(`${runtimeNames.own}(`)) {
-      this.#generatedImports.add(`own as ${runtimeNames.own}`);
+    for (const name of expression.uses) {
+      this.#generatedImports.add(`${name} as ${runtimeNames[name]}`);
     }
-    if (code.includes(`${runtimeNames.parse}(`)) {
-      this.#generatedImports.add(`parse as ${runtimeNames.parse}`);
-    }
-    const slot = this.#expressions.length;
-    this.#expressions.push({
-      slot,
-      pointer,
-      source: code,
-      // `item` in a loop's items: the innermost loop's, for review.
-      loopVariables: this.#loops.length === 0 ? [] : [loopItem],
-      ...entry,
-    });
-    return { code, slot };
+    return expression.code;
   }
 
-  /** `value`'s code and the template the host holds its value to. */
-  #value(
+  /** A new slot, for a value an expression computes. */
+  #slot(): { slot: number } {
+    const slot = this.#slots;
+    this.#slots += 1;
+    return { slot };
+  }
+
+  /**
+   * `value`'s code and the template the host holds its value to: with
+   * `param`, a connection call's arguments, where a sensitive parameter
+   * stands as `param` makes its place.
+   */
+  #value<Leaf extends object = never>(
     value: Value | undefined,
     pointer: string,
-    entry: ExpressionEntry
-  ): { code: string; template: Template } {
+    param?: (name: string) => Leaf
+  ): { code: string; template: TemplateOf<Leaf> } {
     if (value === undefined) {
       return { code: "{}", template: { literal: {} } };
     }
     const placeholder = this.#workflow.placeholders.get(pointer);
     if (placeholder !== undefined) {
+      if (param === undefined) {
+        throw new Error(`No sensitive parameter may stand at ${pointer}`);
+      }
       this.#imports.add("sensitiveParam");
       return {
         code: `sensitiveParam(${literal(placeholder)})`,
-        template: { param: placeholder },
+        template: param(placeholder),
       };
     }
-    if (this.#workflow.code.has(pointer)) {
-      const { code, slot } = this.#expression(pointer, entry);
-      return { code: bare(code), template: { slot } };
+    if (this.#workflow.expressions.has(pointer)) {
+      return { code: bare(this.#expression(pointer)), template: this.#slot() };
     }
     if (value === null || typeof value !== "object") {
       return { code: literal(value), template: { literal: value } };
     }
     if (isValueList(value)) {
       const items = value.map((item: Value, index) =>
-        this.#value(item, pointerJoin(pointer, index), entry)
+        this.#value(item, pointerJoin(pointer, index), param)
       );
       const literals = literalsOf(items.map(({ template }) => template));
       return {
@@ -435,7 +440,7 @@ class Generator {
     const fields: Readonly<Record<string, Value>> = value;
     const entries = Object.entries(fields).map(
       ([key, item]) =>
-        [key, this.#value(item, pointerJoin(pointer, key), entry)] as const
+        [key, this.#value(item, pointerJoin(pointer, key), param)] as const
     );
     const literals = literalsOf(entries.map(([, { template }]) => template));
     return {
@@ -472,11 +477,7 @@ class Generator {
   #guard(step: Placed): string | undefined {
     return step.if === undefined
       ? undefined
-      : this.#expression(`${step.pointer}/if`, {
-          taskId: step.id,
-          stage: "taskIf",
-          result: "boolean",
-        }).code;
+      : this.#expression(`${step.pointer}/if`);
   }
 
   /**
@@ -506,20 +507,15 @@ class Generator {
 
   /** A call step's state: its sealed entries, and each value's code. */
   #state(step: Placed<Extract<Step, { type: "call" | "generate" }>>): {
-    sealed: SealedTask["state"];
+    sealed: Extract<SealedTask, { kind: "call" }>["state"];
     code: (readonly [string, string])[];
   } {
     const state = Object.entries(step.state ?? {}).map(
       ([key, value]) =>
         [
           key,
-          // A value made from the task's result, as the host's sealed table
-          // names one (its stages are for review: the isolate computes it).
-          this.#value(value, `${step.pointer}/state/${key}`, {
-            taskId: step.id,
-            stage: "taskState",
-            result: "json",
-          }),
+          // A value made from the task's result, which the isolate computes.
+          this.#value(value, `${step.pointer}/state/${key}`),
         ] as const
     );
     return {
@@ -541,20 +537,22 @@ class Generator {
     retrying: Retrying | undefined,
     depth: number
   ): void {
-    const args = this.#value(step.args, `${step.pointer}/args`, {
-      taskId: step.id,
-      stage: "taskDefinition",
-      result: "json",
-    });
+    const pointer = `${step.pointer}/args`;
     const state = this.#state(step);
+    let args: string;
     let call: SealedCall;
     let member: string;
     if ("connection" in step) {
+      // The one call whose arguments may pass a sensitive parameter.
+      const { code, template } = this.#value(step.args, pointer, (name) => ({
+        param: name,
+      }));
+      args = code;
       call = {
         name: "grasp.connector",
         binding: step.connection,
         operation: step.action,
-        arguments: args.template,
+        arguments: template,
         ...(step.into === undefined ? {} : { into: step.into }),
         ...(step.from === undefined ? {} : { from: step.from }),
       };
@@ -576,12 +574,14 @@ class Generator {
       if (permission === undefined) {
         throw new Error(`No App permission ${step.app}`);
       }
+      const { code, template } = this.#value(step.args, pointer);
+      args = code;
       call = {
         name: "grasp.app",
         binding: step.app,
         app: permission.app,
         function: step.function,
-        arguments: args.template,
+        arguments: template,
       };
       const path = permission.functions[step.function] ?? "";
       const functions = this.#apps.get(step.app) ?? new Map<string, string>();
@@ -592,7 +592,9 @@ class Generator {
         .map((segment) => memberOf(segment))
         .join("")}`;
     } else {
-      ({ call, member } = this.#resourceCall(step, args.template));
+      const { code, template } = this.#value(step.args, pointer);
+      args = code;
+      ({ call, member } = this.#resourceCall(step, template));
     }
     this.#task({
       id: step.id,
@@ -600,15 +602,13 @@ class Generator {
       pointer: step.pointer,
       steps: ["task"],
       call,
-      ...(step.timeout === undefined
-        ? {}
-        : { timeoutMs: durationMs(step.timeout) }),
+      ...(step.timeout === undefined ? {} : { timeoutMs: msOf(step.timeout) }),
       ...(state.sealed === undefined ? {} : { state: state.sealed }),
     });
     this.#emitCall(
       step,
       depth,
-      `${member}(${args.code}, ${callOptions(step, retrying, state.code)})`
+      `${member}(${args}, ${callOptions(step, retrying, state.code)})`
     );
   }
 
@@ -659,17 +659,11 @@ class Generator {
     retrying: Retrying | undefined,
     depth: number
   ): void {
-    const entry: ExpressionEntry = {
-      taskId: step.id,
-      stage: "taskDefinition",
-      result: "json",
-    };
     const instructions = this.#value(
       step.instructions,
-      `${step.pointer}/instructions`,
-      entry
+      `${step.pointer}/instructions`
     );
-    const input = this.#value(step.input, `${step.pointer}/input`, entry);
+    const input = this.#value(step.input, `${step.pointer}/input`);
     const answer = this.#workflow.answers.get(step.pointer);
     if (answer === undefined) {
       throw new Error(`No checked answer schema at ${step.pointer}`);
@@ -689,9 +683,7 @@ class Generator {
         // The descriptor as the JSON it is sealed as.
         outputSchema: z.json().parse(answer),
       },
-      ...(step.timeout === undefined
-        ? {}
-        : { timeoutMs: durationMs(step.timeout) }),
+      ...(step.timeout === undefined ? {} : { timeoutMs: msOf(step.timeout) }),
       ...(state.sealed === undefined ? {} : { state: state.sealed }),
     });
     const request = objectCode([
@@ -717,18 +709,12 @@ class Generator {
     step: Placed<Extract<Step, { type: "decide" }>>,
     depth: number
   ): void {
-    const entry: ExpressionEntry = {
-      taskId: step.id,
-      stage: "taskDefinition",
-      result: "json",
-    };
     const recipients = this.#value(
       step.recipients,
-      `${step.pointer}/recipients`,
-      entry
+      `${step.pointer}/recipients`
     );
-    const prompt = this.#value(step.prompt, `${step.pointer}/prompt`, entry);
-    const input = this.#value(step.input, `${step.pointer}/input`, entry);
+    const prompt = this.#value(step.prompt, `${step.pointer}/prompt`);
+    const input = this.#value(step.input, `${step.pointer}/input`);
     this.#decisions.add(step.decision);
     this.#task({
       id: step.id,
@@ -743,7 +729,7 @@ class Generator {
         input: input.template,
         ...(step.timeout === undefined
           ? {}
-          : { timeoutMs: durationMs(step.timeout) }),
+          : { timeoutMs: msOf(step.timeout) }),
       },
     });
     const request = objectCode([
@@ -777,11 +763,7 @@ class Generator {
     const equals =
       match === undefined
         ? undefined
-        : this.#value(match.equals, `${step.pointer}/match/equals`, {
-            taskId: step.id,
-            stage: "taskDefinition",
-            result: "json",
-          });
+        : this.#value(match.equals, `${step.pointer}/match/equals`);
     const declared = this.#events.get(events) ?? new Set();
     for (const type of types) {
       declared.add(type);
@@ -794,13 +776,12 @@ class Generator {
       steps: equals === undefined ? ["task"] : ["enter", "task"],
       listen: {
         binding: events,
-        strategy: "any",
-        filters: types.map((each) => ({ type: each, attributes: [] })),
+        filters: types.map((each) => ({ type: each })),
         ...(match === undefined || equals === undefined
           ? {}
           : { match: { field: match.field, equals: equals.template } }),
       },
-      timeoutMs: durationMs(step.timeout),
+      timeoutMs: msOf(step.timeout),
     });
     const request = objectCode([
       ["type", literal(eventType)],
@@ -831,7 +812,7 @@ class Generator {
         kind: "wait",
         pointer: step.pointer,
         steps: ["task"],
-        milliseconds: durationMs(step.for),
+        milliseconds: msOf(step.for),
       });
       this.#emitCall(
         step,
@@ -840,17 +821,13 @@ class Generator {
       );
       return;
     }
-    const { code, slot } = this.#expression(`${step.pointer}/until`, {
-      taskId: step.id,
-      stage: "taskDefinition",
-      result: "json",
-    });
+    const code = this.#expression(`${step.pointer}/until`);
     this.#task({
       id: step.id,
       kind: "call",
       pointer: step.pointer,
       steps: ["enter", "task"],
-      call: { name: "grasp.sleepUntil", timestamp: { slot } },
+      call: { name: "grasp.sleepUntil", timestamp: this.#slot() },
     });
     this.#emitCall(
       step,
@@ -871,24 +848,14 @@ class Generator {
     this.#line(depth, "}");
   }
 
-  /** An `if` step: a task of its own (`switch`), its flow the code's. */
+  /** An `if` step: no task of its own, its flow the code's. */
   #if(
     step: Placed<Extract<Step, { type: "if" }>>,
     retrying: Retrying | undefined,
     depth: number
   ): void {
-    this.#task({
-      id: step.id,
-      kind: "switch",
-      pointer: step.pointer,
-      steps: [],
-    });
     this.#guarded(step, depth, (inner) => {
-      const { code } = this.#expression(`${step.pointer}/condition`, {
-        taskId: step.id,
-        stage: "taskIf",
-        result: "boolean",
-      });
+      const code = this.#expression(`${step.pointer}/condition`);
       this.#line(inner, `if (${bare(code)}) {`);
       this.#list(step.then, `${step.pointer}/then`, retrying, inner + 1);
       if (step.else !== undefined) {
@@ -911,35 +878,20 @@ class Generator {
     depth: number
   ): void {
     this.#guarded(step, depth, (inner) => {
-      const items = this.#expression(`${step.pointer}/items`, {
-        taskId: step.id,
-        stage: "taskDefinition",
-        result: "json",
-      });
-      const around = this.#loops;
-      this.#loops = [...around, step.id];
+      const items = this.#expression(`${step.pointer}/items`);
       const holds =
         step.while === undefined
           ? undefined
-          : this.#expression(`${step.pointer}/while`, {
-              taskId: step.id,
-              stage: "taskIf",
-              result: "boolean",
-            });
-      this.#loops = around;
+          : this.#expression(`${step.pointer}/while`);
+      const around = this.#loops;
       this.#task({
         id: step.id,
         kind: "for",
         pointer: step.pointer,
         steps: [],
-        loop: {
-          in: { slot: items.slot },
-          each: loopItem,
-          ...(holds === undefined ? {} : { while: holds.slot }),
-        },
       });
       this.#generatedImports.add("itemsOf");
-      const list = `itemsOf(${bare(items.code)})`;
+      const list = `itemsOf(${bare(items)})`;
       if (around.length === 0) {
         this.#line(inner, `for (const ${loopItem} of ${list}) {`);
       } else {
@@ -952,7 +904,7 @@ class Generator {
         this.#line(inner, `for (const ${loopItem} of $$${step.id}) {`);
       }
       if (holds !== undefined) {
-        this.#line(inner + 1, `if (!${holds.code}) break;`);
+        this.#line(inner + 1, `if (!${holds}) break;`);
       }
       this.#loops = [...around, step.id];
       this.#list(step.do, `${step.pointer}/do`, retrying, inner + 1);
@@ -970,28 +922,22 @@ class Generator {
     const when =
       step.catch.when === undefined
         ? undefined
-        : this.#expression(`${step.pointer}/catch/when`, {
-            taskId: step.id,
-            stage: "taskDefinition",
-            result: "boolean",
-            caught: [{ variable: "error", taskId: step.id }],
-          });
+        : this.#expression(`${step.pointer}/catch/when`);
     return {
       sealed: {
-        variable: "error",
         ...(code === undefined ? {} : { code }),
-        ...(when === undefined ? {} : { when: when.slot }),
+        ...(when === undefined ? {} : { when: this.#slot().slot }),
         ...(retry === undefined
           ? {}
           : {
               retry: {
                 attempts: retry.attempts,
-                delayMs: durationMs(retry.delay),
+                delayMs: msOf(retry.delay),
                 backoff: retry.backoff,
               },
             }),
       },
-      when: when?.code,
+      when,
     };
   }
 
@@ -1022,12 +968,7 @@ class Generator {
     const retryWhen =
       retry?.when === undefined
         ? undefined
-        : this.#expression(`${step.pointer}/catch/retry/when`, {
-            taskId: step.id,
-            stage: "taskDefinition",
-            result: "boolean",
-            caught: [{ variable: "error", taskId: step.id }],
-          }).code;
+        : this.#expression(`${step.pointer}/catch/retry/when`);
     // A retry runs only for a failure its catch would take: the catch's
     // `when` with the retry's own, so a failure the catch then throws on
     // is never tried again first. Its code filter is the host's to hold.
@@ -1256,11 +1197,7 @@ class Generator {
     if (document.result === undefined) {
       this.#line(2, "return null;");
     } else {
-      const { code } = this.#value(document.result, "/result", {
-        taskId: null,
-        stage: "workflowOutputAs",
-        result: "json",
-      });
+      const { code } = this.#value(document.result, "/result");
       this.#line(2, `return ${code};`);
     }
     const roots = contextRoots.filter((root) => this.#workflow.roots.has(root));
@@ -1296,7 +1233,6 @@ class Generator {
     return {
       source: [...prelude, ...this.#lines, "  },", "});", ""].join("\n"),
       tasks: this.#tasks,
-      expressions: this.#expressions,
       spans: this.#spans.map((span) => ({
         ...span,
         from: span.from + offset,

@@ -195,7 +195,6 @@ describe("grasp-workflow/2's generated code", () => {
       const read = sealedTableSchema.safeParse(
         structuredClone({
           tasks: generation.tasks,
-          expressions: generation.expressions,
           workflow: generation.workflow,
           params: generation.params,
         })
@@ -211,7 +210,6 @@ describe("grasp-workflow/2's generated code", () => {
     const generation = generateWorkflow(checked(waitingFor(longest)));
     const sealed = JSON.stringify({
       tasks: generation.tasks,
-      expressions: generation.expressions,
       workflow: generation.workflow,
       params: generation.params,
     });

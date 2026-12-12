@@ -58,7 +58,6 @@ const live = {
         detail: "approval",
         guarded: false,
         app: null,
-        next: { kind: "continue" },
         scopes: [],
       },
     ],

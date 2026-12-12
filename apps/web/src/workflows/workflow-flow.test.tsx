@@ -50,7 +50,6 @@ const task = (id: string, index: number): DiagramTask => ({
   detail: "1 minute",
   guarded: false,
   app: null,
-  next: { kind: "continue" },
   scopes: [],
 });
 

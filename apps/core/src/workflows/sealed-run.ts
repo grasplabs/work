@@ -28,9 +28,9 @@ import {
 import { namedError } from "@grasp-os/workerflow/errors";
 import { keepsState } from "@grasp-os/workflow-schema/sealed";
 import type {
+  ArgumentsTemplate,
   SealedCall,
   SealedTask,
-  Template,
 } from "@grasp-os/workflow-schema/sealed";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -737,7 +737,7 @@ type BoundCall = Extract<
 interface CallTemplate {
   readonly call: BoundCall;
   readonly operation: string;
-  readonly arguments: Template;
+  readonly arguments: ArgumentsTemplate;
 }
 
 /** The call template of `call`; none for a call the isolate never makes. */
@@ -1130,9 +1130,12 @@ const recordable = (value: unknown): boolean => {
 };
 
 /** A task that keeps something in its workflow's state, and what. */
+/** A `call` task. */
+type CallTask = Extract<SealedTask, { kind: "call" }>;
+
 interface Keeps {
-  readonly task: SealedTask;
-  readonly kept: NonNullable<SealedTask["state"]>;
+  readonly task: CallTask;
+  readonly kept: NonNullable<CallTask["state"]>;
 }
 
 /**
@@ -1144,10 +1147,11 @@ const keepsOf = (
   task: SealedTask | undefined,
   kind: string | undefined
 ): Keeps | undefined =>
-  task?.state === undefined ||
-  Object.keys(task.state).length === 0 ||
+  task === undefined ||
   kind !== "task" ||
-  !keepsState(task)
+  !keepsState(task) ||
+  task.state === undefined ||
+  Object.keys(task.state).length === 0
     ? undefined
     : { task, kept: task.state };
 
@@ -1204,7 +1208,7 @@ const requireArgumentsDepth = (sent: Json): void => {
  * value's depth (`valueDepth`), and each sensitive parameter its placeholder. Deeper
  * is tampering, refused before anything walks it.
  */
-const deepestSent = (template: Template): number => {
+const deepestSent = (template: ArgumentsTemplate): number => {
   if ("literal" in template) {
     return nestingOf(template.literal);
   }
@@ -1229,7 +1233,8 @@ const deepestSent = (template: Template): number => {
  * be left out. A literal, a sensitive parameter, an object or a list is
  * always there: the code writes each as it is sealed.
  */
-const mayBeLeftOut = (template: Template): boolean => "slot" in template;
+const mayBeLeftOut = (template: ArgumentsTemplate): boolean =>
+  "slot" in template;
 
 /**
  * `sent`, the arguments the isolate sent, matched against `template` at
@@ -1242,7 +1247,7 @@ const mayBeLeftOut = (template: Template): boolean => "slot" in template;
  * `sensitive`. Throws `tampering` for anything else.
  */
 const matched = (
-  template: Template,
+  template: ArgumentsTemplate,
   sent: Json,
   path: string,
   fill: ((name: string) => Json | undefined) | undefined,
@@ -1805,9 +1810,9 @@ class SealedRun implements SealedRunKind {
    */
   limitsOf(step: string): StepLimits {
     const task = this.#stepOf(step)?.task;
-    // A listen's timeout is how long it waits for its events, never how
-    // long an attempt of its steps may take.
-    if (task?.timeoutMs === undefined || task.kind === "listen") {
+    // Only a call's: a listen's timeout is how long it waits for its
+    // events, never how long an attempt of its steps may take.
+    if (task?.kind !== "call" || task.timeoutMs === undefined) {
       return { retries: sealedRetries };
     }
     return { retries: sealedRetries, timeout: task.timeoutMs };

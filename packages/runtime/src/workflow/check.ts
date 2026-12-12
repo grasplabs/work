@@ -14,6 +14,7 @@ export type {
   ExpressionError,
   ExpressionErrorCode,
   ExpressionRead,
+  RuntimeName,
 } from "./expression-check.ts";
 export { parseExpression, parseProgram } from "../common/oxc-parse.ts";
 export type { Comment, Language } from "../common/oxc-parse.ts";

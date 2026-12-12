@@ -286,9 +286,30 @@ export const workflowEventTypeSchema = z
   );
 
 /**
+ * The fields each kind of contract can't do without: one missing would
+ * allow anything where it should allow its list (any operation or event
+ * type), so it is refused instead.
+ */
+const catalogContractFields: Readonly<
+  Record<
+    CatalogBindingKind,
+    readonly ("input" | "response" | "operations" | "events")[]
+  >
+> = {
+  connector: ["operations"],
+  model: [],
+  decision: ["input", "response"],
+  event: ["events"],
+  // Served by the host's own contract (recall, skills).
+  brain: [],
+  // The run's own files (GRA-724): the host's own contract too.
+  files: [],
+};
+
+/**
  * A catalog contract as an admin publishes it: its key, kind, and the SDK
- * value descriptors (as JSON text) of what a call passes and returns, as
- * `@grasp-os/workflow-schema`'s catalog reads them.
+ * value descriptors (as JSON text) of what a call passes and returns, each
+ * of which core compiles before it stores the contract.
  */
 export const catalogContractSchema = z
   .strictObject({
@@ -333,6 +354,13 @@ export const catalogContractSchema = z
           takesFiles: z.literal(true).optional(),
         })
       )
+      .refine(
+        (operations) => {
+          const count = Object.keys(operations).length;
+          return count >= 1 && count <= 256;
+        },
+        { message: "A contract allows 1 to 256 operations." }
+      )
       .optional(),
     /**
      * An event contract's admitted CloudEvents types, each with the
@@ -353,8 +381,25 @@ export const catalogContractSchema = z
           ingress: z.enum(eventIngressKinds).optional(),
         })
       )
+      .refine(
+        (events) => {
+          const count = Object.keys(events).length;
+          return count >= 1 && count <= 64;
+        },
+        { message: "A contract admits 1 to 64 event types." }
+      )
       .optional(),
   })
+  .refine(
+    (contract) =>
+      catalogContractFields[contract.kind].every(
+        (field) => contract[field] !== undefined
+      ),
+    {
+      message:
+        "A connector contract has operations, a decision contract input and response, and an event contract events.",
+    }
+  )
   .refine(
     // A page sends an event through its binding's alias, which names one
     // type: an event contract admits at most one type a page sends.
@@ -594,9 +639,9 @@ export interface WorkflowParams {
 export const workflowStateMaxBytes = 64 * 1024;
 
 /** A key of a workflow's state, as an expression reads it (`state.<key>`). */
-export const workflowStateKeySchema = z
-  .string()
-  .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+export const workflowStateKeyPattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+
+export const workflowStateKeySchema = z.string().regex(workflowStateKeyPattern);
 
 /** One value a workflow keeps between its runs. */
 export interface WorkflowStateEntry {
@@ -826,14 +871,10 @@ export interface ListedWorkflowResource extends WorkflowResource {
 }
 
 /**
- * A binding a version resolved, by the host: exact IDs and fingerprints.
- * Which workflow resource it binds (its ID and internal version) only for
- * a builder of that workflow, and its contract key for them and for the
- * binding workflow's builders, whose definition text names it: anyone else
- * gets null there, and only the alias and the contract's fingerprint. A
- * catalog binding
- * (a connector, model or decision contract) names its
- * contract key and fingerprint; what serves it is an approval's.
+ * A binding a version resolved, by the host: a catalog contract (a
+ * connector, model, decision, event, Brain or files contract), by the key
+ * the definition named and its fingerprint. What serves it is an
+ * approval's.
  */
 export interface WorkflowVersionBinding {
   alias: string;
@@ -1163,7 +1204,6 @@ export interface WorkflowDefinitionProblem {
   code: string;
   message: string;
   pointer: string;
-  taskId?: string;
   remedy: string;
 }
 

@@ -68,6 +68,12 @@ const verdict = (source: string): string => {
   return checked.ok ? "ok" : (checked.errors[0]?.code ?? "no error");
 };
 
+/** The helpers `source`'s code calls, or why it isn't an expression. */
+const uses = (source: string) => {
+  const checked = checkExpression(source);
+  return checked.ok ? [...checked.uses].toSorted() : checked.errors;
+};
+
 describe("what a workflow expression may be", () => {
   it("reads the workflow's data and works on it with the allowed methods", () => {
     const allowed = [
@@ -108,6 +114,21 @@ describe("what a workflow expression may be", () => {
       code: "(args.a)",
       reads: [{ root: "args", path: ["a"] }],
       literalDepth: 0,
+      uses: new Set(),
+    });
+  });
+
+  it("says which of the module's helpers its code calls", () => {
+    expect({
+      none: uses("args.a"),
+      own: uses("args.map"),
+      parse: uses("JSON.parse(args.text)"),
+      both: uses("JSON.parse(args.text).map"),
+    }).toStrictEqual({
+      none: [],
+      own: ["own"],
+      parse: ["parse"],
+      both: ["own", "parse"],
     });
   });
 

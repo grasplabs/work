@@ -1,3 +1,5 @@
+import { ValueDefinitionError } from "@grasp-os/runtime/app";
+import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -18,13 +20,9 @@ import {
 } from "@grasp-os/shared/workflow-resources";
 import type {
   CatalogBindingKind,
+  CatalogContractDefinition,
   CatalogContractEntry,
 } from "@grasp-os/shared/workflow-resources";
-import {
-  createCatalogBudget,
-  resolveContract,
-} from "@grasp-os/workflow-schema/catalog";
-import type { CatalogContract } from "@grasp-os/workflow-schema/catalog";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -58,9 +56,10 @@ import { takesPageAnswers } from "./workflows/exact-values.ts";
 //   whatever the conflict clause: migrations 0080 and 0101); a new shape
 //   is a new key. A version pins a key and its fingerprint, the SHA-256 of
 //   the canonical contract.
-// - A contract the validator can't hold: published contracts are read by
-//   the catalog reader (`resolveContract`, workflow-schema), with its limits,
-//   before they are stored; one it refuses is never stored.
+// - A contract the validator can't hold: a published contract is parsed
+//   (`catalogContractSchema`, with its limits and the fields each kind
+//   needs) and each of its descriptors compiled by the SDK before it is
+//   stored; one refused is never stored.
 // - Who publishes: only the organization's admins, re-checked in the
 //   statement that stores it, and audited; and the release's install, the
 //   contracts a built-in blueprint's workflows bind
@@ -96,12 +95,12 @@ const storedSchema = z.strictObject({
     .optional(),
 });
 
-/** A catalog contract as `@grasp-os/workflow-schema/catalog` reads it. */
+/** A stored catalog contract, as a validation resolves it. */
 export interface ResolvedCatalogContract {
   key: string;
   kind: CatalogBindingKind;
   fingerprint: string;
-  contract: CatalogContract & z.infer<typeof storedSchema>;
+  contract: z.infer<typeof storedSchema>;
 }
 
 const entryOf = (row: typeof workflowCatalogContracts.$inferSelect) => ({
@@ -280,9 +279,51 @@ const requireEmailReplies = (
 };
 
 /**
- * `input` as the catalog stores it: refused unless the profile's catalog
- * reader accepts it, and a decision contract's response schema takes what
- * a person can answer (`workflow.contract_invalid`).
+ * Refuses (`workflow.contract_invalid`) a contract with a descriptor the
+ * SDK can't compile, as a workflow's validation reads it (`forValidation`).
+ */
+const requireDescriptors = (
+  contract: Omit<CatalogContractDefinition, "key">
+): void => {
+  const {
+    input,
+    response,
+    operations = {},
+    events = {},
+  } = forValidation(contract);
+  const descriptors: [string, string | undefined][] = [
+    ["input", input],
+    ["response", response],
+    ...Object.entries(operations).flatMap(
+      ([name, operation]): [string, string][] => [
+        [`operations.${name}.input`, operation.input],
+        [`operations.${name}.output`, operation.output],
+      ]
+    ),
+    ...Object.entries(events).map(([type, { data }]): [string, string] => [
+      `events.${type}.data`,
+      data,
+    ]),
+  ];
+  for (const [path, text] of descriptors) {
+    if (text === undefined) {
+      continue;
+    }
+    try {
+      schemaFromDescriptor(text);
+    } catch (error) {
+      if (error instanceof ValueDefinitionError) {
+        throw contractInvalid(`${path}: ${error.message}`);
+      }
+      throw error;
+    }
+  }
+};
+
+/**
+ * `input` as the catalog stores it: refused unless each of its descriptors
+ * compiles, and a decision contract's response schema takes what a person
+ * can answer (`workflow.contract_invalid`).
  */
 const checkedContract = async (env: Env, input: unknown) => {
   const { key, ...contract } = workflowResourceErrors.parse(
@@ -291,16 +332,7 @@ const checkedContract = async (env: Env, input: unknown) => {
     input
   );
   await requireNativeOperations(env, contract);
-  const read = resolveContract(
-    () => forValidation(contract),
-    key,
-    createCatalogBudget()
-  );
-  if (!read.found) {
-    throw workflowResourceErrors.create("workflow.contract_invalid", {
-      issues: [read.reason],
-    });
-  }
+  requireDescriptors(contract);
   // A decision is answered on its page, with no payload or a comment: a
   // response schema taking neither could never be answered.
   if (

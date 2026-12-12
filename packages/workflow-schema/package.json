@@ -6,12 +6,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./catalog": "./src/catalog.ts",
     "./check": "./src/check.ts",
     "./expression-scope": "./src/expression-scope.ts",
     "./format": "./src/format.ts",
     "./generate": "./src/generate.ts",
-    "./schema": "./src/schema.ts",
     "./sealed": "./src/sealed.ts"
   },
   "dependencies": {

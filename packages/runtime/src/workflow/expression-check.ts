@@ -17,6 +17,7 @@ import type {
   ExpressionNode,
   ExpressionRead,
   JsonMethod,
+  RuntimeName,
 } from "../common/expression-lowering.ts";
 import {
   allowedMethods,
@@ -25,7 +26,10 @@ import {
 import { parseExpression } from "../common/oxc-parse.ts";
 
 export { runtimeNames } from "../common/expression-lowering.ts";
-export type { ExpressionRead } from "../common/expression-lowering.ts";
+export type {
+  ExpressionRead,
+  RuntimeName,
+} from "../common/expression-lowering.ts";
 // The methods an expression can call, for the type check's own refusal
 // of a method read without a call (`expressionTypeCheck`).
 export { allowedMethods } from "../common/expression-runtime.ts";
@@ -151,8 +155,9 @@ export interface ExpressionError {
  * A checked expression: its source, as written, and the code generated
  * from its syntax tree (`Lowering`), one parenthesized expression the
  * generator writes where the value is computed, in a module that
- * imports `own` under `runtimeNames.own`. Never write it right after an identifier on
- * the line before: `name\n(…)` is a call.
+ * imports each helper it uses (`uses`) under its name in `runtimeNames`.
+ * Never write it right after an identifier on the line before:
+ * `name\n(…)` is a call.
  */
 type CheckedExpression =
   | {
@@ -166,6 +171,8 @@ type CheckedExpression =
        * deep what it writes is at least, whatever it reads.
        */
       literalDepth: number;
+      /** The helpers its code calls, which the module imports. */
+      uses: ReadonlySet<RuntimeName>;
     }
   | { ok: false; errors: ExpressionError[] };
 

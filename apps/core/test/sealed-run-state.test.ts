@@ -46,8 +46,8 @@ import type { Engine, Sealed, Tries } from "./sealed-run-harness.ts";
 // real published build whose table the test gives state (`keeping`), as
 // a build of a workflow that keeps state seals it.
 
-/** What a task keeps, by key: its template and its value's shape. */
-type Kept = NonNullable<SealedTask["state"]>;
+/** What a call task keeps, by key: its template and its value's shape. */
+type Kept = NonNullable<Extract<SealedTask, { kind: "call" }>["state"]>;
 
 /** The descriptor of `schema`, as a build seals it. */
 const sealedShape = (schema: { descriptor: unknown }) =>
@@ -74,7 +74,7 @@ const keeping =
     build: {
       ...run.build,
       tasks: run.build.tasks.map((task) =>
-        Object.hasOwn(keeps, task.id)
+        task.kind === "call" && Object.hasOwn(keeps, task.id)
           ? { ...task, state: keeps[task.id] }
           : task
       ),
@@ -236,11 +236,10 @@ describe("a sealed run's state between runs on the run host", () => {
     const { build } = await sealedRunOf(await waitingRun(sealed));
     const table = {
       tasks: build.tasks,
-      expressions: [],
       workflow: { output: true },
       params: [],
     };
-    const tableOf = (id: string, kept: Kept): "sealed" | "refused" =>
+    const tableOf = (id: string, kept: unknown): "sealed" | "refused" =>
       sealedTableSchema.safeParse({
         ...table,
         tasks: table.tasks.map((task) =>

@@ -1,4 +1,4 @@
-import { isRecord } from "@grasp-os/shared/json";
+import { isRecord, pointerTokens } from "@grasp-os/shared/json";
 import type { workflowStepEditSchema } from "@grasp-os/shared/workflow-resources";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { stepListPaths } from "@grasp-os/workflow-schema/format";
@@ -15,7 +15,7 @@ import type { z } from "zod";
 //
 // - Editing anything but a step. A pointer must name the workflow's own
 //   list of steps (`/steps`), a list a step holds under one of its type's
-//   list paths (`stepListPaths`: `then`, `else`, `try`, `catch/do`), or a
+//   list paths (`stepListPaths`: `then`, `else`, `try`, `catch/do`, `do`), or a
 //   step in such a list, by its index. Anything else is
 //   `workflow.step_not_found`.
 // - Changing a step's identity. A change keeps the ID the step has, whatever
@@ -29,13 +29,6 @@ import type { z } from "zod";
 export type StepEdit = z.infer<typeof workflowStepEditSchema>["edit"];
 
 const notFound = () => workflowResourceErrors.create("workflow.step_not_found");
-
-/** The tokens of JSON Pointer `pointer` (RFC 6901), unescaped. */
-const tokensOf = (pointer: string): string[] =>
-  pointer
-    .slice(1)
-    .split("/")
-    .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
 
 type JsonRecord = Record<string, unknown>;
 
@@ -131,7 +124,7 @@ export const applyStepEdit = (source: string, edit: StepEdit): string => {
     throw workflowResourceErrors.create("workflow.draft_not_json");
   }
   if (edit.kind === "change") {
-    const tokens = tokensOf(edit.pointer);
+    const tokens = pointerTokens(edit.pointer);
     const list = walk(document, tokens.slice(0, -1));
     const index = indexOf(tokens.at(-1));
     const step = list[index];
@@ -141,7 +134,7 @@ export const applyStepEdit = (source: string, edit: StepEdit): string => {
     }
     list[index] = stepOf(id, edit.step);
   } else {
-    const list = walk(document, tokensOf(edit.list));
+    const list = walk(document, pointerTokens(edit.list));
     if (edit.index > list.length) {
       throw notFound();
     }
