@@ -505,6 +505,14 @@ describe("platform names", () => {
           ],
         })
       ),
+      withCodeAndBinding: platformNameErrors(
+        schemasFile,
+        schemas({
+          main: "src/index.ts",
+          assets: { directory: "./public", binding: "ASSETS" },
+          kv_namespaces: [{ binding: "KV", id: "1" }],
+        })
+      ),
     }).toStrictEqual({
       accepted: [],
       productions: [
@@ -512,6 +520,11 @@ describe("platform names", () => {
       ],
       wider: [
         `${schemasFile} (env staging): routes is staging.joingrasp.app/* zone joingrasp.app, not staging.joingrasp.app/schemas/* zone joingrasp.app.`,
+      ],
+      withCodeAndBinding: [
+        `${schemasFile} (env staging): schemas serves static files alone; remove main.`,
+        `${schemasFile} (env staging): schemas serves static files alone; remove assets.binding.`,
+        `${schemasFile} (env staging): schemas serves static files alone; remove kv_namespaces.`,
       ],
     });
   });

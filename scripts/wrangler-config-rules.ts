@@ -199,6 +199,52 @@ const routesText = (config: unknown): string =>
     )
     .join(", ") || "none";
 
+/** The config keys that bind something, or run something on their own. */
+const bindingKeys = [
+  "d1_databases",
+  "r2_buckets",
+  "kv_namespaces",
+  "durable_objects",
+  "migrations",
+  "dispatch_namespaces",
+  "services",
+  "secrets_store_secrets",
+  "ratelimits",
+  "queues",
+  "workflows",
+  "triggers",
+  "send_email",
+  "analytics_engine_datasets",
+  "hyperdrive",
+  "vectorize",
+  "ai",
+  "browser",
+  "mtls_certificates",
+  "tail_consumers",
+  "unsafe",
+  "containers",
+  "worker_loaders",
+  "assets",
+  "pipelines",
+  "images",
+  "version_metadata",
+] as const;
+
+/** What the schemas Worker configures beyond serving static assets alone. */
+const schemasStaticOnlyErrors = (where: string, config: unknown): string[] => [
+  ...(field(config, "main") === undefined
+    ? []
+    : [`${where}: schemas serves static files alone; remove main.`]),
+  ...(field(field(config, "assets"), "binding") === undefined
+    ? []
+    : [`${where}: schemas serves static files alone; remove assets.binding.`]),
+  ...bindingKeys.flatMap((key) =>
+    key !== "assets" && field(config, key) !== undefined
+      ? [`${where}: schemas serves static files alone; remove ${key}.`]
+      : []
+  ),
+];
+
 /** `config`'s names that aren't what @grasp-os/shared/names gives `worker` in `stage`. */
 const stageNameErrors = (
   where: string,
@@ -215,8 +261,11 @@ const stageNameErrors = (
   expect("name", field(config, "name"), platformWorkerName(worker, stage));
   // The stage it serves, for each Worker that reads it: every one but
   // the admin, whose pages show the deployer's, and the schemas, which
-  // serve static files and run no code.
-  if (worker !== "admin" && worker !== "schemas") {
+  // serve static files and run no code. Hold the schemas to that: no
+  // `main`, no `assets.binding`, and no binding of any other kind.
+  if (worker === "schemas") {
+    errors.push(...schemasStaticOnlyErrors(where, config));
+  } else if (worker !== "admin") {
     expect("vars.STAGE", field(field(config, "vars"), "STAGE"), stage);
   }
   // Where it answers: without routes a deploy uploads it and serves it
@@ -575,37 +624,6 @@ const adminServices = (
   },
   ROUTER: { service: platformWorkerName("router", stage) },
 });
-
-/** The config keys that bind something, or run something on their own. */
-const bindingKeys = [
-  "d1_databases",
-  "r2_buckets",
-  "kv_namespaces",
-  "durable_objects",
-  "migrations",
-  "dispatch_namespaces",
-  "services",
-  "secrets_store_secrets",
-  "ratelimits",
-  "queues",
-  "workflows",
-  "triggers",
-  "send_email",
-  "analytics_engine_datasets",
-  "hyperdrive",
-  "vectorize",
-  "ai",
-  "browser",
-  "mtls_certificates",
-  "tail_consumers",
-  "unsafe",
-  "containers",
-  "worker_loaders",
-  "assets",
-  "pipelines",
-  "images",
-  "version_metadata",
-] as const;
 
 /** A binding's name, whichever key its kind names it by. */
 const bindingName = (binding: unknown): string => {

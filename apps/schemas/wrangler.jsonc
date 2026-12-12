@@ -15,7 +15,11 @@
   "routes": [
     { "pattern": "joingrasp.app/schemas/*", "zone_name": "joingrasp.app" },
   ],
-  "assets": { "directory": "./public" },
+  "assets": {
+    "directory": "./public",
+    "html_handling": "none",
+    "not_found_handling": "none",
+  },
   // No platform line per invocation, and query strings stay out of logs
   // and traces, as for every Worker here (check:wrangler-configs).
   "observability": {
