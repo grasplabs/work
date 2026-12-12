@@ -12237,6 +12237,25 @@ export const sourcesProbes = {
       ),
     ];
   },
+  // What others shared with the reader: each by its file's name, who made
+  // it and who may read it, never its text, and only what they may read.
+  sharedWithMe: async ({ personId, markers }) => [
+    await answer(
+      "as the reader",
+      async () => await sourcesAs(personId).sharedWithMe()
+    ),
+    await answer(
+      "as the reader, after a place named by the markers",
+      async () =>
+        await sourcesAs(personId).sharedWithMe(
+          unchecked({ uploadedAt: markers.join(" "), id: markers[0] })
+        )
+    ),
+    await answer(
+      "as someone who isn't a member",
+      async () => await sourcesAs(stranger()).sharedWithMe()
+    ),
+  ],
 } satisfies Record<
   | "list"
   | "versions"
@@ -12248,7 +12267,8 @@ export const sourcesProbes = {
   | "uploadVersion"
   | "deleteUpload"
   | "upload"
-  | "sharedUploads",
+  | "sharedUploads"
+  | "sharedWithMe",
   Probe
 >;
 

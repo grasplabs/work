@@ -132,6 +132,7 @@ export const rpcParamNames: ParamNames = {
     "read": ["source","version"],
     "search": ["question"],
     "sharedUploads": ["after"],
+    "sharedWithMe": ["after"],
     "syncStatus": [],
     "upload": ["file","readers","uploadId"],
     "uploadOf": ["uploadId"],

@@ -12,8 +12,10 @@ import type {
   BrainSearchPack,
   BrainSourceListed,
   BrainSourceRef,
+  BrainSharedUploadsAfter,
   BrainSourcesAfter,
   BrainSourcesFilter,
+  BrainUploadMaker,
   BrainSyncStatus,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
@@ -46,6 +48,12 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { DocumentsPage } from "../documents/documents-page.tsx";
+import {
+  documentsSearchFor,
+  documentsSearchOf,
+  documentsViewOf,
+} from "../documents/documents-view.ts";
 import { formatDate, formatDateTime } from "../format.ts";
 import { clearBinaryCache } from "../frame/artifact-viewer/binary-cache.ts";
 import { exportMarkdownToDocx } from "../frame/artifact-viewer/export-docx.ts";
@@ -82,19 +90,36 @@ const teams = [{ id: "t-1", name: "Finance" }];
 /** When each listed source was added. */
 const addedAt = "2026-11-10T09:00:00.000Z";
 
+/** Who core says made `source`: as given, else its reader for their own upload. */
+const madeByOf = (
+  source: BrainSourceRef,
+  personal: boolean,
+  madeBy: BrainUploadMaker | undefined
+): BrainUploadMaker | undefined => {
+  if (madeBy !== undefined) {
+    return madeBy;
+  }
+  return source.producer === "upload" && personal ? { kind: "you" } : undefined;
+};
+
 const listed = (
   source: BrainSourceRef,
   firstLine: string,
   versions = 1,
-  personal = false
-): BrainSourceListed => ({
-  source,
-  version: versions,
-  addedAt,
-  firstLine,
-  scope: personal ? { kind: "own" } : { kind: "company" },
-  versions,
-});
+  personal = false,
+  madeBy?: BrainUploadMaker
+): BrainSourceListed => {
+  const maker = madeByOf(source, personal, madeBy);
+  return {
+    source,
+    version: versions,
+    addedAt,
+    firstLine,
+    scope: personal ? { kind: "own" } : { kind: "company" },
+    versions,
+    ...(maker === undefined ? {} : { madeBy: maker }),
+  };
+};
 
 /** When the source read through a connection was last read. */
 const lastReadAt = "2026-11-12T10:00:00.000Z";
@@ -265,6 +290,8 @@ interface Faked {
   alsoListed?: BrainSourceListed[];
   /** Where the page opens: its address's search. */
   at?: string;
+  /** The page shown: Brain › Sources, or Documents. */
+  page?: "sources" | "documents";
 }
 
 /** A question nothing the person may read holds: its pack is empty. */
@@ -296,6 +323,46 @@ const BrainShell = () => (
   </WorkspaceTabsProvider>
 );
 
+/** Documents as its route shows it, the workspace the whole window while a document is open or a new one written. */
+const DocumentsRoute = () => {
+  const navigate = useNavigate();
+  const view = documentsViewOf(documentsSearchOf(useSearch({ strict: false })));
+  return (
+    <WorkspaceTabsProvider full={view.kind !== "home"}>
+      <DocumentsPage
+        onView={(next) => {
+          void navigate({
+            to: "/documents",
+            search: documentsSearchFor(next),
+          });
+        }}
+        teams={teams}
+        view={view}
+      />
+    </WorkspaceTabsProvider>
+  );
+};
+
+/**
+ * Documents' lines as they read: each cell's words, and for when, the
+ * time it says (its words depend on today).
+ */
+const documentLines = (): string[][] =>
+  [...document.querySelectorAll<HTMLElement>('a[href^="/documents?id="]')].map(
+    (line) =>
+      [...line.children].map((cell) =>
+        cell instanceof HTMLTimeElement
+          ? cell.dateTime
+          : cell.textContent.trim()
+      )
+  );
+
+/** One of Documents' tabs, by its words. */
+const documentsTab = (words: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("nav a")].find(
+    (each) => each.textContent.trim() === words
+  );
+
 /** Shows the page on a faked core, answering as `faked` says. */
 const shown = async ({
   refusal,
@@ -318,6 +385,7 @@ const shown = async ({
   syncs = [],
   alsoListed = [],
   at = "",
+  page: shownPage = "sources",
 }: Faked = {}) => {
   const calls: string[] = [];
   /** The upload id each upload was sent with, in order. */
@@ -334,8 +402,10 @@ const shown = async ({
         `list${after === undefined || after === null ? "" : ` after ${after.source.id}`}${filter === undefined ? "" : ` ${JSON.stringify(filter)}`}`
       );
       const onScope = (each: BrainSourceListed) =>
-        filter?.scope === undefined ||
-        (filter.scope === "own") === (each.scope.kind === "own");
+        (filter?.scope === undefined ||
+          (filter.scope === "own") === (each.scope.kind === "own")) &&
+        (filter?.producers === undefined ||
+          filter.producers.includes(each.source.producer));
       if (refusal !== undefined) {
         throw refusedBy(refusal);
       }
@@ -509,6 +579,31 @@ const shown = async ({
           }
         : null;
     },
+    // What others shared with the person: one upload Ada shared with
+    // everyone.
+    sharedWithMe: async (after?: BrainSharedUploadsAfter | null) => {
+      await Promise.resolve();
+      calls.push(
+        `sharedWithMe${after === undefined || after === null ? "" : ` after ${after.id}`}`
+      );
+      if (refusal !== undefined) {
+        throw refusedBy(refusal);
+      }
+      return {
+        uploads: empty
+          ? []
+          : [
+              {
+                source: shared,
+                name: "Travel policy.md",
+                madeBy: "Ada",
+                scope: { kind: "company" as const },
+                uploadedAt: addedAt,
+              },
+            ],
+        next: null,
+      };
+    },
     // One upload shared with a team: what an admin's listing shows.
     sharedUploads: async () => {
       await Promise.resolve();
@@ -590,14 +685,24 @@ const shown = async ({
     path: "/brain/memories",
     component: MemoriesStandIn,
   });
+  const documentsPage = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/documents",
+    validateSearch: documentsSearchOf,
+    component: DocumentsRoute,
+  });
   const note = createRoute({
     getParentRoute: () => rootRoute,
     path: "/brain/$noteId",
     component: () => <p>A note</p>,
   });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([page, memoriesPage, note]),
-    history: createMemoryHistory({ initialEntries: [`/brain/sources${at}`] }),
+    routeTree: rootRoute.addChildren([page, memoriesPage, note, documentsPage]),
+    history: createMemoryHistory({
+      initialEntries: [
+        `${shownPage === "documents" ? "/documents" : "/brain/sources"}${at}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -1605,13 +1710,14 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("writes a Word file core kept only the text of in place, saved as its next version as a Word file", async () => {
+  it("writes a Word file core kept only the text of in place in Documents, saved as its next version as a Word file", async () => {
     const { calls } = await shown({
+      page: "documents",
+      at: "?id=u-memo",
       alsoListed: [
         listed({ producer: "upload", id: "u-memo" }, "Leave memo.docx"),
       ],
     });
-    await press("Leave memo.docx");
     await drawn('[contenteditable="true"]');
     await typeTitle("Leave policy");
     await click(workspaceButton("Save"));
@@ -1661,7 +1767,7 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("opens a Word file core kept as a document written in place, its ribbon under the bar, saved as its next version as a Word file, its own layout a choice away", async () => {
+  it("opens a Word file core kept as a document written in place in Documents, its ribbon under the bar, saved as its next version as a Word file, its own layout a choice away", async () => {
     const word = await exportMarkdownToDocx(
       "",
       "## Leave\n\nEveryone takes **25 days**."
@@ -1679,11 +1785,12 @@ describe(SourcesPage, () => {
       })
     );
     const { calls } = await shown({
+      page: "documents",
+      at: "?id=u-word",
       alsoListed: [
         listed({ producer: "upload", id: "u-word" }, "company-policy.docx"),
       ],
     });
-    await press("company-policy.docx");
     await drawn('[contenteditable="true"]');
     const document_ = document.querySelector(
       `${WORKSPACE} [contenteditable="true"]`
@@ -1715,7 +1822,7 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("draws a picture core kept in the image viewer", async () => {
+  it("draws a picture core kept in the image viewer, offering no Open in Documents, as Grasp can't write one", async () => {
     servesFiles();
     await shown({
       alsoListed: [
@@ -1731,12 +1838,13 @@ describe(SourcesPage, () => {
       editable:
         document.querySelector(`${WORKSPACE} [contenteditable="true"]`) !==
         null,
-    }).toStrictEqual({ image: true, editable: false });
+      elsewhere: workspaceButton("Open in Documents") !== undefined,
+    }).toStrictEqual({ image: true, editable: false, elsewhere: false });
   });
 
-  it("writes an upload its reader may add a version to in place, Save shown once it changed, saving its title and text as its next version in Markdown; another's reads the same, unwritten", async () => {
-    const { calls } = await shown();
-    await press("Handbook");
+  it("writes an upload its reader may add a version to in place in Documents, Save shown once it changed, saving its title and text as its next version in Markdown; another's reads the same, unwritten", async () => {
+    const { calls } = await shown({ page: "documents", at: "?id=u-1" });
+    await drawn('textarea[aria-label="Title"]');
     const before = workspaceButton("Save") !== undefined;
     await typeTitle("Handbook 2027");
     const offered = workspaceButton("Save") !== undefined;
@@ -1746,8 +1854,8 @@ describe(SourcesPage, () => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await shown({ handbookDeletes: null });
-    await press("Handbook");
+    await shown({ page: "documents", at: "?id=u-1", handbookDeletes: null });
+    await drawn("h1");
     const readOnly = {
       field: labelled("Title") !== null,
       title: document.querySelector(`${WORKSPACE} h1`)?.textContent,
@@ -1762,24 +1870,178 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("writes a new document in place from New document, for only its writer at first, and opens the source it became", async () => {
-    const { calls, router } = await shown();
-    await press("New document");
+  it("opens a source to read on Sources, with Open in Documents, which opens it there written in place, for one its reader may write; one they may only read offers none, and the page's head makes no new document", async () => {
+    const { router } = await shown();
+    const headNew = [...document.querySelectorAll("button")].some((each) =>
+      ["New document", "New"].includes(each.textContent.trim())
+    );
+    await press("Handbook");
+    const reading = {
+      field: labelled("Title") !== null,
+      editable:
+        document.querySelector(`${WORKSPACE} [contenteditable="true"]`) !==
+        null,
+      text: panel().includes("Invoices are paid on Fridays."),
+    };
+    await click(workspaceButton("Open in Documents"));
+    await drawn('textarea[aria-label="Title"]');
+    const there = {
+      path: router.state.location.pathname,
+      search: { ...router.state.location.search },
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown({ handbookDeletes: null });
+    await press("Handbook");
+
+    expect({
+      headNew,
+      reading,
+      there,
+      othersOffered: workspaceButton("Open in Documents") !== undefined,
+    }).toStrictEqual({
+      headNew: false,
+      reading: { field: false, editable: false, text: true },
+      there: { path: "/documents", search: { id: "u-1" } },
+      othersOffered: false,
+    });
+  });
+
+  it("lists on Documents the uploads the person may read, newest first, a line each with its name, who may read it, who made it and when, and opens one in the workspace", async () => {
+    const { calls, router } = await shown({
+      page: "documents",
+      alsoListed: [
+        listed(
+          { producer: "upload", id: "u-word" },
+          "company-policy.docx",
+          1,
+          false,
+          { kind: "member", name: "Ada" }
+        ),
+      ],
+    });
+    const lines = documentLines();
+    await click(
+      [...document.querySelectorAll<HTMLElement>("a")].find((each) =>
+        each.textContent.includes("company-policy")
+      )
+    );
+    await drawn('[contenteditable="true"]');
+
+    expect({
+      listed: calls.filter((call) => call.startsWith("list")),
+      lines,
+      opened: { ...router.state.location.search },
+    }).toStrictEqual({
+      listed: ['list {"producers":["upload"]}'],
+      lines: [
+        ["Handbook", "Only you", "You", addedAt],
+        ["company-policy", "Everyone", "Ada", addedAt],
+      ],
+      opened: { id: "u-word" },
+    });
+  });
+
+  it("shows on Documents' Shared with me what others shared with the person, by who made each, as its own address, and goes back to Recent", async () => {
+    const { calls, router } = await shown({ page: "documents" });
+    await click(documentsTab("Shared with me"));
+    const sharedLines = documentLines();
+    const there = { ...router.state.location.search };
+    await click(documentsTab("Recent"));
+
+    expect({
+      sharedLines,
+      there,
+      back: { ...router.state.location.search },
+      asked: calls.filter((call) => call.startsWith("sharedWithMe")),
+    }).toStrictEqual({
+      sharedLines: [["Travel policy", "Everyone", "Ada", addedAt]],
+      there: { shelf: "shared" },
+      back: {},
+      asked: ["sharedWithMe"],
+    });
+  });
+
+  it("says on Documents' Shared with me when nothing is shared with the person yet", async () => {
+    await shown({ page: "documents", at: "?shelf=shared", empty: true });
+
+    expect(document.body.textContent).toContain(
+      "Nothing has been shared with you yet."
+    );
+  });
+
+  it("writes a new document from Documents' New, the cursor in its title, for only its writer at first, and opens the document it became", async () => {
+    const { calls, router } = await shown({ page: "documents" });
+    await click(
+      [...document.querySelectorAll<HTMLElement>("button")].find(
+        (each) => each.textContent.trim() === "New"
+      )
+    );
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (each) => each.textContent.trim() === "Document"
+      )
+    );
     const composing = { ...router.state.location.search };
+    const focused = document.activeElement === labelled("Title");
     const emptyDisabled = workspaceButton("Create document")?.disabled;
     await typeTitle("Expense policy");
     await click(workspaceButton("Create document"));
 
     expect({
       composing,
+      focused,
       emptyDisabled,
       created: calls.filter((call) => call.startsWith("upload ")),
       opened: { ...router.state.location.search },
     }).toStrictEqual({
-      composing: { compose: true },
+      composing: { new: "document" },
+      focused: true,
       emptyDisabled: true,
       created: ["upload Expense policy.md (17 bytes) for me"],
-      opened: { producer: "upload", id: uploaded.id },
+      opened: { id: uploaded.id },
+    });
+  });
+
+  it("finds documents on Documents by recall, each upload once by its name at the version found, and leaves out what isn't a document", async () => {
+    const { calls } = await shown({ page: "documents" });
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search documents"]'
+    );
+    if (field === null) {
+      throw new TypeError("No search field");
+    }
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(field, "invoices");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const form = field.closest("form");
+    if (form === null) {
+      throw new TypeError("No search form");
+    }
+    await submitted(form);
+    const results = [
+      ...document.querySelectorAll('[data-slot="item-group"] li'),
+    ].map((each) => each.textContent);
+
+    expect({
+      searched: calls.filter((call) => call.startsWith("search")),
+      // The handbook by its name at the version found, with its passage;
+      // the minutes, a chat's, no document.
+      results: results.map((row) => [
+        row.includes("Handbook draft"),
+        row.includes("Invoices are paid monthly."),
+        row.includes("Board minutes"),
+      ]),
+    }).toStrictEqual({
+      searched: ["search invoices"],
+      results: [[true, true, false]],
     });
   });
 
@@ -1807,7 +2069,6 @@ describe(SourcesPage, () => {
     }).toStrictEqual({
       closedBefore: true,
       items: [
-        "Import .docx / .md…",
         "View raw text",
         "Copy link",
         "Replace file…",

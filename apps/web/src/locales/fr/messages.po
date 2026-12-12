@@ -3990,6 +3990,10 @@ msgstr "Reculer de 10 secondes"
 msgid "Back to document"
 msgstr "Retour au document"
 
+#: src/documents/documents-page.tsx
+msgid "Back to documents"
+msgstr "Retour aux documents"
+
 #: src/brain/source-artifact.tsx
 msgid "Back to file"
 msgstr "Retour au fichier"
@@ -4006,7 +4010,7 @@ msgstr "Retour à la référence {number}-{mark}"
 msgid "Back to skills"
 msgstr "Retour aux skills"
 
-#: src/brain/source-artifact.tsx
+#: src/brain/sources-page.tsx
 msgid "Back to sources"
 msgstr "Retour aux sources"
 
@@ -4993,6 +4997,7 @@ msgstr "Clarté et ton"
 
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Clear"
 msgstr "Effacer"
 
@@ -6804,12 +6809,19 @@ msgstr "Lecteur de documents"
 msgid "Dock beside the page"
 msgstr "Ancrer à côté de la page"
 
+#: src/documents/documents-page.tsx
+msgctxt "a new document to write"
+msgid "Document"
+msgstr "Document"
+
 #: src/brain/sources-page.tsx
 msgid "Document created"
 msgstr "Document créé"
 
 #: src/agents/agent-documents.tsx
 #: src/brain/brain.ts
+#: src/documents/documents-page.tsx
+#: src/frame/app-sidebar.tsx
 msgid "Documents"
 msgstr "Documents"
 
@@ -10016,10 +10028,6 @@ msgstr "Importer"
 msgid "Import .docx / .md…"
 msgstr "Importer .docx / .md…"
 
-#: src/brain/sources-page.tsx
-msgid "Import file…"
-msgstr "Importer un fichier…"
-
 #: src/brain/upload-files-dialog.tsx
 msgid "Import files"
 msgstr "Importer des fichiers"
@@ -12069,6 +12077,7 @@ msgid "More sources say other things: open it to see them all."
 msgstr "D’autres sources disent autre chose : ouvrez-le pour toutes les voir."
 
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "Il y a plus de résultats que de place : voici les meilleurs."
 
@@ -12362,6 +12371,11 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nouveau"
 
+#: src/documents/documents-page.tsx
+msgctxt "make a new document"
+msgid "New"
+msgstr "Nouveau"
+
 #: src/chat/thread.tsx
 msgctxt "the line in a chat over the answers the person hasn't read"
 msgid "New"
@@ -12387,7 +12401,8 @@ msgstr "Nouvel objectif du conseil"
 msgid "New chat"
 msgstr "Nouveau chat"
 
-#: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
+msgctxt "make a new document"
 msgid "New document"
 msgstr "Nouveau document"
 
@@ -12424,9 +12439,10 @@ msgstr "Nouvelle option"
 msgid "New skill"
 msgstr "Nouveau skill"
 
-#: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
+msgctxt "make a new spreadsheet"
 msgid "New spreadsheet"
-msgstr "Nouveau tableur"
+msgstr "Nouvelle feuille de calcul"
 
 #: src/apps/app-data-model.tsx
 msgid "New table"
@@ -12677,9 +12693,17 @@ msgstr "Pas de date"
 msgid "No description."
 msgstr "Aucune description."
 
+#: src/documents/documents-page.tsx
+msgid "No document you may read matched."
+msgstr "Aucun document que vous pouvez lire ne correspond."
+
 #: src/onboarding/documents-step.tsx
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "Aucun document pour l’instant, aucun problème. Vous pourrez toujours les ajouter plus tard."
+
+#: src/documents/documents-page.tsx
+msgid "No documents yet. Start one with New, or import files in Brain › Sources."
+msgstr "Aucun document pour l’instant. Commencez-en un avec Nouveau, ou importez des fichiers dans Cerveau › Sources."
 
 #: src/brain/interview-links.tsx
 msgid "No email address"
@@ -13531,6 +13555,10 @@ msgstr "Rien n’a changé."
 msgid "Nothing found"
 msgstr "Rien trouvé"
 
+#: src/documents/documents-page.tsx
+msgid "Nothing has been shared with you yet."
+msgstr "Rien n’a encore été partagé avec vous."
+
 #: src/workflows/traces.tsx
 msgid "Nothing has happened yet."
 msgstr "Rien ne s’est encore passé."
@@ -14315,6 +14343,10 @@ msgstr "Ouvrir dans un nouvel onglet"
 #: src/frame/artifact-viewer/share-popover.tsx
 msgid "Open in chat"
 msgstr "Ouvrir dans le chat"
+
+#: src/brain/sources-page.tsx
+msgid "Open in Documents"
+msgstr "Ouvrir dans Documents"
 
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
@@ -15842,6 +15874,11 @@ msgstr "A rappelé des informations du Cerveau"
 msgid "Receipt"
 msgstr "Reçu"
 
+#: src/documents/documents-page.tsx
+msgctxt "the documents changed last"
+msgid "Recent"
+msgstr "Récents"
+
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Recent runs"
@@ -16468,6 +16505,7 @@ msgid "Result: not measured yet"
 msgstr "Résultat : pas encore mesuré"
 
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Results"
 msgstr "Résultats"
 
@@ -17123,6 +17161,7 @@ msgstr "Visible par"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Search"
 msgstr "Rechercher"
 
@@ -17146,6 +17185,10 @@ msgstr "Rechercher dans {name}"
 #: src/connections/permissions/action-list.tsx
 msgid "Search actions"
 msgstr "Rechercher des actions"
+
+#: src/documents/documents-page.tsx
+msgid "Search all documents"
+msgstr "Rechercher dans tous les documents"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx
@@ -17174,6 +17217,10 @@ msgstr "Rechercher dans les chats"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Rechercher des connecteurs"
+
+#: src/documents/documents-page.tsx
+msgid "Search documents"
+msgstr "Rechercher des documents"
 
 #: src/chat/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
@@ -17736,6 +17783,10 @@ msgstr "Partagé avec une équipe dont vous ne faites plus partie."
 msgid "Shared with everyone."
 msgstr "Partagé avec tout le monde."
 
+#: src/documents/documents-page.tsx
+msgid "Shared with me"
+msgstr "Partagés avec moi"
+
 #: src/brain/memories-page.tsx
 msgid "Shared with team {team}."
 msgstr "Partagé avec l’équipe {team}."
@@ -17867,6 +17918,7 @@ msgstr "Afficher moins"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/documents/documents-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
@@ -18558,6 +18610,11 @@ msgstr "Repère les prospects devenus silencieux et rédige une relance."
 
 #: src/brain/source-artifact.tsx
 msgctxt "a file's kind"
+msgid "Spreadsheet"
+msgstr "Feuille de calcul"
+
+#: src/documents/documents-page.tsx
+msgctxt "a new spreadsheet to fill"
 msgid "Spreadsheet"
 msgstr "Feuille de calcul"
 
@@ -22473,6 +22530,7 @@ msgstr "Tant qu’une lecture n’aboutit pas, personne n’arrive, ne change d�
 
 #: src/brain/source-artifact.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Untitled document"
 msgstr "Document sans titre"
 
@@ -24553,6 +24611,11 @@ msgstr "Vous"
 
 #: src/brain/memories-page.tsx
 msgctxt "the person themselves, as the Brain names them"
+msgid "You"
+msgstr "Vous"
+
+#: src/documents/documents-page.tsx
+msgctxt "who made a document: the person reading"
 msgid "You"
 msgstr "Vous"
 

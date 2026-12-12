@@ -13,8 +13,7 @@ import { searchOf, sourcesSearchOf, viewOf } from "../brain/sources-view.ts";
 // shelf per who the Brain may answer with it for, and its search
 // (GRA-1734). The address names the shelf (`scope`), the team picked on
 // Teams, and the source open in the reader at a version (`producer`,
-// `id`, `version`), or a new document being written (`compose`), so a
-// link opens it; whether the person may read it is
+// `id`, `version`), so a link opens it; whether the person may read it is
 // core's to answer as the reader asks. The Brain's own sources and how
 // the connections sync are what the brain's layout already read.
 

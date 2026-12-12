@@ -7,8 +7,8 @@ import type {
 
 // What the Sources page shows, as its address says it: the shelf by who a
 // source answers for (All, Company, Teams, Only you), the team picked on
-// Teams, the source open in the reader, at a version, or a new document
-// being written (`compose`). Read from the
+// Teams, and the source open in the reader, at a version. A new document
+// is written in Documents (documents/documents-view.ts). Read from the
 // address strictly, so a link that names something malformed opens the
 // shelf, never a guess; whether the person may read what it names is
 // core's to answer when the reader asks.
@@ -41,8 +41,6 @@ export interface SourcesView {
   team?: string;
   /** The source open in the reader, at `version` (its newest when left out). */
   open?: { source: BrainSourceRef; version?: number };
-  /** A new document being written, in the reader's place. */
-  compose?: boolean;
 }
 
 /** The address's search, as the route keeps it. */
@@ -52,7 +50,6 @@ export interface SourcesSearch {
   producer?: BrainSourceProducer;
   id?: string;
   version?: number;
-  compose?: true;
 }
 
 /** A non-empty string, else undefined. */
@@ -81,7 +78,6 @@ export const sourcesSearchOf = (
   const id = textOf(search.id);
   const version = versionOf(search.version);
   const team = textOf(search.team);
-  const compose = search.compose === true || search.compose === "true";
   return {
     ...(scope === undefined || scope === "all" ? {} : { scope }),
     ...(team === undefined || scope !== "teams" ? {} : { team }),
@@ -92,9 +88,6 @@ export const sourcesSearchOf = (
           id,
           ...(version === undefined ? {} : { version }),
         }),
-    ...(compose && (producer === undefined || id === undefined)
-      ? { compose: true }
-      : {}),
   };
 };
 
@@ -110,7 +103,6 @@ export const viewOf = (search: SourcesSearch): SourcesView => ({
           ...(search.version === undefined ? {} : { version: search.version }),
         },
       }),
-  ...(search.compose === true ? { compose: true } : {}),
 });
 
 /** The address's search for `view`. */
@@ -128,9 +120,6 @@ export const searchOf = (view: SourcesView): SourcesSearch => ({
           ? {}
           : { version: view.open.version }),
       }),
-  ...(view.compose === true && view.open === undefined
-    ? { compose: true as const }
-    : {}),
 });
 
 /**

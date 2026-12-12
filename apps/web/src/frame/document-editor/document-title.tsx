@@ -17,6 +17,7 @@ export const DocumentTitle = ({
   ariaLabel,
   placeholder,
   editable,
+  autoFocus = false,
   disabled = false,
   readOnly = false,
   onChange,
@@ -29,6 +30,8 @@ export const DocumentTitle = ({
   placeholder: string;
   /** A field to write it in; else the page's heading. */
   editable: boolean;
+  /** The cursor in it as it opens: a new document's, started from its New. */
+  autoFocus?: boolean;
   disabled?: boolean;
   /** Shown as a field that can't be changed now (a saved skill's name). */
   readOnly?: boolean;
@@ -44,6 +47,7 @@ export const DocumentTitle = ({
     <div data-value={value} {...stylex.props(aiStyles.titleGrows)}>
       <textarea
         aria-label={ariaLabel}
+        autoFocus={autoFocus}
         disabled={disabled}
         onBlur={onBlur}
         onChange={(event) => {

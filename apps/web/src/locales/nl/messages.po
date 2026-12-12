@@ -3990,6 +3990,10 @@ msgstr "10 seconden terug"
 msgid "Back to document"
 msgstr "Terug naar document"
 
+#: src/documents/documents-page.tsx
+msgid "Back to documents"
+msgstr "Terug naar documenten"
+
 #: src/brain/source-artifact.tsx
 msgid "Back to file"
 msgstr "Terug naar bestand"
@@ -4006,7 +4010,7 @@ msgstr "Terug naar verwijzing {number}-{mark}"
 msgid "Back to skills"
 msgstr "Terug naar skills"
 
-#: src/brain/source-artifact.tsx
+#: src/brain/sources-page.tsx
 msgid "Back to sources"
 msgstr "Terug naar bronnen"
 
@@ -4993,6 +4997,7 @@ msgstr "Duidelijkheid en toon"
 
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Clear"
 msgstr "Wissen"
 
@@ -6804,12 +6809,19 @@ msgstr "Documentlezer"
 msgid "Dock beside the page"
 msgstr "Naast de pagina zetten"
 
+#: src/documents/documents-page.tsx
+msgctxt "a new document to write"
+msgid "Document"
+msgstr "Document"
+
 #: src/brain/sources-page.tsx
 msgid "Document created"
 msgstr "Document gemaakt"
 
 #: src/agents/agent-documents.tsx
 #: src/brain/brain.ts
+#: src/documents/documents-page.tsx
+#: src/frame/app-sidebar.tsx
 msgid "Documents"
 msgstr "Documenten"
 
@@ -10016,10 +10028,6 @@ msgstr "Importeren"
 msgid "Import .docx / .md…"
 msgstr ".docx / .md importeren…"
 
-#: src/brain/sources-page.tsx
-msgid "Import file…"
-msgstr "Bestand importeren…"
-
 #: src/brain/upload-files-dialog.tsx
 msgid "Import files"
 msgstr "Bestanden importeren"
@@ -12069,6 +12077,7 @@ msgid "More sources say other things: open it to see them all."
 msgstr "Meer bronnen zeggen iets anders: open het om ze allemaal te zien."
 
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "Er is meer gevonden dan er past: dit is het beste ervan."
 
@@ -12362,6 +12371,11 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nieuw"
 
+#: src/documents/documents-page.tsx
+msgctxt "make a new document"
+msgid "New"
+msgstr "Nieuw"
+
 #: src/chat/thread.tsx
 msgctxt "the line in a chat over the answers the person hasn't read"
 msgid "New"
@@ -12387,7 +12401,8 @@ msgstr "Nieuw doel van de directie"
 msgid "New chat"
 msgstr "Nieuwe chat"
 
-#: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
+msgctxt "make a new document"
 msgid "New document"
 msgstr "Nieuw document"
 
@@ -12424,7 +12439,8 @@ msgstr "Nieuwe optie"
 msgid "New skill"
 msgstr "Nieuwe skill"
 
-#: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
+msgctxt "make a new spreadsheet"
 msgid "New spreadsheet"
 msgstr "Nieuwe spreadsheet"
 
@@ -12677,9 +12693,17 @@ msgstr "Geen datum"
 msgid "No description."
 msgstr "Geen beschrijving."
 
+#: src/documents/documents-page.tsx
+msgid "No document you may read matched."
+msgstr "Geen document dat je mag lezen past hierbij."
+
 #: src/onboarding/documents-step.tsx
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "Nog geen documenten, geen probleem. Je kunt ze later altijd nog toevoegen."
+
+#: src/documents/documents-page.tsx
+msgid "No documents yet. Start one with New, or import files in Brain › Sources."
+msgstr "Nog geen documenten. Begin er een met Nieuw, of importeer bestanden in Brein › Bronnen."
 
 #: src/brain/interview-links.tsx
 msgid "No email address"
@@ -13531,6 +13555,10 @@ msgstr "Niets gewijzigd."
 msgid "Nothing found"
 msgstr "Niets gevonden"
 
+#: src/documents/documents-page.tsx
+msgid "Nothing has been shared with you yet."
+msgstr "Er is nog niets met je gedeeld."
+
 #: src/workflows/traces.tsx
 msgid "Nothing has happened yet."
 msgstr "Er is nog niets gebeurd."
@@ -14315,6 +14343,10 @@ msgstr "Openen in een nieuw tabblad"
 #: src/frame/artifact-viewer/share-popover.tsx
 msgid "Open in chat"
 msgstr "Openen in chat"
+
+#: src/brain/sources-page.tsx
+msgid "Open in Documents"
+msgstr "Openen in Documenten"
 
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
@@ -15842,6 +15874,11 @@ msgstr "Uit het Brein opgehaald"
 msgid "Receipt"
 msgstr "Ontvangstbewijs"
 
+#: src/documents/documents-page.tsx
+msgctxt "the documents changed last"
+msgid "Recent"
+msgstr "Recent"
+
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Recent runs"
@@ -16468,6 +16505,7 @@ msgid "Result: not measured yet"
 msgstr "Resultaat: nog niet gemeten"
 
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Results"
 msgstr "Resultaten"
 
@@ -17123,6 +17161,7 @@ msgstr "Zichtbaar voor"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Search"
 msgstr "Zoeken"
 
@@ -17146,6 +17185,10 @@ msgstr "{name} doorzoeken"
 #: src/connections/permissions/action-list.tsx
 msgid "Search actions"
 msgstr "Acties zoeken"
+
+#: src/documents/documents-page.tsx
+msgid "Search all documents"
+msgstr "Zoek in alle documenten"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx
@@ -17174,6 +17217,10 @@ msgstr "Chats doorzoeken"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Connectoren doorzoeken"
+
+#: src/documents/documents-page.tsx
+msgid "Search documents"
+msgstr "Documenten zoeken"
 
 #: src/chat/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
@@ -17736,6 +17783,10 @@ msgstr "Gedeeld met een team waar je niet meer in zit."
 msgid "Shared with everyone."
 msgstr "Gedeeld met iedereen."
 
+#: src/documents/documents-page.tsx
+msgid "Shared with me"
+msgstr "Gedeeld met mij"
+
 #: src/brain/memories-page.tsx
 msgid "Shared with team {team}."
 msgstr "Gedeeld met team {team}."
@@ -17867,6 +17918,7 @@ msgstr "Minder tonen"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/documents/documents-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
@@ -18558,6 +18610,11 @@ msgstr "Ziet leads die stil zijn gevallen en schrijft een opvolgbericht voor."
 
 #: src/brain/source-artifact.tsx
 msgctxt "a file's kind"
+msgid "Spreadsheet"
+msgstr "Spreadsheet"
+
+#: src/documents/documents-page.tsx
+msgctxt "a new spreadsheet to fill"
 msgid "Spreadsheet"
 msgstr "Spreadsheet"
 
@@ -22473,6 +22530,7 @@ msgstr "Tot een uitlezing lukt, komt er via de directory niemand bij, verhuist n
 
 #: src/brain/source-artifact.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Untitled document"
 msgstr "Naamloos document"
 
@@ -24553,6 +24611,11 @@ msgstr "Jij"
 
 #: src/brain/memories-page.tsx
 msgctxt "the person themselves, as the Brain names them"
+msgid "You"
+msgstr "Jij"
+
+#: src/documents/documents-page.tsx
+msgctxt "who made a document: the person reading"
 msgid "You"
 msgstr "Jij"
 

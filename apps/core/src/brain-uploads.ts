@@ -10,6 +10,7 @@ import {
 } from "@grasp-os/shared/brain-sources";
 import type {
   BrainSharedUploadPage,
+  BrainSharedWithMePage,
   BrainUpload,
   BrainUploadDeletion,
   BrainUploadFile,
@@ -1333,13 +1334,25 @@ export const sharedUploadsFor = async (
 };
 
 /**
+ * The uploader's name while they are an active member, else null, as a
+ * column of a statement that joins `users` on the uploader.
+ */
+const activeNameOf = (env: Pick<Env, "SIGN_IN">) =>
+  sql<
+    string | null
+  >`CASE WHEN ${activeMember(env, brainUploads.uploadedBy)} THEN ${users.name} END`;
+
+/**
  * Who may read each of the uploads `uploadIds` that is shared with a team
- * or everyone, with the team's name (null for a team since deleted): for
- * the Sources page's scope of a source the person was already listed, so
- * it says nothing of an upload they may not read. One read, however many.
+ * or everyone, with the team's name (null for a team since deleted), and
+ * who uploaded it: their ID, and their name while they are an active
+ * member (null once they aren't: someone removed or erased is never
+ * named). For the Sources and Documents pages, of a source the person
+ * was already listed, so it says nothing of an upload they may not read.
+ * One read, however many.
  */
 export const sharedReadersOf = async (
-  env: Pick<Env, "DB">,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   uploadIds: readonly string[]
 ): Promise<
   Map<
@@ -1348,6 +1361,8 @@ export const sharedReadersOf = async (
       readers: "team" | "everyone";
       teamId: string | null;
       teamName: string | null;
+      uploadedBy: string;
+      uploaderName: string | null;
     }
   >
 > => {
@@ -1360,9 +1375,12 @@ export const sharedReadersOf = async (
       readers: brainUploads.readers,
       teamId: brainUploads.teamId,
       teamName: teams.name,
+      uploadedBy: brainUploads.uploadedBy,
+      uploaderName: activeNameOf(env),
     })
     .from(brainUploads)
     .leftJoin(teams, eq(teams.id, brainUploads.teamId))
+    .leftJoin(users, eq(users.id, brainUploads.uploadedBy))
     .where(
       and(
         inList(brainUploads.id, uploadIds),
@@ -1370,10 +1388,96 @@ export const sharedReadersOf = async (
       )
     );
   return new Map(
-    rows.flatMap(({ id, readers, teamId, teamName }) =>
-      readers === "me" ? [] : [[id, { readers, teamId, teamName }] as const]
+    rows.flatMap(({ id, readers, ...rest }) =>
+      readers === "me" ? [] : [[id, { readers, ...rest }] as const]
     )
   );
+};
+
+/** How many uploads one page of what others shared holds. */
+const sharedWithMePageSize = 50;
+
+/**
+ * A page of the uploads others shared with `person`, newest first, after
+ * `afterInput` (where the page before ended): only those shared with
+ * everyone or with a team they are in now (`readableBySql`, as
+ * `mayRead`), in use, and in the Brain already (its first version
+ * landed), each by its file's name, who made it, who may read it and
+ * when it was shared. Read on `brain_uploads_shared_idx`, so a page reads
+ * the shared rows down to its own and never anyone's own uploads. Not
+ * audited, as no read of what a person may read is (brain-sources-rpc.ts).
+ */
+export const sharedWithMeFor = async (
+  env: Env,
+  person: Identity,
+  afterInput: unknown
+): Promise<BrainSharedWithMePage> => {
+  const after =
+    afterInput === undefined || afterInput === null
+      ? undefined
+      : brainUploadErrors.parse(
+          "brain.upload_not_found",
+          sharedAfterSchema,
+          afterInput
+        );
+  const db = drizzle(env.DB);
+  const rows = await db
+    .select({
+      id: brainUploads.id,
+      name: brainUploads.name,
+      readers: brainUploads.readers,
+      teamId: brainUploads.teamId,
+      teamName: teams.name,
+      uploaderName: activeNameOf(env),
+      createdAt: brainUploads.createdAt,
+    })
+    .from(brainUploads)
+    .leftJoin(users, eq(users.id, brainUploads.uploadedBy))
+    .leftJoin(teams, eq(teams.id, brainUploads.teamId))
+    .where(
+      and(
+        // Written out, not bound, so it is the condition of
+        // `brain_uploads_shared_idx`; the page after `after` one row value.
+        sql`${brainUploads.readers} <> 'me'`,
+        after === undefined
+          ? undefined
+          : sql`(${brainUploads.createdAt}, ${brainUploads.id}) < (${new Date(after.uploadedAt).getTime()}, ${after.id})`,
+        sql`${brainUploads.uploadedBy} <> ${person.userId}`,
+        isNull(brainUploads.removedAt),
+        sql`${brainUploads.version} > 0`,
+        readableBySql(db, person.userId)
+      )
+    )
+    .orderBy(desc(brainUploads.createdAt), desc(brainUploads.id))
+    .limit(sharedWithMePageSize + 1);
+  const page = rows.slice(0, sharedWithMePageSize);
+  const last = page.at(-1);
+  return {
+    uploads: page.flatMap(
+      ({ id, name, readers, teamId, teamName, uploaderName, createdAt }) =>
+        // A shared upload in use always has its name, and a team's its
+        // team (`brain_uploads_team_named`): the check keeps the types
+        // honest, never a row.
+        readers === "me" || name === null
+          ? []
+          : [
+              {
+                source: uploadSource(id),
+                name,
+                madeBy: uploaderName,
+                scope:
+                  readers === "team" && teamId !== null
+                    ? { kind: "team" as const, teamId, teamName }
+                    : { kind: "company" as const },
+                uploadedAt: createdAt.toISOString(),
+              },
+            ]
+    ),
+    next:
+      rows.length > sharedWithMePageSize && last !== undefined
+        ? { uploadedAt: last.createdAt.toISOString(), id: last.id }
+        : null,
+  };
 };
 
 /** Who uploaded an upload, as `uploadersOf` names them. */

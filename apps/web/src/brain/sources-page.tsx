@@ -94,12 +94,9 @@ import {
 } from "@grasp-os/ui/components/toggle-group";
 import {
   CableIcon,
-  FilePenIcon,
   Icon,
   LinkIcon,
-  PlusIcon,
   SearchIcon,
-  SheetIcon,
   TrashIcon,
   UploadIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -117,7 +114,7 @@ import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 
@@ -137,7 +134,7 @@ import { useCore } from "../use-core.ts";
 import { given } from "./brain.ts";
 import { LearnedSection } from "./learned-section.tsx";
 import { OwnExportSection } from "./own-export.tsx";
-import { NewSourceDocument, SourceArtifact } from "./source-artifact.tsx";
+import { SourceArtifact } from "./source-artifact.tsx";
 import type { SourceSaid } from "./source-artifact.tsx";
 import { SourceCard, SourceCardGrid } from "./source-card/source-card.tsx";
 import { sourceFormat } from "./source-card/source-mark.tsx";
@@ -189,7 +186,7 @@ interface Team {
 type CoreSources = Session["brainSources"];
 
 /** What a read from core came to. */
-type Read<T> =
+export type Read<T> =
   | { state: "loading" }
   | { state: "refused"; message: string; code?: string }
   | { state: "ready"; data: T };
@@ -199,7 +196,7 @@ type Read<T> =
  * from core is (`loadFromCore`): within its deadline, and out of reach or
  * not found said in the person's language, with the reference to quote.
  */
-const readFrom = async <T,>(
+export const readFrom = async <T,>(
   core: CoreConnection,
   read: (sources: CoreSources) => Promise<T>
 ): Promise<Read<T>> => {
@@ -301,7 +298,8 @@ const sameSource = (one: BrainSourceRef, other: BrainSourceRef): boolean =>
   one.producer === other.producer && one.id === other.id;
 
 /** A source's key, for React. */
-const keyOf = ({ producer, id }: BrainSourceRef): string => `${producer}:${id}`;
+export const keyOf = ({ producer, id }: BrainSourceRef): string =>
+  `${producer}:${id}`;
 
 /** The library's kind for what added a source to the new Brain. */
 const producerKind: Record<BrainSourceProducer, SourceKind> = {
@@ -1191,7 +1189,7 @@ const ReadFrom = ({
 };
 
 /** Who a source answers for, in a word or two. */
-const useScopeLabel = () => {
+export const useScopeLabel = () => {
   const { t } = useLingui();
   return (scope: BrainSourceScope): string => {
     switch (scope.kind) {
@@ -1301,6 +1299,38 @@ const writableAt = (
   newest: number | undefined
 ): boolean =>
   upload?.mayAddVersion === true && shown !== undefined && shown === newest;
+
+/**
+ * How a source the person may write (`writable`) is written: in place
+ * where the page is for `editing` (Documents), else through the bar's one
+ * action that opens it there (`onOpenElsewhere`). Nothing for one they
+ * may only read.
+ */
+const writingOf = ({
+  writable,
+  editing,
+  save,
+  saveFile,
+  onOpenElsewhere,
+  elsewhereLabel,
+}: {
+  writable: boolean;
+  editing: boolean;
+  save: (heading: string, body: string) => Promise<boolean>;
+  saveFile: (file: File) => Promise<boolean>;
+  onOpenElsewhere: (() => void) | undefined;
+  elsewhereLabel: string;
+}) => {
+  if (!writable) {
+    return {};
+  }
+  if (editing) {
+    return { save, saveFile };
+  }
+  return onOpenElsewhere === undefined
+    ? {}
+    : { elsewhere: { label: elsewhereLabel, onOpen: onOpenElsewhere } };
+};
 
 /**
  * Why the person can't save a source shown, in one line: one kept in sync
@@ -1573,9 +1603,11 @@ const useSourceAccess = (
 /**
  * One source, in the Artifact workspace: its first line, its versions the
  * person may read, the text of the one in hand, what the Brain learned
- * from it, and what they may do to an upload.
+ * from it, and what they may do to an upload. Written in place where it
+ * is `editing` (Documents); elsewhere (Brain › Sources) it opens to read,
+ * with `onOpenElsewhere` the way to write it for whoever may.
  */
-const SourcePanel = ({
+export const SourcePanel = ({
   source,
   version: asked,
   listed,
@@ -1586,10 +1618,19 @@ const SourcePanel = ({
   onDeleted,
   onClose,
   newMenu,
+  editing,
+  backLabel,
+  onOpenElsewhere,
 }: {
   source: BrainSourceRef;
   /** `+` in its bar: the new files the page offers. */
-  newMenu: readonly DropdownMenuMoreItem[];
+  newMenu?: readonly DropdownMenuMoreItem[];
+  /** Whether it is written in place here, for whoever may write it. */
+  editing: boolean;
+  /** Back's words: to the page it was opened from. */
+  backLabel: string;
+  /** Opens it where it is written, for one opened to read that the person may write. */
+  onOpenElsewhere?: () => void;
   /** The version to show: the newest they may read when left out. */
   version: number | undefined;
   /** A version was picked in its list. */
@@ -1797,7 +1838,15 @@ const SourcePanel = ({
       originalFile={read?.originalFile}
       producer={producerLabel(source.producer)}
       said={shown === undefined ? { state: "loading" } : saidOf(text)}
-      {...(writable ? { save, saveFile } : {})}
+      {...writingOf({
+        writable,
+        editing,
+        save,
+        saveFile,
+        onOpenElsewhere,
+        elsewhereLabel: t`Open in Documents`,
+      })}
+      backLabel={backLabel}
       scope={scope}
       shown={shown}
       tab={{ id: `source:${keyOf(source)}`, kind: "source" }}
@@ -2645,14 +2694,16 @@ const scopedOn = (
   (shelf === "teams" && team === undefined) ||
   scope.kind === "synced";
 
-/** The page's head: New document, Import files, and for an admin the page's "…". */
+/**
+ * The page's head: Import files, and for an admin the page's "…". A new
+ * document is written in Documents, where files are made and changed.
+ */
 const SourcesActions = ({
   admin,
   listing,
   teams,
   importing,
   onImportingChange,
-  onNewDocument,
   onUploaded,
   onErased,
 }: {
@@ -2661,27 +2712,19 @@ const SourcesActions = ({
   teams: Team[];
   importing: Importing;
   onImportingChange: (importing: Importing) => void;
-  onNewDocument: () => void;
   onUploaded: (source: BrainSourceRef, done: boolean) => void;
   onErased: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <>
-      <Button onClick={onNewDocument} variant="outline">
-        <Icon icon={PlusIcon} />
-        {t`New document`}
-      </Button>
-      <UploadDialog
-        importing={importing}
-        onImportingChange={onImportingChange}
-        onUploaded={onUploaded}
-        teams={teams}
-      />
-      {admin ? <SourcesMore listing={listing} onErased={onErased} /> : null}
-    </>
-  );
-};
+}) => (
+  <>
+    <UploadDialog
+      importing={importing}
+      onImportingChange={onImportingChange}
+      onUploaded={onUploaded}
+      teams={teams}
+    />
+    {admin ? <SourcesMore listing={listing} onErased={onErased} /> : null}
+  </>
+);
 
 /** Whether a drag carries files from outside the page. */
 const carriesFiles = (event: DragEvent): boolean =>
@@ -2760,7 +2803,7 @@ const useAddNewFile = (onCreated: (source: BrainSourceRef) => void) => {
  * chosen; a spreadsheet, an empty Excel workbook only the person reads
  * until they share it, opened to be written in place.
  */
-const useCreateNew = (onCreated: (source: BrainSourceRef) => void) => {
+export const useCreateNew = (onCreated: (source: BrainSourceRef) => void) => {
   const { t } = useLingui();
   const add = useAddNewFile(onCreated);
   return {
@@ -2821,7 +2864,8 @@ export const SourcesPage = ({
   onView: (view: SourcesView) => void;
 }) => {
   const { t } = useLingui();
-  const { shelf, team, open: opened, compose } = view;
+  const navigate = useNavigate();
+  const { shelf, team, open: opened } = view;
   // What the address shows now, for an action that finishes later: the
   // person may have opened another source or shelf meanwhile, which stays.
   const shownNow = useRef(view);
@@ -2881,31 +2925,6 @@ export const SourcesPage = ({
   const close = () => {
     onView(shelfNow());
   };
-  const startDocument = () => {
-    onView({ ...shelfNow(), compose: true });
-  };
-  const create = useCreateNew((source) => {
-    relist();
-    open(source);
-  });
-  // `+` in an open file's bar: a new document or spreadsheet, or files imported.
-  const newMenu: DropdownMenuMoreItem[] = [
-    { label: t`New document`, icon: FilePenIcon, onSelect: startDocument },
-    {
-      label: t`New spreadsheet`,
-      icon: SheetIcon,
-      onSelect: () => {
-        void create.spreadsheet();
-      },
-    },
-    {
-      label: t`Import file…`,
-      icon: UploadIcon,
-      onSelect: () => {
-        setImporting({ open: true, files: [] });
-      },
-    },
-  ];
   /** Whether `source` is the one open now. */
   const openNow = (source: BrainSourceRef): boolean => {
     const now = shownNow.current.open;
@@ -2965,8 +2984,8 @@ export const SourcesPage = ({
     .filter(({ at }) => next === null || at >= next.addedAt)
     .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at));
   const empty = current.state === "ready" && rows.length === 0 && next === null;
-  // A source or a new document takes the whole page.
-  const away = opened !== undefined || compose === true;
+  // A source open takes the whole page.
+  const away = opened !== undefined;
   const listShown = current.state !== "loading" && !empty;
 
   const shelfBody = (
@@ -2999,23 +3018,24 @@ export const SourcesPage = ({
 
   return (
     <>
-      {/* A source open takes the whole page, in the Artifact workspace;
-          Back and its × close it onto the shelf as it was left, its
-          search and place kept. */}
-      {compose === true ? (
-        <NewSourceDocument
-          create={create.document}
-          newMenu={newMenu}
-          onClose={close}
-          teams={teams}
-        />
-      ) : null}
+      {/* A source open takes the whole page, in the Artifact workspace, to
+          read: Sources is where everything is seen and read, and files are
+          made and written in Documents, so one the person may write opens
+          there from its bar. Back and its × close it onto the shelf as it
+          was left, its search and place kept. */}
       {opened === undefined ? null : (
         <SourcePanel
+          backLabel={t`Back to sources`}
           connectedNames={connectedNames}
+          editing={false}
           key={`${keyOf(opened.source)}#${opening}`}
           listed={kept.find((each) => sameSource(each.source, opened.source))}
-          newMenu={newMenu}
+          onOpenElsewhere={() => {
+            void navigate({
+              to: "/documents",
+              search: { id: opened.source.id },
+            });
+          }}
           onChanged={changed}
           onChoose={(version) => {
             open(opened.source, version);
@@ -3044,7 +3064,6 @@ export const SourcesPage = ({
                 listing={listing}
                 onImportingChange={setImporting}
                 onErased={relist}
-                onNewDocument={startDocument}
                 onUploaded={(source, done) => {
                   relist();
                   if (done) {

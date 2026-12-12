@@ -11,6 +11,7 @@ import {
   BellIcon,
   BrainIcon,
   CableIcon,
+  FileDocIcon,
   HouseIcon,
   Icon,
   LayoutDashboardIcon,
@@ -93,7 +94,14 @@ const useGroups = ({
   const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
-    to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors",
+    to:
+      | "/"
+      | "/brain"
+      | "/documents"
+      | "/apps"
+      | "/workflows"
+      | "/agents"
+      | "/connectors",
     fuzzy = true
   ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
@@ -112,6 +120,13 @@ const useGroups = ({
         icon: BrainIcon,
         render: <Link to="/brain" />,
         current: at("/brain"),
+      },
+      {
+        id: "documents",
+        label: t`Documents`,
+        icon: FileDocIcon,
+        render: <Link to="/documents" />,
+        current: at("/documents"),
       },
       {
         id: "apps",
