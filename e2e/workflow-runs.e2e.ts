@@ -164,8 +164,8 @@ const publish = async (
   await expect(live.getByRole("button", { name: "Undo" })).toHaveCount(0);
 };
 
-/** A workflow's version as History names it, `vN`. */
-const versionLabel = /^v\d+/u;
+/** A workflow's version as History names it, `YY.MM.N`. */
+const versionLabel = /^\d+\.\d+\.\d+/u;
 
 test("a builder sees every declared branch of the checked definition, a test run marks only the tasks it reached, and they pause it and roll it back", async ({
   pageOf,
