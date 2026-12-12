@@ -1,7 +1,6 @@
 // oxlint-disable max-classes-per-file -- a load, and the two ways it fails a call: busy, and unread
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline } from "@grasp-os/shared/deadline";
-import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { log } from "@grasp-os/shared/log";
 import { packageFileOf } from "@grasp-os/shared/packages";
@@ -19,6 +18,7 @@ import {
   packageFileKey,
 } from "./packages/files.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
+import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 
 // The files of an App's approved packages its server code loads: never
 // part of its modules, which import each by its name (`<address>.js`,
@@ -146,12 +146,11 @@ const textOf = async (
   if (slot.over()) {
     throw new PackageTextsBusyError();
   }
-  const found = await read(file.sha256, file.bytes);
-  if (
-    found === undefined ||
-    found.byteLength !== file.bytes ||
-    (await sha256HexOfBytes(found)) !== file.sha256
-  ) {
+  const found = await verifiedArtifactBytes(
+    await read(file.sha256, file.bytes),
+    file
+  );
+  if (found === undefined) {
     log.error("release.artifact_corrupt", {
       path: file.name,
       sha256: file.sha256,

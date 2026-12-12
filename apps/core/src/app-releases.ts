@@ -120,6 +120,7 @@ import {
   releaseSealQuietly,
   sealReferencedSql,
   storeArtifacts,
+  verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
 import { packageFilesReader } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
@@ -481,12 +482,11 @@ const artifactBytes = async (
   read: ArtifactReader,
   entry: ReleaseArtifact
 ): Promise<ArrayBuffer | Uint8Array> => {
-  const bytes = await read(entry.sha256, entry.bytes);
-  if (
-    bytes === undefined ||
-    bytes.byteLength !== entry.bytes ||
-    (await sha256HexOfBytes(bytes)) !== entry.sha256
-  ) {
+  const bytes = await verifiedArtifactBytes(
+    await read(entry.sha256, entry.bytes),
+    entry
+  );
+  if (bytes === undefined) {
     throw corruptArtifact(entry);
   }
   return bytes;

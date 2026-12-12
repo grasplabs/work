@@ -1,3 +1,4 @@
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -57,6 +58,23 @@ export const unnamedSealMs = 24 * 60 * 60_000;
 /** Where `sha256`'s bytes of generation `generation` are kept. */
 export const artifactKey = (sha256: string, generation: string): string =>
   `artifacts/${sha256}/${generation}`;
+
+/**
+ * `bytes`, read for an artifact `entry` names (a seal's, or a package
+ * file's), if they are its: of its size and SHA-256. Undefined for bytes
+ * missing or changed, which each reader refuses with its own error.
+ */
+export const verifiedArtifactBytes = async <
+  Bytes extends ArrayBuffer | Uint8Array,
+>(
+  bytes: Bytes | undefined,
+  entry: { readonly sha256: string; readonly bytes: number }
+): Promise<Bytes | undefined> =>
+  bytes !== undefined &&
+  bytes.byteLength === entry.bytes &&
+  (await sha256HexOfBytes(bytes)) === entry.sha256
+    ? bytes
+    : undefined;
 
 /** A new seal's ID, which its references are under. */
 export const newSeal = (): string => crypto.randomUUID();

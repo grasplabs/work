@@ -24,7 +24,6 @@ import { sealedTableSchema } from "@grasp-os/workflow-schema/sealed";
 import type { SealedTable, SealedTask } from "@grasp-os/workflow-schema/sealed";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { z } from "zod";
 
 import { workflowResourceVersions } from "./db/core/schema.ts";
 import { buildGeneratedWorkflow, withinBuildWait } from "./pages.ts";
@@ -33,8 +32,10 @@ import {
   generationsOf,
   releaseSeal,
   storeArtifacts,
+  verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
 import { readsAtOnce } from "./server-packages.ts";
+import type { WorkflowVersionRead } from "./versions.ts";
 import { buildOf, requireSeal } from "./workflow-manifests.ts";
 import type { SealedBuild } from "./workflow-manifests.ts";
 
@@ -224,15 +225,11 @@ export const compileWorkflow = async (
     [
       tasksArtifact,
       // The table as the plain JSON it is, read back by `sealedTableSchema`.
-      canonicalJson(
-        z.json().parse(
-          structuredClone({
-            tasks: generated.tasks,
-            workflow: generated.workflow,
-            params: generated.params,
-          })
-        )
-      ),
+      canonicalJson({
+        tasks: generated.tasks,
+        workflow: generated.workflow,
+        params: generated.params,
+      }),
     ],
   ]);
   for (const [name, code] of Object.entries(built.modules)) {
@@ -321,17 +318,13 @@ const artifactText = async (
     return undefined;
   }
   const object = await env.FILES.get(artifactKey(entry.sha256, generation));
-  const bytes = object === null ? undefined : await object.arrayBuffer();
-  if (
-    bytes === undefined ||
-    bytes.byteLength !== entry.bytes ||
-    (await sha256HexOfBytes(bytes)) !== entry.sha256
-  ) {
-    return undefined;
-  }
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-    bytes
+  const bytes = await verifiedArtifactBytes(
+    object === null ? undefined : await object.arrayBuffer(),
+    entry
   );
+  return bytes === undefined
+    ? undefined
+    : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 };
 
 /**
@@ -411,6 +404,42 @@ export const reviewedTasksOf = async (
   }
   reviewedTasks.set(manifestHash, frozen);
   return frozen;
+};
+
+/**
+ * The generated TypeScript of `read`'s build, a version read (versions.ts
+ * `readWorkflowVersion`, which checked its manifest against its hash): read
+ * from its one artifact, checked against its entry and the build's
+ * identity against the manifest's artifacts (`workflow.version_corrupt`
+ * otherwise), never by loading the whole build. For its source and export.
+ */
+export const generatedSourceOf = async (
+  env: Env,
+  read: WorkflowVersionRead
+): Promise<string> => {
+  const { row, build } = read;
+  const kept = verified.get(row.manifestHash)?.source;
+  if (kept !== undefined) {
+    return kept;
+  }
+  if ((await identityOf(build)) !== build.hash) {
+    throw corrupt(row.workflowResourceId, row.version, "identity");
+  }
+  const entry = build.artifacts.find(
+    ({ path }) => path === generatedWorkflowEntry
+  );
+  const text =
+    entry === undefined
+      ? undefined
+      : await artifactText(
+          env,
+          await generationsOf(env, [entry.sha256]),
+          entry
+        );
+  if (text === undefined) {
+    throw corrupt(row.workflowResourceId, row.version, generatedWorkflowEntry);
+  }
+  return text;
 };
 
 /**
