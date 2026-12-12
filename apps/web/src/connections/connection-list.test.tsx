@@ -18,9 +18,12 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useConnectionAudiences } from "./connection-audience.tsx";
+import {
+  followErasingMs,
+  useConnectionAudiences,
+} from "./connection-audience.tsx";
 import {
   AccountActions,
   choosesAudience,
@@ -337,6 +340,8 @@ interface Held {
   erasing: boolean;
   /** Core refuses to list the audiences, as when it is out of reach. */
   refusingReads?: boolean;
+  /** Core answers a list of the audiences only once this settles. */
+  answerOnce?: Promise<boolean>;
 }
 
 /** How often the page read the audiences and the teams of core. */
@@ -378,6 +383,7 @@ const asAdmin = async (
       // As core lists them: one with an audience or being erased.
       audiences: async () => {
         reads.audiences += 1;
+        await held.answerOnce;
         if (held.refusingReads === true) {
           await Promise.resolve();
           throw new Error(refusal);
@@ -557,8 +563,41 @@ const returnToWindow = async (): Promise<void> => {
 const dialogText = (): string =>
   document.querySelector('[role="alertdialog"]')?.textContent ?? "";
 
+/** The card as shown now: its audience, whether it can be changed, and whether it says it is being erased. */
+const card = () => {
+  const select = audienceSelect();
+  return {
+    shown: select?.value,
+    disabled: select?.disabled,
+    says: document.body.textContent.includes(
+      "What the Brain kept from Notes is being erased. You can choose who may use it again once that is done."
+    ),
+  };
+};
+
+/** Lets the page's (fake) clock run `ms`, and what it read meanwhile settle. */
+const later = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+/** The tab hidden, or shown again, as the browser says it. */
+const visibility = async (state: "hidden" | "visible"): Promise<void> => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: state,
+  });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+};
+
 describe("a shared connection's audience, for an admin", () => {
   afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, "visibilityState");
     act(() => {
       root?.unmount();
     });
@@ -646,48 +685,120 @@ describe("a shared connection's audience, for an admin", () => {
     });
   });
 
-  it("shows nobody, refuses a choice and says so while an erasure is under way, and asks before opening it once it has ended", async () => {
+  it("shows nobody, refuses a choice and says so while an erasure is under way, follows it until it ends, and asks before opening it then", async () => {
     const held: Held = { audience: { kind: "everyone" }, erasing: false };
+    const reads: Reads = { audiences: 0, teams: 0 };
     const kept = connection({
       scope: "shared",
       ownerUserId: null,
       keepsReads: true,
     });
-    await asAdmin(kept, undefined, held);
+    const asked = await asAdmin(kept, undefined, held, { reads });
     await press("Erase what the Brain kept");
+    // The page's clock from here: the erase's read, and those after it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await press("Erase for good");
     // Read again from core.
     await act(async () => {
       await Promise.resolve();
     });
-    const select = audienceSelect();
-    const whileErasing = {
-      shown: select?.value,
-      disabled: select?.disabled,
-      says: document.body.textContent.includes(
-        "What the Brain kept from Notes is being erased. You can choose who may use it again once that is done."
-      ),
+    const whileErasing = card();
+    // Still under way: read again, and still said.
+    const readsBefore = reads.audiences;
+    await later(followErasingMs);
+    const stillErasing = {
+      ...card(),
+      readAgain: reads.audiences - readsBefore,
     };
-    // The clock ends the erasure; the admin comes back to the card.
+    // Core ends the erasure; the card learns it without a reload or focus.
     held.erasing = false;
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    const asked = await asAdmin(kept, undefined, held);
+    await later(followErasingMs);
+    const ended = card();
+    // Nothing under way: nothing read on the clock any more.
+    const readsEnded = reads.audiences;
+    await later(followErasingMs * 3);
+    const readAfterEnd = reads.audiences - readsEnded;
+    vi.useRealTimers();
     await choose("Team Sales");
 
     expect({
       whileErasing,
+      stillErasing,
+      ended,
+      readAfterEnd,
       asking: dialogText().includes(
         "Everyone in Sales will be able to use Notes in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
       ),
       asked,
     }).toStrictEqual({
       whileErasing: { shown: "nobody", disabled: true, says: true },
+      stillErasing: {
+        shown: "nobody",
+        disabled: true,
+        says: true,
+        readAgain: 1,
+      },
+      ended: { shown: "nobody", disabled: false, says: false },
+      readAfterEnd: 0,
       asking: true,
-      // Not chosen until confirmed.
-      asked: [],
+      // Erased; the team not chosen until confirmed.
+      asked: [["eraseBrainReads", "c1"]],
+    });
+  });
+
+  it("follows an erasure only while the tab is shown, stops after a refused read and says so, and reads again when the window comes back", async () => {
+    const held: Held = { audience: { kind: "nobody" }, erasing: true };
+    const reads: Reads = { audiences: 0, teams: 0 };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await asAdmin(
+      connection({ scope: "shared", ownerUserId: null, keepsReads: true }),
+      undefined,
+      held,
+      { reads }
+    );
+    // Hidden: nothing read on the clock, however long.
+    await visibility("hidden");
+    const hiddenFrom = reads.audiences;
+    await later(followErasingMs * 5);
+    const readWhileHidden = reads.audiences - hiddenFrom;
+    // Shown again: followed again.
+    await visibility("visible");
+    const shownFrom = reads.audiences;
+    await later(followErasingMs);
+    const readOnceShown = reads.audiences - shownFrom;
+    // Core refuses the next read: said, and not asked again on the clock.
+    held.refusingReads = true;
+    await later(followErasingMs);
+    const refusedFrom = reads.audiences;
+    await later(followErasingMs * 5);
+    const readAfterRefusal = reads.audiences - refusedFrom;
+    const refused = {
+      ...card(),
+      saysWhy: document.body.textContent.includes(refusal),
+    };
+    // The window comes back once core answers again: read, and followed on.
+    held.refusingReads = false;
+    await returnToWindow();
+    const backFrom = reads.audiences;
+    await later(followErasingMs);
+
+    expect({
+      readWhileHidden,
+      readOnceShown,
+      readAfterRefusal,
+      refused,
+      followedAgain: reads.audiences - backFrom,
+      back: {
+        ...card(),
+        saysWhy: document.body.textContent.includes(refusal),
+      },
+    }).toStrictEqual({
+      readWhileHidden: 0,
+      readOnceShown: 1,
+      readAfterRefusal: 0,
+      refused: { shown: "nobody", disabled: true, says: true, saysWhy: true },
+      followedAgain: 1,
+      back: { shown: "nobody", disabled: true, says: true, saysWhy: false },
     });
   });
 
@@ -826,6 +937,58 @@ describe("a shared connection's audience, for an admin", () => {
       ],
       held: { kind: "team", teamId: "t1" },
       says: true,
+    });
+  });
+
+  it("reads one at a time: a return or a change while a read is on its way starts the next only once it is in, and only one, and none once the page is gone", async () => {
+    const held: Held = { audience: { kind: "everyone" }, erasing: false };
+    const reads: Reads = { audiences: 0, teams: 0 };
+    await asAdmin(shared, undefined, held, { reads });
+    const before = reads.audiences;
+    let answer = Promise.withResolvers<boolean>();
+    held.answerOnce = answer.promise;
+    await returnToWindow();
+    // While the first is on its way: two returns and a change.
+    await returnToWindow();
+    await choose("Nobody");
+    await returnToWindow();
+    const whileOnItsWay = reads.audiences - before;
+    held.audience = { kind: "team", teamId: "t1" };
+    held.answerOnce = undefined;
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const afterIn = reads.audiences - before;
+    const shown = audienceSelect()?.value;
+    // Gone while one is on its way and another asked for: neither lands.
+    answer = Promise.withResolvers<boolean>();
+    held.answerOnce = answer.promise;
+    await returnToWindow();
+    await returnToWindow();
+    const gone = reads.audiences;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+
+    expect({
+      whileOnItsWay,
+      afterIn,
+      shown,
+      readAfterGone: reads.audiences - gone,
+    }).toStrictEqual({
+      whileOnItsWay: 1,
+      afterIn: 2,
+      shown: "t1",
+      readAfterGone: 0,
     });
   });
 

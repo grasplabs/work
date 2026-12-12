@@ -170,7 +170,9 @@ const BlockNotes = ({ empty }: { empty: boolean }) => {
   return (
     <>
       <RowAlert>
-        {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}
+        {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}{" "}
+        {/* A block clears every connection's choice of the tool (connect's tool-choices.ts `blockTool`): unblocking brings none back. */}
+        {t`Blocking a tool also clears what each connection allowed it to do, so once you unblock it, it stays off until people choose it again.`}
       </RowAlert>
       {empty ? (
         <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>

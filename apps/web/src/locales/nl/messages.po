@@ -2562,6 +2562,14 @@ msgid "Added"
 msgstr "Toegevoegd"
 
 #: src/activity/audit-words.ts
+msgid "Added a connector"
+msgstr "Een connector toegevoegd"
+
+#: src/activity/audit-words.ts
+msgid "Added a connector of the company's own"
+msgstr "Een eigen connector van het bedrijf toegevoegd"
+
+#: src/activity/audit-words.ts
 msgid "Added a document to an agent"
 msgstr "Een document aan een agent toegevoegd"
 
@@ -2834,6 +2842,10 @@ msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Toestaan"
 
+#: src/activity/audit-words.ts
+msgid "Allowed more tools of a connected app"
+msgstr "Meer tools van een gekoppelde app toegestaan"
+
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
 msgstr "Toegestane tools"
@@ -2892,6 +2904,10 @@ msgstr "Bedragen, aantallen en scores"
 #: src/settings/time-zone-field.tsx
 msgid "Amsterdam"
 msgstr "Amsterdam"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here."
+msgstr "Een account dat een workflow kan starten, vraagt je opnieuw aan te melden. Meld je onder Connectoren opnieuw aan en kom dan hier terug."
 
 #: src/connections/connection-list.tsx
 msgid "An admin"
@@ -3375,6 +3391,10 @@ msgstr "Goedgekeurd"
 msgid "Approved a page's code"
 msgstr "De code van een pagina goedgekeurd"
 
+#: src/activity/audit-words.ts
+msgid "Approved a version of a connector, which is now in use"
+msgstr "Een versie van een connector goedgekeurd, die nu in gebruik is"
+
 #: src/workflows/files-and-apps.tsx
 msgid "Approved by {approver} on {at}"
 msgstr "Goedgekeurd door {approver} op {at}"
@@ -3741,6 +3761,10 @@ msgstr "Gevraagd <0>{asked}</0>"
 msgid "Asked for a permission"
 msgstr "Een toestemming gevraagd"
 
+#: src/activity/audit-words.ts
+msgid "Asked for an app to connect"
+msgstr "Gevraagd om een app om te koppelen"
+
 #: src/inbox/request-details.tsx
 msgid "asked for by the agent, in their chat"
 msgstr "gevraagd door de agent, in hun chat"
@@ -3797,6 +3821,10 @@ msgstr "Gevraagd te wissen wat het Brain van een gedeelde verbinding bewaarde"
 #: src/activity/audit-words.ts
 msgid "Asked to send, edit or delete a chat app message as the company's bot"
 msgstr "Gevraagd een chat-appbericht te versturen, bewerken of verwijderen als de bot van het bedrijf"
+
+#: src/activity/audit-words.ts
+msgid "Asked to use a connected tool, which waits for its person to confirm it"
+msgstr "Gevraagd een gekoppelde tool te gebruiken, wat wacht tot de persoon in kwestie het bevestigt"
 
 #: src/chat/thread.tsx
 msgid "Asked you about {list}"
@@ -4006,6 +4034,10 @@ msgstr "Tools blokkeren"
 msgid "Blocked"
 msgstr "Geblokkeerd"
 
+#: src/activity/audit-words.ts
+msgid "Blocked a connector's tool for the whole company"
+msgstr "Een tool van een connector voor het hele bedrijf geblokkeerd"
+
 #: src/connections/app/words.ts
 msgid "Blocked for your company"
 msgstr "Geblokkeerd voor je bedrijf"
@@ -4017,6 +4049,10 @@ msgstr "Blokkade"
 #: src/brain/brain.ts
 msgid "Blockers"
 msgstr "Blokkades"
+
+#: src/connections/connection-tools.tsx
+msgid "Blocking a tool also clears what each connection allowed it to do, so once you unblock it, it stays off until people choose it again."
+msgstr "Als je een tool blokkeert, wordt ook gewist wat elke verbinding die tool toestond. Deblokkeer je hem daarna, dan blijft hij uit tot mensen hem opnieuw kiezen."
 
 #: src/inbox/inbox-page.tsx
 #: src/inbox/item-detail.tsx
@@ -4425,6 +4461,14 @@ msgid "Changed a connection"
 msgstr "Een verbinding gewijzigd"
 
 #: src/activity/audit-words.ts
+msgid "Changed a connector"
+msgstr "Een connector gewijzigd"
+
+#: src/activity/audit-words.ts
+msgid "Changed a connector of the company's own"
+msgstr "Een eigen connector van het bedrijf gewijzigd"
+
+#: src/activity/audit-words.ts
 msgid "Changed a member"
 msgstr "Een lid gewijzigd"
 
@@ -4539,6 +4583,10 @@ msgstr "Gewijzigd of Grasp-medewerkers mogen inloggen"
 #: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
 msgstr "Gewijzigd welke connectoren worden aangeboden"
+
+#: src/activity/audit-words.ts
+msgid "Changed which tools a connected app allows"
+msgstr "Gewijzigd welke tools een gekoppelde app toestaat"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may use a shared connection"
@@ -4836,6 +4884,14 @@ msgstr "Kies …"
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp's AI and the organization's own key"
 msgstr "Gekozen tussen de AI van Grasp en de eigen sleutel van de organisatie"
+
+#: src/activity/audit-words.ts
+msgid "Chose what a connection's tools may do"
+msgstr "Gekozen wat de tools van een verbinding mogen doen"
+
+#: src/activity/audit-words.ts
+msgid "Chose which places of a shared connection the Brain copies"
+msgstr "Gekozen welke plekken van een gedeelde verbinding het Brain overneemt"
 
 #: src/onboarding/language-cards.tsx
 msgid "Chosen"
@@ -5697,6 +5753,10 @@ msgstr "Wissen mislukt"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Kon een upload niet uit het Brain wissen"
 
+#: src/activity/audit-words.ts
+msgid "Couldn't keep in the Brain what was read through a connection"
+msgstr "Kon niet in het Brain bewaren wat via een verbinding werd gelezen"
+
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "Meer laden lukte niet. Probeer het opnieuw"
@@ -6370,6 +6430,10 @@ msgstr "Heeft een gebeurtenis van een verbinding niet bewaard: de verbinding bew
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
 msgstr "Heeft een webhookgebeurtenis niet bewaard: de bron bewaart er al zoveel als mag"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep in the Brain what was read through a connection"
+msgstr "Niet in het Brain bewaard wat via een verbinding werd gelezen"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep something noted for the Brain, and recorded why"
@@ -7052,6 +7116,10 @@ msgid "Ended"
 msgstr "Beëindigd"
 
 #: src/activity/audit-words.ts
+msgid "Ended a held action nobody confirmed in time"
+msgstr "Een tegengehouden actie beëindigd die niemand op tijd heeft bevestigd"
+
+#: src/activity/audit-words.ts
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "Een tegengehouden wijziging in een app beëindigd die niemand binnen een dag bevestigde"
 
@@ -7135,6 +7203,10 @@ msgstr "Enter om te bewaren · Esc om het te laten"
 msgid "Enter your endpoint's address."
 msgstr "Vul het adres van je endpoint in."
 
+#: src/activity/audit-words.ts
+msgid "Entered the company's own sign-in client for a connector"
+msgstr "De eigen aanmeldclient van het bedrijf voor een connector ingevoerd"
+
 #: src/settings/audit-chain.tsx
 msgid "Entries through {purged} were removed when their retention ended; they still link up."
 msgstr "Items tot en met {purged} zijn verwijderd toen hun bewaartermijn afliep; de keten sluit nog aan."
@@ -7201,6 +7273,10 @@ msgstr "Een verwijderd lid gewist"
 #: src/activity/audit-words.ts
 msgid "Erased an upload from the Brain for good"
 msgstr "Heeft een upload voorgoed uit het Brain gewist"
+
+#: src/activity/audit-words.ts
+msgid "Erased the personal connections of a removed member"
+msgstr "De persoonlijke verbindingen van een verwijderd lid gewist"
 
 #: src/activity/audit-words.ts
 msgid "Erased what the Brain copied from a connection, as it was disconnected"
@@ -8173,6 +8249,10 @@ msgstr "Heeft een nieuw beveiligingsadvies voor goedgekeurde pakketten gevonden"
 msgid "Found in {source}"
 msgstr "Gevonden in {source}"
 
+#: src/activity/audit-words.ts
+msgid "Found that a connection's account changed its address, or can no longer be confirmed"
+msgstr "Vastgesteld dat het account van een verbinding een ander adres heeft, of niet meer kan worden bevestigd"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -8992,6 +9072,10 @@ msgstr "Een bestand aan een run gegeven"
 #: src/activity/audit-words.ts
 msgid "Handed an email attachment to a run"
 msgstr "Een e-mailbijlage aan een run gegeven"
+
+#: src/activity/audit-words.ts
+msgid "Handed something over to the Brain"
+msgstr "Iets aan het Brain overgedragen"
 
 #: src/brain/brain.ts
 msgid "Handover"
@@ -10301,6 +10385,10 @@ msgstr "Wordt 24 uur bewaard nadat de gebeurtenis binnenkwam. Het openen wordt v
 msgid "Kept in {team} by hand since {date}."
 msgstr "Sinds {date} met de hand in {team} gehouden."
 
+#: src/activity/audit-words.ts
+msgid "Kept in the Brain what was read through a connection"
+msgstr "In het Brain bewaard wat via een verbinding werd gelezen"
+
 #: src/settings/directory-placement.tsx
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Sinds {date} met de hand buiten {team} gehouden."
@@ -11173,6 +11261,10 @@ msgstr "Markeer selectie als verstuurd"
 msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
 
+#: src/activity/audit-words.ts
+msgid "Marked which tools of a connected app only read"
+msgstr "Aangegeven welke tools van een gekoppelde app alleen lezen"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -11514,6 +11606,10 @@ msgstr "Naar achteren"
 #: src/frame/panels/head.tsx
 msgid "Move the panel"
 msgstr "Paneel verplaatsen"
+
+#: src/activity/audit-words.ts
+msgid "Moved a connector to its server's new address"
+msgstr "Een connector naar het nieuwe adres van zijn server verplaatst"
 
 #: src/activity/audit-words.ts
 msgid "Moved old entries out of the audit trail"
@@ -12440,6 +12536,10 @@ msgstr "Geen live"
 #: src/apps/resource-bindings.tsx
 msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
 msgstr "Geen van de rechten van de app op een verbinding bedient {contract} met elke actie die hij declareert. Verleen er eerst een."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here."
+msgstr "Geen van je gekoppelde accounts kan een workflow starten. Koppel onder Connectoren een account van een app die dat wel kan en kom dan hier terug."
 
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
@@ -14327,6 +14427,14 @@ msgstr "Afspelen"
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG of WebP, tot {most}."
 
+#: src/activity/audit-words.ts
+msgid "Pointed Stephen at a company app or away from it, and chose for whom"
+msgstr "Stephen naar een app van het bedrijf verwezen of ervan weggehaald, en gekozen voor wie"
+
+#: src/activity/audit-words.ts
+msgid "Pointed Stephen at a shared mailbox or away from it, and chose for whom"
+msgstr "Stephen naar een gedeelde mailbox verwezen of ervan weggehaald, en gekozen voor wie"
+
 #: src/onboarding/documents-step.tsx
 msgid "Policies, procedures, work instructions."
 msgstr "Beleid, procedures, werkinstructies."
@@ -14487,6 +14595,10 @@ msgstr "Eigenschappen"
 msgctxt "a link Grasp proposed that nobody confirmed yet"
 msgid "Proposed"
 msgstr "Voorgesteld"
+
+#: src/activity/audit-words.ts
+msgid "Proposed a new version of a connector"
+msgstr "Een nieuwe versie van een connector voorgesteld"
 
 #: src/brain/skills-page.tsx
 msgid "Proposed for you"
@@ -14669,6 +14781,10 @@ msgstr "{path} gelezen"
 #: src/chat/thread.tsx
 msgid "Read {path} in the docs"
 msgstr "{path} in de docs gelezen"
+
+#: src/activity/audit-words.ts
+msgid "Read a connector's tools from its server, and kept what changed"
+msgstr "De tools van een connector van zijn server gelezen, en de wijzigingen bewaard"
 
 #: src/activity/audit-words.ts
 msgid "Read a knowledge document"
@@ -15195,6 +15311,10 @@ msgstr "Verwijderd"
 #: src/routes/_shell.settings.members.tsx
 msgid "Removed {date}"
 msgstr "Verwijderd op {date}"
+
+#: src/activity/audit-words.ts
+msgid "Removed a connector of the company's own"
+msgstr "Een eigen connector van het bedrijf verwijderd"
 
 #: src/activity/audit-words.ts
 msgid "Removed a document from an agent"
@@ -15881,6 +16001,10 @@ msgstr "Gezegd dat het niet is gebeurd: {who}."
 #: src/inbox/item-detail.tsx
 msgid "Said it happened: {who}."
 msgstr "Gezegd dat het is gebeurd: {who}."
+
+#: src/activity/audit-words.ts
+msgid "Said what became of a call whose outcome was unknown"
+msgstr "Aangegeven wat er werd van een aanroep met onbekende uitkomst"
 
 #: src/apps/app-own-link.tsx
 msgid "sales-pipeline"
@@ -18607,6 +18731,10 @@ msgstr "Het Brain bewaart wat agents lezen via deze verbindingen die een admin d
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "Het brein bewaart mogelijk, alleen voor jou, een deel van wat een agent via deze koppeling voor jou leest, zolang die gekoppeld blijft."
 
+#: src/activity/audit-words.ts
+msgid "The Brain refused something handed over to it"
+msgstr "Het Brain weigerde iets dat eraan werd overgedragen"
+
 #: src/workflows/binding-approvals.tsx
 msgid "The Brain, as each run's person may read it"
 msgstr "Het Brein, zoals de persoon van elke run het mag lezen"
@@ -20871,6 +20999,10 @@ msgstr "Een aan het bedrijf aangeboden agent overgenomen"
 msgid "Took someone off a team"
 msgstr "Iemand uit een team gehaald"
 
+#: src/activity/audit-words.ts
+msgid "Took tools away from a connected app"
+msgstr "Tools van een gekoppelde app weggenomen"
+
 #: src/brain/brain.ts
 msgid "Tool"
 msgstr "Tool"
@@ -20920,6 +21052,90 @@ msgstr "Transcript"
 #: src/agents/new-agent.tsx
 msgid "Triangle"
 msgstr "Driehoek"
+
+#: src/activity/audit-words.ts
+msgid "Tried to add a connector, and was refused"
+msgstr "Geprobeerd een connector toe te voegen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to approve a version of a connector, and was refused"
+msgstr "Geprobeerd een versie van een connector goed te keuren, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to block a connector's tool, and was refused"
+msgstr "Geprobeerd een tool van een connector te blokkeren, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to change which tools a connected app allows, and was refused"
+msgstr "Geprobeerd te wijzigen welke tools een gekoppelde app toestaat, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to change which tools a connected app allows, but it failed"
+msgstr "Geprobeerd te wijzigen welke tools een gekoppelde app toestaat, maar dat is mislukt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to change who may use a shared connection, and was refused"
+msgstr "Geprobeerd te wijzigen wie een gedeelde verbinding mag gebruiken, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to choose what a connection's tools may do, and was refused"
+msgstr "Geprobeerd te kiezen wat de tools van een verbinding mogen doen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to connect an account, and was refused"
+msgstr "Geprobeerd een account te koppelen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to connect an account, but it failed"
+msgstr "Geprobeerd een account te koppelen, maar dat is mislukt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to disconnect an account, and was refused"
+msgstr "Geprobeerd een account te ontkoppelen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to grant a permission, and was refused"
+msgstr "Geprobeerd een toestemming te verlenen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to look at the access to remove by hand, and was refused"
+msgstr "Geprobeerd de handmatig te verwijderen toegang te bekijken, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to propose a new version of a connector, and was refused"
+msgstr "Geprobeerd een nieuwe versie van een connector voor te stellen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to read or choose which places of a shared connection the Brain copies, and was refused"
+msgstr "Geprobeerd te lezen of te kiezen welke plekken van een gedeelde verbinding het Brain overneemt, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, and was refused"
+msgstr "Geprobeerd een gebeurtenis van een app naar een webhook te versturen, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, but it failed"
+msgstr "Geprobeerd een gebeurtenis van een app naar een webhook te versturen, maar dat is mislukt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to unblock a connector's tool, and was refused"
+msgstr "Geprobeerd een tool van een connector te deblokkeren, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and it isn't known whether it took effect"
+msgstr "Geprobeerd een gekoppelde tool te gebruiken, en het is niet bekend of het effect had"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and was refused"
+msgstr "Geprobeerd een gekoppelde tool te gebruiken, en geweigerd"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, but it failed"
+msgstr "Geprobeerd een gekoppelde tool te gebruiken, maar dat is mislukt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to withdraw a version of a connector, and was refused"
+msgstr "Geprobeerd een versie van een connector in te trekken, en geweigerd"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -21043,6 +21259,10 @@ msgid "Turn the account back on in the directory, and Grasp lifts the suspension
 msgstr "Schakel het account in de directory weer in, dan heft Grasp de schorsing op bij de volgende dagelijkse uitlezing. Wil je hun toegang voorgoed beëindigen, verwijder hen dan."
 
 #: src/activity/audit-words.ts
+msgid "Turned a kind of tool on or off, or changed for whom"
+msgstr "Een soort tool aan- of uitgezet, of gewijzigd voor wie"
+
+#: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Een agent aan- of uitgezet, of gewijzigd wie hem mag bereiken"
 
@@ -21094,6 +21314,10 @@ msgstr "Typ je antwoord…"
 #: src/chat/chat-window.tsx
 msgid "Unarchive"
 msgstr "Dearchiveren"
+
+#: src/activity/audit-words.ts
+msgid "Unblocked a connector's tool"
+msgstr "Een tool van een connector gedeblokkeerd"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
@@ -21813,8 +22037,20 @@ msgid "Was refused approving packages that couldn't be checked"
 msgstr "Mocht pakketten die niet gecontroleerd konden worden niet goedkeuren"
 
 #: src/activity/audit-words.ts
+msgid "Was refused confirming a held action"
+msgstr "Mocht een tegengehouden actie niet bevestigen"
+
+#: src/activity/audit-words.ts
+msgid "Was refused declining a held action"
+msgstr "Mocht een tegengehouden actie niet weigeren"
+
+#: src/activity/audit-words.ts
 msgid "Was refused packages known as malware"
 msgstr "Pakketten geweigerd die bekendstaan als malware"
+
+#: src/activity/audit-words.ts
+msgid "Was refused saying what became of a call whose outcome was unknown"
+msgstr "Mocht niet aangeven wat er werd van een aanroep met onbekende uitkomst"
 
 #: src/activity/audit-words.ts
 msgid "Was sent a code to sign in as a guest"
@@ -22852,6 +23088,10 @@ msgstr "Uitnodiging intrekken"
 #: src/activity/audit-words.ts
 msgid "Withdrew a held write to an App, as something its chat read was erased"
 msgstr "Een tegengehouden wijziging in een app ingetrokken, omdat iets wat de chat las is gewist"
+
+#: src/activity/audit-words.ts
+msgid "Withdrew a version of a connector"
+msgstr "Een versie van een connector ingetrokken"
 
 #: src/activity/audit-words.ts
 msgid "Withdrew an invitation"

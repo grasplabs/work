@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { actionHasPrefix } from "@grasp-os/shared/audit-log";
+import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural, t } from "@lingui/core/macro";
 
@@ -101,7 +102,121 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "connection.http_removed",
     text: msg`Removed the HTTP connections, which Grasp no longer has, with a release`,
   },
+  {
+    action: "connection.action.expired",
+    text: msg`Ended a held action nobody confirmed in time`,
+  },
+  {
+    action: "connection.action.confirm_refused",
+    text: msg`Was refused confirming a held action`,
+  },
+  {
+    action: "connection.action.decline_refused",
+    text: msg`Was refused declining a held action`,
+  },
+  {
+    action: "connection.call.resolved",
+    text: msg`Said what became of a call whose outcome was unknown`,
+  },
+  {
+    action: "connection.call.resolve_refused",
+    text: msg`Was refused saying what became of a call whose outcome was unknown`,
+  },
+  {
+    action: "connection.tool.chosen",
+    text: msg`Chose what a connection's tools may do`,
+  },
+  {
+    action: "connection.tools.added",
+    text: msg`Allowed more tools of a connected app`,
+  },
+  {
+    action: "connection.tools.removed",
+    text: msg`Took tools away from a connected app`,
+  },
+  {
+    action: "connection.tools",
+    text: msg`Changed which tools a connected app allows`,
+  },
+  {
+    action: "connection.consent.read_tools",
+    text: msg`Marked which tools of a connected app only read`,
+  },
+  {
+    action: "connection.sync_places",
+    text: msg`Chose which places of a shared connection the Brain copies`,
+  },
+  {
+    action: "connection.class.changed",
+    text: msg`Turned a kind of tool on or off, or changed for whom`,
+  },
+  {
+    action: "connection.mailbox.pointed",
+    text: msg`Pointed Stephen at a shared mailbox or away from it, and chose for whom`,
+  },
+  {
+    action: "connection.app.pointed",
+    text: msg`Pointed Stephen at a company app or away from it, and chose for whom`,
+  },
+  {
+    action: "connection.account_changed",
+    text: msg`Found that a connection's account changed its address, or can no longer be confirmed`,
+  },
+  {
+    action: "connection.person_erased",
+    text: msg`Erased the personal connections of a removed member`,
+  },
+  {
+    action: "connection.app_requested",
+    text: msg`Asked for an app to connect`,
+  },
   { action: "connection", text: msg`Changed a connection` },
+  { action: "connector.added", text: msg`Added a connector` },
+  {
+    action: "connector.client_entered",
+    text: msg`Entered the company's own sign-in client for a connector`,
+  },
+  {
+    action: "connector.tools.changed",
+    text: msg`Read a connector's tools from its server, and kept what changed`,
+  },
+  {
+    action: "connector.tool.blocked",
+    text: msg`Blocked a connector's tool for the whole company`,
+  },
+  {
+    action: "connector.tool.unblocked",
+    text: msg`Unblocked a connector's tool`,
+  },
+  {
+    action: "connector.version.proposed",
+    text: msg`Proposed a new version of a connector`,
+  },
+  {
+    action: "connector.version.approved",
+    text: msg`Approved a version of a connector, which is now in use`,
+  },
+  {
+    action: "connector.version.withdrawn",
+    text: msg`Withdrew a version of a connector`,
+  },
+  {
+    action: "connector.moved",
+    text: msg`Moved a connector to its server's new address`,
+  },
+  { action: "connector", text: msg`Changed a connector` },
+  {
+    action: "client_connector.created",
+    text: msg`Added a connector of the company's own`,
+  },
+  {
+    action: "client_connector.deleted",
+    text: msg`Removed a connector of the company's own`,
+  },
+  {
+    action: "client_connector",
+    text: msg`Changed a connector of the company's own`,
+  },
   { action: "knowledge.search", text: msg`Searched knowledge` },
   { action: "knowledge.read", text: msg`Read a knowledge document` },
   {
@@ -163,6 +278,26 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   {
     action: "brain.source.handover_skipped",
     text: msg`Didn't keep something noted for the Brain, and recorded why`,
+  },
+  {
+    action: "brain.source.handed_over",
+    text: msg`Handed something over to the Brain`,
+  },
+  {
+    action: "brain.source.handover_refused",
+    text: msg`The Brain refused something handed over to it`,
+  },
+  {
+    action: "brain.capture.kept",
+    text: msg`Kept in the Brain what was read through a connection`,
+  },
+  {
+    action: "brain.capture.skipped",
+    text: msg`Didn't keep in the Brain what was read through a connection`,
+  },
+  {
+    action: "brain.capture.failed",
+    text: msg`Couldn't keep in the Brain what was read through a connection`,
   },
   {
     action: "brain.capture.erased",
@@ -640,16 +775,105 @@ const countIn = (
     : undefined;
 };
 
+/** The outcomes, besides done, an action is recorded with under its own name. */
+type Ended = "refused" | "failed" | "held" | "unknown";
+
+const endedOutcomes: ReadonlySet<unknown> = new Set<Ended>([
+  "refused",
+  "failed",
+  "held",
+  "unknown",
+]);
+
+/** Whether `outcome` is one of those. */
+const isEnded = (outcome: unknown): outcome is Ended =>
+  endedOutcomes.has(outcome);
+
+/**
+ * What was tried, for an action core or connect records under its own
+ * name when it is refused or fails, with its `outcome` (and why, in
+ * `reason`), by that outcome: the action's own words would say it was
+ * done. A call is also held for its person to confirm, or ends not known
+ * to have taken effect (connect's audit.ts `CallOutcome`). Keyed by the
+ * whole action, as each writer records it.
+ */
+const endedWords: Readonly<
+  Record<string, Partial<Record<Ended, MessageDescriptor>>>
+> = {
+  "connection.call": {
+    refused: msg`Tried to use a connected tool, and was refused`,
+    failed: msg`Tried to use a connected tool, but it failed`,
+    held: msg`Asked to use a connected tool, which waits for its person to confirm it`,
+    unknown: msg`Tried to use a connected tool, and it isn't known whether it took effect`,
+  },
+  "connection.revocations.viewed": {
+    refused: msg`Tried to look at the access to remove by hand, and was refused`,
+  },
+  // Refused until the admin acknowledges what the audience may read.
+  "brain.connection_audience.changed": {
+    refused: msg`Tried to change who may use a shared connection, and was refused`,
+  },
+  "permission.granted": {
+    refused: msg`Tried to grant a permission, and was refused`,
+  },
+  "webhook.call": {
+    refused: msg`Tried to send an App's event to a webhook, and was refused`,
+    failed: msg`Tried to send an App's event to a webhook, but it failed`,
+  },
+  "connection.connect": {
+    refused: msg`Tried to connect an account, and was refused`,
+    failed: msg`Tried to connect an account, but it failed`,
+  },
+  "connection.disconnect": {
+    refused: msg`Tried to disconnect an account, and was refused`,
+  },
+  "connection.tools": {
+    refused: msg`Tried to change which tools a connected app allows, and was refused`,
+    failed: msg`Tried to change which tools a connected app allows, but it failed`,
+  },
+  "connection.tool.chosen": {
+    refused: msg`Tried to choose what a connection's tools may do, and was refused`,
+  },
+  // Refused when the places can't be read to choose from, as well as when
+  // the choice is.
+  "connection.sync_places": {
+    refused: msg`Tried to read or choose which places of a shared connection the Brain copies, and was refused`,
+  },
+  "connector.added": {
+    refused: msg`Tried to add a connector, and was refused`,
+  },
+  "connector.tool.blocked": {
+    refused: msg`Tried to block a connector's tool, and was refused`,
+  },
+  "connector.tool.unblocked": {
+    refused: msg`Tried to unblock a connector's tool, and was refused`,
+  },
+  "connector.version.proposed": {
+    refused: msg`Tried to propose a new version of a connector, and was refused`,
+  },
+  "connector.version.approved": {
+    refused: msg`Tried to approve a version of a connector, and was refused`,
+  },
+  "connector.version.withdrawn": {
+    refused: msg`Tried to withdraw a version of a connector, and was refused`,
+  },
+};
+
 /**
  * What an entry whose words depend on its detail did, in words, read as
- * it is shown: connect's events left out of a poll, or dropped, by why
- * and how many (connect's events.ts). Undefined for any other: its
- * action's words say it (`actionWords`).
+ * it is shown: one refused or failed (`endedWords`); connect's events left out of a
+ * poll, or dropped, by why and how many (connect's events.ts). Undefined
+ * for any other: its action's words say it (`actionWords`).
  */
 export const detailWords = ({
   action,
   detail,
 }: Pick<AuditEvent, "action" | "detail">): string | undefined => {
+  const { outcome } = detail;
+  const ended = isEnded(outcome) ? endedWords[action]?.[outcome] : undefined;
+  if (ended !== undefined) {
+    return i18n._(ended);
+  }
   if (action === "connection.events.read") {
     const dropped = countIn(detail, "dropped");
     return dropped === undefined

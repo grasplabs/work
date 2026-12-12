@@ -187,6 +187,9 @@ const reportedAtFirst = (): Record<string, ConnectionEvent[]> => ({
   "connection-crm": [dealWon, pipelineDealWon],
 });
 
+/** The connections Connect lists, when a test lists others than `shown`'s. */
+let connectionsListed: ListedConnection[] | undefined;
+
 /** What each connection reports now; one with none, none. */
 let reported = reportedAtFirst();
 
@@ -292,20 +295,22 @@ const shown = async (
       if (connectFails) {
         throw new Error("Connect isn't answering.");
       }
-      return [
-        connection("connection-ms", "microsoft", "invoices@acme.test"),
-        connection("connection-google", "google", "drive@acme.test"),
-        connection("connection-crm", "sample-deals", null, {
-          name: "Acme CRM",
-        }),
-        connection("connection-notion", "notion", "wiki@acme.test", {
-          name: "Notion",
-        }),
-        connection("connection-slack", "slack", "team@acme.test", {
-          name: "Slack",
-          source: "composio",
-        }),
-      ];
+      return (
+        connectionsListed ?? [
+          connection("connection-ms", "microsoft", "invoices@acme.test"),
+          connection("connection-google", "google", "drive@acme.test"),
+          connection("connection-crm", "sample-deals", null, {
+            name: "Acme CRM",
+          }),
+          connection("connection-notion", "notion", "wiki@acme.test", {
+            name: "Notion",
+          }),
+          connection("connection-slack", "slack", "team@acme.test", {
+            name: "Slack",
+            source: "composio",
+          }),
+        ]
+      );
     },
   };
   const organization = { get: async () => await Promise.resolve({ inbox }) };
@@ -501,6 +506,32 @@ const submit = async (): Promise<void> => {
   });
 };
 
+/**
+ * What the Add dialog says under a connection's trigger's choice of
+ * connection, and how many it offers, with Connect listing `listed`, or
+ * down; the page is gone after.
+ */
+const saysWith = async (
+  listed: ListedConnection[] | "down"
+): Promise<{ offered: number; says: string | undefined }> => {
+  connectionsListed = listed === "down" ? undefined : listed;
+  await shown(true, listed === "down");
+  await openAdd();
+  await choose("What starts it", "An event at a connection");
+  const offered = await offeredIn("Connection");
+  // The line in the connection's own field, under its choice.
+  const says = [...document.querySelectorAll("label")]
+    .find((label) => wordsOf(label) === "Connection")
+    ?.parentElement?.querySelector(
+      '[data-slot="field-description"]'
+    )?.textContent;
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return { offered: offered.length, says };
+};
+
 describe("a workflow's Triggers", () => {
   afterEach(() => {
     act(() => {
@@ -512,6 +543,7 @@ describe("a workflow's Triggers", () => {
     unreadOnce = new Set();
     refusedFor = {};
     heldFor = new Map();
+    connectionsListed = undefined;
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
@@ -847,17 +879,42 @@ describe("a workflow's Triggers", () => {
   });
 
   it("offers no connection to choose from when there is none that can start a workflow, and says how to get one", async () => {
-    await shown(true, true);
-    await openAdd();
-    await choose("What starts it", "An event at a connection");
-    const offered = await offeredIn("Connection");
+    const down = await saysWith("down");
+    const noneConnected = await saysWith([]);
+    const slack = connection("connection-slack", "slack", "team@acme.test", {
+      name: "Slack",
+      source: "composio",
+    });
+    // Connected, but none can start one: an app whose server tells Grasp
+    // nothing of what changes.
+    const noneThatCan = await saysWith([slack]);
+    // One could, once its account is signed in to again.
+    const signInAgain = await saysWith([
+      slack,
+      {
+        ...connection("connection-ms", "microsoft", "invoices@acme.test"),
+        status: "needs_reauth",
+      },
+    ]);
 
-    expect({
-      offered: offered.length,
-      says: document.body.textContent.includes(
-        "Grasp couldn't read your connections just now. Close this and try again in a moment."
-      ),
-    }).toStrictEqual({ offered: 0, says: true });
+    expect({ down, noneConnected, noneThatCan, signInAgain }).toStrictEqual({
+      down: {
+        offered: 0,
+        says: "Grasp couldn't read your connections just now. Close this and try again in a moment.",
+      },
+      noneConnected: {
+        offered: 0,
+        says: "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here.",
+      },
+      noneThatCan: {
+        offered: 0,
+        says: "None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here.",
+      },
+      signInAgain: {
+        offered: 0,
+        says: "An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here.",
+      },
+    });
   });
 
   it("says a connection's trigger no longer listens once its connection reports its event otherwise, and nothing of what it waits for or asks an admin", async () => {
