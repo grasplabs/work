@@ -243,15 +243,10 @@ export interface RunEngine {
     id: string
   ) => Promise<{ status: InstanceStatus; fence: number | null } | undefined>;
   /**
-   * Terminates the run; one that has ended already, that is rolling back,
-   * or that the engine has no record of, stays as it is. Answers whether
-   * the engine took it: `rolling_back` for a run whose compensation it
-   * doesn't cut short.
+   * Terminates the run; one that has ended already, or that the engine has
+   * no record of, stays as it is.
    */
-  terminate: (
-    id: string,
-    generation?: number
-  ) => Promise<"taken" | "rolling_back">;
+  terminate: (id: string, generation?: number) => Promise<void>;
   /**
    * Pauses the run at its next safe boundary: a run asleep or waiting at
    * once, a running one once the steps it has out end. One that is queued,
@@ -372,7 +367,7 @@ const runStub = (env: Env, id: string): RunStub => runObjectOf(env, id);
 export const markResourceRunStopped = async (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
   id: string
-): Promise<"marked" | "rolling_back" | "ended" | "missing"> =>
+): Promise<"marked" | "ended" | "missing"> =>
   await runObjectOf(env, id).markStopped();
 
 /**
@@ -437,13 +432,12 @@ export const runEngine = (env: Env): RunEngine => ({
   status: async (id) => await runStub(env, id).status(),
   controlState: async (id) => await runStub(env, id).controlState(),
   terminate: async (id, generation) => {
-    // Ended, rolling back or missing: nothing to terminate, and nothing
-    // to fail over (a cancel racing a run's own end finds it ended).
-    const outcome = await runStub(env, id).terminate({
+    // Ended or missing: nothing to terminate, and nothing to fail over
+    // (a cancel racing a run's own end finds it ended).
+    await runStub(env, id).terminate({
       rollback: false,
       ...(generation === undefined ? {} : { fence: generation }),
     });
-    return outcome === "rolling_back" ? "rolling_back" : "taken";
   },
   // Each with the run's control generation it was admitted under: the run
   // ignores one older than the newest it took, in the same write as the

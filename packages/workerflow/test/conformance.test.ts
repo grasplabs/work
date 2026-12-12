@@ -670,33 +670,6 @@ const checks: Record<Family, () => void> = {
       expect(threwWith(deleted.engine, "instance.not_found")).toBeTruthy();
     });
   },
-  restart: () => {
-    test("restart from a named wait keeps the steps before it; a step it never reached is refused", async () => {
-      const instances = await start("gated");
-      await atTheirWait(instances);
-      const unknown = await onBoth(
-        instances,
-        async (instance) =>
-          await settle(async () => {
-            await instance.restart({ from: { name: "nowhere" } });
-          })
-      );
-      expect(threwWith(unknown.reference, "cannot_restart")).toBeTruthy();
-      expect(threwWith(unknown.engine, "cannot_restart")).toBeTruthy();
-      await onBoth(instances, async (instance) => {
-        await instance.restart({ from: { name: "go", type: "waitForEvent" } });
-      });
-      await sendBoth(instances, { type: "go", payload: 1 });
-      const outcomes = await onBoth(instances, async (instance) =>
-        outcomeOf(await reached(instance))
-      );
-      expect(sameOnBoth(outcomes)).toStrictEqual({
-        status: "complete",
-        output: "done",
-      });
-      expect(sameOnBoth(notes(instances))).toStrictEqual(["one", "two"]);
-    });
-  },
   rollbacks: () => {
     test("a run that throws rolls back its steps in reverse order, each given its output, the error and its name", async () => {
       const { instances, ...outcomes } = await ran("compensated");

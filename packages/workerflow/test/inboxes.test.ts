@@ -16,15 +16,8 @@ import {
   maxSenderEvents,
 } from "../src/journal.ts";
 import { WorkflowRun } from "../src/run.ts";
-import {
-  ended,
-  journalOf,
-  newId,
-  runObject,
-  suspendedOn,
-  workflow,
-} from "./helpers.ts";
-import { instance, send } from "./waits.ts";
+import { journalOf, newId, runObject, workflow } from "./helpers.ts";
+import { send } from "./waits.ts";
 
 /** Encoded text of `bytes` bytes, as the binding would send it. */
 const payloadOf = (bytes: number): string =>
@@ -141,25 +134,6 @@ describe("an inbox", () => {
       reserved: ["accepted"],
       after: ["accepted", "full"],
     });
-  });
-
-  it("leaves reserved deliveries out of its counts when a restart counts them again", async () => {
-    const id = newId();
-    await workflow("approval").create({ id });
-    await suspendedOn("approval", id, "approval");
-    const payload = encode("yes");
-    await sendAll(id, [payload], true, "approved");
-    await ended("approval", id);
-
-    const run = await instance("approval", id);
-    await run.restart({ from: { name: "after" } });
-    await ended("approval", id);
-    const { run: row, events } = await journalOf("approval", id);
-
-    expect({
-      kept: events.length,
-      counts: [row.event_count, row.event_bytes],
-    }).toStrictEqual({ kept: 1, counts: [0, 0] });
   });
 });
 

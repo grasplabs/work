@@ -316,9 +316,6 @@ export const useQueryChecks = (): void => {
       workflowVersion: number;
     }>();
     expectTypeOf(row.canWatch).toEqualTypeOf<boolean>();
-    if (row.status === "compensating") {
-      expectTypeOf(row.cause).toEqualTypeOf<"failure" | "cancellation">();
-    }
     // A run's row never carries its result.
     expectTypeOf(row).not.toHaveProperty("result");
   }

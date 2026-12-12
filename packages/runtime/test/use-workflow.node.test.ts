@@ -425,23 +425,6 @@ describe("useWorkflow", () => {
       });
     });
 
-    it("offers no control of a run that rolls back", async () => {
-      const page = host();
-      const hook = await showing(
-        page,
-        snapshotOf({
-          status: "compensating",
-          compensation: { cause: "cancellation", activity: "running" },
-        })
-      );
-      expect(hook.view()).toMatchObject({
-        status: "compensating",
-        cause: "cancellation",
-        canPause: false,
-        canCancel: false,
-      });
-    });
-
     it("shows a run the person may not see as unavailable, never thrown, and shows it again once the host does", async () => {
       const page = host();
       const hook = await showing(page, null);

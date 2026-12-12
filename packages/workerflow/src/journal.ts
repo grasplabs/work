@@ -156,16 +156,15 @@ export interface RunRow extends Record<string, SqlStorageValue> {
   status: RunState;
   /**
    * Bumped by every activation, and by every command that ends one's hold
-   * on the run (terminate, restart, a pause taken over from a dead one):
+   * on the run (terminate, a pause taken over from a dead one):
    * the fence against stale ones.
    */
   generation: number;
   /**
-   * The current execution of the run: drawn when it is created, and drawn
-   * again by every restart. A step's idempotency key is drawn from the
-   * execution it first ran in (identity.ts), so a step a restart runs
-   * again goes out under another key than before, where a retry goes out
-   * under the same one.
+   * The execution of the run: drawn when it is created. A step's
+   * idempotency key is drawn from it (identity.ts), so a retry goes out
+   * under the same key, and a run created again under the same instance
+   * ID under another.
    */
   execution_uid: string;
   /** When a paused run was paused; null otherwise. */
@@ -241,14 +240,13 @@ export interface RunRow extends Record<string, SqlStorageValue> {
    * When the ended run is purged: its end plus its retention, written in
    * the transaction that wrote the end, and moved on with the run's clock
    * by a test's `advanceClock`, so it stays when it was on the wall
-   * clock. Null while it hasn't ended, and
-   * cleared by a restart, so no run that runs, waits, is paused or rolls
-   * back is ever purged.
+   * clock. Null while it hasn't ended, so no run that runs, waits, is
+   * paused or rolls back is ever purged.
    */
   purge_at: number | null;
   /**
-   * The run's execution: 1 when it is created, one more at each restart.
-   * Its host is told it with each notification (notifications.ts).
+   * The run's execution: 1 when it is created. Its host is told it with
+   * each notification (notifications.ts).
    */
   executions: number;
   /**
@@ -327,8 +325,7 @@ export interface StepRow extends Record<string, SqlStorageValue> {
   has_rollback: number;
   /**
    * 1 when the step was called from inside another step's attempt: a
-   * replay that returns that step's outcome never calls it again, so a
-   * restart can't start from it (run.ts).
+   * replay that returns that step's outcome never calls it again.
    */
   nested: number;
 }
@@ -478,9 +475,8 @@ export const createJournal = (sql: SqlStorage): void => {
       ended_at INTEGER,
       ended TEXT CHECK (ended IN ('settled', 'superseded', 'suspended', 'paused', 'faulted'))
     );
-    -- AUTOINCREMENT: an ordinal is never used again, not even for a step a
-    -- restart ran again, so nothing a stale activation does by ordinal
-    -- reaches another step's rows.
+    -- AUTOINCREMENT: an ordinal is never used again, so nothing a stale
+    -- activation does by ordinal reaches another step's rows.
     CREATE TABLE IF NOT EXISTS steps (
       ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
       type TEXT NOT NULL CHECK (type IN ('do', 'sleep', 'waitForEvent', 'rollback')),
@@ -527,7 +523,7 @@ export const createJournal = (sql: SqlStorage): void => {
     CREATE INDEX IF NOT EXISTS events_unconsumed
       ON events (type, seq) WHERE consumed_by IS NULL;
     ${senderIndex};
-    -- At most one wait waits at a time: the lookups by state stay one row
+    -- Only the waits waiting now: the lookups by state stay a few rows
     -- deep however long the run's history grows.
     CREATE INDEX IF NOT EXISTS steps_waiting
       ON steps (type, event_type) WHERE state = 'waiting';

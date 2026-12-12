@@ -292,9 +292,9 @@ export interface IsolateHostCalls<Attempt = AttemptHost> {
   ) => Promise<Settled<unknown>>;
   sleep: (name: unknown, duration: unknown) => Promise<Settled<null>>;
   /** A durable sleep until a deadline its step recorded (host.ts). */
-  sleepUntil?: (name: unknown, until: unknown) => Promise<Settled<null>>;
+  sleepUntil: (name: unknown, until: unknown) => Promise<Settled<null>>;
   /** A listen task's events, as the host's event wait takes them (host.ts). */
-  listen?: (name: unknown) => Promise<Settled<unknown>>;
+  listen: (name: unknown) => Promise<Settled<unknown>>;
   waitForDecision: (
     name: unknown,
     options: unknown
@@ -525,20 +525,8 @@ export const sessionHostCalls = <Attempt extends object = AttemptHost>(
     );
   },
   sleep: async (name, duration) => await host.sleep(name, duration),
-  sleepUntil: async (name, until) =>
-    host.sleepUntil === undefined
-      ? {
-          ok: false,
-          error: { name: "Error", message: "This run has no sleep until." },
-        }
-      : await host.sleepUntil(name, until),
-  listen: async (name) =>
-    host.listen === undefined
-      ? {
-          ok: false,
-          error: { name: "Error", message: "This run has no listen tasks." },
-        }
-      : await host.listen(name),
+  sleepUntil: async (name, until) => await host.sleepUntil(name, until),
+  listen: async (name) => await host.listen(name),
   waitForDecision: async (name, options) =>
     await host.waitForDecision(name, options),
 });

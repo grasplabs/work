@@ -9,7 +9,7 @@ import type { Json } from "@grasp-os/shared/json";
  * loads the SDK before any of the workflow's code, which could otherwise
  * put its own in their place.
  */
-const { freeze, defineProperty } = Object;
+const { freeze } = Object;
 const { isArray } = Array;
 
 /**
@@ -74,26 +74,8 @@ export const frozenCopy = <Value>(value: Value): Value =>
  * down. A field named `__proto__` or `constructor` is an own field holding
  * data like any other.
  */
-export const frozenData = (value: unknown): Json => {
-  const json = jsonValue(value);
-  if (json === null || typeof json !== "object") {
-    return json;
-  }
-  if (isArray(json)) {
-    return freeze(json.map((item: Json) => frozenData(item)));
-  }
-  const copy: Record<string, Json> = {};
-  Object.setPrototypeOf(copy, null);
-  for (const [key, item] of Object.entries(json)) {
-    defineProperty(copy, key, {
-      value: frozenData(item),
-      enumerable: true,
-      writable: false,
-      configurable: false,
-    });
-  }
-  return freeze(copy);
-};
+export const frozenData = (value: unknown): Json =>
+  frozenInPlace(jsonValue(value));
 
 /**
  * `value` with no prototype, frozen: an object this module built, of its

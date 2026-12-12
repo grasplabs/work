@@ -2027,9 +2027,9 @@ describe("an organization's rollout", () => {
       }
       await held.committed;
       const instance = await adminWorkflow(env, rollouts).get(runId);
+      // The restore runs while the attempt is still held: the terminate
+      // ends the activation holding it.
       await instance.terminate({ rollback: true });
-      // The attempt held answers late, ignored: its activation ends.
-      held.lose();
       await reached(rollouts, runId, "terminated");
 
       expect({
@@ -2077,9 +2077,9 @@ describe("an organization's rollout", () => {
       }
       await held.committed;
       const instance = await adminWorkflow(env, rollouts).get(runId);
+      // The restore runs while the attempt is still held: the terminate
+      // ends the activation holding it.
       await instance.terminate({ rollback: true });
-      // The attempt held answers late, ignored: its activation ends.
-      held.lose();
       await reached(rollouts, runId, "terminated");
 
       expect({
@@ -2142,7 +2142,6 @@ describe("an organization's rollout", () => {
         })
       );
     });
-    let delivered: Promise<void> = Promise.resolve();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await rollOut(client.clientId, to);
@@ -2159,10 +2158,9 @@ describe("an organization's rollout", () => {
       // back for it.
       const restoring = heldAfter(uploading(connect));
       const instance = await adminWorkflow(env, rollouts).get(runId);
-      await instance.terminate({ rollback: true });
       // The restore runs beside the attempt still held, in an activation
-      // of its own, as one after a timeout or a redeploy does.
-      delivered = deliverAlarm(rollouts, runId);
+      // of its own: the terminate ends the one holding it.
+      await instance.terminate({ rollback: true });
       await restoring.read();
       // The record step's answer arrives: it goes on to record the end.
       const before = after;
@@ -2192,7 +2190,6 @@ describe("an organization's rollout", () => {
       });
     } finally {
       answered.resolve(true);
-      await delivered;
       errors.mockRestore();
     }
   });

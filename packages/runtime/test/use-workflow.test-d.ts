@@ -1,12 +1,12 @@
-// Compile-time guarantees of `useWorkflow` (spec 10.4.1, 10.4.4, 10.4.7,
-// 10.7.2, 10.7.3), against workflow references as the generator writes
-// them: a run's args and result are inferred from the reference without
-// a cast or generic argument; a wrong table's ID, an unknown field, an
-// function's reference, an internal or string one are refused; a result
-// exists only once completed and an error only once failed, each read off
-// the narrowed view itself; the compensating variant carries its cause;
-// the pending control and the waits narrow by kind. Type-checked by
-// `vp check`, never run: every `@ts-expect-error` must stay an error.
+// Compile-time guarantees of `useWorkflow` (spec 10.4.1, 10.4.4, 10.4.7),
+// against workflow references as the generator writes them: a run's args
+// and result are inferred from the reference without a cast or generic
+// argument; a wrong table's ID, an unknown field, an function's
+// reference, an internal or string one are refused; a result exists only
+// once completed and an error only once failed, each read off the
+// narrowed view itself; the pending control and the waits narrow by kind.
+// Type-checked by `vp check`, never run: every `@ts-expect-error` must
+// stay an error.
 import { expectTypeOf } from "vite-plus/test";
 
 import type { DecisionValueOf, Id, RunHandle } from "../src/app/index.ts";
@@ -78,21 +78,6 @@ export const useViewChecks = (): void => {
     expectTypeOf(summary.finishedAt).toEqualTypeOf<null>();
     expectTypeOf(summary.startedAt).toEqualTypeOf<number | null>();
     // No result before it completed.
-    expectTypeOf(summary).not.toHaveProperty("result");
-  }
-  if (summary.status === "compensating") {
-    expectTypeOf(summary.activity).toEqualTypeOf<
-      "running" | "waiting" | "paused"
-    >();
-    if (summary.cause === "failure") {
-      expectTypeOf(summary.originalError).toEqualTypeOf<
-        Readonly<AppErrorPayload>
-      >();
-    } else {
-      // A cancellation's cleanup has no original error.
-      expectTypeOf(summary).not.toHaveProperty("originalError");
-    }
-    // Cleanup is not a terminal outcome.
     expectTypeOf(summary).not.toHaveProperty("result");
   }
   if (summary.status === "loading") {

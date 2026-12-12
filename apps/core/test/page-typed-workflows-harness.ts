@@ -59,7 +59,6 @@ export const snapshotSchema = z.looseObject({
   }),
   result: z.unknown().optional(),
   error: z.looseObject({ code: z.string(), message: z.string() }).optional(),
-  compensation: z.unknown().optional(),
 });
 
 /** What a page follows of a query: the latest push, numbered. */

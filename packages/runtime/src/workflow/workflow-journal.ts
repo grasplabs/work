@@ -446,11 +446,6 @@ export const journaledCtx = (
           async () => await Promise.resolve({ key: jsonValue(match.equals) })
         );
       }
-      if (engine.listen === undefined) {
-        throw invalidCall(
-          `Step "${step}" waits for an event, which only a sealed build's run host runs`
-        );
-      }
       return frozenData(
         eventWaitSchema.parse(await engine.listen(part("task")))
       );
@@ -485,11 +480,6 @@ export const journaledCtx = (
         {},
         async () => await Promise.resolve(deadlineOf(until))
       );
-      if (engine.sleepUntil === undefined) {
-        throw invalidCall(
-          `Step "${step}" sleeps until a deadline, which only a sealed build's run host runs`
-        );
-      }
       await engine.sleepUntil(part("task"), entered.until);
     });
   };
