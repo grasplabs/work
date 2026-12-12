@@ -32,6 +32,7 @@ import { currentVersionOf } from "./apps.ts";
 import { actionInvocations } from "./db/core/schema.ts";
 import { draftRunOf, invokeDraftAction } from "./draft-runs.ts";
 import { appHost, CoreObject, inJurisdiction } from "./durable-objects.ts";
+import { nothingSentCodes } from "./function-host.ts";
 import { requireInForce } from "./release-in-force.ts";
 
 // One foreground action's invocation, in a Durable Object of its own,
@@ -376,22 +377,6 @@ export const withReason = (
       }
     : result;
 
-/**
- * The refusals of a run that ran nothing of the App's, when it made no
- * effect (`effects`): a function the caller can't call this way
- * (`mode_mismatch`), a sandbox busy or not there, a model budget held by
- * requests under way. Kept as a receipt, each would answer a retryable
- * refusal to the same key for 15 minutes; once the run made an effect
- * the receipt is kept whatever the code, since running it again would
- * act on what that effect changed.
- */
-const nothingRanCodes: ReadonlySet<string> = new Set([
-  "function.mode_mismatch",
-  "function.sandbox_busy",
-  "function.sandbox_unavailable",
-  "permission.budget_busy",
-]);
-
 /** How a run ended, as `invokeAppAction` answers it. */
 interface Outcome {
   readonly result: FunctionResult;
@@ -403,13 +388,15 @@ interface Outcome {
 
 /**
  * Whether `outcome` is kept as the receipt: anything but a refusal before
- * the function host was reached, or one of `nothingRanCodes` from a run
- * that made no effect.
+ * the function host was reached, or one before anything was sent
+ * (`nothingSentCodes`) from a run that made no effect. Once the run made
+ * an effect the receipt is kept whatever the code, since running it again
+ * would act on what that effect changed.
  */
 export const keepsReceipt = (outcome: Outcome): boolean =>
   outcome.result.ok ||
   (outcome.reached &&
-    (outcome.effects > 0 || !nothingRanCodes.has(outcome.result.error.code)));
+    (outcome.effects > 0 || !nothingSentCodes.has(outcome.result.error.code)));
 
 export class ActionInvocation extends CoreObject {
   #live: Live | undefined;

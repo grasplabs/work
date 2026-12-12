@@ -1086,18 +1086,18 @@ const callerSeesUnexpected = internalErrors.create(
   "internal.unexpected"
 ).message;
 
-/**
- * What a draft's code threw, as the preview is told it: the name and
- * message that crossed from the sandbox, an error rebuilt there whose
- * message a non-error thrown, or one past the sandbox's size, may have
- * lost. Undefined for a message that isn't text.
- */
 /** Told what App code threw, and the error the host fails with for it. */
 type Teller = (
   thrown: { name: unknown; message: unknown; details: unknown },
   failed: object
 ) => void;
 
+/**
+ * What a draft's code threw, as the preview is told it: the name and
+ * message that crossed from the sandbox, an error rebuilt there whose
+ * message a non-error thrown, or one past the sandbox's size, may have
+ * lost. Undefined for a message that isn't text.
+ */
 const saidOf = (name: unknown, message: unknown): string | undefined => {
   if (typeof message !== "string") {
     return undefined;
@@ -1545,7 +1545,6 @@ const validFields = (
   return entriesOf(json);
 };
 
-/** The verb of each kind of write. */
 /**
  * The intent of `carried` a commit takes: its full one, counted in what
  * `staging` holds, or, past that, its lean one, which a commit's margin
@@ -1566,12 +1565,13 @@ const carriedWithin = (
   }
 };
 
-/** A new staging of a mutation's writes, at `stagedAt`. */
+/** A new staging of `run`'s mutation's writes, at `stagedAt`. */
 const stagingFor = (
-  compiled: Compiled,
+  run: Run,
   fn: FunctionManifest,
   stagedAt: number
 ): Staging => {
+  const { compiled } = run;
   const writes: StagedWrites["writes"] = [];
   let staged = 2;
   /**
@@ -1604,9 +1604,10 @@ const stagingFor = (
     if (table === undefined) {
       throw dataErrors.create("data.unknown_table", { table: write.table });
     }
-    // Only a mutation writes, and only a table someone may write: who may,
-    // and which records, the store decides as it commits.
-    if (fn.kind !== "mutation" || !table.writable) {
+    // Only a mutation writes, and only a table someone may write (any, in
+    // a test's own transaction): who may, and which records, the store
+    // decides as it commits.
+    if (!mayUse(run, fn, write.table, "write")) {
       // Kept as evidence, as a denied read is (`readFor`).
       throw refusingUse(
         dataErrors.create("data.write_denied", { table: write.table }),
@@ -2082,17 +2083,6 @@ const providerFailure = (error: unknown, requestId: string): Error => {
 const resourceResultMaxBytes = platformLimits.stepPayloadBytes;
 
 /**
- * One request of a resource the App declares, as `alias` names it, from
- * an action: only a use its declaration allows (`allowedRequest`), its
- * arguments JSON within the function input limit, through the binding
- * core resolved for it, which must be of the declared kind and serve the
- * declared contract (`permission.unavailable` otherwise, and without a
- * binding). Its answer is checked against the contract before App code
- * gets it. A provider's own failure reaches App code only as an expected
- * error the adapter raised (`effect.outcome_unknown` among them), never
- * as its message.
- */
-/**
  * Refuses, with `function.cancelled`, once `run`'s call is cancelled:
  * checked just before an effect (a mutation's commit, a resource request)
  * so a cancel that lands first stops it for certain.
@@ -2103,6 +2093,17 @@ const requireNotCancelled = (run: Run): void => {
   }
 };
 
+/**
+ * One request of a resource the App declares, as `alias` names it, from
+ * an action: only a use its declaration allows (`allowedRequest`), its
+ * arguments JSON within the function input limit, through the binding
+ * core resolved for it, which must be of the declared kind and serve the
+ * declared contract (`permission.unavailable` otherwise, and without a
+ * binding). Its answer is checked against the contract before App code
+ * gets it. A provider's own failure reaches App code only as an expected
+ * error the adapter raised (`effect.outcome_unknown` among them), never
+ * as its message.
+ */
 const resourceCall = async (
   run: Run,
   fn: FunctionManifest,
@@ -3570,7 +3571,7 @@ const runMutation = async (
   for (let attempt = 0; attempt <= queryMaxReruns; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one run after the other
     const scope = await scopeOf(compiled, invocation, roles);
-    const staging = stagingFor(compiled, fn, Date.now());
+    const staging = stagingFor(run, fn, Date.now());
     // Each query it runs answers as it does from the mutation's start and
     // a seed of its own, by the order this run calls them: the same in
     // every run of the mutation, never the mutation's own seed again.
@@ -3849,6 +3850,23 @@ const emitProgress = async (
 };
 
 /**
+ * The refusals that came before anything was sent: a function the caller
+ * can't call this way (`mode_mismatch`), a sandbox busy or not there, a
+ * model budget held by requests under way, a provider's rate. None is an
+ * effect of an action (`runAction`), and a run that ended with one and
+ * made no effect keeps no receipt (action-invocation.ts, `keepsReceipt`):
+ * kept, it would answer a retryable refusal to the same key for 15
+ * minutes.
+ */
+export const nothingSentCodes: ReadonlySet<string> = new Set([
+  "function.mode_mismatch",
+  "function.sandbox_busy",
+  "function.sandbox_unavailable",
+  "permission.budget_busy",
+  "permission.rate_limited",
+]);
+
+/**
  * Runs an action: authorized as the call starts, with no database, its
  * calls of the App's functions each an invocation of its own and its
  * resources each one call of the binding core resolved (`resourceCall`).
@@ -3899,11 +3917,13 @@ const runAction = async (
       run.onEffect?.();
       return answer;
     } catch (error) {
-      // Refused before it was sent, for a budget busy with requests under
-      // way or a call cancelled meanwhile: nothing went out. Anything else
-      // may have.
+      // Refused before it was sent (`nothingSentCodes`), or a call
+      // cancelled meanwhile: nothing went out. Anything else may have.
       const code = functionErrors.codeOf(error);
-      if (code !== "permission.budget_busy" && code !== "function.cancelled") {
+      if (
+        code !== "function.cancelled" &&
+        (code === undefined || !nothingSentCodes.has(code))
+      ) {
         run.onEffect?.();
       }
       throw error;

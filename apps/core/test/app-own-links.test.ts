@@ -1,6 +1,9 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { published } from "./apps.ts";
+import { setAppLink } from "../src/app-own-links.ts";
+import { findApp } from "../src/apps.ts";
+import { published, racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
@@ -169,6 +172,48 @@ describe("an App's link", () => {
       kept: "app.not_found",
       ofArchived: "app.archived",
       freed: app,
+    });
+  });
+
+  it("is left as it was when the builder's role is taken away between its check and its write", async () => {
+    const [owner, builder] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "builder"),
+    ]);
+    const app = await appOf(owner);
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: builder.userId,
+      role: "builder",
+    });
+    const by = await builder.api.whoami();
+    // Their role taken away after the check let them in, just before the
+    // batch that sets the link lands.
+    const racing: Env = {
+      ...env,
+      DB: racingDb(async () => {
+        await owner.api.apps.members.remove(app, {
+          type: "person",
+          id: builder.userId,
+        });
+      }, /"apps" set "link"/u),
+    };
+
+    let refused = "";
+    const events = await auditedDuring(async () => {
+      refused = await outcome(setAppLink(racing, by, app, newLink()));
+    });
+
+    const { link } = await findApp(env, app);
+    expect({
+      refused,
+      audited: events.filter(({ action }) => action === "app.link_set").length,
+      link,
+    }).toStrictEqual({
+      // No role in it: as for an App that isn't there.
+      refused: "app.not_found",
+      audited: 0,
+      link: null,
     });
   });
 });

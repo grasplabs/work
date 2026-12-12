@@ -711,7 +711,6 @@ const answeredPeople = async (
   }
 };
 
-/** `callAppFunction`, with all of its options. */
 /**
  * `invocation`, telling `observeReads` what a query read of `release`'s
  * store, where given.
@@ -873,6 +872,7 @@ const invokedCall = async (
 const isPageOnlyQuery = (name: WorkflowQueryName): boolean =>
   name === "run" || name === "canStart";
 
+/** `callAppFunction`, with all of its options. */
 const callFunction = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams"> &

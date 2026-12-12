@@ -4,11 +4,17 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { openToUsersSql } from "./app-access.ts";
-import { editableApp, toApp, usableApp } from "./apps.ts";
+import {
+  appKind,
+  editableApp,
+  stillEditableSql,
+  toApp,
+  usableApp,
+} from "./apps.ts";
 import { auditedBatch, outboxedEventWhere } from "./audit-outbox.ts";
 import { apps } from "./db/core/schema.ts";
 
@@ -32,7 +38,8 @@ import { apps } from "./db/core/schema.ts";
 //   link once (`apps_link`), so the second write fails as a whole, its
 //   audit event with it (`app.link_taken`).
 // - A link changed by someone who doesn't build the App: only its
-//   builders set it (`editableApp`). An archived App's link can't change.
+//   builders set it (`editableApp`), and the write lands only while that
+//   holds (`stillEditableSql`). An archived App's link can't change.
 // - A change no one can trace: setting and taking off a link are audited
 //   with the change itself, in one batch.
 // - An archived App still reached by its link: the App is read with the
@@ -74,21 +81,22 @@ export const setAppLink = async (
       db
         .update(apps)
         .set({ link: wanted })
-        .where(and(eq(apps.id, found.id), isNull(apps.archivedAt)))
+        .where(and(eq(apps.id, found.id), stillEditableSql(found.id, by)))
         .returning(),
       outboxedEventWhere(db, event, sql`changes() > 0`),
     ]);
-    if (changed === undefined) {
-      // Archived since it was read: read-only until a builder restores it.
-      throw appErrors.create("app.archived");
+    if (changed !== undefined) {
+      return toApp(changed);
     }
-    return toApp(changed);
   } catch (error) {
     if (!isExpectedError(error) && String(error).includes("UNIQUE")) {
       throw appErrors.create("app.link_taken");
     }
     throw error;
   }
+  // Archived, or their role taken away, since it was read: refused as such.
+  await appKind.editable(env, by, found.id);
+  throw appErrors.create("app.conflict");
 };
 
 /**

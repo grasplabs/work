@@ -92,10 +92,11 @@ import type { PhysicalSearch } from "./store-search.ts";
 //   can't serve it), within the range checked against that index, and
 //   examines at most `queryMaxScannedEntries` entries and
 //   `queryMaxScannedBytes` of documents (`data.scan_limit`, never a
-//   partial answer). `collect` fails past 100 records rather than
-//   truncating. A descriptor's own size is bounded at the boundary (its
-//   filter's depth, nodes and lists, and 64 bound values in all), so its
-//   statement stays within SQLite's expression and parameter limits.
+//   partial answer). `collect` reads every match, bounded only by those
+//   limits, never truncating. A descriptor's own size is bounded at the
+//   boundary (its filter's depth, nodes and lists, and 64 bound values in
+//   all), so its statement stays within SQLite's expression and parameter
+//   limits.
 // - A condition drops a record through SQL NULL: conditions are emitted
 //   two-valued (store-expressions.ts), so `NOT` keeps records whose field
 //   is null or left out, and comparisons never reach them.
