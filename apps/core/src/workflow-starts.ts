@@ -1310,6 +1310,12 @@ export const decideWorkflowStart = async (
       principal: rule.principal,
       generation: on.generation,
     };
+    // Audit only valid input. Validation never changes the refusal the
+    // caller sees for lost access, a stale version or a pause.
+    const refusedInputHash = async () => {
+      const checked = acceptedBy(on.inputDescriptor, input);
+      return checked.ok ? await sha256Hex(checked.text) : null;
+    };
     if (invoker.type === "person") {
       // A person's access as it is now: the role check above goes by the
       // session's teams, which may still list one they left.
@@ -1321,18 +1327,12 @@ export const decideWorkflowStart = async (
           env,
           rule.actor,
           id,
-          { ...base, inputHash: null },
+          { ...base, inputHash: await refusedInputHash() },
           "workflow.start_denied"
         );
         throw denied();
       }
     }
-    // Only hash what the contract accepts, after checking live access.
-    // Invalid input must not mask a pause or a stale version.
-    const refusedInputHash = async () => {
-      const checked = acceptedBy(on.inputDescriptor, input);
-      return checked.ok ? await sha256Hex(checked.text) : null;
-    };
     if (existing === undefined) {
       // Another version live than the one the person filled the start in
       // for: they are told. Stale, so audited only on the last try

@@ -619,21 +619,27 @@ describe("authority changing under a start", () => {
         key,
       })
     );
+    const invalid = await outcome(
+      startWorkflow(env, personOf(inTeam), workflow.id, {
+        expected: 1,
+        args: { who: 42 },
+        key,
+      })
+    );
     const events = await allEvents();
-    expect({
-      started: started.id.length > 0,
-      retried,
-      audited: events.some(
-        ({ action, target, detail }) =>
-          action === "workflow.start.refused" &&
-          target?.id === workflow.id &&
-          detail.reason === "workflow.start_denied"
-      ),
-    }).toStrictEqual({
-      started: true,
-      retried: "workflow.start_denied",
-      audited: true,
-    });
+    const denials = events.filter(
+      ({ action, target, detail }) =>
+        action === "workflow.start.refused" &&
+        target?.id === workflow.id &&
+        detail.reason === "workflow.start_denied"
+    );
+    expect([retried, invalid]).toStrictEqual([
+      "workflow.start_denied",
+      "workflow.start_denied",
+    ]);
+    expect(denials.map(({ detail }) => detail.inputHash)).toStrictEqual(
+      expect.arrayContaining([started.inputHash, null])
+    );
   });
 
   it("refuses a start decided before its workflow's members changed, or it was deleted, and keeps one a share changed nothing for", async () => {

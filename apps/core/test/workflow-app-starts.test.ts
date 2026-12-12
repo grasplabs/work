@@ -19,6 +19,7 @@ import {
   releaseFormatVersion,
   releaseManifestSchema,
 } from "@grasp-os/shared/app-releases";
+import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -62,7 +63,7 @@ import {
   defaultMaxAttempts,
   UnconfirmedDeliveryError,
 } from "../src/outbox-delivery.ts";
-import type { OutboxConsumer } from "../src/outbox-delivery.ts";
+import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -646,12 +647,13 @@ const outboxOf = async (
 const drainWith = async (
   store: OpenStore,
   consumer: OutboxConsumer,
-  at = Date.now()
+  at = Date.now(),
+  options: DrainOptions = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
     await new StoreHost(state, env).drainOutbox(
       { "workflow.start": consumer },
-      { now: new Date(at) }
+      { now: new Date(at), ...options }
     );
   });
 };
@@ -2308,6 +2310,75 @@ describe("what a start rechecks, and records", () => {
       await expect(
         detailsOf("workflow.start_intent.abandoned", fx.app)
       ).resolves.toHaveLength(0);
+    }
+  );
+
+  it.each([false, true])(
+    "keeps a refusal after access returns and its audit acknowledgement is lost (final timeout: %s)",
+    async (final) => {
+      const fx = await fixture();
+      const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+      await env.DB.prepare(
+        "DELETE FROM app_members WHERE app_id = ? AND member_id = ?"
+      )
+        .bind(fx.app, fx.bob.userId)
+        .run();
+      const { db, lost } = losingDb(
+        /insert into "audit_outbox".*workflow_start_receipts/isu
+      );
+      const now = Date.now();
+      const maxAttempts = final ? 1 : defaultMaxAttempts;
+      await drainWith(
+        fx.store,
+        async (entry) => {
+          try {
+            return await dispatchStartIntent({ ...env, DB: db }, entry);
+          } catch (error) {
+            if (!final) {
+              throw error;
+            }
+            // The audit committed, but even the failure reply never arrives.
+            return await whenAborted(entry.signal);
+          }
+        },
+        now,
+        { maxAttempts, timeoutMs: 1000 }
+      );
+      expect({ staged: staged.ok, lost: lost() }).toStrictEqual({
+        staged: true,
+        lost: 1,
+      });
+      await expect(settledOf(fx.store)).resolves.toStrictEqual([
+        { settled: false, undeliverable: "workflow.start_denied" },
+      ]);
+      // Drain the audit outbox before retrying against restored access.
+      await expect(
+        detailsOf("workflow.start_intent.refused", fx.app)
+      ).resolves.toHaveLength(1);
+      await env.DB.prepare(
+        "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
+      )
+        .bind(fx.app, fx.bob.userId, fx.ada.userId, Date.now())
+        .run();
+      await drainWith(
+        fx.store,
+        async (entry) => await dispatchStartIntent(env, entry),
+        now + hour,
+        { maxAttempts }
+      );
+      await expect(settledOf(fx.store)).resolves.toStrictEqual([
+        { settled: true, undeliverable: "workflow.start_denied" },
+      ]);
+      const refused = await detailsOf("workflow.start_intent.refused", fx.app);
+      expect({
+        receipts: await receiptCount(fx.app),
+        refused: refused.map(({ reason }) => reason),
+        abandoned: await detailsOf("workflow.start_intent.abandoned", fx.app),
+      }).toStrictEqual({
+        receipts: 0,
+        refused: ["workflow.start_denied"],
+        abandoned: [],
+      });
     }
   );
 

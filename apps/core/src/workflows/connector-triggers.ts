@@ -101,24 +101,23 @@ import type { StartFiles } from "./start-files.ts";
 //   its key): settled, nothing asked again; settled for it already (a
 //   tombstone: dropped or refused): nothing; held past `maxHeldMs`:
 //   dropped, checked before any try; else tried. A drop or a refusal for
-//   good leaves a tombstone, audited once by the write that made it, so a
-//   delivery again for another trigger's sake starts and audits nothing
-//   more. Holds and tombstones of events that stopped coming (a trigger
-//   disabled or its grant revoked, connect giving up) are swept by the
-//   clock past `holdsKeptMs`.
-// - An event dropped silently. A trigger that refuses it for good (its
-//   grant to start revoked, its person gone, an input its workflow doesn't
-//   take, its lineage full, its workflow paused: the first
-//   delivery here counts, not a timestamp supplied by the sender) is audited
-//   (`workflow.event.refused`) and the event settled for it; anything
-//   else fails the delivery, so connect delivers it again, until held
-//   back too long, audited as dropped.
-// - Refusals writing the audit log without end, or events at once all
-//   taking the hour's last place. Before anything that could audit (a
-//   start, a refusal for good) an event takes a place in the trigger's
-//   hourly room (`turnOf`, `trigger_hour_slots`), in one conditional
+//   good leaves a tombstone. Redelivery for another trigger's sake
+//   starts and audits nothing more. Holds and tombstones of events that
+//   stopped coming (a trigger disabled or its grant revoked, connect
+//   giving up) are swept by the clock past `holdsKeptMs`.
+// - A held event lost silently. Permanent refusals (lost authority,
+//   invalid input, full lineage or a pause) settle the event for this
+//   trigger with a refusal audit (`workflow.event.refused`). Other
+//   failures retry until the hold expires, measured from first delivery
+//   here, never a sender's timestamp. Expired holds are audited as drops.
+// - Refusals flooding the audit log, or events all taking the hour's
+//   last place. Before trying a start, an event takes a place in the
+//   trigger's hourly room (`turnOf`, `trigger_hour_slots`) in one conditional
 //   insert: at most `triggeredRunsPerHour` an hour, however many arrive
-//   together. A paused delivery without a place is settled silently.
+//   together. During a pause, a new delivery beyond capacity gets only
+//   a tombstone: auditing each would let fresh traffic flood the log.
+//   A previous hold still earns one refusal audit, or a drop audit if
+//   expired, even when the hour is full.
 //   Other events without a place are held back, audited by nothing, and
 //   dropped after a day, audited once. A place counts only within its
 //   hour: delivered again within it, an event takes no other; after it,
@@ -318,7 +317,9 @@ interface Turn {
  * nor settled (a tombstone) nor held past `maxHeldMs`: what would end its
  * turn before any try takes no place. A place counts only within its hour:
  * an event delivered again after its place left the hour takes a new one,
- * under the same limit, never alongside a full hour.
+ * under the same limit, never alongside a full hour. A pause settles new
+ * arrivals without a place by tombstone alone. Held arrivals are audited
+ * once, with expired holds left for the usual drop in `startOnce`.
  */
 const turnOf = async (
   env: Env,
@@ -656,7 +657,8 @@ const causeOf = async (
  * `taker`'s turn at `arrival`, a small state machine: started already (a
  * receipt under its key): settled, nothing asked again; settled for it
  * already (a tombstone: dropped or refused): gone; held past `maxHeldMs`:
- * dropped, checked before any try; without a place in the hour's room
+ * dropped, checked before any try; paused: settled by `turnOf` with
+ * the bounded audit described above; otherwise without an hourly place
  * (`turnOf`): held back, nothing audited; refused without a try
  * (`refusedAs`): settled; else tried, admitted only while `also` holds.
  * Where its turn stands is read in one query (`turnOf`); a hold is
@@ -750,7 +752,7 @@ export const startOnce = async (
  * Starts the run of connector trigger `taker` (`connectorTakers`) of
  * `event`, keyed by `same` (a hash of its connection and source ID), in
  * the lineage of the run whose mail it is (`stamped`), if any: what its
- * turn came to. A refusal for good is audited; `retry` when its start may
+ * turn came to. Refusals follow the audit limits in `turnOf`. Retry when it may
  * go another time (at its hourly limit, a failure of core's), so the event
  * is delivered again and starts only what didn't start.
  */

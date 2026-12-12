@@ -4824,18 +4824,17 @@ export class StoreHost {
     if (leased === undefined) {
       return;
     }
+    const held = and(
+      eq(outbox.id, id),
+      isNull(outbox.settledAt),
+      eq(outbox.nextAttemptAt, until)
+    );
     /** Settles the entry, nobody to hand it to, while this drain holds it. */
     const settleUndeliverable = (code: string): void => {
       this.#db
         .update(outbox)
         .set({ settledAt: clock(), intent: settledIntent, undeliverable: code })
-        .where(
-          and(
-            eq(outbox.id, id),
-            isNull(outbox.settledAt),
-            eq(outbox.nextAttemptAt, until)
-          )
-        )
+        .where(held)
         .run();
     };
     // An entry a later release can't read is settled, not left to stop
@@ -4863,14 +4862,20 @@ export class StoreHost {
               attempts,
               maxAttempts,
               pendingRefusal: leased.pendingRefusal ?? undefined,
+              rememberRefusal: (code) => {
+                const saved = this.#db
+                  .update(outbox)
+                  .set({ undeliverable: code })
+                  .where(held)
+                  .returning({ id: outbox.id })
+                  .get();
+                if (saved === undefined) {
+                  throw new UnconfirmedDeliveryError("Outbox lease lost");
+                }
+              },
             },
             timeoutMs
           );
-    const held = and(
-      eq(outbox.id, id),
-      isNull(outbox.settledAt),
-      eq(outbox.nextAttemptAt, until)
-    );
     const handedAt = clock();
     if ("settled" in result) {
       this.#db

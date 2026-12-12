@@ -889,8 +889,11 @@ describe("outbox", () => {
     await runInDurableObject(objectOf(store), async (_instance, state) => {
       await new StoreHost(state, env).drainOutbox(
         {
-          "workflow.start": async ({ id }) => {
+          "workflow.start": async ({ id, rememberRefusal }) => {
             seen.push(id);
+            rememberRefusal?.("workflow.start_denied");
+            // As when the refusal audit reaches D1 before the object dies.
+            await state.storage.sync();
             state.abort("killed");
             // Never reached: the object is gone.
             await scheduler.wait(60_000);
@@ -914,8 +917,8 @@ describe("outbox", () => {
     expect(seen).toStrictEqual([
       `${await onlyReceiptOf(store)}:${staged.commit}:0`,
     ]);
-    expect(taken.map(({ id, attempts }) => ({ id, attempts }))).toStrictEqual([
-      { id: `${await onlyReceiptOf(store)}:${staged.commit}:0`, attempts: 0 },
+    expect(taken).toMatchObject([
+      { id: seen[0], attempts: 0, pendingRefusal: "workflow.start_denied" },
     ]);
   });
 

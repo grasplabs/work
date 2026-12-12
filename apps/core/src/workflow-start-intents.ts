@@ -29,7 +29,6 @@ import {
   auditedBatch,
   outboxed,
   outboxedEventWhere,
-  outboxedWhere,
   storedEvent,
   uuidFromHash,
 } from "./audit-outbox.ts";
@@ -97,7 +96,9 @@ import {
 //   dispatch refused after an earlier one admitted the start (a grant
 //   revoked in between) finds the receipt and settles as delivered.
 // - A hand-over that timed out: the dispatch stops at its signal before it
-//   starts or audits anything, so the one handed over again decides.
+//   starts or audits anything else. Before auditing a permanent refusal,
+//   record it under the lease. A retry only checks for a receipt and
+//   finishes the same audit, even if access has since returned.
 // - A start dropped unrecorded: an intent that doesn't read as one, a
 //   refused one, and one whose last attempt failed are each audited.
 
@@ -337,28 +338,25 @@ const reconcileStart = async (
   app: AppId,
   principal: string,
   key: string,
-  signal: AbortSignal,
+  entry: OutboxEntry,
   disposition: AuditEntry,
-  final: boolean,
   pendingRefusal?: string
 ): Promise<boolean> => {
   try {
+    requireLive(entry.signal);
+    if (pendingRefusal !== undefined && entry.pendingRefusal === undefined) {
+      entry.rememberRefusal?.(pendingRefusal);
+    }
     const receipt = receiptQuery(env, { type: "app", id: app }, principal, key);
     const db = drizzle(env.DB);
-    if (!final) {
-      requireLive(signal);
-      const [admitted] = await auditedBatch(env, db, [
-        receipt,
-        outboxedWhere(db, disposition, notExists(receipt)),
-      ]);
-      return admitted.length > 0;
-    }
     if (await receipt.get()) {
       return true;
     }
-    const { action } = disposition;
+    // Refusal and abandonment share one terminal event for this intent.
     const id = uuidFromHash(
-      await sha256Hex(JSON.stringify([action, app, principal, key]))
+      await sha256Hex(
+        JSON.stringify(["workflow.start_intent", app, principal, key])
+      )
     );
     // A lost audit acknowledgement can leave the event in either store.
     // Never reconstruct an event already logged with a different time.
@@ -369,7 +367,7 @@ const reconcileStart = async (
       return false;
     }
     const event = createAuditEvent(disposition, "core");
-    requireLive(signal);
+    requireLive(entry.signal);
     // A concurrent hand-over may have committed since the first read.
     const [admitted] = await auditedBatch(env, db, [
       receipt,
@@ -433,9 +431,9 @@ export const dispatchStartIntent = async (
   };
   const target = { type: "app", id: app.data };
   const limit = entry.maxAttempts ?? defaultMaxAttempts;
-  // A drain that exhausted its attempts without confirming the outcome
-  // only reconciles. It must never start work after the retry budget.
-  const repair = entry.attempts >= limit;
+  // A permanent refusal ends admission even before the retry budget
+  // runs out. In either case only the receipt and audit need repair.
+  const repair = entry.pendingRefusal !== undefined || entry.attempts >= limit;
   let refusal: unknown;
   if (!repair) {
     try {
@@ -466,9 +464,6 @@ export const dispatchStartIntent = async (
   const final = entry.attempts + 1 >= limit;
   const code = repair ? entry.pendingRefusal : permanentRefusal(refusal);
   if (code !== undefined || final) {
-    requireLive(entry.signal);
-    // On the final attempt preserve the disposition for receipt-only repair.
-    // The audit and receipt check share a batch and a stable event ID.
     const disposition = {
       actor: delegateActorOf(authority),
       target,
@@ -484,10 +479,9 @@ export const dispatchStartIntent = async (
       app.data,
       principal,
       key,
-      entry.signal,
+      entry,
       disposition,
-      final,
-      final ? code : undefined
+      code
     );
     if (delivered) {
       return "delivered";

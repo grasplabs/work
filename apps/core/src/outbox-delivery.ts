@@ -21,6 +21,8 @@ export interface OutboxEntry {
   maxAttempts?: number;
   /** A refusal awaiting confirmation that no earlier attempt committed. */
   pendingRefusal?: string | undefined;
+  /** Save a permanent refusal under the lease before its audit can commit. */
+  rememberRefusal?: (code: string) => void;
   /** Aborted once the hand-over's time is up. */
   signal: AbortSignal;
 }
@@ -134,18 +136,30 @@ export const handOver = async (
   timeoutMs: number
 ): Promise<Handed> => {
   const limit = deadline(timeoutMs);
+  let { pendingRefusal } = entry;
   try {
     return {
       settled: await Promise.race([
-        consumer({ ...entry, signal: limit.signal }),
+        consumer({
+          ...entry,
+          signal: limit.signal,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+            entry.rememberRefusal?.(code);
+          },
+        }),
         whenAborted(limit.signal),
       ]),
     };
   } catch (error) {
     return {
       failed:
-        limit.signal.aborted && entry.intent.kind === "workflow.start"
-          ? new UnconfirmedDeliveryError("Start timed out", { cause: error })
+        entry.intent.kind === "workflow.start" &&
+        (limit.signal.aborted || pendingRefusal !== undefined)
+          ? new UnconfirmedDeliveryError("Start unconfirmed", {
+              cause: error,
+              pendingRefusal,
+            })
           : error,
     };
   } finally {
