@@ -21,6 +21,7 @@ import { buildsApp } from "./app-role.ts";
 import type { WorkspaceView } from "./app-workspace.tsx";
 import { sectionLabels, shownSections } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
+import { workspaceSearch } from "./workspace-search.ts";
 
 // An App's workspace as the sidebar's section, while one who builds it has
 // it open, as an agent's page and Settings are (frame/app-sidebar.tsx): Back to the Apps and the App's mark and name as one press (the name
@@ -61,7 +62,7 @@ export const useAppSection = (
   ) {
     return undefined;
   }
-  const { search } = match;
+  const search = workspaceSearch(match);
   const { name } = app;
   const view: WorkspaceView = search.view ?? "preview";
   const section = search.section ?? "general";

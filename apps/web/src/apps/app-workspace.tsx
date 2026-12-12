@@ -107,6 +107,7 @@ import {
 } from "./test-data.tsx";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
+import { useWorkspaceSearch } from "./workspace-search.ts";
 
 // The Code view, with its renderer and highlighter, loads once it opens
 // (app-code-load.ts).
@@ -265,6 +266,7 @@ const MoreMenu = ({
   preview?: PreviewControlsProps | undefined;
 }) => {
   const { t } = useLingui();
+  const held = useWorkspaceSearch();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -299,14 +301,13 @@ const MoreMenu = ({
         {team ? (
           <DropdownMenuItem asChild icon={UsersIcon}>
             <Link
-              from="/apps/$app"
               params={{ app }}
               replace
-              search={(held) => ({
+              search={{
                 view: held.view,
                 width: held.width,
                 env: "live",
-              })}
+              }}
               to="/apps/$app"
             >
               {t`See what your team sees`}
@@ -676,17 +677,17 @@ const ReadOnlyBar = ({
  */
 const TeamViewLink = ({ app }: { app: string }) => {
   const { t } = useLingui();
+  const held = useWorkspaceSearch();
   return (
     <Button size="xs" variant="ghost" asChild>
       <Link
-        from="/apps/$app"
         params={{ app }}
         replace
-        search={(held) => ({
+        search={{
           view: held.view,
           width: held.width,
           env: "live",
-        })}
+        }}
         to="/apps/$app"
       >
         {t`See what your team sees`}
@@ -701,6 +702,7 @@ const TeamViewLink = ({ app }: { app: string }) => {
  */
 const TeamViewBar = ({ app }: { app: string }) => {
   const { t } = useLingui();
+  const held = useWorkspaceSearch();
   return (
     <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
       <AlertTitle>{t`What your team sees`}</AlertTitle>
@@ -710,14 +712,13 @@ const TeamViewBar = ({ app }: { app: string }) => {
       <AlertAction>
         <Button size="xs" variant="ghost" asChild>
           <Link
-            from="/apps/$app"
             params={{ app }}
             replace
-            search={(held) => ({
+            search={{
               view: held.view,
               width: held.width,
               env: undefined,
-            })}
+            }}
             to="/apps/$app"
           >
             {t`Back to your version`}

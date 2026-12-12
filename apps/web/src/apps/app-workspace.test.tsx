@@ -1478,11 +1478,11 @@ describe(AppWorkspace, () => {
     expect({ preview, theirs, noVersion }).toStrictEqual({
       // The wide bar's, then the phone bar's.
       preview: [
-        ["See what your team sees /apps/invoice-desk?width=desktop&env=live"],
+        ["See what your team sees /apps/invoice-desk?env=live"],
         [
           "Reload",
           "Open full page /apps/invoice-desk/draft",
-          "See what your team sees /apps/invoice-desk?width=desktop&env=live",
+          "See what your team sees /apps/invoice-desk?env=live",
         ],
       ],
       theirs: [["Reload", "Open full page /apps/invoice-desk/full"]],
