@@ -72,6 +72,7 @@ const campaign: Campaign = {
       notStarted: 3,
       byDay: [2, 4, 0, 0, 0],
       quiet: false,
+      held: null,
     },
     {
       id: "ops",
@@ -84,6 +85,7 @@ const campaign: Campaign = {
       notStarted: 6,
       byDay: [0, 0, 0, 0, 0],
       quiet: true,
+      held: null,
     },
   ],
   asks: [
