@@ -29,7 +29,11 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { tellKept } from "./access-revocations.ts";
 import { loadRelease } from "./app-releases.ts";
 import { appFor, findApp } from "./apps.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  outboxedIfChanged,
+  outboxedWhere,
+} from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   appTargetServes,
@@ -39,7 +43,7 @@ import {
 } from "./binding-targets.ts";
 import { reachWidened } from "./data-policy.ts";
 import { bindingApprovals, permissions } from "./db/core/schema.ts";
-import { isUniqueViolation } from "./db/d1.ts";
+import { holds as holdsIn, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import {
   dropHeldFor,
@@ -143,22 +147,30 @@ export const declarationOfApp = async (
  * A row as the API returns it. A target that doesn't parse is a damaged
  * row, never one to leave out: it fails whatever reads it.
  */
-export const approvalOf = (row: Row): BindingApproval => ({
-  id: row.id,
-  subject: { type: row.subjectType, id: row.subjectId },
-  alias: row.alias,
-  kind: row.kind,
-  contractId: row.contractId,
-  declarationHash: row.declarationHash,
-  fingerprint: row.fingerprint,
-  target: bindingTargetSchema.parse(JSON.parse(row.target)),
-  reviewedVersion: row.reviewedVersion,
-  status: row.status,
-  approvedBy: row.approvedBy,
-  approvedAt: row.approvedAt.toISOString(),
-  revokedBy: row.revokedBy,
-  revokedAt: row.revokedAt?.toISOString() ?? null,
-});
+export const approvalOf = (row: Row): BindingApproval => {
+  const target = bindingTargetSchema.parse(JSON.parse(row.target));
+  if (target.kind !== row.kind) {
+    throw new Error(
+      `Binding approval ${row.id} target kind ${target.kind} does not match row kind ${row.kind}`
+    );
+  }
+  return {
+    id: row.id,
+    subject: { type: row.subjectType, id: row.subjectId },
+    alias: row.alias,
+    kind: row.kind,
+    contractId: row.contractId,
+    declarationHash: row.declarationHash,
+    fingerprint: row.fingerprint,
+    target,
+    reviewedVersion: row.reviewedVersion,
+    status: row.status,
+    approvedBy: row.approvedBy,
+    approvedAt: row.approvedAt.toISOString(),
+    revokedBy: row.revokedBy,
+    revokedAt: row.revokedAt?.toISOString() ?? null,
+  };
+};
 
 /** `subject`'s own approvals, as a condition. */
 export const ofSubject = (subject: {
@@ -455,6 +467,72 @@ const consentOf = async (
   return { by: by.userId, connection: grant?.objectId ?? null };
 };
 
+/** The batch statements that replace `previous` (if any) with `row` and audit both. */
+const replacementStatements = (
+  db: DrizzleD1Database,
+  by: Admin,
+  subject: BindingSubject,
+  row: Row,
+  target: BindingTarget,
+  previous: Pick<BindingApproval, "id"> | undefined,
+  holds: SQL,
+  landed: SQL,
+  consent: { by: string; connection: string | null } | undefined
+) =>
+  [
+    db
+      .update(bindingApprovals)
+      .set({
+        status: "revoked",
+        revokedBy: by.userId,
+        revokedAt: row.approvedAt,
+      })
+      .where(
+        and(
+          eq(bindingApprovals.id, previous?.id ?? ""),
+          eq(bindingApprovals.status, "active"),
+          holds
+        )
+      ),
+    // When replacing an active approval, insert only if the conditional
+    // revoke above transitioned `previous` from active to revoked, so an
+    // intervening concurrent revocation is never undone.
+    insertWhere(
+      db,
+      bindingApprovals,
+      row,
+      previous === undefined ? holds : sql`${holds} AND changes() > 0`
+    ),
+    outboxedWhere(
+      db,
+      auditOf(by, subject, "revoked", {
+        approval: previous?.id ?? row.id,
+        alias: row.alias,
+        replacedBy: row.id,
+      }),
+      previous === undefined ? sql`0` : landed
+    ),
+    outboxedWhere(
+      db,
+      auditOf(by, subject, "approved", {
+        approval: row.id,
+        alias: row.alias,
+        kind: row.kind,
+        contract: row.contractId,
+        declarationHash: row.declarationHash,
+        ...(row.fingerprint === null ? {} : { fingerprint: row.fingerprint }),
+        reviewedVersion: row.reviewedVersion,
+        ...targetDetail(target),
+        // Its connection's owner approved it: their consent to its
+        // events being heard for this approval.
+        ...(consent === undefined
+          ? {}
+          : { ownerConsent: consent.by, connection: consent.connection }),
+      }),
+      landed
+    ),
+  ] as const;
+
 /**
  * Approves `input` for `subject`, for `by`, one of the organization's own
  * admins: the alias, its target and the version they reviewed, which must
@@ -515,45 +593,17 @@ export const approveBinding = async (
   const previous = await approvalServing(env, subject, declared);
   const db = drizzle(env.DB);
   const landed = sql`EXISTS (SELECT 1 FROM binding_approvals WHERE id = ${row.id})`;
-  const replaced = [
-    db
-      .update(bindingApprovals)
-      .set({ status: "revoked", revokedBy: by.userId, revokedAt: approvedAt })
-      .where(
-        and(
-          eq(bindingApprovals.id, previous?.id ?? ""),
-          eq(bindingApprovals.status, "active"),
-          holds
-        )
-      ),
-    outboxedIfChanged(
-      db,
-      auditOf(by, subject, "revoked", {
-        approval: previous?.id ?? row.id,
-        alias,
-        replacedBy: row.id,
-      })
-    ),
-    insertWhere(db, bindingApprovals, row, holds),
-    outboxedIfChanged(
-      db,
-      auditOf(by, subject, "approved", {
-        approval: row.id,
-        alias,
-        kind: row.kind,
-        contract: row.contractId,
-        declarationHash: row.declarationHash,
-        ...(fingerprint === null ? {} : { fingerprint }),
-        reviewedVersion: reviewed.version,
-        ...targetDetail(target),
-        // Its connection's owner approved it: their consent to its
-        // events being heard for this approval.
-        ...(consent === undefined
-          ? {}
-          : { ownerConsent: consent.by, connection: consent.connection }),
-      })
-    ),
-  ] as const;
+  const replaced = replacementStatements(
+    db,
+    by,
+    subject,
+    row,
+    target,
+    previous,
+    holds,
+    landed,
+    consent
+  );
   let written;
   try {
     written = await auditedBatch(env, db, [
@@ -565,7 +615,7 @@ export const approveBinding = async (
       // landed, or brings in no source.
       ...reachWidened(
         db,
-        actorOf(by),
+        by.actor ?? actorOf(by),
         { kind: subject.type, id: subject.id },
         declared.kind === "event" ? landed : sql`0`,
         { approval: row.id }
@@ -601,9 +651,12 @@ export const approveBinding = async (
     .where(eq(bindingApprovals.id, row.id))
     .get();
   if (stored === undefined) {
-    // `by` stopped being an admin, or the subject moved on, as it ran:
-    // only the second is the subject's.
+    // `by` stopped being an admin, the subject moved on, or the approval
+    // being replaced was concurrently revoked/replaced before this batch.
     await requireStillAdmin(env, by);
+    if (previous !== undefined && (await holdsIn(env, reviewing.holds))) {
+      throw bindingErrors.create("binding.conflict");
+    }
     throw reviewing.gone();
   }
   if (previous !== undefined) {

@@ -1,5 +1,6 @@
 import type { AnyBinding } from "@grasp-os/runtime/app";
 import { actionBinding } from "@grasp-os/runtime/host";
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import {
   bindingErrors,
   bindingSubjectSchema,
@@ -23,6 +24,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { loadRelease } from "./app-releases.ts";
+import type { Release } from "./app-releases.ts";
 import { findApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import { labelOf, servesBinding } from "./binding-approvals.ts";
@@ -35,11 +37,15 @@ import {
   requireTargetServes,
 } from "./binding-targets.ts";
 import type { OrgReads } from "./binding-targets.ts";
+import { shownTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
+import { personOf } from "./connections.ts";
 import {
   bindingApprovals,
   permissions,
   sdkResourceBindings,
+  teams,
 } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { unchecked } from "./resource-adapter.ts";
 import { contractReader } from "./resource-connector.ts";
 import { modelAnswers } from "./resource-model.ts";
@@ -248,6 +254,8 @@ const heldOf = async (
       objectId: permissions.objectId,
       actions: permissions.actions,
       binding: permissions.binding,
+      resource: permissions.resource,
+      teams: permissions.teams,
     })
     .from(permissions)
     .where(
@@ -480,32 +488,100 @@ const workflowOffers = (
  */
 const appContractAsksMax = 50;
 
+/** App Brain grants with their team scope named so an admin sees what is granted. */
+const appBrainTargets = async (
+  env: Env,
+  subject: BindingSubject
+): Promise<BindingOffer[]> => {
+  const platformRows = await heldOf(env, subject, "platform");
+  const held = platformRows.filter((row) => actionsOf(row).includes("brain"));
+  const byRow = held.map((row) => ({ row, teams: shownTeamsOf(row.teams) }));
+  const teamIds = [
+    ...new Set(
+      byRow.flatMap(({ teams: ids }) =>
+        ids.filter((id) => id !== unreadableTeam)
+      )
+    ),
+  ];
+  const teamRows =
+    teamIds.length === 0
+      ? []
+      : await drizzle(env.DB)
+          .select({ id: teams.id, name: teams.name })
+          .from(teams)
+          .where(inList(teams.id, teamIds));
+  const named = new Map(teamRows.map(({ id, name }) => [id, name]));
+  return byRow.map(({ row, teams: ids }) => {
+    const target = { kind: "brain", permissionId: row.id } as const;
+    const base = labelOf(target, row.binding);
+    const scope =
+      ids.length === 0
+        ? "Company"
+        : ids
+            .map((id) =>
+              id === unreadableTeam ? "unreadable team" : (named.get(id) ?? id)
+            )
+            .join(", ");
+    return { target, label: `${base} (${scope})` };
+  });
+};
+
 /**
- * The offers for App `app`'s waiting bindings of its live version
- * `version`, each checked as its adapter binds it (`appTargetServes`): a
- * model the deployment allows that can give the declaration's longest
- * request, the App's own permissions to read the Brain, and on its own
- * read (`everyKind`) its own connection permissions, the declared
- * contract each. The release is read once, for every binding.
+ * Release errors that mean an App's current version isn't in force to
+ * serve requests right now, so its waiting bindings are skipped rather
+ * than hiding unrelated subjects' approvals in the Inbox.
  */
+const releaseUnavailableCodes = new Set([
+  "version.revoked",
+  "version.not_sealed",
+  "version.outdated",
+]);
+
+/**
+ * The offers for App `app`'s waiting bindings of its live `release`, each
+ * checked as its adapter binds it (`appTargetServes`): a model the
+ * deployment allows that can give the declaration's longest request, the
+ * App's own permissions to read the Brain (with their team scope), and on
+ * its own read (`everyKind`) its own connection permissions (with
+ * connection account name and resource scope), the declared contract each.
+ */
+/** Caller fields needed to list connections visible to them. */
+type OfferCaller = Pick<Identity, "userId" | "role" | "staff"> & {
+  email?: string;
+};
+
 const appOffers = (
   env: Env,
+  by: OfferCaller,
   org: OrgReads,
   app: AppId,
-  version: number,
+  release: Release,
   everyKind: boolean
 ): OffersOf => {
   const subject: BindingSubject = { type: "app", id: app };
-  const release = loadRelease(env, app, version);
   const contracts = contractReader(env, appContractAsksMax);
+  let visibleConnections:
+    | Promise<Awaited<ReturnType<Env["CONNECT"]["listConnections"]>>>
+    | undefined;
+  const connectionsOf = async () => {
+    visibleConnections ??= (async () =>
+      await env.CONNECT.listConnections(
+        await personOf(env, {
+          userId: by.userId,
+          role: by.role,
+          staff: by.staff,
+          email: by.email ?? "",
+        })
+      ))();
+    return await visibleConnections;
+  };
   const servedBy =
     (declaration: AnyBinding) =>
     async ({ target }: BindingOffer): Promise<boolean> =>
       (await appTargetServes(env, app, declaration, target, contracts)) !==
       unchecked;
   return async (waiting) => {
-    const { app: declared } = await release;
-    const declaration = actionBinding(declared, waiting.alias);
+    const declaration = actionBinding(release.app, waiting.alias);
     if (declaration === undefined) {
       return [];
     }
@@ -522,7 +598,7 @@ const appOffers = (
       }
       case "brain": {
         return await serving(
-          await brainTargets(env, subject),
+          await appBrainTargets(env, subject),
           servedBy(declaration)
         );
       }
@@ -532,14 +608,36 @@ const appOffers = (
         }
         const { contract } = declaration;
         const held = await heldOf(env, subject, "connection");
-        const candidates = held.map(({ id: permissionId, binding }) => {
-          const target = {
-            kind: "connector",
-            permissionId,
-            contract,
-          } as const;
-          return { target, label: labelOf(target, binding) };
-        });
+        const visible = held.length === 0 ? [] : await connectionsOf();
+        const candidates = held.map(
+          ({ id: permissionId, objectId, binding, resource }) => {
+            const target = {
+              kind: "connector",
+              permissionId,
+              contract,
+            } as const;
+            const connection = visible.find(({ id }) => id === objectId);
+            const details: string[] = [];
+            if (connection !== undefined) {
+              details.push(
+                connection.accountName !== null && connection.accountName !== ""
+                  ? `${connection.accountName} on ${connection.name}`
+                  : connection.name
+              );
+            }
+            if (resource !== null && resource !== "") {
+              details.push(resource);
+            }
+            const base = labelOf(target, binding);
+            return {
+              target,
+              label:
+                details.length === 0
+                  ? base
+                  : `${base} (${details.join(" · ")})`,
+            };
+          }
+        );
         return await serving(candidates, servedBy(declaration));
       }
       default: {
@@ -553,10 +651,13 @@ const appOffers = (
  * The live versions `waiting` holds bindings of, each binding with the
  * targets core offers for it; every kind offered targets when
  * `everyKind`. Only the subjects that wait are offered anything, each
- * read at once, of what `org` read once for them all.
+ * read at once, of what `org` read once for them all. An App whose
+ * current release isn't in force (revoked, unsealed, outdated) is
+ * skipped so it never hides unrelated approvals.
  */
 const pendingOf = async (
   env: Env,
+  by: OfferCaller,
   waiting: readonly Waiting[],
   everyKind: boolean
 ): Promise<PendingBindings[]> => {
@@ -572,19 +673,26 @@ const pendingOf = async (
     listed.bindings.push(binding);
     bySubject.set(key, listed);
   }
-  return await Promise.all(
+  const results = await Promise.all(
     [...bySubject.values()].map(async ({ subject, version, bindings }) => {
       // Offers are a subject's own: its grants are what serve it.
-      const offersOf =
-        subject.type === "app"
-          ? appOffers(
-              env,
-              org,
-              appIdSchema.parse(subject.id),
-              version,
-              everyKind
-            )
-          : workflowOffers(env, org, subject, everyKind);
+      let offersOf: OffersOf;
+      if (subject.type === "app") {
+        const appId = appIdSchema.parse(subject.id);
+        let release: Release;
+        try {
+          release = await loadRelease(env, appId, version);
+        } catch (error) {
+          const code = versionErrors.codeOf(error);
+          if (code !== undefined && releaseUnavailableCodes.has(code)) {
+            return null;
+          }
+          throw error;
+        }
+        offersOf = appOffers(env, by, org, appId, release, everyKind);
+      } else {
+        offersOf = workflowOffers(env, org, subject, everyKind);
+      }
       return {
         subject,
         version,
@@ -601,12 +709,20 @@ const pendingOf = async (
       };
     })
   );
+  return results.filter((entry) => entry !== null);
 };
 
 /** Newest first, as each kind's pages read them. */
-const newestFirst = (one: Waiting, other: Waiting): number =>
-  other.createdAt - one.createdAt ||
-  (other.subject.id < one.subject.id ? -1 : 1);
+const newestFirst = (one: Waiting, other: Waiting): number => {
+  const byTime = other.createdAt - one.createdAt;
+  if (byTime !== 0) {
+    return byTime;
+  }
+  if (other.subject.id === one.subject.id) {
+    return 0;
+  }
+  return other.subject.id < one.subject.id ? -1 : 1;
+};
 
 /**
  * The live versions of Apps and workflows whose bindings no approval
@@ -624,6 +740,7 @@ export const pendingBindings = async (
   ]);
   return await pendingOf(
     env,
+    by,
     [...workflows, ...apps].toSorted(newestFirst),
     false
   );
@@ -649,5 +766,10 @@ export const pendingBindingsOf = async (
     subject.type === "app"
       ? await findApp(env, subject.id)
       : await requireWorkflowRole(env, by, subject.id, "user");
-  return await pendingOf(env, await unapprovedOf(env, subject.type, id), true);
+  return await pendingOf(
+    env,
+    by,
+    await unapprovedOf(env, subject.type, id),
+    true
+  );
 };

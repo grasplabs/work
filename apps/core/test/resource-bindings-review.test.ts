@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { reviewAppBindings } from "../src/resource-bindings.ts";
 import {
@@ -88,7 +88,7 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
           [
             {
               target: { kind: "brain", permissionId: permission },
-              label: "BRAIN",
+              label: "BRAIN (Company)",
             },
           ],
         ],
@@ -279,17 +279,141 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
   // Last: once a grant names a team, every App's provenance walk runs.
   it("names the teams a Brain grant reads as it is bound, for its builders too", async () => {
     const desk = await deskApp();
-    const { sealed, permission } = desk;
+    const { sealed, admin, permission } = desk;
     const team = crypto.randomUUID();
+    const org = await env.DB.prepare(
+      "SELECT id FROM organizations LIMIT 1"
+    ).first<{ id: string }>();
+    if (org === null) {
+      throw new Error("Expected organization");
+    }
+    await env.DB.prepare(
+      "INSERT INTO teams (id, organization_id, name, created_at) VALUES (?, ?, 'HR', ?)"
+    )
+      .bind(team, org.id, Date.now())
+      .run();
     await env.DB.prepare("UPDATE permissions SET teams = ? WHERE id = ?")
       .bind(JSON.stringify([team]), permission)
       .run();
+    const [pendingBefore] = await pendingBindingsOf(
+      env,
+      admin,
+      subjectOf(sealed)
+    );
+    const brainOffer = pendingBefore?.bindings
+      .find(({ alias }) => alias === "brain")
+      ?.offered.find(({ target }) => target.kind === "brain");
     await bindDesk(desk);
     // Its builder, in the team, as one who asked for it must be.
     const builder = { ...sealed.owner, teams: [{ id: team, name: "HR" }] };
     const bound = await reviewAppBindings(env, builder, sealed.app);
-    expect(
-      bound.resources.find(({ alias }) => alias === "brain")?.approval?.label
-    ).toStrictEqual({ connection: null, teams: [team] });
+    expect({
+      offerLabel: brainOffer?.label,
+      boundLabel: bound.resources.find(({ alias }) => alias === "brain")
+        ?.approval?.label,
+    }).toStrictEqual({
+      offerLabel: "BRAIN (HR)",
+      boundLabel: { connection: null, teams: [team] },
+    });
+  });
+
+  it("refuses a replacement with binding.conflict when another admin revokes the approval in flight", async () => {
+    const desk = await deskApp();
+    const { sealed, admin } = desk;
+    await bindDesk(desk);
+    const active = await env.DB.prepare(
+      "SELECT id FROM binding_approvals WHERE subject_type = 'app' AND subject_id = ? AND alias = 'ai' AND status = 'active'"
+    )
+      .bind(sealed.app)
+      .first<{ id: string }>();
+    if (active === null) {
+      throw new Error("Expected active ai approval");
+    }
+    // Intercept the replacement batch (after `previous` has been read and
+    // before the batch executes) and revoke `previous` first.
+    let revokedFirst = false;
+    let sawPreviousRead = false;
+    const racingEnv = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(target, property): unknown {
+          if (property === "prepare") {
+            return (query: string) => {
+              if (
+                query.includes('from "binding_approvals"') ||
+                query.includes("FROM binding_approvals")
+              ) {
+                sawPreviousRead = true;
+              }
+              return target.prepare(query);
+            };
+          }
+          if (property === "batch") {
+            return async (statements: D1PreparedStatement[]) => {
+              if (sawPreviousRead && !revokedFirst) {
+                revokedFirst = true;
+                await revokeBinding(env, admin, subjectOf(sealed), active.id);
+              }
+              return await target.batch(statements);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    const outcome = await failure(
+      async () =>
+        await approveBinding(racingEnv, admin, subjectOf(sealed), {
+          alias: "ai",
+          target: { kind: "model", model: chosenModel },
+          reviewed: { version: 1 },
+        })
+    );
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM binding_approvals WHERE subject_type = 'app' AND subject_id = ? AND alias = 'ai' AND status = 'active'"
+    )
+      .bind(sealed.app)
+      .first<{ count: number }>();
+
+    expect({ outcome, activeAfter: remaining?.count }).toStrictEqual({
+      outcome: "binding.conflict",
+      activeAfter: 0,
+    });
+  });
+
+  it("skips a revoked App in pendingBindings so it never hides unrelated waiting Apps, and fails loudly on a mismatched target kind", async () => {
+    const revoked = await deskApp();
+    const healthy = await deskApp();
+    await env.DB.prepare(
+      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
+    )
+      .bind(Date.now(), revoked.sealed.app)
+      .run();
+
+    const listed = await pendingBindings(env, healthy.admin);
+    const listedIds = new Set(listed.map(({ subject }) => subject.id));
+
+    // Corrupt a binding approval's target kind so it disagrees with its row kind.
+    await bindDesk(healthy);
+    await env.DB.prepare(
+      "UPDATE binding_approvals SET target = ? WHERE subject_type = 'app' AND subject_id = ? AND alias = 'ai' AND status = 'active'"
+    )
+      .bind(
+        JSON.stringify({ kind: "brain", permissionId: healthy.permission }),
+        healthy.sealed.app
+      )
+      .run();
+
+    await expect(
+      reviewAppBindings(env, healthy.admin, healthy.sealed.app)
+    ).rejects.toThrow("does not match row kind");
+    expect({
+      hasRevoked: listedIds.has(revoked.sealed.app),
+      hasHealthy: listedIds.has(healthy.sealed.app),
+    }).toStrictEqual({
+      hasRevoked: false,
+      hasHealthy: true,
+    });
   });
 });

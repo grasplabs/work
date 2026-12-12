@@ -3319,4 +3319,67 @@ describe("deleting a workflow", () => {
       audited: { liveRuns: 1 },
     });
   });
+
+  it("refuses a workflow binding replacement with binding.conflict when another admin revokes it in flight", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const key = await modelContract(admin);
+    const workflow = await workflowOf(ada, key);
+    const approved = await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "ai",
+        target: { kind: "model", model: allowedModel },
+        reviewed: { version: 1 },
+      }
+    );
+    let revokedFirst = false;
+    const racingEnv = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(target, property): unknown {
+          if (property === "batch") {
+            return async (statements: D1PreparedStatement[]) => {
+              if (!revokedFirst) {
+                revokedFirst = true;
+                await revokeBinding(
+                  env,
+                  admin,
+                  { type: "workflow", id: workflow.id },
+                  approved.id
+                );
+              }
+              return await target.batch(statements);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    const raced = await outcome(
+      approveBinding(
+        racingEnv,
+        admin,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "ai",
+          target: { kind: "model", model: allowedModel },
+          reviewed: { version: 1 },
+        }
+      )
+    );
+    const active = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM binding_approvals WHERE subject_type = 'workflow' AND subject_id = ? AND alias = 'ai' AND status = 'active'"
+    )
+      .bind(workflow.id)
+      .first<{ count: number }>();
+
+    expect({ raced, active: active?.count }).toStrictEqual({
+      raced: "binding.conflict",
+      active: 0,
+    });
+  });
 });

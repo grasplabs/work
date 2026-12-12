@@ -256,6 +256,16 @@ const ofAppKind = (approval: BindingApproval): approval is AppBindingApproval =>
     approval.kind === "connector" ||
     approval.kind === "brain");
 
+/** Asserts `approval` is of an App kind; a mismatched row fails loudly. */
+const requireAppKind = (approval: BindingApproval): AppBindingApproval => {
+  if (!ofAppKind(approval)) {
+    throw new Error(
+      `Binding approval ${approval.id} has unexpected App kind ${approval.kind} for target ${approval.target.kind}`
+    );
+  }
+  return approval;
+};
+
 /**
  * What the App's current version declares for its actions, each with the
  * approval of its declaration and whether that serves it now (as the next
@@ -283,7 +293,7 @@ export const reviewAppBindings = async (
       )
     )
     .orderBy(asc(bindingApprovals.alias), asc(bindingApprovals.approvedAt));
-  const approvals = rows.map(approvalOf).filter(ofAppKind);
+  const approvals = rows.map((row) => requireAppKind(approvalOf(row)));
   const version = found.currentVersion;
   const release =
     version === null ? undefined : await loadRelease(env, found.id, version);

@@ -1071,7 +1071,8 @@ const kept = async (
   const used =
     event.connection === undefined
       ? sql`EXISTS (SELECT 1 FROM ${bindingApprovals}
-          WHERE ${bindingApprovals.status} = 'active'
+          WHERE ${bindingApprovals.subjectType} = 'workflow'
+            AND ${bindingApprovals.status} = 'active'
             AND ${bindingApprovals.kind} = 'event'
             AND json_extract(${bindingApprovals.target}, '$.source') = ${event.origin.slice("source:".length)})`
       : connectionUsedSql(event.connection, event.type);

@@ -36,7 +36,7 @@ CREATE TABLE `binding_approvals` (
 --> statement-breakpoint
 INSERT INTO `binding_approvals` (`id`, `subject_type`, `subject_id`, `alias`, `kind`, `contract_id`, `declaration_hash`, `fingerprint`, `target`, `reviewed_version`, `status`, `approved_by`, `approved_at`, `revoked_by`, `revoked_at`)
 	SELECT `id`, 'app', `app_id`, `alias`, `kind`, `contract_id`, `declaration_hash`, `fingerprint`,
-		CASE WHEN `kind` = 'connector' THEN json_set(`target`, '$.contract', `contract_id`) ELSE `target` END,
+		CASE WHEN `kind` = 'connector' AND json_valid(`target`) AND json_type(`target`) = 'object' THEN json_set(`target`, '$.contract', `contract_id`) ELSE `target` END,
 		`reviewed_version`, `status`, `approved_by`, `approved_at`, `revoked_by`, `revoked_at`
 	FROM `app_resource_bindings`;--> statement-breakpoint
 INSERT INTO `binding_approvals` (`id`, `subject_type`, `subject_id`, `alias`, `kind`, `contract_id`, `declaration_hash`, `target`, `reviewed_version`, `status`, `approved_by`, `approved_at`, `revoked_by`, `revoked_at`, `event_listen`, `owner_consented_by`, `owner_consented_at`)
@@ -71,4 +71,22 @@ ALTER TABLE `sdk_resource_bindings` DROP COLUMN `target_version`;--> statement-b
 -- The live Apps, whose bindings may wait on an admin, read a page at a
 -- time (binding-requests.ts), as `workflow_resources_live_idx` reads the
 -- live workflows.
-CREATE INDEX `apps_live_idx` ON `apps` (`created_at`,`id`) WHERE removed_at IS NULL AND current_version IS NOT NULL;
+CREATE INDEX `apps_live_idx` ON `apps` (`created_at`,`id`) WHERE removed_at IS NULL AND current_version IS NOT NULL;--> statement-breakpoint
+-- Keep GRA-1120's removed-App database guard on both new tables (migration
+-- 0170's triggers on `app_resource_bindings` dropped with that table, and
+-- `app_release_stores` split out of `sdk_resource_bindings`).
+CREATE TRIGGER `binding_approvals_removed_app_insert` BEFORE INSERT ON `binding_approvals`
+WHEN NEW.`subject_type` = 'app' AND EXISTS (SELECT 1 FROM `apps` WHERE `id` = NEW.`subject_id` AND `removed_at` IS NOT NULL)
+BEGIN
+	SELECT RAISE(ABORT, 'binding_approvals: takes nothing new for a removed App');
+END;--> statement-breakpoint
+CREATE TRIGGER `binding_approvals_removed_app_update` BEFORE UPDATE ON `binding_approvals`
+WHEN NEW.`status` = 'active' AND OLD.`status` <> 'active' AND NEW.`subject_type` = 'app' AND EXISTS (SELECT 1 FROM `apps` WHERE `id` = NEW.`subject_id` AND `removed_at` IS NOT NULL)
+BEGIN
+	SELECT RAISE(ABORT, 'binding_approvals: takes nothing new for a removed App');
+END;--> statement-breakpoint
+CREATE TRIGGER `app_release_stores_removed_app_insert` BEFORE INSERT ON `app_release_stores`
+WHEN EXISTS (SELECT 1 FROM `apps` WHERE `id` = NEW.`app_id` AND `removed_at` IS NOT NULL)
+BEGIN
+	SELECT RAISE(ABORT, 'app_release_stores: takes nothing new for a removed App');
+END;

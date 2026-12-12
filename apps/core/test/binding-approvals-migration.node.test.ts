@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { bindingTargetSchema } from "@grasp-os/shared/binding-approvals";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -52,6 +53,16 @@ const rowsOf = (db: DatabaseSync, query: string) =>
     .all()
     .map((row) => ({ ...row }));
 
+/** `action` expected to fail, returning its error message or `"allowed"`. */
+const failed = (action: () => void): string => {
+  try {
+    action();
+    return "allowed";
+  } catch (error) {
+    return error instanceof Error ? error.message : "error";
+  }
+};
+
 describe("migration 0347", () => {
   it("keeps every approval of both kinds, an owner's consent and HTTP rows among them, and each release's store", () => {
     const db = before();
@@ -70,15 +81,17 @@ describe("migration 0347", () => {
       null,
       null
     );
-    // Revoked, and of a connection only the HTTP contracts named: it
-    // binds nothing, and stays for the audit log's references.
+    // Revoked, and of a connection only the HTTP contracts named before
+    // #3182 (`http.request@1` on Apps, `grasp/http` catalog key on
+    // workflows): it binds nothing, stays for the audit log's references,
+    // and parses through the production target schema.
     appApproval.run(
       "a-http",
       "web",
       "connector",
       '{"kind":"connector","permissionId":"permission-http"}',
       "declared-http",
-      "grasp/http@1",
+      "http.request@1",
       "served-http",
       "revoked",
       "admin-2",
@@ -118,9 +131,9 @@ describe("migration 0347", () => {
       "w-http",
       "fetch",
       "connector",
-      "grasp/http@1",
+      "grasp/http",
       "catalog-http",
-      '{"kind":"connector","permissionId":"permission-http","contract":"grasp/http@1"}',
+      '{"kind":"connector","permissionId":"permission-http","contract":"http.request@1"}',
       "revoked",
       "admin-2",
       40,
@@ -166,9 +179,14 @@ describe("migration 0347", () => {
     );
 
     apply(db, merging?.tag ?? "");
+    const migrated = rowsOf(db, "SELECT * FROM binding_approvals ORDER BY id");
+    const parsedTargets = migrated.map((row) =>
+      bindingTargetSchema.parse(JSON.parse(String(row.target)))
+    );
 
     expect({
-      approvals: rowsOf(db, "SELECT * FROM binding_approvals ORDER BY id"),
+      approvals: migrated,
+      parsedKinds: parsedTargets.map(({ kind }) => kind),
       stores: rowsOf(db, "SELECT * FROM app_release_stores ORDER BY version"),
       declared: rowsOf(db, "SELECT * FROM sdk_resource_bindings"),
       gone: rowsOf(
@@ -205,11 +223,11 @@ describe("migration 0347", () => {
           subject_id: "app-1",
           alias: "web",
           kind: "connector",
-          contract_id: "grasp/http@1",
+          contract_id: "http.request@1",
           declaration_hash: "declared-http",
           fingerprint: "served-http",
           target:
-            '{"kind":"connector","permissionId":"permission-http","contract":"grasp/http@1"}',
+            '{"kind":"connector","permissionId":"permission-http","contract":"http.request@1"}',
           reviewed_version: 1,
           status: "revoked",
           approved_by: "admin-1",
@@ -246,12 +264,12 @@ describe("migration 0347", () => {
           subject_id: "wf-1",
           alias: "fetch",
           kind: "connector",
-          contract_id: "grasp/http@1",
+          contract_id: "grasp/http",
           // A workflow's declaration is its catalog contract's fingerprint.
           declaration_hash: "catalog-http",
           fingerprint: null,
           target:
-            '{"kind":"connector","permissionId":"permission-http","contract":"grasp/http@1"}',
+            '{"kind":"connector","permissionId":"permission-http","contract":"http.request@1"}',
           reviewed_version: 2,
           status: "revoked",
           approved_by: "owner-1",
@@ -283,6 +301,7 @@ describe("migration 0347", () => {
           owner_consented_at: 31,
         },
       ],
+      parsedKinds: ["connector", "connector", "model", "connector", "event"],
       stores: [
         {
           app_id: "app-1",
@@ -315,6 +334,66 @@ describe("migration 0347", () => {
         },
       ],
       gone: [],
+    });
+  });
+
+  it("preserves malformed or non-object historical connector targets verbatim and enforces removed-App triggers after backfill", () => {
+    const db = before();
+    // An App whose historical rows were written before it was removed:
+    // they must still migrate, and new writes after 0347 must be refused.
+    db.prepare(
+      "INSERT INTO apps (id, name, description, owner_id, created_at, removed_at) VALUES ('removed-app', 'Old', '', 'admin-1', 1, NULL)"
+    ).run();
+    const appApproval = db.prepare(
+      "INSERT INTO app_resource_bindings (id, app_id, alias, kind, target, declaration_hash, contract_id, fingerprint, reviewed_version, status, approved_by, approved_at, revoked_by, revoked_at) VALUES (?, 'removed-app', ?, 'connector', ?, 'decl', 'composio.crm@1', 'fp', 1, 'revoked', 'admin-1', 10, 'admin-1', 20)"
+    );
+    appApproval.run("bad-json", "b1", "{not-json");
+    appApproval.run("bad-null", "b2", "null");
+    appApproval.run("bad-array", "b3", "[]");
+    appApproval.run("bad-scalar", "b4", '"scalar"');
+    db.prepare(
+      "INSERT INTO sdk_resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, target_version, contract_id) VALUES ('removed-app', 1, 'default', 'store', 'store-old', 's1', 'm1', 1, NULL)"
+    ).run();
+    db.prepare("UPDATE apps SET removed_at = 5 WHERE id = 'removed-app'").run();
+
+    apply(db, merging?.tag ?? "");
+
+    const preserved = rowsOf(
+      db,
+      "SELECT id, target FROM binding_approvals ORDER BY id"
+    );
+    const insertApproval = failed(() => {
+      db.prepare(
+        "INSERT INTO binding_approvals (id, subject_type, subject_id, alias, kind, contract_id, declaration_hash, target, reviewed_version, status, approved_by, approved_at) VALUES ('new-1', 'app', 'removed-app', 'crm', 'connector', 'c', 'd', '{}', 1, 'active', 'admin-1', 30)"
+      ).run();
+    });
+    const reactivateApproval = failed(() => {
+      db.prepare(
+        "UPDATE binding_approvals SET status = 'active' WHERE id = 'bad-null'"
+      ).run();
+    });
+    const insertStore = failed(() => {
+      db.prepare(
+        "INSERT INTO app_release_stores (app_id, version, store_id, schema_hash, manifest_hash) VALUES ('removed-app', 2, 'store-2', 's2', 'm2')"
+      ).run();
+    });
+
+    expect({
+      preserved,
+      insertApproval,
+      reactivateApproval,
+      insertStore,
+    }).toStrictEqual({
+      preserved: [
+        { id: "bad-array", target: "[]" },
+        { id: "bad-json", target: "{not-json" },
+        { id: "bad-null", target: "null" },
+        { id: "bad-scalar", target: '"scalar"' },
+      ],
+      insertApproval: "binding_approvals: takes nothing new for a removed App",
+      reactivateApproval:
+        "binding_approvals: takes nothing new for a removed App",
+      insertStore: "app_release_stores: takes nothing new for a removed App",
     });
   });
 });
