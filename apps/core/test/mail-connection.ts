@@ -373,11 +373,15 @@ const connectingPerson = (owner: string | undefined) => ({
  * it. Its ID. Written here, not through `addConnector`: that takes code
  * core's compiler built, loads it in an isolate of its own to read its
  * manifest and checks the server's name resolves to public addresses,
- * too slow for each connection a test makes.
+ * too slow for each connection a test makes. Its server is at `url`, by
+ * default `name`'s at the app server.
  */
-const addedConnector = async (name: string, title: string): Promise<string> => {
+export const addedConnector = async (
+  name: string,
+  title: string,
+  url = appServerUrl(name)
+): Promise<string> => {
   const id = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
-  const url = appServerUrl(name);
   // In lower case, as `connectorKeyHeaderSchema` keeps an admin's.
   const header = appServerKeyHeader.toLowerCase();
   const mcp = { url, registration: { header } };

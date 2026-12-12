@@ -28,6 +28,7 @@ import {
   teamsBot,
 } from "./test/connect-providers.ts";
 import { linearService } from "./test/linear-service.ts";
+import { logoDevTestKey } from "./test/logo-dev-fake.ts";
 import {
   npmService,
   packageBuilderControl,
@@ -438,6 +439,8 @@ export const coreProject = (
                 ANTHROPIC_API_KEY: platformAnthropicKey,
                 MISTRAL_API_KEY: platformMistralKey,
                 ELEVENLABS_API_KEY: platformElevenLabsKey,
+                // Grasp's logo.dev key, which the fake logo.dev there takes.
+                LOGO_DEV_SECRET_KEY: logoDevTestKey,
               },
               d1Databases: { DB: "grasp-os-connect" },
               // Its clock (connect's src/clock.ts), each sync source's index

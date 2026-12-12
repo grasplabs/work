@@ -409,6 +409,9 @@ catalogs:
     temporal-polyfill:
       specifier: 1.0.8
       version: 1.0.8
+    tldts:
+      specifier: 7.4.13
+      version: 7.4.13
     tw-animate-css:
       specifier: 1.4.0
       version: 1.4.0
@@ -695,6 +698,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.3(@cloudflare/workers-types@5.20261201.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6)
+      tldts:
+        specifier: 'catalog:'
+        version: 7.4.13
       zod:
         specifier: 'catalog:'
         version: 4.6.7

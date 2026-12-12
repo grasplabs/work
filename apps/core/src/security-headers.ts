@@ -232,11 +232,12 @@ export const pageFramePolicy = ({
 
 /**
  * The policy of every answer on the path of catalog logos (connections.ts):
- * images from Composio, an SVG among them, which can carry script. Shown
- * in an `<img>`, an SVG runs none; opened on its own, as a document, this
- * policy runs none either: nothing loads, and `sandbox` gives it an opaque
- * origin, so nothing in it reaches this origin's cookies or storage. Inline
- * styles stay, as SVGs draw with them.
+ * images from Composio, an SVG among them, which can carry script, and
+ * logo.dev's, raster images only. Shown in an `<img>`, an SVG runs none;
+ * opened on its own, as a document, this policy runs none either: nothing
+ * loads, and `sandbox` gives it an opaque origin, so nothing in it reaches
+ * this origin's cookies or storage. Inline styles stay, as SVGs draw with
+ * them.
  */
 export const catalogLogoPolicy = `${policy({
   "default-src": "'none'",
@@ -308,9 +309,10 @@ export const savedFilePolicy = (host: string): string =>
  * On an App's address, every answer keeps the policy its route set (a
  * frame's document names its build's scripts), and one without gets a
  * frame's that runs nothing; none is read by another origin
- * (`Cross-Origin-Resource-Policy`), and none sends a referrer. On Grasp's own, everything on the
- * path of catalog logos gets its policy (`catalogLogoPolicy`), and the
- * rest the frontend's, the docs' answers their own.
+ * (`Cross-Origin-Resource-Policy`), and none sends a referrer. On Grasp's
+ * own, everything on the path of catalog logos gets its policy
+ * (`catalogLogoPolicy`) and is read by no other origin, and the rest the
+ * frontend's, the docs' answers their own.
  */
 export const setSecurityHeaders = (
   headers: Headers,
@@ -328,6 +330,9 @@ export const setSecurityHeaders = (
     headers.set("referrer-policy", "no-referrer");
   } else if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
+    // Drawn by this origin's pages alone: no other site embeds a logo, or
+    // learns from one which connectors this deployment holds.
+    headers.set("cross-origin-resource-policy", "same-origin");
   } else if (isFileContentPath(url.pathname)) {
     // A run file's or a Brain export's bytes
     // (workflows/run-file-downloads.ts, brain-next-exports.ts), always an

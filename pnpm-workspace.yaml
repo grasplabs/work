@@ -198,6 +198,11 @@ catalog:
   # below): a new release takes the patch along until it does so itself.
   "@better-auth/sso": 1.7.14
   "@earendil-works/pi-ai": 1.6.1
+  # The registrable domain of a URL-made connector's server host, from the
+  # Public Suffix List's ICANN section, which alone is sent to logo.dev
+  # (connect's logo-dev.ts). The release Better Auth's SSO plugin already
+  # brings.
+  tldts: 7.4.13
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
   # moved with pi-ai), and Chord, its document state and contexts: the chat
   # agent as a pi-durable extension (apps/core/src/chat-agent.ts).

@@ -4,6 +4,8 @@
  * the store and binds them, by binding name in either stage: the admin's
  * apps' OAuth clients, the directory's and the documents' own OAuth apps, Grasp's AI provider keys (until one is there, the
  * platform AI features that need it say they aren't configured yet),
+ * Grasp's logo.dev key (until it is there, connectors made from a URL
+ * have no logo),
  * Stripe, Attio and the alerts' Discord webhook (apps/admin/wrangler.jsonc). A deploy before they're in the store
  * leaves them unbound, so the store alone doesn't reach the Worker.
  *
@@ -19,6 +21,7 @@ export const optionalSecrets: ReadonlySet<string> = new Set([
   "MISTRAL_API_KEY",
   "OPENROUTER_API_KEY",
   "ELEVENLABS_API_KEY",
+  "LOGO_DEV_SECRET_KEY",
   "GOOGLE_DIRECTORY_CLIENT_ID",
   "GOOGLE_DIRECTORY_CLIENT_SECRET",
   "MICROSOFT_DIRECTORY_CLIENT_ID",

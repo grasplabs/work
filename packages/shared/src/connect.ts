@@ -3516,10 +3516,11 @@ export interface ConnectApi
    */
   catalogTools: (request: CatalogToolsRequest) => Promise<CatalogTool[]>;
   /**
-   * One catalog entry's logo, fetched from its provider and checked, or
-   * `null` when the catalog lists none for it, or its provider's isn't
-   * an image connect serves (`catalogLogoTypes`, size-capped) or doesn't
-   * come.
+   * One catalog entry's logo, fetched and checked: a Composio toolkit's
+   * from Composio's logo host, a connector made from a URL's from logo.dev
+   * by its server's domain. `null` when the catalog lists none for it, or
+   * the one fetched isn't an image connect serves (`catalogLogoTypes`,
+   * size-capped) or doesn't come.
    */
   catalogLogo: (request: CatalogLogoRequest) => Promise<CatalogLogo | null>;
   /**

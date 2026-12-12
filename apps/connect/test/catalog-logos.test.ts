@@ -288,7 +288,8 @@ describe("a catalog entry's logo", () => {
     expect(composio.requests).toHaveLength(listed);
   });
 
-  it("is none while it doesn't come, and asked for again next time", async () => {
+  it("is none while it doesn't come, and asked for again once a minute has passed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const passing = [
       () => new Response("Service Unavailable", { status: 503 }),
       () => new Response("Slow down", { status: 429 }),
@@ -314,17 +315,20 @@ describe("a catalog entry's logo", () => {
       composio.logos.set("hubspot", answer);
       // oxlint-disable-next-line no-await-in-loop -- one failure at a time
       logos.push(await logoOf("hubspot"));
+      // Within its minute, not asked again: none.
+      vi.setSystemTime(Date.now() + 59_999);
+      // oxlint-disable-next-line no-await-in-loop -- one failure at a time
+      logos.push(await logoOf("hubspot"));
+      vi.setSystemTime(Date.now() + 1);
     }
     composio.logos.delete("hubspot");
     logos.push(await logoOf("hubspot"));
+    vi.useRealTimers();
     expect(logos.map((logo) => logo?.contentType ?? null)).toStrictEqual([
-      null,
-      null,
-      null,
-      null,
+      ...passing.flatMap(() => [null, null]),
       "image/png",
     ]);
-    expect(composio.logoRequests).toHaveLength(5);
+    expect(composio.logoRequests).toHaveLength(passing.length + 1);
   });
 
   it("is none while Composio doesn't list the catalog, or connect has no key", async () => {

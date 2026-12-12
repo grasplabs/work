@@ -1,18 +1,24 @@
 import {
   catalogLogoRequestSchema,
   connectErrors,
+  urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import type { CatalogLogo, CatalogLogoType } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { z } from "zod";
 
 import { lastListedToolkits } from "./catalog.ts";
 import { ComposioError, composioKey, readCappedBytes } from "./composio.ts";
+import { manifestOf } from "./connector-providers.ts";
+import { logoDevKey, logoDomainOf } from "./logo-dev.ts";
 
 // Catalog entries' logos. The Integrations page shows each toolkit's logo
 // from the deployment's own origin: core asks connect, and connect fetches
 // it from Composio's logo host, so the browser never calls Composio (an
 // external call outside connect, which would tell Composio who looks, and
-// which the page's policy refuses anyway).
+// which the page's policy refuses anyway). A connector made from a URL
+// has its logo from logo.dev, by its server's domain, the same way
+// (src/logo-dev.ts says why each step is as it is).
 //
 // Each safeguard, and why:
 // - Only the address Composio's toolkit list gives, and only on its logo
@@ -24,18 +30,45 @@ import { ComposioError, composioKey, readCappedBytes } from "./composio.ts";
 //   as the bytes themselves say: Composio's `content-type` isn't relied on,
 //   and the type core sends is ours. An SVG can carry script, so core
 //   serves logos under a policy that runs none (security-headers.ts).
+// - logo.dev's: only through its API, for the domain of a connector the
+//   deployment holds, with Grasp's secret key, and downloaded only from
+//   logo.dev's image host over https, with no key and no redirect.
 // - A logo that is no image, too big, or answered with an error is none:
 //   the page draws the entry's first letter. That answer is kept as a logo
-//   is; one that didn't come (no answer in time, a 5xx, a 429) is asked
-//   again next time.
+//   is. One that didn't come (no answer in time, a 5xx, a 429; logo.dev's
+//   202, or its key refused) is asked again only once a cool-down has
+//   passed, and only one request at a time asks for each logo: Grasp's
+//   logo.dev key and its rate limit are shared by every deployment.
 
 /** Largest logo connect serves, in bytes. */
 export const maxLogoBytes = 256 * 1024;
 
-/** How long one request for a logo may take. */
-const logoTimeoutMs = 10_000;
+/**
+ * How long one request for a logo may take: logo.dev asks its clients to
+ * wait at least 15 seconds.
+ */
+const logoTimeoutMs = 15_000;
 
-/** How long a logo is kept: toolkits rarely change theirs. */
+/**
+ * How long a load under way holds its logo: the longest it can take, a
+ * lookup and a download. Should the request that began it end early, the
+ * hold lapses on its own.
+ */
+const loadHoldMs = 2 * logoTimeoutMs;
+
+/**
+ * How long no request asks again for a logo that didn't come, unless its
+ * host's `retry-after` says otherwise within {@link minCoolDownMs} and
+ * {@link maxCoolDownMs}.
+ */
+const coolDownMs = 60_000;
+const minCoolDownMs = 30_000;
+const maxCoolDownMs = 5 * 60_000;
+
+/**
+ * How long a logo is kept: toolkits rarely change theirs, and logo.dev
+ * bills a domain once a day however often it is asked.
+ */
 const logoTtlMs = 24 * 60 * 60 * 1000;
 
 /** Most logo bytes kept per isolate: a few hundred logos. */
@@ -47,22 +80,40 @@ interface CachedLogo {
   logo: CatalogLogo | null;
 }
 
-// Per isolate, by the logo's address (no key goes with it). A load under
-// way is never kept for another request, as the catalog's isn't
-// (src/catalog.ts).
+// Per isolate, by the logo's address (no key goes with it), or by the
+// domain logo.dev is asked for.
 const logos = new Map<string, CachedLogo>();
 
-/** Forgets every logo kept, so the next is fetched afresh. */
+// Until when each logo is not asked for again: one that didn't come
+// (cooling), and one a request is loading now (held). A load under way
+// is marked, never shared: its promise settles only in the request that
+// began it, so a request awaiting it would wait forever once that one
+// ended early (src/catalog.ts). A request that finds a logo held answers
+// that it has none now, and the page draws the entry's first letter.
+const cooling = new Map<string, number>();
+const held = new Map<string, number>();
+
+/** Forgets every logo kept, cooling or held, so the next is fetched afresh. */
 export const forgetCatalogLogos = (): void => {
   logos.clear();
+  cooling.clear();
+  held.clear();
+};
+
+/** Drops the marks in `marks` that have lapsed by `now`. */
+const dropLapsed = (marks: Map<string, number>, now: number): void => {
+  for (const [each, until] of marks) {
+    if (until <= now) {
+      marks.delete(each);
+    }
+  }
 };
 
 const sizeOf = (cached: CachedLogo | undefined): number =>
   cached?.logo?.bytes.byteLength ?? 0;
 
 /** Keeps `logo` under `source`, dropping expired logos, then the oldest. */
-const keep = (source: string, logo: CatalogLogo | null): void => {
-  const now = Date.now();
+const keep = (source: string, logo: CatalogLogo | null, now: number): void => {
   for (const [each, { expiresAt }] of logos) {
     if (expiresAt <= now) {
       logos.delete(each);
@@ -164,22 +215,80 @@ export const logoTypeOf = (bytes: Uint8Array): CatalogLogoType | undefined => {
   return isSvg(bytes) ? "image/svg+xml" : undefined;
 };
 
-/** A logo that didn't come: asked again next time, never kept. */
+/**
+ * A logo that didn't come: never kept, and asked again once its cool-down
+ * has passed, `retryAfterMs` from now if its host said when.
+ */
 class LogoUnavailableError extends Error {
-  constructor(message: string, cause?: unknown) {
+  readonly retryAfterMs: number | undefined;
+
+  constructor(
+    message: string,
+    { cause, retryAfterMs }: { cause?: unknown; retryAfterMs?: number } = {}
+  ) {
     super(message, { cause });
     this.name = "LogoUnavailableError";
+    this.retryAfterMs = retryAfterMs;
   }
 }
+
+/** Whole seconds as RFC 9110's `delay-seconds` writes them. */
+const delaySeconds = /^\d+$/u;
+
+/**
+ * How long `response` asks to wait from `now`, if it says: its
+ * `retry-after` (RFC 9110: whole seconds, or an HTTP date), else its
+ * `ratelimit-reset` (whole seconds), which logo.dev's API sends with a
+ * 429 in place of one.
+ */
+const retryAfterMsOf = (
+  response: Response,
+  now: number
+): number | undefined => {
+  const retryAfter = response.headers.get("retry-after")?.trim();
+  if (retryAfter !== undefined && delaySeconds.test(retryAfter)) {
+    return Number(retryAfter) * 1000;
+  }
+  if (retryAfter !== undefined) {
+    const at = Date.parse(retryAfter);
+    if (!Number.isNaN(at)) {
+      return at - now;
+    }
+  }
+  const reset = response.headers.get("ratelimit-reset")?.trim();
+  return reset !== undefined && delaySeconds.test(reset)
+    ? Number(reset) * 1000
+    : undefined;
+};
+
+/** The cool-down after `error`: its host's ask, within bounds. */
+const coolDownOf = (error: LogoUnavailableError): number =>
+  Math.min(
+    maxCoolDownMs,
+    Math.max(minCoolDownMs, error.retryAfterMs ?? coolDownMs)
+  );
 
 /** Statuses that say nothing of the logo, only that it didn't come now. */
 const isPassing = (status: number): boolean => status === 429 || status >= 500;
 
 /**
- * The logo at `source`, or `null` when what Composio answers isn't one
+ * Cancels the body of an answer connect doesn't read: never in place of
+ * the answer it gave.
+ */
+const cancelBody = async (response: Response): Promise<void> => {
+  await response.body?.cancel().catch((error: unknown) => {
+    log.warn("catalog.logo_cancel_failed", errorFields(error));
+  });
+};
+
+/**
+ * The logo at `source`, or `null` when what its host answers isn't one
  * connect serves. Throws {@link LogoUnavailableError} when it doesn't come.
  */
-const fetchLogo = async (source: URL): Promise<CatalogLogo | null> => {
+const fetchLogo = async (
+  source: URL,
+  now: number
+): Promise<CatalogLogo | null> => {
   let response: Response;
   try {
     response = await fetch(source, {
@@ -189,16 +298,18 @@ const fetchLogo = async (source: URL): Promise<CatalogLogo | null> => {
       signal: AbortSignal.timeout(logoTimeoutMs),
     });
   } catch (error) {
-    throw new LogoUnavailableError("Composio's logo host didn't answer", error);
+    throw new LogoUnavailableError("The logo host didn't answer", {
+      cause: error,
+    });
   }
   log.info("catalog.logo_fetched", { status: response.status });
   if (!response.ok) {
-    // Never in place of the answer it gave.
-    await response.body?.cancel().catch((error: unknown) => {
-      log.warn("catalog.logo_cancel_failed", errorFields(error));
-    });
+    await cancelBody(response);
     if (isPassing(response.status)) {
-      throw new LogoUnavailableError(`Composio answered ${response.status}`);
+      throw new LogoUnavailableError(
+        `The logo host answered ${response.status}`,
+        { retryAfterMs: retryAfterMsOf(response, now) }
+      );
     }
     return null;
   }
@@ -208,7 +319,7 @@ const fetchLogo = async (source: URL): Promise<CatalogLogo | null> => {
   } catch (error) {
     // Too big, or no bytes: refused. The answer breaking off: it didn't come.
     if (!(error instanceof ComposioError) || error.unanswered) {
-      throw new LogoUnavailableError("Composio's logo broke off", error);
+      throw new LogoUnavailableError("The logo broke off", { cause: error });
     }
     log.warn("catalog.logo_refused", errorFields(error));
     return null;
@@ -221,16 +332,211 @@ const fetchLogo = async (source: URL): Promise<CatalogLogo | null> => {
   return { contentType, bytes };
 };
 
-/** The logo at `source`, as kept while it is fresh. */
-const cachedLogo = async (source: URL): Promise<CatalogLogo | null> => {
-  const id = source.href;
+/**
+ * The logo kept as `id` while it is fresh, else `load`'s, then kept; none
+ * while it cools after a load that didn't come, or another request is
+ * loading it.
+ */
+const cachedLogo = async (
+  id: string,
+  now: number,
+  load: () => Promise<CatalogLogo | null>
+): Promise<CatalogLogo | null> => {
   const hit = logos.get(id);
-  if (hit !== undefined && hit.expiresAt > Date.now()) {
+  if (hit !== undefined && hit.expiresAt > now) {
     return hit.logo;
   }
-  const logo = await fetchLogo(source);
-  keep(id, logo);
+  dropLapsed(cooling, now);
+  dropLapsed(held, now);
+  if (cooling.has(id) || held.has(id)) {
+    return null;
+  }
+  held.set(id, now + loadHoldMs);
+  try {
+    const logo = await load();
+    keep(id, logo, now);
+    return logo;
+  } catch (error) {
+    if (error instanceof LogoUnavailableError) {
+      cooling.set(id, now + coolDownOf(error));
+    }
+    throw error;
+  } finally {
+    held.delete(id);
+  }
+};
+
+/** logo.dev's API for a brand's logo, the only address the key goes to. */
+const logoDevLookup = "https://api.logo.dev/v2/brands/logo";
+
+/** The only host connect downloads logo.dev's logos from. */
+const logoDevImageHost = "img.logo.dev";
+
+/**
+ * The side of the square logo.dev draws a logo on, in pixels: crisp on a
+ * high-density screen at the largest tile the page draws.
+ */
+const logoDevSize = "256";
+
+/** Largest answer of logo.dev's lookup read: a few small fields. */
+const maxLookupBytes = 64 * 1024;
+
+const logoDevAnswerSchema = z.object({
+  data: z.object({ url: z.string() }),
+});
+
+/** The path logo.dev's image host serves its signed logos under. */
+const logoDevImagePath = "/assets/";
+
+/**
+ * Where logo.dev's answer says the logo is, as a PNG of
+ * {@link logoDevSize}, if that is a logo on its image host over https: any
+ * other address is none.
+ */
+const logoDevImageOf = (address: string): URL | undefined => {
+  const url = URL.parse(address);
+  if (
+    url === null ||
+    url.protocol !== "https:" ||
+    url.host !== logoDevImageHost ||
+    url.username !== "" ||
+    url.password !== "" ||
+    !url.pathname.startsWith(logoDevImagePath) ||
+    url.pathname.length === logoDevImagePath.length
+  ) {
+    return undefined;
+  }
+  url.searchParams.set("size", logoDevSize);
+  url.searchParams.set("format", "png");
+  return url;
+};
+
+/**
+ * The logo logo.dev has for `domain`, or `null` when it has none (404), it
+ * refuses the domain (400), or what it answers isn't one connect serves.
+ * Throws {@link LogoUnavailableError} when it doesn't come now: no answer
+ * in time, a brand it is still indexing (202), the key refused or out of
+ * credits (401, 402, 403), a 429, a 5xx or any other answer, each asked
+ * again once its cool-down has passed.
+ */
+const logoDevLogo = async (
+  key: string,
+  domain: string,
+  now: number
+): Promise<CatalogLogo | null> => {
+  const lookup = new URL(logoDevLookup);
+  lookup.searchParams.set("domain", domain);
+  let response: Response;
+  try {
+    response = await fetch(lookup, {
+      headers: { accept: "application/json", authorization: `Bearer ${key}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(logoTimeoutMs),
+    });
+  } catch (error) {
+    throw new LogoUnavailableError("logo.dev didn't answer", { cause: error });
+  }
+  const { status } = response;
+  log.info("catalog.logo_looked_up", { status });
+  if (status !== 200) {
+    await cancelBody(response);
+    // No brand, or one without a logo; or no domain it takes: kept a day.
+    if (status === 404 || status === 400) {
+      return null;
+    }
+    if (status === 401 || status === 402 || status === 403) {
+      // Grasp's key refused, or out of credits: for Grasp to act on.
+      log.warn("catalog.logo_dev_refused", { status });
+    }
+    throw new LogoUnavailableError(`logo.dev answered ${status}`, {
+      retryAfterMs: retryAfterMsOf(response, now),
+    });
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: false,
+    }).decode(await readCappedBytes(response, maxLookupBytes));
+  } catch (error) {
+    if (error instanceof ComposioError && error.unanswered) {
+      throw new LogoUnavailableError("logo.dev's answer broke off", {
+        cause: error,
+      });
+    }
+    log.warn("catalog.logo_refused", { reason: "lookup_unreadable" });
+    return null;
+  }
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    answer = undefined;
+  }
+  const parsed = logoDevAnswerSchema.safeParse(answer);
+  const image = parsed.success
+    ? logoDevImageOf(parsed.data.data.url)
+    : undefined;
+  if (image === undefined) {
+    log.warn("catalog.logo_refused", { reason: "lookup_unreadable" });
+    return null;
+  }
+  const logo = await fetchLogo(image, now);
+  if (logo?.contentType === "image/svg+xml") {
+    // Asked for as a PNG: an SVG is no answer to that.
+    log.warn("catalog.logo_refused", { reason: "not_a_raster_image" });
+    return null;
+  }
   return logo;
+};
+
+/**
+ * The logo of the connector `id` names, from logo.dev by its server's
+ * domain: only for one made from a URL (the release's own have the
+ * product's marks), and only while connect has logo.dev's key.
+ */
+const connectorLogo = async (
+  env: Env,
+  id: string,
+  now: number
+): Promise<CatalogLogo | null> => {
+  const key = logoDevKey(env);
+  if (key === undefined || !urlConnectorIdSchema.safeParse(id).success) {
+    return null;
+  }
+  const manifest = await manifestOf(env.DB, id);
+  const domain =
+    manifest?.mcp === undefined ? undefined : logoDomainOf(manifest.mcp);
+  if (domain === undefined) {
+    return null;
+  }
+  return await cachedLogo(
+    `logo.dev:${domain}`,
+    now,
+    async () => await logoDevLogo(key, domain, now)
+  );
+};
+
+/** The toolkit `id`'s logo, from Composio's logo host. */
+const toolkitLogo = async (
+  env: Env,
+  id: string,
+  now: number
+): Promise<CatalogLogo | null> => {
+  const key = composioKey(env);
+  // Without a key, Composio's toolkits aren't in the catalog at all.
+  if (key === undefined) {
+    return null;
+  }
+  const listed = await lastListedToolkits(key);
+  const logoSource = listed.find(({ entry }) => entry.id === id)?.logoSource;
+  return logoSource === undefined
+    ? null
+    : await cachedLogo(
+        logoSource.href,
+        now,
+        async () => await fetchLogo(logoSource, now)
+      );
 };
 
 /** One entry's logo, as `ConnectApi.catalogLogo` describes it. */
@@ -243,16 +549,15 @@ export const catalogLogo = async (
     throw connectErrors.create("connect.invalid");
   }
   const { source, id } = parsed.data;
-  const key = composioKey(env);
-  // Only Composio's toolkits have a logo in the catalog, and without a key
-  // they aren't in it at all.
-  if (source !== "composio" || key === undefined) {
-    return null;
-  }
+  const now = Date.now();
   try {
-    const listed = await lastListedToolkits(key);
-    const logoSource = listed.find(({ entry }) => entry.id === id)?.logoSource;
-    return logoSource === undefined ? null : await cachedLogo(logoSource);
+    // A native entry has none: the page draws the product's own mark.
+    if (source === "native") {
+      return null;
+    }
+    return source === "composio"
+      ? await toolkitLogo(env, id, now)
+      : await connectorLogo(env, id, now);
   } catch (error) {
     if (!(
       error instanceof ComposioError || error instanceof LogoUnavailableError

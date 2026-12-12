@@ -1931,12 +1931,14 @@ const noLogoMaxAgeSeconds = 10 * 60;
 
 /**
  * A catalog entry's logo, from the deployment's own origin, for anyone
- * signed in: connect fetched it from the entry's provider and checked
- * that it is an image of the type it is sent as (connect's logos.ts).
- * Every answer on this path runs no script, even an SVG opened on its
- * own (`setSecurityHeaders`). Logos of entries an admin hid are served
- * all the same: the toolkit's logo is Composio's public image, and
- * hiding governs what people connect, not what they may look at.
+ * signed in whose catalog lists the entry (`catalogListing`, the one rule
+ * for whatever names an entry to a person): connect fetched it from the
+ * entry's provider and checked that it is an image of the type it is sent
+ * as (connect's logos.ts). An entry an admin hid is, to everyone else, as
+ * one there isn't: 404, and connect is not asked, so no one learns of a
+ * hidden connector, or makes connect look its logo up, by its ID. Every
+ * answer on this path runs no script, even an SVG opened on its own, and
+ * is read by this origin's pages alone (`setSecurityHeaders`).
  */
 export const catalogLogoResponse = async (
   request: Request,
@@ -1964,6 +1966,10 @@ export const catalogLogoResponse = async (
       authErrors.create("auth.unauthenticated"),
       requestId
     );
+  }
+  const { listedTo } = await catalogListing(env, person.role);
+  if (!listedTo(source.data, named.id)) {
+    return notFound();
   }
   const logo = await env.CONNECT.catalogLogo({
     source: source.data,

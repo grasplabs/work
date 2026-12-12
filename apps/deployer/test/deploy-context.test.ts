@@ -133,6 +133,33 @@ describe("a deploy's shared secrets", () => {
     });
   });
 
+  it("give connect logo.dev's key once the store has it, core none, and go on without it", async () => {
+    const without = await deploySecrets(env);
+    await setStoreSecret(
+      env.LOGO_DEV_SECRET_KEY,
+      "LOGO_DEV_SECRET_KEY",
+      "sk_grasp-logo-dev"
+    );
+    const given = await deploySecrets(env);
+    const unbound: Env = { ...env };
+    Reflect.deleteProperty(unbound, "LOGO_DEV_SECRET_KEY");
+    const left = await deploySecrets(unbound);
+    expect({
+      without: Object.hasOwn(
+        without.shared.connect ?? {},
+        "LOGO_DEV_SECRET_KEY"
+      ),
+      connect: given.shared.connect?.LOGO_DEV_SECRET_KEY,
+      core: Object.hasOwn(given.shared.core ?? {}, "LOGO_DEV_SECRET_KEY"),
+      unbound: Object.hasOwn(left.shared.connect ?? {}, "LOGO_DEV_SECRET_KEY"),
+    }).toStrictEqual({
+      without: false,
+      connect: "sk_grasp-logo-dev",
+      core: false,
+      unbound: false,
+    });
+  });
+
   it("give connect each of Grasp's AI provider keys the store has, core none, and leave out the rest", async () => {
     for (const name of aiKeys) {
       // oxlint-disable-next-line no-await-in-loop -- one secret at a time
