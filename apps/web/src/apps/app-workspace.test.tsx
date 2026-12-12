@@ -1478,6 +1478,53 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("opens the builders' draft in a tab of its own, and offers none for a checkpoint or a version shown read-only, which has no page of its own", async () => {
+    const seen: Record<string, unknown> = {};
+    for (const [name, shown] of [
+      ["draft", undefined],
+      ["point", { point: 2 }],
+      ["version", { version: 1 }],
+    ] as const) {
+      socketsTo(new PreviewingCore());
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await opened(
+        fakeApps({ currentVersion: null }).apps,
+        builder,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "draft",
+        shown,
+        "desktop"
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await settled();
+      seen[name] = {
+        // The bar's own controls, then the phone bar's "…".
+        tab: [
+          ...document.querySelectorAll<HTMLElement>(
+            '[role="group"][aria-label="Preview"] a'
+          ),
+        ].map((link) => `${nameOf(link)} ${link.getAttribute("href") ?? ""}`),
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        more: await moreMenus(),
+      };
+      takenDown();
+    }
+
+    expect(seen).toStrictEqual({
+      draft: {
+        tab: ["Open in a new tab /apps/invoice-desk/draft"],
+        more: [["Reload", "Open full page /apps/invoice-desk/draft"]],
+      },
+      point: { tab: [], more: [["Reload"]] },
+      version: { tab: [], more: [["Reload"]] },
+    });
+  });
+
   it("brings keyboard focus to the builders' preview as they come back from what the team sees, once, and never to one hidden behind Code", async () => {
     socketsTo(new PreviewingCore(undefined, deskOfVersion1));
     const { router } = await opened(

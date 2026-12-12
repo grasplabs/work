@@ -46,7 +46,8 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { pageHref } from "../pages/app-address.ts";
+import { pageHref, pathEnd } from "../pages/app-address.ts";
+import type { ReadOnlyShown } from "./app-workspace.tsx";
 import { useCoreRead } from "./use-core-read.ts";
 
 // The preview's own controls while the App's preview shows, as one group
@@ -264,10 +265,20 @@ export const usePreviewWidth = (): PreviewWidth =>
     select: (search) => search.width,
   }) ?? "desktop";
 
-/** The App's route `href` without its search and hash: what a page is listed by. */
-const pathOf = (href: string): string => {
-  const end = href.search(/[?#]/u);
-  return end === -1 ? href : href.slice(0, end);
+/**
+ * Where Open in a new tab goes: the team's version, or the builders'
+ * draft; nowhere for a checkpoint or a version shown read-only, which no
+ * page of its own opens.
+ */
+const opensOf = (
+  app: string,
+  theirs: boolean,
+  shown: ReadOnlyShown | undefined
+): string | undefined => {
+  if (shown !== undefined) {
+    return undefined;
+  }
+  return theirs ? `/apps/${app}/full` : `/apps/${app}/draft`;
 };
 
 /**
@@ -275,15 +286,27 @@ const pathOf = (href: string): string => {
  * drawn, where in the App it is (`at`, which the frame follows and tells
  * of its own moves through `onMoved`), and each Reload, which starts it
  * afresh where it was (`reloads`, a key). `theirs` when it shows what the
- * team sees, else the builders' draft.
+ * team sees, else the builders' draft, or a checkpoint or a version
+ * read-only (`shown`), which has no page of its own to open in a new tab.
+ * It starts at `start`, the route a link to one of the App's pages names,
+ * else the App's `/`.
  */
 export const usePreviewControls = (
   app: { id: string; currentVersion: number | null },
-  theirs: boolean,
-  draft: { revision: number } | undefined
+  {
+    theirs,
+    draft,
+    shown,
+    start,
+  }: {
+    theirs: boolean;
+    draft: { revision: number } | undefined;
+    shown: ReadOnlyShown | undefined;
+    start: string | undefined;
+  }
 ) => {
   const width = usePreviewWidth();
-  const [at, setAt] = useState<string>();
+  const [at, setAt] = useState(start);
   const [reloads, setReloads] = useState(0);
   const pages = useAppPages(
     app.id,
@@ -291,7 +314,7 @@ export const usePreviewControls = (
     app.currentVersion
   );
   const controls: PreviewControlsProps = {
-    opens: theirs ? `/apps/${app.id}/full` : `/apps/${app.id}/draft`,
+    opens: opensOf(app.id, theirs, shown),
     pages,
     at,
     width,
@@ -305,8 +328,11 @@ export const usePreviewControls = (
 
 /** The preview's controls, as the workspace holds them. */
 export interface PreviewControlsProps {
-  /** Where Open in a new tab goes: the App's `/`, its other routes under it. */
-  opens: string;
+  /**
+   * Where Open in a new tab goes: the App's `/`, its other routes under
+   * it; none while a checkpoint or a version shows read-only.
+   */
+  opens: string | undefined;
   pages: readonly string[];
   /** Where in the App the preview is; its `/` until it went anywhere. */
   at: string | undefined;
@@ -442,7 +468,8 @@ const PageChoice = ({
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
-  const path = pathOf(at);
+  // What a page is listed by: the route without its search and hash.
+  const path = at.slice(0, pathEnd(at));
   const pageOf = pageFinder(pages);
   const opened = useOpened(pageOf, path);
   const nameOf = (page: string): string =>
@@ -583,21 +610,23 @@ export const PreviewControls = ({
       >
         <Icon icon={RefreshCwIcon} />
       </Button>
-      <Button
-        aria-label={t`Open in a new tab`}
-        size="icon-sm"
-        variant="ghost"
-        asChild
-      >
-        <a
+      {opens === undefined ? null : (
+        <Button
           aria-label={t`Open in a new tab`}
-          href={pageHref({ root: opens, sub: opens }, at)}
-          rel="noreferrer"
-          target="_blank"
+          size="icon-sm"
+          variant="ghost"
+          asChild
         >
-          <Icon icon={ArrowUpRightIcon} />
-        </a>
-      </Button>
+          <a
+            aria-label={t`Open in a new tab`}
+            href={pageHref({ root: opens, sub: opens }, at)}
+            rel="noreferrer"
+            target="_blank"
+          >
+            <Icon icon={ArrowUpRightIcon} />
+          </a>
+        </Button>
+      )}
     </ButtonGroup>
   );
 };

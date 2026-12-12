@@ -2922,29 +2922,9 @@ msgstr "Un administrador rechazó o retiró el acceso de este disparador a estos
 msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 msgstr "Un administrador ha limitado quién puede usar este servicio a través de Grasp, y no te incluye, así que no se ha leído nada. Un administrador puede añadirte en su página, en Conectores."
 
-#: src/error-words.ts
-msgid "An admin hasn't approved this version of the App to use its data yet."
-msgstr "Un administrador todavía no ha aprobado que esta versión de la aplicación use sus datos."
-
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Un administrador los fijó a mano, y el directorio los deja así."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
-msgstr "Un administrador desactivó esta versión de la aplicación, así que la página se detuvo. Un creador de la aplicación puede publicar otra versión desde Historial."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App."
-msgstr "Un administrador desactivó esta versión de la aplicación."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version from History."
-msgstr "Un administrador desactivó esta versión de la aplicación. Un creador de la aplicación puede publicar otra versión desde Historial."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version."
-msgstr "Un administrador desactivó esta versión de la aplicación. Un creador de la aplicación puede publicar otra versión."
 
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
@@ -19990,8 +19970,8 @@ msgid "This folder or file is no longer there."
 msgstr "Esta carpeta o este archivo ya no está."
 
 #: src/error-words.ts
-msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
-msgstr "Esto tiene los mismos cambios que una versión que un administrador desactivó, así que no se puede publicar. Pide a Grasp en el chat que lo cambie."
+msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
+msgstr "Esto tiene los mismos cambios que una versión que se desactivó, así que no se puede publicar. Pide a Grasp en el chat que lo cambie."
 
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
@@ -20529,8 +20509,28 @@ msgid "This version of the App is no longer available. Someone who builds the Ap
 msgstr "Esta versión de la aplicación ya no está disponible. Un creador de la aplicación puede volver a publicarla."
 
 #: src/error-words.ts
+msgid "This version of the App isn't approved to use its data yet."
+msgstr "Esta versión de la aplicación todavía no está aprobada para usar sus datos."
+
+#: src/error-words.ts
 msgid "This version of the App no longer exists."
 msgstr "Esta versión de la aplicación ya no existe."
+
+#: src/pages/frame-failure.tsx
+msgid "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+msgstr "Esta versión de la aplicación se desactivó, así que la página se detuvo. Un creador de la aplicación puede publicar otra versión desde Historial."
+
+#: src/error-words.ts
+msgid "This version of the App was turned off."
+msgstr "Esta versión de la aplicación se desactivó."
+
+#: src/pages/frame-failure.tsx
+msgid "This version of the App was turned off. Someone who builds it can publish another version from History."
+msgstr "Esta versión de la aplicación se desactivó. Un creador de la aplicación puede publicar otra versión desde Historial."
+
+#: src/error-words.ts
+msgid "This version of the App was turned off. Someone who builds it can publish another version."
+msgstr "Esta versión de la aplicación se desactivó. Un creador de la aplicación puede publicar otra versión."
 
 #: src/error-words.ts
 msgid "This version of the workflow is damaged and can't be used. Contact Grasp support."

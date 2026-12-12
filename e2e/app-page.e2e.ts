@@ -219,6 +219,16 @@ test("someone it is shared with uses the live App and moves between its pages; i
     new RegExp(`/apps/${app}\\?view=settings&section=general$`, "u")
   );
   await expect(workspace.getByLabel("Name", { exact: true })).toHaveValue(name);
+
+  // A link to one of its pages, as someone it is shared with sends it,
+  // opens the builder's preview on that page.
+  await workspace.goto(`/apps/${app}/pages/list`);
+  await expect(
+    preview.frameLocator("iframe").getByRole("heading", { name: "The list" })
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(
+    controls.getByRole("button", { name: "Page: List" })
+  ).toBeVisible();
 });
 
 test("a builder renames an App and says what it is for in its settings, archives it there, and restores it", async ({
