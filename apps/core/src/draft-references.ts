@@ -10,6 +10,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 
 import { filesManifest } from "./app-inspection.ts";
+import type { sealedCheck } from "./app-releases.ts";
 import type { BuildOptions } from "./pages.ts";
 
 // What an App's pages import as `@server/_generated/api` (spec 8, 10.1): the public
@@ -100,13 +101,16 @@ export const withReferencesText = async (
  * How inspecting a draft's server code went (`inspectDraft`): what it
  * registers, with what running its migrations on their fixtures found
  * as its seal ran them (`evidence`, app-gate.ts; none from an inspection
- * alone), or the expected error it was refused with (it doesn't build,
- * its registration threw, or the sandbox ended it).
+ * alone) and what its seal's type check answered (`checked`,
+ * app-releases.ts `sealedCheck`; none from an inspection alone), or the
+ * expected error it was refused with (it doesn't build, its registration
+ * threw, or the sandbox ended it).
  */
 export type DraftInspection =
   | {
       readonly manifest: AppManifest;
       readonly evidence?: readonly MigrationEvidence[];
+      readonly checked?: typeof sealedCheck;
     }
   | { readonly failed: Error };
 

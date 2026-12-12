@@ -133,6 +133,39 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 export const readsAtOnce = 6;
 
 /**
+ * Reads each of `items` with `read`, `readsAtOnce` at a time, each reader
+ * taking the next item none took yet, as a load reads its files: the
+ * first read that fails fails the whole, and stops the rest, no item read
+ * after it.
+ */
+export const readEachAtOnce = async <Item>(
+  items: readonly Item[],
+  read: (item: Item) => Promise<void>
+): Promise<void> => {
+  let next = 0;
+  let failed = false;
+  const reader = async (): Promise<void> => {
+    for (
+      let item = items[next];
+      item !== undefined && !failed;
+      item = items[next]
+    ) {
+      next += 1;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one item after another for each reader
+        await read(item);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(readsAtOnce, items.length) }, reader)
+  );
+};
+
+/**
  * Package file `file`'s text, read by `read`: checked against its size and
  * SHA-256 and decoded as UTF-8, `version.artifact_corrupt` for one missing,
  * changed or not text, which never runs. Never read nor decoded once
@@ -263,28 +296,9 @@ export const loadPackages = async (
       ...new Map(packages.map((file) => [file.sha256, file])).values(),
     ];
     const bySha = new Map<string, string>();
-    let next = 0;
-    let failed = false;
-    /** Reads the files no other reader took yet, one after the other, until one fails. */
-    const reader = async (): Promise<void> => {
-      for (
-        let file = files[next];
-        file !== undefined && !failed;
-        file = files[next]
-      ) {
-        next += 1;
-        try {
-          // oxlint-disable-next-line no-await-in-loop -- one file after another for each reader
-          bySha.set(file.sha256, await textOf(read, file, taken));
-        } catch (error) {
-          failed = true;
-          throw error;
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(readsAtOnce, files.length) }, reader)
-    );
+    await readEachAtOnce(files, async (file) => {
+      bySha.set(file.sha256, await textOf(read, file, taken));
+    });
     return new PackageLoad(
       new Map(
         packages.map(({ name, sha256 }) => [name, bySha.get(sha256) ?? ""])

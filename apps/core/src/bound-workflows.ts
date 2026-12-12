@@ -6,11 +6,9 @@ import type {
   WorkflowBindingExtras,
   WorkflowEventContract,
 } from "@grasp-os/runtime/host";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { z } from "zod";
 
 import { boundEventsOf } from "./bound-workflow-events.ts";
 import type {
@@ -21,6 +19,8 @@ import {
   sdkResourceBindings,
   workflowResourceVersions,
 } from "./db/core/schema.ts";
+import { readContract } from "./versions.ts";
+import type { StoredContract } from "./versions.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 
@@ -73,27 +73,21 @@ const decisionOf = (
   };
 };
 
-/** The listen tasks a version's stored contract records (workflow-resources.ts). */
-const recordedListensSchema = z.object({
-  listens: z.record(
-    z.string(),
-    z.strictObject({ alias: z.string(), types: z.array(z.string()) })
-  ),
-});
-
 /**
  * The listen tasks version `version` of workflow `workflow` records, read
  * from its stored contract checked against its hash, as a start reads it
- * (workflow-resources.ts, `versionContract`); none for no such version.
- * Throws for a contract that no longer hashes.
+ * (versions.ts, `readContract`); none for no such version. Throws for a
+ * contract that no longer hashes.
  */
 const recordedListens = async (
   env: Env,
   workflow: string,
   version: number
-): Promise<z.infer<typeof recordedListensSchema>["listens"]> => {
+): Promise<StoredContract["listens"]> => {
   const row = await drizzle(env.DB)
     .select({
+      workflowResourceId: workflowResourceVersions.workflowResourceId,
+      version: workflowResourceVersions.version,
       contract: workflowResourceVersions.contract,
       contractHash: workflowResourceVersions.contractHash,
     })
@@ -108,10 +102,8 @@ const recordedListens = async (
   if (row === undefined) {
     return {};
   }
-  if ((await sha256Hex(row.contract)) !== row.contractHash) {
-    throw new Error(`Version ${version} of ${workflow}'s contract is corrupt.`);
-  }
-  return recordedListensSchema.parse(JSON.parse(row.contract)).listens;
+  const { listens } = await readContract(row);
+  return listens;
 };
 
 /**

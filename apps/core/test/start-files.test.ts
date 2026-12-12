@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { reviewDraft } from "../src/app-review.ts";
+import { reviewDraft, reviewFiles } from "../src/app-review.ts";
 import { appStartFiles } from "../src/app-start-files.ts";
 import { appFor, findApp } from "../src/apps.ts";
 import type { Acting, Member } from "../src/auth/identity.ts";
@@ -369,18 +369,17 @@ const dispatched = async (
 const reviewOf = async (
   fixture: { app: string; builder: { acting: Member } },
   version: number
-) =>
-  await reviewDraft(
+) => {
+  const found = await findApp(env, fixture.app);
+  const draft = { base: version, changes: {}, definition: null, revision: 0 };
+  return await reviewDraft(
     env,
     fixture.builder.acting,
-    await findApp(env, fixture.app),
-    {
-      base: version,
-      changes: {},
-      definition: null,
-      revision: 0,
-    }
+    found,
+    draft,
+    await reviewFiles(env, found, draft)
   );
+};
 
 describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
   it("copies a file the person may read into the run, which reads it by the same shape, audited once, and copies nothing more for the same start sent again", async () => {

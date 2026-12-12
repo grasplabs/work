@@ -1083,11 +1083,12 @@ export const defineInDraft = async <Saved>(
     }
     return { ok: false, problem: refusal };
   }
+  const plan = definitionPlan(held.basis, result.definition);
   return {
     ok: true,
     definition: result.definition,
-    plan: definitionPlan(held.basis, result.definition),
-    change: changePlan(held.basis, held.own, result.definition),
+    plan,
+    change: changePlan(held.basis, held.own, plan),
     saved,
   };
 };

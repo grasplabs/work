@@ -74,25 +74,14 @@ const objectOf = (
   return object;
 };
 
-/** Whether `node` is a chain of reads and calls with a `?.` in it. */
-const isOptionalChain = (node: Expression): boolean => {
-  let link = node;
-  for (;;) {
-    if (link.type === "MemberExpression") {
-      if (link.optional) {
-        return true;
-      }
-      link = link.object;
-    } else if (link.type === "CallExpression") {
-      if (link.optional) {
-        return true;
-      }
-      link = link.callee;
-    } else {
-      return false;
-    }
-  }
-};
+/**
+ * Whether `node`, a call, has a `?.` of its own: on the call, or on the
+ * read of its method. One further down its chain is another call's, found
+ * as that call is evaluated, or a bare read's, refused as any is.
+ */
+const isOptionalChain = (node: CallExpression): boolean =>
+  node.optional ||
+  (node.callee.type === "MemberExpression" && node.callee.optional);
 
 /** A call of a builder's own method, with its arguments evaluated. */
 const callOf = (

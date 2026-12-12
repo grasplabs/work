@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import type { Release } from "../src/app-releases.ts";
-import { reviewDraft } from "../src/app-review.ts";
+import { reviewDraft, reviewFiles } from "../src/app-review.ts";
 import {
   transformBatch,
   failedOutside,
@@ -494,11 +494,14 @@ describe("an explicit migration", { timeout: 120_000 }, () => {
 
   it("is listed in a draft's changes with its table and how many fixtures publishing runs it on, every one when no version is live", async () => {
     const { fixture } = await sealed();
+    const found = { id: fixture.app, currentVersion: null };
+    const draft = { base: 3, changes: {}, definition: null, revision: 0 };
     const review = await reviewDraft(
       env,
       fixture.owner,
-      { id: fixture.app, currentVersion: null },
-      { base: 3, changes: {}, definition: null, revision: 0 }
+      found,
+      draft,
+      await reviewFiles(env, found, draft)
     );
 
     expect(review.migrations).toContainEqual({

@@ -110,9 +110,11 @@ export const refuseGeneratedFiles = (paths: Iterable<string>): void => {
  */
 export const withGeneratedCode = (
   files: Map<string, string>,
-  definition: AppDefinition
+  definition: AppDefinition,
+  /** What `definition` generates (`definitionSources`), where worked out already. */
+  sources: Readonly<Record<string, string>> = definitionSources(definition)
 ): void => {
-  for (const [path, source] of Object.entries(definitionSources(definition))) {
+  for (const [path, source] of Object.entries(sources)) {
     files.set(path, source);
   }
   // `server/_generated/` holds what Grasp generates and nothing else,
@@ -378,17 +380,17 @@ const freshIn = <T>(list: readonly T[], before: readonly T[]): T[] => {
 
 /**
  * What a change of the draft does to the App's records on its own: what
- * publishing the draft after it (`after`) does that publishing it before
- * (`own`) didn't, both from what the App's store holds (`basis`). A field the
- * draft adds and the change renames is no field the records ever had.
+ * publishing the draft after it does (`now`, its `definitionPlan`) that
+ * publishing it before (`own`) didn't, both from what the App's store
+ * holds (`basis`). A field the draft adds and the change renames is no
+ * field the records ever had.
  */
 export const changePlan = (
   basis: PlanBasis,
   own: AppDefinition,
-  after: AppDefinition
+  now: DefinitionPlan
 ): DefinitionPlan => {
   const was = definitionPlan(basis, own);
-  const now = definitionPlan(basis, after);
   return {
     accepted: now.accepted,
     addedTables: freshIn(now.addedTables, was.addedTables),

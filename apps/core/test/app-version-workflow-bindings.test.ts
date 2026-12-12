@@ -7,9 +7,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { findVersion, readStored } from "../src/versions.ts";
+import { readStored } from "../src/versions.ts";
 import { boundIn, publishApp } from "./app-definitions.ts";
 import { rewrite } from "./app-releases-harness.ts";
+import { storedVersionRow } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -106,7 +107,7 @@ const sealedOf = async (app: string, version: number) => {
  * pinning the workflow's version: its new hash.
  */
 const pinnedEarlier = async (app: AppId, version: number): Promise<string> => {
-  const { definition } = await findVersion(env, app, version);
+  const { definition } = await storedVersionRow(app, version);
   const stored = z
     .looseObject({
       bindings: z.looseObject({
@@ -247,7 +248,7 @@ describe(
       const refused = {
         release: await failure(async () => await loadRelease(env, app, 1)),
         definition: await failure(
-          async () => await readStored(await findVersion(env, app, 1))
+          async () => await readStored(await storedVersionRow(app, 1))
         ),
       };
 

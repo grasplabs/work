@@ -27,7 +27,6 @@ import type { BuiltinBlueprint } from "#blueprints";
 import { appsFoundBy, stillOpenTo } from "./app-access.ts";
 import { withGeneratedCode } from "./app-definition.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
-import type { VersionRow } from "./apps.ts";
 import {
   appFor,
   blueprintFiles,
@@ -61,6 +60,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { readAppVersion, readStored } from "./versions.ts";
+import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
 import { workflowSteps } from "./workflow-publish.ts";
 import {
@@ -578,7 +578,7 @@ export const createFromBlueprint = async (
     draftEraseTriedAt: null,
     guestSharedAt: null,
   };
-  const versionRow: VersionRow = {
+  const versionRow: AppVersionRow = {
     appId: app,
     version: 1,
     parent: null,

@@ -34,7 +34,7 @@ import {
   releaseSeal,
   storeArtifacts,
 } from "./sealed-artifacts.ts";
-import { readsAtOnce } from "./server-packages.ts";
+import { readEachAtOnce } from "./server-packages.ts";
 import { buildOf, requireSeal } from "./workflow-manifests.ts";
 import type { SealedBuild } from "./workflow-manifests.ts";
 
@@ -458,39 +458,15 @@ const verifiedBuild = async (
     env,
     build.artifacts.map(({ sha256 }) => sha256)
   );
-  // `readsAtOnce` readers, each taking the next artifact not yet taken,
-  // as a package load reads its files: a failure stops the rest.
+  // As a package load reads its files: a failure stops the rest.
   const texts = new Map<string, string>();
-  let next = 0;
-  let failed = false;
-  const reader = async (): Promise<void> => {
-    for (
-      let entry = build.artifacts[next];
-      entry !== undefined && !failed;
-      entry = build.artifacts[next]
-    ) {
-      next += 1;
-      let text: string | undefined;
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one artifact after another for each reader
-        text = await artifactText(env, generations, entry);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-      if (text === undefined) {
-        failed = true;
-        throw corrupt(id, version, entry.path);
-      }
-      texts.set(entry.path, text);
+  await readEachAtOnce(build.artifacts, async (entry) => {
+    const text = await artifactText(env, generations, entry);
+    if (text === undefined) {
+      throw corrupt(id, version, entry.path);
     }
-  };
-  await Promise.all(
-    Array.from(
-      { length: Math.min(readsAtOnce, build.artifacts.length) },
-      reader
-    )
-  );
+    texts.set(entry.path, text);
+  });
   const modules: Record<string, string> = {};
   const sdk: Record<string, string> = {};
   let tasksText: string | undefined;

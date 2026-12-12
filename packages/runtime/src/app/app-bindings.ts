@@ -51,13 +51,16 @@ const declarationsUnder = (
   return listed;
 };
 
-/** The alias of `declaration`, if `bindings[key]` may hold it. */
-const aliasUnder = (declaration: unknown, key: string): string | undefined => {
+/** `declaration`, if `bindings[key]` may hold it. */
+const aliasUnder = (
+  declaration: unknown,
+  key: string
+): AppBinding | undefined => {
   if (isWorkflowBinding(declaration)) {
-    return key === "workflows" ? declaration.alias : undefined;
+    return key === "workflows" ? declaration : undefined;
   }
   if (isBinding(declaration) || isBrowserBinding(declaration)) {
-    return declaration["~binding"] === key ? declaration.alias : undefined;
+    return declaration["~binding"] === key ? declaration : undefined;
   }
   return undefined;
 };
@@ -112,23 +115,16 @@ export const bindingsOf = (given: unknown): Map<string, AppBinding> => {
     for (const declaration of key === "people"
       ? []
       : declarationsUnder(bindings, key)) {
-      const alias = aliasUnder(declaration, key);
-      if (
-        alias === undefined ||
-        !(
-          isWorkflowBinding(declaration) ||
-          isBinding(declaration) ||
-          isBrowserBinding(declaration)
-        )
-      ) {
+      const binding = aliasUnder(declaration, key);
+      if (binding === undefined) {
         refuse(
           `An App's \`bindings.${key}\` is ${bindingKeys.get(key) ?? "a binding"}.`
         );
       }
-      if (declared.has(alias)) {
-        refuse(`Two of the App's bindings have alias \`${alias}\`.`);
+      if (declared.has(binding.alias)) {
+        refuse(`Two of the App's bindings have alias \`${binding.alias}\`.`);
       }
-      declared.set(alias, declaration);
+      declared.set(binding.alias, binding);
     }
   }
   requireFixedAliases(declared);

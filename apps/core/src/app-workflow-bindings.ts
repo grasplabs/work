@@ -30,6 +30,7 @@ import { appFor } from "./apps.ts";
 import { outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { boundWorkflowsOf, versionEventContract } from "./bound-workflows.ts";
+import type { VersionEventContract } from "./bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { appHost } from "./durable-objects.ts";
@@ -195,16 +196,15 @@ const contractRefusal = (uses: readonly ContractUse[], next: string) =>
     }
   );
 
+/** What an App version declares of a workflow it binds under an alias. */
+type DeclaredWorkflow = ReturnType<typeof declaredBinding<"workflows">>;
+
 /**
- * What App version `release` declares of the workflow it binds under
- * `alias`, as a binding keeps it (`contract`): its events, listen tasks
- * and decisions as canonical JSON, or null when it declares none.
+ * What an App version declares of a workflow it binds (`declared`), as a
+ * binding keeps it (`contract`): its events, listen tasks and decisions
+ * as canonical JSON, or null when it declares none.
  */
-const declaredContract = (
-  release: Pick<Release, "app">,
-  alias: string
-): string | null => {
-  const declared = declaredBinding(release.app, alias, "workflows");
+const declaredContract = (declared: DeclaredWorkflow): string | null => {
   if (declared === undefined) {
     return null;
   }
@@ -383,8 +383,11 @@ export const requireRecordableBindings = async (
   definition: AppDefinition,
   parent: AppDefinition | null
 ): Promise<void> => {
-  const own = ownWorkflowBindings(definition, parent);
-  for (const { workflowId } of own) {
+  // Each workflow once, however many aliases bind it.
+  const own = new Set(
+    ownWorkflowBindings(definition, parent).map(({ workflowId }) => workflowId)
+  );
+  for (const workflowId of own) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
     await requireMayBind(env, by, workflowId);
   }
@@ -445,6 +448,19 @@ export const versionBindingChanges = async (
           eq(appWorkflowBindings.status, "active")
         )
       );
+  // Each workflow read once, however many aliases bind it.
+  const live = new Map<string, { version: number; name: string }>();
+  for (const { workflowId } of release.workflows) {
+    if (!live.has(workflowId)) {
+      // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
+      const workflow = await liveWorkflow(env, workflowId);
+      const version = workflow?.currentVersion ?? null;
+      if (workflow === undefined || version === null) {
+        throw unavailableToBind();
+      }
+      live.set(workflowId, { version, name: workflow.name });
+    }
+  }
   const changes: BindingChange[] = [];
   const kept: BindingSwitch["kept"][number][] = [];
   const authorize = new Set<string>();
@@ -453,16 +469,18 @@ export const versionBindingChanges = async (
     workflowId: string;
     version: number;
     name: string;
+    declared: DeclaredWorkflow;
   }[] = [];
   for (const { alias, workflowId } of release.workflows) {
-    // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
-    const workflow = await liveWorkflow(env, workflowId);
-    const version = workflow?.currentVersion ?? null;
-    if (workflow === undefined || version === null) {
+    const workflow = live.get(workflowId);
+    if (workflow === undefined) {
       throw unavailableToBind();
     }
-    bound.push({ alias, workflowId, version, name: workflow.name });
-    const contract = declaredContract(release, alias);
+    const { version, name } = workflow;
+    // Read once for each alias: its contract here, its gaps below.
+    const declared = declaredBinding(release.app, alias, "workflows");
+    bound.push({ alias, workflowId, version, name, declared });
+    const contract = declaredContract(declared);
     const held = active.find((binding) => binding.alias === alias);
     if (held?.workflowId === workflowId) {
       kept.push({ id: held.id, contract });
@@ -488,11 +506,15 @@ export const versionBindingChanges = async (
     await requireMayBind(env, by, workflowId);
   }
   const uses: string[] = [];
-  for (const { alias, workflowId, version, name } of bound) {
-    const declared = declaredBinding(release.app, alias, "workflows");
+  // Each workflow's contract read once, however many aliases bind it.
+  const provides = new Map<string, VersionEventContract>();
+  for (const { workflowId, version, name, declared } of bound) {
     if (declared !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
-      const provided = await versionEventContract(env, workflowId, version);
+      const provided =
+        provides.get(workflowId) ??
+        // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
+        (await versionEventContract(env, workflowId, version));
+      provides.set(workflowId, provided);
       for (const gap of contractGaps(declared, provided)) {
         uses.push(`${gap} of ${name}`);
       }

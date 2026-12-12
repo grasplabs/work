@@ -465,6 +465,93 @@ const shown = double("2");`),
     ]);
   });
 
+  it("keeps typesLater on a server-only draft whose kept package types blob is gone, and catches server type errors once types return despite the cached loose seal", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withFiles(withPage(showing("const shown = 1;")), {
+        "server/points.ts":
+          'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const doubled = query({\n  args: { n: v.number() },\n  returns: v.number(),\n  handler: async (_ctx, args) => args.n * 2,\n});\n',
+      }),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    // Their object gone from storage while their head stays kept.
+    await env.FILES.delete(await keptTypeObjects());
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const { APP_PREVIEWS: previews } = env;
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+    let written: Awaited<ReturnType<typeof saveDraft>>;
+    try {
+      written = await saveDraft(
+        env,
+        fixture.app,
+        revision,
+        {
+          changes: {
+            "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import { double } from ${JSON.stringify(name)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => await Promise.resolve(double(String(args.n))),
+});
+`,
+          },
+        },
+        await agentWriting(fixture.owner, chatId)
+      );
+    } finally {
+      env.APP_PREVIEWS = previews;
+    }
+
+    // First check runs with the types blob missing: seals loosely (caching
+    // the preview seal), passes loosely, and must mark `typesLater` on the
+    // server build even though no page imports the package.
+    const loose = await appPreview(env, fixture.app).checked(written.revision);
+    const keptLoose = await runInDurableObject(
+      appPreview(env, fixture.app),
+      (_object, state) =>
+        state.storage.sql
+          .exec<{
+            builds: string;
+          }>(
+            "SELECT builds FROM gate_results WHERE revision = ?",
+            written.revision
+          )
+          .toArray()
+    );
+
+    // Once package types are rebuilt and the approval notifies the preview,
+    // the same revision must be checked against the types rather than
+    // reusing the cached loose seal.
+    await appPreview(env, fixture.app).packagesApproved(request.graphHash);
+    const typedCheck = await appPreview(env, fixture.app).checked(
+      written.revision,
+      true
+    );
+
+    expect({
+      loose: loose.outcome,
+      looseTypesLater: keptLoose.some(({ builds }) =>
+        builds.includes('"typesLater":true')
+      ),
+      typedOutcome: typedCheck.outcome,
+      typedError:
+        typedCheck.outcome === "refused" &&
+        (typedCheck.builds.server.diagnostics ?? []).some(
+          ({ rule }) => rule === "TS2345"
+        ),
+    }).toStrictEqual({
+      loose: "passed",
+      looseTypesLater: true,
+      typedOutcome: "refused",
+      typedError: true,
+    });
+  });
+
   it("make a graph's types once for every check asking at once, and ask no more after an answer that refuses them, can't be had now, can't be read or names another builder", async () => {
     const name = await typed();
     const fixture = await appWith(

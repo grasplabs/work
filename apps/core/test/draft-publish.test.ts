@@ -13,7 +13,7 @@ import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
-import { findVersion, readStored } from "../src/versions.ts";
+import { readAppVersion } from "../src/versions.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { definedWith, sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -349,9 +349,9 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       { kind: "app", id: app },
       review.revision
     );
-    const { definition } = await readStored(
-      await findVersion(env, app, version)
-    );
+    const {
+      definition: { definition },
+    } = await readAppVersion(env, app, version);
 
     expect({
       reviewed: review.plan?.checks,

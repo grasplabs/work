@@ -12,7 +12,11 @@ import { bindingAliases } from "./binding-types.ts";
 import type { AppBinding } from "./binding-types.ts";
 import { defineSchema } from "./define-schema.ts";
 import { defineTable } from "./define-table.ts";
-import { canonicalDefinition, parseDefinition } from "./definition-json.ts";
+import {
+  canonicalDefinition,
+  checkedForm,
+  parseDefinition,
+} from "./definition-json.ts";
 import type {
   AppDefinition,
   DefinedField,
@@ -200,11 +204,13 @@ export const answersOf = (definition: AppDefinition) =>
     };
   });
 
-/** The App a definition declares: its config and its schema, as code would. */
+/**
+ * The App `definition`, in its one form (`canonicalDefinition`),
+ * declares: its config and its schema, as code would.
+ */
 const definitionApp = (
-  declared: AppDefinition
+  definition: AppDefinition
 ): { config: App; schema: SchemaDefinition } => {
-  const definition = canonicalDefinition(declared);
   requireUniqueIds(definition.tables, "tables");
   for (const table of definition.tables) {
     requireUniqueIds(table.fields, `fields of \`${table.name}\``);
@@ -240,24 +246,39 @@ const definitionApp = (
   return { config, schema };
 };
 
+/** The manifest `definition`, in its one form, declares (`definitionManifest`). */
+const manifestOf = (definition: AppDefinition): AppManifest =>
+  inspectApp(
+    registerApp({ ...definitionApp(definition), modules: {}, migrations: [] })
+  ).manifest;
+
 /**
  * The manifest of what a definition declares, with no functions: what its
  * schema plans compare (core's schema-changes.ts). Throws the builders' errors for
  * a definition that isn't coherent.
  */
 export const definitionManifest = (definition: AppDefinition): AppManifest =>
-  inspectApp(
-    registerApp({ ...definitionApp(definition), modules: {}, migrations: [] })
-  ).manifest;
+  manifestOf(canonicalDefinition(definition));
 
 /**
- * The definition `data` is, checked whole (`definitionManifest`): throws
- * `AppDefinitionError`, or the builders' own errors, for data that isn't
- * one. Its size is checked first, on its JSON, before anything else
- * reads it.
+ * The definition `data` is, in its one form (`canonicalDefinition`),
+ * checked whole (`definitionManifest`): throws `AppDefinitionError`, or
+ * the builders' own errors, for data that isn't one. Its size is checked
+ * first, on its JSON, before anything else reads it.
  */
 export const readDefinition = (data: unknown): AppDefinition => {
-  const definition = parseDefinition(data);
-  definitionManifest(definition);
-  return canonicalDefinition(definition);
+  const definition = canonicalDefinition(parseDefinition(data));
+  manifestOf(definition);
+  return definition;
+};
+
+/**
+ * `definition`, made in memory (by an operation), in its one form, its
+ * data checked as `readDefinition` checks data read (`checkedForm`) and
+ * checked whole (`definitionManifest`). Throws as `readDefinition` does.
+ */
+export const checkedDefinition = (definition: AppDefinition): AppDefinition => {
+  const checked = checkedForm(definition);
+  manifestOf(checked);
+  return checked;
 };
