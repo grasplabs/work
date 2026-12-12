@@ -3990,6 +3990,10 @@ msgstr "Retroceder 10 segundos"
 msgid "Back to document"
 msgstr "Volver al documento"
 
+#: src/documents/documents-page.tsx
+msgid "Back to documents"
+msgstr "Volver a los documentos"
+
 #: src/brain/source-artifact.tsx
 msgid "Back to file"
 msgstr "Volver al archivo"
@@ -4006,7 +4010,7 @@ msgstr "Volver a la referencia {number}-{mark}"
 msgid "Back to skills"
 msgstr "Volver a las skills"
 
-#: src/brain/source-artifact.tsx
+#: src/brain/sources-page.tsx
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
 
@@ -4993,6 +4997,7 @@ msgstr "Claridad y tono"
 
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Clear"
 msgstr "Borrar"
 
@@ -6804,12 +6809,20 @@ msgstr "Lector de documentos"
 msgid "Dock beside the page"
 msgstr "Acoplar junto a la página"
 
+#: src/documents/documents-page.tsx
+msgctxt "a new document to write"
+msgid "Document"
+msgstr "Documento"
+
 #: src/brain/sources-page.tsx
 msgid "Document created"
 msgstr "Documento creado"
 
 #: src/agents/agent-documents.tsx
 #: src/brain/brain.ts
+#: src/documents/documents-page.tsx
+#: src/frame/app-sidebar.tsx
+#: src/routes/_shell.documents.tsx
 msgid "Documents"
 msgstr "Documentos"
 
@@ -10016,10 +10029,6 @@ msgstr "Importar"
 msgid "Import .docx / .md…"
 msgstr "Importar .docx / .md…"
 
-#: src/brain/sources-page.tsx
-msgid "Import file…"
-msgstr "Importar archivo…"
-
 #: src/brain/upload-files-dialog.tsx
 msgid "Import files"
 msgstr "Importar archivos"
@@ -12069,6 +12078,7 @@ msgid "More sources say other things: open it to see them all."
 msgstr "Más fuentes dicen otras cosas: ábrelo para verlas todas."
 
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "Se encontró más de lo que cabe: esto es lo mejor."
 
@@ -12362,6 +12372,11 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nuevo"
 
+#: src/documents/documents-page.tsx
+msgctxt "make a new document"
+msgid "New"
+msgstr "Nuevo"
+
 #: src/chat/thread.tsx
 msgctxt "the line in a chat over the answers the person hasn't read"
 msgid "New"
@@ -12387,7 +12402,8 @@ msgstr "Nuevo objetivo del consejo"
 msgid "New chat"
 msgstr "Nuevo chat"
 
-#: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
+msgctxt "make a new document"
 msgid "New document"
 msgstr "Nuevo documento"
 
@@ -12424,7 +12440,8 @@ msgstr "Opción nueva"
 msgid "New skill"
 msgstr "Nueva skill"
 
-#: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
+msgctxt "make a new spreadsheet"
 msgid "New spreadsheet"
 msgstr "Nueva hoja de cálculo"
 
@@ -12677,9 +12694,17 @@ msgstr "Sin fecha"
 msgid "No description."
 msgstr "Sin descripción."
 
+#: src/documents/documents-page.tsx
+msgid "No document you may read matched."
+msgstr "Ningún documento que puedas leer coincide."
+
 #: src/onboarding/documents-step.tsx
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "Sin documentos por ahora, no pasa nada. Siempre puedes subirlos más adelante."
+
+#: src/documents/documents-page.tsx
+msgid "No documents yet. Start one with New, or import files in Brain › Sources."
+msgstr "Aún no hay documentos. Empieza uno con Nuevo o importa archivos en Cerebro › Fuentes."
 
 #: src/brain/interview-links.tsx
 msgid "No email address"
@@ -14316,6 +14341,10 @@ msgstr "Abrir en una pestaña nueva"
 msgid "Open in chat"
 msgstr "Abrir en el chat"
 
+#: src/brain/sources-page.tsx
+msgid "Open in Documents"
+msgstr "Abrir en Documentos"
+
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
 msgstr "Facturas pendientes en el sistema contable, con sus fechas de vencimiento."
@@ -15842,6 +15871,11 @@ msgstr "Recuperó información del Cerebro"
 msgid "Receipt"
 msgstr "Comprobante"
 
+#: src/documents/documents-page.tsx
+msgctxt "the documents changed last"
+msgid "Recent"
+msgstr "Recientes"
+
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Recent runs"
@@ -16468,6 +16502,7 @@ msgid "Result: not measured yet"
 msgstr "Resultado: aún sin medir"
 
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Results"
 msgstr "Resultados"
 
@@ -17123,6 +17158,7 @@ msgstr "Visible para"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Search"
 msgstr "Buscar"
 
@@ -17146,6 +17182,10 @@ msgstr "Buscar en {name}"
 #: src/connections/permissions/action-list.tsx
 msgid "Search actions"
 msgstr "Buscar acciones"
+
+#: src/documents/documents-page.tsx
+msgid "Search all documents"
+msgstr "Buscar en todos los documentos"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx
@@ -17174,6 +17214,10 @@ msgstr "Buscar chats"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Buscar conectores"
+
+#: src/documents/documents-page.tsx
+msgid "Search documents"
+msgstr "Buscar documentos"
 
 #: src/chat/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
@@ -17867,6 +17911,7 @@ msgstr "Mostrar menos"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/documents/documents-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
@@ -18558,6 +18603,11 @@ msgstr "Detecta leads que se han enfriado y redacta un seguimiento."
 
 #: src/brain/source-artifact.tsx
 msgctxt "a file's kind"
+msgid "Spreadsheet"
+msgstr "Hoja de cálculo"
+
+#: src/documents/documents-page.tsx
+msgctxt "a new spreadsheet to fill"
 msgid "Spreadsheet"
 msgstr "Hoja de cálculo"
 
@@ -22473,6 +22523,7 @@ msgstr "Hasta que una lectura funcione, nadie se une, cambia de equipo ni es sus
 
 #: src/brain/source-artifact.tsx
 #: src/brain/sources-page.tsx
+#: src/documents/documents-page.tsx
 msgid "Untitled document"
 msgstr "Documento sin título"
 

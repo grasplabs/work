@@ -298,6 +298,7 @@ const DocumentPage = ({
   heading,
   body,
   editable,
+  autoFocus = false,
   under,
   after,
   fullWidth,
@@ -309,6 +310,8 @@ const DocumentPage = ({
   heading: string;
   body: string;
   editable: boolean;
+  /** The cursor in its title as it opens: a new document's. */
+  autoFocus?: boolean;
   /** Under the title: whom a new document is for. */
   under?: ReactNode;
   /** After the body: what the Brain learned from a file's text. */
@@ -327,6 +330,7 @@ const DocumentPage = ({
       <div {...stylex.props(styles.lead)}>
         <DocumentTitle
           ariaLabel={t`Title`}
+          autoFocus={autoFocus}
           editable={editable}
           onChange={onHeadingChange}
           onEnter={() => {
@@ -1293,6 +1297,8 @@ export const SourceArtifact = ({
   access,
   tab,
   newMenu,
+  backLabel,
+  elsewhere,
   ...facts
 }: SourceFacts & {
   /** Its name: its first line, or what wrote it until that is read. */
@@ -1331,6 +1337,14 @@ export const SourceArtifact = ({
   tab: { id: string; kind: "source" };
   /** `+`: the new files the page offers. */
   newMenu?: readonly DropdownMenuMoreItem[];
+  /** Back's words: to the page it was opened from. */
+  backLabel: string;
+  /**
+   * Where it is written instead, for one opened to read that the person
+   * may write (a document of Brain › Sources, written in Documents): the
+   * bar's one action.
+   */
+  elsewhere?: { label: string; onOpen: () => void } | undefined;
 }) => {
   const { t } = useLingui();
   const ai = useDocumentAi();
@@ -1412,7 +1426,20 @@ export const SourceArtifact = ({
   const { written } = view;
   return (
     <ArtifactWorkspace
-      actions={bar.actions}
+      actions={
+        elsewhere === undefined ? (
+          bar.actions
+        ) : (
+          <Button
+            onClick={() => {
+              elsewhere.onOpen();
+            }}
+            size="sm"
+          >
+            {elsewhere.label}
+          </Button>
+        )
+      }
       exportMenu={
         <ExportMenu
           actions={exports}
@@ -1427,7 +1454,7 @@ export const SourceArtifact = ({
         />
       }
       share={<SourceShare access={access} title={shownTitle} />}
-      backLabel={t`Back to sources`}
+      backLabel={backLabel}
       badge={versionBadge}
       icon={<SourceMark format={format} />}
       inspector={{
@@ -1558,17 +1585,20 @@ const AudiencePicker = ({
 };
 
 /**
- * A new document on Sources, written in place: its title, whom it is for
- * under it, and its body; Create document (or ⌘S) adds it to the Brain
- * through `create`, true once added.
+ * A new document, a blank page with the cursor in its title: its title,
+ * whom it is for under it, and its body; Create document (or ⌘S) adds it
+ * to the Brain through `create`, true once added.
  */
 export const NewSourceDocument = ({
   teams,
   create,
   onClose,
   newMenu,
+  backLabel,
 }: {
   teams: readonly Team[];
+  /** Back's words: to the page it was started from. */
+  backLabel: string;
   /** `+`: the new files the page offers. */
   newMenu?: readonly DropdownMenuMoreItem[];
   create: (
@@ -1613,7 +1643,7 @@ export const NewSourceDocument = ({
           {saving ? t`Saving…` : t`Create document`}
         </Button>
       }
-      backLabel={t`Back to sources`}
+      backLabel={backLabel}
       icon={
         <SourceMark
           format={sourceFormat({ title: "a.md", origin: "document" })}
@@ -1636,6 +1666,7 @@ export const NewSourceDocument = ({
       {imports.picker}
       <DocumentPage
         ai={ai}
+        autoFocus
         body={draft.body}
         editable
         fullWidth={fullWidth}

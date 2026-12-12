@@ -19,6 +19,7 @@ import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
 import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
+import { Route as ShellDocumentsRouteImport } from './routes/_shell.documents'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
 import { Route as DecisionsDecisionRouteImport } from './routes/decisions.$decision'
@@ -108,6 +109,11 @@ const ShellBrainRoute = ShellBrainRouteImport.update({
 const ShellConnectMicrosoftRoute = ShellConnectMicrosoftRouteImport.update({
   id: '/connect-microsoft',
   path: '/connect-microsoft',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellDocumentsRoute = ShellDocumentsRouteImport.update({
+  id: '/documents',
+  path: '/documents',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellInboxRoute = ShellInboxRouteImport.update({
@@ -331,6 +337,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof ShellSplatRoute
   '/brain': typeof ShellBrainRouteWithChildren
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
+  '/documents': typeof ShellDocumentsRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -381,6 +388,7 @@ export interface FileRoutesByTo {
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
+  '/documents': typeof ShellDocumentsRoute
   '/inbox': typeof ShellInboxRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/': typeof ShellIndexRoute
@@ -434,6 +442,7 @@ export interface FileRoutesById {
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
+  '/_shell/documents': typeof ShellDocumentsRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -489,6 +498,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/brain'
     | '/connect-microsoft'
+    | '/documents'
     | '/inbox'
     | '/settings'
     | '/decisions/$decision'
@@ -539,6 +549,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/$'
     | '/connect-microsoft'
+    | '/documents'
     | '/inbox'
     | '/decisions/$decision'
     | '/'
@@ -591,6 +602,7 @@ export interface FileRouteTypes {
     | '/_shell/$'
     | '/_shell/brain'
     | '/_shell/connect-microsoft'
+    | '/_shell/documents'
     | '/_shell/inbox'
     | '/_shell/settings'
     | '/decisions/$decision'
@@ -717,6 +729,13 @@ declare module '@tanstack/react-router' {
       path: '/connect-microsoft'
       fullPath: '/connect-microsoft'
       preLoaderRoute: typeof ShellConnectMicrosoftRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/documents': {
+      id: '/_shell/documents'
+      path: '/documents'
+      fullPath: '/documents'
+      preLoaderRoute: typeof ShellDocumentsRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/inbox': {
@@ -1085,6 +1104,7 @@ interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellBrainRoute: typeof ShellBrainRouteWithChildren
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
+  ShellDocumentsRoute: typeof ShellDocumentsRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
   ShellIndexRoute: typeof ShellIndexRoute
@@ -1107,6 +1127,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellBrainRoute: ShellBrainRouteWithChildren,
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
+  ShellDocumentsRoute: ShellDocumentsRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
   ShellIndexRoute: ShellIndexRoute,
