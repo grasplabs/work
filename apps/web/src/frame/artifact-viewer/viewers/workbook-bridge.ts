@@ -495,7 +495,9 @@ const freezeOf = (rows: number, columns: number): IWorksheetData["freeze"] => ({
 
 /** The rows and columns an ExcelJS sheet holds frozen. */
 const frozenOf = (sheet: ExcelJsModule.Worksheet): IWorksheetData["freeze"] => {
-  const view = sheet.views.find((each) => each.state === "frozen");
+  // A file that keeps no views reads as `null`, whatever ExcelJS's types say.
+  const views: Partial<ExcelJsModule.WorksheetView>[] | null = sheet.views;
+  const view = (views ?? []).find((each) => each.state === "frozen");
   const rows = view !== undefined && "ySplit" in view ? view.ySplit : 0;
   const columns = view !== undefined && "xSplit" in view ? view.xSplit : 0;
   return freezeOf(rows ?? 0, columns ?? 0);

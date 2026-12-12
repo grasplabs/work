@@ -608,8 +608,9 @@ const mountSheet = ({
       presets: [
         UniverSheetsCorePreset({
           container: mount,
-          // Grasp's ribbon is the toolbar; Univer's header and its own toolbar stay off.
-          header: false,
+          // Grasp's ribbon is the toolbar, so Univer's own stays off; its
+          // header stays on, which holds the formula bar.
+          header: true,
           toolbar: false,
           formulaBar: true,
           contextMenu: writes,
