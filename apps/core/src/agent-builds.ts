@@ -17,6 +17,7 @@ import {
   definitionSources,
   definitionText,
   emptyDefinition,
+  generatedFiles,
   tryOperation,
   tryReadDefinition,
 } from "@grasp-os/runtime/definition";
@@ -98,8 +99,8 @@ import {
   applyChanges,
   definitionToBuildOn,
   draftDefinition,
+  draftOwnDefinition,
   editableApp,
-  readStored,
 } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
@@ -780,19 +781,13 @@ export const saveDraftChanges = async (
   // The write's own stages, for the line of the change it makes
   // (drafts.ts `build.gate`): its tidy, and how long it took to land.
   await withStages({}, async () => {
-    // The base's definition: what the draft's own falls back to. The
-    // draft's object keeps no copy of it, nor of a file written as its
-    // base has it.
-    const baseDefinition = await definitionToBuildOn(env, id, draft.base);
-    let own: AppDefinition;
-    if (definition !== undefined) {
-      own = definition;
-    } else if (draft.definition === null) {
-      own = baseDefinition?.definition ?? emptyDefinition(name);
-    } else {
-      ({ definition: own } = await readStored({
-        definition: draft.definition,
-      }));
+    // The draft's own definition, else its base's, read only when none is
+    // given. The draft's object keeps no copy of the base's, nor of a file
+    // written as its base has it.
+    let own = definition;
+    if (own === undefined) {
+      const held = await draftDefinition(env, id, draft);
+      own = held?.definition ?? emptyDefinition(name);
     }
     // Changed in place (`applyChanges`): the draft as it is written, its
     // TypeScript fixed and formatted first (`tidied`).
@@ -878,11 +873,8 @@ export const draftDefinitions = async (
   }
   // An answer belongs to the version it is committed with: what that
   // version's move gives the records that don't fit it, used once, as
-  // the store applies it (store-host.ts, `applySchema`). A draft starts
-  // with none of its base's: the store's plan of the move from the
-  // version people use asks again for any it still needs.
-  const own = draft.definition === null ? { ...current, answers: [] } : current;
-  return { draft, files, own, before };
+  // the store applies it (store-host.ts, `applySchema`).
+  return { draft, files, own: draftOwnDefinition(draft, current), before };
 };
 
 /**
@@ -952,10 +944,10 @@ const chosenContract = (
  * definition can't take; otherwise the definition after it, what it does
  * to the App's records (`plan`), and what `save` answered. The chat's
  * agent's definition tools (`BuildApi.define`) and a person's
- * `apps.define` both change it here; only a person's (`person`) writes it
- * whole (`setDefinition`, app-definition.ts), and only over the revision
- * they read (`draft.conflict` once the draft moved past it), as
- * `drafts.write` does.
+ * `apps.define` both change it here, only over `revision`, the one their
+ * writer read (`draft.conflict` once the draft moved past it), as
+ * `drafts.write` does; only a person's (`whole`) writes it whole
+ * (`setDefinition`, app-definition.ts).
  */
 export const defineInDraft = async <Saved>(
   env: Env,
@@ -968,7 +960,7 @@ export const defineInDraft = async <Saved>(
     changes: Record<string, string | null>,
     definition: AppDefinition
   ) => Promise<Saved>,
-  person?: { revision: number }
+  { revision, whole }: { revision: number; whole: boolean }
 ): Promise<
   | { ok: false; problem: string }
   | {
@@ -981,12 +973,10 @@ export const defineInDraft = async <Saved>(
 > => {
   const parsed = appErrors.parse(
     "app.invalid",
-    person === undefined
-      ? definitionOperationsSchema
-      : personDefinitionOperationsSchema,
+    whole ? personDefinitionOperationsSchema : definitionOperationsSchema,
     operation
   );
-  const held = await draftDefinitions(env, app, person?.revision);
+  const held = await draftDefinitions(env, app, revision);
   if ("problem" in held) {
     return { ok: false, problem: held.problem };
   }
@@ -1447,23 +1437,30 @@ export class BuildApi extends RunApi {
   /**
    * Changes the App's definition in its draft
    * (app-definition.ts): applies `operation` to it, checked whole, and
-   * writes it with the config and schema generated from it. Answers the
-   * problem, saving nothing, for an operation the definition can't take;
-   * otherwise what the change does to the App's records (`plan`) and what
-   * its App's gate found of it, as `write` does.
+   * writes it with the config and schema generated from it, only over
+   * `over`, as `write` writes (`draft.conflict` if it moved since). Answers
+   * the problem, saving nothing, for an operation the definition can't
+   * take; otherwise what the change does to the App's records (`plan`)
+   * and what its App's gate found of it, as `write` does.
    */
-  async define(app: unknown, operation: unknown): Promise<DraftDefinition> {
+  async define(
+    app: unknown,
+    operation: unknown,
+    over: unknown
+  ): Promise<DraftDefinition> {
     return await this.#build(
       "build.define",
       async (by): Promise<DraftDefinition> => {
         const found = await editableApp(this.env, by, app);
+        const { revision } = appErrors.parse("app.invalid", overSchema, over);
         const defined = await defineInDraft(
           this.env,
           by,
           found,
           operation,
           async (draft, files, changes, definition) =>
-            await this.#save(by, found, draft, files, changes, definition)
+            await this.#save(by, found, draft, files, changes, definition),
+          { revision, whole: false }
         );
         return defined.ok
           ? { ok: true, plan: defined.plan, ...defined.saved }
@@ -2038,13 +2035,6 @@ const fieldParameter = str({
 const functionParameter = (description: string) =>
   str({ minLength: 1, maxLength: 512, description });
 
-/** The definition change `operation` of `app`, as `changeDefinition` makes it. */
-const define = async (
-  { env, scope }: CapabilityCall,
-  app: string,
-  operation: unknown
-) => await new BuildApi(env, scope).define(app, operation);
-
 /** The App's draft of `app`, as `tools.buildFiles` gives it. */
 const draftFilesOf = async ({ env, scope }: CapabilityCall, app: string) =>
   await new BuildApi(env, scope).files(app);
@@ -2362,6 +2352,51 @@ const requireAsKnown = async (
 };
 
 /**
+ * Up to `maxDefinitionOperations` of the definition tools' changes, as
+ * one change: `changeDefinition`'s and `tools.buildDefine`'s `changes`.
+ */
+const definitionChanges = arr(
+  union(
+    definitionOperationNames.map((op) =>
+      obj({ op: lit(op), ...definitionOperations[op].parameters })
+    )
+  ),
+  { minItems: 1, maxItems: maxDefinitionOperations }
+);
+
+/** The files the App's definition generates (`definitionSources`). */
+const definitionPaths: readonly string[] = Object.values(generatedFiles);
+
+/**
+ * The definition change `operation` of `app`, as the model's definition
+ * tools and `changeDefinition` make it: over the draft as it is now,
+ * refused as `editFile` refuses an edit where the draft holds a file the
+ * definition generates otherwise than this chat last knew it
+ * (`requireAsKnown`), so it never lands over another's change of the
+ * definition it hasn't seen. A chat that never knew them defines on the
+ * draft as it is, as `writeFile` replaces a file it never knew; what it
+ * saved, it knows after.
+ */
+const defineAsKnown = async (
+  call: CapabilityCall,
+  turn: CapabilityTurn,
+  app: string,
+  operation: unknown
+): Promise<DraftDefinition> => {
+  const draft = await draftFilesOf(call, app);
+  await requireAsKnown(turn.known, app, draft.files, definitionPaths);
+  const defined = await new BuildApi(call.env, call.scope).define(
+    app,
+    operation,
+    { revision: draft.revision }
+  );
+  if (defined.ok) {
+    knowSaved(turn, app, definitionPaths, defined.saved);
+  }
+  return defined;
+};
+
+/**
  * The build API's capabilities over a draft's files and its definition,
  * the ones the agent uses most: offered to the model as tools of their
  * own too (`direct`).
@@ -2488,27 +2523,18 @@ export const buildFileCapabilities: readonly Capability[] = [
         ...definitionOperations[op].parameters,
       }),
       returns: definitionAnswer,
-      run: async (call, { app, ...input }) =>
-        await define(call, app, { op, ...input }),
+      run: async (call, { app, ...input }, turn) =>
+        await defineAsKnown(call, turn, app, { op, ...input }),
     })
   ),
   defineCapability({
     name: "changeDefinition",
-    callers: ["model", "code"],
+    callers: ["model"],
     description: `Makes up to ${maxDefinitionOperations} of the definition tools' changes as one change of the App's definition: \`changes\`, each a tool's input without \`app\`, with \`op\` the tool's name (\`{ op: "addField", table: "notes", name: "due", type: "v.timestamp().optional()" }\`). Each is checked as its own tool checks it, in order, each on the definition the ones before it left, and they are saved together, or none of them when any is refused. Answers as the tools do, for all of them at once: \`ok: false\` with the \`problem\` saves nothing; otherwise the \`plan\` of what it does to the App's records, and what its pages compile to now. For a new App's tables, fields, indexes, access and permissions in one call.`,
-    parameters: obj({
-      app: appParameter,
-      changes: arr(
-        union(
-          definitionOperationNames.map((op) =>
-            obj({ op: lit(op), ...definitionOperations[op].parameters })
-          )
-        ),
-        { minItems: 1, maxItems: maxDefinitionOperations }
-      ),
-    }),
+    parameters: obj({ app: appParameter, changes: definitionChanges }),
     returns: definitionAnswer,
-    run: async (call, { app, changes }) => await define(call, app, changes),
+    run: async (call, { app, changes }, turn) =>
+      await defineAsKnown(call, turn, app, changes),
   }),
   defineCapability({
     name: "searchFiles",
@@ -2624,7 +2650,7 @@ lay a page out with Tailwind's layout classes on plain elements
 What the App is, its definition (its name, its tables with their
 fields, indexes, access and row rules, and its permissions: data Grasp
 keeps with each version, no file), changes only through the definition tools
-(\`changeDefinition\`, \`addTable\`, …), which write \`grasp.config.ts\` and
+(\`changeDefinition\`, \`addTable\`, …; \`tools.buildDefine\` in code), which write \`grasp.config.ts\` and
 \`server/schema.ts\` from it; \`tools.buildWrite\` and \`writeFile\` refuse both. What it does is its functions
 (\`query\`, \`mutation\`, \`action\` and their
 \`internal\` forms) exported from files under \`server/\`, Convex's way:
@@ -2775,6 +2801,19 @@ systems only through its connections.`,
       returns: writeAnswer,
       run: async ({ env, scope }, { app, changes, revision }) =>
         await new BuildApi(env, scope).write(app, changes, { revision }),
+    }),
+    defineCapability({
+      name: "buildDefine",
+      callers: ["code"],
+      description: `Changes the App's definition as \`changeDefinition\` does: \`changes\`, up to ${maxDefinitionOperations} of the definition tools' changes, each a tool's input without \`app\`, with \`op\` the tool's name, saved together or not at all. Only over \`revision\`: the one you read with \`tools.buildFiles\`, or the one your last write or definition change answered. Refused with \`draft.conflict\` if the draft moved since (another builder or agent wrote it, or changed its definition): read \`tools.buildFiles\` again, and change the definition over its revision. Answers as \`changeDefinition\` does, with the \`revision\` it made for the next call.`,
+      parameters: obj({
+        app: appParameter,
+        changes: definitionChanges,
+        revision: int({ minimum: 0 }),
+      }),
+      returns: definitionAnswer,
+      run: async ({ env, scope }, { app, changes, revision }) =>
+        await new BuildApi(env, scope).define(app, changes, { revision }),
     }),
     defineCapability({
       name: "buildCall",

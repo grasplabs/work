@@ -19,6 +19,7 @@ import {
   changeEntry,
   commitDraft,
   draftDefinition,
+  draftOwnDefinition,
   findVersion,
   isPublished,
   nextVersion,
@@ -255,7 +256,8 @@ export const appSteps: PublishSteps = {
       parent: draft.base,
       version,
       files,
-      definition: defined?.definition ?? null,
+      definition:
+        defined === null ? null : draftOwnDefinition(draft, defined.definition),
       again: outdated,
     });
     await buildRelease(env, by, app, version);

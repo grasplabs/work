@@ -198,7 +198,7 @@ const everyCodeCall = ({
   await ok("buildCheck", () => tools.buildCheck({ app: ${q(app)} }));
   await ok("buildRequestPermission", () => tools.buildRequestPermission({ app: ${q(app)}, request: { object: { type: "connection", connectionId: ${q(shared)} }, actions: ["mail.search"], binding: "MAIL" } }));
   await ok("buildResolveDependencies", () => tools.buildResolveDependencies({ app: ${q(app)}, purpose: "Format dates.", dependencies: [{ name: ${q(pkg)}, range: "^1.0.0" }] }));
-  await ok("changeDefinition", () => tools.changeDefinition({ app: ${q(app)}, changes: [{ op: "addTable", name: "tags", fields: { label: "v.string()" } }] }), ({ ok }) => ok === true);
+  await ok("buildDefine", async () => tools.buildDefine({ app: ${q(app)}, changes: [{ op: "addTable", name: "tags", fields: { label: "v.string()" } }], revision: (await tools.buildFiles({ app: ${q(app)} })).revision }), ({ ok }) => ok === true);
   await ok("workflowsIndependent", () => tools.workflowsIndependent(), some);
   await ok("workflowsIndependentRuns", () => tools.workflowsIndependentRuns({ workflow: ${q(flow)} }), some);
   await ok("workflowsStart", () => tools.workflowsStart({ workflow: ${q(flow)}, args: { who: "Ada" }, key: "first" }));

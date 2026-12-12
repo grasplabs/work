@@ -261,6 +261,21 @@ export const changesOf = (
  */
 export type TestSource = TestChanges | Readonly<Record<string, string | null>>;
 
+/**
+ * `files` as a write takes them: without the code Grasp generates from
+ * the definition (its config, schema and `server/_generated/`), which no
+ * write may name.
+ */
+export const writtenFiles = <Content>(
+  files: Readonly<Record<string, Content>>
+): Record<string, Content> =>
+  Object.fromEntries(
+    Object.entries(ownFiles(files)).filter(
+      ([path]) =>
+        path !== generatedFiles.config && path !== generatedFiles.schema
+    )
+  );
+
 /** The changes `source` makes, and its definition if it has one. */
 export const sourceParts = (
   source: TestSource
@@ -308,8 +323,9 @@ interface DraftSession {
 /**
  * Writes `source` into App `app`'s draft as `api`'s person, as a builder
  * does in Grasp: its definition, when it is a test's App, written whole
- * (`apps.define`), then its files over the revision read
- * (`drafts.write`). Answers the draft's revision after.
+ * (`apps.define`, which writes the code generated from it), then its
+ * other files over the revision read (`drafts.write`, which refuses the
+ * generated ones). Answers the draft's revision after.
  */
 export const writeApp = async (
   api: DraftSession,
@@ -330,8 +346,9 @@ export const writeApp = async (
     // The define was the write after the revision read.
     revision += 1;
   }
-  if (Object.keys(files).length > 0) {
-    ({ revision } = await api.drafts.write(subject, revision, { ...files }));
+  const written = definition === undefined ? { ...files } : writtenFiles(files);
+  if (Object.keys(written).length > 0) {
+    ({ revision } = await api.drafts.write(subject, revision, written));
   }
   return revision;
 };
@@ -413,12 +430,7 @@ export const definedWith = (
  * writes with `writeFile`, which refuses it.
  */
 export const withoutDefinition = (app: TestApp): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(ownFiles(app.files)).filter(
-      ([path]) =>
-        path !== generatedFiles.config && path !== generatedFiles.schema
-    )
-  );
+  writtenFiles(app.files);
 
 /** `app` with its table `table` declared sensitive. */
 export const withSensitive = (app: TestApp, table: string): TestApp =>

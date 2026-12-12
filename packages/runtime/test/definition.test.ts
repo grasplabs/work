@@ -1,3 +1,4 @@
+import { appMaxFunctions } from "@grasp-os/shared/function-limits";
 import { describe, expect, test } from "vite-plus/test";
 
 import { AppDefinitionError } from "../src/app/app-definition-error.ts";
@@ -162,6 +163,26 @@ describe("operations", () => {
         name: "Notes",
       })
     ).toThrow(/differs from it only in case/u);
+    // Its own name, in another case or as it is.
+    const recased = applyOperation(before, {
+      op: "renameTable",
+      table: "tasks",
+      name: "Tasks",
+    });
+    expect({
+      recased: recased.tables.map(({ id, name }) => [id, name]),
+      same: applyOperation(before, {
+        op: "renameTable",
+        table: "tasks",
+        name: "tasks",
+      }),
+    }).toStrictEqual({
+      recased: before.tables.map(({ id, name }) => [
+        id,
+        name === "tasks" ? "Tasks" : name,
+      ]),
+      same: before,
+    });
   });
 
   test("refuse what code couldn't declare, changing nothing", () => {
@@ -339,6 +360,10 @@ describe("operations", () => {
         /no name/u,
       ],
       [{ op: "addIndex", table: "tasks", fields: ["title"] }, /has a name/u],
+      [
+        { op: "removeIndex", table: "tasks", name: "by_title", search: true },
+        /no name/u,
+      ],
       // A workflow's events, listens and decisions come from the live
       // version of the workflow bound (`setWorkflowContract`), never
       // written with it by hand.
@@ -614,7 +639,7 @@ describe("operations", () => {
     ).toThrow(/from 0 to 2/u);
   });
 
-  test("keep an answer for the records a required field is added to", () => {
+  test("keep an answer for the records a required field is added to, while a change of its type still needs and takes it", () => {
     const after = applyOperation(tasks(), {
       op: "addField",
       table: "tasks",
@@ -631,6 +656,25 @@ describe("operations", () => {
     expect(definitionManifest(after).answers).toStrictEqual([
       { table: "tasks", field: "priority", value: "low" },
     ]);
+
+    const changed = (type: string) =>
+      applyOperation(after, {
+        op: "changeField",
+        table: "tasks",
+        field: "priority",
+        type,
+      }).answers;
+    expect({
+      widened: changed('v.enum(["low", "high", "urgent"])'),
+      optional: changed('v.enum(["low", "high"]).optional()'),
+      defaulted: changed('v.enum(["low", "high"]).default("high")'),
+      unfit: changed("v.number()"),
+    }).toStrictEqual({
+      widened: after.answers,
+      optional: [],
+      defaulted: [],
+      unfit: [],
+    });
   });
 });
 
@@ -935,6 +979,8 @@ describe("reading", () => {
           { "~permission": "ai", alias: "ai", maxOutputTokens: -1 },
         ],
       },
+      // An alias is a name in code: never a word JavaScript keeps.
+      JSON.parse(definitionText(triage()).replaceAll('"triage"', '"class"')),
     ];
     for (const input of refused) {
       expect(() => readDefinition(input)).toThrow(/./u);
@@ -969,9 +1015,21 @@ describe("functions", () => {
     const next = exporting(["tasks.create", "tasks.done"], {
       previous: [first],
     });
+    // Listed twice, exported once.
+    const twice = exporting(["tasks.list", "tasks.create", "tasks.list"], {
+      definition: first,
+    });
 
-    expect({ first: first.functions, next: next.functions }).toStrictEqual({
+    expect({
+      first: first.functions,
+      next: next.functions,
+      twice: twice.functions,
+    }).toStrictEqual({
       first: [
+        { id: "id1", name: "tasks.create" },
+        { id: "id2", name: "tasks.list" },
+      ],
+      twice: [
         { id: "id1", name: "tasks.create" },
         { id: "id2", name: "tasks.list" },
       ],
@@ -1028,7 +1086,7 @@ describe("functions", () => {
     expect(readDefinition(stored(one))).toStrictEqual(one);
   });
 
-  test("refuse a rename to a path that isn't one, one held already, or of a function with no ID", () => {
+  test("refuse a rename to a path that isn't one, the platform keeps, clashes with another or is held already, or of a function with no ID", () => {
     newId = counter();
     const before = exporting(["tasks.create", "tasks.list"]);
     const refusals: [DefinitionOperation, RegExp][] = [
@@ -1057,6 +1115,22 @@ describe("functions", () => {
         /path/u,
       ],
       [
+        { op: "renameFunction", function: "tasks.create", name: "people.list" },
+        /path/u,
+      ],
+      [
+        { op: "renameFunction", function: "tasks.create", name: "tasks.then" },
+        /path/u,
+      ],
+      [
+        {
+          op: "renameFunction",
+          function: "tasks.create",
+          name: "tasks.list.all",
+        },
+        /clashes/u,
+      ],
+      [
         { op: "renameFunction", function: "tasks.gone", name: "tasks.all" },
         /no function `tasks\.gone`/u,
       ],
@@ -1066,20 +1140,32 @@ describe("functions", () => {
     }
   });
 
-  test("refuse a definition giving two functions one ID or one path, or a path that isn't one", () => {
+  test("refuse a definition giving two functions one ID or one path, or a path that isn't one, that clashes with another or that the platform keeps, or more functions than an App registers", () => {
     newId = counter();
     const text = definitionText(exporting(["tasks.create", "tasks.list"]));
     const sameId = text.replace('"id":"id2"', '"id":"id1"');
     const samePath = text.replace('"tasks.list"', '"tasks.create"');
-    const protoPath = text.replace('"tasks.list"', '"__proto__.list"');
+    const refusedPaths = [
+      "__proto__.list",
+      "list",
+      "workflows.list",
+      "tasks.then",
+      "tasks.create.all",
+    ];
 
     expect(sameId).not.toBe(text);
     expect(() => readDefinition(JSON.parse(sameId))).toThrow(/ID `id1`/u);
     expect(() => readDefinition(JSON.parse(samePath))).toThrow(
       /named `tasks\.create`/u
     );
-    expect(() => readDefinition(JSON.parse(protoPath))).toThrow(
-      AppDefinitionError
+    for (const path of refusedPaths) {
+      expect(() =>
+        readDefinition(JSON.parse(text.replace('"tasks.list"', `"${path}"`)))
+      ).toThrow(AppDefinitionError);
+    }
+    const tooMany = exporting(
+      Array.from({ length: appMaxFunctions + 1 }, (_, index) => `f.f${index}`)
     );
+    expect(() => readDefinition(stored(tooMany))).toThrow(AppDefinitionError);
   });
 });

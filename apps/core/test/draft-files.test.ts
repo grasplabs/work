@@ -18,8 +18,9 @@ import { signedInApi } from "./sign-in.ts";
 // read them (`drafts.files`): its changes over the version it is
 // over, each write as it lands, or the App's live version while the draft
 // changes nothing. The ways it can fail: a write that doesn't show, a
-// deleted file that still does, and someone reading the draft who doesn't
-// build the App, or no longer does.
+// deleted file that still does, a write of the code generated from the
+// definition, and someone reading the draft who doesn't build the App,
+// or no longer does.
 
 const idp = mockIdp();
 
@@ -71,6 +72,31 @@ describe("an App's draft files, for the App's code view", () => {
       second: { ...unpageed, "server/notes.ts": notes(25) },
       discarded: released.files,
       committed: released.files,
+    });
+  });
+
+  it("never take a write of a file generated from the App's definition, which stays as it was", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { revision } = await builder.api.drafts.get(subject);
+
+    const refused = await failure(
+      async () =>
+        await builder.api.drafts.write(subject, revision, {
+          "grasp.config.ts": "export default {};\n",
+        })
+    );
+
+    const after = await builder.api.drafts.get(subject);
+    expect({
+      refused,
+      revision: after.revision,
+      files: await builder.api.drafts.files(subject),
+    }).toStrictEqual({
+      refused: "app.generated_file",
+      revision,
+      files: released.files,
     });
   });
 

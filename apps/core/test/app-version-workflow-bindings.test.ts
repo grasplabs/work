@@ -20,7 +20,7 @@ import {
   requestsApp,
 } from "./json-workflow-apps.ts";
 import { failure } from "./sealed-apps.ts";
-import { outcome, unique } from "./sign-in.ts";
+import { outcome, refusalCode, unique } from "./sign-in.ts";
 import { publishAs } from "./workflow-publishing.ts";
 
 // A workflow bound from an App's draft (`bindWorkflow`) is recorded with
@@ -264,7 +264,7 @@ describe(
       });
     });
 
-    it("refuses an older version restored and published by someone with no role in a workflow it binds, leaving the version live and its binding", async () => {
+    it("refuses an older version restored and published by someone with no role in a workflow it binds, naming nothing of the workflow even where the version declares more of it than it has live, and leaves the version live and its binding", async () => {
       const [admin, owner, author] = await Promise.all([
         signedIn("admin"),
         signedIn("builder"),
@@ -285,18 +285,73 @@ describe(
         boundIn(requestsApp("review", jobEventsDeclared), { review: first })
       );
       const live = await rebound(author, app, then);
+      // Bound by no App now, the first workflow goes live waiting for
+      // another event in place of the one version 1 declares.
+      await publishAs(owner, first, jobWaitingOf(events, { task: "awaitJob" }));
+      const { name } = await owner.api.workflowResources.get(first);
 
-      const refused = await outcome(restoredAndPublished(author, app, older));
+      const refusal: unknown = await restoredAndPublished(
+        author,
+        app,
+        older
+      ).catch((error: unknown) => error);
       const { currentVersion } = await owner.api.apps.get(app);
 
       expect({
-        refused,
+        refused: refusalCode(refusal),
+        named: `${String(refusal)} ${JSON.stringify(refusal)}`.includes(name),
         currentVersion,
         bound: await boundOf(owner, app),
       }).toStrictEqual({
         refused: "workflow.app_version_binding_unavailable",
+        named: false,
         currentVersion: live,
         bound: { review: then },
+      });
+    });
+
+    it("refuses a builder with no role in a kept workflow who changes its declared contract in the draft, naming nothing of the workflow", async () => {
+      const [admin, owner, author] = await Promise.all([
+        signedIn("admin"),
+        signedIn("builder"),
+        signedIn("builder"),
+      ]);
+      const events = await jobEventsContract(admin);
+      const first = await declaredWorkflow(owner, events);
+      const { id: app } = await owner.api.apps.create({ name: "Requests" });
+      await owner.api.apps.members.add(app, {
+        type: "person",
+        id: author.userId,
+        role: "builder",
+      });
+      const { version: live } = await publishApp(
+        owner.api,
+        app,
+        boundIn(requestsApp("review", jobEventsDeclared), { review: first })
+      );
+      const { name } = await owner.api.workflowResources.get(first);
+
+      const refusal: unknown = await publishApp(
+        author.api,
+        app,
+        boundIn(
+          requestsApp("review", {
+            ...jobEventsDeclared,
+            listens: { ...jobEventsDeclared.listens, probed: ["jobEvents"] },
+          }),
+          { review: first }
+        )
+      ).catch((error: unknown) => error);
+      const { currentVersion } = await owner.api.apps.get(app);
+
+      expect({
+        refused: refusalCode(refusal),
+        named: `${String(refusal)} ${JSON.stringify(refusal)}`.includes(name),
+        currentVersion,
+      }).toStrictEqual({
+        refused: "workflow.app_version_binding_unavailable",
+        named: false,
+        currentVersion: live,
       });
     });
 

@@ -73,9 +73,13 @@ const configs = new WeakMap<object, CheckedConfig>();
 /** Every App `registerApp` registered whole, with its inspection. */
 const inspections = new WeakMap<object, AppInspection>();
 
-/** What `defineApp` checked of a config, for `registerApp`. */
+/**
+ * What `defineApp` read of a config, once, and checked, for
+ * `registerApp`: never the config again, which may have changed since.
+ */
 interface CheckedConfig {
-  readonly config: AppConfig;
+  readonly name: string;
+  readonly answers: unknown;
   readonly permissions: ReadonlyMap<string, AppPermission>;
 }
 
@@ -85,20 +89,24 @@ const configKeys: ReadonlySet<string> = new Set([
   "answers",
 ]);
 
-/** Refuses a config with keys it can't have, or without a name. */
-const checkConfig = (config: unknown): void => {
+/**
+ * What `config` holds, each read once, checked: refused with keys it
+ * can't have, or without a name.
+ */
+const checkedConfig = (config: unknown): CheckedConfig => {
   if (!isPlainObject(config)) {
-    refuse("An App's config is an object.");
+    return refuse("An App's config is an object.");
   }
   for (const key of Object.keys(config)) {
     if (!configKeys.has(key)) {
       refuse(`An App's config has no \`${key}\`.`);
     }
   }
-  const { name } = config;
+  const { name, permissions, answers } = config;
   if (typeof name !== "string" || name.length === 0 || name.length > 100) {
-    refuse("An App's `name` is 1 to 100 characters.");
+    return refuse("An App's `name` is 1 to 100 characters.");
   }
+  return { name, answers, permissions: permissionsOf(permissions) };
 };
 
 /**
@@ -113,12 +121,11 @@ export const defineApp = <
 >(
   config: AppConfig<Permissions>
 ): App<GrantsOf<Permissions>> => {
-  checkConfig(config);
-  const made: App<GrantsOf<Permissions>> = Object.freeze({ name: config.name });
-  configs.set(made, {
-    config,
-    permissions: permissionsOf(config.permissions),
+  const checked = checkedConfig(config);
+  const made: App<GrantsOf<Permissions>> = Object.freeze({
+    name: checked.name,
   });
+  configs.set(made, checked);
   return made;
 };
 
@@ -142,14 +149,14 @@ export const registerApp = (parts: AppParts): App => {
       "grasp.config.ts's default export isn't a config `defineApp` made."
     );
   }
-  const { config, permissions } = checked;
+  const { name, answers: declaredAnswers, permissions } = checked;
   // Throws for a schema `defineSchema` didn't make.
   const manifest = schemaManifest(parts.schema);
   const { manifests: migrations, byName: migrationsByName } = migrationsOf(
     parts.migrations,
     manifest
   );
-  const answers = readSchemaAnswers(config.answers, manifest, refuse);
+  const answers = readSchemaAnswers(declaredAnswers, manifest, refuse);
   const registered = registeredFunctions(
     parts.schema,
     exportedFunctions(parts.modules)
@@ -170,10 +177,10 @@ export const registerApp = (parts: AppParts): App => {
     });
   }
 
-  const made: App = Object.freeze({ name: config.name });
+  const made: App = Object.freeze({ name });
   inspections.set(made, {
     manifest: deepFreeze({
-      name: config.name,
+      name,
       schema: manifest,
       functions,
       permissions: Object.fromEntries(permissions),

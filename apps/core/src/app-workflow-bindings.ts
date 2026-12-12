@@ -424,24 +424,31 @@ export const versionBindingChanges = async (
   app: Pick<App, "id" | "name">,
   release: Pick<Release, "app" | "workflows">
 ): Promise<BindingSwitch> => {
-  const active: HeldBinding[] = await drizzle(env.DB)
-    .select({
-      id: appWorkflowBindings.id,
-      alias: appWorkflowBindings.alias,
-      workflowId: appWorkflowBindings.workflowResourceId,
-      version: appWorkflowBindings.workflowResourceVersion,
-    })
-    .from(appWorkflowBindings)
-    .where(
-      and(
-        eq(appWorkflowBindings.appId, app.id),
-        eq(appWorkflowBindings.status, "active")
-      )
-    );
+  const active: (HeldBinding & { readonly contract: string | null })[] =
+    await drizzle(env.DB)
+      .select({
+        id: appWorkflowBindings.id,
+        alias: appWorkflowBindings.alias,
+        workflowId: appWorkflowBindings.workflowResourceId,
+        version: appWorkflowBindings.workflowResourceVersion,
+        contract: appWorkflowBindings.contract,
+      })
+      .from(appWorkflowBindings)
+      .where(
+        and(
+          eq(appWorkflowBindings.appId, app.id),
+          eq(appWorkflowBindings.status, "active")
+        )
+      );
   const changes: BindingChange[] = [];
   const kept: BindingSwitch["kept"][number][] = [];
-  const live: BindingSwitch["live"][number][] = [];
-  const uses: string[] = [];
+  const authorize = new Set<string>();
+  const bound: {
+    alias: string;
+    workflowId: string;
+    version: number;
+    name: string;
+  }[] = [];
   for (const { alias, workflowId } of release.workflows) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
     const workflow = await liveWorkflow(env, workflowId);
@@ -449,12 +456,16 @@ export const versionBindingChanges = async (
     if (workflow === undefined || version === null) {
       throw unavailableToBind();
     }
-    live.push({ workflowId, version });
+    bound.push({ alias, workflowId, version, name: workflow.name });
     const contract = declaredContract(release, alias);
     const held = active.find((binding) => binding.alias === alias);
     if (held?.workflowId === workflowId) {
       kept.push({ id: held.id, contract });
+      if (held.contract !== contract) {
+        authorize.add(workflowId);
+      }
     } else {
+      authorize.add(workflowId);
       changes.push({
         alias,
         workflowId,
@@ -463,12 +474,22 @@ export const versionBindingChanges = async (
         ...(held === undefined ? {} : { replacing: held }),
       });
     }
+  }
+  // Before any contract is read, so whoever may not bind a workflow learns
+  // nothing of it, its name included — including when a kept binding's
+  // declared contract changed.
+  for (const workflowId of authorize) {
+    // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
+    await requireMayBind(env, by, workflowId);
+  }
+  const uses: string[] = [];
+  for (const { alias, workflowId, version, name } of bound) {
     const declared = declaredPermission(release.app, alias, "workflows");
     if (declared !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- as above
+      // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
       const provided = await versionEventContract(env, workflowId, version);
       for (const gap of contractGaps(declared, provided)) {
-        uses.push(`${gap} of ${workflow.name}`);
+        uses.push(`${gap} of ${name}`);
       }
     }
   }
@@ -481,10 +502,6 @@ export const versionBindingChanges = async (
   const removals = active.filter(
     ({ alias }) => !release.workflows.some((sealed) => sealed.alias === alias)
   );
-  for (const change of changes) {
-    // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
-    await requireMayBind(env, by, change.workflowId);
-  }
   const aliases = new Set([
     ...release.workflows.map(({ alias }) => alias),
     ...active.map(({ alias }) => alias),
@@ -497,7 +514,7 @@ export const versionBindingChanges = async (
       const id = active.find((binding) => binding.alias === alias)?.id;
       return id === undefined ? { alias } : { alias, id };
     }),
-    live,
+    live: bound.map(({ workflowId, version }) => ({ workflowId, version })),
   };
 };
 

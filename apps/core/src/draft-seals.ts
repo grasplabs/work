@@ -14,7 +14,7 @@ import sealCode from "#seal-code";
 
 import { loadDraftRelease, sealDraftRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
-import { appKind, draftDefinition } from "./apps.ts";
+import { appKind, draftDefinition, draftOwnDefinition } from "./apps.ts";
 import {
   buildCachePrefix,
   inOrder,
@@ -144,7 +144,7 @@ export const draftSource = async (
     ? null
     : {
         files: await filesOf(env, appKind, app, draft),
-        definition: held.definition,
+        definition: draftOwnDefinition(draft, held.definition),
       };
 };
 
