@@ -30,8 +30,11 @@ import type { SpatialRect, Viewport } from "@ui-sdk/core";
 //
 // The world's style is the viewport's; everything else is StyleX's.
 
-/** Whether keys pressed in `target` are typed into a field. */
-const typedIn = (target: EventTarget | null): boolean =>
+/**
+ * Whether keys pressed in `target` are typed into a field: words, never
+ * the canvas's keys (its zoom's, the editor's Undo and Redo).
+ */
+export const typedIn = (target: EventTarget | null): boolean =>
   target instanceof Element &&
   ((target instanceof HTMLElement && target.isContentEditable) ||
     target.closest(

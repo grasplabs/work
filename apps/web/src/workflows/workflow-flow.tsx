@@ -33,6 +33,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { typedIn } from "./canvas/canvas-behaviour.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
 import {
@@ -60,9 +61,12 @@ import type {
   EditFailure,
 } from "./use-workflow-editing.ts";
 import {
+  anchorOf,
   callableMembers,
   deleteStep,
   duplicateStep,
+  fieldReaders,
+  insertAtOf,
   insertStep,
   lackFor,
   pointerOf,
@@ -72,6 +76,7 @@ import {
   stepRecordAt,
   updateStep,
   updateTop,
+  workflowResult,
 } from "./workflow-edit.ts";
 import type { ActionChoice, InsertAt } from "./workflow-edit.ts";
 
@@ -264,13 +269,6 @@ const useOpenStep = (diagram: WorkflowDiagram | null) => {
   };
 };
 
-/** Whether keys pressed in `target` are typing, which Undo and Redo leave alone. */
-const typing = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    target.closest("input, textarea, select, [contenteditable='true']") !==
-      null);
-
 /** Why the last change didn't go through, with Try again and Refresh. */
 const FailureBanner = ({
   failure,
@@ -402,7 +400,7 @@ export const WorkflowFlow = ({
   const current = draft.diagram !== null;
   const tasks = diagram === null ? [] : allTasks(diagram.tasks);
   const nameOf = (id: string): string => {
-    if (id === "result") {
+    if (id === workflowResult) {
       return t`the workflow's result`;
     }
     const task = tasks.find((each) => each.id === id);
@@ -424,15 +422,16 @@ export const WorkflowFlow = ({
   // Each change finds its step by ID in the text it is made from: made
   // again on a draft that moved, it never changes another step there.
   const insert = (at: InsertAt, choice: ActionChoice) => {
-    const held =
-      at.step === null ? null : stepRecordAt(draft.source, at.step)?.id;
-    if (held !== null && typeof held !== "string") {
+    const anchor = anchorOf(draft.source, at);
+    if (anchor === undefined) {
       return;
     }
     void change((source) => {
-      const place =
-        held === null ? at : { ...at, step: pointerOf(source, held) };
-      const made = insertStep(source, place, stepFor(source, choice));
+      const made = insertStep(
+        source,
+        insertAtOf(source, anchor),
+        stepFor(source, choice)
+      );
       return { source: made.source, made: made.id };
     });
   };
@@ -471,7 +470,7 @@ export const WorkflowFlow = ({
       };
     }
     const keys = (event: globalThis.KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || typing(event.target)) {
+      if (!(event.metaKey || event.ctrlKey) || typedIn(event.target)) {
         return;
       }
       const key = event.key.toLowerCase();
@@ -534,6 +533,8 @@ export const WorkflowFlow = ({
         edits={{
           locked,
           readers: referencingSteps(draft.source, step.id).map(nameOf),
+          fieldReaders: (field) =>
+            fieldReaders(draft.source, step.id, field).map(nameOf),
           save: async (fields) =>
             await change((source) => ({
               source: updateStep(source, pointerOf(source, step.id), fields),

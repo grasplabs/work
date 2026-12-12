@@ -112,6 +112,9 @@ const taskOf = (id: string, kind: string, index: number): DiagramTask => ({
       : [],
 });
 
+/** Who reads a field where no step does. */
+const nobodyReads = (): readonly string[] => [];
+
 /**
  * Step `task`'s panel over a draft kept as core keeps it: each save
  * changes the step and makes the draft's next revision.
@@ -119,9 +122,12 @@ const taskOf = (id: string, kind: string, index: number): DiagramTask => ({
 const Harness = ({
   task,
   saved,
+  fieldReaders = nobodyReads,
 }: {
   task: DiagramTask;
   saved: Record<string, unknown>[];
+  /** Who reads each of the step's output fields by name. */
+  fieldReaders?: (field: string) => readonly string[];
 }) => {
   const [draft, setDraft] = useState({ source: workflow, revision: 1 });
   return (
@@ -142,6 +148,7 @@ const Harness = ({
         locked: false,
         confirming: false,
         onConfirming: () => {},
+        fieldReaders,
       }}
       onClose={() => {}}
       problems={[]}
@@ -336,6 +343,56 @@ describe("a panel of the canvas", () => {
     ]);
   });
 
+  it("keeps what is typed while someone else writes another field of the draft, and shows the draft's where they wrote that field", async () => {
+    const task = taskOf("summarize", "generate", 0);
+    const panel = (source: string, revision: number) => (
+      <StepInspector
+        catalog={new Map()}
+        edits={{
+          save: async () => await Promise.resolve(true),
+          duplicate: () => {},
+          remove: () => {},
+          readers: [],
+          locked: false,
+          confirming: false,
+          onConfirming: () => {},
+          fieldReaders: () => [],
+        }}
+        onClose={() => {}}
+        problems={[]}
+        revision={revision}
+        source={source}
+        step={stepRecordAt(source, task.pointer) ?? {}}
+        task={task}
+      />
+    );
+    /** Draws the panel again over the draft as someone else left it, as the page does. */
+    const redrawn = async (source: string, revision: number) => {
+      await act$(() => {
+        root?.render(
+          <I18nProvider i18n={i18n}>{panel(source, revision)}</I18nProvider>
+        );
+      });
+    };
+    await shown(panel(workflow, 1));
+    // Still typing, not saved yet.
+    await typeInto(fieldOf("Instructions"), "Summarise it in a line");
+    // Someone else (the chat's agent) writes the step's timeout.
+    const timed = updateStep(workflow, task.pointer, { timeout: "1 hour" });
+    await redrawn(timed, 2);
+    const kept = fieldOf("Instructions")?.value;
+    // Then its instructions.
+    const written = updateStep(timed, task.pointer, {
+      instructions: "List what they ask for",
+    });
+    await redrawn(written, 3);
+
+    expect({ kept, after: fieldOf("Instructions")?.value }).toStrictEqual({
+      kept: "Summarise it in a line",
+      after: "List what they ask for",
+    });
+  });
+
   it("edits the fields an Ask AI step answers in, each change saved as its compact descriptor, and says why two of one name don't save", async () => {
     const saved: Record<string, unknown>[] = [];
     await shown(
@@ -388,6 +445,49 @@ describe("a panel of the canvas", () => {
       ],
       said: true,
       open: ["Output fields2 fields", "true"],
+    });
+  });
+
+  it("asks for a yes before it renames or removes an output field other steps read, as a delete does", async () => {
+    const saved: Record<string, unknown>[] = [];
+    await shown(
+      <Harness
+        fieldReaders={(field) => (field === "urgent" ? ["Check"] : [])}
+        saved={saved}
+        task={taskOf("summarize", "generate", 0)}
+      />
+    );
+    await toggleRow("Output fields");
+    // A field nobody reads renames at once.
+    await typeInto(named("Field name")[0], "summary");
+    await leave(named("Field name")[0]);
+    await typeInto(named("Field name")[1], "important");
+    await leave(named("Field name")[1]);
+    const asked = document.querySelector("[role='alert']")?.textContent;
+    const before = saved.length;
+    await press("Save anyway");
+
+    expect({
+      asked,
+      before,
+      saved: saved.map((fields) => fields.returns),
+    }).toStrictEqual({
+      asked:
+        "Other steps read urgentSaving leaves Check broken until it's changed.Save anywayKeep editing",
+      before: 1,
+      saved: [
+        {
+          kind: "object",
+          fields: { summary: { kind: "string" }, urgent: { kind: "boolean" } },
+        },
+        {
+          kind: "object",
+          fields: {
+            summary: { kind: "string" },
+            important: { kind: "boolean" },
+          },
+        },
+      ],
     });
   });
 

@@ -4,7 +4,7 @@ import type {
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
 
-import { scopePaths, stepListPaths, topSteps } from "../workflow-edit.ts";
+import { listPathsOf, scopePaths, topSteps } from "../workflow-edit.ts";
 import type { InsertAt, StepListAt } from "../workflow-edit.ts";
 
 // Where everything on a workflow's canvas stands, worked out from core's
@@ -535,9 +535,7 @@ export const layoutOf = (
     const held = new Set<string>(
       last.scopes.map((scope) => scopePaths[scope.kind])
     );
-    const missing = (stepListPaths[last.kind] ?? []).find(
-      (path) => !held.has(path)
-    );
+    const missing = listPathsOf(last.kind).find((path) => !held.has(path));
     const addsWay = adding && missing !== undefined;
     for (const [index, scope] of last.scopes.entries()) {
       if (index > 0) {

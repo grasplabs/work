@@ -715,7 +715,7 @@ const styles = stylex.create({
   },
   // A row's menu, at its end: shown while its row is pointed at, open or focused.
   rowMenu: {
-    opacity: { default: 0, ":focus-visible": 1, ":hover": 1 },
+    opacity: { default: 0, ":focus-within": 1, ":hover": 1 },
     transitionProperty: { default: "opacity", [REDUCED]: "none" },
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,

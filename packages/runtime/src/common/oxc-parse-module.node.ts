@@ -14,6 +14,10 @@ const { Module } = z
   })
   .parse(Reflect.get(globalThis, "WebAssembly"));
 
-export default new Module(
-  readFileSync(new URL("oxc-parse.wasm", import.meta.url))
-);
+// The file by a name, not a literal: Vite rewrites `new URL("…",
+// import.meta.url)` of a literal as an asset of the bundle it serves,
+// which a test in a browser-like environment (the web app's, in
+// happy-dom) then reads from no file.
+const file = "oxc-parse.wasm";
+
+export default new Module(readFileSync(new URL(file, import.meta.url)));

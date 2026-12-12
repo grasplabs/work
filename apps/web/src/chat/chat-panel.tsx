@@ -113,18 +113,16 @@ interface HeadProps {
 
 /**
  * The panels' head: the chat's name (renamed where it stands), full
- * screen, the "…" with the head's own items and ours, and close. About the
- * page's subject the chat stays open, so it has no close
- * (chat-subject.ts).
+ * screen, the "…" with the head's own items and ours, and close.
  */
 const Head = ({ expanded, menu, title }: HeadProps) => {
-  const { chatId, keptOpen } = useGlobalChat();
+  const { chatId } = useGlobalChat();
   return (
     <PanelHead
       expanded={expanded}
       menu={menu}
       onExpandedChange={expandChat}
-      {...(keptOpen ? {} : { onClose: closeChat })}
+      onClose={closeChat}
       // A chat not made yet has no page until its first question. The
       // router's link, so opening it doesn't load the app anew.
       {...(chatId === undefined
@@ -225,14 +223,10 @@ const BrainGaps = () => {
 const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   const body = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
-  const { summary, words, keptOpen } = chat;
-  // Escape closes it, or, where it stays open, takes it out of full screen.
+  const { summary, words } = chat;
+  // Escape closes it.
   const onEscape = useEffectEvent(() => {
-    if (keptOpen) {
-      expandChat(false);
-    } else {
-      closeChat();
-    }
+    closeChat();
   });
   // Each time it opens: never away from a dialog or menu that has the
   // cursor now, such as the chats window just opened.
@@ -327,12 +321,8 @@ export interface ChatPanels {
   panels: ReactNode;
   /** Whether it is open beside or over the page. */
   open: boolean;
-  /**
-   * Opens and closes it from the card's own button, at every width; none
-   * where it stays open (about the page's subject), where a button that
-   * can't close it would do nothing.
-   */
-  onOpenChange: ((open: boolean) => void) | undefined;
+  /** Opens and closes it from the card's own button, at every width. */
+  onOpenChange: (open: boolean) => void;
   /** How wide the chat is, in pixels. */
   width: number;
   onWidthChange: (width: number) => void;
@@ -350,13 +340,13 @@ export interface ChatPanels {
   onHeightChange: (height: number) => void;
   /** Whether it covers the page, full screen. */
   covered: boolean;
-  /** Closes the chat to its idle bar; undefined where it stays open (about the page's subject). */
-  onClose: (() => void) | undefined;
+  /** Closes the chat to its idle bar. */
+  onClose: () => void;
 }
 
 /** Grasp's chat for the frame's panels: where it is, how large, and how to move, size and close it. */
 export const useChatPanels = (): ChatPanels => {
-  const { stage, keptOpen, presence, roomBeside, available } = useGlobalChat();
+  const { stage, presence, roomBeside, available } = useGlobalChat();
   const layout = useChatLayout();
   const openHere = useOpenChat();
   // Where the page allows both, and there is room beside it (not a phone).
@@ -367,15 +357,13 @@ export const useChatPanels = (): ChatPanels => {
     // open or closed, a way back to a closed chat at every width.
     panels: available ? <ChatPanel /> : null,
     open: stage.card,
-    onOpenChange: keptOpen
-      ? undefined
-      : (open) => {
-          if (open) {
-            openHere();
-          } else {
-            closeChat();
-          }
-        },
+    onOpenChange: (open) => {
+      if (open) {
+        openHere();
+      } else {
+        closeChat();
+      }
+    },
     width: layout.width,
     onWidthChange: resizeChat,
     minWidth: chatWidth.min,
@@ -391,6 +379,6 @@ export const useChatPanels = (): ChatPanels => {
     height: layout.height ?? undefined,
     onHeightChange: heightenChat,
     covered: stage.card && layout.expanded,
-    onClose: keptOpen ? undefined : closeChat,
+    onClose: closeChat,
   };
 };
