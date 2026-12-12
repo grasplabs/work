@@ -7398,6 +7398,10 @@ msgid "Everyone in the team {team} will be able to read everything in the places
 msgstr "Todos en el equipo {team} podrán leer todo lo que haya en los lugares que elijas, sean cuales sean sus permisos en {label}."
 
 #: src/brain/interview-teams.tsx
+msgid "Everyone in the team gets their link now, before Grasp has prepared the team’s interviews. Stephen then asks each of them what work they do. This can’t be undone."
+msgstr "Todas las personas del equipo reciben ahora su enlace, antes de que Grasp haya preparado las entrevistas del equipo. Stephen preguntará entonces a cada una qué trabajo hace. No se puede deshacer."
+
+#: src/brain/interview-teams.tsx
 msgid "Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone."
 msgstr "Todas las personas del equipo reciben ahora su enlace, sin esperar a su responsable. Stephen preguntará entonces a cada una qué trabajo hace. No se puede deshacer."
 
@@ -18830,6 +18834,10 @@ msgstr "El último correo con cada lead."
 msgid "The last read couldn’t list the accounts deleted in the directory."
 msgstr "La última lectura no pudo listar las cuentas eliminadas en el directorio."
 
+#: src/brain/interview-teams.tsx
+msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
+msgstr "La persona responsable ya ha hablado y Grasp está preparando las entrevistas del equipo. Sus enlaces salen como muy tarde el {date}."
+
 #: src/settings/composer-settings.tsx
 msgid "The light around the box while Grasp works"
 msgstr "La luz alrededor del cuadro mientras Grasp trabaja"
@@ -18959,6 +18967,10 @@ msgstr "El proveedor ha denegado el acceso, así que tus disparadores ahí no in
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "La solicitud no permite nada hasta que un administrador la conceda. Ve lo que pide la app y decide."
+
+#: src/brain/interview-teams.tsx
+msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
+msgstr "El resto del equipo recibe sus enlaces en cuanto la persona responsable haya hablado, como muy tarde el {date}."
 
 #: src/error-words.ts
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."

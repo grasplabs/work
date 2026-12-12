@@ -14,14 +14,18 @@ import {
   answering,
   approveAgreed,
   aloneInTheStore,
+  holdAlarm,
   interviewModels,
   modelOf,
   interviewOf,
   openedAs,
   participate,
+  runHeldAlarm,
   signedInAs,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
+import { captureMail } from "./mail-capture.ts";
+import type { CapturedMail } from "./mail-capture.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { unique } from "./sign-in.ts";
@@ -36,6 +40,8 @@ import { unique } from "./sign-in.ts";
 // - Something the lead agreed to while the map was drawn going undrawn.
 // - A drawing that keeps failing holding the team up for good.
 // - A lead who never talks holding their team up for good.
+// - A lead who shared nothing with the team holding it up for days, for a
+//   map nothing can be drawn from.
 
 const dayMs = 24 * 60 * 60 * 1000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -171,6 +177,62 @@ const stateOf = async (ids: { team: string; lea: string }) => {
   };
 };
 
+/**
+ * Runs the store's alarm as its timer would (`runHeldAlarm`), then holds it
+ * again, so nothing more happens unless the test makes it.
+ */
+const alarmGoesOff = async (): Promise<boolean> => {
+  try {
+    return await runHeldAlarm();
+  } finally {
+    await holdAlarm();
+  }
+};
+
+/** Who of `people` got an email with their link. */
+const mailedOf = (mail: CapturedMail, people: readonly string[]) =>
+  people.filter((id) => mail.sent.some(({ to }) => to === `${id}@acme.test`));
+
+/** Why the rest of `team` waits for its lead, as the campaign says it. */
+const heldOf = (
+  campaign: Awaited<ReturnType<ReturnType<typeof onboardingStore>["campaign"]>>,
+  teamId: string
+) => campaign?.teams.find(({ id }) => id === teamId)?.held;
+
+/** What the store noted of `lead`'s team's map, oldest first. */
+const mapLogOf = async (lead: string) => {
+  const entries = await onboardingLog("map", onboardingStore(env));
+  return entries
+    .filter(({ about }) => about === lead)
+    .toReversed()
+    .map(({ what }) => what);
+};
+
+/**
+ * A lead who completes their interview with `facts`, none shared with the team, in a fresh
+ * onboarding, and then the store's alarm: what it noted of the map and drew, who of the rest
+ * got their link mailed (by key), and why the rest waits now.
+ */
+const completedSharingNothing = async (facts: InterviewFact[]) => {
+  const store = onboardingStore(env);
+  const ids = await team(isoDay(Date.now() - dayMs));
+  const mail = await captureMail(store);
+  await store.releaseDue();
+  const lea = await openLink(ids.lea);
+  await agree(lea, 0, facts);
+  // No model answers: nothing is drawn for this team.
+  const { result: ran } = await answering([], alarmGoesOff);
+  return {
+    ran,
+    log: await mapLogOf(ids.lea),
+    works: await store.teamWorks(ids.team),
+    mailed: mailedOf(mail, [ids.max, ids.mia]).map((id) =>
+      id === ids.max ? "max" : "mia"
+    ),
+    held: heldOf(await store.campaign(), ids.team),
+  };
+};
+
 const refused: ProviderReply = {
   status: 400,
   errorType: "invalid_request_error",
@@ -243,6 +305,84 @@ describe("a team's map", { timeout: 60_000 }, () => {
       work: "nieuwe tickets afhandelen",
       due: false,
       drawing: true,
+    });
+  });
+
+  it("is drawn by the store's alarm once the lead approves, which mails the rest of the team their links", async () => {
+    const store = onboardingStore(env);
+    const ids = await team(isoDay(Date.now() - dayMs));
+    const mail = await captureMail(store);
+    await store.releaseDue();
+    const lea = await openLink(ids.lea);
+    await agree(lea, 0, [
+      agreed("f1", "Max and Mia handle new tickets."),
+      agreed("f2", "Lea plans the rota."),
+    ]);
+    // Approved, and not drawn yet: the rest of the team waits for the map.
+    const before = await store.releaseDue();
+    const { result: ran } = await answering([mapReply(ids)], alarmGoesOff);
+    const works = await store.teamWorks(ids.team);
+    expect({
+      before,
+      ran,
+      log: await mapLogOf(ids.lea),
+      works: works.map(({ name, asked }) => ({ name, asked })),
+      mailed: mailedOf(mail, [ids.max, ids.mia]),
+      after: await store.releaseDue(),
+    }).toStrictEqual({
+      before: [],
+      ran: true,
+      log: ["map.drawn"],
+      works: [
+        { name: "handling new tickets", asked: [ids.max, ids.mia] },
+        { name: "planning the rota", asked: [] },
+      ],
+      mailed: [ids.max, ids.mia],
+      after: [],
+    });
+  });
+
+  it("isn't waited for when the lead completes their interview sharing nothing with the team, saying nothing or only what is counted anonymously: the alarm mails the rest their links", async () => {
+    // Only counted anonymously: nothing of it reaches the team's map.
+    const { share: _share, ...anonymous } = agreed(
+      "f1",
+      "Lea would like fewer meetings."
+    );
+    const outcomes = [];
+    for (const facts of [[], [{ ...anonymous, tag: "wish" as const }]]) {
+      // oxlint-disable-next-line no-await-in-loop -- one onboarding after the other, in the one store
+      outcomes.push(await completedSharingNothing(facts));
+    }
+    const expected = {
+      ran: true,
+      log: ["map.nothing_to_draw"],
+      works: [],
+      mailed: ["max", "mia"],
+      held: null,
+    };
+    expect(outcomes).toStrictEqual([expected, expected]);
+  });
+
+  it("isn't waited for once a lead who completed their interview withdraws before the map is drawn: the alarm mails the rest their links", async () => {
+    const store = onboardingStore(env);
+    const ids = await team(isoDay(Date.now() - dayMs));
+    const mail = await captureMail(store);
+    await store.releaseDue();
+    const lea = await openLink(ids.lea);
+    await agree(lea, 0, [agreed("f1", "Max and Mia handle new tickets.")]);
+    await interviewOf(lea).withdraw();
+    // No model answers: nothing of Lea's is drawn.
+    const { result: ran } = await answering([], alarmGoesOff);
+    expect({
+      ran,
+      log: await mapLogOf(ids.lea),
+      works: await store.teamWorks(ids.team),
+      mailed: mailedOf(mail, [ids.max, ids.mia]),
+    }).toStrictEqual({
+      ran: true,
+      log: ["map.nothing_to_draw"],
+      works: [],
+      mailed: [ids.max, ids.mia],
     });
   });
 
@@ -371,6 +511,37 @@ describe("a team's map", { timeout: 60_000 }, () => {
       monday: [ids.lea],
       wednesday: [],
       thursday: [ids.max, ids.mia],
+    });
+  });
+
+  it("tells the admin why the rest of the team waits, and the day their links go by themselves, while they wait", async () => {
+    const store = onboardingStore(env);
+    const ids = await team("2030-01-07");
+    const by = { type: "system" } as const;
+    await store.releaseDue("2030-01-07T12:00:00.000Z");
+    const heldOn = async (at: string) =>
+      heldOf(await store.campaign(at), ids.team);
+    const forLead = await heldOn("2030-01-08T09:00:00.000Z");
+    await store.noteInterview({
+      person: ids.lea,
+      kind: "lead",
+      startedAt: "2030-01-08T09:00:00.000Z",
+      completedAt: "2030-01-08T10:00:00.000Z",
+    });
+    const forMap = await heldOn("2030-01-08T11:00:00.000Z");
+    await store.setPaused(true, by);
+    const paused = await heldOn("2030-01-08T11:00:00.000Z");
+    await store.setPaused(false, by);
+    expect({
+      forLead,
+      forMap,
+      paused,
+      thursday: await heldOn("2030-01-10T12:00:00.000Z"),
+    }).toStrictEqual({
+      forLead: { why: "lead", until: "2030-01-10" },
+      forMap: { why: "map", until: "2030-01-10" },
+      paused: { why: "stopped" },
+      thursday: null,
     });
   });
 

@@ -447,12 +447,7 @@ const Interviews = ({
         rows={rows}
       />
       <div id={teamsPlace} tabIndex={-1} {...stylex.props(styles.place)}>
-        <InterviewTeams
-          campaign={campaign}
-          links={links}
-          onChanged={onChanged}
-          view={view}
-        />
+        <InterviewTeams campaign={campaign} onChanged={onChanged} view={view} />
       </div>
       <div id={linksPlace} tabIndex={-1} {...stylex.props(styles.place)}>
         <InterviewLinks

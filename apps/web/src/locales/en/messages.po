@@ -7398,6 +7398,10 @@ msgid "Everyone in the team {team} will be able to read everything in the places
 msgstr "Everyone in the team {team} will be able to read everything in the places you pick, whatever their permissions in {label}."
 
 #: src/brain/interview-teams.tsx
+msgid "Everyone in the team gets their link now, before Grasp has prepared the team’s interviews. Stephen then asks each of them what work they do. This can’t be undone."
+msgstr "Everyone in the team gets their link now, before Grasp has prepared the team’s interviews. Stephen then asks each of them what work they do. This can’t be undone."
+
+#: src/brain/interview-teams.tsx
 msgid "Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone."
 msgstr "Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone."
 
@@ -18830,6 +18834,10 @@ msgstr "The last mail with each lead."
 msgid "The last read couldn’t list the accounts deleted in the directory."
 msgstr "The last read couldn’t list the accounts deleted in the directory."
 
+#: src/brain/interview-teams.tsx
+msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
+msgstr "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
+
 #: src/settings/composer-settings.tsx
 msgid "The light around the box while Grasp works"
 msgstr "The light around the box while Grasp works"
@@ -18959,6 +18967,10 @@ msgstr "The provider refused access, so your triggers there start nothing new. S
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "The request allows nothing until an admin grants it. They see what the app asks for and decide."
+
+#: src/brain/interview-teams.tsx
+msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
+msgstr "The rest of the team gets their links once the lead has talked, on {date} at the latest."
 
 #: src/error-words.ts
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."

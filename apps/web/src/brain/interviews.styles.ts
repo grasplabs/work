@@ -39,7 +39,9 @@ export const interviewStyles = stylex.create({
   // A disabled checkbox's box, so its reason shows under a pointer.
   inline: { display: "inline-flex" },
   // A lead's name over what is to know of them.
-  lead: { display: "grid", minWidth: 0 },
+  lead: { display: "grid", rowGap: space["1"], minWidth: 0 },
+  // A button in it as wide as its words, under them.
+  start: { justifySelf: "start" },
   // The days' chart over the plan's facts, a Separator between them.
   activity: { display: "grid", rowGap: space["4"], minWidth: 0 },
   chart: { width: "100%" },

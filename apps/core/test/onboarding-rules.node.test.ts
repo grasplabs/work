@@ -7,6 +7,7 @@ import {
   dueLinks,
   leadsTalked,
   progressOf,
+  teamHold,
 } from "../src/onboarding/rules.ts";
 import type {
   InterviewState,
@@ -163,11 +164,6 @@ describe("whose links are due", () => {
   });
 });
 
-const counts = (
-  ...rows: [team: string, day: string, asked: number, talked: number][]
-): TeamCount[] =>
-  rows.map(([team, day, asked, talked]) => ({ team, day, asked, talked }));
-
 /** `id`'s interview, finished at `completedAt`, as Sales's lead when their link went out. */
 const ledSales = (
   id: string,
@@ -176,6 +172,119 @@ const ledSales = (
   id,
   { person: id, startedAt: completedAt, completedAt, ledTeam: "sales" },
 ];
+
+describe("why the rest of a team waits for its lead", () => {
+  const leadsOut: LinkFacts = {
+    ...nothing,
+    sent: new Set(["lea", "oli", "ona"]),
+  };
+  const leadTalked: LinkFacts = {
+    ...leadsOut,
+    interviews: completed(["lea", at("2026-10-12")]),
+  };
+
+  it("waits for the lead's interview, then for the team's map, each at most until the third working day", () => {
+    expect({
+      lead: teamHold(roster, plan, leadsOut, "sales", at("2026-10-12")),
+      map: teamHold(roster, plan, leadTalked, "sales", at("2026-10-13")),
+      mapped: teamHold(
+        roster,
+        plan,
+        { ...leadTalked, mapped: new Set(["sales"]) },
+        "sales",
+        at("2026-10-13")
+      ),
+      thirdDay: teamHold(roster, plan, leadsOut, "sales", at("2026-10-15")),
+    }).toStrictEqual({
+      lead: { why: "lead", until: "2026-10-15" },
+      map: { why: "map", until: "2026-10-15" },
+      mapped: null,
+      thirdDay: null,
+    });
+    // The day it names is the day their links are due by themselves.
+    expect(dueLinks(roster, plan, leadsOut, at("2026-10-15"))).toStrictEqual([
+      "sam",
+      "sid",
+      "sue",
+      "sy",
+    ]);
+  });
+
+  it("counts the days from a team's own later moment, and holds nothing before it", () => {
+    const later: Plan = { ...plan, later: { sales: at("2026-10-19") } };
+    expect({
+      before: teamHold(roster, later, leadsOut, "sales", at("2026-10-16")),
+      after: teamHold(roster, later, leadsOut, "sales", at("2026-10-19")),
+    }).toStrictEqual({
+      before: null,
+      after: { why: "lead", until: "2026-10-22" },
+    });
+  });
+
+  it("holds nobody where nobody waits for the lead: a team without one, links sent by the admin or all out", () => {
+    const everyone: LinkFacts = {
+      ...leadsOut,
+      sent: new Set(roster.people.map(({ id }) => id)),
+    };
+    expect({
+      noLead: teamHold(roster, plan, leadsOut, "ops", at("2026-10-12")),
+      opened: teamHold(
+        roster,
+        plan,
+        { ...leadsOut, opened: new Set(["sales"]) },
+        "sales",
+        at("2026-10-12")
+      ),
+      allOut: teamHold(roster, plan, everyone, "sales", at("2026-10-12")),
+      unconfirmed: teamHold(
+        roster,
+        plan,
+        {
+          ...leadsOut,
+          unconfirmed: { teams: new Set(["sales"]), people: new Set() },
+        },
+        "sales",
+        at("2026-10-12")
+      ),
+    }).toStrictEqual({
+      noLead: null,
+      opened: null,
+      allOut: null,
+      unconfirmed: null,
+    });
+  });
+
+  it("still waits for the first lead when another lead of the team talked", () => {
+    const twoLeads: Roster = {
+      ...roster,
+      teams: roster.teams.map((team) =>
+        team.id === "sales" ? { ...team, coLeads: ["sue"] } : team
+      ),
+    };
+    const sueTalked: LinkFacts = {
+      ...leadsOut,
+      sent: new Set(["lea", "sue", "oli", "ona"]),
+      interviews: new Map([ledSales("sue", at("2026-10-12"))]),
+    };
+    expect({
+      // The admin's numbers count Sue as Sales's lead who talked.
+      counted: leadsTalked(
+        twoLeads,
+        sueTalked.interviews,
+        at("2026-10-13")
+      ).has("sales"),
+      held: teamHold(twoLeads, plan, sueTalked, "sales", at("2026-10-13")),
+    }).toStrictEqual({
+      counted: true,
+      held: { why: "lead", until: "2026-10-15" },
+    });
+  });
+});
+
+const counts = (
+  ...rows: [team: string, day: string, asked: number, talked: number][]
+): TeamCount[] =>
+  rows.map(([team, day, asked, talked]) => ({ team, day, asked, talked }));
 
 describe("what the company's admin sees", () => {
   it("shows every team that takes part its numbers, however few were asked or talked, and one left out none", () => {

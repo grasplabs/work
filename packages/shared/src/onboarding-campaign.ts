@@ -13,6 +13,24 @@ import { rosterPersonSchema, rosterTeamSchema } from "./onboarding.ts";
 /** A team's or a person's id, as the staff list has them. */
 const idSchema = rosterPersonSchema.shape.id;
 
+/**
+ * Why the rest of a team (everyone but its leads) is still held for its
+ * lead, as core's rules decide it (onboarding/rules.ts `teamHold`): `lead`
+ * while the lead's interview isn't completed; `map` once it is, while
+ * Grasp prepares the team's interviews from what the lead shared. `until`
+ * is the day their links go out by themselves at the latest. `stopped`
+ * while no link goes out at all: the interviews are paused, or the
+ * agreements aren't in place (`OnboardingView.paused`, `agreed`).
+ */
+export const teamHoldSchema = z.discriminatedUnion("why", [
+  z.strictObject({
+    why: z.enum(["lead", "map"]),
+    until: z.iso.date(),
+  }),
+  z.strictObject({ why: z.literal("stopped") }),
+]);
+export type TeamHold = z.infer<typeof teamHoldSchema>;
+
 /** One team that takes part, as the admin may see it. */
 export const campaignTeamSchema = z.strictObject({
   id: idSchema,
@@ -40,6 +58,12 @@ export const campaignTeamSchema = z.strictObject({
    * it was asked.
    */
   quiet: z.boolean(),
+  /**
+   * Why the rest of it waits for its lead now; null where nobody of it
+   * does. While it isn't null and not `stopped`, the admin can send their
+   * links at once (`onboarding.openTeamLinks`).
+   */
+  held: teamHoldSchema.nullable(),
 });
 export type CampaignTeam = z.infer<typeof campaignTeamSchema>;
 
