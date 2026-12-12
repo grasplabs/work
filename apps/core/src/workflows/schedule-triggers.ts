@@ -60,7 +60,8 @@ import {
 //   overdue still waits. Refusals for good and failures in the workflow's own
 //   terms (a full run limit, say) count toward stopping it: after
 //   `maxFailedStarts` in a row it stops, keeping no next occurrence,
-//   audited once (`trigger.schedule.stopped`), and its owner is told
+//   audited once (`trigger.schedule.stopped`) with the code of the try
+//   that stopped it (`lastCode`), and its owner is told
 //   (notifications.ts), until they enable it again (whether or not it was
 //   disabled): a version published since doesn't start it again, as the
 //   failures may not be the workflow's. Core's own failures (its
@@ -187,12 +188,12 @@ const systemEntry = (
 });
 
 /**
- * What a failed start of an occurrence was: refused for good (with its
- * code), a failure in the workflow's own terms, or core's own.
+ * What a failed start of an occurrence was: refused for good, or a
+ * failure in the workflow's own terms, each with its code; or core's own.
  */
 type Failure =
   | { kind: "refused"; code: string }
-  | { kind: "failed" }
+  | { kind: "failed"; code: string }
   | { kind: "core" };
 
 /**
@@ -200,9 +201,11 @@ type Failure =
  * schedule read, so one try counts once. Refused for good, audited, it
  * goes on from its next occurrence after `now`; otherwise the same
  * occurrence stays due, tried again later. Refusals and the workflow's
- * own failures count: at `maxFailedStarts` it stops, audited once, its
- * owner told. Core's own failures only back off, and a paused workflow's
- * occurrence is skipped without counting: pausing it never stops it.
+ * own failures count: at `maxFailedStarts` it stops, audited once with
+ * the code of the try that stopped it (`lastCode`), so an admin sees
+ * why, its owner told. Core's own failures only back off, and a paused
+ * workflow's occurrence is skipped without counting: pausing it never
+ * stops it.
  */
 const recordFailure = async (
   env: Env,
@@ -210,17 +213,20 @@ const recordFailure = async (
   now: Date,
   failure: Failure
 ): Promise<void> => {
-  const counts =
-    failure.kind === "failed" ||
-    (failure.kind === "refused" && failure.code !== "workflow.paused");
-  const failedStarts = counts
-    ? schedule.failedStarts + 1
-    : schedule.failedStarts;
-  const stops = counts && failedStarts >= maxFailedStarts;
+  // The code of a try that counts toward stopping it: neither core's own
+  // failure nor a paused workflow's skipped occurrence.
+  const counted =
+    failure.kind === "core" || failure.code === "workflow.paused"
+      ? undefined
+      : failure.code;
+  const failedStarts =
+    counted === undefined ? schedule.failedStarts : schedule.failedStarts + 1;
+  // The code of the try that stops it, at `maxFailedStarts`.
+  const stoppedBy = failedStarts >= maxFailedStarts ? counted : undefined;
   let nextAt: Date | null = schedule.nextAt;
   let attempts = schedule.attempts + 1;
   let lastAttemptAt: Date | null = now;
-  if (stops) {
+  if (stoppedBy !== undefined) {
     nextAt = null;
   } else if (failure.kind === "refused") {
     nextAt = nextOccurrence(schedule.cron, schedule.timeZone, now) ?? null;
@@ -246,12 +252,14 @@ const recordFailure = async (
           ),
         ]
       : []),
-    ...(stops
-      ? [
+    ...(stoppedBy === undefined
+      ? []
+      : [
           outboxedIfChanged(
             db,
             systemEntry(schedule, "trigger.schedule.stopped", {
               failedStarts,
+              lastCode: stoppedBy,
             })
           ),
           stopNoticed(env, db, {
@@ -260,8 +268,7 @@ const recordFailure = async (
             personId: schedule.ownerId,
             recorded: sql`changes() > 0`,
           }),
-        ]
-      : []),
+        ]),
   ]);
 };
 
@@ -281,7 +288,7 @@ const failureOf = (error: unknown): Failure | "gone" => {
   }
   return refusedForGood.has(error.code)
     ? { kind: "refused", code: error.code }
-    : { kind: "failed" };
+    : { kind: "failed", code: error.code };
 };
 
 /** Whether a start of `schedule`'s occurrence was admitted already. */

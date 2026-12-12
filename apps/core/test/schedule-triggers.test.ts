@@ -787,9 +787,65 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
         },
         {
           action: "trigger.schedule.stopped",
-          detail: { failedStarts: maxFailedStarts },
+          detail: {
+            failedStarts: maxFailedStarts,
+            lastCode: "workflow.start_denied",
+          },
         },
         { action: "trigger.schedule.restarted", detail: {} },
+      ],
+    });
+  });
+
+  it("try an occurrence again while the workflow fails it in its own terms, and stop once too many have, audited with the code that stopped it", async () => {
+    const admin = await person("admin");
+    const workflow = await reporting(admin);
+    // Its live version declares a binding no admin approved.
+    await env.DB.prepare(
+      "INSERT INTO sdk_resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, 1, 'ai', 'model', 'acme/model@1', 'h1', 'manifest', 'acme/model@1')"
+    )
+      .bind(workflow.id)
+      .run();
+    const trigger = await scheduleTrigger(admin, workflow.id);
+    const occurrence = lastMinute();
+    await dueAt(trigger.id, occurrence);
+    const tried = [];
+    // Each try past the last one's wait, an hour at most.
+    for (let attempt = 1; attempt <= maxFailedStarts; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await startDueScheduleTriggers(
+        env,
+        new Date(occurrence.getTime() + attempt * 2 * 60 * minuteMs)
+      );
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const schedule = await scheduleOf(trigger.id);
+      tried.push([schedule?.nextAt, schedule?.failedStarts]);
+    }
+    const logged = await allEvents();
+    const about = logged.filter(
+      ({ target, action }) =>
+        target?.id === trigger.id && action.startsWith("trigger.schedule.")
+    );
+
+    expect({
+      tried,
+      runs: await runsOf(trigger.id),
+      audited: about.map(({ action, detail }) => ({ action, detail })),
+    }).toStrictEqual({
+      // The same occurrence each time, until the last stops it.
+      tried: Array.from({ length: maxFailedStarts }, (_, at) => [
+        at + 1 < maxFailedStarts ? occurrence.getTime() : null,
+        at + 1,
+      ]),
+      runs: [],
+      audited: [
+        {
+          action: "trigger.schedule.stopped",
+          detail: {
+            failedStarts: maxFailedStarts,
+            lastCode: "workflow.binding_unapproved",
+          },
+        },
       ],
     });
   });

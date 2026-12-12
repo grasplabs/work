@@ -2822,25 +2822,32 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
 
   /**
    * The event the run's inbox took under delivery key `key`, taken by a
-   * wait or not, ended or not: its type and encoded payload, for a sender
-   * whose answer was lost to learn whether that event, or another under
-   * the same key, was accepted once the run can take no more. Null for
-   * none. Read only: it accepts nothing.
+   * wait or not, ended or not: its type, encoded payload and when it was
+   * accepted (ms since the epoch), for a sender whose answer was lost to
+   * learn whether that event, or another under the same key, was accepted
+   * once the run can take no more. Null for none. Read only: it accepts
+   * nothing.
    */
-  eventOf(key: string): { type: string; payload: string } | null {
+  eventOf(
+    key: string
+  ): { type: string; payload: string; acceptedAt: number } | null {
     const storage = this.#store;
     if (!hasJournal(storage.sql)) {
       return null;
     }
     const [found] = storage.sql
-      .exec<{ type: string; payload: string }>(
-        "SELECT type, payload FROM events WHERE key = ?",
+      .exec<{ type: string; payload: string; accepted_at: number }>(
+        "SELECT type, payload, accepted_at FROM events WHERE key = ?",
         key
       )
       .toArray();
     return found === undefined
       ? null
-      : { type: found.type, payload: found.payload };
+      : {
+          type: found.type,
+          payload: found.payload,
+          acceptedAt: found.accepted_at,
+        };
   }
 
   /**

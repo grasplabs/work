@@ -293,13 +293,14 @@ export interface RunEngine {
   admitEvent: (id: string, event: AdmittedEngineEvent) => Promise<EventOutcome>;
   /**
    * The event the run's inbox took under delivery key `key` (its engine
-   * type and encoded payload), taken or not, the run ended or not; null
-   * for none, or a run the engine has no record of. Accepts nothing.
+   * type, encoded payload and when it was accepted, in ms since the
+   * epoch), taken or not, the run ended or not; null for none, or a run
+   * the engine has no record of. Accepts nothing.
    */
   eventOf: (
     id: string,
     key: string
-  ) => Promise<{ type: string; payload: string } | null>;
+  ) => Promise<{ type: string; payload: string; acceptedAt: number } | null>;
   /**
    * Removes the run, with all the engine kept of it, whether or not it has
    * ended; one it has no record of stays as it is. For a run core ended

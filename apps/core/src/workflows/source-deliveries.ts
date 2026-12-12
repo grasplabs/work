@@ -73,11 +73,13 @@ import {
 //   one that got a trigger since (added and approved, then resent) shows
 //   the run it started. A source's ID is a UUID of core's own
 //   (event-sources.ts), with no `:`, so the hash's `webhook:<source>:<id>`
-//   reads one way only. A sender that reuses a `webhook-id` for an event
-//   of another type is told 202 and may start that type's triggers: its
-//   row stays the first event's, its number the most any one delivery of
-//   the ID started. Once the row expired or was trimmed, the same ID is
-//   listed anew.
+//   reads one way only. A sender that reuses a `webhook-id` for another
+//   event is told 409 and starts nothing while the first is kept for
+//   waits (a day, on a source a wait may take events from:
+//   source-events.ts); else it is told 202 and may start that type's
+//   triggers: its row stays the first event's, its number the most any
+//   one delivery of the ID started. Once the row expired or was trimmed,
+//   the same ID is listed anew.
 // - A sender holding the secret sending a lot. Each accepted delivery is
 //   one row, and a source holds its newest `perSource` at most, trimmed in
 //   the batch that writes one, so a source's rows and payloads (each

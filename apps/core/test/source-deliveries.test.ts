@@ -16,6 +16,7 @@ import {
 import { env } from "cloudflare:workers";
 import { Webhook } from "standardwebhooks";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { grantPermission, listPermissions } from "../src/permissions.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
@@ -30,7 +31,8 @@ import { idleStep, publishAs } from "./workflow-publishing.ts";
 // workflows/source-events.ts), from their threat model: a delivery that
 // isn't signed with the source's secret, one replayed past its window,
 // one too large or not an event, one before an admin granted a trigger
-// its start, a sender's retry of the same `webhook-id` signed afresh, a
+// its start, a sender's retry of the same `webhook-id` signed afresh, that
+// ID reused for another event while its first is kept for waits, a
 // delivery cut off or failing half way and retried, one whose secret is
 // rotated or whose source is deleted as it is admitted: each starts
 // nothing more than it should. The secret is shown once to the admin who
@@ -116,6 +118,26 @@ const triggerOn = async (
     await grantPermission(env, by, asked?.id ?? "", { version: null });
   }
   return { builder, workflow: id, workflowName: name, trigger };
+};
+
+/**
+ * An admin's approval of `workflow`'s `events` permission, naming
+ * `source`, straight in the database: from then on the source keeps its
+ * events for a wait reached later (event-waits.ts), a day each.
+ */
+const waitedOn = async (source: string, workflow: string): Promise<void> => {
+  const by = await deciding();
+  await env.DB.prepare(
+    "INSERT INTO workflow_binding_approvals (id, workflow_resource_id, alias, kind, contract_id, fingerprint, target, reviewed_version, status, approved_by, approved_at) VALUES (?, ?, 'payments', 'event', 'acme/payments@1', 'f', ?, 1, 'active', ?, ?)"
+  )
+    .bind(
+      crypto.randomUUID(),
+      workflow,
+      JSON.stringify({ source }),
+      by.userId,
+      Date.now()
+    )
+    .run();
 };
 
 /** How a test sends a delivery, when not as a sender holding the secret does. */
@@ -250,6 +272,29 @@ const eventOf = (
   type = "invoice.paid"
 ): string => JSON.stringify({ type, data: { invoice, amount } });
 
+/**
+ * Sends a source an invoice paid, then another event, voided, under its
+ * `webhook-id`, then the sender's retry of that: their statuses, and the
+ * code the second was refused with, if it was.
+ */
+const reusing = async ({
+  token,
+  secret,
+}: {
+  token: string;
+  secret: string;
+}) => {
+  const voided = eventOf("INV-1", 120, "invoice.voided");
+  const first = await send(token, secret, eventOf(), { id: "msg_1" });
+  const reused = await send(token, secret, voided, { id: "msg_1" });
+  const retried = await send(token, secret, voided, { id: "msg_1", skew: 30 });
+  const body: unknown = await reused.json().catch(() => null);
+  return {
+    statuses: [first.status, reused.status, retried.status],
+    code: z.object({ code: z.string() }).safeParse(body).data?.code,
+  };
+};
+
 describe("an event source", () => {
   it("shows its secret once, to the admin who made it, never in its listing or the audit log; builders see no URL", async () => {
     const { admin, source, secret, token } = await newSource();
@@ -326,6 +371,52 @@ describe("an event source", () => {
         { invoice: "INV-2", amount: 2 },
       ],
       otherType: [],
+    });
+  });
+
+  it("refuses a webhook-id kept for waits that comes again with another event, starting nothing; on a source no wait uses, starts its type's triggers once", async () => {
+    const waited = await newSource();
+    const paid = await triggerOn(waited.source.id);
+    const voided = await triggerOn(waited.source.id, {
+      type: "invoice.voided",
+    });
+    await waitedOn(waited.source.id, paid.workflow);
+    const unwaited = await newSource();
+    const unwaitedVoided = await triggerOn(unwaited.source.id, {
+      type: "invoice.voided",
+    });
+    const waitedSent = await reusing(waited);
+    const unwaitedSent = await reusing(unwaited);
+    const kept = await env.DB.prepare(
+      "SELECT origin, event_type AS type FROM kept_events WHERE origin IN ('source:' || ?, 'source:' || ?)"
+    )
+      .bind(waited.source.id, unwaited.source.id)
+      .all<{ origin: string; type: string }>();
+
+    expect({
+      waited: {
+        ...waitedSent,
+        paid: await runInputsOf(paid.trigger.id),
+        voided: await runInputsOf(voided.trigger.id),
+      },
+      unwaited: {
+        ...unwaitedSent,
+        voided: await runInputsOf(unwaitedVoided.trigger.id),
+      },
+      kept: kept.results,
+    }).toStrictEqual({
+      waited: {
+        statuses: [202, 409, 409],
+        code: "webhook.delivery_conflict",
+        paid: [{ invoice: "INV-1", amount: 120 }],
+        voided: [],
+      },
+      unwaited: {
+        statuses: [202, 202, 202],
+        code: undefined,
+        voided: [{ invoice: "INV-1", amount: 120 }],
+      },
+      kept: [{ origin: `source:${waited.source.id}`, type: "invoice.paid" }],
     });
   });
 

@@ -316,7 +316,9 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   as its keyed hash, with its type and owner); one sent again under the
 //   same ID with another type or data is refused whole (`conflict`),
 //   handing nothing and adding nothing to what the kept one is matched
-//   by, whose keys come only from its own data.
+//   by, whose keys come only from its own data. A source's delivery is
+//   kept before its triggers start (source-events.ts), so one refused so
+//   started nothing either.
 // - Privacy. A kept event holds an outside system's data, which may name
 //   people: it is kept at most `keptWindowMs` (a day), for every run that
 //   may yet wait for it, then deleted on the clock with its data, keys and
@@ -1439,7 +1441,7 @@ const unkeptNoted = async (env: Env, event: Outside): Promise<void> => {
 /**
  * The waits `event` (by its match hashes `hashes`) is to be handed to, in
  * the order it is handed to them, and how many of them this delivery
- * hands it to: see `routeEvent`.
+ * hands it to: see `handOn`.
  */
 const waitingFor = async (
   env: Env,
@@ -1504,29 +1506,34 @@ const waitingFor = async (
 };
 
 /**
- * Hands `event` to every run waiting on a match its data has, from its
- * origin and of its type, each by its own match, once a run, each only
- * while `also` holds (the secret it was checked with still its source's)
- * and its own binding still lets it take the event. It is kept first
- * (`kept`), for waits reached later, so a wait registering meanwhile
- * finds it either way. A connector delivery (`bounded`) hands it to at
- * most `waitsPerDelivery` waits, `waitsPerDeliveryAgain` once a run took
- * it or refused it, those whose run took it or refusing it passed over,
- * the untried first and then the least recently tried, so the waits whose
- * hand-off keeps failing never hold back those behind them; the rest take
- * it as it is delivered again (`retry`), whether or not it was kept. A source's delivery, a request of its own,
- * hands it to every wait. One whose hand-off failed doesn't stop the
- * rest. What came of it: `stale` when `also` no longer holds and
- * `conflict` when its ID was kept with another event, both handing
- * nothing more; `retry` when a run's wait may take it later (core
- * failing, or runs past the bound), so it is delivered again.
+ * An event kept for waits reached later, or found nothing to keep it for
+ * (`keep`), to hand on to the waits already there (`handOn`): `stale`
+ * and `conflict` hand it to none, and neither does `unkept`, which no wait
+ * could take.
  */
-const routeEvent = async (
+type Keeping =
+  | "stale"
+  | "conflict"
+  | "unkept"
+  | {
+      readonly event: Outside;
+      readonly also: SQL | undefined;
+      readonly hashes: readonly string[];
+      readonly plainOf: ReadonlyMap<string, string>;
+      readonly keeps: boolean;
+    };
+
+/**
+ * Keeps `event` for waits reached later (`kept`), only while `also` holds
+ * (the secret it was checked with still its source's), and when a wait
+ * may take it: what came of it, for `handOn`. `stale` when `also` no
+ * longer holds and `conflict` when its ID was kept with another event.
+ */
+const keep = async (
   env: Env,
   event: Outside,
-  also: SQL | undefined,
-  bounded: boolean
-): Promise<Routed> => {
+  also: SQL | undefined
+): Promise<Keeping> => {
   if (also !== undefined && !(await holds(env, also))) {
     return "stale";
   }
@@ -1557,6 +1564,35 @@ const routeEvent = async (
   if (!keeps) {
     await unkeptNoted(env, event);
   }
+  return { event, also, hashes, plainOf, keeps };
+};
+
+/**
+ * Hands an event `keep` kept, or found a wait could take, to every run
+ * waiting on a match its data has, from its origin and of its type, each
+ * by its own match, once a run, each only while `also` holds and its own
+ * binding still lets it take the event. A connector delivery (`bounded`)
+ * hands it to at most `waitsPerDelivery` waits, `waitsPerDeliveryAgain`
+ * once a run took it or refused it, those whose run took it or refusing
+ * it passed over, the untried first and then the least recently tried, so
+ * the waits whose hand-off keeps failing never hold back those behind
+ * them; the rest take it as it is delivered again (`retry`), whether or
+ * not it was kept. A source's delivery, a request of its own, hands it to
+ * every wait. One whose hand-off failed doesn't stop the rest. What came
+ * of it: what `keep` came to when that hands it to none; `stale` when
+ * `also` no longer holds, handing nothing more; `retry` when a run's wait
+ * may take it later (core failing, or runs past the bound), so it is
+ * delivered again.
+ */
+const handOn = async (
+  env: Env,
+  keeping: Keeping,
+  bounded: boolean
+): Promise<Routed> => {
+  if (typeof keeping === "string") {
+    return keeping;
+  }
+  const { event, also, hashes, plainOf, keeps } = keeping;
   const { waits, bound } = await waitingFor(env, event, hashes, bounded);
   const outcomes = await handedToEach(env, waits.slice(0, bound), event, {
     also,
@@ -1581,19 +1617,32 @@ const routeEvent = async (
 };
 
 /**
- * Hands an event a source took (source-events.ts) to every run waiting on
- * a match its data has, from that source and of its type, each only while
- * `also` holds (the secret it was checked with still its source's): see
- * `routeEvent`. Its delivery is a request of its own, with its own
- * queries: it hands the event to every wait, as before connections'
- * events came.
+ * Keeps `event` for waits reached later (`keep`), then hands it to every
+ * run already waiting on a match its data has (`handOn`), so a wait
+ * registering meanwhile finds it either way: what came of it.
  */
-export const routeSourceEvent = async (
+const routeEvent = async (
+  env: Env,
+  event: Outside,
+  also: SQL | undefined,
+  bounded: boolean
+): Promise<Routed> => await handOn(env, await keep(env, event, also), bounded);
+
+/**
+ * Keeps an event a source took (source-events.ts) for waits reached
+ * later, only while `also` holds (the secret it was checked with still
+ * its source's): see `keep`. Kept before its triggers start, so a
+ * `webhook-id` kept with another event is refused (`conflict`) before
+ * anything starts; the keeping statement is the check, so of two such
+ * deliveries at once, one alone passes it. Handed on to the waits after
+ * (`handSourceEvent`).
+ */
+export const keepSourceEvent = async (
   env: Env,
   event: SourceEvent,
   also: SQL
-): Promise<Routed> =>
-  await routeEvent(
+): Promise<Keeping> =>
+  await keep(
     env,
     {
       origin: sourceOriginOf(event.source),
@@ -1601,9 +1650,19 @@ export const routeSourceEvent = async (
       type: event.type,
       data: event.data,
     },
-    also,
-    false
+    also
   );
+
+/**
+ * Hands a source's event `keepSourceEvent` kept to every run waiting on a
+ * match its data has, from that source and of its type: see `handOn`.
+ * Its delivery is a request of its own, with its own queries: it hands
+ * the event to every wait, as before connections' events came.
+ */
+export const handSourceEvent = async (
+  env: Env,
+  keeping: Keeping
+): Promise<Routed> => await handOn(env, keeping, false);
 
 /** Part `at` of an event `connectorEventsInUse` asks of, as SQL on its row of `json_each`. */
 const askedPart = (at: string): SQL => sql`json_extract(asked.value, ${at})`;
