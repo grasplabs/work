@@ -24,6 +24,7 @@ import {
   triggerResources,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
 import { isStaleRefusal, startWorkflow } from "../workflow-starts.ts";
 import type { TriggerCause } from "../workflow-starts.ts";
@@ -282,11 +283,11 @@ const turnOf = async (
   const now = Date.now();
   const hourStart = new Date(now - hourMs);
   const [, receipts, holds, places] = await db.batch([
-    db
-      .insert(triggerHourSlots)
-      .select(
-        sql`SELECT ${taker.id}, ${same}, ${now}
-          WHERE (SELECT COUNT(*) FROM ${triggerHourSlots}
+    insertWhere(
+      db,
+      triggerHourSlots,
+      { triggerId: taker.id, eventKey: same, takenAt: new Date(now) },
+      sql`(SELECT COUNT(*) FROM ${triggerHourSlots}
             WHERE ${triggerHourSlots.triggerId} = ${taker.id}
               AND ${triggerHourSlots.takenAt} > ${hourStart.getTime()}) < ${triggeredRunsPerHour}
             AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
@@ -295,13 +296,12 @@ const turnOf = async (
               WHERE ${holdOf(taker, same)}
                 AND (${connectorTriggerHolds.settled} IS NOT NULL
                   OR ${connectorTriggerHolds.heldSince} <= ${now - maxHeldMs}))`
-      )
-      .onConflictDoUpdate({
-        target: [triggerHourSlots.triggerId, triggerHourSlots.eventKey],
-        set: { takenAt: new Date(now) },
-        // Only a place that left the hour is taken anew.
-        setWhere: lte(triggerHourSlots.takenAt, hourStart),
-      }),
+    ).onConflictDoUpdate({
+      target: [triggerHourSlots.triggerId, triggerHourSlots.eventKey],
+      set: { takenAt: new Date(now) },
+      // Only a place that left the hour is taken anew.
+      setWhere: lte(triggerHourSlots.takenAt, hourStart),
+    }),
     db
       .select({ id: workflowStartReceipts.id })
       .from(workflowStartReceipts)

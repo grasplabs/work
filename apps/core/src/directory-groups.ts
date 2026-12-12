@@ -28,6 +28,7 @@ import {
   directoryPeople,
   teams,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { unneededGroupRows } from "./directory-reader-groups.ts";
 import { connectionOf } from "./onboarding/directory.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -293,24 +294,33 @@ const map = async (
       },
       changes
     ),
-    db
-      .insert(directoryGroupTeams)
-      .select(
-        sql`SELECT ${provider}, ${id}, ${team.data}, ${group.name}, ${group.kind}, ${group.membersFrom}, ${mappedAt.getTime()}, NULL, NULL
-          WHERE ${changes}`
-      )
-      .onConflictDoUpdate({
-        target: [directoryGroupTeams.provider, directoryGroupTeams.groupId],
-        // A group moved to another team waits for the read again.
-        set: {
-          teamId: sql`excluded.team_id`,
-          name: sql`excluded.name`,
-          kind: sql`excluded.kind`,
-          membersFrom: sql`excluded.members_from`,
-          mappedAt: sql`excluded.mapped_at`,
-          readAt: sql`NULL`,
-        },
-      }),
+    insertWhere(
+      db,
+      directoryGroupTeams,
+      {
+        provider,
+        groupId: id,
+        teamId: team.data,
+        name: group.name,
+        kind: group.kind,
+        membersFrom: group.membersFrom,
+        mappedAt,
+        readAt: null,
+        held: null,
+      },
+      changes
+    ).onConflictDoUpdate({
+      target: [directoryGroupTeams.provider, directoryGroupTeams.groupId],
+      // A group moved to another team waits for the read again.
+      set: {
+        teamId: sql`excluded.team_id`,
+        name: sql`excluded.name`,
+        kind: sql`excluded.kind`,
+        membersFrom: sql`excluded.members_from`,
+        mappedAt: sql`excluded.mapped_at`,
+        readAt: sql`NULL`,
+      },
+    }),
   ]);
   const now = await mappingNow(env, id);
   if (now?.teamId === team.data) {

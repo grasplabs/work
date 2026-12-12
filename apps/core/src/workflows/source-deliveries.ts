@@ -27,6 +27,7 @@ import {
   eventSourceDeliveries,
   eventSources,
 } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import {
   liveSource,
   sourceEntry,
@@ -149,23 +150,28 @@ const counted = (
   now: number,
   also: SQL = sql`TRUE`
 ) =>
-  db
-    .insert(eventSourceCounts)
-    .select(
-      sql`SELECT ${source}, ${outcome}, ${hourOf(now)}, 1, ${now}
-        WHERE ${liveSql(source)} AND ${also}`
-    )
-    .onConflictDoUpdate({
-      target: [
-        eventSourceCounts.sourceId,
-        eventSourceCounts.outcome,
-        eventSourceCounts.hour,
-      ],
-      set: {
-        count: sql`${eventSourceCounts.count} + 1`,
-        lastAt: sql`max(${eventSourceCounts.lastAt}, excluded.last_at)`,
-      },
-    });
+  insertWhere(
+    db,
+    eventSourceCounts,
+    {
+      sourceId: source,
+      outcome,
+      hour: new Date(hourOf(now)),
+      count: 1,
+      lastAt: new Date(now),
+    },
+    sql`${liveSql(source)} AND ${also}`
+  ).onConflictDoUpdate({
+    target: [
+      eventSourceCounts.sourceId,
+      eventSourceCounts.outcome,
+      eventSourceCounts.hour,
+    ],
+    set: {
+      count: sql`${eventSourceCounts.count} + 1`,
+      lastAt: sql`max(${eventSourceCounts.lastAt}, excluded.last_at)`,
+    },
+  });
 
 /** What is kept of an event a source took. */
 interface Kept {
@@ -184,10 +190,19 @@ interface Kept {
 
 /** The row of `kept`, written only while its source is live. */
 const keptRow = (db: DrizzleD1Database, kept: Kept, now: number) =>
-  db.insert(eventSourceDeliveries).select(
-    sql`SELECT ${kept.id}, ${kept.source}, ${now}, ${kept.type},
-        ${kept.test ? 1 : 0}, ${kept.triggers}, ${JSON.stringify(kept.data)}
-        WHERE ${liveSql(kept.source)}`
+  insertWhere(
+    db,
+    eventSourceDeliveries,
+    {
+      id: kept.id,
+      sourceId: kept.source,
+      receivedAt: new Date(now),
+      eventType: kept.type,
+      test: kept.test,
+      triggers: kept.triggers,
+      payload: JSON.stringify(kept.data),
+    },
+    liveSql(kept.source)
   );
 
 /** Deletes all but source `source`'s newest `perSource` deliveries. */

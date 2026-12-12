@@ -27,6 +27,8 @@ import {
   notifications,
   users,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
+import { notificationWhere } from "./notifications.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // What became of the brain's gaps (`brain.askAboutGap`, `answerGap`,
@@ -303,28 +305,39 @@ export const askAboutGap = async (
    * again, or a new one.
    */
   const notify = (owner: string) =>
-    db
-      .insert(notifications)
-      .select(
-        sql`SELECT ${crypto.randomUUID()}, ${owner}, 'gap_asked', NULL, NULL, ${gap.id}, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${storedEvent(event.id)} AND ${activeMember(env, owner)}`
-      )
-      .onConflictDoUpdate({
-        target: [notifications.personId, notifications.gapId],
-        targetWhere: sql`gap_id IS NOT NULL`,
-        set: { updatedAt: sql`excluded.updated_at`, readAt: null },
-      });
+    notificationWhere(
+      db,
+      {
+        id: crypto.randomUUID(),
+        personId: owner,
+        type: "gap_asked",
+        gapId: gap.id,
+        createdAt: new Date(now),
+      },
+      sql`${storedEvent(event.id)} AND ${activeMember(env, owner)}`
+    ).onConflictDoUpdate({
+      target: [notifications.personId, notifications.gapId],
+      targetWhere: sql`gap_id IS NOT NULL`,
+      set: { updatedAt: sql`excluded.updated_at`, readAt: null },
+    });
   const [asked] = await auditedBatch(env, db, [
     // The WHERE keeps SQLite from reading ON CONFLICT as a join.
-    db
-      .insert(brainGapStates)
-      .select(
-        sql`SELECT ${gap.id}, ${now}, NULL, NULL, NULL WHERE (${anyOwner})`
-      )
-      .onConflictDoUpdate({
-        target: brainGapStates.gapId,
-        set: { askedAt: sql`excluded.asked_at` },
-        setWhere: sql`${brainGapStates.closedAt} IS NULL`,
-      }),
+    insertWhere(
+      db,
+      brainGapStates,
+      {
+        gapId: gap.id,
+        askedAt: new Date(now),
+        closedAt: null,
+        answer: null,
+        answeredBy: null,
+      },
+      sql`(${anyOwner})`
+    ).onConflictDoUpdate({
+      target: brainGapStates.gapId,
+      set: { askedAt: sql`excluded.asked_at` },
+      setWhere: sql`${brainGapStates.closedAt} IS NULL`,
+    }),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     notify(first),
     ...rest.map(notify),

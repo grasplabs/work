@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "./db/core/schema.ts";
+import { value } from "./db/insert-where.ts";
 import { defaultModelOf, modelSettings, models } from "./models.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
@@ -102,11 +103,17 @@ const keepGroups = async (
   );
   await auditedBatch(env, db, [
     db.delete(brainTeamGroups),
-    db
-      .insert(brainTeamGroups)
-      .select(
-        sql`SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.teamIds'), key, ${savedAt} FROM json_each(${rows})`
-      ),
+    db.insert(brainTeamGroups).select(
+      db
+        .select({
+          id: sql<string>`json_extract(value, '$.id')`.as("id"),
+          name: sql<string>`json_extract(value, '$.name')`.as("name"),
+          teamIds: sql<string>`json_extract(value, '$.teamIds')`.as("team_ids"),
+          position: sql<number>`key`.as("position"),
+          savedAt: value(savedAt, "saved_at"),
+        })
+        .from(sql`json_each(${rows})`)
+    ),
     outboxed(db, {
       actor: { type: "system" },
       action: "brain.team_groups.arranged",
@@ -119,11 +126,12 @@ const keepGroups = async (
         save,
       },
     }),
-    db
-      .insert(brainTeamGroupSaves)
-      .select(
-        sql`SELECT ${save}, ${savedAt}, ${JSON.stringify(before)}, ${JSON.stringify(groups)}`
-      ),
+    db.insert(brainTeamGroupSaves).values({
+      id: save,
+      savedAt: new Date(savedAt),
+      before: JSON.stringify(before),
+      after: JSON.stringify(groups),
+    }),
   ]);
 };
 

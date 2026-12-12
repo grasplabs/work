@@ -25,6 +25,7 @@ import {
   appWebhooks,
   personErasures,
 } from "./db/core/schema.ts";
+import { value } from "./db/insert-where.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 
 // Queuing an App's events for its webhooks (app-webhooks.ts has the threat
@@ -100,12 +101,32 @@ export const queuedWebhookDeliveries = (
     db
       .insert(appWebhookDeliveries)
       .select(
-        sql`SELECT lower(hex(randomblob(16))), ${appWebhooks.id}, ${appWebhooks.appId}, ${event}, ${dedupe}, ${Date.now()}, ${reported}, NULL, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL
-        FROM ${appWebhooks}
-        WHERE ${appWebhooks.appId} = ${app}
+        db
+          .select({
+            id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
+            webhookId: appWebhooks.id,
+            appId: appWebhooks.appId,
+            event: value(event, "event"),
+            dedupe: value(dedupe, "dedupe"),
+            occurredAt: value(Date.now(), "occurred_at"),
+            version: sql<number | null>`${reported}`.as("version"),
+            submission: sql<null>`NULL`.as("submission"),
+            function: sql<null>`NULL`.as("operation"),
+            values: sql<null>`NULL`.as("values"),
+            valuesLeftOut: sql<number>`0`.as("values_left_out"),
+            attempts: sql<number>`0`.as("attempts"),
+            deliveryAt: sql<null>`NULL`.as("delivery_at"),
+            deliveredAt: sql<null>`NULL`.as("delivered_at"),
+            outcome: sql<null>`NULL`.as("outcome"),
+            personId: sql<null>`NULL`.as("person_id"),
+          })
+          .from(appWebhooks)
+          .where(
+            sql`${appWebhooks.appId} = ${app}
           AND ${takes(event)}
           AND ${roomFor(sql`${appWebhooks.id}`)}
           AND ${condition}`
+          )
       )
       .onConflictDoNothing(),
   ] as const;
@@ -295,12 +316,35 @@ export const queueFormSent = async (
         db
           .insert(appWebhookDeliveries)
           .select(
-            sql`SELECT ${crypto.randomUUID().replaceAll("-", "")}, ${appWebhooks.id}, ${app}, 'form_sent', ${`form_sent:${id}`}, ${startedAt}, NULL, ${key}, ${approved ? path : null}, ${approved ? json : null}, ${approved && valuesLeftOut ? 1 : 0}, 0, NULL, NULL, NULL, ${userId}
-              FROM ${appWebhooks}
-              WHERE ${appWebhooks.id} = ${webhook}
+            db
+              .select({
+                id: value(crypto.randomUUID().replaceAll("-", ""), "id"),
+                webhookId: appWebhooks.id,
+                appId: value(app, "app_id"),
+                event: sql<"form_sent">`'form_sent'`.as("event"),
+                dedupe: value(`form_sent:${id}`, "dedupe"),
+                occurredAt: value(startedAt, "occurred_at"),
+                version: sql<null>`NULL`.as("version"),
+                submission: value(key, "submission"),
+                function: value(approved ? path : null, "operation"),
+                values: value(approved ? json : null, "values"),
+                valuesLeftOut: value(
+                  approved && valuesLeftOut ? 1 : 0,
+                  "values_left_out"
+                ),
+                attempts: sql<number>`0`.as("attempts"),
+                deliveryAt: sql<null>`NULL`.as("delivery_at"),
+                deliveredAt: sql<null>`NULL`.as("delivered_at"),
+                outcome: sql<null>`NULL`.as("outcome"),
+                personId: value(userId, "person_id"),
+              })
+              .from(appWebhooks)
+              .where(
+                sql`${appWebhooks.id} = ${webhook}
                 AND ${roomFor(webhook)}
                 AND ${toldNow}
                 AND ${notErased}`
+              )
           )
           .onConflictDoNothing(),
       ];

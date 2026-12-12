@@ -25,6 +25,7 @@ import {
 } from "./audit-outbox.ts";
 import { generationSql, policyOf } from "./data-policy.ts";
 import { apps, pagePolicies } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -96,20 +97,19 @@ export const classifyOutput = async (
     "core"
   );
   const classified = await auditedBatch(env, db, [
-    db
-      .insert(pagePolicies)
-      // The table's columns, in its order.
-      .select(
-        sql`SELECT ${found.id}, ${output}, 1 WHERE ${reviewedUnder(env, by, found.id, generation)}`
-      )
-      .onConflictDoUpdate({
-        target: pagePolicies.appId,
-        set: {
-          output: sql`excluded.output`,
-          generation: sql`${pagePolicies.generation} + 1`,
-        },
-        setWhere: sql`${pagePolicies.output} <> excluded.output`,
-      }),
+    insertWhere(
+      db,
+      pagePolicies,
+      { appId: found.id, output, generation: 1 },
+      reviewedUnder(env, by, found.id, generation)
+    ).onConflictDoUpdate({
+      target: pagePolicies.appId,
+      set: {
+        output: sql`excluded.output`,
+        generation: sql`${pagePolicies.generation} + 1`,
+      },
+      setWhere: sql`${pagePolicies.output} <> excluded.output`,
+    }),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     revocationsOf(
       db,

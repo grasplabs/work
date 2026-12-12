@@ -42,6 +42,7 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -75,6 +76,46 @@ import type { SessionCheck } from "./session-check.ts";
 /** How long a person's read notifications are kept. */
 const keptReadMs = 30 * 24 * 60 * 60 * 1000;
 
+type NotificationRow = typeof notifications.$inferSelect;
+
+/**
+ * The statement that inserts the notification `fields` say while
+ * `condition` holds: updated as it was made, unread, and every other
+ * column null.
+ */
+export const notificationWhere = (
+  db: DrizzleD1Database,
+  fields: Pick<NotificationRow, "id" | "personId" | "type" | "createdAt"> &
+    Partial<Omit<NotificationRow, "id" | "personId" | "type" | "createdAt">>,
+  condition: SQL
+) =>
+  insertWhere(
+    db,
+    notifications,
+    {
+      id: fields.id,
+      personId: fields.personId,
+      type: fields.type,
+      createdAt: fields.createdAt,
+      appId: fields.appId ?? null,
+      workflowId: fields.workflowId ?? null,
+      gapId: fields.gapId ?? null,
+      updatedAt: fields.updatedAt ?? fields.createdAt,
+      readAt: fields.readAt ?? null,
+      triggerId: fields.triggerId ?? null,
+      packageName: fields.packageName ?? null,
+      packageVersion: fields.packageVersion ?? null,
+      advisory: fields.advisory ?? null,
+      connectionId: fields.connectionId ?? null,
+      eventType: fields.eventType ?? null,
+      eventResource: fields.eventResource ?? null,
+      stopReason: fields.stopReason ?? null,
+      title: fields.title ?? null,
+      body: fields.body ?? null,
+    },
+    condition
+  );
+
 /** A trigger that stopped, or whose workflow changed, and whom it tells: its owner. */
 export interface StopNotice {
   triggerId: string;
@@ -92,14 +133,19 @@ export const stopNoticed = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   { triggerId, workflowId, personId, recorded }: StopNotice
-) => {
-  const now = Date.now();
-  return db
-    .insert(notifications)
-    .select(
-      sql`SELECT ${crypto.randomUUID()}, ${personId}, 'trigger_stopped', NULL, ${workflowId}, NULL, ${now}, ${now}, NULL, ${triggerId}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(env, personId)}`
-    );
-};
+) =>
+  notificationWhere(
+    db,
+    {
+      id: crypto.randomUUID(),
+      personId,
+      type: "trigger_stopped",
+      workflowId,
+      createdAt: new Date(),
+      triggerId,
+    },
+    sql`${recorded} AND ${activeMember(env, personId)}`
+  );
 
 /**
  * The statement that tells `personId` someone else made another version
@@ -113,15 +159,22 @@ export const triggerWorkflowNoticed = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   { triggerId, workflowId, personId, recorded }: StopNotice
-) => {
-  const now = Date.now();
-  return db.insert(notifications).select(
-    sql`SELECT ${crypto.randomUUID()}, ${personId}, 'trigger_workflow_changed', NULL, ${workflowId}, NULL, ${now}, ${now}, NULL, ${triggerId}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(env, personId)}
+) =>
+  notificationWhere(
+    db,
+    {
+      id: crypto.randomUUID(),
+      personId,
+      type: "trigger_workflow_changed",
+      workflowId,
+      createdAt: new Date(),
+      triggerId,
+    },
+    sql`${recorded} AND ${activeMember(env, personId)}
         AND NOT EXISTS (SELECT 1 FROM ${notifications} WHERE ${notifications.personId} = ${personId}
           AND ${notifications.type} = 'trigger_workflow_changed'
           AND ${notifications.workflowId} = ${workflowId} AND ${notifications.readAt} IS NULL)`
   );
-};
 
 /** A source connect stopped hearing, and whom it tells. */
 export interface EventsStopNotice {
@@ -145,15 +198,21 @@ export const eventsStopNoticed = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   notice: EventsStopNotice
-) => {
-  const at = notice.at.getTime();
-  return db
-    .insert(notifications)
-    .select(
-      sql`SELECT ${notice.id}, ${notice.personId}, 'events_stopped', NULL, NULL, NULL, ${at}, ${at}, NULL, NULL, NULL, NULL, NULL, ${notice.connection}, ${notice.type}, ${notice.resource}, ${notice.reason}, NULL, NULL WHERE ${activeMember(env, notice.personId)}`
-    )
-    .onConflictDoNothing({ target: notifications.id });
-};
+) =>
+  notificationWhere(
+    db,
+    {
+      id: notice.id,
+      personId: notice.personId,
+      type: "events_stopped",
+      createdAt: notice.at,
+      connectionId: notice.connection,
+      eventType: notice.type,
+      eventResource: notice.resource,
+      stopReason: notice.reason,
+    },
+    activeMember(env, notice.personId)
+  ).onConflictDoNothing({ target: notifications.id });
 
 /** A source whose records connect began to leave out, and whom it tells. */
 export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
@@ -171,21 +230,26 @@ export const eventsDropNoticed = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   notice: EventsDropNotice
-) => {
-  const at = notice.at.getTime();
-  return db
-    .insert(notifications)
-    .select(
-      sql`SELECT ${notice.id}, ${notice.personId}, 'events_dropped', NULL, NULL, NULL, ${at}, ${at}, NULL, NULL, NULL, NULL, NULL, ${notice.connection}, ${notice.type}, ${notice.resource}, NULL, NULL, NULL WHERE ${activeMember(env, notice.personId)}
+) =>
+  notificationWhere(
+    db,
+    {
+      id: notice.id,
+      personId: notice.personId,
+      type: "events_dropped",
+      createdAt: notice.at,
+      connectionId: notice.connection,
+      eventType: notice.type,
+      eventResource: notice.resource,
+    },
+    sql`${activeMember(env, notice.personId)}
         AND NOT EXISTS (SELECT 1 FROM ${notifications} WHERE ${notifications.personId} = ${notice.personId}
           AND ${notifications.type} = 'events_dropped'
           AND ${notifications.connectionId} = ${notice.connection}
           AND ${notifications.eventType} = ${notice.type}
           AND ${notifications.eventResource} IS ${notice.resource}
           AND ${notifications.readAt} IS NULL)`
-    )
-    .onConflictDoNothing({ target: notifications.id });
-};
+  ).onConflictDoNothing({ target: notifications.id });
 
 /** The notifications about a source connect reads for the person's triggers. */
 const sourceTypes = ["events_stopped", "events_dropped"] as const;
@@ -220,13 +284,22 @@ export const packageNoticed = (
   db: DrizzleD1Database,
   { type, app, package: found, advisory, personIds, recorded }: PackageNotice
 ) => {
-  const now = Date.now();
+  const now = new Date();
   return [...new Set(personIds)].map((personId) =>
-    db
-      .insert(notifications)
-      .select(
-        sql`SELECT ${crypto.randomUUID()}, ${personId}, ${type}, ${app}, NULL, NULL, ${now}, ${now}, NULL, NULL, ${found.name}, ${found.version}, ${advisory}, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(env, personId)}`
-      )
+    notificationWhere(
+      db,
+      {
+        id: crypto.randomUUID(),
+        personId,
+        type,
+        appId: app,
+        createdAt: now,
+        packageName: found.name,
+        packageVersion: found.version,
+        advisory,
+      },
+      sql`${recorded} AND ${activeMember(env, personId)}`
+    )
   );
 };
 

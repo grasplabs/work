@@ -28,6 +28,7 @@ import type { AuditLogEnv } from "./audit-log.ts";
 import { handOverNotes } from "./brain-hand-overs.ts";
 import { auditOutbox } from "./db/core/schema.ts";
 import { isRemovedAppRefusal } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 
 // A change to core's database that must be audited stores its event in
 // that database's outbox (its `audit_outbox` table) in the same batch as
@@ -595,11 +596,16 @@ export const outboxedEventWithDetailWhere = (
   const fields = Object.entries(detail).map(
     ([field, value]) => sql`, ${`$.detail.${field}`}, ${value}`
   );
-  return db
-    .insert(auditOutbox)
-    .select(
-      sql`SELECT ${event.id}, json_set(${JSON.stringify(event)}${sql.join(fields)}), ${Date.now()} WHERE ${condition}`
-    );
+  return insertWhere(
+    db,
+    auditOutbox,
+    {
+      id: event.id,
+      event: sql`json_set(${JSON.stringify(event)}${sql.join(fields)})`,
+      createdAt: new Date(),
+    },
+    condition
+  );
 };
 
 /**
@@ -612,11 +618,12 @@ export const outboxedEventWhere = (
   event: AuditEvent,
   condition: SQL
 ) =>
-  db
-    .insert(auditOutbox)
-    .select(
-      sql`SELECT ${event.id}, ${JSON.stringify(event)}, ${Date.now()} WHERE ${condition}`
-    );
+  insertWhere(
+    db,
+    auditOutbox,
+    { id: event.id, event: JSON.stringify(event), createdAt: new Date() },
+    condition
+  );
 
 /**
  * Stores the event for `entry` only if `condition` holds when the

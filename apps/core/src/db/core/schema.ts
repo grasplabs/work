@@ -4284,16 +4284,14 @@ export const workflowStartReceipts = sqliteTable(
      * read once and frozen: the hash of its snapshot
      * (`workflowStateSnapshots`), which every activation of its run reads
      * (`$state`); null for a start that admits no run, and once retention
-     * removed its details. The admitting statement writes every column in
-     * order.
+     * removed its details.
      */
     stateHash: text("state_hash"),
     /**
      * How many keys of what the workflow kept its run started without:
      * withheld, as the run that set each read what the company may no
      * longer read (workflow-state.ts `readableStateOf`, GRA-1996); null
-     * for none. The run's page says so. Last, as the admitting statement
-     * writes every column in order.
+     * for none. The run's page says so.
      */
     stateWithheld: integer("state_withheld"),
   },

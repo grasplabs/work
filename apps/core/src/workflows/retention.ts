@@ -26,6 +26,7 @@ import {
   keptRunEvidence,
   runStateWriters,
 } from "../db/core/schema.ts";
+import { value } from "../db/insert-where.ts";
 import { runRetentionDays } from "./engine.ts";
 import { runFilesRemoved } from "./run-files.ts";
 import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
@@ -359,12 +360,20 @@ const startDetailsRemoved = async (
     db
       .insert(keptRunEvidence)
       .select(
-        sql`SELECT DISTINCT kept.run_id, ${now.getTime()} FROM (
+        db
+          .selectDistinct({
+            runId: sql<string>`kept.run_id`.as("run_id"),
+            keptAt: value(now.getTime(), "kept_at"),
+          })
+          .from(
+            sql`(
             SELECT ${workflowState.runId} AS run_id FROM ${workflowState}
               WHERE ${workflowState.runId} IN ${due}
             UNION SELECT ${runStateWriters.writerRunId} FROM ${runStateWriters}
               WHERE ${runStateWriters.writerRunId} IN ${due}
-          ) AS kept WHERE true`
+          ) AS kept`
+          )
+          .where(sql`true`)
       )
       .onConflictDoNothing(),
     db

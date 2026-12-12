@@ -16,6 +16,7 @@ import {
   workflowCandidateRuns,
   workflowResourceRuns,
 } from "../db/core/schema.ts";
+import { insertWhere, value } from "../db/insert-where.ts";
 import { busyRetryAfterSeconds, slotFree } from "./admission.ts";
 
 // A run lineage's quotas: how deep its runs nest, how many runs it starts,
@@ -248,17 +249,36 @@ export const triggeredAccountClaimed = (
   }
 ) => {
   const accounts = runLineageAccounts;
+  const rootBornAt = sql`(SELECT ${runLineages.createdAt} FROM ${runLineages} WHERE ${runLineages.rootRunId} = ${root})`;
   return {
-    claim: db
-      .insert(accounts)
-      .select(
-        sql`SELECT ${root}, ${workflow}, 'triggered', ${run}, ${createdAt} WHERE ${admitted}`
-      )
-      .onConflictDoNothing(),
+    claim: insertWhere(
+      db,
+      accounts,
+      {
+        rootRunId: root,
+        appId: workflow,
+        kind: "triggered",
+        accountRunId: run,
+        createdAt: new Date(createdAt),
+      },
+      admitted
+    ).onConflictDoNothing(),
     aged: db
       .insert(runLineages)
       .select(
-        sql`SELECT ${accounts.accountRunId}, (SELECT ${runLineages.createdAt} FROM ${runLineages} WHERE ${runLineages.rootRunId} = ${root}), 0, 0, 0, 0 FROM ${accounts} WHERE ${accounts.rootRunId} = ${root} AND ${accounts.appId} = ${workflow} AND ${accounts.kind} = 'triggered' AND ${accounts.accountRunId} = ${run} AND EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${run})`
+        db
+          .select({
+            rootRunId: accounts.accountRunId,
+            createdAt: sql<number>`${rootBornAt}`.as("created_at"),
+            descendants: sql<number>`0`.as("descendants"),
+            activeUsedMs: sql<number>`0`.as("active_used_ms"),
+            activeHeldMs: sql<number>`0`.as("active_held_ms"),
+            hostCalls: sql<number>`0`.as("host_calls"),
+          })
+          .from(accounts)
+          .where(
+            sql`${accounts.rootRunId} = ${root} AND ${accounts.appId} = ${workflow} AND ${accounts.kind} = 'triggered' AND ${accounts.accountRunId} = ${run} AND EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${run})`
+          )
       )
       .onConflictDoNothing(),
   } as const;
@@ -288,8 +308,30 @@ export const lineageCreated = (db: DrizzleD1Database, root: string) =>
   db
     .insert(runLineages)
     .select(
-      sql`SELECT ${workflowResourceRuns.id}, ${workflowResourceRuns.createdAt}, 0, 0, 0, 0 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${root}
-        UNION ALL SELECT ${workflowCandidateRuns.id}, ${workflowCandidateRuns.createdAt}, 0, 0, 0, 0 FROM ${workflowCandidateRuns} WHERE ${workflowCandidateRuns.id} = ${root}`
+      db
+        .select({
+          rootRunId: workflowResourceRuns.id,
+          createdAt: workflowResourceRuns.createdAt,
+          descendants: sql<number>`0`.as("descendants"),
+          activeUsedMs: sql<number>`0`.as("active_used_ms"),
+          activeHeldMs: sql<number>`0`.as("active_held_ms"),
+          hostCalls: sql<number>`0`.as("host_calls"),
+        })
+        .from(workflowResourceRuns)
+        .where(sql`${workflowResourceRuns.id} = ${root}`)
+        .unionAll(
+          db
+            .select({
+              rootRunId: workflowCandidateRuns.id,
+              createdAt: workflowCandidateRuns.createdAt,
+              descendants: sql<number>`0`.as("descendants"),
+              activeUsedMs: sql<number>`0`.as("active_used_ms"),
+              activeHeldMs: sql<number>`0`.as("active_held_ms"),
+              hostCalls: sql<number>`0`.as("host_calls"),
+            })
+            .from(workflowCandidateRuns)
+            .where(sql`${workflowCandidateRuns.id} = ${root}`)
+        )
     )
     .onConflictDoNothing();
 
@@ -389,7 +431,15 @@ const admittedKeyed = async (
     db
       .insert(children)
       .select(
-        sql`SELECT ${key}, ${root}, ${depth}, ${Date.now()} FROM ${runLineages} WHERE ${fits}`
+        db
+          .select({
+            triggerKey: value(key, "trigger_key"),
+            rootRunId: value(root, "root_run_id"),
+            depth: value(depth, "depth"),
+            createdAt: value(Date.now(), "created_at"),
+          })
+          .from(runLineages)
+          .where(fits)
       )
       .onConflictDoNothing(),
     // Its slot, only if that statement claimed it.
@@ -975,7 +1025,26 @@ const admitAttemptUnder = async (
     db
       .insert(held)
       .select(
-        sql`SELECT ${run}, ${attempt.key}, ${attempt.number}, ${attempt.generation}, ${root}, ${reserved}, ${attempt.deadline}, NULL, ${now}, NULL, 0, ${owner.resource}, 0 FROM ${runLineages} WHERE ${runLineages.rootRunId} = ${root} AND NOT ${fencedOut} AND ${runLineages.activeUsedMs} + ${runLineages.activeHeldMs} < ${limits.workflowActiveMs} AND ${hostCallsLeft} AND ${runLineages.createdAt} > ${bornAfter} AND ${slotFree(owner.resource, now, limits)}`
+        db
+          .select({
+            runId: value(run, "run_id"),
+            stepKey: value(attempt.key, "step_key"),
+            attempt: value(attempt.number, "attempt"),
+            generation: value(attempt.generation, "generation"),
+            rootRunId: value(root, "root_run_id"),
+            reservedMs: value(reserved, "reserved_ms"),
+            deadline: value(attempt.deadline, "deadline"),
+            usedMs: sql<null>`NULL`.as("used_ms"),
+            admittedAt: value(now, "admitted_at"),
+            settledAt: sql<null>`NULL`.as("settled_at"),
+            hostCalls: sql<number>`0`.as("host_calls"),
+            resource: value(owner.resource, "resource"),
+            callsSettled: sql<number>`0`.as("calls_settled"),
+          })
+          .from(runLineages)
+          .where(
+            sql`${runLineages.rootRunId} = ${root} AND NOT ${fencedOut} AND ${runLineages.activeUsedMs} + ${runLineages.activeHeldMs} < ${limits.workflowActiveMs} AND ${hostCallsLeft} AND ${runLineages.createdAt} > ${bornAfter} AND ${slotFree(owner.resource, now, limits)}`
+          )
       )
       .onConflictDoNothing(),
     // Held on the lineage only if that statement took the receipt.

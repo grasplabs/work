@@ -14,6 +14,7 @@ import {
   directoryPeople,
   sourceReaderGroups,
 } from "./db/core/schema.ts";
+import { value } from "./db/insert-where.ts";
 import { newerReadKept, readWholeGroup } from "./directory-group-reads.ts";
 import type { EveryPage } from "./directory-group-reads.ts";
 import { everyPage } from "./directory-people.ts";
@@ -165,19 +166,28 @@ const keptRead = (
           ours
         )
       ),
-    ...jsonValuesOf(users).map((value) =>
+    ...jsonValuesOf(users).map((page) =>
       db
         .insert(directoryGroupMembers)
         .select(
-          sql`SELECT ${provider}, ${tenant}, ${groupId}, value, ${startedAt}
-            FROM json_each(${value})
-            WHERE ${ours}
+          db
+            .select({
+              provider: value(provider, "provider"),
+              tenant: value(tenant, "tenant"),
+              groupId: value(groupId, "group_id"),
+              accountId: sql<string>`value`.as("account_id"),
+              readAt: value(startedAt, "read_at"),
+            })
+            .from(sql`json_each(${page})`)
+            .where(
+              sql`${ours}
               AND EXISTS (
                 SELECT 1 FROM ${directoryPeople}
                 WHERE ${directoryPeople.provider} = ${provider}
                   AND ${directoryPeople.tenant} = ${tenant}
                   AND ${directoryPeople.accountId} = value
               )`
+            )
         )
         .onConflictDoNothing()
     ),

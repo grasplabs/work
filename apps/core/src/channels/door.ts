@@ -68,7 +68,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { Chat } from "chat";
 import type { Message, StateAdapter, Thread } from "chat";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -78,6 +77,7 @@ import { memberMayAct } from "../auth/membership-sql.ts";
 import { audienceMaxMembers } from "../chat-audiences.ts";
 import type { Audience } from "../chat-audiences.ts";
 import { channelConversations } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { inJurisdiction } from "../durable-objects.ts";
 import { errorResponse } from "../errors.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
@@ -315,17 +315,22 @@ const keepConversation = async (
   locale?: ChannelLocale,
   now = new Date()
 ): Promise<void> => {
-  await drizzle(env.DB)
-    .insert(channelConversations)
-    .select(
-      sql`SELECT ${platform}, ${threadId}, ${userId}, ${now.getTime()},
-        ${now.getTime()}, ${locale ?? null}
-        WHERE ${memberMayAct(userId)}`
-    )
-    .onConflictDoUpdate({
-      target: [channelConversations.platform, channelConversations.threadId],
-      set: { userId, locale, lastMessageAt: now },
-    });
+  await insertWhere(
+    drizzle(env.DB),
+    channelConversations,
+    {
+      platform,
+      threadId,
+      userId,
+      createdAt: now,
+      lastMessageAt: now,
+      locale: locale ?? null,
+    },
+    memberMayAct(userId)
+  ).onConflictDoUpdate({
+    target: [channelConversations.platform, channelConversations.threadId],
+    set: { userId, locale, lastMessageAt: now },
+  });
 };
 
 /**

@@ -36,6 +36,7 @@ import {
   workflowBindingApprovals,
 } from "../db/core/schema.ts";
 import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
+import { insertWhere, value } from "../db/insert-where.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
@@ -1087,20 +1088,33 @@ const kept = async (
       : sql`NOT EXISTS (SELECT 1 FROM ${personErasures}
           WHERE ${personErasures.userId} = ${owner})`;
   await db.batch([
-    db
-      .insert(keptEvents)
-      .select(
-        sql`SELECT ${event.same}, ${event.origin}, ${event.type},
-          ${stored}, ${now}, ${now + keptWindowMs}, ${event.connection?.action ?? null},
-          ${event.stampedBy ?? null}, ${owner}, ${dataHash}
-          WHERE ${also ?? sql`1`} AND ${used} AND ${room} AND ${present}`
-      )
-      .onConflictDoNothing(),
+    insertWhere(
+      db,
+      keptEvents,
+      {
+        id: event.same,
+        origin: event.origin,
+        eventType: event.type,
+        data: stored,
+        receivedAt: new Date(now),
+        expiresAt: new Date(now + keptWindowMs),
+        action: event.connection?.action ?? null,
+        stampedRun: event.stampedBy ?? null,
+        ownerId: owner,
+        dataHash,
+      },
+      sql`${also ?? sql`1`} AND ${used} AND ${room} AND ${present}`
+    ).onConflictDoNothing(),
     db
       .insert(keptEventKeys)
       .select(
-        sql`SELECT ${event.same}, value FROM json_each(${JSON.stringify(hashes)})
-          WHERE ${same}`
+        db
+          .select({
+            eventId: value(event.same, "event_id"),
+            matchHash: sql<string>`value`.as("match_hash"),
+          })
+          .from(sql`json_each(${JSON.stringify(hashes)})`)
+          .where(same)
       )
       .onConflictDoNothing(),
   ]);
@@ -2241,7 +2255,13 @@ export const deleteKeptOfConnections = async (
   const stopped = db
     .insert(stoppedConnections)
     .select(
-      sql`SELECT value, ${Date.now()} FROM json_each(${JSON.stringify(ids)}) WHERE true`
+      db
+        .select({
+          connectionId: sql<string>`value`.as("connection_id"),
+          stoppedAt: value(Date.now(), "stopped_at"),
+        })
+        .from(sql`json_each(${JSON.stringify(ids)})`)
+        .where(sql`true`)
     )
     .onConflictDoNothing();
   // Stopped first: from here on nothing of theirs is kept, and a payload
@@ -2387,8 +2407,16 @@ const sweptBatch = async (env: Env, now: Date): Promise<number> => {
   // them, the events still due that no run took: what the read above saw
   // may have changed since. None, and it isn't recorded.
   const audits = db.insert(auditOutbox).select(
-    sql`SELECT id, json_set(event, '$.detail.events', events), ${now.getTime()}
-      FROM (SELECT audit.value ->> 'id' AS id, audit.value ->> 'event' AS event,
+    db
+      .select({
+        id: sql<string>`id`.as("id"),
+        event: sql<string>`json_set(event, '$.detail.events', events)`.as(
+          "event"
+        ),
+        createdAt: value(now.getTime(), "created_at"),
+      })
+      .from(
+        sql`(SELECT audit.value ->> 'id' AS id, audit.value ->> 'event' AS event,
           (SELECT count(*) FROM ${keptEvents}
             WHERE ${inList(keptEvents.id, ids)}
               AND ${keptEvents.origin} IN (SELECT value
@@ -2397,8 +2425,11 @@ const sweptBatch = async (env: Env, now: Date): Promise<number> => {
               AND ${dueSql}
               AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes}
                 WHERE ${keptEventTakes.eventId} = ${keptEvents.id})) AS events
-        FROM json_each(${JSON.stringify(events)}) AS audit)
-      WHERE events > 0 AND id NOT IN (SELECT ${auditOutbox.id} FROM ${auditOutbox})`
+        FROM json_each(${JSON.stringify(events)}) AS audit)`
+      )
+      .where(
+        sql`events > 0 AND id NOT IN (SELECT ${auditOutbox.id} FROM ${auditOutbox})`
+      )
   );
   const results = await auditedBatch(env, db, [
     audits,

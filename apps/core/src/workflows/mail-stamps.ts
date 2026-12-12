@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { connectionOwnersOf } from "../connections.ts";
 import { resourceRunMailCalls, runMailStampClaims } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { nativeMailTools } from "../native-tool-classes.gen.ts";
 import { envelopeVouched } from "./authentication-results.ts";
 
@@ -444,14 +445,13 @@ const claimsStamp = async (
     eq(runMailStampClaims.source, source)
   );
   const recorded = sql`EXISTS (SELECT 1 FROM ${resourceRunMailCalls} WHERE ${resourceRunMailCalls.stamp} = ${stamp})`;
-  await db
-    .insert(runMailStampClaims)
-    .select(
-      sql`SELECT ${stamp}, ${source}, ${eventKey}, ${Date.now()}
-        WHERE ${recorded}
+  await insertWhere(
+    db,
+    runMailStampClaims,
+    { stamp, source, eventKey, createdAt: new Date() },
+    sql`${recorded}
           AND (SELECT count(*) FROM ${runMailStampClaims} WHERE ${claimed}) < ${maxClaimsPerSource}`
-    )
-    .onConflictDoNothing();
+  ).onConflictDoNothing();
   const claim = await db
     .select({ eventKey: runMailStampClaims.eventKey })
     .from(runMailStampClaims)

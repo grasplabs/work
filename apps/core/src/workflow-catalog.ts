@@ -32,6 +32,7 @@ import { z } from "zod";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { workflowCatalogContracts } from "./db/core/schema.ts";
 import { inList, isUniqueViolation } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { stillAdminSql } from "./permissions.ts";
 import { emailReplyContract, emailReplyData } from "./release-contracts.ts";
 import {
@@ -336,13 +337,19 @@ export const publishCatalogContract = async (
   let stored: { key: string }[];
   try {
     [stored] = await auditedBatch(env, db, [
-      db
-        .insert(workflowCatalogContracts)
-        .select(
-          sql`SELECT ${key}, ${kind}, ${text}, ${fingerprint}, ${by.userId}, ${publishedAt.getTime()}
-          WHERE ${stillAdminSql(env, by)}`
-        )
-        .returning({ key: workflowCatalogContracts.key }),
+      insertWhere(
+        db,
+        workflowCatalogContracts,
+        {
+          key,
+          kind,
+          contract: text,
+          fingerprint,
+          publishedBy: by.userId,
+          publishedAt,
+        },
+        stillAdminSql(env, by)
+      ).returning({ key: workflowCatalogContracts.key }),
       outboxedIfChanged(db, {
         actor: actorOf(by),
         action: "workflow.contract.published",
@@ -394,9 +401,18 @@ export const ensureReleaseContract = async (
   // the conflict clause (migrations 0080 and 0101): one only while there is
   // none.
   await auditedBatch(env, db, [
-    db.insert(workflowCatalogContracts).select(
-      sql`SELECT ${key}, ${kind}, ${text}, ${fingerprint}, ${releasePublisher}, ${Date.now()}
-          WHERE NOT EXISTS (SELECT 1 FROM workflow_catalog_contracts WHERE key = ${key})`
+    insertWhere(
+      db,
+      workflowCatalogContracts,
+      {
+        key,
+        kind,
+        contract: text,
+        fingerprint,
+        publishedBy: releasePublisher,
+        publishedAt: new Date(),
+      },
+      sql`NOT EXISTS (SELECT 1 FROM workflow_catalog_contracts WHERE key = ${key})`
     ),
     outboxedIfChanged(db, {
       actor: { type: "system" },

@@ -50,6 +50,7 @@ import {
   runStateWriters,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
@@ -268,8 +269,14 @@ export const writersAdmitted = (
     : [
         drizzle(env.DB)
           .insert(runStateWriters)
-          .select(
-            sql`SELECT ${runId}, value FROM json_each(${JSON.stringify(state.writers)}) WHERE ${admitted}`
+          .select((qb) =>
+            qb
+              .select({
+                runId: value(runId, "run_id"),
+                writerRunId: sql<string>`value`.as("writer_run_id"),
+              })
+              .from(sql`json_each(${JSON.stringify(state.writers)})`)
+              .where(admitted)
           )
           .onConflictDoNothing(),
       ];
@@ -1075,7 +1082,17 @@ const pinsAdmitted = (
     db
       .insert(runChatSources)
       .select(
-        sql`SELECT ${runId}, value, ${workspaceId}, ${chatId}, ${agentId}, ${personId} FROM json_each(${JSON.stringify(pins.sources)}) WHERE ${admitted}`
+        db
+          .select({
+            runId: value(runId, "run_id"),
+            sourceId: sql<string>`value`.as("source_id"),
+            workspaceId: value(workspaceId, "workspace_id"),
+            chatId: value(chatId, "chat_id"),
+            agentId: value(agentId, "agent_id"),
+            personId: value(personId, "person_id"),
+          })
+          .from(sql`json_each(${JSON.stringify(pins.sources)})`)
+          .where(admitted)
       )
       .onConflictDoNothing(),
   ];
@@ -1459,30 +1476,31 @@ export const admitWorkflowStart = async (
     createdAt: createdAt.getTime(),
     admitted: receiptWritten,
   });
-  const values = [
+  const receipt: typeof workflowStartReceipts.$inferSelect = {
     id,
-    authorization.invoker.type,
-    authorization.invoker.id,
-    authorization.key,
-    authorization.workflowId,
-    authorization.version,
-    authorization.manifestHash,
-    authorization.originAppVersion,
-    authorization.principal,
-    authorization.generation,
-    authorization.input,
-    authorization.inputHash,
-    authorization.params,
-    authorization.paramsRevision,
-    authorization.bindings,
+    invokerType: authorization.invoker.type,
+    invokerId: authorization.invoker.id,
+    idempotencyKey: authorization.key,
+    workflowResourceId: authorization.workflowId,
+    workflowResourceVersion: authorization.version,
+    manifestHash: authorization.manifestHash,
+    originAppVersion: authorization.originAppVersion,
+    principalId: authorization.principal,
+    authorityGeneration: authorization.generation,
+    input: authorization.input,
+    inputHash: authorization.inputHash,
+    params: authorization.params,
+    paramsRevision: authorization.paramsRevision,
+    bindings: authorization.bindings,
     bindingsHash,
-    createdAt.getTime(),
-    null,
-    stateHashOf(authorization),
-    authorization.state !== null && authorization.state.withheld > 0
-      ? authorization.state.withheld
-      : null,
-  ].map((value) => (value === null ? sql`NULL` : sql`${value}`));
+    createdAt,
+    detailsRemovedAt: null,
+    stateHash: stateHashOf(authorization),
+    stateWithheld:
+      authorization.state !== null && authorization.state.withheld > 0
+        ? authorization.state.withheld
+        : null,
+  };
   const detail = {
     ...noted,
     receipt: id,
@@ -1523,11 +1541,12 @@ export const admitWorkflowStart = async (
         .from(sql`(SELECT 1)`),
       // Its run's snapshot, before the receipt that names it.
       ...snapshotFor(db, authorization, createdAt),
-      db
-        .insert(workflowStartReceipts)
-        .select(
-          sql`SELECT ${sql.join(values, sql`, `)} WHERE ${authorization.holds} AND ${also} AND ${underRunLimit(authorization)}`
-        ),
+      insertWhere(
+        db,
+        workflowStartReceipts,
+        receipt,
+        sql`${authorization.holds} AND ${also} AND ${underRunLimit(authorization)}`
+      ),
       // Its workflow's account in the lineage a trigger started it in.
       ...account.claim,
       // Its run, pinned to the version's build, with the receipt or not at

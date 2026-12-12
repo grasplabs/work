@@ -14,6 +14,7 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { value } from "../db/insert-where.ts";
 import { unended } from "./runs.ts";
 
 // What a workflow run recalled stays pinned to the run (GRA-299, kept on
@@ -87,7 +88,25 @@ export const recordRunVersions = async (
   await db
     .insert(runBrainVersions)
     .select(
-      sql`SELECT ${runId}, json_extract(handed.value, '$[0]'), json_extract(handed.value, '$[1]'), json_extract(handed.value, '$[2]'), ${permissionId}, ${Date.now()} FROM json_each(${refs}) AS handed WHERE (SELECT count(*) FROM ${runBrainVersions} WHERE ${runBrainVersions.runId} = ${runId}) + (SELECT count(*) FROM json_each(${refs}) AS fresh WHERE NOT EXISTS (SELECT 1 FROM ${runBrainVersions} AS kept WHERE kept.run_id = ${runId} AND kept.producer = json_extract(fresh.value, '$[0]') AND kept.source_id = json_extract(fresh.value, '$[1]') AND kept.version = json_extract(fresh.value, '$[2]') AND kept.permission_id = ${permissionId})) <= ${runEvidenceMaxRows}`
+      db
+        .select({
+          runId: value(runId, "run_id"),
+          producer: sql<string>`json_extract(handed.value, '$[0]')`.as(
+            "producer"
+          ),
+          sourceId: sql<string>`json_extract(handed.value, '$[1]')`.as(
+            "source_id"
+          ),
+          version: sql<number>`json_extract(handed.value, '$[2]')`.as(
+            "version"
+          ),
+          permissionId: value(permissionId, "permission_id"),
+          recordedAt: value(Date.now(), "recorded_at"),
+        })
+        .from(sql`json_each(${refs}) AS handed`)
+        .where(
+          sql`(SELECT count(*) FROM ${runBrainVersions} WHERE ${runBrainVersions.runId} = ${runId}) + (SELECT count(*) FROM json_each(${refs}) AS fresh WHERE NOT EXISTS (SELECT 1 FROM ${runBrainVersions} AS kept WHERE kept.run_id = ${runId} AND kept.producer = json_extract(fresh.value, '$[0]') AND kept.source_id = json_extract(fresh.value, '$[1]') AND kept.version = json_extract(fresh.value, '$[2]') AND kept.permission_id = ${permissionId})) <= ${runEvidenceMaxRows}`
+        )
     )
     .onConflictDoNothing();
   // Every version kept, now or before: otherwise the cap held it back.
@@ -146,10 +165,19 @@ export const recordRunMemories = async (
   if (unique.length === 0) {
     return;
   }
-  await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  await db
     .insert(runBrainMemories)
     .select(
-      sql`SELECT ${runId}, handed.value, ${permissionId}, ${Date.now()} FROM json_each(${JSON.stringify(unique)}) AS handed WHERE true`
+      db
+        .select({
+          runId: value(runId, "run_id"),
+          memoryId: sql<string>`handed.value`.as("memory_id"),
+          permissionId: value(permissionId, "permission_id"),
+          recordedAt: value(Date.now(), "recorded_at"),
+        })
+        .from(sql`json_each(${JSON.stringify(unique)}) AS handed`)
+        .where(sql`true`)
     )
     .onConflictDoNothing();
 };

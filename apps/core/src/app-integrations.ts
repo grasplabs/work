@@ -16,6 +16,7 @@ import { appFor, findApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { connectionOwnersOf, entryKey } from "./connections.ts";
 import { appIntegrations, apps, permissions } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -114,13 +115,19 @@ export const addIntegration = async (
   const db = drizzle(env.DB);
   const count = sql`(SELECT count(*) FROM ${appIntegrations} WHERE ${appIntegrations.appId} = ${found.id})`;
   const [inserted] = await auditedBatch(env, db, [
-    db
-      .insert(appIntegrations)
-      .select(
-        sql`SELECT ${found.id}, ${entry.source}, ${entry.id}, ${by.userId}, ${Date.now()}
-          WHERE ${count} < ${appLimits.addedIntegrations}
+    insertWhere(
+      db,
+      appIntegrations,
+      {
+        appId: found.id,
+        source: entry.source,
+        connectorId: entry.id,
+        addedBy: by.userId,
+        addedAt: new Date(),
+      },
+      sql`${count} < ${appLimits.addedIntegrations}
           AND EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${found.id} AND ${apps.removedAt} IS NULL)`
-      )
+    )
       .onConflictDoNothing()
       .returning({ appId: appIntegrations.appId }),
     outboxedIfChanged(db, {

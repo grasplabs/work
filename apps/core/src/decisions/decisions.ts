@@ -61,6 +61,7 @@ import {
   workflowResources,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { value } from "../db/insert-where.ts";
 import { takesExactly } from "../workflows/exact-values.ts";
 import { runsEvidence } from "../workflows/resource-reads.ts";
 import type { EvidenceState } from "../workflows/resource-reads.ts";
@@ -283,9 +284,13 @@ const recipientsStored = (
         db
           .insert(workflowDecisionRecipients)
           .select(
-            sql`SELECT ${id}, value FROM json_each(${JSON.stringify(
-              recipients
-            )}) WHERE ${stands}`
+            db
+              .select({
+                decisionId: value(id, "decision_id"),
+                deciders: sql<string>`value`.as("deciders"),
+              })
+              .from(sql`json_each(${JSON.stringify(recipients)})`)
+              .where(stands)
           )
           .onConflictDoNothing(),
       ];

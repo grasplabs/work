@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { improvementSignalComputations } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 
 // Claiming a UTC day's computation, for what is computed once a day from
 // the 15-minute clock: the improvement signals (signals.ts), whose table
@@ -67,11 +68,11 @@ export const claimComputation = (
   table: Computations,
   { id, day, startedAt }: Computation
 ) =>
-  db
-    .insert(table)
-    .select(
-      sql`SELECT ${id}, ${day}, ${startedAt.getTime()}, NULL
-          WHERE NOT EXISTS (
+  insertWhere(
+    db,
+    table,
+    { id, day, startedAt, finishedAt: null },
+    sql`NOT EXISTS (
             SELECT 1 FROM ${table}
             WHERE ${table.day} = ${day}
               AND (${table.finishedAt} IS NOT NULL
@@ -80,8 +81,7 @@ export const claimComputation = (
           AND (
             SELECT count(*) FROM ${table} WHERE ${table.day} = ${day}
           ) < ${claimsPerDay}`
-    )
-    .returning({ id: table.id });
+  ).returning({ id: table.id });
 
 /**
  * Marks `computation` finished, if its row is still there and no

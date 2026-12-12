@@ -12,6 +12,7 @@ import { companyAgent } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
 import { agentWakes } from "./db/core/schema.ts";
+import { value } from "./db/insert-where.ts";
 import { readOrganization } from "./organization.ts";
 
 // An agent's wake-ups, as settings its page keeps: a schedule, a person it
@@ -29,9 +30,6 @@ const wakesPerAgent = 20;
 
 /** The shortest time between two fires of one wake-up. */
 const shortestGapMs = 60 * 60 * 1000;
-
-/** A value to insert, as a column of the select that inserts it. */
-const value = <T>(literal: T, column: string) => sql<T>`${literal}`.as(column);
 
 type WakeRow = typeof agentWakes.$inferSelect;
 

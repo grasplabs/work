@@ -120,9 +120,22 @@ export const runSourceInUse = (
   return db
     .insert(brainRunSources)
     .select(
-      sql`SELECT ${runs.principalId}, ${runs.workflowResourceId}, 1, NULL, NULL, 0, NULL, NULL, NULL
-        FROM ${runs}
-        WHERE ${runs.id} = ${runId} AND NOT ${appStartedSql(runs.id)} AND ${condition}`
+      db
+        .select({
+          personId: runs.principalId,
+          workflowId: runs.workflowResourceId,
+          inUse: sql<number>`1`.as("in_use"),
+          revokedAt: sql<null>`NULL`.as("revoked_at"),
+          runs: sql<null>`NULL`.as("runs"),
+          removalOwed: sql<number>`0`.as("removal_owed"),
+          removedThroughAt: sql<null>`NULL`.as("removed_through_at"),
+          removedThrough: sql<null>`NULL`.as("removed_through"),
+          triedAt: sql<null>`NULL`.as("tried_at"),
+        })
+        .from(runs)
+        .where(
+          sql`${runs.id} = ${runId} AND NOT ${appStartedSql(runs.id)} AND ${condition}`
+        )
     )
     .onConflictDoUpdate({
       target: [brainRunSources.personId, brainRunSources.workflowId],

@@ -27,6 +27,7 @@ import {
   teams,
 } from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import type { GroupRead } from "./directory-group-reads.ts";
 import { namingAccount } from "./directory-ties.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
@@ -494,28 +495,63 @@ export const placementStatements = (
     .where(leavable)
     .returning({ userId: teamMembers.userId });
   const statements: BatchItem<"sqlite">[] = [
-    ...links.flatMap((value) => [
+    ...links.flatMap((page) => [
       db.insert(auditOutbox).select(
-        sql`SELECT id, json_set(${linked}, '$.id', id, '$.target.id', value ->> 1), ${now}
-          FROM (SELECT ${uuidSql} AS id, value FROM json_each(${value}) WHERE ${linkable})`
+        db
+          .select({
+            id: sql<string>`id`.as("id"),
+            event:
+              sql<string>`json_set(${linked}, '$.id', id, '$.target.id', value ->> 1)`.as(
+                "event"
+              ),
+            createdAt: value(now, "created_at"),
+          })
+          .from(
+            sql`(SELECT ${uuidSql} AS id, value FROM json_each(${page}) WHERE ${linkable})`
+          )
       ),
       db
         .insert(directoryDepartments)
         .select(
-          sql`SELECT ${kind.provider}, value ->> 0, value ->> 1 FROM json_each(${value}) WHERE ${linkable}`
+          db
+            .select({
+              provider: value(kind.provider, "provider"),
+              department: sql<string>`value ->> 0`.as("department"),
+              teamId: sql<string>`value ->> 1`.as("team_id"),
+            })
+            .from(sql`json_each(${page})`)
+            .where(linkable)
         )
         .onConflictDoNothing(),
     ]),
-    ...candidates.flatMap((value) => [
+    ...candidates.flatMap((page) => [
       db.insert(auditOutbox).select(
-        sql`SELECT id, json_set(${added}, '$.id', id, '$.target.id', value ->> 1, '$.detail.userId', value ->> 0), ${now}
-          FROM (SELECT ${uuidSql} AS id, value FROM json_each(${value}) WHERE ${joinable})`
+        db
+          .select({
+            id: sql<string>`id`.as("id"),
+            event:
+              sql<string>`json_set(${added}, '$.id', id, '$.target.id', value ->> 1, '$.detail.userId', value ->> 0)`.as(
+                "event"
+              ),
+            createdAt: value(now, "created_at"),
+          })
+          .from(
+            sql`(SELECT ${uuidSql} AS id, value FROM json_each(${page}) WHERE ${joinable})`
+          )
       ),
       db
         .insert(teamMembers)
         .select(
-          sql`SELECT value ->> 3, value ->> 1, value ->> 0, value ->> 2, ${now}
-            FROM json_each(${value}) WHERE ${joinable}`
+          db
+            .select({
+              id: sql<string>`value ->> 3`.as("id"),
+              teamId: sql<string>`value ->> 1`.as("team_id"),
+              userId: sql<string>`value ->> 0`.as("user_id"),
+              membershipKey: sql<string>`value ->> 2`.as("membership_key"),
+              createdAt: value(now, "created_at"),
+            })
+            .from(sql`json_each(${page})`)
+            .where(joinable)
         )
         .onConflictDoNothing(),
       // Marked only where this batch's own insert made the membership: its
@@ -523,17 +559,33 @@ export const placementStatements = (
       db
         .insert(directoryMemberships)
         .select(
-          sql`SELECT value ->> 2 FROM json_each(${value})
-            WHERE EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.id} = value ->> 3)`
+          db
+            .select({
+              membershipKey: sql<string>`value ->> 2`.as("membership_key"),
+            })
+            .from(sql`json_each(${page})`)
+            .where(
+              sql`EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.id} = value ->> 3)`
+            )
         )
         .onConflictDoNothing(),
     ]),
     db.insert(auditOutbox).select(
-      sql`SELECT id, json_set(${removed}, '$.id', id, '$.target.id', team_id, '$.detail.userId', user_id), ${now}
-        FROM (
+      db
+        .select({
+          id: sql<string>`id`.as("id"),
+          event:
+            sql<string>`json_set(${removed}, '$.id', id, '$.target.id', team_id, '$.detail.userId', user_id)`.as(
+              "event"
+            ),
+          createdAt: value(now, "created_at"),
+        })
+        .from(
+          sql`(
           SELECT ${uuidSql} AS id, ${teamMembers.teamId} AS team_id, ${teamMembers.userId} AS user_id
           FROM ${teamMembers} WHERE ${leavable}
         )`
+        )
     ),
     kept,
     leaving,
@@ -618,14 +670,13 @@ export const pinTeamMember = async (
   const pinnedAt = new Date();
   // Only while they are a member, in the statement: a removal landing
   // after Better Auth checked it leaves nothing of them here.
-  await drizzle(env.DB)
-    .insert(teamPins)
-    .select(
-      sql`SELECT ${teamId}, ${userId}, ${kept ? 1 : 0}, ${pinnedAt.getTime()}
-        WHERE ${activeMember(env, userId)}`
-    )
-    .onConflictDoUpdate({
-      target: [teamPins.userId, teamPins.teamId],
-      set: { kept, pinnedAt },
-    });
+  await insertWhere(
+    drizzle(env.DB),
+    teamPins,
+    { teamId, userId, kept, pinnedAt },
+    activeMember(env, userId)
+  ).onConflictDoUpdate({
+    target: [teamPins.userId, teamPins.teamId],
+    set: { kept, pinnedAt },
+  });
 };
