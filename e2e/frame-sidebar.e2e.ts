@@ -265,7 +265,7 @@ const titleStarts = async (row: Locator) =>
     return { starts, times };
   });
 
-test("a chat's row makes room for its pin and ⋯ as the pointer comes, its title's start staying put, and its pin pins it in one press", async ({
+test("a chat's row makes room for its pin and ⋯ as the pointer comes, its long title panning to its end beside them and back, and its pin pins it in one press", async ({
   pageOf,
 }) => {
   const { member } = peopleIn("frameSidebar");
@@ -292,12 +292,36 @@ test("a chat's row makes room for its pin and ⋯ as the pointer comes, its titl
   const [atRest] = still.starts;
   await link.hover();
   const coming = await titleStarts(row);
-  // Only the title's end gives way as the pin and ⋯ come in.
+  // The title's box keeps its start as the pin and ⋯ come in: only its end gives way.
   expect(new Set(coming.starts)).toStrictEqual(new Set([atRest]));
   await expect(pin).toHaveCSS("opacity", "1");
   await expect(
     row.getByRole("button", { name: `More for ${title}` })
   ).toHaveCSS("opacity", "1");
+  // A title too long for what is left beside them pans inside its box to its end, which stands
+  // in view before the pin, never under it; the pointer gone, it is back at its start.
+  const name = row.locator("[data-row-name]");
+  /** How far its words stand along from their start. */
+  const along = async () =>
+    await name.evaluate((words) => Math.abs(words.scrollLeft));
+  /** How far its words have still to go to their end. */
+  const toGo = async () =>
+    await name.evaluate(
+      (words) =>
+        words.scrollWidth - words.clientWidth - Math.abs(words.scrollLeft)
+    );
+  const cut = await toGo();
+  expect(cut).toBeGreaterThan(0);
+  await expect.poll(toGo, { timeout: 15_000 }).toBeLessThanOrEqual(0.5);
+  const nameBox = await name.boundingBox();
+  const pinBox = await pin.boundingBox();
+  expect((nameBox?.x ?? 0) + (nameBox?.width ?? 0)).toBeLessThanOrEqual(
+    pinBox?.x ?? 0
+  );
+  await page.mouse.move(0, 0);
+  await expect.poll(along).toBeLessThanOrEqual(0.5);
+  const back = await titleStarts(row);
+  expect(back.starts).toContain(atRest);
 
   // Its pin pins it, and pressed again unpins it, the menu left shut.
   const more = row.getByRole("button", { name: `More for ${title}` });
@@ -328,12 +352,15 @@ test("a chat's row makes room for its pin and ⋯ as the pointer comes, its titl
   await page.keyboard.press("Escape");
   await link.blur();
 
-  // With reduced motion nothing slides: the actions are simply there.
+  // With reduced motion nothing slides and nothing pans: the actions are simply there, and the
+  // title stays at its start, cut, its tooltip saying it whole.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.mouse.move(0, 0);
   await link.hover();
   const reduced = await titleStarts(row);
   expect(new Set(reduced.starts)).toStrictEqual(new Set([atRest]));
+  const stayed = await along();
+  expect(stayed).toBe(0);
   expect(
     reduced.times.every((time) =>
       time.split(",").every((part) => part.trim() === "0s")
