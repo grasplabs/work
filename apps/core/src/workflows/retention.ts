@@ -94,7 +94,11 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 //   a run, and from then on nothing the engine may still have of it is
 //   shown.
 
-const dayMs = 24 * 60 * 60 * 1000;
+const retentionMs = runRetentionDays * 24 * 60 * 60 * 1000;
+
+/** Runs ending at or before this instant have lost their details. */
+export const retentionCutoff = (now = Date.now()): Date =>
+  new Date(now - retentionMs);
 
 /** Most start receipts swept at once, as one page (`dueStarts`). */
 export const sweptPerBatch = 50;
@@ -110,8 +114,7 @@ export const detailsRemoved = (
   now = Date.now()
 ): boolean =>
   row.detailsRemovedAt !== null ||
-  (row.endedAt !== null &&
-    row.endedAt.getTime() + runRetentionDays * dayMs <= now);
+  (row.endedAt !== null && row.endedAt.getTime() + retentionMs <= now);
 
 /**
  * What readers say where a swept run's own words were (its failure's
@@ -529,6 +532,6 @@ export const sweepWorkflowStartDetails = async (
  * the run retention before `now` is over (`sweepWorkflowStartDetails`).
  */
 export const sweepRunDetails = async (env: Env, now: Date): Promise<Swept> => {
-  const before = new Date(now.getTime() - runRetentionDays * dayMs);
+  const before = retentionCutoff(now.getTime());
   return await sweepWorkflowStartDetails(env, before, now);
 };

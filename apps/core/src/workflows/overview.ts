@@ -16,6 +16,7 @@ import type {
   WorkflowSummary,
 } from "@grasp-os/shared/workflows";
 import { and, desc, eq, gt, notExists, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -27,23 +28,14 @@ import {
   workflowDecisions,
   workflowResourceRuns,
 } from "../db/core/schema.ts";
-import { inList } from "../db/d1.ts";
 import {
   answerableBy,
   resourceDecisionPending,
   stillOpen,
 } from "../decisions/decisions.ts";
 import { queuedRuns } from "./admission.ts";
-import type { RunRow } from "./resource-runs.ts";
-import {
-  listOf,
-  orderedRuns,
-  runView,
-  seenBy,
-  visibleToMember,
-  waits,
-} from "./run-view.ts";
-import type { RunOrder, RunScope, RunWhere } from "./run-view.ts";
+import { listOf, runView, seenBy, visibleToMember, waits } from "./run-view.ts";
+import type { RunScope, RunWhere } from "./run-view.ts";
 import { goesOn, queuedRun, shownStatus, unended } from "./runs.ts";
 
 // Every independent workflow a person has a role in, and their runs: the
@@ -292,23 +284,22 @@ const runFilterSchema = z
 /** One more than a page: whether there are more tells itself. */
 const pageAndOne = runsPageSize + 1;
 
-/**
- * The runs `scope` sees waiting for a decision, latest to wait first: read
- * from the open decisions, each run once, by its latest open decision; a
- * page and one.
- */
-const waitingRuns = async (
-  db: Db,
-  scope: RunScope,
-  now: Date
-): Promise<RunRow[]> => {
-  const seen = seenBy(scope);
-  if (seen === undefined) {
-    return [];
-  }
+const runs = workflowResourceRuns;
+const listedColumns = {
+  id: runs.id,
+  workflowResourceId: runs.workflowResourceId,
+  principalId: runs.principalId,
+  version: runs.version,
+  status: runs.status,
+  createdAt: runs.createdAt,
+  endedAt: runs.endedAt,
+};
+
+/** Read each waiting run once, by its latest open decision. */
+const waitingRuns = (db: Db, seen: SQL, now: Date) => {
   const later = alias(workflowDecisions, "later");
-  const rows = await db
-    .select({ run: workflowResourceRuns })
+  return db
+    .select({ ...listedColumns, waiting: sql<number>`1`.as("waiting") })
     .from(workflowDecisions)
     .innerJoin(
       workflowResourceRuns,
@@ -342,38 +333,49 @@ const waitingRuns = async (
     )
     .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id))
     .limit(pageAndOne);
-  return rows.map(({ run: row }) => row);
 };
 
-/**
- * The first page and one of the runs `scope` sees, as `where` narrows the
- * view, in `order` (run-view.ts, `orderedRuns`), with their rows.
- */
-const viewRuns = async (
+/** Select the displayed rows in index order. D1 batches all three groups
+ * in one transaction so a transition can neither skip nor repeat a run. */
+const listedRuns = async (
   db: Db,
   scope: RunScope,
   now: Date,
-  where: RunWhere,
-  order: RunOrder
-): Promise<RunRow[]> => {
-  const listed = await orderedRuns(db, scope, now, where, order, pageAndOne);
-  if (listed.length === 0) {
+  status?: RunFilterStatus
+) => {
+  const seen = seenBy(scope);
+  if (seen === undefined) {
     return [];
   }
-  const rows = await db
-    .select()
-    .from(workflowResourceRuns)
-    .where(
-      inList(
-        workflowResourceRuns.id,
-        listed.map(({ id }) => id)
-      )
+  const page = (
+    where: SQL,
+    by: typeof runs.createdAt | typeof runs.endedAt = runs.createdAt
+  ) =>
+    db
+      .select({ ...listedColumns, waiting: sql<number>`0`.as("waiting") })
+      .from(runs)
+      .where(and(seen, where))
+      .orderBy(desc(by), desc(runs.id))
+      .limit(pageAndOne);
+  const waiting = waitingRuns(db, seen, now);
+  const failed = page(sql`${runs.status} = 'failed'`, runs.endedAt);
+  if (status === "waiting") {
+    return await waiting;
+  }
+  if (status === "failed") {
+    return await failed;
+  }
+  if (status === "running") {
+    return await page(
+      sql`${runs.status} IN ${listOf(unended)} AND NOT ${waits(now)}`
     );
-  const found = new Map(rows.map((row) => [row.id, row]));
-  return listed.flatMap(({ id }) => {
-    const one = found.get(id);
-    return one === undefined ? [] : [one];
-  });
+  }
+  if (status === "done") {
+    return await page(sql`+${runs.status} IN ('completed', 'cancelled')`);
+  }
+  const rest = page(sql`+${runs.status} <> 'failed' AND NOT ${waits(now)}`);
+  const groups = await db.batch([waiting, failed, rest]);
+  return groups.flat();
 };
 
 /**
@@ -417,27 +419,6 @@ const answerableDecisions = async (
   return byRun;
 };
 
-/** Those of the runs `runIds` that wait at `now` for a decision someone can answer. */
-const waitingIds = async (
-  db: Db,
-  runIds: readonly string[],
-  now: Date
-): Promise<Set<string>> => {
-  if (runIds.length === 0) {
-    return new Set();
-  }
-  const rows = await db
-    .selectDistinct({ id: workflowDecisions.resourceRunId })
-    .from(workflowDecisions)
-    .where(
-      and(
-        sql`${workflowDecisions.resourceRunId} IN ${listOf(runIds)}`,
-        resourceDecisionPending(now)
-      )
-    );
-  return new Set(rows.flatMap(({ id }) => (id === null ? [] : [id])));
-};
-
 /**
  * Runs `by` can see, as `input` (a `RunFilter`) narrows them: waiting
  * first, then failed (latest ended first), then the rest, newest first;
@@ -458,56 +439,11 @@ export const listAllRuns = async (
   const names = new Map(workflows.map(({ id, name }) => [id, name]));
   const db = drizzle(env.DB);
   const now = new Date();
-  const byStatus: Record<RunFilterStatus, () => Promise<RunRow[]>> = {
-    waiting: async () => await waitingRuns(db, scope, now),
-    // Read from the failed runs by end.
-    failed: async () =>
-      await viewRuns(
-        db,
-        scope,
-        now,
-        (run) => sql`${run.status} = 'failed'`,
-        "latestEnded"
-      ),
-    // By status: runs that haven't ended are few, so sorting them costs
-    // little.
-    running: async () =>
-      await viewRuns(
-        db,
-        scope,
-        now,
-        (run) => sql`${run.status} IN ${listOf(unended)} AND NOT ${waits(now)}`,
-        "newest"
-      ),
-    done: async () =>
-      await viewRuns(
-        db,
-        scope,
-        now,
-        (run) => sql`+${run.status} IN ('completed', 'cancelled')`,
-        "newest"
-      ),
-  };
-  const rest = async () =>
-    await viewRuns(
-      db,
-      scope,
-      now,
-      (run) => sql`+${run.status} <> 'failed' AND NOT ${waits(now)}`,
-      "newest"
-    );
-  const pages =
-    filter.status === undefined
-      ? await Promise.all([byStatus.waiting(), byStatus.failed(), rest()])
-      : [await byStatus[filter.status]()];
-  const matched = pages.flat();
+  const matched = await listedRuns(db, scope, now, filter.status);
   const found = matched.slice(0, runsPageSize);
-  const unendedIds = found.flatMap((row) =>
-    row.endedAt === null ? [row.id] : []
-  );
-  const [answering, waiting, queues] = await Promise.all([
-    answerableDecisions(env, db, by, unendedIds, now),
-    waitingIds(db, unendedIds, now),
+  const waitingIds = found.flatMap((row) => (row.waiting ? [row.id] : []));
+  const [answering, queues] = await Promise.all([
+    answerableDecisions(env, db, by, waitingIds, now),
     // A run waiting for a decision says so; one that goes on otherwise
     // may be held for its AI provider.
     queuedRuns(
@@ -523,16 +459,16 @@ export const listAllRuns = async (
         name: names.get(row.workflowResourceId) ?? "",
         version: row.version,
         startedBy: { type: "person", userId: row.principalId },
-        status: waiting.has(row.id) ? "waiting" : shownStatus(row.status),
+        status: row.waiting ? "waiting" : shownStatus(row.status),
         createdAt: row.createdAt.toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,
       };
       // Only a run that waits links its decision: one whose cancel was
       // admitted takes no answer, whatever the decision's row says.
-      const answered = waiting.has(row.id) ? answering.get(row.id) : undefined;
+      const answered = row.waiting ? answering.get(row.id) : undefined;
       const withDecision =
         answered === undefined ? listed : { ...listed, decision: answered };
-      return waiting.has(row.id)
+      return row.waiting
         ? withDecision
         : queuedRun(withDecision, queues.get(row.id));
     }),

@@ -191,7 +191,7 @@ const selectOf = (
  * started and ended (Unix milliseconds), whether it goes on (it hasn't
  * ended), and whether it waits at `now` for a decision, or ever asked for
  * one. Undefined when the scope holds no workflow. What reads it groups
- * and counts; a list in an order reads `orderedRuns`.
+ * and counts.
  *
  * It finds the runs of its workflows by their own index
  * (`workflow_resource_runs_newest_idx`), unless `ordered`: then which
@@ -205,40 +205,3 @@ export const runView = (
   where?: RunWhere,
   ordered = false
 ) => selectOf(db, scope, now, where, ordered)?.as("run");
-
-/** How a list orders runs: newest first by start, or latest ended first; then by ID. */
-export type RunOrder = "newest" | "latestEnded";
-
-/** A run as `orderedRuns` lists it. */
-export interface OrderedRun {
-  id: string;
-  createdAt: number;
-  endedAt: number | null;
-}
-
-/**
- * The first `limit` runs `scope` sees, narrowed by `where`, in `order`,
- * read by the index of that order and stopped at `limit`, so no list sorts
- * every run it might show. Which workflow a run is of is checked, never
- * looked up (`ordered`).
- */
-export const orderedRuns = async (
-  db: DrizzleD1Database,
-  scope: RunScope,
-  now: Date,
-  where: RunWhere,
-  order: RunOrder,
-  limit: number
-): Promise<OrderedRun[]> => {
-  const select = selectOf(db, scope, now, where, true);
-  if (select === undefined) {
-    return [];
-  }
-  const rows = await select
-    .orderBy(
-      sql`${order === "newest" ? columnsOf.createdAt : columnsOf.endedAt} DESC`,
-      sql`${columnsOf.id} DESC`
-    )
-    .limit(limit);
-  return rows.map(({ id, createdAt, endedAt }) => ({ id, createdAt, endedAt }));
-};

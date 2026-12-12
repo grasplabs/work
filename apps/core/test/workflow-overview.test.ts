@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
+import { listAllRuns } from "../src/workflows/overview.ts";
 import {
   connectHubspot,
   connectingAdmin,
@@ -192,6 +193,56 @@ describe("the Workflows page", buildTime, () => {
       ],
       stranger: [],
     });
+  });
+
+  it("keeps a waiting run once at its original status when it fails during the listing", async () => {
+    const owner = await personApi("builder");
+    const workflow = await owner.api.workflowResources.create(
+      `intake-${unique()}`
+    );
+    const now = Date.now();
+    const id = await seedResourceRun({
+      workflow: workflow.id,
+      principal: owner.userId,
+      status: "running",
+      createdAt: now,
+    });
+    await seedDecision(id, "review", now + day);
+    const by = {
+      userId: owner.userId,
+      role: "builder" as const,
+      teams: [],
+      staff: false,
+    };
+    // Fail it immediately after the page is read, before decision and queue lookups.
+    const database = new Proxy(env.DB, {
+      get(target, key): unknown {
+        if (key === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            const result = await target.batch(statements);
+            if (statements.length === 3) {
+              await target
+                .prepare(
+                  "UPDATE workflow_resource_runs SET status = 'failed', ended_at = ? WHERE id = ?"
+                )
+                .bind(now, id)
+                .run();
+            }
+            return result;
+          };
+        }
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const first = await listAllRuns({ ...env, DB: database }, by);
+    const next = await listAllRuns(env, by);
+    expect(first.runs).toMatchObject([
+      { id, status: "waiting", endedAt: null },
+    ]);
+    expect(next.runs).toMatchObject([
+      { id, status: "failed", endedAt: new Date(now).toISOString() },
+    ]);
   });
 
   it("lists only the runs of the status asked for, and none while none has it", async () => {
