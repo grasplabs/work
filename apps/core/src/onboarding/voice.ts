@@ -20,6 +20,7 @@ import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { agentContextOf } from "./agent-context.ts";
+import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkCaller, ListeningRefusal } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
@@ -340,15 +341,10 @@ const settle = async (
 export const openVoice = async (
   env: Env,
   caller: LinkCaller,
+  headers: Headers,
   asked: z.output<typeof voiceOpenSchema>
 ): Promise<VoiceSessionJoin> => {
   const store = onboardingStore(env);
-  // Who they are, and that their interview may be saved now.
-  const found = await store.turnContext(caller.account);
-  if (!found.ok) {
-    throw interviewErrors.create(found.code);
-  }
-  const context = found.value;
   // A conversation listens as live transcription does, and from the same
   // budget a day: each one opened is charged at the longest it can run,
   // so an interview can't open them without end.
@@ -356,7 +352,7 @@ export const openVoice = async (
   if (!listening.ok) {
     throw interviewErrors.create(listening.code);
   }
-  const { who, person } = listening.value;
+  const { who, person, participatedAt } = listening.value;
   const { agent } = platformAi;
   const seconds = agent.maxConversationSeconds;
   // The ones before that are over now give back what they didn't use
@@ -366,8 +362,7 @@ export const openVoice = async (
     who,
     await store.heldConversations(who)
   );
-  // What the agent is told is ready before anything is held: nothing
-  // fails between holding the listening and asking ElevenLabs.
+  // Read the company before reserving time in case the lookup fails.
   const company = await companyOf(env);
   // Held before ElevenLabs is asked, in one write with the check, so
   // conversations opened side by side can't each find the budget unspent;
@@ -434,24 +429,44 @@ export const openVoice = async (
   if (conversation === null) {
     log.warn("interview.voice_unnamed", { requestId });
   }
-  // In the onboarding's use, at what it holds until it is settled.
-  await store.conversationOpened(who, hold, conversation);
-  return {
-    ...joinWith,
-    location: route?.region === "eu" ? "eu-residency" : "us",
-    context: agentContextOf(
-      context,
-      company,
-      asked,
-      asked.event === "start" ? [] : asked.before
-    ),
-    pass: await passOf(env, {
+  // The token has not left core. Recheck the session and commit the
+  // opening with the current interview's consent and briefing. If either
+  // changed while the provider answered, nobody can join on this token.
+  try {
+    const pass = await passOf(env, {
       person,
       account: caller.account,
       hold,
       until: Date.now() + passMs,
-    }),
-  };
+    });
+    const current = await sessionCaller(env, headers);
+    if (current?.account !== caller.account) {
+      throw interviewErrors.create("interview.sign_in");
+    }
+    const found = await store.turnContext(caller.account, undefined, {
+      person,
+      participatedAt,
+      hold,
+      conversation,
+    });
+    if (!found.ok) {
+      throw interviewErrors.create(found.code);
+    }
+    return {
+      ...joinWith,
+      location: route?.region === "eu" ? "eu-residency" : "us",
+      context: agentContextOf(
+        found.value,
+        company,
+        asked,
+        asked.event === "start" ? [] : asked.before
+      ),
+      pass,
+    };
+  } catch (error) {
+    await store.releaseListening(who, hold);
+    throw error;
+  }
 };
 
 /**

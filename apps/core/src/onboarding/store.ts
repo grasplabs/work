@@ -3239,27 +3239,56 @@ export class Onboarding extends CoreObject {
    */
   async turnContext(
     account: string,
-    now: string = new Date().toISOString()
+    now: string = new Date().toISOString(),
+    opening?: {
+      person: string;
+      participatedAt: string;
+      hold: string;
+      conversation: string | null;
+    }
   ): Promise<LinkAnswer<TurnContext>> {
-    const first = this.#onLink({ account }, now, "save");
+    // An opening was already counted by transcriptionOnLink. Read the
+    // briefing only after the provider answered: the team may have changed.
+    const first = this.#onLink({ account }, now, "save", opening === undefined);
     if (!first.ok) {
       return first;
     }
-    // The routine's id is a hash, worked out before anything is read for
-    // the turn: everything after is read at once, the link checked again.
     const routine = await this.#routineAskedOf(first.value.person.id);
-    // Checked again, not counted again: one request is one call.
-    const found = this.#onLink({ account }, now, "save", false);
-    if (!found.ok) {
-      return found;
-    }
-    const { person, roster } = found.value;
-    // Nothing they said goes to a model before they agreed to take part.
-    const taking = this.#participating(person.id);
-    if (taking !== null) {
-      return refused(taking);
-    }
-    return answered(this.#contextOf(person, roster, routine));
+    return this.ctx.storage.transactionSync(() => {
+      const found = this.#onLink({ account }, now, "save", false);
+      if (!found.ok) {
+        return found;
+      }
+      const { person, roster } = found.value;
+      if (
+        person.id !== first.value.person.id ||
+        (opening && person.id !== opening.person)
+      ) {
+        return refused("interview.not_found");
+      }
+      const taking = this.#participation(person.id);
+      if (
+        opening &&
+        (taking.ok
+          ? taking.value !== opening.participatedAt
+          : taking.code === "interview.not_participating")
+      ) {
+        // Deleting ends that participation, even if they already started again.
+        return refused("interview.deleted");
+      }
+      if (!taking.ok) {
+        return taking;
+      }
+      if (opening) {
+        this.conversationOpened(
+          heardKey(`${linkWho}${person.id}`),
+          opening.hold,
+          opening.conversation,
+          now
+        );
+      }
+      return answered(this.#contextOf(person, roster, routine));
+    });
   }
 
   /**
@@ -5338,7 +5367,12 @@ export class Onboarding extends CoreObject {
   transcriptionOnLink(
     account: string,
     now: string = new Date().toISOString()
-  ): LinkAnswer<{ who: string; heard: number; person: string }> {
+  ): LinkAnswer<{
+    who: string;
+    heard: number;
+    person: string;
+    participatedAt: string;
+  }> {
     const found = this.#voiceOnLink(account, now);
     if (!found.ok) {
       return found;
@@ -5346,11 +5380,16 @@ export class Onboarding extends CoreObject {
     const who = heardKey(found.value.who);
     const person = found.value.who.slice(linkWho.length);
     // Nothing they say is heard before they agreed to take part.
-    const taking = this.#participating(person);
-    if (taking !== null) {
-      return refused(taking);
+    const taking = this.#participation(person);
+    if (!taking.ok) {
+      return taking;
     }
-    return answered({ who, heard: this.voiceSaid(who, now), person });
+    return answered({
+      who,
+      heard: this.voiceSaid(who, now),
+      person,
+      participatedAt: taking.value,
+    });
   }
 
   /**
@@ -12323,20 +12362,26 @@ export class Onboarding extends CoreObject {
    * didn't withdraw. Null when it may; why not otherwise.
    */
   #participating(person: string): LinkRefusal | null {
+    const taking = this.#participation(person);
+    return taking.ok ? null : taking.code;
+  }
+
+  /** When they agreed to take part, or why that agreement no longer holds. */
+  #participation(person: string): LinkAnswer<string> {
     const [held] = this.#db
       .select()
       .from(participations)
       .where(eq(participations.person, person))
       .all();
     if (held === undefined) {
-      return "interview.not_participating";
+      return refused("interview.not_participating");
     }
     if (held.withdrawnAt !== null) {
-      return "interview.withdrawn";
+      return refused("interview.withdrawn");
     }
     return held.notice === participationNotice.version
-      ? null
-      : "interview.notice_changed";
+      ? answered(held.at)
+      : refused("interview.notice_changed");
   }
 
   /** When someone withdrew; null while they haven't. */
