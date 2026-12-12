@@ -86,33 +86,35 @@ export class ErrorLog {
   /**
    * Adds `reported`: once more of the entry that has the same problem,
    * which becomes the newest, or a new entry, dropping the oldest beyond
-   * the log's size.
+   * the log's size. In one transaction, so the log never holds the same
+   * problem twice, or an entry past its size.
    */
   async add(reported: ReportedProblem): Promise<void> {
     await this.#inTurn(async () => {
-      const kept = await this.#storage.list<AppErrorEntry>({
-        prefix: entryPrefix,
+      await this.#storage.transaction(async (txn) => {
+        const kept = await txn.list<AppErrorEntry>({ prefix: entryPrefix });
+        const sequence = ((await txn.get<number>(sequenceKey)) ?? 0) + 1;
+        const same = [...kept].find(([, entry]) =>
+          sameProblem(entry, reported)
+        );
+        const [oldest] = kept.keys();
+        let dropped: string | undefined;
+        if (same !== undefined) {
+          [dropped] = same;
+        } else if (kept.size >= pageLimits.keptReports) {
+          dropped = oldest;
+        }
+        await txn.put({
+          [sequenceKey]: sequence,
+          [entryKey(sequence)]: {
+            ...reported,
+            count: (same?.[1].count ?? 0) + 1,
+          } satisfies AppErrorEntry,
+        });
+        if (dropped !== undefined) {
+          await txn.delete(dropped);
+        }
       });
-      const sequence =
-        ((await this.#storage.get<number>(sequenceKey)) ?? 0) + 1;
-      const same = [...kept].find(([, entry]) => sameProblem(entry, reported));
-      const [oldest] = kept.keys();
-      let dropped: string | undefined;
-      if (same !== undefined) {
-        [dropped] = same;
-      } else if (kept.size >= pageLimits.keptReports) {
-        dropped = oldest;
-      }
-      await this.#storage.put({
-        [sequenceKey]: sequence,
-        [entryKey(sequence)]: {
-          ...reported,
-          count: (same?.[1].count ?? 0) + 1,
-        } satisfies AppErrorEntry,
-      });
-      if (dropped !== undefined) {
-        await this.#storage.delete(dropped);
-      }
     });
   }
 

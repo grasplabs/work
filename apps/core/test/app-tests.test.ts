@@ -393,6 +393,69 @@ export default appTest(schema, {
     });
   });
 
+  it("let t.run write a table nobody may write, which a page's mutation still may not", async () => {
+    const built = await appWith(
+      testApp(
+        {
+          name: "Ledger",
+          tables: {
+            entries: {
+              fields: { text: "v.string()" },
+              access: { read: "appMembers", write: "none" },
+            },
+          },
+        },
+        {
+          "server/entries.ts": `import { v } from "@grasp-os/sdk";
+import { mutation } from "@server/_generated/server";
+
+export const add = mutation({
+  args: { text: v.string() },
+  returns: v.id("entries"),
+  handler: async (ctx, args) => await ctx.db.insert("entries", args),
+});
+`,
+
+          "tests/entries.test.ts": `${suiteImports}
+export default appTest(schema, {
+  "t.run seeds a table whose write access is none": async (t) => {
+    const id = await t.run(
+      async (ctx) => await ctx.db.insert("entries", { text: "Opening" })
+    );
+    expect(
+      await t.run(async (ctx) => await ctx.db.get("entries", id))
+    ).toMatchObject({ text: "Opening" });
+    const builder = t.withIdentity({ name: "Cy", role: "builder" });
+    await expect(
+      builder.mutation(api.entries.add, { text: "Mine" })
+    ).rejects.toMatchObject({ code: "data.write_denied" });
+  },
+});
+`,
+        }
+      )
+    );
+    await makeLive(env, built.owner, built.app, 1);
+    await expect(findApp(env, built.app)).resolves.toMatchObject({
+      currentVersion: 1,
+    });
+    // A page's call of the same mutation, outside any test, is refused.
+    const answer = await callAppFunction(
+      env,
+      built.owner,
+      built.app,
+      JSON.stringify({
+        reference: { name: "entries.add", kind: "mutation" },
+        args: { text: "Mine" },
+      }),
+      "page"
+    );
+    expect(answer.result).toMatchObject({
+      ok: false,
+      error: { code: "data.write_denied" },
+    });
+  });
+
   it("refuse the version while one fails, naming each failing test and why", async () => {
     const built = await appWith(
       withFiles(appFiles, {

@@ -534,6 +534,19 @@ const savesThenSends = action({
   },
 });
 
+/** Saves a note, then asks the model to summarize its title. */
+const savesThenSummarizes = action({
+  args: { title: v.string() },
+  returns: v.object({ summary: v.string() }),
+  handler: async (ctx, args) => {
+    await ctx.runMutation(create, { title: args.title });
+    return await ctx.ai.generate({
+      prompt: args.title,
+      output: v.object({ summary: v.string() }),
+    });
+  },
+});
+
 /** An action that doesn't stream: its context has no `emit`. */
 const emitsAnyway = action({
   args: {},
@@ -570,6 +583,7 @@ const notesApp = registerApp({
       savesAndLeaves,
       emitsMany,
       savesThenSends,
+      savesThenSummarizes,
       fanOut,
       sendMany,
       sendMailToo,
@@ -1467,6 +1481,93 @@ describe("what an action's invocation keeps", () => {
       effects: 0,
       kept: false,
     });
+  });
+});
+
+/**
+ * A model whose provider answers 429 to every request, as the model
+ * adapter refuses it (`permission.rate_limited`), counting each.
+ */
+const rateLimited = () => {
+  const reached = { requests: 0 };
+  const resources = bindingsOf({
+    ai: bound("ai", null, async () => {
+      reached.requests += 1;
+      await Promise.resolve();
+      throw functionErrors.create("permission.rate_limited", {
+        retryAfterSeconds: 5,
+      });
+    }),
+  });
+  return { reached, resources };
+};
+
+/**
+ * Calls the action at `path` under `key` as its invocation does: the
+ * receipt of an earlier call under it, if that call kept one
+ * (`keepsReceipt`), or a run of its own.
+ */
+const underKeys = (fixture: Fixture, resources: ResourceBindings) => {
+  const receipts = new Map<string, FunctionResult>();
+  return async (
+    path: string,
+    args: unknown,
+    key: string
+  ): Promise<FunctionResult> => {
+    const kept = receipts.get(key);
+    if (kept !== undefined) {
+      return kept;
+    }
+    let effects = 0;
+    const result = await call(fixture, "action", path, args, {
+      idempotencyKey: key,
+      resources,
+      onEffect: () => {
+        effects += 1;
+      },
+    });
+    if (keepsReceipt({ result, reached: true, effects })) {
+      receipts.set(key, result);
+    }
+    return result;
+  };
+};
+
+describe("an action's receipt under its key", () => {
+  it("keeps none of an action whose only request was rate-limited: run again, it reaches the provider again", async () => {
+    const fixture = await notes();
+    const { reached, resources } = rateLimited();
+    const run = underKeys(fixture, resources);
+    const first = await run("actions.summarize", { text: "long" }, "limited");
+    const again = await run("actions.summarize", { text: "long" }, "limited");
+    expect({
+      codes: [codeOf(first), codeOf(again)],
+      requests: reached.requests,
+    }).toStrictEqual({
+      codes: ["permission.rate_limited", "permission.rate_limited"],
+      requests: 2,
+    });
+  });
+
+  it("keeps one of an action that committed a mutation before the rate limit, answered again without running it", async () => {
+    const fixture = await notes();
+    const { reached, resources } = rateLimited();
+    const run = underKeys(fixture, resources);
+    const args = { title: "Saved" };
+    const first = await run("actions.savesThenSummarizes", args, "saved");
+    const again = await run("actions.savesThenSummarizes", args, "saved");
+    expect({
+      codes: [codeOf(first), codeOf(again)],
+      same: again === first,
+      requests: reached.requests,
+    }).toStrictEqual({
+      codes: ["permission.rate_limited", "permission.rate_limited"],
+      // The refusal it stored, never a second run.
+      same: true,
+      requests: 1,
+    });
+    // The note it saved once, and the probe's.
+    await expect(noteCount(fixture)).resolves.toBe(2);
   });
 });
 
