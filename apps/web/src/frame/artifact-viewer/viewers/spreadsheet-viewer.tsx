@@ -614,7 +614,9 @@ const mountSheet = ({
           toolbar: false,
           formulaBar: true,
           contextMenu: writes,
-          disableAutoFocus: true,
+          // Univer's own focus stays on: the same switch that keeps the
+          // grid from taking focus as it opens stops typing into a cell
+          // picked with one click from starting its edit.
           footer: {
             sheetBar: true,
             statisticBar: true,
