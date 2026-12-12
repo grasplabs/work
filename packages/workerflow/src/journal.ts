@@ -51,15 +51,10 @@ export class JournalSchemaError extends Error {
 /**
  * The journal's own layout. A change to it is a new version; a journal of
  * any other version is refused as it is read, never upgraded.
+ * Version 15 scopes nested keys to their parent. Earlier journals can't
+ * identify which parent's effect a retry would repeat.
  */
-export const journalSchemaVersion = 14;
-
-// Also used by runs created before this index, on their first lease read.
-export const ensureStepKeyIndex = (sql: SqlStorage): void => {
-  sql.exec(
-    "CREATE INDEX IF NOT EXISTS steps_do_key ON steps (idempotency_key) WHERE type = 'do'"
-  );
-};
+export const journalSchemaVersion = 15;
 
 /** The index each sender's share of the inbox is counted by. */
 const senderIndex =
@@ -534,11 +529,12 @@ export const createJournal = (sql: SqlStorage): void => {
     -- deep however long the run's history grows.
     CREATE INDEX IF NOT EXISTS steps_waiting
       ON steps (type, event_type) WHERE state = 'waiting';
+    CREATE INDEX IF NOT EXISTS steps_do_key
+      ON steps (idempotency_key) WHERE type = 'do';
     -- The waits and retries a run suspended on: a handful at most.
     CREATE INDEX IF NOT EXISTS steps_pending
       ON steps (state) WHERE state IN ('waiting', 'retrying');
   `);
-  ensureStepKeyIndex(sql);
   createSettledOrder(sql);
   createStreamChunks(sql);
   createHistory(sql);
@@ -838,11 +834,12 @@ export const readAttemptLease = (
        FROM steps
        JOIN attempts ON attempts.ordinal = steps.ordinal
          AND attempts.attempt = steps.attempt
-       JOIN run ON run.generation = attempts.generation
+       JOIN run ON run.generation = attempts.generation AND run.schema = ?
        JOIN activations ON activations.generation = attempts.generation
        WHERE steps.idempotency_key = ? AND steps.type = 'do'
          AND steps.state = 'running' AND steps.attempt = ?
          AND attempts.ended_at IS NULL AND activations.ended_at IS NULL`,
+      journalSchemaVersion,
       key,
       attempt
     )

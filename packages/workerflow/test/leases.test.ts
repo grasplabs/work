@@ -6,6 +6,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
+import { journalSchemaVersion } from "../src/journal.ts";
 import { ended, newId, runObject, until, workflow } from "./helpers.ts";
 import { hold, leasesOf } from "./outside.ts";
 import type { LeaseReading } from "./outside.ts";
@@ -17,14 +18,35 @@ const readAt = async (id: string, at: string): Promise<LeaseReading> =>
   );
 
 describe("an attempt's lease", () => {
-  it("finds the live attempt on first access to a long journal created without the key index", async () => {
+  it("refuses a lease from the previous journal version", async () => {
+    const id = newId();
+    const before = hold(id, "before lease");
+    const after = hold(id, "lease");
+    await workflow("leased").create({ id });
+    await before.held;
+    const setSchema = async (version: number) => {
+      await runInDurableObject(runObject("leased", id), (_, state) => {
+        state.storage.sql.exec("UPDATE run SET schema = ?", version);
+      });
+    };
+    await setSchema(journalSchemaVersion - 1);
+    before.release();
+    await after.held;
+    await setSchema(journalSchemaVersion);
+    after.release();
+    await ended("leased", id);
+    expect(
+      leasesOf(id).map((reading) => reading.lease?.generation)
+    ).toStrictEqual([undefined, 1, undefined]);
+  });
+
+  it("finds the live attempt by key in a long journal", async () => {
     const id = newId();
     const before = hold(id, "before lease");
     await workflow("leased").create({ id, params: { duration: "1 minute" } });
     await before.held;
     await runInDurableObject(runObject("leased", id), (_, state) => {
       const { sql } = state.storage;
-      sql.exec("DROP INDEX steps_do_key");
       sql.exec(`WITH RECURSIVE past(n) AS (
         SELECT 1 UNION ALL SELECT n + 1 FROM past WHERE n < 5000
       ) INSERT INTO steps (type, name, occurrence, idempotency_key, state, attempt)

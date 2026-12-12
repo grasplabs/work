@@ -788,6 +788,8 @@ export class Activation {
    * ones are all that is out.
    */
   #callsOut = 0;
+  /** Nested calls still driving their row in this activation. */
+  readonly #runningChildren = new Map<string, Promise<true>>();
   /**
    * This activation's parked steps: steps whose next attempt comes later.
    * They count among the calls out; once they are all that is, the
@@ -1233,11 +1235,12 @@ export class Activation {
         return { park: now };
       }
       const step = readStep(sql, identity);
+      const deadline = this.#attemptDeadline(now, config);
       let ordinal: number;
       let attempt = 1;
       let key = identity.key ?? stepKey(this.#run.execution_uid, identity);
       if (step === undefined) {
-        if (!this.#fits(now, config)) {
+        if (deadline === null) {
           return { park: now };
         }
         ordinal = this.#insertStep(identity, key, config);
@@ -1270,7 +1273,7 @@ export class Activation {
             `The journal holds the step ${identity.name} as ${String(after?.state)}, with no attempt left to make`
           );
         }
-        if (!this.#fits(now, config)) {
+        if (deadline === null) {
           return { park: now };
         }
         // A retry that is due, or an attempt cut off with cut-offs left.
@@ -1304,7 +1307,7 @@ export class Activation {
         ordinal,
         attempt,
         key,
-        deadline: now + config.timeoutMs,
+        deadline,
         failedAttempts: readAttemptEnds(sql, ordinal, attempt).failed,
       };
       sql.exec(
@@ -1428,17 +1431,21 @@ export class Activation {
     return landing === "retry" ? undefined : landing;
   }
 
-  /**
-   * Whether an attempt claimed now can run to its deadline inside this
-   * alarm handler's wall time. An activation's first attempt always runs:
-   * the next activation would be no fresher, so it would never run.
-   */
-  #fits(now: number, config: StepConfig): boolean {
-    return (
-      !this.#claimed ||
-      now + config.timeoutMs <=
-        this.#limits.startedAt + this.#limits.handlerBudgetMs
-    );
+  // A top-level attempt that doesn't fit waits for a fresh activation,
+  // unless it is already the first. A child can't suspend its parent:
+  // if its own timeout doesn't fit, use the parent's remaining budget.
+  #attemptDeadline(now: number, config: StepConfig): number | null {
+    const deadline = now + config.timeoutMs;
+    const end = this.#limits.startedAt + this.#limits.handlerBudgetMs;
+    if (!this.#claimed || deadline <= end) {
+      return deadline;
+    }
+    const parent = attempts.getStore();
+    if (parent === undefined) {
+      return null;
+    }
+    const remaining = Math.min(end, parent.claim.deadline);
+    return remaining > now ? remaining : null;
   }
 
   /**
@@ -2114,23 +2121,6 @@ export class Activation {
     const { work, config } = readCall(rest);
     // Its outcome, if journaled, is owed from this turn on (`#owe`).
     const read = this.#write(() => {
-      const parent = attempts.getStore();
-      // An older child key doesn't say which parent called it. Never risk
-      // issuing that effect again under a fresh key on a parent retry.
-      if (
-        parent !== undefined &&
-        parent.claim.attempt > 1 &&
-        this.#storage.sql
-          .exec(
-            "SELECT 1 FROM steps WHERE type = 'do' AND name = ? AND nested = 1 AND ordinal > ? AND idempotency_key GLOB ? LIMIT 1",
-            name,
-            parent.claim.ordinal,
-            `${this.#run.execution_uid}:do:*`
-          )
-          .toArray().length > 0
-      ) {
-        return null;
-      }
       const { identity, step } = this.#readDo(name);
       const settles =
         (step?.state === "succeeded" && step.value !== null) ||
@@ -2144,14 +2134,8 @@ export class Activation {
     if (read === failed) {
       return await this.#never();
     }
-    if (read === null) {
-      return await this.#halt(
-        replayMismatch(
-          `the nested do ${JSON.stringify(name)} has no recorded parent`
-        )
-      );
-    }
-    const { identity, journaled, owed } = read;
+    const { identity, owed } = read;
+    let { journaled } = read;
     // Checked whatever state the step is in, as a wait's are: a step
     // configured otherwise isn't the step the journal holds.
     if (journaled !== undefined && journaled.config !== config.journal) {
@@ -2160,6 +2144,24 @@ export class Activation {
           `the do ${JSON.stringify(name)} was configured ${String(journaled.config)}, and is now configured ${config.journal}`
         )
       );
+    }
+    // A parent can time out before its child. Let the original call
+    // finish journaling, including any retry delay, before the new parent
+    // reads the result or takes over a retry. Only a fresh activation
+    // should treat an outstanding child as cut off.
+    const { key } = identity;
+    const running =
+      key === undefined ? undefined : this.#runningChildren.get(key);
+    if (running !== undefined) {
+      await running;
+      if (hasEnded(attempts.getStore())) {
+        return undefined;
+      }
+      const latest = this.#write(() => readStep(this.#storage.sql, identity));
+      if (latest === failed) {
+        return await this.#never();
+      }
+      journaled = latest;
     }
     if (journaled?.state === "succeeded" && journaled.value !== null) {
       // What this step's work returned, through the codec or from storage,
@@ -2183,29 +2185,55 @@ export class Activation {
       // however this replay got here: never to the definition.
       return await this.#halt(rebuild(journaled.error));
     }
-    return await this.#attempts(identity, config, work);
+    return await this.#driveStep(identity, config, work);
+  }
+
+  async #driveStep(
+    identity: StepIdentity,
+    config: StepConfig,
+    work: StepWork
+  ): Promise<unknown> {
+    const { key } = identity;
+    if (key === undefined) {
+      return await this.#attempts(identity, config, work);
+    }
+    const done = Promise.withResolvers<true>();
+    this.#runningChildren.set(key, done.promise);
+    try {
+      return await this.#attempts(identity, config, work);
+    } finally {
+      this.#runningChildren.delete(key);
+      done.resolve(true);
+    }
+  }
+
+  #clockAdvanced?: AbortController;
+
+  /** Recheck absolute retry times after the host advances the run clock. */
+  wakeNestedRetries(): void {
+    this.#clockAdvanced?.abort();
+    this.#clockAdvanced = undefined;
   }
 
   // A caller out at its effect prevents suspension. Wait within its
   // attempt, cancelling a detached retry as soon as the caller ends.
-  async #waitForAttempt(
-    next: Extract<Next, { park: number }>,
-    name: string
-  ): Promise<void> {
+  async #waitForAttempt(next: Extract<Next, { park: number }>): Promise<void> {
     const parent = attempts.getStore();
     if (parent === undefined) {
       return await this.#park(next.park);
     }
     if (next.retry !== true) {
-      return await this.#halt(waitInStep("do", name));
+      throw waitTimedOut(null);
     }
     parent.retries ??= new AbortController();
+    this.#clockAdvanced ??= new AbortController();
+    const advanced = this.#clockAdvanced.signal;
     try {
       await scheduler.wait(Math.max(0, next.park - this.#now()), {
-        signal: parent.retries.signal,
+        signal: AbortSignal.any([parent.retries.signal, advanced]),
       });
     } catch (error) {
-      if (parent.live) {
+      if (parent.live && !advanced.aborted) {
         throw error;
       }
     }
@@ -2228,7 +2256,7 @@ export class Activation {
       return await this.#refuse();
     }
     if ("park" in next) {
-      await this.#waitForAttempt(next, identity.name);
+      await this.#waitForAttempt(next);
       return await this.#attempts(identity, config, work);
     }
     let journaled: Landing | Landed | null;

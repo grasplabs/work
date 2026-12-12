@@ -1163,8 +1163,84 @@ export const definitions: Record<string, WorkflowDefinition> = {
       ]);
     },
   },
+  "nested-timeout": {
+    run: async ({ instanceId }, step) =>
+      await step.do(
+        "outer",
+        { timeout: "1 second", retries: { limit: 1, delay: 0 } },
+        async (parent) => {
+          const child = step.do(
+            "inner",
+            async (context) => await effect(instanceId, "inner", context)
+          );
+          if (parent.attempt === 2) {
+            await checkpoint(instanceId, "rejoined");
+          }
+          return await child;
+        }
+      ),
+  },
+  "nested-failure": {
+    run: async ({ instanceId }, step) => {
+      const retryOnce = { retries: { limit: 1, delay: 0 } };
+      return await step.do(
+        "outer",
+        retryOnce,
+        async () =>
+          await step.do("inner", retryOnce, async (context) => {
+            await effect(instanceId, "inner", context);
+            throw namedError("ChildError", "child failed");
+          })
+      );
+    },
+  },
+  "nested-parallel": {
+    run: async ({ instanceId }, step) =>
+      await step.do(
+        "outer",
+        { timeout: 800 },
+        async () =>
+          await step.do(
+            "middle",
+            { retries: { limit: 1, delay: 0 } },
+            async (middle) => {
+              const values = await Promise.all(
+                ["a", "b"].map(
+                  async (label) =>
+                    await step.do(
+                      "shared",
+                      async (context) =>
+                        await effect(instanceId, label, context)
+                    )
+                )
+              );
+              if (middle.attempt === 1) {
+                throw namedError("FlakyError", "retry the middle");
+              }
+              return values;
+            }
+          )
+      ),
+  },
+  "nested-clock": {
+    run: async (_event, step) =>
+      await step.do(
+        "outer",
+        async () =>
+          await step.do(
+            "inner",
+            { retries: { limit: 1, delay: "1 minute" } },
+            (child) => {
+              if (child.attempt === 1) {
+                throw namedError("FlakyError", "retry the child");
+              }
+              return child.attempt;
+            }
+          )
+      ),
+  },
   "nested-replay": {
-    run: async (event, step) => {
+    run: async (_event, step) => {
       const first = await step.do(
         "outer",
         { retries: { limit: 1, delay: 0 } },
@@ -1180,7 +1256,6 @@ export const definitions: Record<string, WorkflowDefinition> = {
             }
           );
           if (parent.attempt === 1) {
-            await checkpoint(event.instanceId, "before parent retry");
             throw namedError("FlakyError", "retry the parent");
           }
           return value;
