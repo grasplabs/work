@@ -23,7 +23,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
@@ -207,7 +207,7 @@ const Ideas = ({
   onPick,
 }: {
   ideas: Loaded<MakeIdeas>;
-  onPick: (text: string) => void;
+  onPick: ((text: string) => void) | undefined;
 }) => {
   if (ideas.state !== "ready") {
     return null;
@@ -261,27 +261,25 @@ const HomeGreeting = ({ fullName }: { fullName: string }) => {
  */
 const WaysToBegin = ({
   builds,
-  hasDraft,
   onPick,
 }: {
   builds: boolean;
-  hasDraft: boolean;
-  onPick: (text: string) => void;
+  onPick: ((text: string) => void) | undefined;
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
   return (
     <Suggestions aria-label={t`Ways to begin`} style={styles.begin}>
       <Suggestion
-        disabled={hasDraft}
-        onClick={onPick}
+        disabled={onPick === undefined}
+        onClick={(text) => onPick?.(text)}
         suggestion={t`Catch me up on what happened this week.`}
       >
         <Trans>Catch me up</Trans>
       </Suggestion>
       <Suggestion
-        disabled={hasDraft}
-        onClick={onPick}
+        disabled={onPick === undefined}
+        onClick={(text) => onPick?.(text)}
         suggestion={t`Help me write an email about`}
       >
         <Trans>Draft an email</Trans>
@@ -312,7 +310,7 @@ const Making = ({
   onPick,
 }: {
   ideas: Loaded<MakeIdeas> | undefined;
-  onPick: (text: string) => void;
+  onPick: ((text: string) => void) | undefined;
 }) => (
   <div {...stylex.props(styles.below)}>
     <Text as="p" color="muted" size="sm">
@@ -387,6 +385,7 @@ export const ChatStart = ({
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);
   const goToChat = useGoToChat();
+  const scope = startDraft({ opportunityId, make });
   const { composer } = useAsk(
     undefined,
     offered?.models,
@@ -399,7 +398,7 @@ export const ChatStart = ({
         goToChat(chatId);
       },
       ...(make === undefined ? {} : { make }),
-      ...startDraft({ opportunityId, make }),
+      ...scope,
     }
   );
   // The chat's page, which a question here opens, is loaded ahead: its
@@ -417,6 +416,19 @@ export const ChatStart = ({
     void preloadThread();
   }, [router]);
   const { text: typed, onText } = composer;
+  // Only an untouched suggestion in this box can replace another. Restored
+  // drafts, even those with the same words as a suggestion, are the person's.
+  const [picked, setPicked] = useState<{
+    scope: string | undefined;
+    text: string;
+  }>();
+  const canPick =
+    typed.trim() === "" ||
+    (picked?.text === typed && picked.scope === scope.draft);
+  const pick = (text: string) => {
+    setPicked({ scope: scope.draft, text });
+    onText(text);
+  };
   // The opportunity's brief, once read, fills the box, unless the person
   // left a draft of it (edited) to come back to.
   const kind = make?.kind;
@@ -445,6 +457,10 @@ export const ChatStart = ({
         style={styles.box}
         {...(unavailable === undefined ? {} : { unavailable })}
         {...composer}
+        onText={(text) => {
+          setPicked(undefined);
+          onText(text);
+        }}
       />
       <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
@@ -466,10 +482,7 @@ export const ChatStart = ({
               {box}
               <WaysToBegin
                 builds={canBuild(identity.role)}
-                hasDraft={typed !== ""}
-                onPick={(text) => {
-                  onText(text);
-                }}
+                onPick={canPick ? pick : undefined}
               />
             </div>
           </section>
@@ -486,12 +499,7 @@ export const ChatStart = ({
             <Greeting />
             {box}
             {make === undefined ? null : (
-              <Making
-                ideas={ideas}
-                onPick={(text) => {
-                  composer.onText(text);
-                }}
-              />
+              <Making ideas={ideas} onPick={canPick ? pick : undefined} />
             )}
           </div>
         </section>

@@ -41,16 +41,17 @@ const Ideas = ({
 }: {
   ideas: readonly Idea[];
   icon: IconData;
-  onPick: (text: string) => void;
+  onPick: ((text: string) => void) | undefined;
 }) => {
   const { t } = useLingui();
   return (
     <ItemGroup aria-label={t`Ideas to start from`}>
       {ideas.map(({ key, title, description, fill }) => (
         <Item
+          disabled={onPick === undefined}
           key={key}
           onClick={() => {
-            onPick(fill);
+            onPick?.(fill);
           }}
           size="sm"
           variant="outline"
@@ -76,7 +77,7 @@ export const BlueprintIdeas = ({
   onPick,
 }: {
   blueprints: readonly Blueprint[];
-  onPick: (text: string) => void;
+  onPick: ((text: string) => void) | undefined;
 }) => {
   const { t } = useLingui();
   return (
@@ -102,7 +103,7 @@ export const WorkflowIdeas = ({
   onPick,
 }: {
   examples: readonly MakeExample[];
-  onPick: (text: string) => void;
+  onPick: ((text: string) => void) | undefined;
 }) => {
   const { i18n } = useLingui();
   return (

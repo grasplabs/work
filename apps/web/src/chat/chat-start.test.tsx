@@ -412,6 +412,11 @@ const ideas = (): string[][] =>
       ?.textContent ?? "",
   ]);
 
+const starter = (name: string) =>
+  [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === name
+  );
+
 const pick = async (title: string): Promise<void> => {
   const tile = tiles().find((each) => each.textContent === title);
   await act(async () => {
@@ -511,6 +516,10 @@ describe("Chat's page from Make something", () => {
     );
     const offered = ideas();
 
+    await pick("Approve big invoices");
+    expect(box().textContent).toBe(
+      "Approve supplier invoices over €10,000 before they're paid."
+    );
     await pick("Track the month-end close");
 
     expect({ offered, box: box().textContent, asked }).toStrictEqual({
@@ -522,6 +531,24 @@ describe("Chat's page from Make something", () => {
       box: "Keep track of the month-end close: who does what, and remind people when they're late.",
       asked: [],
     });
+  });
+
+  it("keeps a saved Make draft, and an idea the person has edited", async () => {
+    localStorage.setItem(
+      "grasp.chat.draft.user-1.new.make.app",
+      JSON.stringify({ text: "My service request", mentions: [] })
+    );
+    await shown({ kind: "app" }, { kind: "app", blueprints: [blueprint] });
+    await pick("Service desk");
+    expect(box().textContent).toBe("My service request");
+    await write("   ");
+    await pick("Service desk");
+    expect(box().textContent).toContain(
+      "Make an App from the Service desk blueprint"
+    );
+    await write("Make an App for the office");
+    await pick("Service desk");
+    expect(box().textContent).toBe("Make an App for the office");
   });
 
   it("starts an opportunity's box with the draft the person left of its brief, and leaves Make something's own draft alone", async () => {
@@ -670,6 +697,18 @@ describe("Chat's page from Make something", () => {
         "send chat-1 What waits on me today?",
       ],
     });
+  });
+
+  it("switches between Home starters until the person edits the text", async () => {
+    await shown();
+    await write("   ");
+    await press(starter("Catch me up"));
+    expect(box().textContent).toBe("Catch me up on what happened this week.");
+    await press(starter("Draft an email"));
+    expect(box().textContent).toBe("Help me write an email about");
+    await write("Help me write an email about next week");
+    await press(starter("Catch me up"));
+    expect(box().textContent).toBe("Help me write an email about next week");
   });
 
   it("keeps what is typed for a new chat when the page is left or loaded again, and lets it go once sent", async () => {
