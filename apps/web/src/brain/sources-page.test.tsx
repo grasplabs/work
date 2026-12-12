@@ -1758,7 +1758,7 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("draws a picture core kept in the image viewer", async () => {
+  it("draws a picture core kept in the image viewer, offering no Open in Documents, as Grasp can't write one", async () => {
     servesFiles();
     await shown({
       alsoListed: [
@@ -1774,7 +1774,8 @@ describe(SourcesPage, () => {
       editable:
         document.querySelector(`${WORKSPACE} [contenteditable="true"]`) !==
         null,
-    }).toStrictEqual({ image: true, editable: false });
+      elsewhere: workspaceButton("Open in Documents") !== undefined,
+    }).toStrictEqual({ image: true, editable: false, elsewhere: false });
   });
 
   it("writes an upload its reader may add a version to in place in Documents, Save shown once it changed, saving its title and text as its next version in Markdown; another's reads the same, unwritten", async () => {

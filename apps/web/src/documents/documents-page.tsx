@@ -36,9 +36,12 @@ import {
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Text } from "@grasp-os/ui/components/text";
 import {
+  FileDocIcon,
   FileIcon,
+  FilePdfIcon,
   FilePenIcon,
   Icon,
+  ImageIcon,
   PlusIcon,
   SearchIcon,
   SheetIcon,
@@ -113,10 +116,24 @@ const documentsOnly = { producers: ["upload"] } as const;
 const nameOf = (firstLine: string): string =>
   firstLine.replace(/\.(?:md|markdown|txt|docx|xlsx|xls|csv|pptx|pdf)$/iu, "");
 
-/** The mark of a document's kind, by its file's name: an icon in the row's muted ink. */
+/**
+ * The icon of each kind of file a document may be, in the row's muted ink
+ * rather than its maker's coloured mark, so a list of them stays calm.
+ */
+const kindIcons: Readonly<Record<string, IconData>> = {
+  markdown: FileDocIcon,
+  text: FileDocIcon,
+  word: FileDocIcon,
+  document: FileDocIcon,
+  excel: SheetIcon,
+  pdf: FilePdfIcon,
+  image: ImageIcon,
+};
+
+/** The icon of a document's kind, by its file's name; any other kind a plain file. */
 const markOf = (firstLine: string): IconData => {
-  const { mark } = sourceFormat({ title: firstLine, origin: "document" });
-  return "icon" in mark ? mark.icon : FileIcon;
+  const { id } = sourceFormat({ title: firstLine, origin: "document" });
+  return kindIcons[id] ?? FileIcon;
 };
 
 /**

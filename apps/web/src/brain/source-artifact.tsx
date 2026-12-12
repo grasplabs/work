@@ -1427,7 +1427,9 @@ export const SourceArtifact = ({
   return (
     <ArtifactWorkspace
       actions={
-        elsewhere === undefined ? (
+        // Opened elsewhere only to be written there: a kind Grasp can't
+        // write keeps its own bar.
+        elsewhere === undefined || !view.editableKind ? (
           bar.actions
         ) : (
           <Button
