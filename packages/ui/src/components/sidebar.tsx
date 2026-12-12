@@ -118,10 +118,9 @@ import { Input } from "./input";
 import type { InputProps } from "./input";
 import { Sheet, SheetContent } from "./sheet";
 import {
-  sidebarLevelBackMarker,
-  sidebarLevelSegmentMarker,
   sidebarMarker,
   sidebarMenuItemMarker,
+  sidebarRowVars,
   sidebarWrapperMarker,
 } from "./sidebar.stylex";
 import { Skeleton } from "./skeleton";
@@ -159,19 +158,24 @@ const awayAtStart = () =>
   stylex.when.ancestor(`${AWAY}[data-side="start"]`, sidebarMarker);
 const awayAtEnd = () =>
   stylex.when.ancestor(`${AWAY}[data-side="end"]`, sidebarMarker);
-// A row with an action of its own (SidebarMenuAction): while the pointer is anywhere on it, and
-// while the action's menu is open, the row keeps its hover and the action takes the ink, as the
-// original's row and its dots. A row holding a nested list does not light up from a nested row.
-const rowWithAction = () =>
-  stylex.when.ancestor(
-    ':hover:has(> [data-slot="sidebar-menu-action"])',
-    sidebarMenuItemMarker
-  );
-const rowMenuOpen = () =>
-  stylex.when.ancestor(
-    ':has(> [data-slot="sidebar-menu-action"][aria-expanded="true"])',
-    sidebarMenuItemMarker
-  );
+// A row with an action of its own (SidebarMenuAction) beside it: while the pointer is anywhere on
+// its item, the ⋯ included, the row keeps its one hover fill, as the original's row and its dots;
+// and while the action's menu is open. The action may stand in a wrapper with the row (a context
+// menu's area), so it is found as the row's sibling, not as the item's child.
+const WITH_ACTION = ':has(~ [data-slot="sidebar-menu-action"])';
+const MENU_OPEN =
+  ':has(~ [data-slot="sidebar-menu-action"][aria-expanded="true"])';
+const itemHovered = () => stylex.when.ancestor(":hover", sidebarMenuItemMarker);
+// How long a row's colours take to change: its item's (sidebarRowVars), at once coming in.
+const FADE = sidebarRowVars.fade;
+// What an item (and a nested one) sets it to: at once while the pointer or focus comes onto it,
+// sidebar-row-leave as they go, at once with reduced motion.
+const ROW_FADE = {
+  default: duration.sidebarRowLeave,
+  [HOVER]: { default: duration.sidebarRowLeave, ":hover": "0s" },
+  ":focus-within": "0s",
+  [media.reducedMotion]: "0s",
+};
 // In the sheet on a narrow window.
 const inSheet = () => stylex.when.ancestor("[data-mobile]", sidebarMarker);
 const onRail = () =>
@@ -186,9 +190,9 @@ const asideWidth = (rail: string) => ({
   ':is([data-state="collapsed"][data-collapsible="icon"])': rail,
 });
 // A row's room at its end, for an action or a badge beside it while its words show; on the rail,
-// `railed`. A hover-only action (⋯) takes no room at rest — the title runs all the way to the end
-// and only makes room for ⋯ while the row is hovered, focused, has its menu open, or on touch. A
-// pinned row keeps its pin's room at rest, and room for the pin and ⋯ side by side while ⋯ shows.
+// `railed`. A hover-only action (⋯) keeps its room at rest too, so nothing moves as the pointer
+// comes: the title is cut where the ⋯ will stand. A pinned row keeps room for the pin and ⋯ side by
+// side.
 const ACTION_ROOM = `calc(${ACTION} + ${space["2"]})`;
 const PIN_AND_ACTION_ROOM = `calc(2 * ${ACTION} + ${space["2"]})`;
 const PINNED = "> [data-slot=sidebar-row-pinned]";
@@ -196,42 +200,13 @@ const HOVER_ACTION =
   "~ [data-slot=sidebar-menu-action][data-show-on-hover=true]";
 const endRoom = (railed: string | number) => ({
   default: size.sidebarRowInline,
-  [`:has(${HOVER_ACTION}):not(:has(${PINNED}))`]: {
-    default: size.sidebarRowInline,
-    [COARSE]: ACTION_ROOM,
-    [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
-      default: null,
-      [HOVER]: ACTION_ROOM,
-    },
-    [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: ACTION_ROOM,
-    [stylex.when.ancestor(
-      ":has([data-slot=sidebar-menu-action][aria-expanded=true])",
-      sidebarMenuItemMarker
-    )]: ACTION_ROOM,
-    [onRail()]: railed,
-  },
-  [`:has(${PINNED}):has(${HOVER_ACTION})`]: {
-    default: ACTION_ROOM,
-    [COARSE]: PIN_AND_ACTION_ROOM,
-    [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
-      default: null,
-      [HOVER]: PIN_AND_ACTION_ROOM,
-    },
-    [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]:
-      PIN_AND_ACTION_ROOM,
-    [stylex.when.ancestor(
-      ":has([data-slot=sidebar-menu-action][aria-expanded=true])",
-      sidebarMenuItemMarker
-    )]: PIN_AND_ACTION_ROOM,
-    [onRail()]: railed,
-  },
-  ":has(~ [data-slot=sidebar-menu-badge], ~ [data-slot=sidebar-menu-action]:not([data-show-on-hover=true]), > [data-slot=sidebar-row-working], > [data-slot=sidebar-row-unread])":
+  ":has(~ [data-slot=sidebar-menu-badge], ~ [data-slot=sidebar-menu-action], > [data-slot=sidebar-row-working], > [data-slot=sidebar-row-unread], > [data-slot=sidebar-row-pinned])":
     {
       default: ACTION_ROOM,
       [onRail()]: railed,
     },
-  [`:has(${PINNED}):not(:has(${HOVER_ACTION}))`]: {
-    default: ACTION_ROOM,
+  [`:has(${PINNED}):has(${HOVER_ACTION})`]: {
+    default: PIN_AND_ACTION_ROOM,
     [onRail()]: railed,
   },
   [onRail()]: railed,
@@ -573,7 +548,8 @@ const styles = stylex.create({
     },
     cursor: "pointer",
     transitionProperty: "color, background-color, opacity",
-    transitionDuration: duration.hover,
+    transitionDuration: FADE,
+    transitionTimingFunction: duration.ease,
   },
   groupAction: {
     insetBlockStart: `calc((${ROW} - ${ACTION}) / 2)`,
@@ -617,7 +593,12 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  menuItem: { position: "relative" },
+  // An item sets how long its row and its action take to change: at once while the pointer or
+  // focus comes onto it or its menu opens, sidebar-row-leave as they go.
+  menuItem: {
+    position: "relative",
+    [FADE]: ROW_FADE,
+  },
 
   // A row: its icon and its words, quiet until the pointer is on it or it is the page you are on.
   button: {
@@ -662,22 +643,21 @@ const styles = stylex.create({
     borderRadius: radius.sidebarRowRadius,
     cornerShape: radius.shape,
     overflow: "hidden",
-    color: {
-      default: colors.sidebarForeground,
-      [HOVER]: { default: null, ":hover": colors.sidebarForeground },
-      [rowWithAction()]: { default: null, [HOVER]: colors.sidebarForeground },
-      [rowMenuOpen()]: colors.sidebarForeground,
-    },
+    color: colors.sidebarForeground,
     backgroundColor: {
       default: "transparent",
       [HOVER]: { default: null, ":hover": colors.sidebarHover },
-      [rowWithAction()]: { default: null, [HOVER]: colors.sidebarHover },
-      [rowMenuOpen()]: colors.sidebarHover,
+      [WITH_ACTION]: {
+        default: null,
+        [itemHovered()]: { default: null, [HOVER]: colors.sidebarHover },
+      },
+      [MENU_OPEN]: colors.sidebarHover,
     },
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
+    // The regular weight: the page you are on (active) alone takes the medium.
+    fontWeight: font.weightNormal,
     letterSpacing: size.sidebarTracking,
     textAlign: "start",
     textDecoration: "none",
@@ -702,12 +682,13 @@ const styles = stylex.create({
         "color, background-color, width, height, padding, margin",
     },
     transitionDuration: {
-      default: duration.hover,
+      default: FADE,
       // One for each property above, in its order.
       [iconSidebar()]:
-        `${duration.hover}, ${duration.hover}, ` +
+        `${FADE}, ${FADE}, ` +
         `${motionVars.hover}, ${motionVars.hover}, ${motionVars.hover}, ${motionVars.hover}`,
     },
+    transitionTimingFunction: duration.ease,
   },
   // A row's own words: longer than the row, they end in an ellipsis before its end, its action or
   // its count.
@@ -738,6 +719,7 @@ const styles = stylex.create({
     borderRadius: radius.sidebarRowRadiusLg,
     cornerShape: radius.shape,
     color: colors.sidebarForeground,
+    fontWeight: font.weightMedium,
     minHeight: {
       default: size.sidebarMenuButtonHeightLg,
       [onRail()]: ROW,
@@ -794,11 +776,13 @@ const styles = stylex.create({
       [HOVER]: { default: null, ":hover": colors.sidebarForeground },
     },
   },
-  // The page you are on: a borderless white card with a soft lift (no border ring), the words in
-  // the sidebar's full ink. In forced colours a border marks it.
+  // The page you are on: a borderless raised card with a soft lift (no border ring), always above
+  // a row under the pointer, its words in the sidebar's full ink and the medium weight, one step
+  // above the rows round it. In forced colours a border marks it.
   active: {
     color: colors.sidebarForeground,
-    backgroundColor: colors.sidebarCard,
+    backgroundColor: colors.sidebarAccent,
+    fontWeight: font.weightMedium,
     boxShadow: {
       default: `0 1px 2px ${colors.shadowColorSoft}`,
       [FORCED]: "none",
@@ -868,7 +852,7 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  subItem: { position: "relative" },
+  subItem: { position: "relative", [FADE]: ROW_FADE },
   subButton: {
     paddingInlineStart: `calc(${size.sidebarRowInline} + ${ICON} + ${size.sidebarIconGap})`,
   },
@@ -971,29 +955,15 @@ const styles = stylex.create({
       [HOVER]: { default: "transparent", ":hover": colors.sidebarHover },
     },
   },
-  // The way back: compact chevron at rest, smoothly expanding to show its label on hover or focus.
+  // The way back: its chevron alone, a square that never changes size, so nothing beside it moves
+  // under the pointer; its name ("Back") is its label and its tooltip.
   levelBack: {
     justifyContent: "center",
     flexShrink: 0,
+    width: { default: ACTION, [COARSE]: size.tapTarget, [onRail()]: ROW },
     minWidth: { default: ACTION, [COARSE]: size.tapTarget, [onRail()]: ROW },
-    width: { default: "auto", [onRail()]: ROW },
     marginInline: { default: 0, [onRail()]: SQUARE_MARGIN },
-    paddingInlineStart: {
-      default: space["1"],
-      [onRail()]: 0,
-    },
-    paddingInlineEnd: {
-      default: space["1"],
-      [HOVER]: { default: space["1"], ":hover": space["2"] },
-      ":focus-visible": space["2"],
-      [onRail()]: 0,
-    },
-    gap: {
-      default: 0,
-      [HOVER]: { default: 0, ":hover": space["1"] },
-      ":focus-visible": space["1"],
-      [onRail()]: 0,
-    },
+    paddingInline: 0,
     borderRadius: radius.sidebarRowRadius,
     cornerShape: radius.shape,
     overflow: "hidden",
@@ -1006,46 +976,9 @@ const styles = stylex.create({
       ":focus-visible": colors.sidebarForeground,
       [FORCED]: "LinkText",
     },
-    transitionProperty: "color, background-color, padding, gap",
-    transitionDuration: {
-      default: duration.mark,
-      [media.reducedMotion]: "0s",
-    },
-    transitionTimingFunction: duration.ease,
-  },
-  // Back's word: hidden at rest, revealed cleanly when Back is hovered or focused.
-  levelBackWord: {
-    display: { default: "inline-block", [onRail()]: "none" },
-    maxWidth: {
-      default: 0,
-      [stylex.when.ancestor(":hover", sidebarLevelBackMarker)]: {
-        default: 0,
-        [HOVER]: "4.5rem",
-      },
-      [stylex.when.ancestor(":focus-visible", sidebarLevelBackMarker)]:
-        "4.5rem",
-    },
-    opacity: {
-      default: 0,
-      [stylex.when.ancestor(":hover", sidebarLevelBackMarker)]: {
-        default: 0,
-        [HOVER]: 1,
-      },
-      [stylex.when.ancestor(":focus-visible", sidebarLevelBackMarker)]: 1,
-    },
-    overflow: "hidden",
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
-    transitionProperty: "max-width, opacity",
-    transitionDuration: {
-      default: `${duration.mark}, ${duration.hover}`,
-      [media.reducedMotion]: "0s",
-    },
-    transitionTimingFunction: duration.ease,
   },
   // A level's name: a heading, holding its icon and words, and with `asChild` the link to the
-  // level's own first page. Dims quietly while Back expands.
+  // level's own first page.
   levelTitle: {
     display: "flex",
     flexGrow: { default: 1, [onRail()]: 0 },
@@ -1055,23 +988,6 @@ const styles = stylex.create({
     marginInline: { default: 0, [onRail()]: SQUARE_MARGIN },
     fontSize: "inherit",
     fontWeight: "inherit",
-    opacity: {
-      default: 1,
-      [stylex.when.ancestor(
-        ':has([data-slot="sidebar-level-back"]:hover)',
-        sidebarLevelSegmentMarker
-      )]: {
-        default: 1,
-        [HOVER]: 0.45,
-      },
-      [stylex.when.ancestor(
-        ':has([data-slot="sidebar-level-back"]:focus-visible)',
-        sidebarLevelSegmentMarker
-      )]: 0.45,
-    },
-    transitionProperty: "opacity",
-    transitionDuration: duration.hover,
-    transitionTimingFunction: duration.ease,
   },
   levelHome: {
     flexGrow: 1,
@@ -2238,8 +2154,8 @@ export const SidebarMenuButton = ({
       sized === "icon" && styles.icon,
       variant === "outline" && styles.outline,
       variant === "quiet" && styles.quiet,
-      unread && styles.unread,
       isActive && styles.active,
+      unread && styles.unread,
       focusRingInset,
       style
     ),
@@ -2624,7 +2540,7 @@ export const SidebarLevelHeader = ({
     <div {...stylex.props(styles.levelTrack)}>
       <div
         data-slot="sidebar-level-segment"
-        {...stylex.props(styles.levelSegment, sidebarLevelSegmentMarker)}
+        {...stylex.props(styles.levelSegment)}
       >
         <LevelHeaderContext value>{children}</LevelHeaderContext>
       </div>
@@ -2763,7 +2679,6 @@ export const SidebarLevelTrigger = ({
         styles.levelPart,
         styles.levelPress,
         styles.levelBack,
-        sidebarLevelBackMarker,
         focusRingInset,
         style
       ),
@@ -2772,12 +2687,7 @@ export const SidebarLevelTrigger = ({
         listOf(slot.children).length > 0 ? (
           slot.children
         ) : (
-          <>
-            <Icon icon={ChevronLeftIcon} />
-            <span aria-hidden="true" {...stylex.props(styles.levelBackWord)}>
-              {label}
-            </span>
-          </>
+          <Icon icon={ChevronLeftIcon} />
         ),
     }),
     slot.render

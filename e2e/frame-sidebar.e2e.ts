@@ -200,3 +200,40 @@ test("with reduced motion the sidebar folds and opens at once", async ({
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
   expect(await fold()).toStrictEqual({ duration: "0s", moving: [] });
 });
+
+/** How a row stands: its weight, how long its colours take to change now, and its end room. */
+const rowLook = async (row: Locator) =>
+  await row.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      weight: style.fontWeight,
+      fade: style.transitionDuration.split(",")[0]?.trim(),
+      end: style.paddingInlineEnd,
+    };
+  });
+
+test("the page you are on stands out by its weight, and a row lights the moment the pointer is on it and lets go quickly as it leaves, nothing moving", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member);
+  await page.goto("/brain");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const brain = nav.getByRole("link", { name: "Brain", exact: true });
+  const apps = nav.getByRole("link", { name: "Apps", exact: true });
+  const home = nav.getByRole("link", { name: "Home", exact: true });
+  await expect(brain).toHaveAttribute("aria-current", "page");
+  const atRest = await rowLook(apps);
+  expect(atRest).toMatchObject({ weight: "400", fade: "0.07s" });
+  expect(await rowLook(brain)).toMatchObject({ weight: "500" });
+
+  await home.hover();
+  await apps.hover();
+  // The row under the pointer lights in the same frame; the one it left fades.
+  expect(await rowLook(apps)).toStrictEqual({ ...atRest, fade: "0s" });
+  expect(await rowLook(home)).toMatchObject({ fade: "0.07s" });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await home.hover();
+  expect(await rowLook(apps)).toMatchObject({ fade: "0s" });
+});

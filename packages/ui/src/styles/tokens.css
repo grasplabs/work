@@ -950,21 +950,23 @@
   --damsko-sidebar-rail-width: 56px;
   /* How long the sidebar takes to fold away or to its icons, and to open, on ease-drawer: the page's edge, the rail and the sidebar's fade together. */
   --damsko-sidebar-fold: var(--damsko-duration-mark);
+  /* How long a row's hover fill and its action take to go as the pointer leaves; they come at once, in the frame the pointer arrives, so the fill never trails the pointer. 0s with reduced motion. */
+  --damsko-sidebar-row-leave: 70ms;
   /* The sidebar's ground, which the page's card stands on. */
   --damsko-sidebar: light-dark(oklch(0.957 0 0), oklch(0.18 0 0));
   /* The height of a row, as Button's small one. */
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
   /* The height of a large row: a picture and two lines (a person, a workspace). */
   --damsko-sidebar-menu-button-height-lg: 46px;
-  /* The row of the page you are on: ink laid flat over the ground. */
-  --damsko-sidebar-accent: light-dark(oklch(0 0 0 / 0.05), oklch(1 0 0 / 0.07));
+  /* The row of the page you are on: a raised card on the ground, the page's card in the light and a step above it in the dark, so it always stands above a row under the pointer (sidebar-hover). */
+  --damsko-sidebar-accent: light-dark(oklch(1 0 0), oklch(0.257 0 0));
   /* Sidebar: sidebar colours. */
   /* The page's card on the ground. */
   --damsko-sidebar-card: light-dark(oklch(1 0 0), oklch(0.215 0 0));
   /* The menu that opens from the sidebar's foot. */
   --damsko-sidebar-menu: light-dark(var(--damsko-sidebar-card), oklch(0.26 0 0));
   /* A row or button under the pointer. */
-  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.035), oklch(1 0 0 / 0.05));
+  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.06), oklch(1 0 0 / 0.035));
   /* A rule that parts the sidebar, and a badge's edge. */
   --damsko-sidebar-border: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1));
   /* Words read first: the current row, the page bar's last crumb. */
