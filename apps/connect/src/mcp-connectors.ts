@@ -1135,6 +1135,8 @@ export const connectorAction = async <Choice>(
   chosen: () => Promise<Choice>
 ): Promise<{
   tool: McpTool;
+  /** What its server lists it to take now: what a call is read against. */
+  inputSchema: Json;
   choice: Choice;
   open: () => Promise<Pick<McpServer, "call">>;
 }> => {
@@ -1173,6 +1175,7 @@ export const connectorAction = async <Choice>(
       resourceField: undefined,
       inputProperties: topProperties(listed.inputSchema),
     },
+    inputSchema: listed.inputSchema,
     choice,
     open: async () => {
       const server = await serverFor(

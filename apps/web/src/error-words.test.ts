@@ -176,6 +176,7 @@ const areaCodes: [string, string][] = [
     "connect.tool_off": true,
     "connect.tool_not_read_only": true,
     "connect.never": true,
+    "connect.confirmation_required": true,
     "connect.app_reads_limited": true,
     "connect.resource_not_pointed": true,
     "connect.mailbox_not_pointed": true,

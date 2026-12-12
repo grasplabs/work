@@ -189,6 +189,10 @@ const categories: Readonly<Record<string, ErrorCategory>> = {
   "contract.invalid_query": "source",
   "mutation.too_large": "contract",
   "effect.outcome_unknown": "uncertain",
+  // What Grasp never does, and a change of who can reach something nobody
+  // attends: the same refusal however often it is tried.
+  "connect.never": "authorization",
+  "connect.confirmation_required": "authorization",
   "function.deadline_exceeded": "operational",
   "function.sandbox_busy": "operational",
   "function.sandbox_unavailable": "operational",
