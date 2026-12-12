@@ -1542,37 +1542,32 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("lays a spreadsheet core kept as text out in the workbook's grid, read only, with its rows and columns counted, or shows it raw", async () => {
+  it("lays a spreadsheet core kept as text out in the workbook's grid, read only, without the sheet's ribbon, or shows it raw", async () => {
     await shown({
       alsoListed: [
         listed({ producer: "upload", id: "u-sheet" }, "Budget.xlsx"),
       ],
     });
     await press("Budget.xlsx");
-    await drawn('[data-viewer="sheet"] [role="grid"] tbody td');
-    const cells = [
-      ...document.querySelectorAll(`${WORKSPACE} [role="grid"] tbody td`),
-    ].map((each) => each.textContent.trim());
-    const counted = panel().includes("2 rows · 2 columns");
+    await drawn('[data-viewer="sheet"] [data-slot="sheet-grid"]');
     const views = [...(labelled("View")?.querySelectorAll("button") ?? [])].map(
       (each) => each.textContent.trim()
     );
-    const editable =
-      document.querySelector(`${WORKSPACE} [aria-label^="Edit "]`) !== null;
+    const ribbon =
+      document.querySelector(`${WORKSPACE} [data-slot="sheet-ribbon"]`) !==
+      null;
     await press("Raw");
 
     expect({
-      cells,
-      counted,
       views,
-      editable,
+      ribbon,
       raw: labelled("Code of Budget.xlsx")?.textContent.includes("Desk,120"),
-      gridGone: document.querySelector(`${WORKSPACE} [role="grid"]`) === null,
+      gridGone:
+        document.querySelector(`${WORKSPACE} [data-slot="sheet-grid"]`) ===
+        null,
     }).toStrictEqual({
-      cells: ["Item", "Cost", "Desk", "120", "Chair", "80"],
-      counted: true,
       views: ["Table", "Raw"],
-      editable: false,
+      ribbon: false,
       raw: true,
       gridGone: true,
     });

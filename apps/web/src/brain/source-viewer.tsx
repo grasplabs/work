@@ -1,10 +1,23 @@
 import type { BrainOriginalFile } from "@grasp-os/shared/brain-sources";
 import { uploadTypes } from "@grasp-os/shared/uploads";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@grasp-os/ui/components/alert-dialog";
 import { FileCodeIcon, ImageIcon, TableIcon } from "@grasp-os/ui/lib/icons";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Suspense } from "react";
 import type { ReactElement } from "react";
 
+import { formatList } from "../format.ts";
 import { fetchBinaryCached } from "../frame/artifact-viewer/binary-cache.ts";
 import type { ExportAction } from "../frame/artifact-viewer/export-menu.tsx";
 import { ArtifactLoading } from "../frame/artifact-viewer/renderers.tsx";
@@ -22,12 +35,15 @@ import type {
   ViewerFile,
   ViewerHandle,
 } from "../frame/artifact-viewer/viewers/viewer-handle.ts";
+import type { DroppedPart } from "../frame/artifact-viewer/viewers/workbook-bridge.ts";
 import { documentMarkdownOfHtml } from "../frame/document-editor/document-json.ts";
 import { stemOf } from "./source-document.ts";
 
 // An upload drawn as it came, on Brain › Sources (source-artifact.tsx):
 // its viewer (frame/artifact-viewer/viewers/), loaded the first time a
-// file of its kind opens, and what that viewer adds to Export. A Word
+// file of its kind opens, and what that viewer adds to Export; before a
+// workbook's first save, what of it a version Grasp writes leaves out
+// (`DroppedPartsWarning`). A Word
 // file is written in place as a Grasp document read from the file itself
 // (`wordMarkdownOf`), through mammoth, as the editor's Import reads one,
 // and saved as a Word file again (`wordFileOf`).
@@ -146,6 +162,65 @@ export const SourceTextSheet = ({
         title={title}
       />
     </Suspense>
+  );
+};
+
+/** Each part of a workbook a version Grasp writes leaves out, as the warning names it. */
+const droppedWords: Record<DroppedPart, MessageDescriptor> = {
+  charts: msg({ message: "charts", context: "a part of a workbook" }),
+  pivotTables: msg({
+    message: "pivot tables",
+    context: "a part of a workbook",
+  }),
+  macros: msg({ message: "macros", context: "a part of a workbook" }),
+  conditionalFormatting: msg({
+    message: "conditional formatting",
+    context: "a part of a workbook",
+  }),
+  pictures: msg({ message: "pictures", context: "a part of a workbook" }),
+  dataValidation: msg({
+    message: "data validation",
+    context: "a part of a workbook",
+  }),
+  comments: msg({ message: "comments", context: "a part of a workbook" }),
+};
+
+/**
+ * Before a workbook's first save: what it has that the version Grasp
+ * writes leaves out (workbook-bridge.ts), and that the file as it came
+ * stays the version before. Save new version writes it all the same.
+ */
+export const DroppedPartsWarning = ({
+  dropped,
+  open,
+  onOpenChange,
+  onSave,
+}: {
+  /** The parts the new version would leave out. */
+  dropped: readonly DroppedPart[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSave: () => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const parts = formatList(dropped.map((part) => i18n._(droppedWords[part])));
+  return (
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t`Save a new version without some of this workbook?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t`Grasp keeps its values, formulas, formats and layout, but the new version won't have its ${parts}. The file as it came stays as the version before.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <AlertDialogAction onClick={onSave}>
+            {t`Save new version`}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 };
 

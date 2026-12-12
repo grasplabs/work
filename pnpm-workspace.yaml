@@ -360,6 +360,12 @@ catalog:
   exceljs: 4.4.0
   docx-preview: 0.4.1
   pptx-preview: 1.0.7
+  # A spreadsheet written in place (frame/artifact-viewer/viewers): Univer's
+  # sheets, its open-source preset only (Apache-2.0), loaded only when a
+  # workbook opens, and RxJS, the peer its packages share.
+  "@univerjs/presets": 1.6.3
+  "@univerjs/preset-sheets-core": 1.6.3
+  rxjs: 7.8.2
   # The kit's message scroller and questionnaire, upstream's unstyled parts.
   "@shadcn/react": 0.3.1
   # The kit's code block: its highlighter, on the JavaScript regex engine.

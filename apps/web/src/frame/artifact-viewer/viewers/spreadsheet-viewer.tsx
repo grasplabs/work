@@ -1,304 +1,161 @@
-import { Badge } from "@grasp-os/ui/components/badge";
-import { Input } from "@grasp-os/ui/components/input";
-import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
-import { ArrowDownIcon, ArrowUpIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
+import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, RefObject } from "react";
-
 import {
-  cellText,
-  columnName,
-  columnStarts,
-  delimitedOf,
-  editedWorkbook,
-  gridWindow,
-  jsonOf,
-  loadExcelJs,
-  maxColumnWidth,
-  minColumnWidth,
-  readXlsx,
-  rowOrder,
-  sheetFromText,
-  valueOfInput,
-  withEdits,
-  xlsxOf,
-  xlsxWithEdits,
-} from "./spreadsheet-model.ts";
+  AddWorksheetMergeAllCommand,
+  RemoveWorksheetMergeCommand,
+  ResetBackgroundColorCommand,
+  SetBoldCommand,
+  SetItalicCommand,
+  SetStrikeThroughCommand,
+  SetUnderlineCommand,
+  UniverSheetsCorePreset,
+} from "@univerjs/preset-sheets-core";
+import {
+  BooleanNumber,
+  BorderStyleTypes,
+  BorderType,
+  CommandType,
+  createUniver,
+  defaultTheme,
+  HorizontalAlign,
+  LocaleType,
+  mergeLocales,
+  WrapStrategy,
+} from "@univerjs/presets";
 import type {
-  CellEdit,
-  CellValue,
-  SortDirection,
-  Workbook,
-} from "./spreadsheet-model.ts";
-import type { ViewerFile, ViewerHandle } from "./viewer-handle.ts";
+  FUniver,
+  ILanguagePack,
+  IWorkbookData,
+  Theme,
+} from "@univerjs/presets";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { lightness, rgb, token } from "../../../brain/dot-ink.ts";
+import { onResolvedThemeChange } from "../../theme.ts";
+import { delimitedOf, jsonOf, loadExcelJs } from "./spreadsheet-model.ts";
+import type {
+  SheetAlign,
+  SheetControls,
+  SheetFormat,
+  ViewerFile,
+  ViewerHandle,
+} from "./viewer-handle.ts";
 import {
   holdNothing,
-  typing,
-  useDocumentKeys,
   useFileBytes,
   ViewerFailed,
   ViewerLoading,
   ViewerRoot,
 } from "./viewer-parts.tsx";
+import {
+  delimitedOfSnapshot,
+  entriesOf,
+  rowsOfSheet,
+  snapshotOfText,
+  snapshotOfXlsx,
+  xlsxOfSnapshot,
+} from "./workbook-bridge.ts";
+import type { ReadWorkbook } from "./workbook-bridge.ts";
 
-// A spreadsheet in the Artifact workspace: an Excel workbook as it came
-// (ExcelJS, loaded only with one), a CSV or TSV file, or the text the Brain
-// kept of a table. A grid drawn only where it is in view, so a sheet of
-// many thousand rows scrolls as smoothly as one of ten: the columns'
-// letters kept at its top and the rows' numbers at its start, each
-// column as wide as the file says, dragged wider at its header's edge, a
-// press on the header sorting by it (up, down, as it came), and a filter
-// keeping the rows that hold its words. Above it, the cell chosen and its
-// value; below it, the workbook's sheets, where it has more than one.
-// Where the person may write the file, a cell is edited in place
-// (double-click, Enter, F2 or typing; Enter, Tab and the arrows move on,
-// Escape lets it be), and the page's Save writes the next version: an
-// Excel file with every other cell, style and formula kept, or the CSV.
+/** A workbook as Univer's facade gives it. */
+type FWorkbook = ReturnType<FUniver["createWorkbook"]>;
 
-/** The grid's measures, in pixels. */
-const rowHeight = 28;
-const headHeight = 28;
-const rowHeadWidth = 56;
+// A spreadsheet in the Artifact workspace, drawn by Univer's sheets (its
+// open-source preset, Apache-2.0): an Excel workbook as it came (read and
+// written through ExcelJS, workbook-bridge.ts), a CSV or TSV file, or
+// the text the Brain kept of a table. Full-bleed under the workspace's
+// bar: Univer's formula bar over the grid, its sheets' tabs and the sum
+// of the cells chosen under it; formulas, number formats, styles,
+// resizing, frozen panes, drag-fill and undo are Univer's own. Its own
+// header and toolbar are turned off through its options: the ribbon
+// docked under the bar is Grasp's (sheet-ribbon.tsx), acting through the
+// page's handle (`SheetControls`). Where the person may write the file
+// the grid is editable and Save writes the next version (an Excel file
+// as the bridge writes one, or the CSV or TSV again); else it is read
+// only. Univer is mounted in an effect, outside React's own tree:
+// `mountSheet` makes it and gives back how to take it down. Univer draws
+// in the page's language where it has one (German, Spanish, French;
+// English for Dutch, which it lacks), and in Damsko's colours, light or
+// dark (`themeOf`).
 
 const styles = stylex.create({
-  // Above the grid: the cell chosen and its value, then the filter.
-  bar: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    flexShrink: 0,
-    boxSizing: "border-box",
-    minHeight: "2.75rem",
-    paddingInline: space["3"],
-    paddingBlock: space["1"],
-    backgroundColor: colors.card,
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  address: {
-    flexShrink: 0,
-    minWidth: "3.5rem",
-    fontFamily: font.mono,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
-  },
-  formula: { flexGrow: 1, minWidth: "6rem" },
-  filter: { width: "14rem", flexShrink: 1, minWidth: "8rem" },
-  // The grid's view, scrolling both ways.
-  view: {
+  // Where Univer is mounted: the viewer's whole ground.
+  grid: {
     position: "relative",
     flexGrow: 1,
     minWidth: 0,
     minHeight: 0,
-    overflow: "auto",
-    overscrollBehavior: "contain",
-    backgroundColor: colors.card,
-    outline: "none",
   },
-  // The grid: a table whose rows and cells are placed where they fall,
-  // only those in view drawn.
-  sheet: {
-    display: "block",
-    position: "relative",
-    borderCollapse: "separate",
-    borderSpacing: 0,
-    outline: "none",
-  },
-  group: { display: "contents" },
-  sheetSize: (width: number, height: number) => ({
-    width: `${width}px`,
-    height: `${height}px`,
-  }),
-  // The columns' letters, kept at the top as the rows scroll.
-  head: {
-    position: "sticky",
-    insetBlockStart: 0,
-    zIndex: 2,
-    height: `${headHeight}px`,
-    backgroundColor: colors.muted,
-  },
-  row: { position: "absolute", insetInlineStart: 0, height: `${rowHeight}px` },
-  rowAt: (top: number, width: number) => ({
-    top: `${top}px`,
-    width: `${width}px`,
-  }),
-  cell: {
-    position: "absolute",
-    insetBlockStart: 0,
-    textAlign: "start",
-    fontWeight: "inherit",
-    boxSizing: "border-box",
-    height: "100%",
-    overflow: "hidden",
-    paddingInline: space["2"],
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: `${rowHeight - 1}px`,
-    color: colors.foreground,
-    whiteSpace: "nowrap",
-    textOverflow: "ellipsis",
-    fontVariantNumeric: "tabular-nums",
-    borderInlineEndWidth: size.hairline,
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colors.border,
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-    cursor: "cell",
-    userSelect: "none",
-  },
-  cellAt: (left: number, width: number) => ({
-    left: `${left}px`,
-    width: `${width}px`,
-  }),
-  number: { textAlign: "end" },
-  headRow: { fontWeight: font.weightMedium },
-  // The cell written in place: its field may run wider than it.
-  editing: { overflow: "visible", zIndex: 2 },
-  chosen: {
-    outlineWidth: "2px",
-    outlineStyle: "solid",
-    outlineColor: colors.ring,
-    outlineOffset: "-2px",
-    zIndex: 1,
-  },
-  // The columns' and rows' own heads: quiet, kept in view.
-  colHead: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space["1"],
-    paddingInline: space["2"],
-    borderWidth: 0,
-    borderInlineEndWidth: size.hairline,
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: colors.border,
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-    backgroundColor: colors.muted,
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    cursor: "pointer",
-  },
-  colHeadSorted: { color: colors.foreground },
-  rowHead: {
-    position: "sticky",
-    insetInlineStart: 0,
-    zIndex: 1,
-    width: `${rowHeadWidth}px`,
-    textAlign: "end",
-    backgroundColor: colors.muted,
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    cursor: "default",
-  },
-  corner: {
-    position: "sticky",
-    insetInlineStart: 0,
-    zIndex: 3,
-    width: `${rowHeadWidth}px`,
-    backgroundColor: colors.muted,
-    cursor: "default",
-  },
-  // A column header's edge, dragged to widen or narrow its column.
-  resize: {
-    position: "absolute",
-    insetBlock: 0,
-    insetInlineEnd: "-4px",
-    zIndex: 1,
-    width: "8px",
-    cursor: "col-resize",
-    backgroundColor: {
-      default: "transparent",
-      ":hover": `color-mix(in oklch, ${colors.ring} 40%, transparent)`,
-    },
-  },
-  // The header's letters, a press sorting by the column.
-  sortButton: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space["1"],
-    width: "100%",
-    height: "100%",
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: "inherit",
-    font: "inherit",
-    cursor: "pointer",
-    outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
-  },
-  sortMark: { display: "flex", flexShrink: 0 },
-  // The cell edited in place.
-  editor: {
-    position: "absolute",
-    insetBlockStart: 0,
-    zIndex: 2,
-    boxSizing: "border-box",
-    height: "100%",
-    margin: 0,
-    paddingInline: space["2"],
-    borderWidth: "2px",
-    borderStyle: "solid",
-    borderColor: colors.ring,
-    backgroundColor: colors.card,
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    color: colors.foreground,
-    outline: "none",
-  },
-  // Below the grid: the workbook's sheets.
-  tabs: {
-    flexShrink: 0,
-    overflowX: "auto",
-    paddingInline: space["3"],
-    backgroundColor: colors.card,
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-  },
+  // Univer's own mount in it, made fresh each time.
+  mount: { position: "absolute", inset: 0 },
 });
 
 /** Where a spreadsheet's file came from, as the viewer reads it. */
 export type SheetFileKind = "xlsx" | "csv" | "tsv";
 
-/** The workbook read: its kind, and for an Excel file its bytes, which Save writes into. */
-interface Loaded {
-  key: string;
-  book: Workbook | undefined;
-  original: ArrayBuffer | undefined;
+/** The file as the viewer takes it. */
+interface SheetFile {
+  url: string;
+  kind: SheetFileKind;
+  fileName: string;
 }
 
-/** Reads the workbook of `kind` in `bytes`. Outside the component: the React Compiler doesn't compile `try`. */
-const readBook = async (
-  bytes: ArrayBuffer,
-  kind: SheetFileKind,
-  name: string
-): Promise<Workbook | undefined> => {
-  try {
-    if (kind === "xlsx") {
-      return await readXlsx(bytes, await loadExcelJs());
-    }
-    const text = new TextDecoder().decode(bytes);
-    return {
-      sheets: [sheetFromText(text, name, kind === "tsv" ? "\t" : undefined)],
-    };
-  } catch {
-    return undefined;
-  }
+/** Univer's workbook id: one workbook to each Univer the viewer makes. */
+const workbookId = "grasp-sheet";
+
+/** The currency the ribbon's Currency writes. */
+const currencyPattern = '"€"#,##0.00';
+
+/** Each number format the ribbon offers, as Excel's pattern. */
+const numberPatterns = {
+  general: "General",
+  number: "#,##0.00",
+  currency: currencyPattern,
+  percent: "0.00%",
+  date: "yyyy-mm-dd",
+} as const;
+
+/** A language pack's module as its pack: Univer types each module's default as `any`. */
+const packOf = async (
+  loading: Promise<{ default: ILanguagePack }>
+): Promise<ILanguagePack> => {
+  const { default: pack } = await loading;
+  return pack;
 };
 
-/** Loads ExcelJS, for a card's hover: nothing is read. */
+/** Univer's language for the page's, and its pack, loaded as it is needed (Univer has no Dutch). */
+const languages: Readonly<
+  Record<string, readonly [LocaleType, () => Promise<ILanguagePack>]>
+> = {
+  de: [
+    LocaleType.DE_DE,
+    async () =>
+      await packOf(import("@univerjs/preset-sheets-core/locales/de-DE")),
+  ],
+  es: [
+    LocaleType.ES_ES,
+    async () =>
+      await packOf(import("@univerjs/preset-sheets-core/locales/es-ES")),
+  ],
+  fr: [
+    LocaleType.FR_FR,
+    async () =>
+      await packOf(import("@univerjs/preset-sheets-core/locales/fr-FR")),
+  ],
+};
+
+const english = [
+  LocaleType.EN_US,
+  async () =>
+    await packOf(import("@univerjs/preset-sheets-core/locales/en-US")),
+] as const;
+
+/** Univer's language for the page's `locale`, English where it has none. */
+const languageOf = (locale: string) =>
+  languages[locale.split("-")[0] ?? ""] ?? english;
+
+/** Loads Univer's engine and ExcelJS, for a card's hover: nothing is read. */
 export const warmSheetEngine = async (): Promise<void> => {
   await loadExcelJs();
 };
@@ -312,224 +169,356 @@ const fileNameOf = (title: string, extension: string): string =>
       .trim() || "Spreadsheet"
   }.${extension}`;
 
-/** The grid's scroll and view, followed as they change. */
-const useScrollView = (view: RefObject<HTMLElement | null>, ready: boolean) => {
-  const [at, setAt] = useState({ top: 0, left: 0, width: 0, height: 0 });
-  useEffect(() => {
-    const element = view.current;
-    if (element === null || !ready) {
-      return holdNothing;
-    }
-    let frame = 0;
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        setAt({
-          top: element.scrollTop,
-          left: element.scrollLeft,
-          width: element.clientWidth,
-          height: element.clientHeight,
-        });
-      });
-    };
-    measure();
-    element.addEventListener("scroll", measure, { passive: true });
-    const watcher =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(measure);
-    watcher?.observe(element);
-    return () => {
-      cancelAnimationFrame(frame);
-      element.removeEventListener("scroll", measure);
-      watcher?.disconnect();
-    };
-  }, [view, ready]);
-  return at;
-};
+/** `[r, g, b]` as `#rrggbb`. */
+const hexOf = (color: readonly number[]): string =>
+  `#${color.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 
-/** A cell chosen: its row in the sheet (not as sorted) and its column. */
-interface Spot {
-  row: number;
-  column: number;
-}
-
-/** A cell being written: where, what is typed so far, and whether in the cell or above the grid. */
-interface Draft extends Spot {
-  text: string;
-  inCell: boolean;
-}
-
-/** How a column is sorted, as `aria-sort` says it. */
-const ariaSortOf = (
-  sorted: SortDirection | undefined
-): "none" | "ascending" | "descending" => {
-  if (sorted === undefined) {
-    return "none";
-  }
-  return sorted === "asc" ? "ascending" : "descending";
-};
-
-/** A column's edge being dragged: which, from where, and how wide it was. */
-interface Resizing {
-  column: number;
-  x: number;
-  width: number;
-}
-
-/** Where the file came from, as the viewer takes it. */
-interface SheetFile {
-  url: string;
-  kind: SheetFileKind;
-  fileName: string;
-}
+/** The colour `t` of the way from `from` to `to`. */
+const mixOf = (
+  from: readonly number[],
+  to: readonly number[],
+  t: number
+): string =>
+  hexOf(
+    from.map((channel, at) =>
+      Math.round(channel + ((to[at] ?? channel) - channel) * t)
+    )
+  );
 
 /**
- * The workbook shown: the text kept, read at once, or the file once its
- * bytes are fetched and read; `failed` where the file couldn't be.
+ * Univer's theme in Damsko's colours where `host` stands: its primary
+ * ramp round the page's primary green (the brand's pine in dark, where
+ * Damsko's primary is the light ink), its grays from the page's card to
+ * its ink. Univer's ramps run light to dark whatever the mode: its own
+ * dark mode picks the dark end.
  */
-const useWorkbook = (
+const themeOf = (host: Element, dark: boolean): Theme => {
+  const card = rgb(token(host, "--damsko-card"));
+  const ink = rgb(token(host, "--damsko-foreground"));
+  const primary = rgb(
+    token(host, dark ? "--damsko-brand-pine" : "--damsko-primary")
+  );
+  const [light, deep] =
+    lightness(card) >= lightness(ink) ? [card, ink] : [ink, card];
+  const white = [255, 255, 255];
+  const black = [0, 0, 0];
+  return {
+    ...defaultTheme,
+    primary: {
+      50: mixOf(white, primary, 0.06),
+      100: mixOf(white, primary, 0.12),
+      200: mixOf(white, primary, 0.24),
+      300: mixOf(white, primary, 0.4),
+      400: mixOf(white, primary, 0.6),
+      500: mixOf(white, primary, 0.8),
+      600: hexOf(primary),
+      700: mixOf(primary, black, 0.2),
+      800: mixOf(primary, black, 0.4),
+      900: mixOf(primary, black, 0.6),
+    },
+    gray: {
+      0: hexOf(light),
+      50: mixOf(light, deep, 0.03),
+      100: mixOf(light, deep, 0.06),
+      200: mixOf(light, deep, 0.12),
+      300: mixOf(light, deep, 0.2),
+      400: mixOf(light, deep, 0.38),
+      500: mixOf(light, deep, 0.5),
+      600: mixOf(light, deep, 0.6),
+      700: mixOf(light, deep, 0.75),
+      800: mixOf(light, deep, 0.85),
+      900: mixOf(light, deep, 0.92),
+      1000: hexOf(deep),
+    },
+  };
+};
+
+/** Whether the page is dark now: the root's `dark` class, as theme.js sets it. */
+const isDark = (): boolean =>
+  document.documentElement.classList.contains("dark");
+
+/** The workbook read, with Univer's pack of the page's language. */
+interface ReadSheet extends ReadWorkbook {
+  language: LocaleType;
+  pack: ILanguagePack;
+}
+
+/** Reads the workbook in `bytes` of `kind`, or text kept. Outside the component: the React Compiler doesn't compile `try`. */
+const readSheet = async (
+  source: { bytes: ArrayBuffer; kind: SheetFileKind } | { text: string },
+  name: string,
+  locale: string
+): Promise<ReadSheet | undefined> => {
+  try {
+    const [language, loadPack] = languageOf(locale);
+    const pack = await loadPack();
+    if ("text" in source) {
+      return {
+        snapshot: snapshotOfText(source.text, name, workbookId),
+        dropped: [],
+        language,
+        pack,
+      };
+    }
+    if (source.kind === "xlsx") {
+      const read = await snapshotOfXlsx(
+        source.bytes,
+        await loadExcelJs(),
+        workbookId
+      );
+      return { ...read, language, pack };
+    }
+    const text = new TextDecoder().decode(source.bytes);
+    return {
+      snapshot: snapshotOfText(
+        text,
+        name,
+        workbookId,
+        source.kind === "tsv" ? "\t" : undefined
+      ),
+      dropped: [],
+      language,
+      pack,
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+/** The workbook to draw: loading, read, or that it couldn't be. */
+type SheetRead =
+  | { state: "loading" }
+  | { state: "ready"; read: ReadSheet }
+  | { state: "failed" };
+
+/** Reads the file (once its bytes are fetched), or the text kept, in the page's `locale`. */
+const useSheetRead = (
   file: SheetFile | undefined,
   text: string | undefined,
-  title: string
-) => {
+  name: string,
+  locale: string
+): SheetRead => {
   const bytes = useFileBytes(file?.url);
-  const [loaded, setLoaded] = useState<Loaded>();
+  const [read, setRead] = useState<{ key: string; read: SheetRead }>();
   const fileBytes = bytes.state === "ready" ? bytes.bytes : undefined;
+  const kind = file?.kind;
+  const key = `${file?.url ?? "text"}#${locale}`;
   useEffect(() => {
-    if (file === undefined || fileBytes === undefined) {
+    let source: Parameters<typeof readSheet>[0] | undefined;
+    if (kind === undefined) {
+      source = { text: text ?? "" };
+    } else if (fileBytes !== undefined) {
+      source = { bytes: fileBytes, kind };
+    }
+    if (source === undefined) {
       return holdNothing;
     }
     let gone = false;
     void (async () => {
-      const book = await readBook(fileBytes, file.kind, title);
+      const made = await readSheet(source, name, locale);
       if (!gone) {
-        setLoaded({ key: file.url, book, original: fileBytes });
+        setRead({
+          key,
+          read:
+            made === undefined
+              ? { state: "failed" }
+              : { state: "ready", read: made },
+        });
       }
     })();
     return () => {
       gone = true;
     };
-  }, [file, fileBytes, title]);
-  if (file === undefined) {
-    const book = { sheets: [sheetFromText(text ?? "", title)] };
-    return {
-      current: { key: "text", book, original: undefined },
-      failed: false,
-    };
+  }, [kind, fileBytes, text, name, locale, key]);
+  if (bytes.state === "failed") {
+    return { state: "failed" };
   }
-  const current = loaded?.key === file.url ? loaded : undefined;
-  return {
-    current,
-    failed:
-      bytes.state === "failed" ||
-      (current !== undefined && current.book === undefined),
-  };
+  return read?.key === key ? read.read : { state: "loading" };
 };
 
-/** The sheet shown, as typed over, sorted and filtered, and the part of its grid in view. */
-const useSheetLayout = ({
-  book,
-  active,
-  edits,
-  widths,
-  sort,
-  query,
-  view,
-}: {
-  book: Workbook | undefined;
-  active: number;
-  edits: readonly CellEdit[];
-  widths: Record<number, number[]>;
-  sort: { column: number; direction: SortDirection } | undefined;
-  query: string;
-  view: RefObject<HTMLElement | null>;
-}) => {
-  const sheetAt = Math.min(active, (book?.sheets.length ?? 1) - 1);
-  const sheet = book?.sheets[sheetAt];
-  const rows = sheet === undefined ? [] : withEdits(sheet.rows, edits, sheetAt);
-  const columns = rows[0]?.length ?? 0;
-  const columnWidths = widths[sheetAt] ?? sheet?.widths ?? [];
-  const starts = columnStarts(columnWidths);
-  const order = rowOrder(rows, { sort, query });
-  const scroll = useScrollView(view, sheet !== undefined);
-  // Before the view is measured (or where it never is): a large window's worth.
-  const viewHeight = scroll.height || 600;
-  const shown = gridWindow({
-    rows: order.length,
-    rowHeight,
-    starts,
-    top: Math.max(0, scroll.top - headHeight),
-    left: Math.max(0, scroll.left - rowHeadWidth),
-    height: viewHeight,
-    width: scroll.width || 1200,
+/** What `mountSheet` takes. */
+interface MountOptions {
+  host: HTMLElement;
+  read: ReadSheet;
+  /** Whether the person may write it: an editable grid, Save and the ribbon. */
+  writes: boolean;
+  /** The file it came from; none for the text kept. */
+  file: SheetFile | undefined;
+  title: string;
+  handle: ViewerHandle;
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+/**
+ * The workbook as Univer holds it now, each formula in its cell: one
+ * Univer shares between cells (`si`) is written into each from Univer.
+ */
+const resolvedSnapshot = (book: FWorkbook): IWorkbookData => {
+  const snapshot = book.save();
+  for (const [sheetId, sheet] of Object.entries(snapshot.sheets)) {
+    const drawn = book.getSheetBySheetId(sheetId);
+    for (const [row, cells] of entriesOf(sheet.cellData)) {
+      for (const [column, cell] of entriesOf(cells)) {
+        if (typeof cell.si === "string" && (cell.f ?? "") === "") {
+          cell.f = drawn?.getRange(row, column).getFormula() ?? null;
+        }
+      }
+    }
+  }
+  return snapshot;
+};
+
+/**
+ * What the person may have changed of the workbook, to compare with what
+ * it opened as: its sheets, cells, styles, merges, sizes and freeze. A
+ * formula's result is left out (Univer works it out again as it opens),
+ * as are the scroll and the zoom.
+ */
+const fingerprintOf = (snapshot: IWorkbookData): string =>
+  JSON.stringify({
+    order: snapshot.sheetOrder,
+    styles: snapshot.styles,
+    sheets: snapshot.sheetOrder.map((id) => {
+      const sheet = snapshot.sheets[id];
+      return {
+        name: sheet?.name,
+        hidden: sheet?.hidden,
+        merges: sheet?.mergeData,
+        freeze: sheet?.freeze,
+        widths: entriesOf(sheet?.columnData).map(([column, data]) => [
+          column,
+          data.w,
+        ]),
+        heights: entriesOf(sheet?.rowData).map(([row, data]) => [row, data.h]),
+        cells: entriesOf(sheet?.cellData).map(([row, cells]) => [
+          row,
+          entriesOf(cells).map(([column, cell]) => [
+            column,
+            cell.f ?? cell.si ?? null,
+            cell.f === undefined && cell.si === undefined ? cell.v : null,
+            cell.s ?? null,
+          ]),
+        ]),
+      };
+    }),
   });
+
+/** Univer's `HorizontalAlign` as the ribbon's. */
+const aligns = new Map<HorizontalAlign, SheetAlign>([
+  [HorizontalAlign.LEFT, "left"],
+  [HorizontalAlign.CENTER, "center"],
+  [HorizontalAlign.RIGHT, "right"],
+]);
+
+/** The look of the cells chosen in `book`. */
+const formatOf = (book: FWorkbook): SheetFormat => {
+  const range = book.getActiveRange();
+  const style = range?.getCellStyleData() ?? null;
+  const freeze = book.getActiveSheet().getFreeze();
   return {
-    sheetAt,
-    sheet,
-    rows,
-    columns,
-    columnWidths,
-    starts,
-    order,
-    viewHeight,
-    visibleColumns: Array.from(
-      { length: Math.max(0, shown.lastColumn - shown.firstColumn + 1) },
-      (_, at) => shown.firstColumn + at
-    ),
-    visibleRows: order.slice(shown.firstRow, shown.lastRow + 1),
-    firstRow: shown.firstRow,
-    width: rowHeadWidth + (starts.at(-1) ?? 0),
-    height: headHeight + order.length * rowHeight,
+    bold: style?.bl === BooleanNumber.TRUE,
+    italic: style?.it === BooleanNumber.TRUE,
+    underline: style?.ul?.s === BooleanNumber.TRUE,
+    strike: style?.st?.s === BooleanNumber.TRUE,
+    align: aligns.get(style?.ht ?? HorizontalAlign.UNSPECIFIED),
+    wrap: style?.tb === WrapStrategy.WRAP,
+    merged: range?.isMerged() ?? false,
+    frozen: freeze.xSplit > 0 || freeze.ySplit > 0,
   };
 };
 
-/** The file as edited, to save: an Excel file written over the original, or the delimited text. */
-const editedFileOf = async ({
-  file,
-  original,
-  book,
-  edits,
-}: {
-  file: SheetFile;
-  original: ArrayBuffer | undefined;
-  book: Workbook;
-  edits: readonly CellEdit[];
-}): Promise<ViewerFile> => {
-  if (file.kind === "xlsx" && original !== undefined) {
-    return {
-      name: file.fileName,
-      bytes: await xlsxWithEdits(
-        original,
-        book,
-        [...edits],
-        await loadExcelJs()
-      ),
-    };
-  }
-  const rows = editedWorkbook(book, [...edits]).sheets[0]?.rows ?? [];
+/** The ribbon's controls, acting on the cells chosen in `book`. */
+const controlsOf = (api: FUniver, book: FWorkbook): SheetControls => {
+  const chosen = () => book.getActiveRange();
+  const marks = {
+    bold: SetBoldCommand.id,
+    italic: SetItalicCommand.id,
+    underline: SetUnderlineCommand.id,
+    strike: SetStrikeThroughCommand.id,
+  };
   return {
-    name: file.fileName,
-    bytes: new TextEncoder().encode(
-      delimitedOf(rows, file.kind === "tsv" ? "\t" : ",")
-    ),
+    undo: () => {
+      void api.undo();
+    },
+    redo: () => {
+      void api.redo();
+    },
+    toggle: (mark) => {
+      void api.executeCommand(marks[mark]);
+    },
+    numberFormat: (format) => {
+      chosen()?.setNumberFormat(numberPatterns[format]);
+    },
+    fill: (color) => {
+      if (color === null) {
+        void api.executeCommand(ResetBackgroundColorCommand.id);
+      } else {
+        chosen()?.setBackgroundColor(color);
+      }
+    },
+    borders: (borders) => {
+      const kind = {
+        all: BorderType.ALL,
+        outside: BorderType.OUTSIDE,
+        none: BorderType.NONE,
+      }[borders];
+      chosen()?.setBorder(kind, BorderStyleTypes.THIN, "#000000");
+    },
+    align: (align) => {
+      // Univer's Facade names the right alignment `normal`.
+      chosen()?.setHorizontalAlignment(align === "right" ? "normal" : align);
+    },
+    toggleWrap: () => {
+      chosen()?.setWrap(!formatOf(book).wrap);
+    },
+    toggleMerge: () => {
+      void api.executeCommand(
+        formatOf(book).merged
+          ? RemoveWorksheetMergeCommand.id
+          : AddWorksheetMergeAllCommand.id
+      );
+    },
+    freeze: (freeze) => {
+      const sheet = book.getActiveSheet();
+      const range = chosen()?.getRange();
+      if (freeze === "none") {
+        sheet.cancelFreeze();
+        return;
+      }
+      const rows = {
+        topRow: 1,
+        firstColumn: 0,
+        selection: range?.startRow ?? 0,
+      }[freeze];
+      const columns = {
+        topRow: 0,
+        firstColumn: 1,
+        selection: range?.startColumn ?? 0,
+      }[freeze];
+      sheet.setFreeze({
+        ySplit: rows,
+        xSplit: columns,
+        startRow: rows > 0 ? rows : -1,
+        startColumn: columns > 0 ? columns : -1,
+      });
+    },
   };
 };
 
-/** The workbook as shown, as a download of `format`: CSV and JSON the sheet shown. */
+/** The workbook shown now as a download of `format`: CSV and JSON the sheet shown. */
 const downloadOf = async (
-  book: Workbook,
-  sheetAt: number,
+  book: FWorkbook,
   title: string,
   format: "xlsx" | "csv" | "json"
 ): Promise<ViewerFile> => {
+  const snapshot = resolvedSnapshot(book);
   if (format === "xlsx") {
     return {
       name: fileNameOf(title, "xlsx"),
-      bytes: await xlsxOf(book, await loadExcelJs()),
+      bytes: await xlsxOfSnapshot(snapshot, await loadExcelJs()),
     };
   }
-  const rows = book.sheets[sheetAt]?.rows ?? [];
+  const rows = rowsOfSheet(snapshot, book.getActiveSheet().getSheetId());
   return {
     name: fileNameOf(title, format),
     bytes: new TextEncoder().encode(
@@ -538,233 +527,123 @@ const downloadOf = async (
   };
 };
 
-/** What Export and Save take from the viewer, put in `handle` while it is drawn. */
-const useSheetActions = ({
-  handle,
-  loaded,
-  edits,
-  sheetAt,
-  file,
-  writes,
-  title,
-}: {
-  handle: ViewerHandle;
-  loaded: Loaded | undefined;
-  edits: readonly CellEdit[];
-  sheetAt: number;
-  file: SheetFile | undefined;
-  writes: boolean;
-  title: string;
-}) => {
-  useEffect(() => {
-    const owner = {};
-    const book = loaded?.book;
-    if (book !== undefined) {
-      const edited = editedWorkbook(book, [...edits]);
-      handle.attach(owner, {
-        download: async (format) =>
-          await downloadOf(edited, sheetAt, title, format),
-        ...(file === undefined || !writes
-          ? {}
-          : {
-              edited: async () =>
-                await editedFileOf({
-                  file,
-                  original: loaded?.original,
-                  book,
-                  edits,
-                }),
-            }),
-      });
-    }
-    return () => {
-      handle.detach(owner);
+/** The file as edited, to save: an Excel file as the bridge writes one, or the CSV or TSV again. */
+const editedOf = async (
+  book: FWorkbook,
+  file: SheetFile
+): Promise<ViewerFile> => {
+  const snapshot = resolvedSnapshot(book);
+  if (file.kind === "xlsx") {
+    return {
+      name: file.fileName,
+      bytes: await xlsxOfSnapshot(snapshot, await loadExcelJs()),
     };
-  }, [handle, loaded, edits, sheetAt, file, writes, title]);
-};
-
-/** Above the grid: the cell chosen and its value (written there too), the filter, and how many rows and columns. */
-const SheetBar = ({
-  address,
-  value,
-  writes,
-  query,
-  filter,
-  rows,
-  columns,
-  onValueChange,
-  onValueKey,
-  onQueryChange,
-  onQueryEscape,
-}: {
-  address: string;
-  value: string;
-  writes: boolean;
-  query: string;
-  filter: RefObject<HTMLInputElement | null>;
-  rows: number;
-  columns: number;
-  onValueChange: (typed: string) => void;
-  onValueKey: (event: KeyboardEvent<HTMLInputElement>) => void;
-  onQueryChange: (query: string) => void;
-  onQueryEscape: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.bar)}>
-      <span aria-label={t`Cell chosen`} {...stylex.props(styles.address)}>
-        {address}
-      </span>
-      <Input
-        aria-label={t`Value of ${address}`}
-        onKeyDown={onValueKey}
-        onValueChange={onValueChange}
-        readOnly={!writes}
-        size="sm"
-        style={styles.formula}
-        value={value}
-      />
-      <Input
-        aria-label={t`Filter rows`}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            onQueryEscape();
-          }
-        }}
-        onValueChange={onQueryChange}
-        placeholder={t`Filter rows`}
-        ref={filter}
-        size="sm"
-        style={styles.filter}
-        type="search"
-        value={query}
-      />
-      <Badge variant="secondary">
-        {t`${plural(rows, { one: "# row", other: "# rows" })} · ${plural(columns, { one: "# column", other: "# columns" })}`}
-      </Badge>
-    </div>
-  );
-};
-
-/** A column's head: its letters, sorting by it when pressed, and its edge, dragged to widen it. */
-const ColumnHead = ({
-  column,
-  left,
-  width,
-  sorted,
-  onSort,
-  onResizeStart,
-  onResizeMove,
-  onResizeEnd,
-}: {
-  column: number;
-  left: number;
-  width: number;
-  sorted: SortDirection | undefined;
-  onSort: () => void;
-  onResizeStart: (x: number) => void;
-  onResizeMove: (event: PointerEvent<HTMLElement>) => void;
-  onResizeEnd: () => void;
-}) => {
-  const { t } = useLingui();
-  const letters = columnName(column);
-  return (
-    <th
-      aria-colindex={column + 2}
-      aria-sort={ariaSortOf(sorted)}
-      scope="col"
-      {...stylex.props(
-        styles.cell,
-        styles.colHead,
-        sorted !== undefined && styles.colHeadSorted,
-        styles.cellAt(left, width)
-      )}
-    >
-      <button
-        aria-label={t`Sort by column ${letters}`}
-        onClick={onSort}
-        type="button"
-        {...stylex.props(styles.sortButton)}
-      >
-        {letters}
-        {sorted === undefined ? null : (
-          <span {...stylex.props(styles.sortMark)}>
-            <Icon icon={sorted === "asc" ? ArrowUpIcon : ArrowDownIcon} />
-          </span>
-        )}
-      </button>
-      <span
-        aria-hidden="true"
-        onPointerCancel={onResizeEnd}
-        onPointerDown={(event) => {
-          event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          onResizeStart(event.clientX);
-        }}
-        onPointerMove={onResizeMove}
-        onPointerUp={onResizeEnd}
-        {...stylex.props(styles.resize)}
-      />
-    </th>
-  );
-};
-
-/** The cell being written in place: Enter and Tab write it and move on, Escape lets it be. */
-const CellEditor = ({
-  address,
-  text,
-  width,
-  onText,
-  onFinish,
-}: {
-  address: string;
-  text: string;
-  width: number;
-  onText: (text: string) => void;
-  /** Ends editing, writing what was typed where `keep`, then moves by `step` (rows, columns). */
-  onFinish: (keep: boolean, step?: readonly [number, number]) => void;
-}) => {
-  const { t } = useLingui();
-  // Set as editing ends, so the field's blur as it goes writes nothing more.
-  const closing = useRef(false);
-  const finish = (keep: boolean, step?: readonly [number, number]) => {
-    closing.current = true;
-    onFinish(keep, step);
+  }
+  return {
+    name: file.fileName,
+    bytes: new TextEncoder().encode(
+      delimitedOfSnapshot(snapshot, file.kind === "tsv" ? "\t" : ",")
+    ),
   };
-  return (
-    <input
-      aria-label={t`Edit ${address}`}
-      // The cell is written as soon as editing starts.
-      autoFocus
-      onBlur={() => {
-        if (!closing.current) {
-          finish(true);
-        }
-      }}
-      onChange={(event) => {
-        onText(event.target.value);
-      }}
-      onKeyDown={(event) => {
-        const moves: Record<string, readonly [number, number]> = {
-          Enter: [event.shiftKey ? -1 : 1, 0],
-          Tab: [0, event.shiftKey ? -1 : 1],
-        };
-        const step = moves[event.key];
-        if (step !== undefined) {
-          event.preventDefault();
-          finish(true, step);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          finish(false);
-        }
-      }}
-      value={text}
-      {...stylex.props(styles.editor, styles.cellAt(0, Math.max(width, 120)))}
-    />
-  );
+};
+
+/**
+ * Univer, mounted in `host` with the workbook read, its actions in the
+ * page's handle; how to take it all down, or none where Univer couldn't
+ * start. Outside any component: the React Compiler doesn't compile `try`.
+ */
+const mountSheet = ({
+  host,
+  read,
+  writes,
+  file,
+  title,
+  handle,
+  onDirtyChange,
+}: MountOptions): (() => void) | undefined => {
+  // A mount of its own each time, as Univer's React guide has it.
+  const mount = document.createElement("div");
+  const { className } = stylex.props(styles.mount);
+  mount.className = className ?? "";
+  host.append(mount);
+  try {
+    const dark = isDark();
+    const { univer, univerAPI } = createUniver({
+      locale: read.language,
+      locales: { [read.language]: mergeLocales(read.pack) },
+      theme: themeOf(host, dark),
+      darkMode: dark,
+      presets: [
+        UniverSheetsCorePreset({
+          container: mount,
+          // Grasp's ribbon is the toolbar; Univer's header and its own toolbar stay off.
+          header: false,
+          toolbar: false,
+          formulaBar: true,
+          contextMenu: writes,
+          disableAutoFocus: true,
+          footer: {
+            sheetBar: true,
+            statisticBar: true,
+            menus: false,
+            zoomSlider: false,
+            // A CSV or TSV file is one sheet.
+            addSheetButtonConfig: { show: writes && file?.kind === "xlsx" },
+          },
+        }),
+      ],
+    });
+    const book = univerAPI.createWorkbook(read.snapshot);
+    book.setEditable(writes);
+    const owner = {};
+    const baseline = fingerprintOf(book.save());
+    let checking = 0;
+    const check = () => {
+      checking = 0;
+      onDirtyChange(fingerprintOf(book.save()) !== baseline);
+      handle.showFormat(owner, formatOf(book));
+    };
+    const commands = book.onCommandExecuted((command) => {
+      if (command.type === CommandType.COMMAND && checking === 0) {
+        checking = requestAnimationFrame(check);
+      }
+    });
+    const selections = book.onSelectionChange(() => {
+      handle.showFormat(owner, formatOf(book));
+    });
+    const stopTheme = onResolvedThemeChange(() => {
+      requestAnimationFrame(() => {
+        univerAPI.toggleDarkMode(isDark());
+        univerAPI.setTheme(themeOf(host, isDark()));
+      });
+    });
+    handle.attach(owner, {
+      download: async (format) => await downloadOf(book, title, format),
+      ...(writes && file !== undefined
+        ? {
+            edited: async () => await editedOf(book, file),
+            dropped: read.dropped,
+            sheet: controlsOf(univerAPI, book),
+          }
+        : {}),
+    });
+    handle.showFormat(owner, formatOf(book));
+    return () => {
+      cancelAnimationFrame(checking);
+      commands.dispose();
+      selections.dispose();
+      stopTheme();
+      handle.detach(owner);
+      // Univer is taken down after React's commit, as its React guide does.
+      queueMicrotask(() => {
+        univer.dispose();
+        mount.remove();
+      });
+    };
+  } catch {
+    mount.remove();
+    return undefined;
+  }
 };
 
 /** A spreadsheet (see the file's head). */
@@ -781,428 +660,67 @@ export const SpreadsheetViewer = ({
   file?: SheetFile | undefined;
   /** The text the Brain kept, read where no file is. */
   text?: string | undefined;
-  /** Whether the person may write its next version: cells are edited in place. */
+  /** Whether the person may write its next version. */
   editable: boolean;
   handle: ViewerHandle;
-  /** Whether a cell was changed since it was read: the page's Save shows. */
+  /** Whether it was changed since it was read: the page's Save shows. */
   onDirtyChange: (dirty: boolean) => void;
 }) => {
-  const { t } = useLingui();
-  const { current, failed } = useWorkbook(file, text, title);
-  const [active, setActive] = useState(0);
-  const [edits, setEdits] = useState<CellEdit[]>([]);
-  const [sort, setSort] = useState<{
-    column: number;
-    direction: SortDirection;
-  }>();
-  const [query, setQuery] = useState("");
-  const [widths, setWidths] = useState<Record<number, number[]>>({});
-  const [spot, setSpot] = useState<Spot>({ row: 0, column: 0 });
-  const [draft, setDraft] = useState<Draft>();
-  const [resizing, setResizing] = useState<Resizing>();
-  const view = useRef<HTMLDivElement>(null);
-  const grid = useRef<HTMLTableElement>(null);
-  const filter = useRef<HTMLInputElement>(null);
-  const dirtySaid = useRef(onDirtyChange);
+  const { t, i18n } = useLingui();
+  const sheet = useSheetRead(file, text, title, i18n.locale);
+  const host = useRef<HTMLDivElement>(null);
+  const [broken, setBroken] = useState(false);
   // Only a file kept as it came is written, by one who may.
   const writes = editable && file !== undefined;
-  const book = current?.book;
-  const layout = useSheetLayout({
-    book,
-    active,
-    edits,
-    widths,
-    sort,
-    query,
-    view,
+  const dirty = useEffectEvent((changed: boolean) => {
+    onDirtyChange(changed);
   });
-  const { sheetAt, rows, columns, columnWidths, starts, order } = layout;
-  // Save shows once a cell changed.
+  const read = sheet.state === "ready" ? sheet.read : undefined;
+  const url = file?.url;
+  const kind = file?.kind;
+  const fileName = file?.fileName;
   useEffect(() => {
-    dirtySaid.current = onDirtyChange;
-  });
-  useEffect(() => {
-    dirtySaid.current(edits.length > 0);
-  }, [edits.length]);
-  useSheetActions({
-    handle,
-    loaded: current,
-    edits,
-    sheetAt,
-    file,
-    writes,
-    title,
-  });
-  // ⌘F filters the rows.
-  useDocumentKeys((event) => {
-    if (
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      event.key.toLowerCase() === "f"
-    ) {
-      event.preventDefault();
-      filter.current?.select();
+    const element = host.current;
+    if (element === null || read === undefined) {
+      return holdNothing;
     }
-  });
-  /** Brings `target` into the grid's view, its row and column. */
-  const reveal = (target: Spot) => {
-    const element = view.current;
-    const place = order.indexOf(target.row);
-    if (element === null || place === -1) {
-      return;
-    }
-    const top = place * rowHeight;
-    const bottom = top + rowHeight + headHeight;
-    if (top < element.scrollTop) {
-      element.scrollTop = top;
-    } else if (bottom > element.scrollTop + element.clientHeight) {
-      element.scrollTop = bottom - element.clientHeight;
-    }
-    const left = starts[target.column] ?? 0;
-    const right = (starts[target.column + 1] ?? left) + rowHeadWidth;
-    if (left < element.scrollLeft) {
-      element.scrollLeft = left;
-    } else if (right > element.scrollLeft + element.clientWidth) {
-      element.scrollLeft = right - element.clientWidth;
-    }
-  };
-  /** Chooses the cell `rowsDown` rows and `columnsAcross` columns from the one chosen, as shown. */
-  const move = (rowsDown: number, columnsAcross: number) => {
-    const place = Math.max(0, order.indexOf(spot.row));
-    const row =
-      order[Math.min(order.length - 1, Math.max(0, place + rowsDown))];
-    const column = Math.min(
-      columns - 1,
-      Math.max(0, spot.column + columnsAcross)
-    );
-    if (row === undefined || column < 0) {
-      return;
-    }
-    setSpot({ row, column });
-    reveal({ row, column });
-  };
-  const write = (at: Spot, typed: string) => {
-    const value: CellValue = valueOfInput(typed);
-    const before = rows[at.row]?.[at.column] ?? null;
-    if (cellText(before) === cellText(value)) {
-      return;
-    }
-    setEdits([
-      ...edits,
-      { sheet: sheetAt, row: at.row, column: at.column, value },
-    ]);
-  };
-  const startEditing = (at: Spot, typed?: string) => {
-    if (!writes) {
-      return;
-    }
-    setDraft({
-      ...at,
-      text: typed ?? cellText(rows[at.row]?.[at.column] ?? null),
-      inCell: true,
+    const unmount = mountSheet({
+      host: element,
+      read,
+      writes,
+      file:
+        url === undefined || kind === undefined || fileName === undefined
+          ? undefined
+          : { url, kind, fileName },
+      title,
+      handle,
+      onDirtyChange: (changed) => {
+        dirty(changed);
+      },
     });
-  };
-  const finish = (keep: boolean, step?: readonly [number, number]) => {
-    if (draft !== undefined && keep) {
-      write(draft, draft.text);
+    if (unmount === undefined) {
+      setBroken(true);
+      return holdNothing;
     }
-    setDraft(undefined);
-    grid.current?.focus({ preventScroll: true });
-    if (step !== undefined) {
-      move(step[0], step[1]);
-    }
-  };
-  const onGridKey = (event: KeyboardEvent<HTMLTableElement>) => {
-    if (
-      typing(event.target) ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.altKey
-    ) {
-      return;
-    }
-    const page = Math.floor(layout.viewHeight / rowHeight) - 1;
-    const keys: Record<string, () => void> = {
-      ArrowDown: () => {
-        move(1, 0);
-      },
-      ArrowUp: () => {
-        move(-1, 0);
-      },
-      ArrowRight: () => {
-        move(0, 1);
-      },
-      ArrowLeft: () => {
-        move(0, -1);
-      },
-      Tab: () => {
-        move(0, event.shiftKey ? -1 : 1);
-      },
-      Enter: () => {
-        if (writes) {
-          startEditing(spot);
-        } else {
-          move(event.shiftKey ? -1 : 1, 0);
-        }
-      },
-      F2: () => {
-        startEditing(spot);
-      },
-      Home: () => {
-        move(0, -columns);
-      },
-      End: () => {
-        move(0, columns);
-      },
-      PageDown: () => {
-        move(page, 0);
-      },
-      PageUp: () => {
-        move(-page, 0);
-      },
-      Delete: () => {
-        if (writes) {
-          write(spot, "");
-        }
-      },
-      Backspace: () => {
-        if (writes) {
-          write(spot, "");
-        }
-      },
+    return () => {
+      unmount();
+      dirty(false);
     };
-    const action = keys[event.key];
-    if (action !== undefined) {
-      event.preventDefault();
-      action();
-      return;
-    }
-    // Typing a character writes over the cell, as in a spreadsheet.
-    if (event.key.length === 1 && writes) {
-      event.preventDefault();
-      startEditing(spot, event.key);
-    }
-  };
-  const onResizeMove = (event: PointerEvent<HTMLElement>) => {
-    if (resizing === undefined) {
-      return;
-    }
-    const next = Math.min(
-      maxColumnWidth,
-      Math.max(minColumnWidth, resizing.width + event.clientX - resizing.x)
-    );
-    const changed = [...columnWidths];
-    changed[resizing.column] = next;
-    setWidths({ ...widths, [sheetAt]: changed });
-  };
-  const toggleSort = (column: number) => {
-    if (sort?.column !== column) {
-      setSort({ column, direction: "asc" });
-    } else if (sort.direction === "asc") {
-      setSort({ column, direction: "desc" });
-    } else {
-      setSort(undefined);
-    }
-  };
-  if (failed) {
+  }, [read, writes, url, kind, fileName, title, handle]);
+  if (sheet.state === "failed" || broken) {
     return (
       <ViewerRoot kind="sheet" label={title}>
         <ViewerFailed />
       </ViewerRoot>
     );
   }
-  if (book === undefined || layout.sheet === undefined) {
-    return (
-      <ViewerRoot kind="sheet" label={title}>
-        <ViewerLoading label={t`Opening the spreadsheet`} />
-      </ViewerRoot>
-    );
-  }
-  const address = `${columnName(spot.column)}${spot.row + 1}`;
-  const drafted =
-    draft !== undefined &&
-    draft.row === spot.row &&
-    draft.column === spot.column;
   return (
     <ViewerRoot kind="sheet" label={title}>
-      <SheetBar
-        address={address}
-        columns={columns}
-        filter={filter}
-        onQueryChange={setQuery}
-        onQueryEscape={() => {
-          setQuery("");
-          grid.current?.focus({ preventScroll: true });
-        }}
-        onValueChange={(typed) => {
-          setDraft({ ...spot, text: typed, inCell: false });
-        }}
-        onValueKey={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            finish(true, [1, 0]);
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(false);
-          }
-        }}
-        query={query}
-        rows={order.length - 1}
-        value={
-          drafted ? draft.text : cellText(rows[spot.row]?.[spot.column] ?? null)
-        }
-        writes={writes}
-      />
-      <div ref={view} {...stylex.props(styles.view)}>
-        <table
-          aria-colcount={columns + 1}
-          aria-label={layout.sheet.name}
-          aria-rowcount={order.length + 1}
-          onKeyDown={onGridKey}
-          ref={grid}
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- a table the keys move through is a grid, ARIA's own grid pattern
-          role="grid"
-          tabIndex={0}
-          {...stylex.props(
-            styles.sheet,
-            styles.sheetSize(layout.width, layout.height)
-          )}
-        >
-          <thead {...stylex.props(styles.group)}>
-            <tr
-              aria-rowindex={1}
-              {...stylex.props(
-                styles.head,
-                styles.sheetSize(layout.width, headHeight)
-              )}
-            >
-              <td {...stylex.props(styles.cell, styles.corner)} />
-              {layout.visibleColumns.map((column) => (
-                <ColumnHead
-                  column={column}
-                  key={column}
-                  left={rowHeadWidth + (starts[column] ?? 0)}
-                  onResizeEnd={() => {
-                    setResizing(undefined);
-                  }}
-                  onResizeMove={onResizeMove}
-                  onResizeStart={(x) => {
-                    setResizing({
-                      column,
-                      x,
-                      width: columnWidths[column] ?? 0,
-                    });
-                  }}
-                  onSort={() => {
-                    toggleSort(column);
-                  }}
-                  sorted={sort?.column === column ? sort.direction : undefined}
-                  width={columnWidths[column] ?? 0}
-                />
-              ))}
-            </tr>
-          </thead>
-          <tbody {...stylex.props(styles.group)}>
-            {layout.visibleRows.map((row, offset) => {
-              const place = layout.firstRow + offset;
-              return (
-                <tr
-                  aria-rowindex={place + 2}
-                  key={row}
-                  {...stylex.props(
-                    styles.row,
-                    styles.rowAt(headHeight + place * rowHeight, layout.width),
-                    row === 0 && styles.headRow
-                  )}
-                >
-                  <th
-                    scope="row"
-                    {...stylex.props(styles.cell, styles.rowHead)}
-                  >
-                    {row + 1}
-                  </th>
-                  {layout.visibleColumns.map((column) => {
-                    const value = rows[row]?.[column] ?? null;
-                    const isChosen = spot.row === row && spot.column === column;
-                    const editing =
-                      draft !== undefined &&
-                      draft.inCell &&
-                      draft.row === row &&
-                      draft.column === column;
-                    return (
-                      <td
-                        aria-colindex={column + 2}
-                        aria-selected={isChosen}
-                        key={column}
-                        onDoubleClick={() => {
-                          if (!editing) {
-                            startEditing({ row, column });
-                          }
-                        }}
-                        onPointerDown={() => {
-                          setSpot({ row, column });
-                        }}
-
-                        // The grid keeps the focus; the cell chosen is marked.
-                        tabIndex={-1}
-                        {...stylex.props(
-                          styles.cell,
-                          typeof value === "number" && styles.number,
-                          isChosen && styles.chosen,
-                          editing && styles.editing,
-                          styles.cellAt(
-                            rowHeadWidth + (starts[column] ?? 0),
-                            columnWidths[column] ?? 0
-                          )
-                        )}
-                      >
-                        {editing ? (
-                          <CellEditor
-                            address={address}
-                            onFinish={finish}
-                            onText={(typed) => {
-                              setDraft({ ...draft, text: typed });
-                            }}
-                            text={draft.text}
-                            width={columnWidths[column] ?? 0}
-                          />
-                        ) : (
-                          cellText(value)
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {book.sheets.length > 1 ? (
-        <div {...stylex.props(styles.tabs)}>
-          <Tabs
-            onValueChange={(value) => {
-              if (value !== null) {
-                setActive(Number(value));
-                setSpot({ row: 0, column: 0 });
-                setSort(undefined);
-                setDraft(undefined);
-              }
-            }}
-            value={String(sheetAt)}
-          >
-            <TabsList aria-label={t`Sheets`} variant="line">
-              {book.sheets.map((each, at) => (
-                <TabsTrigger key={each.name} value={String(at)}>
-                  {each.name}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </div>
-      ) : null}
+      {sheet.state === "loading" ? (
+        <ViewerLoading label={t`Opening the spreadsheet`} />
+      ) : (
+        <div data-slot="sheet-grid" ref={host} {...stylex.props(styles.grid)} />
+      )}
     </ViewerRoot>
   );
 };

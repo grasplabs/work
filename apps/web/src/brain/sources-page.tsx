@@ -254,6 +254,31 @@ const documentFileOf = (heading: string, body: string, fallback: string) => ({
   bytes: new TextEncoder().encode(markdownOfDocument(heading, body)),
 });
 
+/**
+ * A new workbook as an upload's file: one empty sheet, written as Excel
+ * the way a saved spreadsheet is (workbook-bridge.ts); none when it
+ * couldn't be written.
+ */
+const blankWorkbookOf = async (
+  name: string,
+  sheetName: string
+): Promise<{ name: string; bytes: Uint8Array } | undefined> => {
+  try {
+    const [bridge, model] = await Promise.all([
+      import("../frame/artifact-viewer/viewers/workbook-bridge.ts"),
+      import("../frame/artifact-viewer/viewers/spreadsheet-model.ts"),
+    ]);
+    const snapshot = bridge.blankSnapshot(crypto.randomUUID(), sheetName);
+    const bytes = await bridge.xlsxOfSnapshot(
+      snapshot,
+      await model.loadExcelJs()
+    );
+    return { name: `${name}.xlsx`, bytes };
+  } catch {
+    return undefined;
+  }
+};
+
 /** Whether `answer` came, else says why in a toast. */
 const answered = (answer: Read<unknown>): boolean => {
   if (answer.state === "ready") {
@@ -2653,32 +2678,62 @@ const useFileDrop = (onFiles: (files: File[]) => void) => {
 };
 
 /**
- * Adds a new document as a Markdown upload for the readers chosen, true
- * once added, and tells `onCreated` the source it became.
+ * Adds a new file as an upload for the readers chosen, true once added:
+ * says `created`, and tells `onCreated` the source it became.
  */
-const useCreateDocument = (onCreated: (source: BrainSourceRef) => void) => {
-  const { t } = useLingui();
+const useAddNewFile = (onCreated: (source: BrainSourceRef) => void) => {
   const core = useCore();
   return async (
-    heading: string,
-    body: string,
-    readers: BrainUploadReaders
+    file: { name: string; bytes: Uint8Array },
+    readers: BrainUploadReaders,
+    created: string
   ): Promise<boolean> => {
     const answer = await changeIn(
       core,
       async (sources) =>
-        await sources.upload(
-          documentFileOf(heading, body, t`Untitled document`),
-          readers,
-          crypto.randomUUID()
-        )
+        await sources.upload(file, readers, crypto.randomUUID())
     );
     if (!answered(answer) || answer.state !== "ready") {
       return false;
     }
-    toast.success(t`Document created`);
+    toast.success(created);
     onCreated(answer.data.source);
     return true;
+  };
+};
+
+/**
+ * `+`'s new files: a document, as a Markdown upload for the readers
+ * chosen; a spreadsheet, an empty Excel workbook only the person reads
+ * until they share it, opened to be written in place.
+ */
+const useCreateNew = (onCreated: (source: BrainSourceRef) => void) => {
+  const { t } = useLingui();
+  const add = useAddNewFile(onCreated);
+  return {
+    document: async (
+      heading: string,
+      body: string,
+      readers: BrainUploadReaders
+    ): Promise<boolean> =>
+      await add(
+        documentFileOf(heading, body, t`Untitled document`),
+        readers,
+        t`Document created`
+      ),
+    spreadsheet: async () => {
+      const file = await blankWorkbookOf(
+        t`Untitled spreadsheet`,
+        t({ message: "Sheet1", context: "a new workbook's first sheet" })
+      );
+      if (file === undefined) {
+        toast.error(
+          t`Grasp couldn't write this spreadsheet. Try again in a moment.`
+        );
+        return;
+      }
+      await add(file, { kind: "me" }, t`Spreadsheet created`);
+    },
   };
 };
 
@@ -2776,11 +2831,20 @@ export const SourcesPage = ({
   const startDocument = () => {
     onView({ ...shelfNow(), compose: true });
   };
-  // `+` in an open file's bar: a new document, or files imported.
+  const create = useCreateNew((source) => {
+    relist();
+    open(source);
+  });
+  // `+` in an open file's bar: a new document or spreadsheet, or files imported.
   const newMenu: DropdownMenuMoreItem[] = [
     { label: t`New document`, icon: FilePenIcon, onSelect: startDocument },
-    // Spreadsheets written in Grasp come next: shown, not chosen yet.
-    { label: t`New spreadsheet`, icon: SheetIcon, disabled: true },
+    {
+      label: t`New spreadsheet`,
+      icon: SheetIcon,
+      onSelect: () => {
+        void create.spreadsheet();
+      },
+    },
     {
       label: t`Import file…`,
       icon: UploadIcon,
@@ -2789,10 +2853,6 @@ export const SourcesPage = ({
       },
     },
   ];
-  const createDocument = useCreateDocument((source) => {
-    relist();
-    open(source);
-  });
   /** Whether `source` is the one open now. */
   const openNow = (source: BrainSourceRef): boolean => {
     const now = shownNow.current.open;
@@ -2891,7 +2951,7 @@ export const SourcesPage = ({
           search and place kept. */}
       {compose === true ? (
         <NewSourceDocument
-          create={createDocument}
+          create={create.document}
           newMenu={newMenu}
           onClose={close}
           teams={teams}

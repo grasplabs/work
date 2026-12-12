@@ -42,9 +42,11 @@ import {
   SourceCodeDocument,
 } from "../frame/artifact-viewer/renderers.tsx";
 import { SharePopover } from "../frame/artifact-viewer/share-popover.tsx";
+import { SheetRibbon } from "../frame/artifact-viewer/sheet-ribbon.tsx";
 import { viewerKindOfMedia } from "../frame/artifact-viewer/viewer-preload.ts";
 import type { ViewerKind } from "../frame/artifact-viewer/viewer-preload.ts";
 import { ViewerHandle } from "../frame/artifact-viewer/viewers/viewer-handle.ts";
+import type { DroppedPart } from "../frame/artifact-viewer/viewers/workbook-bridge.ts";
 import { DocumentEditor } from "../frame/document-editor/document-editor.tsx";
 import { useDocumentImport } from "../frame/document-editor/document-import.tsx";
 import { DocumentTitle } from "../frame/document-editor/document-title.tsx";
@@ -62,6 +64,7 @@ import {
 import type { SourceDocument } from "./source-document.ts";
 import {
   editedFileOf,
+  DroppedPartsWarning,
   SourceTextSheet,
   SourceViewer,
   useViewerExports,
@@ -328,22 +331,27 @@ export interface SourceAccess {
 /**
  * The page's own bar for a document: Save while it has changes; and,
  * while it is written in place, the ribbon docked under the bar, which says
- * whether it is saved, the page's width its Full width. A file drawn as it
- * came (a spreadsheet) says whether it is saved in the bar, before Save.
+ * whether it is saved, the page's width its Full width. A spreadsheet
+ * written in place docks its own ribbon (sheet-ribbon.tsx) the same way.
  */
 const useDocumentBar = ({
   dirty,
   saving,
   saved,
   writing,
+  sheetWriting,
   handle,
+  sheet,
   onSave,
 }: {
   dirty: boolean;
   saving: boolean;
   saved: boolean;
   writing: boolean;
+  /** A spreadsheet is drawn that may be saved as a new version. */
+  sheetWriting: boolean;
   handle: DocumentEditorHandle;
+  sheet: ViewerHandle;
   onSave: () => void;
 }) => {
   const { t } = useLingui();
@@ -372,6 +380,13 @@ const useDocumentBar = ({
           status={status}
         />
       ),
+    };
+  }
+  if (sheetWriting) {
+    return {
+      fullWidth,
+      actions: save ?? undefined,
+      ribbon: <SheetRibbon handle={sheet} status={status} />,
     };
   }
   return {
@@ -656,7 +671,8 @@ const useMarkdownLabel = (kind: ViewerKind | undefined): string | undefined => {
 /**
  * A spreadsheet's Save, for one drawn as it came whose cells were
  * changed: the file as edited, saved through `saveFile` as its next
- * version. ⌘S saves it too.
+ * version. ⌘S saves it too. Before the first save of a workbook with
+ * parts the new version leaves out (charts, macros…), `warning` asks.
  */
 const useSheetSave = ({
   on,
@@ -672,14 +688,16 @@ const useSheetSave = ({
   const { t } = useLingui();
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const commit = () => {
-    if (
-      !on ||
-      !dirty ||
-      saving ||
-      saveFile === undefined ||
-      originalFile === undefined
-    ) {
+  // What the warning names, read from the viewer on Save, as it is then;
+  // kept while the warning closes, so its words don't empty as it goes.
+  const [asking, setAsking] = useState<{
+    open: boolean;
+    dropped: readonly DroppedPart[];
+  }>({ open: false, dropped: [] });
+  // The file whose leaving parts out the person accepted: asked once a file.
+  const [acceptedFor, setAcceptedFor] = useState<string>();
+  const write = () => {
+    if (saveFile === undefined || originalFile === undefined) {
       return;
     }
     setSaving(true);
@@ -695,8 +713,41 @@ const useSheetSave = ({
       setSaving(false);
     })();
   };
+  const commit = () => {
+    if (!on || !dirty || saving) {
+      return;
+    }
+    const parts = handle.actions.dropped ?? [];
+    if (acceptedFor !== originalFile?.url && parts.length > 0) {
+      setAsking({ open: true, dropped: parts });
+      return;
+    }
+    write();
+  };
+  const { dropped } = asking;
+  const handleAccept = () => {
+    setAcceptedFor(originalFile?.url);
+    setAsking({ open: false, dropped });
+    write();
+  };
   useSaveKey(on, commit);
-  return { dirty: on && dirty, saving, commit, handleDirtyChange: setDirty };
+  return {
+    on,
+    dirty: on && dirty,
+    saving,
+    commit,
+    handleDirtyChange: setDirty,
+    warning: (
+      <DroppedPartsWarning
+        dropped={dropped}
+        onOpenChange={(open) => {
+          setAsking({ open, dropped });
+        }}
+        onSave={handleAccept}
+        open={asking.open}
+      />
+    ),
+  };
 };
 
 /** Share: whom the source answers for, and Open in chat; none where that isn't known. */
@@ -1053,7 +1104,7 @@ const useSourceView = ({
 /** Whether the bar shows Save, and how: a spreadsheet's, while one is drawn, else the document's. */
 const barStateOf = (
   viewing: boolean,
-  sheet: { dirty: boolean; saving: boolean; commit: () => void },
+  sheet: { on: boolean; dirty: boolean; saving: boolean; commit: () => void },
   doc: {
     dirty: boolean;
     saving: boolean;
@@ -1068,6 +1119,7 @@ const barStateOf = (
         saving: sheet.saving,
         saved: false,
         writing: false,
+        sheetWriting: sheet.on,
         onSave: sheet.commit,
       }
     : {
@@ -1075,6 +1127,7 @@ const barStateOf = (
         saving: doc.saving,
         saved: doc.saved,
         writing: doc.editing,
+        sheetWriting: false,
         onSave: doc.handleSave,
       };
 
@@ -1231,6 +1284,7 @@ export const SourceArtifact = ({
   const bar = useDocumentBar({
     ...barStateOf(view.viewing, sheet, doc),
     handle,
+    sheet: viewerHandle,
   });
   const markdownLabel = useMarkdownLabel(view.kind);
   const exports = useViewerExports(view.exportKind, viewerHandle, title);
@@ -1293,6 +1347,7 @@ export const SourceArtifact = ({
       zoomable={view.zoomable}
     >
       {imports.picker}
+      {sheet.warning}
       {view.drawnFile === undefined ? (
         <Canvas
           document={

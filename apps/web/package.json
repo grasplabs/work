@@ -31,6 +31,8 @@
     "@tiptap/starter-kit": "catalog:",
     "@ui-sdk/core": "catalog:",
     "@ui-sdk/react": "catalog:",
+    "@univerjs/preset-sheets-core": "catalog:",
+    "@univerjs/presets": "catalog:",
     "capnweb": "catalog:",
     "country-flag-icons": "catalog:",
     "diff": "catalog:",
@@ -44,6 +46,7 @@
     "react-dom": "catalog:",
     "react-markdown": "catalog:",
     "remark-gfm": "catalog:",
+    "rxjs": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
   },
