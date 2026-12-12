@@ -5,6 +5,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/blocks/app-shell-01/app-shell-01.tsx",
+    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown.",
+    "since": "2026-12-12"
+  },
+  {
     "path": "src/components/alert.tsx",
     "reason": "An alert's × close button does not need a hover tooltip over the banner.",
     "since": "2026-12-10"
