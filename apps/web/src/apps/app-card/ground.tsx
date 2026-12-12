@@ -1,221 +1,135 @@
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
 
-import { sceneKinds } from "../../chat/backdrop/look.ts";
-import type { BackdropScene as Scene } from "../../chat/backdrop/look.ts";
+// An App card's calm botanical ground: one of eight refined Evergreen-spectrum washes paired with
+// one of four subtle finishes (dots, contour arcs, twin light bloom, or paper grain), chosen
+// deterministically from the App's ID (32 unique variations) so every App feels distinct, calm,
+// and unmistakably Grasp with instant first paint.
 
-// An App card's drawn ground: one of the backdrop's scenes (chat/backdrop/shader.ts), dithered
-// from night to lime and turned to a hue of its own, drawn once as a still picture when the card
-// first comes into view and never again. The page's grounds draw one at a time, so they hold one
-// WebGL context at most. The backdrop's own still drawer, as the reference's cards use theirs,
-// from each scene's small picture.
+/** The calm green-palette washes an App card stage can wear. */
+export type AppCardGroundTone =
+  | "mint"
+  | "sage"
+  | "eucalyptus"
+  | "moss"
+  | "fern"
+  | "jade"
+  | "meadow"
+  | "spruce";
 
-/** The hues a drawn ground can be turned to; left out, the light's own green. */
-export type AppCardGroundHue = "rose" | "coral" | "olive" | "teal";
+/** The subtle surface finish laid softly over the green wash. */
+export type AppCardGroundFinish = "dots" | "arcs" | "bloom" | "grain";
 
-/** Every hue, in order round the wheel. */
-const hues: readonly AppCardGroundHue[] = ["rose", "coral", "olive", "teal"];
+const TONES: readonly AppCardGroundTone[] = [
+  "mint",
+  "sage",
+  "eucalyptus",
+  "moss",
+  "fern",
+  "jade",
+  "meadow",
+  "spruce",
+];
 
-/** The light's stops, as the drawer reads them, night to paper: Damsko's brand colours. */
-const STOPS = ["night", "ink", "pine", "mint", "sea", "lime", "paper"] as const;
-
-/** The mint stop's own hue: the others keep their drift from it when the ramp is turned. */
-const MINT_HUE = 165.25;
-
-/** Where the scenes' pictures are served (apps/web/public/backdrops). */
-const SCENES = "/backdrops/";
-
-/** How long a card may be out of view before it counts as gone: a quick scroll past keeps it. */
-const GRACE = 300;
+const FINISHES: readonly AppCardGroundFinish[] = [
+  "dots",
+  "arcs",
+  "bloom",
+  "grain",
+];
 
 const styles = stylex.create({
-  // Fills the frame under the window, behind it; the light's night until its picture stands.
   ground: {
     position: "absolute",
     inset: 0,
     zIndex: -1,
     overflow: "hidden",
     pointerEvents: "none",
-    backgroundColor: colors.brandNight,
+    backgroundColor: colors.muted,
   },
-  picture: {
+  // Eight calm botanical green washes across Grasp's Evergreen palette (airy lightness, gentle chroma).
+  mint: {
+    backgroundImage:
+      "radial-gradient(85% 75% at 14% 0%, light-dark(oklch(0.98 0.032 156 / 0.85), oklch(0.34 0.04 156 / 0.35)), transparent 68%), linear-gradient(148deg, light-dark(oklch(0.895 0.046 160), oklch(0.25 0.034 160)) 4%, light-dark(oklch(0.95 0.026 142), oklch(0.2 0.022 142)) 96%)",
+  },
+  sage: {
+    backgroundImage:
+      "radial-gradient(85% 72% at 86% 4%, light-dark(oklch(0.98 0.026 138 / 0.8), oklch(0.32 0.035 138 / 0.32)), transparent 68%), linear-gradient(154deg, light-dark(oklch(0.9 0.036 146), oklch(0.245 0.028 146)) 6%, light-dark(oklch(0.952 0.022 126), oklch(0.2 0.02 126)) 95%)",
+  },
+  eucalyptus: {
+    backgroundImage:
+      "radial-gradient(88% 75% at 16% 100%, light-dark(oklch(0.97 0.034 176 / 0.78), oklch(0.33 0.04 176 / 0.34)), transparent 70%), linear-gradient(145deg, light-dark(oklch(0.892 0.042 178), oklch(0.245 0.034 178)) 6%, light-dark(oklch(0.948 0.024 156), oklch(0.2 0.022 156)) 94%)",
+  },
+  moss: {
+    backgroundImage:
+      "radial-gradient(82% 70% at 18% 0%, light-dark(oklch(0.98 0.034 118 / 0.82), oklch(0.33 0.036 118 / 0.32)), transparent 68%), linear-gradient(152deg, light-dark(oklch(0.905 0.044 128), oklch(0.25 0.032 128)) 6%, light-dark(oklch(0.955 0.024 104), oklch(0.205 0.02 104)) 94%)",
+  },
+  fern: {
+    backgroundImage:
+      "radial-gradient(80% 72% at 52% 0%, light-dark(oklch(0.985 0.03 152 / 0.84), oklch(0.34 0.04 152 / 0.35)), transparent 68%), linear-gradient(160deg, light-dark(oklch(0.89 0.044 152), oklch(0.245 0.034 152)) 6%, light-dark(oklch(0.946 0.028 172), oklch(0.2 0.024 172)) 94%)",
+  },
+  jade: {
+    backgroundImage:
+      "radial-gradient(84% 72% at 88% 92%, light-dark(oklch(0.975 0.038 166 / 0.8), oklch(0.34 0.042 166 / 0.34)), transparent 70%), linear-gradient(142deg, light-dark(oklch(0.898 0.048 168), oklch(0.248 0.036 168)) 4%, light-dark(oklch(0.952 0.024 146), oklch(0.202 0.022 146)) 96%)",
+  },
+  meadow: {
+    backgroundImage:
+      "radial-gradient(84% 72% at 84% 0%, light-dark(oklch(0.985 0.038 114 / 0.85), oklch(0.34 0.038 114 / 0.32)), transparent 68%), linear-gradient(150deg, light-dark(oklch(0.912 0.046 116), oklch(0.255 0.032 116)) 6%, light-dark(oklch(0.955 0.026 140), oklch(0.205 0.022 140)) 94%)",
+  },
+  spruce: {
+    backgroundImage:
+      "radial-gradient(84% 72% at 14% 4%, light-dark(oklch(0.975 0.028 186 / 0.82), oklch(0.32 0.034 186 / 0.32)), transparent 68%), linear-gradient(156deg, light-dark(oklch(0.895 0.034 188), oklch(0.24 0.028 188)) 6%, light-dark(oklch(0.948 0.024 162), oklch(0.198 0.02 162)) 94%)",
+  },
+  // Four subtle, tactile finishes laid softly over the botanical wash.
+  finish: {
     position: "absolute",
     inset: 0,
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    imageRendering: "pixelated",
-    opacity: 0,
-    transitionProperty: "opacity",
-    transitionDuration: motionVars.ui,
+    pointerEvents: "none",
   },
-  shown: { opacity: 1 },
-  // Each hue's turn of the light's ramp, kept to the few Ruben chose (19 Nov: "don't go overboard
-  // with colouring"): the green, rose, coral, olive and teal.
-  rose: { "--app-card-ground-hue": "5" },
-  coral: { "--app-card-ground-hue": "35" },
-  olive: { "--app-card-ground-hue": "115" },
-  teal: { "--app-card-ground-hue": "195" },
+  dots: {
+    backgroundImage:
+      "radial-gradient(circle, light-dark(oklch(0.28 0.05 156 / 0.12), oklch(0.92 0.04 156 / 0.1)) 1px, transparent 1px)",
+    backgroundSize: "10px 10px",
+  },
+  arcs: {
+    backgroundImage:
+      "repeating-radial-gradient(circle at 0% 0%, transparent 0 18px, light-dark(oklch(0.32 0.05 156 / 0.075), oklch(0.9 0.04 156 / 0.07)) 18px 19px)",
+  },
+  bloom: {
+    backgroundImage:
+      "radial-gradient(58% 68% at 12% 18%, light-dark(oklch(0.99 0.035 142 / 0.6), oklch(0.45 0.06 142 / 0.22)), transparent 70%), radial-gradient(62% 62% at 92% 94%, light-dark(oklch(0.82 0.065 166 / 0.32), oklch(0.38 0.06 166 / 0.2)), transparent 70%)",
+  },
+  grain: {
+    backgroundImage: `linear-gradient(125deg, light-dark(oklch(1 0 0 / 0.28), oklch(1 0 0 / 0.04)) 0%, transparent 45%, light-dark(oklch(0.78 0.05 158 / 0.16), oklch(0.35 0.04 158 / 0.12)) 100%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23g%29'/%3E%3C/svg%3E")`,
+    backgroundSize: "100% 100%, 160px 160px",
+    mixBlendMode: "overlay",
+    opacity: 0.38,
+  },
 });
 
-/** The cleanup of an effect that started nothing. */
-const keep = () => {
-  // Nothing was started, so nothing stops.
-};
-
-let shared: IntersectionObserver | undefined;
-const watched = new Map<Element, (inView: boolean) => void>();
-
-/** The page's one observer, made on first use. */
-const observer = () => {
-  shared ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      watched.get(entry.target)?.(entry.isIntersecting);
-    }
-  });
-  return shared;
-};
-
-/** Whether `box` is in view: at once when it comes in, `GRACE` after it leaves; one observer for the page. */
-const useInView = (box: Element | null) => {
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    if (box === null) {
-      return keep;
-    }
-    let leaving: ReturnType<typeof setTimeout> | undefined;
-    watched.set(box, (seen) => {
-      clearTimeout(leaving);
-      if (seen) {
-        setInView(true);
-        return;
-      }
-      leaving = setTimeout(() => {
-        setInView(false);
-      }, GRACE);
-    });
-    observer().observe(box);
-    return () => {
-      clearTimeout(leaving);
-      watched.delete(box);
-      shared?.unobserve(box);
-    };
-  }, [box]);
-  return inView;
-};
-
-/**
- * The light's seven stops as they resolve on `box`, turned to the hue it carries (each stop keeping
- * its lightness and chroma): the colours a drawing on it takes.
- */
-const paletteOf = (box: HTMLElement): string[] => {
-  const style = getComputedStyle(box);
-  const given = style.getPropertyValue("--app-card-ground-hue").trim();
-  const hue = Number(given);
-  const turned = given !== "" && Number.isFinite(hue);
-  return STOPS.map((stop) => {
-    const value = style.getPropertyValue(`--damsko-brand-${stop}`).trim();
-    const parts =
-      /^oklch\(\s*(?<lightness>[\d.]+)\s+(?<chroma>[\d.]+)\s+(?<own>[\d.]+)/u.exec(
-        value
-      )?.groups;
-    if (
-      !turned ||
-      parts?.lightness === undefined ||
-      parts.chroma === undefined ||
-      parts.own === undefined
-    ) {
-      return value;
-    }
-    return `oklch(${parts.lightness} ${parts.chroma} ${hue + Number(parts.own) - MINT_HUE})`;
-  });
-};
-
-/** Hands `keepPicture` the still picture of `scene` on `box`; none if it drew nothing. */
-const drawGround = async (
-  box: HTMLElement,
-  scene: Scene,
-  keepPicture: (picture: string | null) => void
-) => {
-  // Loaded only once a ground first comes into view.
-  const { stillPictureOf } = await import("../../chat/backdrop/shader.ts");
-  const { width, height } = box.getBoundingClientRect();
-  stillPictureOf(
-    scene,
-    // A scene draws no dither: its pattern and tone are not read.
-    { pattern: "bayer", tone: "light" },
-    {
-      scenes: SCENES,
-      small: true,
-      width,
-      height,
-      palette: paletteOf(box),
-      flat: getComputedStyle(box).color,
-    },
-    keepPicture
-  );
-};
-
-/** The drawn ground: its still picture, made when the card first comes into view. */
+/** The calm botanical green wash behind an App's preview window. */
 export const AppCardGround = ({
-  scene,
-  hue,
+  tone,
+  finish,
 }: {
-  scene: Scene;
-  hue: AppCardGroundHue | undefined;
-}) => {
-  const [box, setBox] = useState<HTMLSpanElement | null>(null);
-  const inView = useInView(box);
-  const [picture, setPicture] = useState<string>();
-  const [shown, setShown] = useState(false);
-  const wanted = inView && picture === undefined && box !== null;
-  useEffect(() => {
-    if (!wanted || box === null) {
-      return keep;
-    }
-    let gone = false;
-    void drawGround(box, scene, (drawn) => {
-      if (!gone && drawn !== null) {
-        setPicture(drawn);
-      }
-    });
-    return () => {
-      gone = true;
-    };
-  }, [wanted, box, scene]);
-  return (
-    <span
-      aria-hidden="true"
-      ref={setBox}
-      {...stylex.props(styles.ground, hue !== undefined && styles[hue])}
-    >
-      {picture === undefined ? null : (
-        <img
-          alt=""
-          decoding="async"
-          draggable={false}
-          onLoad={() => {
-            setShown(true);
-          }}
-          src={picture}
-          {...stylex.props(styles.picture, shown && styles.shown)}
-        />
-      )}
-    </span>
-  );
-};
+  tone: AppCardGroundTone;
+  finish: AppCardGroundFinish;
+}) => (
+  <span aria-hidden="true" {...stylex.props(styles.ground, styles[tone])}>
+    <span {...stylex.props(styles.finish, styles[finish])} />
+  </span>
+);
 
-/** A ground for each App, kept by its ID: one of the six scenes in one of five ramps (the green and the four hues). */
+/** Deterministic calm green-palette wash + special finish for an App from its ID (32 variations). */
 export const appCardGroundOf = (
   id: string
-): { scene: Scene; hue: AppCardGroundHue | undefined } => {
+): { tone: AppCardGroundTone; finish: AppCardGroundFinish } => {
   let hash = 0;
   for (const letter of id) {
     hash = (hash * 31 + (letter.codePointAt(0) ?? 0)) % 2_147_483_647;
   }
-  const scene = sceneKinds[hash % sceneKinds.length] ?? "wave";
-  const ramp = Math.floor(hash / sceneKinds.length) % (hues.length + 1);
-  return { scene, hue: ramp === 0 ? undefined : hues[ramp - 1] };
+  const tone = TONES[hash % TONES.length] ?? "mint";
+  const finish =
+    FINISHES[Math.floor(hash / TONES.length) % FINISHES.length] ?? "dots";
+  return { tone, finish };
 };

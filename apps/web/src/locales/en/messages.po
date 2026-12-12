@@ -6195,6 +6195,10 @@ msgstr "Deny {name}"
 msgid "Deny the packages for {subject}"
 msgstr "Deny the packages for {subject}"
 
+#: src/apps/apps-overview.tsx
+msgid "Describe it and Grasp builds it."
+msgstr "Describe it and Grasp builds it."
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Describe the App"
@@ -6686,6 +6690,11 @@ msgid "Downloaded a file"
 msgstr "Downloaded a file"
 
 #: src/workflows/workflow-settings.tsx
+msgid "Draft"
+msgstr "Draft"
+
+#: src/apps/apps-overview.tsx
+msgctxt "an App's status"
 msgid "Draft"
 msgstr "Draft"
 
@@ -11709,6 +11718,10 @@ msgstr "New"
 msgid "New agent"
 msgstr "New agent"
 
+#: src/apps/apps-overview.tsx
+msgid "New app"
+msgstr "New app"
+
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 msgstr "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -13474,7 +13487,6 @@ msgstr "Only you see it while you try it. You share it when it's right."
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 
-#: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Only you see this"
@@ -14485,6 +14497,11 @@ msgstr "Publish"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "Publish {name}"
+
+#: src/apps/apps-overview.tsx
+msgctxt "an App's status"
+msgid "Published"
+msgstr "Published"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"
@@ -20923,6 +20940,10 @@ msgstr "Tools allowed: none recorded"
 msgid "Tools have no state"
 msgstr "Tools have no state"
 
+#: src/apps/apps-overview.tsx
+msgid "Tools your company built with Grasp, ready to open."
+msgstr "Tools your company built with Grasp, ready to open."
+
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Total cost"
@@ -23782,7 +23803,6 @@ msgstr "Your team has nothing yet"
 msgid "Your team has this one"
 msgstr "Your team has this one"
 
-#: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgid "Your team uses it"
 msgstr "Your team uses it"
