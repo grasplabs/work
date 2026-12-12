@@ -1950,6 +1950,12 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
     // elsewhere opens is told so again, as its minutes say (page.tsx `useClock`).
     unsent = [];
     early = [];
+    // A different copy or a new visit belongs to its own conversation.
+    // In particular, the right person must be able to reopen the link.
+    setNotThem(false);
+    setStoppedNow(false);
+    sessionIn = null;
+    switching = null;
     forgetCheckIns();
     toldTimeUp = false;
     sumUpOnJoin = false;

@@ -26,6 +26,7 @@ import { Actions, Page as Calm, Words } from "./calm.tsx";
 import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
 import { holdInterview, releaseInterview } from "./kept.ts";
+import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { resumed } from "./progress.ts";
 
@@ -298,6 +299,7 @@ const Interview = () => {
   useEffect(() => {
     reachInterview(core);
     return () => {
+      stopLoop({ keep: false });
       releaseInterview();
       leaveInterview();
     };

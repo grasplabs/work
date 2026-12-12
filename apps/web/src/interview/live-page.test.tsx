@@ -493,7 +493,18 @@ describe("the interview page in its live conversation", () => {
       removed: true,
     });
     await after(21_000);
-    expect(progressNow().confirmed).toBe(0);
+    const kept = progressNow();
+    expect(kept.confirmed).toBe(0);
+    // The right person opens the same link later in this tab.
+    await act(async () => {
+      root?.unmount();
+      stopLoop({ keep: false });
+      releaseInterview();
+      leaveInterview();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await opened(kept);
+    expect(sockets).toHaveLength(2);
   });
 
   describe("its clock", () => {
