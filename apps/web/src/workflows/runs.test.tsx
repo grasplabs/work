@@ -14,11 +14,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { RunsLog } from "./runs.tsx";
+import { RunsList } from "./runs.tsx";
 
-// The runs log as core lists an independent workflow's runs: one waiting
+// The runs list as core lists an independent workflow's runs: one waiting
 // for a decision the reader may answer leads to it, as an App's run does;
-// one core names no decision for offers none.
+// one core names no decision for offers none. Each row names its workflow,
+// how it stands (for a screen reader), who it ran for and how long it took.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -37,13 +38,14 @@ const runOf = (id: string, fields: Partial<ListedRun>): ListedRun => ({
   ...fields,
 });
 
-/** Shows the log of `runs`, the workflows `workflows` known. */
+/** Shows the list of `runs`, the workflows `workflows` known. */
 const shown = async (
-  log: Pick<Parameters<typeof RunsLog>[0], "runs" | "workflows">
+  log: Pick<Parameters<typeof RunsList>[0], "runs" | "workflows">
 ): Promise<void> => {
   const rootRoute = createRootRoute({
     component: () => (
-      <RunsLog
+      <RunsList
+        empty="Nothing has run yet."
         more={false}
         names={{ people: new Map(), me: "user-ada" }}
         {...log}
@@ -67,13 +69,13 @@ const shown = async (
   });
 };
 
-/** The words each row of the log opens its run by: its workflow's name. */
+/** The words each row opens its run by: its workflow's name, and how it stands. */
 const rowNames = (): string[] =>
   [...document.querySelectorAll("[data-row-target]")].map((target) =>
     target.textContent.trim()
   );
 
-describe("the runs log", () => {
+describe("the runs list", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -110,6 +112,41 @@ describe("the runs log", () => {
       workflows: new Map([["workflow-quotes", "Quote approval"]]),
     });
 
-    expect(rowNames()).toStrictEqual(["Quote approval", "review-56c5a0d9"]);
+    expect(rowNames()).toStrictEqual([
+      "Quote approval, Running",
+      "review-56c5a0d9, Running",
+    ]);
+  });
+
+  it("says who each run ran for and how long it took, and nothing for one that hasn't ended", async () => {
+    await shown({
+      runs: [
+        runOf("run-quick", {
+          status: "completed",
+          endedAt: "2026-11-04T09:00:12.000Z",
+        }),
+        runOf("run-long", {
+          status: "failed",
+          endedAt: "2026-11-04T09:02:14.000Z",
+        }),
+        runOf("run-days", {
+          status: "completed",
+          endedAt: "2026-11-06T13:00:00.000Z",
+        }),
+        runOf("run-going", {}),
+      ],
+      workflows: new Map(),
+    });
+
+    expect(
+      [...document.querySelectorAll("li")].map((row) =>
+        [...row.children].slice(2, 4).map((cell) => cell.textContent.trim())
+      )
+    ).toStrictEqual([
+      ["You", "12s"],
+      ["You", "2m 14s"],
+      ["You", "2d 4h"],
+      ["You", ""],
+    ]);
   });
 });

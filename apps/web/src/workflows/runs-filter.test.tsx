@@ -2,6 +2,7 @@
 import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type {
   ListedRun,
+  RunActivity,
   RunFilter,
   RunsPage,
 } from "@grasp-os/shared/workflows";
@@ -23,18 +24,14 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { Route } from "../routes/_shell.workflows.runs.tsx";
 
 // Workflows › Runs through its route, against core's workflows faked at
-// the session: the status chosen in the filter goes into the address, the
-// runs are read again for it, and a filter nothing matches says so. Core
-// filters the runs (apps/core/test/workflow-overview.test.ts); what the
-// address may hold is page-search.test.ts.
+// the session: the status chosen in its pills goes into the address, the
+// runs are read again for it, and a filter nothing matches says so; the
+// last days' runs are one line under the title, and each row opens its
+// run. Core
+// filters the runs by status (apps/core/test/workflow-overview.test.ts);
+// what the address may hold is page-search.test.ts.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
-// The page's own code, which its route's component brings in a file of its own
-// (the router plugin's code splitting): fetched while this file loads, before
-// any hook or test runs, so none of the time one is given goes to it, however
-// busy the machine is.
-await Route.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -49,15 +46,88 @@ const running: ListedRun = {
   endedAt: null,
 };
 
-/** The page at `/workflows/runs`: each filter the runs were read for, and where it is. */
-const shown = async () => {
+/** A run of `workflow`, started at `createdAt`, standing as `status`. */
+const runOf = (
+  id: string,
+  workflow: string,
+  createdAt: string,
+  status: ListedRun["status"]
+): ListedRun => ({
+  ...running,
+  id: runIdSchema.parse(id),
+  workflowId: workflowResourceIdSchema.parse(workflow),
+  name: workflow,
+  status,
+  createdAt,
+  endedAt: status === "running" ? null : createdAt,
+});
+
+/** A day of the week's activity. */
+const dayOf = (day: string, completed = 0, failed = 0) => ({
+  day,
+  completed,
+  failed,
+  waiting: 0,
+  other: 0,
+  withPerson: 0,
+});
+
+/** The week as core counts the runs of `everyRun`. */
+const week: RunActivity = {
+  from: "2026-11-29",
+  to: "2026-12-05",
+  days: [
+    dayOf("2026-11-29"),
+    dayOf("2026-11-30"),
+    dayOf("2026-12-01"),
+    dayOf("2026-12-02"),
+    dayOf("2026-12-03"),
+    dayOf("2026-12-04", 1, 1),
+    { ...dayOf("2026-12-05"), other: 1 },
+  ],
+  runs: { total: 3, withPerson: 0, withoutPerson: 3 },
+  decisions: { approved: 0, rejected: 0, timedOut: 0, open: 0 },
+  workflows: [
+    {
+      workflowId: workflowResourceIdSchema.parse("invoices"),
+      name: "invoices",
+      started: 2,
+      completed: 0,
+      failed: 1,
+      completedAlone: 0,
+    },
+    {
+      workflowId: workflowResourceIdSchema.parse("quotes"),
+      name: "quotes",
+      started: 1,
+      completed: 1,
+      failed: 0,
+      completedAlone: 1,
+    },
+  ],
+};
+
+const everyRun = [
+  running,
+  runOf("run-2", "quotes", "2026-12-04T15:00:00.000Z", "completed"),
+  runOf("run-3", "invoices", "2026-12-04T08:00:00.000Z", "failed"),
+];
+
+/**
+ * The page at `/workflows/runs`, its runs `runs` and its week `activity`:
+ * each filter the runs were read for, and where it is.
+ */
+const shown = async ({
+  runs = [running],
+  activity = null,
+}: { runs?: ListedRun[]; activity?: RunActivity | null } = {}) => {
   const reads: RunFilter[] = [];
   const session = {
     members: { list: async () => await Promise.resolve([]) },
     workflowResources: { list: async () => await Promise.resolve([]) },
     workflows: {
       overview: async () => await Promise.resolve([]),
-      activity: async () => await Promise.resolve(null),
+      activity: async () => await Promise.resolve(activity),
       today: async () =>
         await Promise.resolve({
           from: "2026-12-05T00:00:00.000Z",
@@ -67,15 +137,15 @@ const shown = async () => {
           cutOff: 0,
           unseen: 0,
         }),
-      // Only the running run, under no filter or its own status.
+      // The runs under no filter, else those of its status.
       runs: async (filter: RunFilter): Promise<RunsPage> => {
         reads.push(filter);
         await Promise.resolve();
         return {
-          runs:
-            filter.status === undefined || filter.status === "running"
-              ? [running]
-              : [],
+          runs: runs.filter(
+            ({ status }) =>
+              filter.status === undefined || filter.status === status
+          ),
           more: false,
         };
       },
@@ -140,6 +210,12 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   });
 };
 
+/** The status pill that starts with `words`. */
+const statusNamed = (words: string): Element | undefined =>
+  [...document.querySelectorAll('[aria-label="Status"] button')].find((each) =>
+    each.textContent.startsWith(words)
+  );
+
 describe("Workflows › Runs, filtered by status", () => {
   afterEach(() => {
     act(() => {
@@ -156,24 +232,40 @@ describe("Workflows › Runs, filtered by status", () => {
       running: document.body.textContent.includes("No runs match"),
       address: address(),
     };
-    await press(document.querySelector('button[aria-label="Status"]'));
-    await press(
-      [...document.querySelectorAll('[role="option"]')].find(
-        (each) => each.textContent.trim() === "Failed"
-      )
-    );
+    await press(statusNamed("Failed"));
     await turns(10);
 
     expect({
       before,
       address: address(),
       reads,
-      none: document.body.textContent.includes("No runs match these filters."),
+      none: document.body.textContent.includes("No runs match this filter."),
     }).toStrictEqual({
       before: { running: false, address: "/workflows/runs" },
       address: "/workflows/runs?status=failed",
       reads: [{}, { status: "failed" }],
       none: true,
+    });
+  });
+
+  it("says the last days' runs in one line under the title, and opens each run from its row", async () => {
+    await shown({ runs: everyRun, activity: week });
+    await turns(10);
+
+    expect({
+      summary: document.body.textContent.includes(
+        "3 runs in the last 7 days · 1 failed"
+      ),
+      rows: [...document.querySelectorAll("a[data-row-target]")].map((link) =>
+        link.getAttribute("href")
+      ),
+    }).toStrictEqual({
+      summary: true,
+      rows: [
+        "/workflows/invoices/runs/run-1",
+        "/workflows/quotes/runs/run-2",
+        "/workflows/invoices/runs/run-3",
+      ],
     });
   });
 });

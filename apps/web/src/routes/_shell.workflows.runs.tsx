@@ -1,13 +1,13 @@
-import { runFilterStatuses } from "@grasp-os/shared/run-filter";
 import type { RunFilterStatus } from "@grasp-os/shared/run-filter";
+import { runActivityDefaultDays } from "@grasp-os/shared/workflows";
 import type {
+  ListedRun,
   RunActivity,
   RunFilter,
   RunsPage,
 } from "@grasp-os/shared/workflows";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import { Badge } from "@grasp-os/ui/components/badge";
-import type { BadgeVariant } from "@grasp-os/ui/components/badge";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
   Select,
@@ -16,23 +16,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
-import { Text } from "@grasp-os/ui/components/text";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { i18n } from "@lingui/core";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { ScopeTabs } from "../brain/scope-tabs.tsx";
+import type { ScopeTab } from "../brain/scope-tabs.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { formatNumber } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
-import { RunFiguresView } from "../workflows/figures.tsx";
 import { isRunFilterStatus, runsSearchOf } from "../workflows/page-search.ts";
 import type { RunsSearch } from "../workflows/page-search.ts";
 import {
@@ -40,154 +39,55 @@ import {
   readActivity,
   readWorkflowNames,
 } from "../workflows/reads.ts";
-import { runFiguresOf } from "../workflows/run-figures.ts";
-import { runToneOf } from "../workflows/run-status.ts";
-import { RunsLog } from "../workflows/runs.tsx";
+import { RunsList, RunsListLoading } from "../workflows/runs.tsx";
 import { TodayLanes } from "../workflows/today-lanes.tsx";
 import type { LaneProcesses } from "../workflows/today-lanes.tsx";
 
 // Workflows › Runs: the runs of every workflow the person has a role in.
-// Today's runs in time, the figures core counted over the last days, and
-// their runs, waiting ones first, filtered by status. The filter is in the
-// address, so a link can open the runs it means.
+// Under the title one quiet line of what core counted over the last days;
+// then today's runs in time, where any ran; then every run, one calm row
+// each (workflows/runs.tsx), under the pills the Workflows page filters
+// with: their status (in the address, so a link can open the runs it
+// means, and core reads them for it), and a workflow to show the runs of,
+// which narrows those core listed.
 
 const styles = stylex.create({
-  // A filter: what it filters, then the choice.
-  filter: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  // "Status is" on one line before its choice, never squeezed under it.
-  filterLabel: { whiteSpace: "nowrap", flexShrink: 0 },
-  filters: { display: "flex", flexWrap: "wrap", gap: space["2"] },
-  log: { display: "grid", gap: space["4"] },
-  // An option in the filter's list: its status's dot, then its words.
-  option: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  // The dot's place, kept empty for All so every option's words line up.
-  optionMark: {
-    display: "inline-flex",
-    flexShrink: 0,
-    width: size.severityDot,
+  log: { display: "grid", gap: space["3"] },
+  // "All runs", and the workflow to show at its end.
+  head: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["3"],
   },
+  workflow: { minWidth: "10rem", maxWidth: "16rem" },
+  pills: { marginBlockEnd: space["2"] },
 });
 
-/** What the filter says each status is, in words. */
-const filterLabels: Readonly<Record<RunFilterStatus, MessageDescriptor>> = {
-  waiting: msg`Waiting for a decision`,
-  running: msg`Running`,
-  failed: msg`Failed`,
-  done: msg`Done`,
-};
-
-/** Each status's dot in the filter's list, in the tone a run of it has everywhere. */
-const filterTones: Readonly<Record<RunFilterStatus, BadgeVariant>> = {
-  waiting: runToneOf("waiting"),
-  running: runToneOf("running"),
-  failed: runToneOf("failed"),
-  done: runToneOf("completed"),
-};
-
-/**
- * An option in the status filter's list: the dot a run of that status
- * has everywhere (none for All, its place kept), then its words. The words
- * say it, so the dot is not read out.
- */
-const FilterOption = ({
-  tone,
-  words,
-}: {
-  tone?: BadgeVariant;
-  words: string;
-}) => (
-  <span {...stylex.props(styles.option)}>
-    <span aria-hidden="true" {...stylex.props(styles.optionMark)}>
-      {tone === undefined ? null : <Badge dot variant={tone} />}
-    </span>
-    {words}
-  </span>
-);
-
-/** The value of a filter that filters nothing. */
+/** The value of the status, and of the workflow, that filters nothing. */
 const all = "all";
 
 /**
- * The log's filter by status, with "All" first, as the prototype draws a
- * filter (Requests' "Place is All"): what it filters, then what it is.
+ * What `promise` settles to, once it has; what it settled to before
+ * while a newer one is on its way, so a refresh never empties the page.
  */
-const StatusFilter = () => {
-  const { t } = useLingui();
-  const search = Route.useSearch();
-  const navigate = useNavigate({ from: "/workflows/runs" });
-  const label = t`Status`;
-  const statuses = runFilterStatuses.map((status) => ({
-    value: status,
-    label: i18n._(filterLabels[status]),
-  }));
-  const items = [{ value: all, label: t`All` }, ...statuses];
-  return (
-    <div {...stylex.props(styles.filters)}>
-      <span {...stylex.props(styles.filter)}>
-        <span aria-hidden="true" {...stylex.props(styles.filterLabel)}>
-          <Text color="muted" size="sm">
-            {t({ message: `${label} is`, context: 'filter: "Place is All"' })}
-          </Text>
-        </span>
-        <Select
-          items={items}
-          onValueChange={(chosen: string | null) => {
-            void navigate({
-              search: {
-                status: isRunFilterStatus(chosen) ? chosen : undefined,
-              },
-            });
-          }}
-          value={search.status ?? all}
-        >
-          <SelectTrigger aria-label={label} size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem label={t`All`} value={all}>
-              <FilterOption words={t`All`} />
-            </SelectItem>
-            {statuses.map(({ value, label: words }) => (
-              <SelectItem key={value} label={words} value={value}>
-                <FilterOption tone={filterTones[value]} words={words} />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </span>
-    </div>
-  );
-};
-
-/**
- * The figures over the runs, where core counted them for the person. The
- * loader starts their read on every run of it (the page opened, "Try
- * again", a decision answered in the lanes), beside its other reads, so
- * they count the same moment as the lanes; they count a window of days
- * whatever the log's filter, which never reads them again.
- */
-const Figures = ({
-  activity,
-}: {
-  activity: Promise<Loaded<RunActivity | null>>;
-}) => {
-  const [read, setRead] = useState<Loaded<RunActivity | null>>();
+const useSettled = <T,>(promise: Promise<T>): T | undefined => {
+  const [settled, setSettled] = useState<T>();
   useEffect(() => {
     let current = true;
     const settle = async (): Promise<void> => {
-      const loaded = await activity;
+      const value = await promise;
       if (current) {
-        setRead(loaded);
+        setSettled(value);
       }
     };
     void settle();
     return () => {
       current = false;
     };
-  }, [activity]);
-  return read?.state === "ready" && read.data !== null ? (
-    <RunFiguresView figures={runFiguresOf(read.data)} />
-  ) : null;
+  }, [promise]);
+  return settled;
 };
 
 /**
@@ -203,11 +103,11 @@ const readRuns = (
 ): Promise<Loaded<RunsPage>> =>
   loadFromCore(core, async (session) => await listRuns(session, filter), left);
 
-/** The run filter `search` sets: what the log reads. */
+/** The run filter `search` sets: what the list reads. */
 const filterOf = ({ status }: RunsSearch): RunFilter =>
   status === undefined ? {} : { status };
 
-/** Who and what the log names, by ID (`readWorkflowNames`). */
+/** Who and what the list names, by ID (`readWorkflowNames`). */
 type WorkflowNames = Awaited<ReturnType<typeof readWorkflowNames>>;
 
 const noNames: WorkflowNames = {
@@ -215,19 +115,58 @@ const noNames: WorkflowNames = {
   workflows: new Map(),
 };
 
-/** One read of the log: the filter it was read for, and what it answers. */
+/** One read of the list: the filter it was read for, and what it answers. */
 interface LogRead {
   key: string;
   read: Promise<Loaded<RunsPage>>;
 }
 
+/** The workflows the list can show the runs of: every one the page names, and any its runs name, by name. */
+const choicesOf = (
+  named: ReadonlyMap<string, string>,
+  runs: readonly ListedRun[],
+  locale: string
+): { value: string; label: string }[] => {
+  const known = new Map(named);
+  for (const run of runs) {
+    if (!known.has(run.workflowId)) {
+      known.set(run.workflowId, run.name);
+    }
+  }
+  return [...known]
+    .map(([value, label]) => ({ value, label }))
+    .toSorted((one, other) => one.label.localeCompare(other.label, locale));
+};
+
 /**
- * The log of runs under its filter. The page's loader starts its read
- * beside today's lanes, and again on every refresh ("Try again", a
- * decision answered in the lanes), so the log never waits for them and
- * never stays stale. A filter changed here reads the log alone, never the
- * lanes or the figures. What was read stays while the next read comes;
- * before the first, its lines are loading.
+ * What core counted over the last days, in one line under the title: how
+ * many runs started, and how many of them failed where any did.
+ */
+const RunsSummary = ({ activity }: { activity: RunActivity }) => {
+  const { t } = useLingui();
+  const days = runActivityDefaultDays;
+  const { total } = activity.runs;
+  const runs = formatNumber(total);
+  const count = activity.days.reduce((sum, day) => sum + day.failed, 0);
+  const failed = formatNumber(count);
+  return count === 0
+    ? t`${plural(total, {
+        one: `${runs} run in the last ${days} days`,
+        other: `${runs} runs in the last ${days} days`,
+      })}`
+    : t`${plural(total, {
+        one: `${runs} run in the last ${days} days · ${failed} failed`,
+        other: `${runs} runs in the last ${days} days · ${failed} failed`,
+      })}`;
+};
+
+/**
+ * Every run under its filters. The page's loader starts its read beside
+ * today's lanes, and again on every refresh ("Try again", a decision
+ * answered in the lanes), so the list never waits for them and never stays
+ * stale. A status chosen here reads the list alone; what was read stays
+ * while the next read comes, and before the first its rows are loading.
+ * The workflow narrows what was read, on the page.
  */
 const RunsLogRead = ({
   log,
@@ -237,9 +176,12 @@ const RunsLogRead = ({
   named: WorkflowNames;
 }) => {
   const core = useCore();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { identity } = Route.useRouteContext();
   const { status } = Route.useSearch();
+  const navigate = useNavigate({ from: "/workflows/runs" });
+  const headingId = useId();
+  const [workflow, setWorkflow] = useState<string>();
   const key = JSON.stringify(filterOf({ status }));
   // The loader's read is taken once, on the first read after that loader
   // run: a later change of filter, back to this one too, reads again, as
@@ -266,40 +208,111 @@ const RunsLogRead = ({
       left.abort();
     };
   }, [core, log, status]);
-  if (read === undefined) {
-    return <LoadingLines lines={4} />;
-  }
+
+  const listed = read?.runs.state === "ready" ? read.runs.data.runs : [];
+  const choices = choicesOf(named.workflows, listed, i18n.locale);
+  const everyWorkflow = t`All workflows`;
+  const statuses: ScopeTab<RunFilterStatus | typeof all>[] = [
+    { value: all, label: t({ message: "All", context: "a filter of runs" }) },
+    {
+      value: "failed",
+      label: t({ message: "Failed", context: "a filter of runs" }),
+    },
+    {
+      value: "running",
+      label: t({ message: "Running", context: "a filter of runs" }),
+    },
+    {
+      value: "waiting",
+      label: t({ message: "Waiting on someone", context: "a filter of runs" }),
+    },
+    {
+      value: "done",
+      label: t({ message: "Done", context: "a filter of runs" }),
+    },
+  ];
   // Read for another filter than the one now chosen: the filter stays, and
-  // the log is loading rather than showing runs the filter doesn't say.
-  const current = read.key === key;
+  // the list is loading rather than showing runs the filter doesn't say.
+  const current = read !== undefined && read.key === key;
+  const filtered = status !== undefined || workflow !== undefined;
   return (
-    <div {...stylex.props(styles.log)}>
-      <StatusFilter />
-      {current ? null : <LoadingLines lines={4} />}
-      {current && read.runs.state === "ready" ? (
-        <RunsLog
-          empty={
-            status === undefined ? undefined : t`No runs match these filters.`
-          }
-          more={read.runs.data.more}
-          names={{
-            people: named.people,
-            me: identity.userId,
+    <section aria-labelledby={headingId} {...stylex.props(styles.log)}>
+      <div {...stylex.props(styles.head)}>
+        <Heading id={headingId} level={2} size="xs">
+          {t`All runs`}
+        </Heading>
+        <Select
+          items={[{ value: all, label: everyWorkflow }, ...choices]}
+          onValueChange={(chosen: string | null) => {
+            setWorkflow(chosen === null || chosen === all ? undefined : chosen);
           }}
-          runs={read.runs.data.runs}
-          workflows={named.workflows}
-        />
-      ) : null}
-      {current && read.runs.state !== "ready" ? (
-        <NotLoadedState page={read.runs} />
-      ) : null}
-    </div>
+          value={workflow ?? all}
+        >
+          <SelectTrigger
+            aria-label={t`Workflow`}
+            size="sm"
+            style={styles.workflow}
+            variant="ghost"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem label={everyWorkflow} value={all}>
+              {everyWorkflow}
+            </SelectItem>
+            {choices.map(({ value, label }) => (
+              <SelectItem key={value} label={label} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <ScopeTabs
+        label={t`Status`}
+        onChange={(chosen) => {
+          void navigate({
+            search: { status: isRunFilterStatus(chosen) ? chosen : undefined },
+          });
+        }}
+        style={styles.pills}
+        tabs={statuses}
+        value={status ?? all}
+      >
+        {current ? null : <RunsListLoading />}
+        {current && read.runs.state === "ready" ? (
+          <RunsList
+            empty={
+              filtered ? t`No runs match this filter.` : t`Nothing has run yet.`
+            }
+            more={read.runs.data.more}
+            names={{ people: named.people, me: identity.userId }}
+            runs={
+              workflow === undefined
+                ? read.runs.data.runs
+                : read.runs.data.runs.filter(
+                    (run) => run.workflowId === workflow
+                  )
+            }
+            workflows={named.workflows}
+          />
+        ) : null}
+        {current && read.runs.state !== "ready" ? (
+          <NotLoadedState page={read.runs} />
+        ) : null}
+      </ScopeTabs>
+    </section>
   );
 };
 
 const WorkflowRuns = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
+  const activity = useSettled(page.activity);
+  const summary =
+    activity?.state === "ready" && activity.data !== null ? (
+      <RunsSummary activity={activity.data} />
+    ) : undefined;
   const title = t`Runs`;
   return (
     <>
@@ -307,7 +320,7 @@ const WorkflowRuns = () => {
         crumbs={[{ label: t`Workflows`, to: "/workflows" }, { label: title }]}
       />
       <AppShellPage>
-        <PageHeader title={title} />
+        <PageHeader description={summary} title={title} />
         {page.today.state === "ready" ? (
           <TodayLanes
             names={page.named.workflows}
@@ -317,7 +330,6 @@ const WorkflowRuns = () => {
         ) : (
           <NotLoadedState page={page.today} />
         )}
-        <Figures activity={page.activity} />
         <RunsLogRead log={page.log} named={page.named} />
       </AppShellPage>
     </>
@@ -347,18 +359,18 @@ const RunsPending = () => {
 export const Route = createFileRoute("/_shell/workflows/runs")({
   validateSearch: runsSearchOf,
   pendingComponent: RunsPending,
-  // Nothing of the address: a filter changed on the page reads the log on
+  // Nothing of the address: a status changed on the page reads the list on
   // its own (RunsLogRead), never today's lanes again. A refresh runs the
-  // loader, which reads the log for the address's filter again too.
+  // loader, which reads the list for the address's status again too.
   loader: async ({ context: { core }, location }) => {
-    // The log's read starts now, beside the others, and isn't waited for:
+    // The list's read starts now, beside the others, and isn't waited for:
     // for the filter in the address as the page loads or refreshes.
     const filter = filterOf(runsSearchOf(location.search));
     const log: LogRead = {
       key: JSON.stringify(filter),
       read: readRuns(core, filter),
     };
-    // The figures likewise: started now, taken by the page once.
+    // The count over the last days likewise: started now, taken once it settles.
     const activity = loadFromCore(core, readActivity);
     const [today, resources, named] = await Promise.all([
       loadFromCore(core, async (session) => await session.workflows.today()),
@@ -368,7 +380,7 @@ export const Route = createFileRoute("/_shell/workflows/runs")({
         core,
         async (session) => await session.workflowResources.list()
       ),
-      // Who started each run and each workflow's name, for names only.
+      // Who each run ran for and each workflow's name, for names only.
       loadFromCore(core, readWorkflowNames),
     ]);
     const processes: LaneProcesses = new Map(
