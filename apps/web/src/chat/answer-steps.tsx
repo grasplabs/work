@@ -214,7 +214,7 @@ const styles = stylex.create({
     verticalAlign: "middle",
     borderRadius: radius.circle,
     backgroundColor: {
-      default: `color-mix(in oklch, ${colors.destructive} 60%, ${colors.mutedForeground})`,
+      default: `color-mix(in oklab, ${colors.destructive} 70%, transparent)`,
       [media.forcedColors]: "CanvasText",
     },
   },
