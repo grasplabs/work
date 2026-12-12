@@ -1141,6 +1141,10 @@ msgstr "{name} peut utiliser toute app que ses types de travail permettent. Donn
 msgid "{name} may use no app: each was taken off. Give one back, or add one."
 msgstr "{name} ne peut utiliser aucune app : chacune a été retirée. Rendez-en une, ou ajoutez-en une."
 
+#: src/connections/connection-tools.tsx
+msgid "{name} offers no tools."
+msgstr "{name} ne propose aucun outil."
+
 #: src/agents/agent-wakes.tsx
 msgid "{name} only works when asked."
 msgstr "{name} ne travaille que lorsqu'on le lui demande."
@@ -1228,6 +1232,14 @@ msgstr "{names} l’utilisent"
 #: src/apps/app-data-model.tsx
 msgid "{needs, plural, one {# needs you} other {# need you}}"
 msgstr "{needs, plural, one {# vous attend} other {# vous attendent}}"
+
+#: src/connections/connection-tools.tsx
+msgid "{never, plural, one {{name} offers one more tool that Grasp doesn't use.} other {{name} offers # more tools that Grasp doesn't use.}}"
+msgstr "{never, plural, one {{name} propose un autre outil que Grasp n’utilise pas.} other {{name} propose # autres outils que Grasp n’utilise pas.}}"
+
+#: src/connections/connection-tools.tsx
+msgid "{never, plural, one {Grasp doesn't use the one tool {name} offers.} other {Grasp uses none of the # tools {name} offers.}}"
+msgstr "{never, plural, one {Grasp n’utilise pas le seul outil que propose {name}.} other {Grasp n’utilise aucun des # outils que propose {name}.}}"
 
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
@@ -7342,7 +7354,6 @@ msgstr "Chaque mot aide {who} à progresser."
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Everyone"
@@ -8038,6 +8049,7 @@ msgstr "Pour Microsoft 365 et Google Workspace, Grasp ne demande à chaque conne
 msgid "For schedules and the times Grasp shows"
 msgstr "Pour les planifications et les heures qu'affiche Grasp"
 
+#: src/connections/app/words.ts
 #: src/connections/connect-dialog.tsx
 msgid "For the company"
 msgstr "Pour l’entreprise"
@@ -8712,6 +8724,10 @@ msgstr "Grasp permet de l'envoyer une fois de plus, exactement comme avant, et u
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp ne supprime, ne partage et ne transfère jamais rien, ne modifie jamais de règles ni de paramètres et n’effectue jamais de paiements, cela n’a donc pas été fait."
+
+#: src/connections/connection-tools.tsx
+msgid "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments."
+msgstr "Grasp n’exécute jamais un outil qui supprime, partage ou transfère quoi que ce soit, modifie des règles, des autorisations ou des paramètres, ou touche aux paiements."
 
 #: src/brain/interviews.tsx
 msgid "Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again."
@@ -18654,6 +18670,11 @@ msgstr "La bibliothèque de paquets de code est injoignable pour le moment. Rée
 #: src/error-words.ts
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "Les paquets de code n’ont pas pu être installés. Demandez à Grasp dans le chat d’essayer autrement."
+
+#: src/connections/app/words.ts
+msgctxt "whose a connection is"
+msgid "The company"
+msgstr "L’entreprise"
 
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."

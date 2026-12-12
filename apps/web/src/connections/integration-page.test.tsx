@@ -1,6 +1,8 @@
 import type {
   ConnectionAudienceSetting,
   ConnectionToolChoice,
+  ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
   ListedConnection,
   OfferedCatalog,
@@ -124,7 +126,13 @@ const toolAsks: {
   refusal: Error | undefined;
   /** Core can't be reached: a change gives up before anything is sent. */
   unreachable: boolean;
+  /** What the lists read hold in place of Linear's tools, when a test sets it. */
+  listed: ConnectorToolView[] | undefined;
+  /** Whether a list holds them: one is read unless a test says otherwise. */
+  lists: ConnectorTools["lists"];
 } = {
+  listed: undefined,
+  lists: "read",
   blocks: [],
   reads: 0,
   held: Promise.resolve(),
@@ -175,7 +183,16 @@ const choiceAsks: {
   saving: Promise<unknown>;
   /** What a read of the choices waits for on its way back: nothing unless a test holds it. */
   held: Promise<unknown>;
+  /** Whether connect read the connection's list: it did unless a test says not. */
+  read: boolean;
+  /** How many tools its list holds that Grasp never runs. */
+  never: number;
+  /** Its list holds none Grasp runs, so none is shown. */
+  none: boolean;
 } = {
+  read: true,
+  never: 0,
+  none: false,
   sets: [],
   allows: [],
   reads: [],
@@ -406,10 +423,13 @@ const coreOf = (
               ]
         ),
       audiences: async () => await Promise.resolve(choiceAsks.audiences),
-      connectorTools: async (): Promise<ConnectorToolView[]> => {
+      connectorTools: async (): Promise<ConnectorTools> => {
         toolAsks.reads += 1;
         await toolAsks.held;
-        return linearTools();
+        return {
+          lists: toolAsks.lists,
+          tools: toolAsks.listed ?? linearTools(),
+        };
       },
       blockConnectorTool: async (request: {
         connector: string;
@@ -424,12 +444,12 @@ const coreOf = (
       },
       connectionToolChoices: async (
         connectionId: string
-      ): Promise<ConnectionToolChoice[]> => {
+      ): Promise<ConnectionToolChoices> => {
         choiceAsks.reads.push(connectionId);
         // What core holds when asked; held on its way back.
-        const tools = chosenTools();
+        const tools = choiceAsks.read && !choiceAsks.none ? chosenTools() : [];
         await choiceAsks.held;
-        return tools;
+        return { read: choiceAsks.read, never: choiceAsks.never, tools };
       },
       setToolChoices: async (request: {
         connectionId: string;
@@ -632,6 +652,11 @@ const unmounted = (): void => {
   toolAsks.blocking = Promise.resolve();
   toolAsks.refusal = undefined;
   toolAsks.unreachable = false;
+  toolAsks.listed = undefined;
+  toolAsks.lists = "read";
+  choiceAsks.read = true;
+  choiceAsks.never = 0;
+  choiceAsks.none = false;
   choiceAsks.sets = [];
   choiceAsks.allows = [];
   choiceAsks.reads = [];
@@ -700,6 +725,42 @@ const pick = async (label: string, choice: string): Promise<void> => {
       wordsOf(each).startsWith(choice)
     )
   );
+};
+
+/** Why Grasp leaves a tool out, as the card says it after the count. */
+const why =
+  "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.";
+
+/** What the card says of Ada's own connection, with its list as connect answers it. */
+const notesWith = async (
+  listed: Pick<typeof choiceAsks, "read" | "never" | "none">
+): Promise<string[]> => {
+  Object.assign(choiceAsks, listed);
+  await shown(
+    `/connectors/connector:${linear.id}`,
+    [ownLinear],
+    person({ role: "user" })
+  );
+  const said = notes();
+  unmounted();
+  return said;
+};
+
+/** What the block view says, past what a block does, as connect answers its lists. */
+const blockNotesWith = async (
+  lists: ConnectorTools["lists"],
+  listed: ConnectorToolView[],
+  connections: ListedConnection[]
+): Promise<string[]> => {
+  toolAsks.lists = lists;
+  toolAsks.listed = listed;
+  await shown(`/connectors/connector:${linear.id}`, connections);
+  if (connections.length > 0) {
+    await pick("Connection shown", "Block tools");
+  }
+  const said = notes().slice(1);
+  unmounted();
+  return said;
 };
 
 /** Opens the card's group `name` in place, to its tools. */
@@ -1480,6 +1541,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     choiceAsks.choices.set("list_issues", "read");
     await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
     const nobody = notes();
+    const nobodyRow = rows();
     unmounted();
     choiceAsks.choices.set("list_issues", "read");
     choiceAsks.audiences = [
@@ -1498,7 +1560,71 @@ describe("the Connectors pages, back from a sign-in", () => {
         "No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection."
       ),
       team: notes().some((each) => each.startsWith("No one can use")),
-    }).toStrictEqual({ nobody: true, team: false });
+      // Its row says whose it is, never who may use it.
+      rows: [nobodyRow, rows()],
+    }).toStrictEqual({
+      nobody: true,
+      team: false,
+      rows: [
+        ["acmeYou, Oct 1, 2026 · For the companyDisconnect"],
+        ["acmeYou, Oct 1, 2026 · For the companyDisconnect"],
+      ],
+    });
+  });
+
+  it("tells a list still to be read apart from one read with nothing Grasp runs, saying how many it never runs and why, or that it offers none", async () => {
+    // Below the count, what to allow first: only its first note is the list's.
+    const some = await notesWith({ read: true, never: 2, none: false });
+
+    expect({
+      unread: await notesWith({ read: false, never: 3, none: true }),
+      empty: await notesWith({ read: true, never: 0, none: true }),
+      one: await notesWith({ read: true, never: 1, none: true }),
+      none: await notesWith({ read: true, never: 8, none: true }),
+      some: some[0],
+    }).toStrictEqual({
+      unread: ["Its tools show here once Grasp has loaded them."],
+      empty: ["Linear offers no tools."],
+      one: [`Grasp doesn't use the one tool Linear offers. ${why}`],
+      none: [`Grasp uses none of the 8 tools Linear offers. ${why}`],
+      some: `Linear offers 2 more tools that Grasp doesn't use. ${why}`,
+    });
+  });
+
+  it("tells an admin in the block view whether nobody connected it, its lists aren't read yet, it offers no tools or Grasp runs none of them, of the tools it still offers", async () => {
+    const neverTools = ["delete_invoice", "send_payment"].map((name) => ({
+      name,
+      description: null,
+      class: "never" as const,
+      blocked: false,
+    }));
+    // A name an admin blocked that its server no longer offers.
+    const gone = {
+      name: "archive_invoice",
+      description: null,
+      class: null,
+      blocked: true,
+    };
+
+    expect({
+      unconnected: await blockNotesWith("unconnected", [], []),
+      unread: await blockNotesWith("unread", [], [sharedLinear]),
+      empty: await blockNotesWith("read", [], [sharedLinear]),
+      emptyButGone: await blockNotesWith("read", [gone], [sharedLinear]),
+      never: await blockNotesWith("read", neverTools, [sharedLinear]),
+      neverAndGone: await blockNotesWith(
+        "read",
+        [...neverTools, gone],
+        [sharedLinear]
+      ),
+    }).toStrictEqual({
+      unconnected: ["Its tools show here once someone connects it."],
+      unread: ["Its tools show here once Grasp has loaded them."],
+      empty: ["Linear offers no tools."],
+      emptyButGone: ["Linear offers no tools."],
+      never: [`Grasp uses none of the 2 tools Linear offers. ${why}`],
+      neverAndGone: [`Grasp uses none of the 2 tools Linear offers. ${why}`],
+    });
   });
 
   it("gives an admin a block view set apart in the card's head, a switch on for each tool it blocks over every connection, its state in words, read again from core", async () => {

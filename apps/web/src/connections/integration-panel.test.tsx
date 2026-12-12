@@ -446,10 +446,17 @@ describe("an app's panel", () => {
       toolResources: { HUBSPOT_CREATE_NOTE: "contactId" },
     };
     await opened("hubspot", [{ ...stopped, status: "active" }]);
+    // Its account is the company's: nobody's own.
+    const forWhom = [...document.querySelectorAll("dt")].find(
+      (term) => term.textContent === "For"
+    )?.nextElementSibling?.textContent;
     await press(buttons("Manage")[0]);
     await press(buttons("Connect another account")[0]);
 
-    expect(dialogOf("Connect HubSpot")).toBeDefined();
+    expect({
+      forWhom,
+      dialog: dialogOf("Connect HubSpot") === undefined ? "none" : "open",
+    }).toStrictEqual({ forWhom: "The company", dialog: "open" });
   });
 
   it("has an admin connect again a stopped toolkit a workflow uses, beside one that works", async () => {

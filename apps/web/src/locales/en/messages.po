@@ -1141,6 +1141,10 @@ msgstr "{name} may use any app its kinds of work allow. Give it apps, and it use
 msgid "{name} may use no app: each was taken off. Give one back, or add one."
 msgstr "{name} may use no app: each was taken off. Give one back, or add one."
 
+#: src/connections/connection-tools.tsx
+msgid "{name} offers no tools."
+msgstr "{name} offers no tools."
+
 #: src/agents/agent-wakes.tsx
 msgid "{name} only works when asked."
 msgstr "{name} only works when asked."
@@ -1228,6 +1232,14 @@ msgstr "{names} use it"
 #: src/apps/app-data-model.tsx
 msgid "{needs, plural, one {# needs you} other {# need you}}"
 msgstr "{needs, plural, one {# needs you} other {# need you}}"
+
+#: src/connections/connection-tools.tsx
+msgid "{never, plural, one {{name} offers one more tool that Grasp doesn't use.} other {{name} offers # more tools that Grasp doesn't use.}}"
+msgstr "{never, plural, one {{name} offers one more tool that Grasp doesn't use.} other {{name} offers # more tools that Grasp doesn't use.}}"
+
+#: src/connections/connection-tools.tsx
+msgid "{never, plural, one {Grasp doesn't use the one tool {name} offers.} other {Grasp uses none of the # tools {name} offers.}}"
+msgstr "{never, plural, one {Grasp doesn't use the one tool {name} offers.} other {Grasp uses none of the # tools {name} offers.}}"
 
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
@@ -7342,7 +7354,6 @@ msgstr "Every word helps {who} get better at this."
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Everyone"
@@ -8038,6 +8049,7 @@ msgstr "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for
 msgid "For schedules and the times Grasp shows"
 msgstr "For schedules and the times Grasp shows"
 
+#: src/connections/app/words.ts
 #: src/connections/connect-dialog.tsx
 msgid "For the company"
 msgstr "For the company"
@@ -8712,6 +8724,10 @@ msgstr "Grasp lets it be sent once more, exactly as before, and a run waiting on
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
+
+#: src/connections/connection-tools.tsx
+msgid "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments."
+msgstr "Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments."
 
 #: src/brain/interviews.tsx
 msgid "Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again."
@@ -18654,6 +18670,11 @@ msgstr "The code package library can't be reached right now. Try again in a minu
 #: src/error-words.ts
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
+
+#: src/connections/app/words.ts
+msgctxt "whose a connection is"
+msgid "The company"
+msgstr "The company"
 
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."

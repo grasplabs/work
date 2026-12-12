@@ -59,8 +59,11 @@ export interface AppConnection {
   account: string;
   /** Who it is signed in as, as the app shows it ("sales@acme.com"). Without it, the account. */
   signedInAs?: string;
-  /** Who it is for: the person alone, or everyone in the organisation. */
-  forWhom: "you" | "everyone";
+  /**
+   * Whose it is: the person's own, or the company's. Who in the company
+   * may use the company's is its audience, which this doesn't say.
+   */
+  forWhom: "you" | "company";
   /** Who connected it, in words ("You", "Sanne de Wit"). */
   by: string;
   /** When, in words, written by the host in the page's language ("Nov 14"). */

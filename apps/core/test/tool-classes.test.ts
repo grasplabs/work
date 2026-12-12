@@ -572,11 +572,16 @@ describe("the classes a company turned on", setUpTime, () => {
     });
     const readOfSend = await choose(admin, id, "users.sendMail", "read");
     const byMember = await choose(member, id, "users.messages.list", "read");
-    const tools = await admin.api.connections.connectionToolChoices(id);
+    const { read, never, tools } =
+      await admin.api.connections.connectionToolChoices(id);
 
     expect({
       readOfSend,
       member: byMember,
+      // As connect answers them: a suite's list comes with its release,
+      // and Microsoft 365's declares no tool Grasp never runs.
+      read,
+      never,
       shown: tools
         .filter(({ name }) =>
           ["users.messages.list", "users.sendMail"].includes(name)
@@ -585,6 +590,8 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       readOfSend: "connection.tool_not_read_only",
       member: "role.forbidden",
+      read: true,
+      never: 0,
       shown: [
         { name: "users.messages.list", readOnly: true, choice: null },
         { name: "users.sendMail", readOnly: false, choice: null },
@@ -657,7 +664,7 @@ describe("the classes a company turned on", setUpTime, () => {
     );
     await chat.ask("What's in my inbox?");
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    const listed = await admin.api.connections.suiteTools("google");
+    const { tools: listed } = await admin.api.connections.suiteTools("google");
 
     expect({
       chosen,
@@ -686,7 +693,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const { id } = await connectShared(admin, everyRightGrant);
 
     const { allowed } = await admin.api.connections.allowReadTools(id);
-    const tools = await admin.api.connections.connectionToolChoices(id);
+    const { tools } = await admin.api.connections.connectionToolChoices(id);
     const toolOf = (name: string) => tools.find((tool) => tool.name === name);
     const choiceOf = (name: string) => toolOf(name)?.choice;
 

@@ -221,7 +221,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     // No one connected Notion, so it has no row yet, and no tools.
     await expect(
       exports.default.connectorTools({ person: admin(), connector: "notion" })
-    ).resolves.toStrictEqual([]);
+    ).resolves.toStrictEqual({ lists: "unconnected", tools: [] });
   });
 
   it("registers at its server on its first connection, once, and its tools are classed by the rules", async () => {

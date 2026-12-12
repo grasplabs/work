@@ -798,11 +798,11 @@ const WhoSelect = ({
   <Select
     value={connection.forWhom}
     items={[
-      { value: "everyone", label: words.forEveryone },
+      { value: "company", label: words.forCompany },
       { value: "you", label: words.forYou },
     ]}
     onValueChange={(next) => {
-      if (next === "everyone" || next === "you") {
+      if (next === "company" || next === "you") {
         onChange(next, connection);
       }
     }}
@@ -872,7 +872,7 @@ const AccountRow = ({
 }) => {
   const name = connection.signedInAs ?? connection.account;
   const forWhom =
-    connection.forWhom === "everyone" ? words.forEveryone : words.forYou;
+    connection.forWhom === "company" ? words.forCompany : words.forYou;
   // Who can use it: a Select among its actions where it may be changed, else words after when.
   const who =
     onForWhomChange === undefined ? null : (
