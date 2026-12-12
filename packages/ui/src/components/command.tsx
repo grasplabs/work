@@ -27,6 +27,8 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { matchRanges, matchSegments } from "@ui-sdk/core/text-match";
+import type { MatchRange } from "@ui-sdk/core/text-match";
 import {
   Command as CommandPrimitive,
   CommandEmpty as EmptyPrimitive,
@@ -105,7 +107,7 @@ import {
 import { popup } from "../lib/tokens.values";
 import { announce, className, isThenable } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
-import { iconVars, motionVars } from "../lib/vars.stylex";
+import { iconVars, listMarker, motionVars } from "../lib/vars.stylex";
 import { Button } from "./button";
 import { commandMarker, commandRowMarker } from "./command.stylex";
 import { Dialog, DialogTrigger, dialogStyles } from "./dialog";
@@ -427,6 +429,71 @@ const styles = stylex.create({
     color: { default: colors.foreground, [FORCED]: "MarkText" },
     fontWeight: font.weightMedium,
   },
+  // A large palette (`size="lg"`) is read at length, a list to look through rather than a quick
+  // jump: its rows read at the interface's text size, the sidebar's, in rows a menu's height, with
+  // a wider gutter that the search icon, a command's icon and the words without one all start on.
+  largeSearchIcon: { insetInlineStart: space[5] },
+  largeInput: {
+    paddingBlock: space[3],
+    paddingInlineStart: `calc(${space[5]} + ${size.iconSm} + ${space[2]})`,
+    paddingInlineEnd: space[5],
+  },
+  largeList: { padding: space[2] },
+  // Its rows at the regular weight, all of them: the open one (`current`) is said, not drawn, so
+  // nothing at rest looks pointed at. Their fill comes at once under the pointer or the keys and
+  // fades as it leaves, as the palette goes; no row moves.
+  largeItem: {
+    paddingInline: space[3],
+    fontWeight: font.weightNormal,
+    transitionProperty: "background-color",
+    transitionDuration: {
+      default: duration.searchClose,
+      ":is([data-highlighted])": "0s",
+    },
+    transitionTimingFunction: duration.ease,
+  },
+  // One line to a row: words longer than it end in an ellipsis.
+  largeWords: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  // The letters the typed words matched: at the medium weight, over the rows' regular.
+  largeMatch: { fontWeight: font.weightMedium },
+  // A group's name with clear room above it, on the rows' edge.
+  largeGroupLabel: {
+    paddingInline: space[3],
+    paddingTop: space[4],
+    paddingBottom: space[2],
+  },
+  largeSeparator: {
+    marginBlock: space[2],
+    marginInline: `calc(-1 * ${space[2]})`,
+  },
+  // Nothing matches: one quiet line at the rows' size, on their edge.
+  largeEmpty: {
+    minHeight: size.controlDefault,
+    paddingBlock: `calc((${size.controlDefault} - ${font.textSmLine}) / 2)`,
+    marginInline: space[2],
+    marginBlockStart: space[2],
+    paddingInline: space[3],
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
+  largeLoading: {
+    marginInline: space[2],
+    marginBlockStart: space[2],
+    paddingInline: space[3],
+  },
+  // The fade at the list's foot, over its wider padding.
+  largeMoreFade: {
+    insetBlockEnd: `calc(-1 * ${space[2]})`,
+    height: space[2],
+    marginBlockStart: `calc(-1 * ${space[2]})`,
+    marginInline: `calc(-1 * ${space[2]})`,
+  },
+  // More stands where the row's end does, so the time it covers and it share one place.
+  largeMore: { insetInlineEnd: space[2] },
   // A command's words and its second line, stacked; the second line quiet and a size down.
   stack: { display: "grid", flexGrow: 1, minWidth: 0 },
   description: {
@@ -613,14 +680,23 @@ const MoreButton = ({
   entry,
   rows,
   shown,
+  large,
 }: {
   entry: Known;
   rows: RowMenu;
   shown: boolean;
+  /** In a large palette, where it stands on the row's wider gutter. */
+  large: boolean;
 }) => {
   const { expand } = useI18n().command;
   return (
-    <span {...stylex.props(styles.more, shown && styles.moreShown)}>
+    <span
+      {...stylex.props(
+        styles.more,
+        large && styles.largeMore,
+        shown && styles.moreShown
+      )}
+    >
       <MenuTrigger
         controller={rows.menu}
         // The keys stay in the field: Tab never stops here.
@@ -796,6 +872,13 @@ const RowActionsMenu = ({
 interface Scope {
   /** In a panel of a fixed height: the list takes the room its search and status rows leave. */
   fills: boolean;
+  /** In a large palette: rows at the interface's text size (`size="lg"`). */
+  large: boolean;
+  /**
+   * The words typed, to mark in each command's words where the page filters the list itself
+   * (`filter={false}`), which UI SDK then leaves unmarked; empty where UI SDK marks them.
+   */
+  typed: string;
   dialogLabel: string | undefined;
   placeholder: string | undefined;
   loading: boolean;
@@ -846,19 +929,26 @@ export const CommandInput = ({
   return (
     <>
       <div {...stylex.props(styles.search, styles.kept, style)}>
-        <span aria-hidden="true" {...stylex.props(styles.searchIcon)}>
+        <span
+          aria-hidden="true"
+          {...stylex.props(
+            styles.searchIcon,
+            scope.large && styles.largeSearchIcon
+          )}
+        >
           <Icon icon={SearchIcon} />
         </span>
         <InputPrimitive
           aria-label={ariaLabel ?? scope.dialogLabel}
           placeholder={placeholder ?? scope.placeholder ?? words.placeholder}
           onKeyDown={scope.handleFieldKeys}
-          {...stylex.props(styles.input)}
+          {...stylex.props(styles.input, scope.large && styles.largeInput)}
         />
       </div>
       <CommandStatus
         {...stylex.props(
           scope.loading ? styles.loading : visuallyHidden,
+          scope.loading && scope.large && styles.largeLoading,
           styles.kept
         )}
       >
@@ -888,13 +978,14 @@ export interface CommandEmptyProps {
 
 /** What the list says when nothing matches; it waits while results load. */
 export const CommandEmpty = ({ children, style }: CommandEmptyProps) => {
-  const { loading } = useScope();
+  const { loading, large } = useScope();
   const { empty } = useI18n().command;
   return (
     <EmptyPrimitive
       {...stylex.props(
         listStyles.empty,
         styles.empty,
+        large && styles.largeEmpty,
         styles.kept,
         loading && visuallyHidden,
         style
@@ -920,16 +1011,25 @@ export const CommandGroup = ({
   heading,
   children,
   style,
-}: CommandGroupProps) => (
-  <GroupPrimitive {...stylex.props(style)}>
-    {heading !== undefined && heading !== "" && (
-      <CommandGroupLabel {...stylex.props(listStyles.groupLabel)}>
-        {heading}
-      </CommandGroupLabel>
-    )}
-    {children}
-  </GroupPrimitive>
-);
+}: CommandGroupProps) => {
+  const large = use(CommandScope)?.large === true;
+  return (
+    <GroupPrimitive {...stylex.props(style)}>
+      {heading !== undefined && heading !== "" && (
+        <CommandGroupLabel
+          {...stylex.props(
+            listStyles.groupLabel,
+            large && styles.largeGroupLabel,
+            large && listStyles.cut
+          )}
+        >
+          {heading}
+        </CommandGroupLabel>
+      )}
+      {children}
+    </GroupPrimitive>
+  );
+};
 
 /** Every prop a CommandSeparator takes. */
 export interface CommandSeparatorProps {
@@ -938,9 +1038,18 @@ export interface CommandSeparatorProps {
 }
 
 /** A hairline between commands or groups. */
-export const CommandSeparator = ({ style }: CommandSeparatorProps) => (
-  <SeparatorPrimitive {...stylex.props(listStyles.separator, style)} />
-);
+export const CommandSeparator = ({ style }: CommandSeparatorProps) => {
+  const large = use(CommandScope)?.large === true;
+  return (
+    <SeparatorPrimitive
+      {...stylex.props(
+        listStyles.separator,
+        large && styles.largeSeparator,
+        style
+      )}
+    />
+  );
+};
 
 /** Every prop a CommandShortcut takes. */
 export interface CommandShortcutProps {
@@ -1021,23 +1130,60 @@ const End = ({
   );
 };
 
-/** A command's words, the letters the typed words matched marked. */
-const Words = () => (
-  <CommandItemText {...stylex.props(listStyles.itemText)}>
-    {(state: CommandItemTextState) =>
-      state.segments.map((segment, index) =>
-        segment.match ? (
-          // A match has no id of its own; its place in the label is its key.
-          <mark key={index} {...stylex.props(listStyles.match)}>
-            {segment.text}
-          </mark>
-        ) : (
-          segment.text
-        )
-      )
+/**
+ * `text` in pieces where each of the `typed` words first stands in it, as UI SDK's own filter marks
+ * a match: the marks of a list the page filters, which UI SDK leaves unmarked.
+ */
+const typedSegments = (text: string, typed: string) => {
+  const ranges = typed
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .flatMap((word) => matchRanges(text, word, "contains"))
+    .toSorted((one, other) => one.start - other.start);
+  // Ranges that overlap or touch made one, as pieces never overlap.
+  const merged: MatchRange[] = [];
+  for (const range of ranges) {
+    const last = merged.at(-1);
+    if (last !== undefined && range.start <= last.end) {
+      last.end = Math.max(last.end, range.end);
+    } else {
+      merged.push({ ...range });
     }
-  </CommandItemText>
-);
+  }
+  return matchSegments(text, merged);
+};
+
+/** A command's words, the letters the typed words matched marked. */
+const Words = () => {
+  const { large, typed } = useScope();
+  return (
+    <CommandItemText
+      {...stylex.props(listStyles.itemText, large && styles.largeWords)}
+    >
+      {(state: CommandItemTextState) =>
+        (typed.trim() === ""
+          ? state.segments
+          : typedSegments(
+              state.segments.map((segment) => segment.text).join(""),
+              typed
+            )
+        ).map((segment, index) =>
+          segment.match ? (
+            // A match has no id of its own; its place in the label is its key.
+            <mark
+              key={index}
+              {...stylex.props(listStyles.match, large && styles.largeMatch)}
+            >
+              {segment.text}
+            </mark>
+          ) : (
+            segment.text
+          )
+        )
+      }
+    </CommandItemText>
+  );
+};
 
 /** Every prop a CommandItem takes: a command's, as `items` gives them, with its words as children. */
 export interface CommandItemProps extends Omit<
@@ -1078,7 +1224,7 @@ export const CommandItem = ({
   onAction,
   style,
 }: CommandItemProps) => {
-  const { rows, errorText: fallback, register, fail } = useScope();
+  const { rows, errorText: fallback, register, fail, large } = useScope();
   const { keys, words: content } = split(children);
   const plain = typeof content === "string";
   const label = plain ? content : labelGiven;
@@ -1119,7 +1265,10 @@ export const CommandItem = ({
           // A list that marks the open one draws its rows at the regular weight, the open one at the
           // medium: the weight alone tells it, the highlight the list's only fill.
           styles.notCurrent,
-          current && styles.current,
+          large && listStyles.menuItem,
+          large && styles.largeItem,
+          current && !large && styles.current,
+          large && listStyles.cut,
           state.highlighted && listStyles.itemHighlighted,
           state.disabled && !state.pending && listStyles.itemDisabled,
           state.pending && styles.pending,
@@ -1172,6 +1321,7 @@ export const CommandItem = ({
               entry={{ value, label: name, errorText, actions }}
               rows={rows}
               shown={state.highlighted}
+              large={large}
             />
           )}
         </>
@@ -1236,20 +1386,39 @@ export interface CommandListProps {
 
 /** The commands, under the field; it scrolls past a popup's height. */
 export const CommandList = ({ children, style }: CommandListProps) => {
-  const { byValue, fills } = useScope();
+  const { byValue, fills, large } = useScope();
+  // A large palette's list, which stands a long way, says when it goes on, as a Combobox's does:
+  // the row its foot cuts dims by how much is hidden, and a fade lies over the foot while there is
+  // more below. Only there: the panel carries listMarker, which stops both as it leaves.
+  const more = large && (
+    <span
+      aria-hidden="true"
+      {...stylex.props(listStyles.more, styles.largeMoreFade)}
+    />
+  );
   return (
     <ListPrimitive
       {...stylex.props(
         styles.list,
+        large && styles.largeList,
         fills && styles.listFills,
         scrollbarHidden,
         style
       )}
     >
-      {children ??
-        ((state: CommandListState) => (
-          <Entries items={state.items} byValue={byValue} />
-        ))}
+      {children === undefined || children === null ? (
+        (state: CommandListState) => (
+          <>
+            <Entries items={state.items} byValue={byValue} />
+            {more}
+          </>
+        )
+      ) : (
+        <>
+          {children}
+          {more}
+        </>
+      )}
     </ListPrimitive>
   );
 };
@@ -1282,6 +1451,8 @@ interface RootProps extends CommandProps {
   bare?: boolean;
   /** Fills a panel of a fixed height (a large CommandDialog's). */
   fills?: boolean;
+  /** Draws its rows at the interface's text size (a large CommandDialog's). */
+  large?: boolean;
   dialogLabel?: string;
   placeholder?: string;
 }
@@ -1307,6 +1478,7 @@ const CommandRoot = ({
   style,
   bare: inDialog = false,
   fills = false,
+  large = false,
   dialogLabel,
   placeholder,
 }: RootProps) => {
@@ -1328,6 +1500,9 @@ const CommandRoot = ({
     };
   };
   const { root, rows, handleFieldKeys, opened } = useRowActions(find);
+  // The words in the field, held by the page or here.
+  const [queryHere, setQueryHere] = useState(defaultInputValue ?? "");
+  const query = inputValue ?? queryHere;
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
@@ -1335,6 +1510,8 @@ const CommandRoot = ({
     );
   const scope: Scope = {
     fills,
+    large,
+    typed: filter ? "" : (inputValue ?? ""),
     dialogLabel,
     placeholder,
     loading,
@@ -1351,16 +1528,15 @@ const CommandRoot = ({
       items={items}
       defaultQuery={defaultInputValue}
       query={inputValue}
-      onQueryChange={
-        onInputValueChange === undefined
-          ? undefined
-          : (next: string) => {
-              onInputValueChange(next);
-            }
-      }
+      onQueryChange={(next: string) => {
+        setQueryHere(next);
+        onInputValueChange?.(next);
+      }}
       filter={filter ? undefined : false}
       status={loading ? "loading" : "idle"}
-      autoHighlight
+      // A large palette opens calm, no row pointed at, until an arrow or the pointer picks one;
+      // typing highlights the best match there too, so Enter runs it.
+      autoHighlight={!large || query.trim() !== ""}
       loop
       onAction={run}
       pendingAnnouncement={catalog.action.loading}
@@ -1439,10 +1615,14 @@ export interface CommandDialogProps extends Omit<CommandProps, "style"> {
    */
   shortcut?: string | null;
   /**
-   * `lg`: a picker-sized palette, for a page's one question rather than a quick jump: wider, of a
-   * fixed height, and centred, together, as a centred panel must not change height and a tall
-   * fixed one at the top looks wrong. Few, many or no results, and loading, leave it and its
-   * search field where they are. On a phone a sheet, as `default`.
+   * `lg`: a picker-sized palette, for a page's one question or a list read at length rather than a
+   * quick jump: wider, of a fixed height, and centred, together, as a centred panel must not change
+   * height and a tall fixed one at the top looks wrong. Few, many or no results, and loading, leave
+   * it and its search field where they are. Its rows read at the interface's text size, a menu's
+   * height, all at the regular weight (the `current` one is said to a screen reader, not drawn);
+   * no row is highlighted until an arrow, the pointer or typing picks one; the typed words are
+   * marked in them (with `filter={false}` too), and a row its foot cuts says there is more. On a
+   * phone a sheet, as `default`.
    * @default "default"
    */
   size?: "default" | "lg";
@@ -1526,6 +1706,7 @@ export const CommandDialog = ({
         ref={watchPalette}
         render={<div data-slot="command-dialog" />}
         {...stylex.props(
+          listMarker,
           dialogStyles.panel,
           dialogStyles.placed,
           styles.fade,
@@ -1538,6 +1719,7 @@ export const CommandDialog = ({
           {...passed}
           bare
           fills={paletteSize === "lg"}
+          large={paletteSize === "lg"}
           onAction={run}
           dialogLabel={ariaLabel}
           placeholder={words.dialogPlaceholder}
