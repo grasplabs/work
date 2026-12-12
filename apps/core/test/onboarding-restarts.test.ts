@@ -145,7 +145,7 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
       },
       // How it ran, held half answered until the object restarted.
       {
-        hold: `{"agent_id":"${platformAi.agent.id}","status":"done",`,
+        hold: `{"agent_id":"${platformAi.agent.id}","conversation_id":"${talk}","status":"done",`,
         resume: {
           release: talk,
           rest: '"metadata":{"call_duration_secs":120}}',

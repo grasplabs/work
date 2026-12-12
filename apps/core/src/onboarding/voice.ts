@@ -314,9 +314,8 @@ const settle = async (
       if (!overStatuses.has(read.status) && !hungUpStatuses.has(read.status)) {
         return { over: [], unjoined: [] };
       }
-      // Hung up and `processing`, or over for another agent: over for the
-      // deployment's slots now, settled for the day once it is done.
-      await (overStatuses.has(read.status) && read.agent === agent.id
+      // Processing frees the slot. Only a final answer settles the day.
+      await (overStatuses.has(read.status)
         ? onboardingStore(env).settleListening(
             who,
             hold,
