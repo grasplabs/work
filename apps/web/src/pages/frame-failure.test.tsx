@@ -113,4 +113,14 @@ describe("an App's frame whose page failed", () => {
     );
     expect(button(host, "Fix with Grasp")).toBeUndefined();
   });
+
+  it("says of a version turned off what happened and what to do, never who turned it off", () => {
+    const { host } = shown({ status: "failed", reason: "revoked" }, false);
+    expect(host.querySelector("h2")?.textContent).toBe(
+      "This version was turned off"
+    );
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+    );
+  });
 });

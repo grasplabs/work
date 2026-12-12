@@ -26,7 +26,7 @@ export interface AppAddress {
 }
 
 /** The first `?` or `#` of `href`: where its path ends. */
-const pathEnd = (href: string): number => {
+export const pathEnd = (href: string): number => {
   const at = href.search(/[?#]/u);
   return at === -1 ? href.length : at;
 };

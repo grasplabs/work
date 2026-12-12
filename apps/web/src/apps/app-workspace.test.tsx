@@ -480,7 +480,8 @@ const opened = async (
   const Page = () => {
     // This test's own router, never the app's registered route tree.
     const loaded: unknown = useRouterState<AnyRouter>({
-      select: ({ matches }) => matches.at(-1)?.loaderData,
+      select: ({ matches }) =>
+        matches.find((each) => isApp(each.loaderData))?.loaderData,
     });
     // At the App's own address, Draft or Live and the view as it says,
     // as the app's route reads them, so its links move between them.
@@ -513,6 +514,11 @@ const opened = async (
     );
   };
   page.update({ component: Page });
+  const appPages = createRoute({
+    getParentRoute: () => page,
+    path: "/pages/$",
+    component: () => null,
+  });
   // Somewhere else in the shell, to leave the workspace for.
   const elsewhere = createRoute({
     getParentRoute: () => shell,
@@ -520,7 +526,12 @@ const opened = async (
     component: () => null,
   });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page, elsewhere])]),
+    routeTree: rootRoute.addChildren([
+      shell.addChildren([
+        width === undefined ? page : page.addChildren([appPages]),
+        elsewhere,
+      ]),
+    ]),
     history: createMemoryHistory({
       initialEntries: [
         width === undefined
@@ -1475,6 +1486,86 @@ describe(AppWorkspace, () => {
       ],
       theirs: [["Reload", "Open full page /apps/invoice-desk/full"]],
       noVersion: [["Reload", "Open full page /apps/invoice-desk/draft"]],
+    });
+  });
+
+  it("opens the builders' draft in a tab of its own, and offers none for a checkpoint or a version shown read-only, which has no page of its own", async () => {
+    const seen: Record<string, unknown> = {};
+    for (const [name, shown] of [
+      ["draft", undefined],
+      ["point", { point: 2 }],
+      ["version", { version: 1 }],
+    ] as const) {
+      socketsTo(new PreviewingCore());
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await opened(
+        fakeApps({ currentVersion: null }).apps,
+        builder,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "draft",
+        shown,
+        "desktop"
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await settled();
+      seen[name] = {
+        // The bar's own controls, then the phone bar's "…".
+        tab: [
+          ...document.querySelectorAll<HTMLElement>(
+            '[role="group"][aria-label="Preview"] a'
+          ),
+        ].map((link) => `${nameOf(link)} ${link.getAttribute("href") ?? ""}`),
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        more: await moreMenus(),
+      };
+      takenDown();
+    }
+
+    expect(seen).toStrictEqual({
+      draft: {
+        tab: ["Open in a new tab /apps/invoice-desk/draft"],
+        more: [["Reload", "Open full page /apps/invoice-desk/draft"]],
+      },
+      point: { tab: [], more: [["Reload"]] },
+      version: { tab: [], more: [["Reload"]] },
+    });
+  });
+
+  it("moves the preview to a linked App page with its search and hash without leaking workspace search params", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    const { router } = await opened(
+      fakeApps().apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "tablet"
+    );
+    await settled();
+    const selector = '[role="group"][aria-label="Preview"] a';
+    const initial = document.querySelector(selector)?.getAttribute("href");
+
+    await act(async () => {
+      await router.navigate({
+        href: "/apps/invoice-desk/pages/settings?tab=billing#top",
+      });
+    });
+    await settled();
+    const linked = document.querySelector(selector)?.getAttribute("href");
+
+    expect({ initial, linked }).toStrictEqual({
+      initial: "/apps/invoice-desk/draft",
+      linked: "/apps/invoice-desk/draft/settings?tab=billing#top",
     });
   });
 

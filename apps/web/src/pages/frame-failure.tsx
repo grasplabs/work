@@ -37,7 +37,7 @@ import type { FailureReason, PageState } from "./page-host.ts";
 // A version published before a Grasp update is published again from the
 // workspace's own Publish (drafts/share-with-team.tsx).
 // What core or the browser said is there too, folded away, for whoever
-// wants it. No line on whether Grasp can be reached: a preview keeps a
+// wants it. No line on whether Grasp can be reached: every frame keeps a
 // connection of its own, which the tab's does not speak for.
 
 const styles = stylex.create({
@@ -86,12 +86,12 @@ const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
   left: msg`This page tried to do something it isn't allowed to, so it was stopped. Try again to open it.`,
   disconnected: msg`This page lost its connection to Grasp and was stopped.`,
   unreviewed: msg`Grasp couldn't check this page. Try again.`,
-  revoked: msg`An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History.`,
+  revoked: msg`This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History.`,
   blocked: msg`A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.`,
   "principal-changed": msg`Someone else signed in on this browser, so this page was stopped. Try again to open it as the person signed in now.`,
   corrupt: msg`This version of the App is damaged and can't be opened. Contact Grasp support.`,
   "not-sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
-  "version-revoked": msg`An admin turned off this version of the App. Someone who builds it can publish another version from History.`,
+  "version-revoked": msg`This version of the App was turned off. Someone who builds it can publish another version from History.`,
   outdated: msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
   unsupported: msg`This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
   // The browser kept no cookie of the App's address: Safari before 26.2,

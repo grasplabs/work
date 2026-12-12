@@ -2922,29 +2922,9 @@ msgstr "An admin declined or withdrew this trigger's access to these events, so 
 msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 msgstr "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 
-#: src/error-words.ts
-msgid "An admin hasn't approved this version of the App to use its data yet."
-msgstr "An admin hasn't approved this version of the App to use its data yet."
-
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "An admin set these by hand, and the directory leaves them as they are."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
-msgstr "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App."
-msgstr "An admin turned off this version of the App."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version from History."
-msgstr "An admin turned off this version of the App. Someone who builds it can publish another version from History."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version."
-msgstr "An admin turned off this version of the App. Someone who builds it can publish another version."
 
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
@@ -19990,8 +19970,8 @@ msgid "This folder or file is no longer there."
 msgstr "This folder or file is no longer there."
 
 #: src/error-words.ts
-msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
-msgstr "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
+msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
+msgstr "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
 
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
@@ -20529,8 +20509,28 @@ msgid "This version of the App is no longer available. Someone who builds the Ap
 msgstr "This version of the App is no longer available. Someone who builds the App can publish it again."
 
 #: src/error-words.ts
+msgid "This version of the App isn't approved to use its data yet."
+msgstr "This version of the App isn't approved to use its data yet."
+
+#: src/error-words.ts
 msgid "This version of the App no longer exists."
 msgstr "This version of the App no longer exists."
+
+#: src/pages/frame-failure.tsx
+msgid "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+msgstr "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+
+#: src/error-words.ts
+msgid "This version of the App was turned off."
+msgstr "This version of the App was turned off."
+
+#: src/pages/frame-failure.tsx
+msgid "This version of the App was turned off. Someone who builds it can publish another version from History."
+msgstr "This version of the App was turned off. Someone who builds it can publish another version from History."
+
+#: src/error-words.ts
+msgid "This version of the App was turned off. Someone who builds it can publish another version."
+msgstr "This version of the App was turned off. Someone who builds it can publish another version."
 
 #: src/error-words.ts
 msgid "This version of the workflow is damaged and can't be used. Contact Grasp support."

@@ -2922,29 +2922,9 @@ msgstr "Een beheerder heeft de toegang van deze trigger tot deze gebeurtenissen 
 msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 msgstr "Een beheerder heeft beperkt wie deze dienst via Grasp kan gebruiken, en jij hoort daar niet bij, dus er is niets gelezen. Een beheerder kan je toevoegen op de pagina van de dienst onder Connectoren."
 
-#: src/error-words.ts
-msgid "An admin hasn't approved this version of the App to use its data yet."
-msgstr "Een beheerder heeft deze versie van de app nog niet goedgekeurd om zijn gegevens te gebruiken."
-
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Een beheerder heeft deze met de hand ingesteld, en de directory laat ze zo."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
-msgstr "Een beheerder heeft deze versie van de app uitgezet, dus de pagina is gestopt. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App."
-msgstr "Een beheerder heeft deze versie van de app uitgezet."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version from History."
-msgstr "Een beheerder heeft deze versie van de app uitgezet. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version."
-msgstr "Een beheerder heeft deze versie van de app uitgezet. Iemand die de app bouwt, kan een andere versie publiceren."
 
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
@@ -19990,8 +19970,8 @@ msgid "This folder or file is no longer there."
 msgstr "Deze map of dit bestand is er niet meer."
 
 #: src/error-words.ts
-msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
-msgstr "Dit bevat dezelfde wijzigingen als een versie die een beheerder heeft uitgezet, dus het kan niet gepubliceerd worden. Vraag Grasp in de chat om het aan te passen."
+msgid "This has the same changes as a version that was turned off, so it can't be published. Ask Grasp in the chat to change it."
+msgstr "Dit bevat dezelfde wijzigingen als een versie die is uitgezet, dus het kan niet gepubliceerd worden. Vraag Grasp in de chat om het aan te passen."
 
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
@@ -20529,8 +20509,28 @@ msgid "This version of the App is no longer available. Someone who builds the Ap
 msgstr "Deze versie van de app is niet meer beschikbaar. Iemand die de app bouwt, kan hem opnieuw publiceren."
 
 #: src/error-words.ts
+msgid "This version of the App isn't approved to use its data yet."
+msgstr "Deze versie van de app is nog niet goedgekeurd om zijn gegevens te gebruiken."
+
+#: src/error-words.ts
 msgid "This version of the App no longer exists."
 msgstr "Deze versie van de app bestaat niet meer."
+
+#: src/pages/frame-failure.tsx
+msgid "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+msgstr "Deze versie van de app is uitgezet, dus de pagina is gestopt. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
+
+#: src/error-words.ts
+msgid "This version of the App was turned off."
+msgstr "Deze versie van de app is uitgezet."
+
+#: src/pages/frame-failure.tsx
+msgid "This version of the App was turned off. Someone who builds it can publish another version from History."
+msgstr "Deze versie van de app is uitgezet. Iemand die de app bouwt, kan vanuit Geschiedenis een andere versie publiceren."
+
+#: src/error-words.ts
+msgid "This version of the App was turned off. Someone who builds it can publish another version."
+msgstr "Deze versie van de app is uitgezet. Iemand die de app bouwt, kan een andere versie publiceren."
 
 #: src/error-words.ts
 msgid "This version of the workflow is damaged and can't be used. Contact Grasp support."
