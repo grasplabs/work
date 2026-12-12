@@ -280,7 +280,7 @@ mutation({
     expectTypeOf(ctx).not.toHaveProperty("runAction");
     expectTypeOf(ctx).not.toHaveProperty("data");
     // @ts-expect-error -- an event of a workflow the App doesn't declare
-    ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
+    await ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
       runId: "run-1",
       data: { style: "short" },
     });
@@ -469,47 +469,47 @@ doc("missing");
 
 // `ctx.sendEvent` (spec 10.7.4): a mutation's only, for an event of one of
 // the App's workflows, its data inferred from the reference and never
-// from the call, and answering nothing (it stages; the commit delivers).
+// from the call, and resolving to nothing once staged (the commit delivers).
 granted.mutation({
   args: { runId: v.string() },
   returns: v.null(),
-  handler: (ctx, args) => {
-    expectTypeOf(ctx.sendEvent).returns.toBeVoid();
-    ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
+  handler: async (ctx, args) => {
+    expectTypeOf(ctx.sendEvent).returns.resolves.toBeVoid();
+    await ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
       runId: args.runId,
       data: { style: "short" },
     });
-    ctx.sendEvent(workflows.summarizeNote.events.noteEdited, {
+    await ctx.sendEvent(workflows.summarizeNote.events.noteEdited, {
       runId: args.runId,
       data: { noteId },
     });
-    ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
+    await ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
       runId: args.runId,
       // @ts-expect-error -- a value outside the event's enum
       data: { style: "medium" },
     });
-    ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
+    await ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
       runId: args.runId,
       // @ts-expect-error -- the other event's data: never inferred from the call
       data: { noteId },
     });
-    ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
+    await ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
       runId: args.runId,
       // @ts-expect-error -- data typed as nothing in particular
       data: anything,
     });
     // @ts-expect-error -- an event of a workflow the App doesn't declare
-    ctx.sendEvent(workflows.archiveNotes.events.confirmed, {
+    await ctx.sendEvent(workflows.archiveNotes.events.confirmed, {
       runId: args.runId,
       data: { confirmed: true },
     });
     // @ts-expect-error -- an event's name, not its reference
-    ctx.sendEvent("styleChosen", {
+    await ctx.sendEvent("styleChosen", {
       runId: args.runId,
       data: { style: "short" },
     });
     // @ts-expect-error -- a run's ID is required
-    ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
+    await ctx.sendEvent(workflows.summarizeNote.events.styleChosen, {
       data: { style: "short" },
     });
     return null;

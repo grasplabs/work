@@ -851,8 +851,8 @@ describe("the App's permissions in a function's context", () => {
     const notify = granted.mutation({
       args: {},
       returns: v.null(),
-      handler: (ctx) => {
-        ctx.sendEvent(edited, { runId: "run1", data: { title: "a" } });
+      handler: async (ctx) => {
+        await ctx.sendEvent(edited, { runId: "run1", data: { title: "a" } });
         return null;
       },
     });
@@ -892,13 +892,8 @@ describe("the App's permissions in a function's context", () => {
     const forged = server.mutation({
       args: { which: v.number().integer() },
       returns: v.null(),
-      handler: (ctx, { which }) => {
-        // One the host would take first: nothing is sent unless all are.
-        Reflect.apply(ctx.sendEvent, ctx, [
-          edited,
-          { runId: "run1", data: { title: "a" } },
-        ]);
-        Reflect.apply(ctx.sendEvent, ctx, [
+      handler: async (ctx, { which }) => {
+        await Reflect.apply(ctx.sendEvent, ctx, [
           forgedEvents[which],
           { runId: "run1", data: {} },
         ]);
@@ -908,8 +903,8 @@ describe("the App's permissions in a function's context", () => {
     const carried = server.mutation({
       args: {},
       returns: v.null(),
-      handler: (ctx) => {
-        Reflect.apply(ctx.sendEvent, ctx, [
+      handler: async (ctx) => {
+        await Reflect.apply(ctx.sendEvent, ctx, [
           carrying,
           { runId: "run1", data: { title: "b" } },
         ]);

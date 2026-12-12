@@ -196,13 +196,14 @@ export interface MutationCtx<
   readonly notifyPeople: NotifyPeople<void>;
   /**
    * Sends run `runId` of one of the App's workflows one of its
-   * events: staged with the mutation's writes, in the
+   * events: staged with the mutation's writes as it is called, in the
    * same transaction, and delivered to the run's inbox from the store's
    * outbox after the commit, once. The host checks the run, the data and
-   * the App's grant to send as the mutation runs, and fails the mutation
-   * if any doesn't hold; a mutation that fails, is rolled back or is
-   * superseded sends nothing. Its success is the local commit, never
-   * the run taking the event, which the host checks again as it delivers.
+   * the App's grant to send as it stages it, and rejects if any doesn't
+   * hold, which the handler may catch; a mutation that fails, is rolled
+   * back or is superseded sends nothing. It resolves once staged: its
+   * success is the local commit, never the run taking the event, which
+   * the host checks again as it delivers.
    */
   readonly sendEvent: SendEvent<Grants>;
 }

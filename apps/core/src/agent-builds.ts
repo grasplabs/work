@@ -2725,7 +2725,7 @@ time); a mutation's is sent once it commits: \`to\` is a person's or a team's ID
 their Grasp notifications, which open the App; only members who can open the App are told
 (anyone else is skipped), at most 50 people a send and 200 notifications
 an App an hour, a title of 120 characters and a body of 1000. A
-mutation's \`ctx.sendEvent(event, ...)\` is a workflow run's event, not
+mutation's \`await ctx.sendEvent(event, ...)\` is a workflow run's event, not
 this. For the rest, read Grasp's
 docs (\`searchDocs\`, \`readDocs\`).
 

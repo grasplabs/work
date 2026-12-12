@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A mutation's `ctx.sendEvent` is awaited, and its refusal can be caught
+
+Surface: e204e0d8bac13bf0
+
+- `ctx.sendEvent(...)` in a mutation returns a promise: before `ctx.sendEvent(e, { runId, data })` → after `await ctx.sendEvent(e, { runId, data })`, in an `async` handler.
+- Behaviour: the event is staged as the mutation calls it, in order with its workflow starts and `ctx.notifyPeople`, and a refusal (`permission.not_allowed`, `permission.unavailable`, `contract.invalid_args`, `function.call_limit`) rejects the call, which the handler may catch. Before, every event was staged after the handler returned, after its starts and notifications, and a refusal failed the whole mutation.
+
 ## A Page copies and saves the files it makes, on the person's click
 
 Surface: e204e0d8bac13bf0
