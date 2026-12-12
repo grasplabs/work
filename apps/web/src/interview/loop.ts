@@ -1210,6 +1210,7 @@ export const doneNow = async (): Promise<void> => {
   forgetCheckIns();
   update(approved);
   approveWhenKept();
+  setStoppedNow(false);
 };
 
 /**
@@ -1224,10 +1225,8 @@ export const pausedAtEnd = (): void => {
 // the whole visit, including what was saved before a drop or a switch.
 let visitStart: InterviewProgress | null = null;
 
-/** They carry on after stopping for now: the conversation opens again where it was. */
-export const carryOnAfterStop = (): void => {
-  // A deliberate pause protects the earlier answers just as reopening
-  // the link does. A dropped connection or a switch stays in this visit.
+/** Continuing after a pause or adding to approved answers starts a new visit. */
+export const startVisit = (): void => {
   visitStart = progressNow();
   setStoppedNow(false);
 };
@@ -1929,10 +1928,8 @@ export const startLoop = (): void => {
     meter.voice(at);
   });
   const now = progressNow();
-  // Adding to an agreed interview starts a new visit even in the same tab.
-  if (visitStart?.confirmed !== now.confirmed) {
-    visitStart = now;
-  }
+  // Rejoins and language or input switches stay in the same visit.
+  visitStart ??= now;
   // Whoever chose to type isn't surprised by a voice, back on the link too.
   if (now.mode === "type") {
     setSound(false);

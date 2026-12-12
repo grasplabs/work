@@ -383,6 +383,12 @@ const opened = async (
     closeVoice: async () => {
       await Promise.resolve();
     },
+    approve: async () =>
+      await Promise.resolve({
+        approved: true,
+        receipt: "receipt",
+        at: new Date(now).toISOString(),
+      }),
     save: async () => {
       await Promise.resolve();
       version += 1;
@@ -468,58 +474,80 @@ describe("the interview page in its live conversation", () => {
     expect(progressNow().person).toBe("progress");
   });
 
-  it("removes a stranger's words before the goodbye finishes", async () => {
-    await opened(underWay);
-    const answer = async (text: string) => {
-      await types(text);
-      await calls(noteFunction, {
-        facts: [{ tag: "step", text, record: text, quote: text }],
+  it.each(["a pause", "approval"])(
+    "removes a stranger's words after %s before the goodbye finishes",
+    async (visit) => {
+      await opened(underWay);
+      const answer = async (text: string) => {
+        await types(text);
+        await calls(noteFunction, {
+          facts: [{ tag: "step", text, record: text, quote: text }],
+        });
+      };
+      await answer("I reconcile the accounts.");
+      if (visit === "approval") {
+        await calls(partFunction, { part: "readback" });
+        await says(
+          "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
+        );
+        await types("Yes, that's right.");
+        await act(async () => {
+          open().close();
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+      } else {
+        await calls(stopFunction, {});
+        await says("Come back later.");
+        await after(10_000);
+      }
+      const earlier = progressNow();
+      await press(
+        visit === "approval" ? "Forgot something? Add it" : "Continue"
+      );
+      await says("Welcome back. Ready to continue?");
+      await answer("I run the weekly reports.");
+      await dropsAndOpensAgain();
+      await answer("I also send the invoices.");
+      expect({
+        earlierAgreed: earlier.facts[0]?.agreed === true,
+        joins: sockets.length,
+        notes: progressNow().facts.length,
+      }).toStrictEqual({
+        earlierAgreed: visit === "approval",
+        joins: 3,
+        notes: 3,
       });
-    };
-    await answer("I reconcile the accounts.");
-    await calls(stopFunction, {});
-    await says("Come back later.");
-    await after(10_000);
-    const earlier = progressNow();
-    await press("Continue");
-    await says("Welcome back. Ready to continue?");
-    await answer("I run the weekly reports.");
-    await dropsAndOpensAgain();
-    await answer("I also send the invoices.");
-    expect({
-      joins: sockets.length,
-      notes: progressNow().facts.length,
-    }).toStrictEqual({ joins: 3, notes: 3 });
-    await calls(notThemFunction, {});
-    // The page can leave before the goodbye. Both connections belong
-    // to the stranger, but the earlier visit belongs to the recipient.
-    expect(progressNow().facts).toStrictEqual([
-      ...earlier.facts,
-      { id: "f2", tag: "step", text: "", record: "", out: true },
-      { id: "f3", tag: "step", text: "", record: "", out: true },
-    ]);
-    const { lines } = progressNow();
-    expect(lines).toStrictEqual([
-      ...earlier.lines,
-      { from: "stephen", text: "", removed: true },
-      { from: "person", text: "", removed: true },
-      { from: "stephen", text: "", removed: true },
-      { from: "person", text: "", removed: true },
-    ]);
-    await after(21_000);
-    const kept = progressNow();
-    expect(kept.confirmed).toBe(0);
-    // The right person opens the same link later in this tab.
-    await act(async () => {
-      root?.unmount();
-      stopLoop({ keep: false });
-      releaseInterview();
-      leaveInterview();
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    await opened(kept);
-    expect(sockets).toHaveLength(4);
-  });
+      await calls(notThemFunction, {});
+      // The page can leave before the goodbye. Both connections belong
+      // to the stranger, but the earlier visit belongs to the recipient.
+      expect(progressNow().facts).toStrictEqual([
+        ...earlier.facts,
+        { id: "f2", tag: "step", text: "", record: "", out: true },
+        { id: "f3", tag: "step", text: "", record: "", out: true },
+      ]);
+      const { lines } = progressNow();
+      expect(lines).toStrictEqual([
+        ...earlier.lines,
+        { from: "stephen", text: "", removed: true },
+        { from: "person", text: "", removed: true },
+        { from: "stephen", text: "", removed: true },
+        { from: "person", text: "", removed: true },
+      ]);
+      await after(21_000);
+      const kept = progressNow();
+      expect(kept.confirmed).toBe(0);
+      // The right person opens the same link later in this tab.
+      await act(async () => {
+        root?.unmount();
+        stopLoop({ keep: false });
+        releaseInterview();
+        leaveInterview();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await opened(kept);
+      expect(sockets).toHaveLength(4);
+    }
+  );
 
   describe("its clock", () => {
     it("counts a conversation that never pauses all the way, and tells him once that the time is up, with the minutes his summary takes still left", async () => {
