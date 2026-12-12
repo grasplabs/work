@@ -300,11 +300,33 @@ test("a chat's row makes room for its pin and ⋯ as the pointer comes, its titl
   ).toHaveCSS("opacity", "1");
 
   // Its pin pins it, and pressed again unpins it, the menu left shut.
+  const more = row.getByRole("button", { name: `More for ${title}` });
+  const unpin = row.getByRole("button", { name: "Unpin chat" });
   await pin.click();
-  await expect(row.getByRole("button", { name: "Unpin chat" })).toBeVisible();
+  await expect(unpin).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await row.getByRole("button", { name: "Unpin chat" }).click();
+  // The pressed pin keeps the focus a click gave it, but the actions go
+  // with the pointer: only the pinned mark stays.
+  await page.mouse.move(0, 0);
+  await expect(more).toHaveCSS("opacity", "0");
+  await expect(unpin).toHaveCSS("opacity", "1");
+  await link.hover();
+  await unpin.click();
   await expect(pin).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(pin).toHaveCSS("opacity", "0");
+  await expect(more).toHaveCSS("opacity", "0");
+
+  // From the keyboard the pin keeps its focus as the row moves to the top.
+  await link.focus();
+  await page.keyboard.press("Tab");
+  await expect(pin).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(unpin).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pin).toBeFocused();
+  await page.keyboard.press("Escape");
+  await link.blur();
 
   // With reduced motion nothing slides: the actions are simply there.
   await page.emulateMedia({ reducedMotion: "reduce" });

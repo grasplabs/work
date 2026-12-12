@@ -169,6 +169,9 @@ const MENU_OPEN =
 const ACTION_MENU_OPEN =
   ':has(> [data-slot="sidebar-menu-action"][aria-expanded="true"], > * > [data-slot="sidebar-menu-action"][aria-expanded="true"])';
 const itemHovered = () => stylex.when.ancestor(":hover", sidebarMenuItemMarker);
+// Focus in an item that the keys brought (`:focus-visible`): a button pressed with the pointer
+// keeps focus, and should leave its row at rest once the pointer goes.
+const KEY_FOCUS = ":has(:focus-visible)";
 // How long a row's colours take to change: its item's (sidebarRowVars), at once coming in.
 const FADE = sidebarRowVars.fade;
 // What an item (and a nested one) sets it to: at once while the pointer or focus comes onto it,
@@ -209,7 +212,7 @@ const WITH_BESIDE = ":has(~ [data-beside])";
 const WITH_ACTION_ONLY =
   ":has(~ [data-slot=sidebar-menu-action]):not(:has(~ [data-beside]))";
 const itemFocused = () =>
-  stylex.when.ancestor(":focus-within", sidebarMenuItemMarker);
+  stylex.when.ancestor(KEY_FOCUS, sidebarMenuItemMarker);
 /** The room while the row is engaged: `room`, on the rail `railed`. */
 const engaged = (room: string, railed: string | number) => ({
   default: null,
@@ -600,7 +603,7 @@ const styles = stylex.create({
     opacity: {
       default: 0,
       [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: 1,
-      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: 1,
+      [stylex.when.ancestor(KEY_FOCUS, sidebarMenuItemMarker)]: 1,
       ":is([aria-expanded=true])": 1,
       [stylex.when.ancestor(ACTION_MENU_OPEN, sidebarMenuItemMarker)]: 1,
       [COARSE]: 1,
@@ -608,27 +611,16 @@ const styles = stylex.create({
     transitionProperty: "color, background-color, opacity, transform",
     transitionDuration: `${FADE}, ${FADE}, ${motionVars.hover}, ${motionVars.hover}`,
   },
-  // Beside the row's last action, one action further in.
+  // Beside the row's last action, one action further in, its glyph a step smaller (a pin before
+  // the ⋯), on the same line and in the same room.
   beside: {
     insetInlineEnd: `calc(${space["1"]} + ${ACTION})`,
+    [iconVars.size]: size.iconTileSmIcon,
   },
   // Shown at rest too, at the row's end where its last action comes, and moving to its place
   // beside it as that comes in (at once with reduced motion).
   heldAtEnd: {
     opacity: 1,
-    // Quiet at rest, as a mark; an action's own ink once the row is engaged.
-    color: {
-      default: colors.sidebarTertiaryForeground,
-      [stylex.when.ancestor(":hover", sidebarMenuItemMarker)]: {
-        default: null,
-        [HOVER]: colors.sidebarSecondaryForeground,
-      },
-      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]:
-        colors.sidebarSecondaryForeground,
-      [HOVER]: { default: null, ":hover": colors.foreground },
-      ":focus-visible": colors.foreground,
-      [COARSE]: colors.sidebarSecondaryForeground,
-    },
     transform: {
       default: `translateX(${ACTION})`,
       ":dir(rtl)": `translateX(calc(-1 * ${ACTION}))`,
@@ -636,7 +628,7 @@ const styles = stylex.create({
         default: null,
         [HOVER]: "none",
       },
-      [stylex.when.ancestor(":focus-within", sidebarMenuItemMarker)]: "none",
+      [stylex.when.ancestor(KEY_FOCUS, sidebarMenuItemMarker)]: "none",
       [stylex.when.ancestor(ACTION_MENU_OPEN, sidebarMenuItemMarker)]: "none",
       [COARSE]: "none",
     },
