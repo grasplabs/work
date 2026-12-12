@@ -1,3 +1,4 @@
+import { listedNotifications } from "@grasp-os/shared/notifications";
 import { homeItemLimits } from "@grasp-os/shared/waiting";
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
@@ -487,6 +488,33 @@ describe("what waits", slow, () => {
       ann: itemStates,
       ben: await keptFor(ben.userId),
     }).toStrictEqual({ ann: {}, ben: [{ itemId, status: "snoozed" }] });
+  });
+
+  it("keeps a stopped source ahead of a full page of newer messages for its person", async () => {
+    const { api, userId } = await signedInApi(idp, "builder");
+    const app = crypto.randomUUID();
+    const stopped = crypto.randomUUID();
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Orders', '', ?, ?)"
+      ).bind(app, userId, now),
+      env.DB.prepare(
+        "INSERT INTO notifications (id, person_id, type, connection_id, event_type, created_at, updated_at) VALUES (?, ?, 'events_dropped', ?, 'new_mail', ?, ?)"
+      ).bind(stopped, userId, crypto.randomUUID(), now - 1, now - 1),
+      ...Array.from({ length: listedNotifications }, () =>
+        env.DB.prepare(
+          "INSERT INTO notifications (id, person_id, type, app_id, title, created_at, updated_at) VALUES (?, ?, 'app_message', ?, 'Shipped', ?, ?)"
+        ).bind(crypto.randomUUID(), userId, app, now, now)
+      ),
+    ]);
+    const { items } = await api.waiting.list();
+    const notices = items.filter((item) => "notification" in item);
+    expect(notices).toHaveLength(listedNotifications + 1);
+    expect(notices[0]).toMatchObject({
+      id: `droppedEvents:${stopped}`,
+      urgent: true,
+    });
   });
 
   it("dismisses a notice for its person alone, read as it goes, until they reopen it", async () => {

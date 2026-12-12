@@ -1,3 +1,4 @@
+import { listedNotifications } from "@grasp-os/shared/notifications";
 import type { Notification } from "@grasp-os/shared/notifications";
 
 import type { Session } from "../core.ts";
@@ -12,12 +13,16 @@ export const markShownRead = async (
   shown: readonly Notification[]
 ): Promise<void> => {
   const unread = shown.filter(({ read }) => !read);
-  const [newest] = shown;
+  const [newest] = unread;
   if (unread.length > 0 && newest !== undefined) {
     await session.notifications.markRead(
-      unread.map(({ id }) => id),
+      unread.slice(0, listedNotifications).map(({ id }) => id),
       newest.at
     );
-    frameChanged();
+    if (unread.length > listedNotifications) {
+      await markShownRead(session, unread.slice(listedNotifications));
+    } else {
+      frameChanged();
+    }
   }
 };

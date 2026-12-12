@@ -1,3 +1,4 @@
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type {
   dismissItemSchema,
   HomeItemStateEntry,
@@ -43,6 +44,7 @@ export type DismissibleKind = z.input<typeof dismissItemSchema>["kind"];
 export interface CardAct {
   /** While something of the card's is on its way to core. */
   busy: boolean;
+  closed: boolean;
   /**
    * Gives `work` (a verdict, an answer) to core. Through, the card settles,
    * saying `said`; or, `keep`, it stays, as something of it still waits.
@@ -66,11 +68,17 @@ export interface CardAct {
 const give = async <T,>(
   core: ReturnType<typeof useCore>,
   work: (session: Session) => Promise<T>
-): Promise<{ went: true; value: T } | { went: false; reason: string }> => {
+): Promise<
+  { went: true; value: T } | { went: false; reason: string; closed: boolean }
+> => {
   try {
     return { went: true, value: await core.withSession(work) };
   } catch (error) {
-    return { went: false, reason: changeFailureText(error) };
+    return {
+      went: false,
+      reason: changeFailureText(error),
+      closed: isExpectedError(error) && error.code === "brain.gap_closed",
+    };
   }
 };
 
@@ -109,6 +117,7 @@ export const HomeCard = ({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{
     reason: string;
+    closed: boolean;
     retry: () => void;
   }>();
   const { title } = item;
@@ -139,6 +148,7 @@ export const HomeCard = ({
     } else {
       setFailure({
         reason: given.reason,
+        closed: given.closed,
         retry: () => {
           void attempt(work, after);
         },
@@ -153,6 +163,7 @@ export const HomeCard = ({
   };
   const act: CardAct = {
     busy,
+    closed: failure?.closed === true,
     settle: async (work, said, keep = false) => {
       await attempt(work, async () => {
         await onOutcome(
@@ -271,9 +282,9 @@ export const HomeCard = ({
           {failure === undefined ? null : (
             <CardFailure
               busy={busy}
-              onRetry={() => {
-                failure.retry();
-              }}
+              onRetry={
+                item.subject.kind === "openQuestion" ? undefined : failure.retry
+              }
               reason={failure.reason}
             />
           )}

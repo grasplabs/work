@@ -1,20 +1,19 @@
+import { brainGapTextMaxLength } from "@grasp-os/shared/brain-records";
 import type {
   BindingApprovalItem,
   OpenQuestionItem,
 } from "@grasp-os/shared/waiting";
 import type { WorkflowBindingTarget } from "@grasp-os/shared/workflow-resources";
+import { Button } from "@grasp-os/ui/components/button";
 import {
-  Questionnaire,
-  QuestionnaireActions,
-  QuestionnaireError,
-  QuestionnaireInput,
-  QuestionnaireItem,
-  QuestionnaireSubmit,
-  QuestionnaireTitle,
-} from "@grasp-os/ui/components/questionnaire";
-import type { QuestionnaireAnswer } from "@grasp-os/ui/components/questionnaire";
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
+import { Textarea } from "@grasp-os/ui/components/textarea";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useState } from "react";
 
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import { PendingBindingList } from "../workflows/binding-approvals.tsx";
@@ -42,26 +41,35 @@ const QuestionBody = ({
   const { t } = useLingui();
   const { notification } = subject;
   const { question } = notification;
-  const answer = (answers: Record<string, QuestionnaireAnswer>) => {
-    const text = answers.answer?.text.trim() ?? "";
-    void act.settle(
-      async (session) => await session.brain.answerGap(notification.gap, text),
-      t`Answered: ${question}`
-    );
-  };
+  const [draft, setDraft] = useState("");
+  const disabled = act.busy || act.closed;
   return (
-    <Questionnaire aria-label={t`Question`} onSubmit={answer}>
-      <QuestionnaireItem name="answer" required>
-        <QuestionnaireTitle>{question}</QuestionnaireTitle>
-        <QuestionnaireInput />
-        <QuestionnaireError />
-      </QuestionnaireItem>
-      <QuestionnaireActions>
-        <QuestionnaireSubmit
-          disabled={act.busy}
-        >{t`Answer`}</QuestionnaireSubmit>
-      </QuestionnaireActions>
-    </Questionnaire>
+    <div {...stylex.props(cardStyles.parts)}>
+      <Field name={notification.gap}>
+        <FieldLabel>{question}</FieldLabel>
+        <FieldDescription>{t`Everyone in the company reads your answer, with your name.`}</FieldDescription>
+        <Textarea
+          disabled={disabled}
+          maxLength={brainGapTextMaxLength}
+          onValueChange={setDraft}
+          value={draft}
+          rows={3}
+        />
+      </Field>
+      <div {...stylex.props(cardStyles.foot)}>
+        <Button
+          size="sm"
+          disabled={disabled || draft.trim() === ""}
+          onClick={() => {
+            void act.settle(
+              async (session) =>
+                await session.brain.answerGap(notification.gap, draft.trim()),
+              t`Answered: ${question}`
+            );
+          }}
+        >{t`Answer`}</Button>
+      </div>
+    </div>
   );
 };
 

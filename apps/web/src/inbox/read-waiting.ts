@@ -143,7 +143,9 @@ const markListedRead = async (
   feed: WaitingFeed
 ): Promise<void> => {
   const listed = feed.items.flatMap((item) =>
-    "notification" in item ? [item.notification] : []
+    "notification" in item && feed.itemStates[item.id] === undefined
+      ? [item.notification]
+      : []
   );
   const signal = deadline();
   try {

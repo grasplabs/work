@@ -83,10 +83,12 @@ export const HomeGreeting = ({
   name,
   open,
   arriving,
+  complete,
 }: {
   name: string | undefined;
   open: number;
   arriving: boolean;
+  complete: boolean;
 }) => {
   const { first, words } = useGreeting(name);
   const [now, next] = useSummary(open);
@@ -97,14 +99,16 @@ export const HomeGreeting = ({
           {words} <span {...stylex.props(homeStyles.name)}>{first}</span>
         </Heading>
       </div>
-      <p {...stylex.props(homeStyles.said, arriving && arrival.rise(1))}>
-        <Text as="span" color="muted" size="lg">
-          {now}
-        </Text>
-        <Text as="span" color="muted" size="lg">
-          {next}
-        </Text>
-      </p>
+      {complete ? (
+        <p {...stylex.props(homeStyles.said, arriving && arrival.rise(1))}>
+          <Text as="span" color="muted" size="lg">
+            {now}
+          </Text>
+          <Text as="span" color="muted" size="lg">
+            {next}
+          </Text>
+        </p>
+      ) : null}
     </div>
   );
 };
