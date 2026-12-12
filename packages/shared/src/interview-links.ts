@@ -360,16 +360,25 @@ export type InterviewProgress = z.output<typeof interviewProgressSchema>;
  * older one is asked again before anything more is recorded.
  */
 export const participationNotice = {
-  version: 2,
-  /** Why: how their team's work is done, for the company's Grasp. */
-  purpose: "onboarding.interview",
+  version: 3,
+  /**
+   * Why: how their team's work is done, for the company's Grasp; and, from
+   * version 3 (GRA-2604), how well the interview did its job, rated by an
+   * automated check in fixed categories (core's
+   * onboarding/interview-review.ts).
+   */
+  purpose: "onboarding.interview_and_its_quality_check",
   /**
    * Who reads it (GRA-1987): everyone in the company, the lines they chose
    * to share, as how their team works (a team's claims and drawings are
    * read by every member, GRA-1748); what they think, only counted
-   * anonymously across it. Never by name.
+   * anonymously across it. Never by name. And Grasp's staff, from version
+   * 3: the check's ratings totalled for the company as a whole, once
+   * enough interviews are rated (`minTeamShown`), never one person's,
+   * never anything said.
    */
-  audience: "company.team_work_and_anonymous_views",
+  audience:
+    "company.team_work_and_anonymous_views;grasp.company_wide_interview_ratings",
 } as const;
 
 /** A fact's revision: the SHA-256 (hex) of exactly what was read back and what the record keeps. */

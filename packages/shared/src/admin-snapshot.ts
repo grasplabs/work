@@ -7,6 +7,7 @@ import {
   interviewPhases,
   personStates,
 } from "./interview-links.ts";
+import { reviewTotalsSchema } from "./interview-review.ts";
 import { defaultFlow, onboardingFlowSchema } from "./onboarding-flow.ts";
 import { staffWorksSchema } from "./onboarding-staff.ts";
 import {
@@ -29,7 +30,8 @@ import { roleSchema } from "./roles.ts";
 // summary it names people, so every read is in the company's audit log.
 //
 // Interviews are here as numbers only: what anyone said, the facts Stephen
-// wrote down and the transcripts stay in the company's Grasp. The work
+// wrote down and the transcripts stay in the company's Grasp. Their
+// reviews come only as the company's totals (`reviews`). The work
 // drawn from them is
 // here as the analyst drew it, for staff steer it from the admin: its
 // steps, and what each person told of it as counts and yes or no, never
@@ -460,5 +462,11 @@ export const adminSnapshotSchema = z.object({
    * from a core that doesn't count it yet, or couldn't read its counts.
    */
   stephen: adminStephenSignalsSchema.nullable().optional(),
+  /**
+   * What the company's interview reviews come to (GRA-2604): totals only,
+   * never one interview's; null while too few are reviewed to show any
+   * (`minTeamShown`), and absent from a core that doesn't review yet.
+   */
+  reviews: reviewTotalsSchema.nullable().optional(),
 });
 export type AdminSnapshot = z.output<typeof adminSnapshotSchema>;

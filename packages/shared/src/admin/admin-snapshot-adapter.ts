@@ -308,6 +308,7 @@ export const staffSnapshotOf = (
     members: membersOf(snapshot),
     known: snapshot.gate.known,
     paused: snapshot.paused,
+    reviews: snapshot.reviews ?? null,
     unknown: {
       contract: snapshot.contract === null,
       // Core sends the work as it draws it, none before a lead named any.

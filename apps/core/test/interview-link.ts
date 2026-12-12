@@ -460,6 +460,24 @@ export const noRegionsOwed = async (): Promise<void> => {
   });
 };
 
+/**
+ * Takes every review owed out of the store's way (GRA-2604): each agreed
+ * interview owes one, and the store's alarm would ask the model for it,
+ * for a test that tries something else the alarm does. Each is noted as
+ * given up, as one that kept failing is.
+ */
+export const noReviewsOwed = async (): Promise<void> => {
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    state.storage.sql.exec(
+      `INSERT OR REPLACE INTO draw_failures (item, tries, after)
+       SELECT 'review:' || person, 0, '9999-12-31T00:00:00.000Z'
+       FROM interview_states
+       WHERE completed_at IS NOT NULL
+         AND person NOT IN (SELECT person FROM interview_reviews)`
+    );
+  });
+};
+
 /** A day on: past every wait before a failed drawing or intake is tried again, and every clock a test moves on. */
 const pastEveryWaitMs = 24 * 60 * 60 * 1000;
 
@@ -469,12 +487,13 @@ const leftDueMax = 200;
 /**
  * Holds the store's alarm (`holdAlarm`), and moves what earlier tests of
  * the file left due out of this test's way. Tests share the one store, and
- * a drawing or intake that failed waits a minute before it is tried again:
- * on a slow runner it came due amid a later test, and was the one that
- * test's `drawNext` or `intakeNext` took (GRA-1974). Each is tried once
- * here, as by a clock a day on, with no model answering: it fails and
- * waits past the test, or is done or given up. From then on only what the
- * test makes due is drawn or taken in. A failed run of the company's
+ * a drawing, intake or review that failed waits a minute before it is
+ * tried again: on a slow runner it came due amid a later test, and was the
+ * one that test's `drawNext`, `intakeNext` or `reviewNext` took
+ * (GRA-1974). Each is tried once here, as by a clock a day on, with no
+ * model answering: it fails and waits past the test, or is done or given
+ * up. From then on only what the test makes due is drawn, taken in or
+ * reviewed. A failed run of the company's
  * opinions is forgotten too: its wait held up the next test's run.
  */
 export const aloneInTheStore = async (): Promise<void> => {
@@ -488,7 +507,9 @@ export const aloneInTheStore = async (): Promise<void> => {
       const drew = await store.drawNext(later);
       // oxlint-disable-next-line no-await-in-loop -- one at a time, as the alarm takes them
       const took = await store.intakeNext(later);
-      if (drew === null && took === null) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, as the alarm takes them
+      const reviewed = await store.reviewNext(later);
+      if (drew === null && took === null && reviewed === null) {
         return true;
       }
     }

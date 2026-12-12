@@ -17,6 +17,7 @@ import {
   eachAloneInTheStore,
   noRegionsOwed,
   interviewOf,
+  noReviewsOwed,
 } from "./interview-link.ts";
 import {
   agree,
@@ -167,6 +168,7 @@ const listedThenAlarmed = async (
   const store = onboardingStore(env);
   // So the alarm asks only the proposal.
   await noRegionsOwed();
+  await noReviewsOwed();
   await runInDurableObject(store, async (instance, state) => {
     await state.storage.deleteAlarm();
     // The fixture holds the alarm with a spy on it: taken off, so the

@@ -2952,6 +2952,10 @@ msgstr "Een gearchiveerde App blijft zoals hij is en gaat offline: niemand opent
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Een gearchiveerde app blijft zoals hij was en gaat offline: niemand opent hem, de triggers stoppen en onvoltooide runs worden geannuleerd. Een bouwer kan hem herstellen, als concept."
 
+#: src/interview/start.tsx
+msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
+msgstr "Een automatische controle beoordeelt hoe de interviewer zijn werk deed, bijvoorbeeld of hij je werk helemaal behandelde of in rondjes draaide, in vaste categorieën. Grasp ziet die beoordelingen alleen voor je bedrijf als geheel, nooit wat iemand zei."
+
 #: src/error-words.ts
 msgid "An earlier publish didn't finish. Publish your changes again to finish it."
 msgstr "Een eerdere publicatie is niet afgerond. Publiceer je wijzigingen opnieuw om die af te ronden."
@@ -9175,6 +9179,10 @@ msgstr "Hoe zeker"
 msgid "How that light is drawn"
 msgstr "Hoe dat licht getekend wordt"
 
+#: src/interview/start.tsx
+msgid "How the interview did:"
+msgstr "Hoe het interview ging:"
+
 #: src/brain/opportunity-drafts.ts
 msgid "How the team does it today:"
 msgstr "Zo doet het team het nu:"
@@ -9221,10 +9229,6 @@ msgstr "Hoe we het merken"
 #: src/brain/goals-editor.tsx
 msgid "How will the company see that it is met?"
 msgstr "Hoe ziet het bedrijf dat het gehaald is?"
-
-#: src/interview/words.ts
-msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team."
-msgstr "Hoe je het werk doet, wordt in je bedrijf gedeeld als hoe je team werkt, nooit als wat jij zei. Wat je ervan vindt, telt alleen anoniem mee: het wordt pas zichtbaar als vijf of meer mensen in het hele bedrijf hetzelfde zeggen, nooit met je naam of je team."
 
 #: src/interview/start.tsx
 msgid "How you work:"

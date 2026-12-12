@@ -1,4 +1,5 @@
 import { interviewFeedbackLimit } from "../interview-links.ts";
+import type { ReviewTotals } from "../interview-review.ts";
 import { interviewLocales } from "../onboarding.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 import type { DocumentReading } from "./document-reading.ts";
@@ -748,6 +749,11 @@ export interface StaffSnapshot {
   paused?: boolean;
   /** What the organization's own record doesn't hold yet, as a client's core holds no contract or drawn work: not a draft, not nothing, but not known. */
   unknown?: Unknown;
+  /**
+   * What a client's core says its interview reviews come to (`AdminSnapshot.reviews`): totals
+   * only, never one interview's; none while too few are reviewed, or where core doesn't say.
+   */
+  reviews?: ReviewTotals | null;
 }
 
 /** What the company's own admin sees: their onboarding, their people with the links to send, and numbers per team. Never anyone's words. */

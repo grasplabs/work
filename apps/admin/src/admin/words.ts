@@ -22,6 +22,7 @@ import type {
   Settler,
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
+import type { ReviewProblem } from "@grasp-os/shared/interview-review";
 
 import { interviewDay } from "./standing.ts";
 
@@ -518,6 +519,14 @@ export const interviewPhaseWords: Record<Phase, string> = {
   numbers: "The numbers",
   result: "Done right",
   readback: "Reading it back",
+};
+
+/** What can go wrong in an interview, as its review names it. */
+export const reviewProblemWords: Record<ReviewProblem, string> = {
+  stalled: "Stalled",
+  circled: "Went in circles",
+  misunderstood: "Misunderstood them",
+  cut_short: "Cut short",
 };
 
 /** So many of so many have had their interview: "3 of 9 talked". */

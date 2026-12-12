@@ -1,3 +1,4 @@
+import type { ReviewTotals } from "../interview-review.ts";
 import { PHASES, RECORD_FIELDS } from "./interviews.ts";
 import type { Phase } from "./interviews.ts";
 import {
@@ -10,7 +11,6 @@ import {
 } from "./onboarding-admin.ts";
 import type {
   Interview,
-  MistakeKind,
   OrgTeam,
   OrgView,
   Telling,
@@ -249,17 +249,15 @@ export interface StephenStats {
   approved: number;
   /** Questions left over, per interview. */
   followUps: number;
-  /** Mistakes of his own, per interview. */
-  mistakes: number;
   /** How many interviews stopped halfway, and where, by part. */
   stopped: number;
   stops: Record<Phase, number>;
-  /** His mistakes by kind. */
-  kinds: Record<MistakeKind, number>;
-  /** Interviews with more than one mistake: worth reading. */
-  look: Interview[];
-  /** His mistakes are scored: where no review runs over the interviews, there are none to show. */
-  reviewed: boolean;
+  /**
+   * What the reviews of the interviews come to, as the company's core totals them (`Org.reviews`):
+   * how many are reviewed, how many of those went well, and how many had each kind of problem.
+   * None while too few are reviewed to show: never one interview's.
+   */
+  reviewed: ReviewTotals | null;
   /** How many of the people who started finished: agreed to what was read back. */
   started: number;
   /** What the people who talked to him said of it, from 1 to 5: how many said so, the average, and how many gave each. */
@@ -332,20 +330,6 @@ export const stephenOf = (view: OrgView): StephenStats => {
       stops[interview.stoppedAt] += 1;
     }
   }
-  const kinds: Record<MistakeKind, number> = {
-    formulation: 0,
-    order: 0,
-    omission: 0,
-    communication: 0,
-    behaviour: 0,
-    interaction: 0,
-    planning: 0,
-  };
-  for (const interview of finished) {
-    for (const kind of interview.kinds) {
-      kinds[kind] += 1;
-    }
-  }
   return {
     held: finished.length,
     minutes: view.interviews.reduce(
@@ -365,12 +349,9 @@ export const stephenOf = (view: OrgView): StephenStats => {
             employees.reduce((sum, interview) => sum + interview.out, 0)) /
           written,
     followUps: average((interview) => interview.followUps, employees),
-    mistakes: average((interview) => interview.mistakes, finished),
     stopped: halfway.length,
     stops,
-    kinds,
-    look: finished.filter((interview) => interview.mistakes > 1),
-    reviewed: false,
+    reviewed: view.org.reviews ?? null,
     started: view.interviews.length,
     rating: ratingsOf(finished),
     length: {

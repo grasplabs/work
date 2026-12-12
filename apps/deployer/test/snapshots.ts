@@ -407,9 +407,12 @@ const at = (ms: number) => new Date(ms).toISOString();
  * as held by Claire, from when she held interviews; Ben typed to
  * Stephen for 7 minutes and stopped at the steps; Cleo has her link; and
  * Dan has been talking to Stephen for 4 minutes, still at his story.
+ * Across the company, core rated five interviews: three went well, two
+ * went in circles and one misunderstood the person.
  * Its core also answers with what a core must never send (what was said,
- * the facts' words and a link's code), as an older or broken one might:
- * the admin's read drops it.
+ * the facts' words and a link's code, and whose review was which, with
+ * what was said written into it), as an older or broken one might: the
+ * admin's read drops it.
  */
 export const interviewingSnapshot = (): AdminSnapshot => {
   const empty = emptyAdminSnapshot("Acme");
@@ -466,6 +469,13 @@ export const interviewingSnapshot = (): AdminSnapshot => {
     typed: true,
     interviewer: "stephen" as const,
     transcript: said,
+  };
+  const reviews = {
+    reviewed: 5,
+    well: 3,
+    problems: { stalled: 0, circled: 2, misunderstood: 1, cut_short: 0 },
+    note: said,
+    byPerson: [{ person: "p-ana", review: fact }],
   };
   // Core sends the part a live interview is in as where it stands, the
   // same as for one that stopped: only the link says he is talking now.
@@ -537,5 +547,6 @@ export const interviewingSnapshot = (): AdminSnapshot => {
       linkOf("p-dan", "progress"),
     ],
     interviews: [ana, ben, dan],
+    reviews,
   };
 };

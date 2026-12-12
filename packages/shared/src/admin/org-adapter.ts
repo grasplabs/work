@@ -393,8 +393,6 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
         telling,
         filled: telling ? filledBy(telling) : [],
         ...factsOf(interview),
-        mistakes: 0,
-        kinds: [],
         followUps: work
           ? (snapshot.works.find((each) => each.id === work.id)?.drawn?.open
               .length ?? 0)
@@ -498,6 +496,7 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     ...(client.status === "off"
       ? {}
       : { adminStep: client.status === "done" ? "done" : client.step }),
+    ...(snapshot.reviews ? { reviews: snapshot.reviews } : {}),
     stephen: {
       languages: [profile.language],
       limits: [],

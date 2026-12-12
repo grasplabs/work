@@ -1,3 +1,4 @@
+import type { ReviewTotals } from "../interview-review.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import {
   needsSplit,
@@ -14,7 +15,6 @@ import type {
   WorkflowEvidence,
   WorkflowRules,
   WorkflowState,
-  MISTAKES,
 } from "./interviews.ts";
 import { DEFAULT_THRESHOLD, LISTEN_DAYS, WEIGHTS } from "./onboarding.ts";
 import type { DirectoryTeam } from "./onboarding.ts";
@@ -451,6 +451,11 @@ export interface Org {
   adminStep?: string;
   /** How Stephen is set up there to begin with. */
   stephen: StephenSetup;
+  /**
+   * What its interview reviews come to, as its core totals them (`@grasp-os/shared/interview-review`):
+   * never one interview's, and none while too few are reviewed to show.
+   */
+  reviews?: ReviewTotals;
   /** A language people there need that Stephen does not speak yet, as it was said. */
   wanted?: string;
   /** The company as its papers have it, who Grasp deals with there, and the contract. */
@@ -881,13 +886,10 @@ export interface Interview {
   minutes: number | null;
   typed: boolean;
   telling: Telling | null;
-  /** The review afterwards: the fields it filled, the facts written down, how many the person took out, and Stephen's own mistakes. */
+  /** What it brought: the fields it filled, the facts written down, and how many the person took out. */
   filled: RecordField[];
   facts: number;
   out: number;
-  mistakes: number;
-  /** What kind each of those mistakes was. */
-  kinds: MistakeKind[];
   /** What they could not say when asked: each becomes a question for the next person. */
   followUps: number;
   /** One in five is read by a person at Grasp. */
@@ -900,8 +902,6 @@ export interface Interview {
   startedAt?: string;
 }
 
-/** The kinds of mistake an interviewer makes, as the review scores them. */
-export type MistakeKind = keyof typeof MISTAKES;
 /** What Grasp did by hand that changes who talks and what counts: nothing, unless given. */
 export type ByHand = Partial<
   Pick<OrgState, "rules" | "settled" | "deleted" | "away" | "counted">
