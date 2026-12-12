@@ -30,7 +30,7 @@ const failure = (status: number) =>
 /** The guide and readback use the interview's NDJSON player. The agent hears the conversation directly. */
 export const labSpeech = async (
   request: Request,
-  keys: { LAB_ELEVENLABS_KEY?: string; LAB_MISTRAL_KEY?: string }
+  keys: { LAB_ELEVENLABS_KEY?: string }
 ): Promise<Response> => {
   if (new URL(request.url).pathname !== speechPath) {
     return failure(404);

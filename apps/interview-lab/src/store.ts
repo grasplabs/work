@@ -51,6 +51,10 @@ const day = 86_400_000;
 // A random study ID is the only link. Never copy participant data here.
 const auditRetention = 30 * day;
 const pageSize = 100;
+const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
+  (config.LAB_ELEVENLABS_KEY?.trim() ?? "") === ""
+    ? new Map<string, string>()
+    : agentsOf(config);
 const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
 
@@ -175,11 +179,7 @@ export class InterviewLab extends DurableObject<Settings> {
     command: Extract<LabCommand, { action: "list" | "create" }>
   ): Promise<LabResult> {
     const config = await voiceConfig(this.env);
-    const agents =
-      config.LAB_ELEVENLABS_KEY?.trim() !== undefined &&
-      config.LAB_ELEVENLABS_KEY.trim() !== ""
-        ? agentsOf(config)
-        : new Map<string, string>();
+    const agents = voiceAgents(config);
     if (command.action === "list") {
       if (command.before === undefined) {
         this.#log(staff, "list", null);
@@ -361,6 +361,10 @@ export class InterviewLab extends DurableObject<Settings> {
     if (record.voice && record.voice.until > now) {
       throw interviewErrors.create("interview.voice_elsewhere");
     }
+    // A disabled version or a missing secret spends no provider quota.
+    if (voiceAgents(config).get(record.invite.version) !== record.agent) {
+      throw interviewErrors.create("interview.voice_not_started");
+    }
     // Up to eight starts for a participant, including resumes and language
     // switches. Each agent must also cap its own conversation duration.
     if (record.voiceStarts >= 8) {
@@ -396,7 +400,7 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#authorized(who);
     const config = await voiceConfig(this.env);
     const record = this.#authorized(who);
-    if (agentsOf(config).get(record.invite.version) !== record.agent) {
+    if (voiceAgents(config).get(record.invite.version) !== record.agent) {
       return new Response(null, { status: 503 });
     }
     // Charge even refused or interrupted requests. The minimum bounds

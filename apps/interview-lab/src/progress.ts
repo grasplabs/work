@@ -5,6 +5,7 @@ import {
   erasedFact,
   factRevision,
   interviewErrors,
+  interviewLimits,
   interviewSaveSchema,
   isErased,
   readBackOrder,
@@ -26,9 +27,8 @@ export interface LabProgress {
   feedback: string | null;
   lineTimes: (number | null)[];
   page: NonNullable<InterviewSave["page"]> | null;
-  approvals: Record<string, true>;
   receipts: Record<string, string>;
-  /** Distinct facts edited, taken out or added during read-back. */
+  /** Distinct current facts edited, taken out or added during read-back. */
   corrected: string[];
 }
 
@@ -40,7 +40,6 @@ export const emptyProgress = (): LabProgress => ({
   feedback: null,
   lineTimes: [],
   page: null,
-  approvals: {},
   receipts: {},
   corrected: [],
 });
@@ -116,9 +115,16 @@ export const saveProgress = async (
       if (fact.out && progress.person === "completed") {
         return erasedFact(fact);
       }
-      return state.approvals[await factRevision(fact)]
-        ? { ...fact, agreed: true as const }
-        : fact;
+      // Trust only the last saved approval. Dropping a fact, editing it or
+      // taking it out ends that approval, even if its old text later returns.
+      if (
+        before?.agreed &&
+        !fact.out &&
+        (await factRevision(before)) === (await factRevision(fact))
+      ) {
+        return { ...fact, agreed: true as const };
+      }
+      return fact;
     })
   );
   progress.told = state.consentAt !== null;
@@ -126,7 +132,9 @@ export const saveProgress = async (
     progress.readBack = readBackOrder;
     progress.confirmed = 0;
   }
-  state.corrected = [...corrected];
+  state.corrected = progress.facts
+    .filter((fact) => corrected.has(fact.id))
+    .map((fact) => fact.id);
   state.lineTimes = progress.lines.map((line, index) =>
     line.removed ? null : (state.lineTimes[index] ?? now)
   );
@@ -168,9 +176,11 @@ export const approveProgress = async (
   const receipt = `rb-${hash.slice(0, 32)}`;
   const at = state.receipts[receipt] ?? new Date(now).toISOString();
   state.receipts[receipt] = at;
-  for (const { revision } of parsed.data) {
-    state.approvals[revision] = true;
-  }
+  // Keep a full read-back's worth of retry receipts even if the participant
+  // approves one fact at a time. Arbitrary new batches cannot grow the record.
+  state.receipts = Object.fromEntries(
+    Object.entries(state.receipts).slice(-interviewLimits.facts)
+  );
   for (const fact of matches) {
     if (fact) {
       fact.agreed = true;

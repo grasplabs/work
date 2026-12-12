@@ -1,6 +1,7 @@
 import {
   erasedFact,
   factRevision,
+  interviewLimits,
   readBackOrder,
   removedLine,
 } from "@grasp-os/shared/interview-links";
@@ -105,6 +106,52 @@ describe("Interview lab progress", () => {
       undefined,
       true,
     ]);
+  });
+
+  it("keeps corrections and approvals tied to current facts through repeated replacements", async () => {
+    const state = participating();
+    const update = async (item: InterviewFact) =>
+      await saveProgress(
+        state,
+        {
+          version: state.version,
+          progress: { ...progress, facts: [item, other] },
+        },
+        900
+      );
+    await update(fact);
+    const original = { id: fact.id, revision: await factRevision(fact) };
+    await approveProgress(
+      state,
+      [original, { id: other.id, revision: await factRevision(other) }],
+      1000
+    );
+    const replace = async (n: number) => {
+      const changed = { ...fact, id: `x${n}`, pin: 0 };
+      await update(changed);
+      await approveProgress(
+        state,
+        [{ id: changed.id, revision: await factRevision(changed) }],
+        1100 + n
+      );
+    };
+    for (let n = 0; n <= interviewLimits.facts; n += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- every replacement builds on the last approved save
+      await replace(n);
+    }
+    await update(fact);
+    expect(state.progress?.facts.map((item) => item.agreed)).toStrictEqual([
+      undefined,
+      true,
+    ]);
+    expect(progressStats(state).corrections).toBe(0);
+    const answer = await approveProgress(state, [original], 2000);
+    await expect(
+      approveProgress(state, [original], 2100)
+    ).resolves.toStrictEqual(answer);
+    expect(Object.keys(state.receipts).length).toBeLessThanOrEqual(
+      interviewLimits.facts
+    );
   });
 
   it("refuses a taken-out fact even at its original revision", async () => {

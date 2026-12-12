@@ -1,5 +1,6 @@
 import "../../web/src/styles.css";
 import "../../web/src/theme.js";
+import { interviewLeaveMaxBytes } from "@grasp-os/shared/interview-leave";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewApi } from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
@@ -14,6 +15,23 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
 
 const id = new URLSearchParams(location.search).get("i") ?? "";
 const token = location.hash.slice(1);
+// Run before the interview's pagehide handlers, even when the browser has
+// yet to mark the document hidden. A restored page makes ordinary saves again.
+let leaving = false;
+window.addEventListener(
+  "pagehide",
+  () => {
+    leaving = true;
+  },
+  { capture: true }
+);
+window.addEventListener(
+  "pageshow",
+  () => {
+    leaving = false;
+  },
+  { capture: true }
+);
 
 const post = async <T,>(
   path: string,
@@ -25,7 +43,7 @@ const post = async <T,>(
     method: "POST",
     headers: { "content-type": "application/json", "x-interview-id": id },
     body,
-    keepalive: persist && new Blob([body]).size < 64 * 1024,
+    keepalive: persist && new Blob([body]).size <= interviewLeaveMaxBytes - 256,
     signal: AbortSignal.timeout(30_000),
   });
   const result: unknown = await response.json();
@@ -42,12 +60,13 @@ const post = async <T,>(
 };
 
 const call = async <T,>(action: keyof InterviewApi, input?: unknown) =>
-  // pagehide can precede visibilitychange. Keep final saves and voice
-  // releases eligible to finish even while the document is still visible.
+  // Reserve the shared keepalive budget for departure, including room for
+  // closeVoice's 43-character pass and its JSON envelope.
   await post<T>(
     "/api/interview",
     { action, input },
-    action === "closeVoice" || action === "save"
+    (leaving || document.visibilityState === "hidden") &&
+      (action === "closeVoice" || action === "save")
   );
 const api: InterviewApi = {
   open: async () => await call("open"),
@@ -71,10 +90,11 @@ const Visit = () => {
   const [failed, setFailed] = useState(false);
   const open = async () => {
     setBusy(true);
+    setFailed(false);
     try {
       const answer = await post<ResearchInvite>(
         "/api/session",
-        token ? { token } : {}
+        /^[\w-]{43}$/u.test(token) ? { token } : {}
       );
       history.replaceState(null, "", location.pathname + location.search);
       await chooseLocale(answer.locale);

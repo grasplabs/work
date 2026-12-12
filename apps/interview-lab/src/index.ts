@@ -159,7 +159,7 @@ export default {
     headers.set("cache-control", "private, no-store");
     headers.set(
       "content-security-policy",
-      policy(interviewDirectives(url.origin, labLocation))
+      policy(interviewDirectives(originOf(env), labLocation))
     );
     headers.set("cross-origin-opener-policy", "same-origin");
     if (url.protocol === "https:") {
